@@ -1,16 +1,14 @@
-import {
-  PROVIDER_LABELS,
-  PROVIDER_MARKS,
-  PROVIDER_SIGN_IN_COMMANDS,
-} from '../features/providers/providerIdentity';
-import { HARNESS_CLI_PROVIDERS, useHarnessClis } from '../hooks/useHarnessClis';
+import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
+import { useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
 import { updateHarnessCli } from '../lib/commands';
-import type {
-  HarnessCliProvider,
-  HarnessCliState,
-  HarnessInstallSource,
-  ProviderStatus,
+import {
+  HARNESSES,
+  HARNESS_CLI_PROVIDERS,
+  type HarnessCliProvider,
+  type HarnessCliState,
+  type HarnessInstallSource,
+  type ProviderStatus,
 } from '@droidex/protocol';
 import { ModelIcon } from './ModelIcon';
 import { SettingRow } from './settingsKit';
@@ -126,8 +124,8 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
   );
 }
 
-// Claude and Codex can use a gateway without a CLI login. Devin's ready probe
-// already confirms its CLI login, even when it supplies no account label.
+// A harness that can use a gateway is ready without a CLI login. Where ready
+// means signed in, no account label is needed.
 function SignInStatus({
   provider,
   status,
@@ -135,11 +133,12 @@ function SignInStatus({
   provider: HarnessCliProvider;
   status: ProviderStatus;
 }) {
-  if (status.accountLabel || (provider === 'devin' && status.readiness === 'ready')) {
-    return <StatusText title={status.accountLabel ?? 'Devin CLI login'}>Signed in</StatusText>;
+  const { signIn, name } = HARNESSES[provider];
+  if (status.accountLabel || (signIn.readyAccount && status.readiness === 'ready')) {
+    return <StatusText title={status.accountLabel ?? `${name} CLI login`}>Signed in</StatusText>;
   }
   return (
-    <StatusText title={`Run \`${PROVIDER_SIGN_IN_COMMANDS[provider]}\` in a terminal to sign in.`}>
+    <StatusText title={`Run \`${signIn.command}\` in a terminal to sign in.`}>
       Not signed in
     </StatusText>
   );

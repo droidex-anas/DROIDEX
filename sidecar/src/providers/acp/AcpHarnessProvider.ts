@@ -1,0 +1,170 @@
+import type {
+  AcpRuntime,
+  HarnessDefinition,
+  ModelInfo,
+  ProviderStatus,
+  SkillInfo,
+} from '@droidex/protocol';
+import { resolveHarnessCli } from '../../Environment.js';
+import { unavailableStatus } from '../providerStatus.js';
+import type {
+  ProbedProvider,
+  ProviderForkHandle,
+  ProviderForkSource,
+  ProviderOpenInput,
+  ProviderResumeInput,
+  UsageReading,
+} from '../session.js';
+import type { AcpProviderKind } from './acpForkSeed.js';
+import {
+  acceptHarness,
+  createHarnessClient,
+  harnessError,
+  HarnessSignInError,
+  HarnessUnsupportedError,
+  type AcpHarness,
+} from './acpHarness.js';
+import { AcpHarnessSession } from './acpHarnessSession.js';
+import { configModelCatalog, effortMetadata } from './acpModels.js';
+import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from './acpProvider.js';
+
+/** Runs any harness whose definition has an ACP runtime. */
+export class AcpHarnessProvider implements ProbedProvider {
+  private readonly runtime: AcpRuntime;
+
+  constructor(
+    readonly kind: AcpProviderKind,
+    private readonly definition: HarnessDefinition,
+  ) {
+    if (definition.runtime.kind !== 'acp')
+      throw new Error(`${definition.name} has no ACP runtime in its definition.`);
+    this.runtime = definition.runtime;
+  }
+
+  async create(input: ProviderOpenInput): Promise<AcpHarnessSession> {
+    const session = new AcpHarnessSession(this.harness(), input);
+    await session.open();
+    return session;
+  }
+
+  async resume(providerSessionId: string, input: ProviderResumeInput): Promise<AcpHarnessSession> {
+    const session = new AcpHarnessSession(this.harness(), input);
+    await session.open(providerSessionId);
+    return session;
+  }
+
+  fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
+    const harness = this.harness();
+    const { sessionMeta } = this.runtime;
+    return acpFork({
+      provider: this.kind,
+      label: this.definition.name,
+      source,
+      createClient: (cwd) => ({
+        client: createHarnessClient(
+          harness,
+          { cwd },
+          {
+            update: () => undefined,
+            permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
+            leavePlan: () => Promise.resolve({ outcome: 'cancelled' }),
+            elicitation: () => Promise.resolve({ action: 'cancel' }),
+          },
+        ),
+      }),
+      authenticate: (client, initialized, signal) =>
+        acceptHarness(harness, client, initialized, signal),
+      ...(sessionMeta ? { fallbackMeta: { ...sessionMeta } } : {}),
+      mapError: (error) => harnessError(this.definition, error),
+    });
+  }
+
+  readUsage(): Promise<UsageReading> {
+    return Promise.resolve({ meters: [], unavailable: 'no_plan_limits' });
+  }
+
+  async probe(
+    signal: AbortSignal,
+    publishItems?: (items: SkillInfo[]) => void,
+    publishModels?: (models: ModelInfo[]) => void,
+  ): Promise<ProviderStatus> {
+    const executable = resolveHarnessCli(this.definition.cli);
+    if (!executable) return unavailableStatus(this.kind, 'missing', this.installHint());
+    const abort = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    let session: AcpHarnessSession | undefined;
+    let stopCatalogUpdates: (() => void) | undefined;
+    try {
+      session = new AcpHarnessSession(this.harness(executable), acpProbeInput());
+      if (publishItems)
+        stopCatalogUpdates = session.onCatalogUpdated((items) => {
+          if (!signal.aborted) publishItems(items);
+        });
+      await session.open(undefined, abort);
+      const { models, defaultModelId } = await this.readModels(session, abort);
+      abort.throwIfAborted();
+      if (models.length > 0) publishModels?.(models);
+      return {
+        provider: this.kind,
+        readiness: 'ready',
+        models,
+        ...(session.agentVersion ? { version: session.agentVersion } : {}),
+        ...(defaultModelId ? { defaultModelId } : {}),
+      };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (error instanceof HarnessUnsupportedError)
+        return unavailableStatus(this.kind, 'unsupported', message, error.version);
+      return unavailableStatus(
+        this.kind,
+        error instanceof HarnessSignInError ? 'unauthenticated' : 'error',
+        message,
+        session?.agentVersion,
+      );
+    } finally {
+      stopCatalogUpdates?.();
+      await session?.close().catch(() => undefined);
+    }
+  }
+
+  private async readModels(session: AcpHarnessSession, signal: AbortSignal) {
+    const model = session.configOptions.find(({ category }) => category === 'model');
+    const readEfforts = () =>
+      effortMetadata(session.configOptions.find(({ category }) => category === 'thought_level'));
+    const initialEffort = readEfforts().defaultReasoningEffort;
+    const efforts = await scanAcpModels({
+      modelIds: scanModelIds(model),
+      signal,
+      existingSession: session,
+      throwOnAllFailed: true,
+      readOption: readEfforts,
+    });
+    // A harness may remember the last model chosen, so the scan leaves the first one.
+    if (typeof model?.currentValue === 'string')
+      await session
+        .setModel({
+          modelId: model.currentValue,
+          ...(initialEffort ? { reasoningEffort: initialEffort } : {}),
+        })
+        .catch(() => undefined);
+    const catalog = configModelCatalog(model, efforts);
+    const { launchEffort } = this.runtime;
+    if (!launchEffort || !session.effortNeedsRestart) return catalog;
+    return {
+      ...catalog,
+      models: catalog.models.map((row) => ({
+        ...row,
+        supportedReasoningEfforts: [...launchEffort.levels],
+      })),
+    };
+  }
+
+  private harness(executable = resolveHarnessCli(this.definition.cli)): AcpHarness {
+    if (!executable) throw new Error(this.installHint());
+    return { provider: this.kind, definition: this.definition, runtime: this.runtime, executable };
+  }
+
+  private installHint(): string {
+    return `Install ${this.definition.name} in Settings, then run \`${this.definition.signIn.command}\` to sign in.`;
+  }
+}

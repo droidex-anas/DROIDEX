@@ -7,13 +7,10 @@ import type { AutomationBridgeCommand } from './automations.js';
 import type { BotCommand } from './bot.js';
 import type { LibraryAttachmentRef, LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
-import type {
-  DroidProxyProviderKey,
-  HarnessCliProvider,
-  InstallChannel,
-  NativeImportProvider,
-} from './environment.js';
-import type { DroidProfile, ProviderKind } from './providers.js';
+import type { DroidProxyProviderKey, InstallChannel } from './environment.js';
+import type { HarnessCliProvider, NativeImportProvider } from './harnessLists.js';
+import type { ProviderKind } from './harnesses.js';
+import type { DroidProfile } from './providers.js';
 import type { ProviderMention } from './catalog.js';
 import type { CanvasTurnContext } from './canvas-state.js';
 import type {

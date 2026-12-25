@@ -11,11 +11,12 @@ import type {
   droidProxyProviderKeySchema,
   droidProxyProviderStateSchema,
   droidProxyStatusSchema,
-  harnessCliProviderSchema,
   harnessCliStateSchema,
   harnessInstallSourceSchema,
 } from './wire/bridge.js';
-import type { DroidProfile, ProviderKind, ProviderReadiness } from './providers.js';
+import type { NativeImportProvider } from './harnessLists.js';
+import type { ProviderKind } from './harnesses.js';
+import type { DroidProfile, ProviderReadiness } from './providers.js';
 import type { SkillInfo } from './catalog.js';
 
 export interface ModelInfo {
@@ -78,8 +79,6 @@ export interface ProviderStatus {
   items?: SkillInfo[];
 }
 
-// The harnesses whose CLI DROIDEX runs but does not ship.
-export type HarnessCliProvider = z.infer<typeof harnessCliProviderSchema>;
 export type HarnessInstallSource = z.infer<typeof harnessInstallSourceSchema>;
 export type HarnessCliState = z.infer<typeof harnessCliStateSchema>;
 
@@ -190,9 +189,6 @@ export interface HistorySearchReply {
   results: SessionSearchResult[];
   indexingIncomplete: boolean;
 }
-
-export const NATIVE_IMPORT_PROVIDERS = ['claude', 'codex', 'droid', 'opencode'] as const;
-export type NativeImportProvider = (typeof NATIVE_IMPORT_PROVIDERS)[number];
 
 export interface NativeSessionCandidate {
   provider: NativeImportProvider;

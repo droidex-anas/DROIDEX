@@ -3,14 +3,7 @@ import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { bridge } from '../lib/bridge';
 import { checkHarnessClis, updateHarnessCli } from '../lib/commands';
 import { toast } from '../lib/toast';
-import type { HarnessCliProvider, HarnessCliState } from '@droidex/protocol';
-
-export const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-];
+import { HARNESS_CLI_PROVIDERS, type HarnessCliState } from '@droidex/protocol';
 
 // The detected harness binaries, re-checked on mount.
 export function useHarnessClis(): HarnessCliState[] | null {

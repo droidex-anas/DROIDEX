@@ -324,8 +324,15 @@ import { join } from 'node:path';
 // the Tailwind utilities of those screens, which go into the one stylesheet
 // however lazily their code loads. The build measures 1_584_739 and 126_442,
 // leaving ~3.3KB and ~1.6KB of headroom.
+//
+// Raised from 1_588_000 to 1_600_000 on 2026-12-25 for one definition per
+// harness. Main (1546fd3db) measures 1_586_081, 1.9KB under the line. The
+// pickers read the definitions at first frame, and an entry holds what the
+// sidecar needs to run the harness too, so that a harness is one place to edit.
+// This build measures 1_592_518. A harness adds 1.5 to 3KB with its icon, which
+// leaves room for two or three more.
 const BUDGETS = {
-  initialRendererJsBytes: 1_588_000,
+  initialRendererJsBytes: 1_600_000,
   initialCssBytes: 128_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

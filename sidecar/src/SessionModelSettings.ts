@@ -5,20 +5,26 @@ import { requireAltDroidModel } from './providers/droid/droidModels.js';
 import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionRegistry } from './SessionRegistry.js';
 import type { HarnessModelSwitch } from './normalize.js';
-import type {
-  ClientCommand,
-  ConfigurableSessionRole,
-  FactoryDefaultSettings,
-  ModelInfo,
-  ModelSwitch,
-  ReasoningEffort,
-  ServerEvent,
-  SessionSummary,
-  ProviderKind,
+import {
+  HARNESSES,
+  type ClientCommand,
+  type ConfigurableSessionRole,
+  type FactoryDefaultSettings,
+  type ModelInfo,
+  type ModelSwitch,
+  type ReasoningEffort,
+  type ServerEvent,
+  type SessionSummary,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { hasExtendedContext } from './providers/claude/claudeContextWindow.js';
+import {
+  CONTEXT_WINDOW_UNSUPPORTED,
+  harnessesWithModels,
+  ULTRACODE_UNSUPPORTED,
+} from './providers/harnessNames.js';
 import { DEFAULT_PROVIDER } from './providers/providerKind.js';
 import { writeProviderSessionSettings } from './providers/providerSessionSettings.js';
 import type { ProviderModelSettings } from './providers/session.js';
@@ -51,6 +57,14 @@ interface MutationQueue {
 }
 
 // Both bridge commands, and replay before send, share one ordered settings owner.
+function needsRestartForEffort(live: LiveSession, { reasoningEffort }: ProviderModelSettings) {
+  return (
+    live.session.effortNeedsRestart === true &&
+    reasoningEffort !== undefined &&
+    (reasoningEffort ?? undefined) !== live.summary.reasoningEffort
+  );
+}
+
 export class SessionModelSettings {
   private readonly pending = new Map<string, AgentSettings>();
   private readonly queues = new Map<string, MutationQueue>();
@@ -144,21 +158,21 @@ export class SessionModelSettings {
         }
         if (
           settings.fastMode !== undefined &&
-          (agent !== 'primary' || (summary.provider !== 'claude' && summary.provider !== 'codex'))
+          (agent !== 'primary' || !HARNESSES[summary.provider].models.fastMode)
         )
           throw new Error(
-            'Fast mode is supported only for top-level Claude Code and Codex sessions.',
+            `Fast mode is supported only for top-level ${harnessesWithModels('fastMode')} sessions.`,
           );
         if (
           settings.ultracode !== undefined &&
-          (summary.provider !== 'claude' || agent !== 'primary')
+          (!HARNESSES[summary.provider].models.ultracode || agent !== 'primary')
         )
-          throw new Error('Ultracode is only supported for Claude Code chats.');
+          throw new Error(ULTRACODE_UNSUPPORTED);
         if (
           settings.contextWindowTokens !== undefined &&
-          (summary.provider !== 'claude' || agent !== 'primary')
+          (!HARNESSES[summary.provider].models.contextWindow || agent !== 'primary')
         )
-          throw new Error('Context window selection is only supported for Claude Code chats.');
+          throw new Error(CONTEXT_WINDOW_UNSUPPORTED);
         const changes = this.acceptedChanges(summary, settings);
         if (Object.keys(changes).length === 0) return true;
         const selected = mergeSettings(this.pending.get(appSessionId)?.[agent], changes);
@@ -174,7 +188,10 @@ export class SessionModelSettings {
           selected.contextWindowTokens !== undefined &&
           selected.contextWindowTokens !== summary.contextWindowTokens;
         const restart =
-          live !== undefined && (windowChanged || live.restartBeforeNextTurn === true);
+          live !== undefined &&
+          (windowChanged ||
+            needsRestartForEffort(live, selected) ||
+            live.restartBeforeNextTurn === true);
         const selection = summary.provider === DEFAULT_PROVIDER ? runtimeSettings : selected;
         const next = { ...summary, ...this.summaryPatch(agent, selection, summary.provider) };
         // From the model the chat runs now: the harness may have moved it
@@ -251,6 +268,7 @@ export class SessionModelSettings {
             const role = agent as ConfigurableSessionRole;
             const resolved = await this.runtimeSettings(live.summary, role, settings);
             if (!isCurrent()) return false;
+            if (needsRestartForEffort(live, settings)) live.restartBeforeNextTurn = true;
             if (!live.restartBeforeNextTurn) await this.applyLive(live, role, resolved);
             if (!isCurrent()) return false;
             const selection = live.summary.provider === DEFAULT_PROVIDER ? resolved : settings;

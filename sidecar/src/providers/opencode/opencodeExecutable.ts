@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { HARNESSES } from '@droidex/protocol';
 import {
   isRunnableFile as isBaseRunnableFile,
   windowsExecutableExtensions,
@@ -11,7 +12,7 @@ import { windowsCmdInvocation } from '../../windowsCmd.js';
 // caller that fails to launch one can fall back to the next.
 export function openCodeExecutableCandidates(): string[] {
   const candidates = [
-    process.env.OPENCODE_PATH,
+    process.env[HARNESSES.opencode.cli.pathEnv],
     ...pathCandidates(),
     ...userBinCandidates(),
     '/opt/homebrew/bin/opencode',
@@ -50,10 +51,10 @@ export function wrapOpenCodeInvocation(
 }
 
 function userBinCandidates(): string[] {
-  const directory = join(homedir(), '.opencode', 'bin');
-  if (process.platform === 'win32')
-    return [join(directory, 'opencode.exe'), join(directory, 'opencode')];
-  return [join(directory, 'opencode')];
+  const names = process.platform === 'win32' ? ['opencode.exe', 'opencode'] : ['opencode'];
+  return HARNESSES.opencode.cli.homeBins.flatMap((folder) =>
+    names.map((name) => join(homedir(), folder, name)),
+  );
 }
 
 function pathCandidates(): string[] {

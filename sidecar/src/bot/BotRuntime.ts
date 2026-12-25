@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  harnessDefinition,
   PROVIDER_KINDS,
+  BOT_HOME_HARNESSES,
   type Autonomy,
   type BotCommand,
   type BotCommitmentStatus,
@@ -110,8 +112,6 @@ import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { UserApprovals } from './userApprovals.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
-/** Home runs on the first of these that is signed in, in this order. */
-const HOME_HARNESSES = ['codex', 'claude', 'droid'] as const;
 /** How far back a chat's last reply is looked for, and how much of its end Home reads. */
 const READ_EVENTS = 200;
 const LAST_REPLY_CHARS = 4_000;
@@ -345,14 +345,14 @@ export function sessionManagerHomeHost(
 }
 
 /**
- * Checks every harness, all at once, so one the user has just
+ * Checks every harness Bot uses, all at once, so one the user has just
  * signed in to counts. One that failed to answer last time is asked again
  * without waiting, so a harness that hangs does not hold up Bot on every read.
  */
 async function botCatalog(manager: SessionManager): Promise<ProviderStatus[]> {
   const known = await harnessStatuses(manager);
   await Promise.all(
-    PROVIDER_KINDS.map((provider) => {
+    PROVIDER_KINDS.filter((provider) => harnessDefinition(provider).bot).map((provider) => {
       const checked = manager.whenHarnessChecked(provider);
       const last = known.find((status) => status.provider === provider);
       return last?.readiness === 'error' ? Promise.resolve() : checked;
@@ -363,7 +363,9 @@ async function botCatalog(manager: SessionManager): Promise<ProviderStatus[]> {
 
 /** What Bot may start on its own: a chat can open on a harness that names no account, but Bot needs one signed in. */
 async function harnessStatuses(manager: SessionManager): Promise<ProviderStatus[]> {
-  return (await manager.chatProviderCatalog()).map((status) => ({
+  const catalog = await manager.chatProviderCatalog();
+  const usable = catalog.filter(({ provider }) => harnessDefinition(provider).bot);
+  return usable.map((status) => ({
     ...status,
     ...(status.readiness === 'ready' && !isSignedIn(status) && { readiness: 'unauthenticated' }),
     ...(status.provider === 'droid' && { models: botDroidModels(status.models) }),
@@ -475,7 +477,7 @@ async function defaultHomeSettings(
   catalog: readonly ProviderStatus[],
   delegation: Pick<BotDelegation, 'logins'>,
 ): Promise<BotHomeSettings | undefined> {
-  for (const provider of HOME_HARNESSES) {
+  for (const provider of BOT_HOME_HARNESSES) {
     const status = catalog.find((item) => item.provider === provider);
     if (status?.readiness !== 'ready' || !isLoginEnabled({ provider }, delegation)) continue;
     const model =

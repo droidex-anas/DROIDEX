@@ -26,6 +26,7 @@ export default function ModelPicker({
   onSelectModel,
   onHighlightModel,
   onSelectHarness,
+  harnesses,
   footer,
 }: {
   provider: ProviderKind;
@@ -43,6 +44,8 @@ export default function ModelPicker({
   onHighlightModel?: (modelId: string) => void;
   /** Offers the harness row; left out once the harness is settled. */
   onSelectHarness?: ((provider: ProviderKind) => void) | undefined;
+  /** The harnesses in that row, when not all of them can do the work. */
+  harnesses?: readonly ProviderKind[];
   /** Notes under the list, such as what a change does. */
   footer?: ReactNode;
 }) {
@@ -92,7 +95,12 @@ export default function ModelPicker({
             e.preventDefault();
           }}
         >
-          <HarnessSegments provider={provider} statuses={statuses} onSelect={onSelectHarness} />
+          <HarnessSegments
+            provider={provider}
+            statuses={statuses}
+            harnesses={harnesses}
+            onSelect={onSelectHarness}
+          />
         </div>
       )}
       <div className="flex shrink-0 items-center gap-2">

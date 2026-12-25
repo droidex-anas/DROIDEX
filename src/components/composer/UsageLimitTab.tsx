@@ -1,11 +1,10 @@
 import { Fragment } from 'react';
 import { ExternalLink, Gauge } from '@droidex/icons';
-import { PROVIDER_USAGE_URLS } from '../../features/providers/providerIdentity';
 import { formatDuration, limitName } from '../../features/usage/usageCopy';
 import type { PaceWarning } from '../../features/usage/usagePace';
 import { openExternal } from '../../lib/onboarding';
 import { formatResetTime, limitLabel, resetLabel } from '../../lib/usageLimit';
-import type { ProviderKind, UsageLimit } from '@droidex/protocol';
+import { HARNESSES, type ProviderKind, type UsageLimit } from '@droidex/protocol';
 import { ComposerTab } from './ComposerTab';
 import { Tooltip } from '../ui/Tooltip';
 
@@ -125,7 +124,7 @@ export function ManageUsageButton({
   return (
     <button
       type="button"
-      onClick={() => void openExternal(PROVIDER_USAGE_URLS[provider])}
+      onClick={() => void openExternal(HARNESSES[provider].usage.url)}
       className={`${ACTION_CLASS} ${className}`}
     >
       Manage usage

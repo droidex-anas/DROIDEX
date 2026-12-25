@@ -10,18 +10,18 @@ import {
 } from './CliInstaller.js';
 
 test('each install channel maps to its install and update command', () => {
-  const script = buildInstallCommand('script');
+  const script = buildInstallCommand('droid', 'script');
   assert.equal(script.command, 'sh');
   assert.equal(script.args[0], '-c');
   assert.match(script.args[1] ?? '', /curl -fsSL https:\/\/app\.factory\.ai\/cli/);
   // `&&` chaining means `sh` only runs after a successful curl, so a failed
   // download cannot be reported as a successful install.
   assert.match(script.args[1] ?? '', /curl[^&]*&&[^&]*sh/);
-  assert.deepEqual(buildInstallCommand('brew'), {
+  assert.deepEqual(buildInstallCommand('droid', 'brew'), {
     command: 'brew',
     args: ['install', '--cask', 'droid'],
   });
-  assert.deepEqual(buildInstallCommand('npm'), {
+  assert.deepEqual(buildInstallCommand('droid', 'npm'), {
     command: 'npm',
     args: ['install', '-g', '@factory/cli'],
   });
@@ -31,7 +31,10 @@ test('each install channel maps to its install and update command', () => {
     command: '/usr/bin/droid',
     args: ['update'],
   });
-  assert.deepEqual(buildUpdateCommand('brew', 'droid', false), buildInstallCommand('brew'));
+  assert.deepEqual(
+    buildUpdateCommand('brew', 'droid', false),
+    buildInstallCommand('droid', 'brew'),
+  );
   assert.equal(buildUpdateCommand('npm', 'droid', false).command, 'npm');
 });
 

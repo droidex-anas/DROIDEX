@@ -5,13 +5,12 @@ import {
   type RequestPermissionRequest,
   type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
-import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import { HARNESSES, type Autonomy, type SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { designSystemAppGuidance, PROJECT_GUIDES } from '../../sessionGuidance.js';
 import type { AcpCatalogOptions } from '../acp/acpCatalog.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { OPENCODE_EVENTS_CONFIG } from '../acp/acpEvents.js';
-import type { StartedAcpMcp } from '../acp/acpMcp.js';
 import { selectValues } from '../acp/acpModels.js';
 import { ACP_CANCELLED_PERMISSION } from '../acp/acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from '../acp/acpSession.js';
@@ -55,7 +54,7 @@ export function createOpenCodeClient(
   extraEnv?: Readonly<Record<string, string>>,
   instructions?: string,
 ): AcpClient {
-  const invocation = wrapOpenCodeInvocation(executable, ['acp']);
+  const invocation = wrapOpenCodeInvocation(executable, [...HARNESSES.opencode.cli.launchArgs]);
   return new AcpClient({
     label: 'OpenCode',
     cwd,
@@ -167,26 +166,6 @@ export class OpenCodeSession extends AcpSession {
         throw new Error(`OpenCode could not activate ${selected} mode.`);
       this.interactionMode = mode;
     });
-  }
-
-  protected override async openResumedSession(
-    resumeId: string,
-    cwd: string,
-    mcpServers: StartedAcpMcp['servers'],
-  ): Promise<void> {
-    if (!this.capabilities?.sessionCapabilities?.resume && !this.capabilities?.loadSession)
-      throw new Error('OpenCode cannot resume saved conversations.');
-    this.sessionId = resumeId;
-    const method = this.capabilities.sessionCapabilities?.resume
-      ? 'session/resume'
-      : 'session/load';
-    const resumed = await this.client.connection.agent.request(method, {
-      sessionId: resumeId,
-      cwd,
-      mcpServers,
-    });
-    this.requireOpen();
-    if (resumed.configOptions) this.configOptions = resumed.configOptions;
   }
 
   protected override async diagnoseOpenError(error: unknown): Promise<Error> {

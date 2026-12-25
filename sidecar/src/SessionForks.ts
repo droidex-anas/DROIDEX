@@ -1,12 +1,14 @@
+import { harnessNames, ULTRACODE_UNSUPPORTED } from './providers/harnessNames.js';
 import { branchConversation, BRANCH_CONTEXT_EVENTS, formatBranchPrompt } from './branchPrompt.js';
 import { loadSessionTranscriptWindow, resolveSessionChain } from './history.js';
-import type {
-  ClientCommand,
-  ServerEvent,
-  SessionLineage,
-  SessionSummary,
-  TranscriptEvent,
-  ProviderKind,
+import {
+  HARNESSES,
+  type ClientCommand,
+  type ServerEvent,
+  type SessionLineage,
+  type SessionSummary,
+  type TranscriptEvent,
+  type ProviderKind,
 } from '@droidex/protocol';
 import type { LiveSession, SessionBranch, SessionCreateCommand } from './SessionLifecycle.js';
 import type { SessionFileChange } from './sessionFileCache.js';
@@ -76,8 +78,8 @@ export class SessionForks {
         forkedAt: Date.now(),
       };
       const provider = command.provider ?? source.provider;
-      if (command.ultracode !== undefined && provider !== 'claude')
-        throw new Error('Ultracode is only supported for Claude Code chats.');
+      if (command.ultracode !== undefined && !HARNESSES[provider].models.ultracode)
+        throw new Error(ULTRACODE_UNSUPPORTED);
       if (provider === source.provider && !this.isStreaming(source)) {
         copy = await this.copyConversation(command, source, lineage);
       } else {
@@ -164,10 +166,9 @@ export class SessionForks {
     lineage: SessionLineage,
   ): Promise<ProviderForkHandle> {
     const live = this.d.registry.getLive(source.appSessionId);
-    const seeded =
-      source.provider === 'devin' || source.provider === 'opencode'
-        ? await this.transcriptForkSeed(source, command.forkPointId)
-        : undefined;
+    const seeded = HARNESSES[source.provider].seedsForks
+      ? await this.transcriptForkSeed(source, command.forkPointId)
+      : undefined;
     this.requireUnchanged(source, live);
     let transcript = seeded?.transcript ?? null;
     const handle = await this.d.provider(source.provider).fork({
@@ -238,7 +239,7 @@ export class SessionForks {
     source: SessionSummary,
     forkPointId?: string,
   ): Promise<{ transcript: ForkedTranscript; seed: string }> {
-    const providerName = source.provider === 'opencode' ? 'OpenCode' : 'Devin';
+    const providerName = harnessNames[source.provider];
     let stored: string;
     try {
       stored = await this.d.readTranscript(source.appSessionId);

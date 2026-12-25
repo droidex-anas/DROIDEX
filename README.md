@@ -191,6 +191,7 @@ the [architecture overview](docs/architecture.md).
 
 - [Architecture overview](docs/architecture.md)
 - [Agent setup notes](docs/agents.md)
+- [Adding a harness](docs/adding-a-harness.md)
 - [Projects](docs/projects.md)
 - [Library and memory](docs/library-memory.md)
 - [Automations](docs/automations.md)

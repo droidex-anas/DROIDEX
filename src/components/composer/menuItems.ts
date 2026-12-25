@@ -1,4 +1,10 @@
-import type { CanvasFrame, CatalogListing, ProviderKind, SkillInfo } from '@droidex/protocol';
+import {
+  HARNESSES,
+  type CanvasFrame,
+  type CatalogListing,
+  type ProviderKind,
+  type SkillInfo,
+} from '@droidex/protocol';
 import {
   menuMatchRank,
   menuNameMatchRank,
@@ -364,14 +370,6 @@ export function chipNamedBy(trigger: ComposerTrigger, menu: ComposerMenu): MenuI
   return null;
 }
 
-const HARNESS_COMMAND_LABELS: Record<ProviderKind, string> = {
-  droid: 'Droid commands',
-  claude: 'Claude commands',
-  codex: 'Codex commands',
-  devin: 'Devin commands',
-  opencode: 'OpenCode commands',
-};
-
 function slashSections(
   query: string,
   provider: ProviderKind,
@@ -380,7 +378,7 @@ function slashSections(
 ): Section[] {
   return orderByRank(query, [
     ...section(
-      HARNESS_COMMAND_LABELS[provider],
+      `${HARNESSES[provider].shortName} commands`,
       [group(rankHarnessCommands(query, commands, catalog), query)],
       query,
     ),

@@ -1,8 +1,7 @@
-import type { BotSnapshot, ProviderKind } from '@droidex/protocol';
+import { BOT_HARNESSES, type BotSnapshot, type ProviderKind } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import type { AgentStatus, AgentStatuses } from '../../onboarding/agents';
 import { signedIn } from '../accounts';
-import { BOT_AGENTS } from '../kit/botAgents';
 
 const STATUS_WORD: Record<AgentStatus['state'], string> = {
   checking: 'Checking',
@@ -26,7 +25,7 @@ export function statusWord(
 const LOOKING = 'Let me see who’s here.';
 
 function stillLooking(statuses: AgentStatuses): boolean {
-  return BOT_AGENTS.some((agent) => statuses[agent].state === 'checking');
+  return BOT_HARNESSES.some((agent) => statuses[agent].state === 'checking');
 }
 
 /** What the bot says when none of the team can do its thinking. */

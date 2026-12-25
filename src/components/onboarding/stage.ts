@@ -46,6 +46,8 @@ const HERO_Y = 136;
 const ROW_SIZE = 112;
 const ROW_GAP = 24;
 const ROW_Y = 536;
+// A longer row shrinks to this, clear of the board's edges.
+const ROW_WIDTH = 656;
 // Installing lights a mark to here; signing in lights the rest.
 const INSTALLED_FILL = 0.6;
 // Install output has no known length, so the fill only approaches
@@ -70,14 +72,17 @@ function hero(shape: Figure['shape'], { fill, shimmer }: AgentProgress = FULL): 
 }
 
 function row(agents: readonly ProviderKind[], look: (agent: ProviderKind) => Partial<Figure>) {
-  const width = agents.length * ROW_SIZE + (agents.length - 1) * ROW_GAP;
+  const fullWidth = agents.length * ROW_SIZE + (agents.length - 1) * ROW_GAP;
+  const scale = Math.min(1, ROW_WIDTH / fullWidth);
+  const size = ROW_SIZE * scale;
+  const width = fullWidth * scale;
   const left = BOARD_CENTER_X - width / 2;
   return agents.map(
     (agent, index): Figure => ({
       shape: agent,
-      x: left + index * (ROW_SIZE + ROW_GAP),
-      y: ROW_Y,
-      size: ROW_SIZE,
+      x: left + index * (ROW_SIZE + ROW_GAP) * scale,
+      y: ROW_Y + (ROW_SIZE - size) / 2,
+      size,
       strength: 0.9,
       ...FULL,
       ...look(agent),

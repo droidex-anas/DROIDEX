@@ -10,7 +10,7 @@ import {
 } from '@droidex/protocol';
 import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { readFactoryDefaults } from '../history.js';
-import { harnessNames } from '../providers/providerKind.js';
+import { harnessNames } from '../providers/harnessNames.js';
 import type { ChatStartInput } from './sessionStartTool.js';
 
 export const AUTONOMY_ORDER: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];

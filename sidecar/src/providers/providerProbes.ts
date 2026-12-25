@@ -1,4 +1,10 @@
-import type { ModelInfo, ProviderStatus, SkillInfo, ProviderKind } from '@droidex/protocol';
+import {
+  HARNESSES,
+  type ModelInfo,
+  type ProviderStatus,
+  type SkillInfo,
+  type ProviderKind,
+} from '@droidex/protocol';
 
 // Readiness comes back as soon as the CLI answers. A catalog that takes longer
 // follows through `publishItems` from the same process, each call carrying
@@ -15,13 +21,12 @@ export type ProviderProbeMap = ReadonlyMap<ProviderKind, ProviderProbe>;
 // writing after the harness has removed it.
 export const NO_PROVIDER_PROBES: ProviderProbeMap = new Map();
 
-// Claude Code and Codex start and list their models without a sign-in, since
-// their own config may name a gateway, so ready alone does not mean signed in:
-// one that is names its account.
+// Some harnesses start and list their models without a sign-in, since their own
+// config may name a gateway, so there ready alone does not mean signed in: one
+// that is names its account.
 export function isSignedIn(status: ProviderStatus | undefined): boolean {
   if (status?.readiness !== 'ready') return false;
-  const namesAccount = status.provider === 'claude' || status.provider === 'codex';
-  return !namesAccount || status.accountLabel !== undefined;
+  return !HARNESSES[status.provider].signIn.reportsAccount || status.accountLabel !== undefined;
 }
 
 // One bounded piece of startup work. `schedule` arms the timer; `request` marks

@@ -11,7 +11,7 @@ import type {
   projectFileEntrySchema,
   projectEventSchema,
 } from './wire/projects.js';
-import type { ProviderKind } from './providers.js';
+import type { ProviderKind } from './harnesses.js';
 
 /** Where a task stands, as the Project's Plan shows it. */
 export const PROJECT_TASK_STATES = [

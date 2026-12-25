@@ -2,25 +2,19 @@ import {
   PROVIDER_LABELS,
   providerUnavailableReason,
 } from '../../features/providers/providerIdentity';
-import type {
-  EnvironmentReport,
-  HarnessCliState,
-  HarnessInstallSource,
-  InstallChannel,
-  ProviderKind,
-  ProviderStatus,
+import {
+  HARNESSES,
+  PROVIDER_KINDS,
+  type EnvironmentReport,
+  type HarnessCliState,
+  type HarnessInstallSource,
+  type InstallChannel,
+  type ProviderKind,
+  type ProviderStatus,
 } from '@droidex/protocol';
 
 // The agents setup offers, in the order it lists them.
-export const AGENTS: readonly ProviderKind[] = ['droid', 'claude', 'codex', 'devin', 'opencode'];
-
-export const AGENT_MAKERS: Record<ProviderKind, string> = {
-  droid: 'Factory',
-  claude: 'Anthropic',
-  codex: 'OpenAI',
-  devin: 'Cognition',
-  opencode: 'Anomaly',
-};
+export const AGENTS = PROVIDER_KINDS;
 
 export interface AgentInstall {
   path?: string;
@@ -72,6 +66,7 @@ export function harnessStatus(
     ...(cli?.installed ? { path: cli.path, source: SOURCE_LABELS[cli.source] } : {}),
     ...(version ? { version } : {}),
   };
+  const { readyAccount } = HARNESSES[status.provider].signIn;
   switch (status.readiness) {
     case 'missing':
       return { state: 'missing' };
@@ -82,8 +77,7 @@ export function harnessStatus(
       return { state: 'signin', install, canRun: false };
     case 'ready':
       if (status.accountLabel) return { state: 'ready', install, account: status.accountLabel };
-      if (status.provider === 'devin')
-        return { state: 'ready', install, account: 'Cognition account' };
+      if (readyAccount) return { state: 'ready', install, account: readyAccount };
       return { state: 'signin', install, canRun: true };
   }
 }
@@ -139,61 +133,21 @@ export interface InstallOption {
   command: string;
 }
 
-// Each agent's documented installers, matching the commands the sidecar runs
-// (CliInstaller for Droid, harnessCli for Claude Code and Codex). Codex
-// publishes no install script.
-const INSTALL_OPTIONS: Record<ProviderKind, InstallOption[]> = {
-  droid: [
-    {
-      channel: 'script',
-      label: 'Official installer',
-      command: 'curl -fsSL https://app.factory.ai/cli | sh',
-    },
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask droid' },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @factory/cli' },
-  ],
-  claude: [
-    {
-      channel: 'script',
-      label: 'Native installer',
-      command: 'curl -fsSL https://claude.ai/install.sh | bash',
-    },
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask claude-code' },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @anthropic-ai/claude-code' },
-  ],
-  codex: [
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask codex' },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @openai/codex' },
-  ],
-  devin: [
-    {
-      channel: 'script',
-      label: 'Official installer',
-      command: 'curl -fsSL https://cli.devin.ai/install.sh | bash',
-    },
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask devin-cli' },
-  ],
-  opencode: [
-    {
-      channel: 'script',
-      label: 'Official installer',
-      command: 'curl -fsSL https://opencode.ai/v2/install | bash',
-    },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @opencode/cli' },
-    {
-      channel: 'brew',
-      label: 'Homebrew',
-      command: 'brew install anomalyco/tap/opencode-v2',
-    },
-  ],
-};
-
 // The installers this Mac can run for an agent, in the order setup offers them.
 export function installOptions(
   agent: ProviderKind,
   available: readonly InstallChannel[],
 ): InstallOption[] {
-  return INSTALL_OPTIONS[agent].filter((option) => available.includes(option.channel));
+  return HARNESSES[agent].cli.installers
+    .filter(({ channel }) => available.includes(channel))
+    .map((installer) => ({
+      channel: installer.channel,
+      label: installer.label,
+      command:
+        installer.channel === 'script'
+          ? `curl -fsSL ${installer.url} | ${installer.shell}`
+          : installer.command,
+    }));
 }
 
 // The picked installer while it is still offered, else the first one offered.

@@ -1,4 +1,4 @@
-import type { ModelInfo, ProviderKind } from '@droidex/protocol';
+import { HARNESSES, type ModelInfo, type ProviderKind } from '@droidex/protocol';
 
 // Fast mode is the speed-for-usage trade a harness offers on a chat. It is the
 // mode the app asked for, never a claim about the speed actually delivered, so
@@ -7,9 +7,9 @@ import type { ModelInfo, ProviderKind } from '@droidex/protocol';
 export const FAST_MODE_LABEL = 'Fast mode';
 export const FAST_MODE_HINT = '1.5x speed · Uses your limits faster';
 
-/** Claude Code and Codex are the harnesses with a separate fast-mode toggle. */
+/** Whether the harness has a separate fast-mode toggle. */
 export function offersFastMode(provider: ProviderKind | undefined): boolean {
-  return provider === 'claude' || provider === 'codex';
+  return provider !== undefined && HARNESSES[provider].models.fastMode;
 }
 
 /**

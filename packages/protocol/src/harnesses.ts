@@ -1,0 +1,485 @@
+import type { InstallChannel } from './environment.js';
+import type { Autonomy, ReasoningEffort } from './sessions.js';
+
+/**
+ * Every harness, in the order the pickers list them. A session is bound to one
+ * when it is created and never changes afterwards.
+ */
+export const PROVIDER_KINDS = ['droid', 'claude', 'codex', 'devin', 'opencode'] as const;
+export type ProviderKind = (typeof PROVIDER_KINDS)[number];
+
+/** One documented way to install a harness's CLI. */
+export type HarnessInstaller =
+  | { channel: 'script'; label: string; url: string; shell: 'sh' | 'bash' }
+  | { channel: Exclude<InstallChannel, 'script'>; label: string; command: string };
+
+/** What Bot gives each role on a harness, and where the harness stands in its lists. */
+export interface HarnessBot {
+  /** Its place when Bot picks an agent for work, or the one Bot itself runs on. */
+  routeOrder: number;
+  /** What a user may call it besides its id and name. */
+  aliases: readonly string[];
+  /** What Bot says as the harness joins during its welcome. */
+  welcome: string;
+  /** Null when only Bot's children can run here. */
+  home: { scope: string; welcome: string } | null;
+  readerScope: string;
+  writerScope: string;
+  /** Whether a child that only reads gets the browser and computer use. */
+  readerUsesAgentTools: boolean;
+  /** Whether a writer's commands start in a sandbox, which the harness asks to leave. */
+  sandbox: boolean;
+}
+
+export interface HarnessProjects {
+  /** Whether it can run a read-only rescue on another worker's transcript. */
+  rescue: boolean;
+  /** Whether a command reported without a folder is known to run in the worktree. */
+  runsInWorktree: boolean;
+}
+
+/** How the shared ACP provider runs a harness. `initialize` decides everything else. */
+export interface AcpRuntime {
+  kind: 'acp';
+  /** Older versions are refused with a message that names this one. */
+  minimumVersion: string | null;
+  /** The harness's own values for Auto and Spec. */
+  modes: { auto: string; spec: string };
+  /** Options DROIDEX sets before every prompt and refuses to run without. */
+  pinnedOptions: Readonly<Record<string, string>>;
+  /** Sent as `_meta` each time a session opens. */
+  sessionMeta: Readonly<Record<string, unknown>> | null;
+  /**
+   * For a version that offers no option for the effort: the flag that fixes it at
+   * launch, and what it takes. A change then restarts the process and loads the
+   * chat again. Null when the effort is always an option.
+   */
+  launchEffort: { flag: string; levels: readonly ReasoningEffort[] } | null;
+  /** Sign-in methods that use a login already on this machine and never start one. */
+  storedLogins: readonly string[];
+  /** Whether it runs the MCP servers DROIDEX passes it as commands, not only by URL. */
+  commandMcpServers: boolean;
+  /** Variables that turn its approvals off. The process starts without them. */
+  clearedEnv: readonly string[];
+  /** Where a tool call's `_meta` keeps the tool's own name. Null when it sends none. */
+  toolNameMeta: readonly string[] | null;
+  /** The tool that calls every MCP tool for the model, and where its input names the one it calls. */
+  mcpDispatcher: { name: string; tool: string; input: string } | null;
+  /**
+   * A request of its own that asks to leave planning, for a harness that does not
+   * use `session/request_permission`. It carries `planContent` and takes the
+   * outcome `approved` or `cancelled`.
+   */
+  planRequest: string | null;
+  /** Slash commands that would go around a DROIDEX control. They are neither offered nor sent. */
+  hiddenCommands: readonly string[];
+}
+
+/**
+ * Everything DROIDEX knows about a harness before it starts. A capability the
+ * harness lacks is `false` or `null`, and the UI hides it.
+ * docs/adding-a-harness.md explains how to fill one in.
+ */
+export interface HarnessDefinition {
+  name: string;
+  /** Fits the harness row of the model pickers. */
+  shortName: string;
+  maker: string;
+  /** A key of `MARK_PATHS` in ModelIcon.tsx. */
+  mark: string;
+  /** Lights a new chat's artwork. */
+  artColor: string;
+  /** Its place in lists that do not start with Droid: the Library, session import and Bot. */
+  listOrder: number;
+  cli: {
+    command: string;
+    /** An environment variable that names the binary to use instead. */
+    pathEnv: string;
+    /** Folders under the home folder its installers use. */
+    homeBins: readonly string[];
+    /** What starts it for a chat. Null when an SDK builds the arguments. */
+    launchArgs: readonly string[] | null;
+    /** What a native install runs to update itself. */
+    updateArgs: readonly string[];
+    installers: readonly HarnessInstaller[];
+    /** What picks a chat back up in a terminal, up to the id. */
+    resume: string;
+    /** Whether that id is the harness's own rather than the one DROIDEX pinned. */
+    resumesByOwnId: boolean;
+  };
+  signIn: {
+    command: string;
+    /** Completes "Sign in to …". */
+    account: string;
+    /** Whether a ready status without an account can mean signed out, as behind a gateway. */
+    reportsAccount: boolean;
+    /** What setup calls the account when ready means signed in. Null when setup cannot tell. */
+    readyAccount: string | null;
+  };
+  usage: {
+    /** Where the user manages it. */
+    url: string;
+    /** Whether the harness reports how much of a plan is left. */
+    planLimits: boolean;
+  };
+  models: {
+    fastMode: boolean;
+    ultracode: boolean;
+    contextWindow: boolean;
+    /** Whether it knows a small model of its own to ask when the user picks none. */
+    small: boolean;
+  };
+  autonomy: {
+    /** Whether any of its modes asks before an edit. */
+    asksBeforeEdits: boolean;
+    /** Whether it can plan before it acts. */
+    specMode: boolean;
+    /** What a level means here in particular. */
+    notes: Readonly<Partial<Record<Autonomy, string>>>;
+  };
+  /** Whether it can answer one question without tools or a chat left behind. */
+  answersQuestions: boolean;
+  voice: boolean;
+  /** Whether it loads tool definitions only when a chat needs them. */
+  defersTools: boolean;
+  /** Where a Design chat's guidance goes: with its launch, or with the canvas tools. */
+  designGuidance: 'launch' | 'tools';
+  /** Whether a copied chat may start from DROIDEX's transcript instead of the harness's own copy. */
+  seedsForks: boolean;
+  /** Whether a resumed session counts its usage from zero again. */
+  restartsUsage: boolean;
+  /** Null when it has no place for the memory header. `note` describes its Library-only switch. */
+  library: { note: string } | null;
+  /** Null when its own saved sessions cannot be imported. */
+  sessionImport: { label: string; order: number } | null;
+  bot: HarnessBot | null;
+  projects: HarnessProjects | null;
+  /** `own` has a provider under sidecar/src/providers; `acp` needs none. */
+  runtime: { kind: 'own' } | AcpRuntime;
+}
+
+const GATED_WRITER =
+  'Its own worktree, or the folder itself outside Git, every step decided by DROIDEX before it runs, no sandbox';
+const GATED_HOME = 'Its own folder, every step decided by DROIDEX before it runs, no sandbox';
+const SANDBOXED =
+  'Workspace-write sandbox in its own folder, every step out of it decided by DROIDEX';
+
+export const HARNESSES = {
+  droid: {
+    name: 'Droid',
+    shortName: 'Droid',
+    maker: 'Factory',
+    mark: 'factory',
+    artColor: '#ee6018',
+    listOrder: 3,
+    cli: {
+      command: 'droid',
+      pathEnv: 'DROID_PATH',
+      homeBins: ['.factory/bin'],
+      launchArgs: null,
+      updateArgs: ['update'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Official installer',
+          url: 'https://app.factory.ai/cli',
+          shell: 'sh',
+        },
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask droid' },
+        { channel: 'npm', label: 'npm', command: 'npm install -g @factory/cli' },
+      ],
+      resume: 'droid -r ',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'droid',
+      account: 'your Factory account',
+      reportsAccount: false,
+      readyAccount: null,
+    },
+    usage: { url: 'https://app.factory.ai/settings/usage', planLimits: true },
+    models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: true,
+      notes: { high: "Droid's safety checks can still ask." },
+    },
+    answersQuestions: true,
+    voice: false,
+    defersTools: true,
+    designGuidance: 'launch',
+    seedsForks: false,
+    restartsUsage: false,
+    library: { note: 'Routes new notes and facts through DROIDEX Library tools.' },
+    sessionImport: { label: 'Droid CLI', order: 4 },
+    bot: {
+      routeOrder: 3,
+      aliases: [],
+      welcome: 'Droid’s in. This will be fun.',
+      home: { scope: GATED_HOME, welcome: 'Droid it is. Plenty to choose from.' },
+      readerScope:
+        'Read/Grep/Glob/LS and web, autonomy off, Bot-only Factory home (droidex-bot reader)',
+      writerScope: GATED_WRITER,
+      readerUsesAgentTools: true,
+      sandbox: false,
+    },
+    projects: { rescue: true, runsInWorktree: true },
+    runtime: { kind: 'own' },
+  },
+  claude: {
+    name: 'Claude Code',
+    shortName: 'Claude',
+    maker: 'Anthropic',
+    mark: 'claude',
+    artColor: '#d97757',
+    listOrder: 1,
+    cli: {
+      command: 'claude',
+      pathEnv: 'CLAUDE_PATH',
+      homeBins: ['.claude/local'],
+      launchArgs: null,
+      updateArgs: ['update'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Native installer',
+          url: 'https://claude.ai/install.sh',
+          shell: 'bash',
+        },
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask claude-code' },
+        { channel: 'npm', label: 'npm', command: 'npm install -g @anthropic-ai/claude-code' },
+      ],
+      resume: 'claude --resume ',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'claude',
+      account: 'your Anthropic account',
+      reportsAccount: true,
+      readyAccount: null,
+    },
+    usage: { url: 'https://claude.ai/settings/usage', planLimits: true },
+    models: { fastMode: true, ultracode: true, contextWindow: true, small: true },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: true,
+      notes: { medium: "Auto uses Claude Code's classifier." },
+    },
+    answersQuestions: true,
+    voice: false,
+    defersTools: true,
+    designGuidance: 'launch',
+    seedsForks: false,
+    restartsUsage: true,
+    library: {
+      note: 'Disables Claude auto-memory in DROIDEX chats (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1).',
+    },
+    sessionImport: { label: 'Claude Code', order: 1 },
+    bot: {
+      routeOrder: 2,
+      aliases: ['claude-code'],
+      welcome: 'Claude Code’s in. Glad to have you.',
+      home: { scope: GATED_HOME, welcome: 'Claude Code it is. Oh, that’s nice in here.' },
+      readerScope: 'Read/Glob/Grep and web, strict MCP (droidex-bot reader)',
+      writerScope: GATED_WRITER,
+      readerUsesAgentTools: true,
+      sandbox: false,
+    },
+    projects: { rescue: true, runsInWorktree: true },
+    runtime: { kind: 'own' },
+  },
+  codex: {
+    name: 'Codex',
+    shortName: 'Codex',
+    maker: 'OpenAI',
+    mark: 'openai',
+    artColor: '#6e8bff',
+    listOrder: 2,
+    cli: {
+      command: 'codex',
+      pathEnv: 'CODEX_PATH',
+      homeBins: [],
+      launchArgs: ['app-server'],
+      updateArgs: ['update'],
+      installers: [
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask codex' },
+        { channel: 'npm', label: 'npm', command: 'npm install -g @openai/codex' },
+      ],
+      resume: 'codex resume ',
+      resumesByOwnId: true,
+    },
+    signIn: {
+      command: 'codex login',
+      account: 'your OpenAI account',
+      reportsAccount: true,
+      readyAccount: null,
+    },
+    usage: { url: 'https://chatgpt.com/codex/settings/usage', planLimits: true },
+    models: { fastMode: true, ultracode: false, contextWindow: false, small: true },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: false,
+      notes: {
+        off: 'Approvals update now; native sandbox changes on the next turn.',
+        low: 'Approvals update now; native sandbox changes on the next turn.',
+        medium: 'Approvals update now; native sandbox changes on the next turn.',
+        high: 'Approvals update now; native sandbox changes on the next turn.',
+      },
+    },
+    answersQuestions: true,
+    voice: true,
+    defersTools: true,
+    designGuidance: 'launch',
+    seedsForks: false,
+    restartsUsage: false,
+    library: { note: 'Turns off Codex built-in thread memory in DROIDEX chats.' },
+    sessionImport: { label: 'Codex', order: 2 },
+    bot: {
+      routeOrder: 1,
+      aliases: [],
+      welcome: 'Codex is in. Good to see you.',
+      home: { scope: SANDBOXED, welcome: 'Codex it is. I can work with this.' },
+      readerScope:
+        'Read-only sandbox and web search, approvals never, outside MCP servers off (droidex-bot reader)',
+      writerScope: SANDBOXED,
+      readerUsesAgentTools: true,
+      sandbox: true,
+    },
+    projects: { rescue: true, runsInWorktree: false },
+    runtime: { kind: 'own' },
+  },
+  devin: {
+    name: 'Devin',
+    shortName: 'Devin',
+    maker: 'Cognition',
+    mark: 'devin',
+    artColor: '#d8d4cf',
+    listOrder: 5,
+    cli: {
+      command: 'devin',
+      pathEnv: 'DEVIN_PATH',
+      homeBins: [],
+      launchArgs: ['acp'],
+      updateArgs: ['update'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Official installer',
+          url: 'https://cli.devin.ai/install.sh',
+          shell: 'bash',
+        },
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask devin-cli' },
+      ],
+      resume: 'devin --resume ',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'devin auth login',
+      account: 'your Cognition account',
+      reportsAccount: false,
+      readyAccount: 'Cognition account',
+    },
+    usage: { url: 'https://app.devin.ai', planLimits: false },
+    models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
+    autonomy: {
+      asksBeforeEdits: false,
+      specMode: true,
+      notes: {
+        off: 'Devin accepts file edits in both modes; it has no mode that asks before edits.',
+        low: 'Devin accepts file edits in both modes; it has no mode that asks before edits.',
+      },
+    },
+    // Its agents have tools, but for one that takes no model.
+    answersQuestions: false,
+    voice: false,
+    defersTools: true,
+    designGuidance: 'launch',
+    seedsForks: true,
+    restartsUsage: true,
+    library: null,
+    sessionImport: null,
+    bot: {
+      routeOrder: 5,
+      aliases: [],
+      welcome: 'Devin’s in. Nice to have you.',
+      home: null,
+      readerScope: 'Ask mode, every command refused (droidex-bot reader)',
+      writerScope: GATED_WRITER,
+      // Its read-only mode calls only tools that say they are read-only, and these act.
+      readerUsesAgentTools: false,
+      sandbox: false,
+    },
+    projects: { rescue: false, runsInWorktree: true },
+    runtime: { kind: 'own' },
+  },
+  opencode: {
+    name: 'OpenCode',
+    shortName: 'OpenCode',
+    maker: 'Anomaly',
+    mark: 'opencode',
+    artColor: '#cfcecd',
+    listOrder: 4,
+    cli: {
+      command: 'opencode',
+      pathEnv: 'OPENCODE_PATH',
+      homeBins: ['.opencode/bin'],
+      launchArgs: ['acp'],
+      // `update` is only its alias.
+      updateArgs: ['upgrade'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Official installer',
+          url: 'https://opencode.ai/v2/install',
+          shell: 'bash',
+        },
+        { channel: 'npm', label: 'npm', command: 'npm install -g @opencode/cli' },
+        {
+          channel: 'brew',
+          label: 'Homebrew',
+          command: 'brew install anomalyco/tap/opencode-v2',
+        },
+      ],
+      resume: 'opencode --session ',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'opencode auth login',
+      account: 'a model provider',
+      reportsAccount: false,
+      readyAccount: null,
+    },
+    usage: { url: 'https://opencode.ai/console', planLimits: false },
+    models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: true,
+      notes: {
+        off: 'OpenCode asks before file edits and commands.',
+        low: 'OpenCode auto-approves file edits; commands and other actions still ask.',
+        medium: 'OpenCode auto-approves file edits; commands and other actions still ask.',
+        high: 'OpenCode auto-approves file edits and commands; mode switches still ask.',
+      },
+    },
+    answersQuestions: true,
+    voice: false,
+    defersTools: false,
+    designGuidance: 'tools',
+    seedsForks: true,
+    restartsUsage: true,
+    library: { note: 'Keeps OpenCode sessions aligned with DROIDEX Library.' },
+    sessionImport: { label: 'OpenCode', order: 3 },
+    bot: {
+      routeOrder: 4,
+      aliases: ['open code', 'open-code'],
+      welcome: 'OpenCode’s in. Come on over.',
+      home: null,
+      readerScope: 'Read/glob/grep/list and web, all else denied (droidex-bot reader)',
+      writerScope: GATED_WRITER,
+      readerUsesAgentTools: true,
+      sandbox: false,
+    },
+    projects: { rescue: true, runsInWorktree: false },
+    runtime: { kind: 'own' },
+  },
+} as const satisfies Record<ProviderKind, HarnessDefinition>;

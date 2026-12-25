@@ -508,6 +508,11 @@ to `smart`, and high to `bypass`. Devin has no mode that asks before edits.
 Always-allow grants are scoped to the tool identity and exact ACP action payload;
 plan exits and requests without raw input cannot create reusable grants.
 
+Each harness has one definition, in `packages/protocol/src/harnesses.ts`. One whose
+`runtime` is `acp` has no provider of its own: `AcpHarnessProvider`
+(`sidecar/src/providers/acp/`) runs it from that definition and from what the CLI
+answers to `initialize`. [Adding a harness](adding-a-harness.md) covers both.
+
 OpenCode runs `opencode acp` over stdio through the official ACP SDK. Resolution uses
 `OPENCODE_PATH`, then PATH, then `~/.opencode/bin/opencode`,
 `/opt/homebrew/bin/opencode`, `/usr/local/bin/opencode` and

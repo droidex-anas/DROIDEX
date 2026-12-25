@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Folder, Spinner } from '@droidex/icons';
 import {
+  HARNESSES,
   parseNativeSessionLookup,
   type NativeImportProvider,
   type NativeSessionCandidate,
   type NativeSessionExactLookup,
 } from '@droidex/protocol';
-import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { useNativeSessionImport } from '../hooks/useNativeSessionImport';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import {
+  IMPORT_HARNESSES,
   formatCheckedHarnesses,
   listNativeSessions,
   nativeSessionKey,
@@ -27,10 +28,11 @@ type HarnessFilter = 'all' | NativeImportProvider;
 
 const HARNESS_SEGMENTS: readonly Segment<HarnessFilter>[] = [
   { value: 'all', label: 'All harnesses', text: 'All' },
-  { value: 'claude', label: PROVIDER_LABELS.claude, text: 'Claude' },
-  { value: 'codex', label: PROVIDER_LABELS.codex, text: 'Codex' },
-  { value: 'opencode', label: PROVIDER_LABELS.opencode, text: 'OpenCode' },
-  { value: 'droid', label: nativeSourceLabel('droid'), text: 'Droid' },
+  ...IMPORT_HARNESSES.map((provider) => ({
+    value: provider,
+    label: nativeSourceLabel(provider),
+    text: HARNESSES[provider].shortName,
+  })),
 ];
 
 const QUERY_DEBOUNCE_MS = 120;
@@ -43,7 +45,7 @@ function footerSummary(loading: boolean, count: number, isExactLookup: boolean):
     return 'Direct ID lookup';
   }
   if (count > 0) return `${String(count)} ${count === 1 ? 'session' : 'sessions'}`;
-  return 'Claude Code, Codex, OpenCode, Droid CLI';
+  return IMPORT_HARNESSES.map(nativeSourceLabel).join(', ');
 }
 
 export default function ImportSessionPalette() {

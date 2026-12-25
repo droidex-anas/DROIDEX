@@ -1,6 +1,6 @@
 import {
   DROID_PROFILES,
-  PROVIDER_KINDS,
+  PROJECT_HARNESSES,
   catalogModel,
   type DroidProfile,
   type ModelInfo,
@@ -27,7 +27,6 @@ import {
   checkReview,
   nextWorkerId,
   MAX_WAKE_MINUTES,
-  projectHarnessNames as names,
   unsettledStartText,
   type ProjectService,
 } from './ProjectService.js';
@@ -48,6 +47,7 @@ import type {
   QueuedWorkerLaunch,
   WakeRequest,
 } from './types.js';
+import { harnessNames as names } from '../providers/harnessNames.js';
 
 type Pending = { requestId: string; summary: string } & (
   | { kind: 'permission'; gate: Exclude<ApprovalGate, 'none'> }
@@ -139,7 +139,7 @@ const line = (max: number) =>
   bounded(max)
     .min(1)
     .refine((value) => /^(?=.*\S)[^\r\n\u2028\u2029]+$/.test(value), 'Write one line.');
-const harness = z.enum(PROVIDER_KINDS);
+const harness = z.enum(PROJECT_HARNESSES);
 const profileInput = z.enum(['main', ...DROID_PROFILES]).optional();
 const worker = workerId.optional();
 const startInput = z.object({

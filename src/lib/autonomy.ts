@@ -1,4 +1,4 @@
-import type { Autonomy, ProviderKind } from '@droidex/protocol';
+import { harnessDefinition, type Autonomy, type ProviderKind } from '@droidex/protocol';
 import { getLocalStorage } from './localStorage';
 
 // The four autonomy levels are the app's four permission modes, in one
@@ -31,18 +31,7 @@ export function autonomyConsequence(
   provider: ProviderKind | undefined,
   level: Autonomy,
 ): string | undefined {
-  if (provider === 'claude' && level === 'medium') return "Auto uses Claude Code's classifier.";
-  if (provider === 'codex') return 'Approvals update now; native sandbox changes on the next turn.';
-  if (provider === 'devin' && (level === 'off' || level === 'low'))
-    return 'Devin accepts file edits in both modes; it has no mode that asks before edits.';
-  if (provider === 'opencode' && level === 'off')
-    return 'OpenCode asks before file edits and commands.';
-  if (provider === 'opencode' && (level === 'low' || level === 'medium'))
-    return 'OpenCode auto-approves file edits; commands and other actions still ask.';
-  if (provider === 'opencode' && level === 'high')
-    return 'OpenCode auto-approves file edits and commands; mode switches still ask.';
-  if (provider === 'droid' && level === 'high') return "Droid's safety checks can still ask.";
-  return undefined;
+  return provider && harnessDefinition(provider).autonomy.notes[level];
 }
 
 const DEFAULT_AUTONOMY_STORAGE_KEY = 'droid-default-autonomy';

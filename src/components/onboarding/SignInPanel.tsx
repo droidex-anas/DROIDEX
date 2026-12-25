@@ -1,14 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import { CircleCheckFilled, KeyRound } from '@droidex/icons';
-import {
-  PROVIDER_LABELS,
-  PROVIDER_SIGN_IN_COMMANDS,
-} from '../../features/providers/providerIdentity';
-import type { ProviderKind } from '@droidex/protocol';
+import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
+import { HARNESSES, type ProviderKind } from '@droidex/protocol';
 import { Expand } from '../transcript/primitives';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
-import { AGENT_MAKERS, type AgentInstall, type AgentStatus } from './agents';
+import type { AgentInstall, AgentStatus } from './agents';
 import { CommandLine } from './CommandLine';
 import { recheckAgents } from './useAgentSetup';
 
@@ -101,7 +98,7 @@ export function SignIn({
   onSkip: () => void;
 }) {
   const label = PROVIDER_LABELS[agent];
-  const account = agent === 'opencode' ? 'a model provider' : `your ${AGENT_MAKERS[agent]} account`;
+  const { account } = HARNESSES[agent].signIn;
   const [showKey, setShowKey] = useState(false);
   // The status the last check started from: a new status object means its
   // answer arrived, so the check is over without a flag to reset.
@@ -125,7 +122,7 @@ export function SignIn({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-body text-secondary">{intro}</p>
-      <CommandLine command={PROVIDER_SIGN_IN_COMMANDS[agent]} />
+      <CommandLine command={HARNESSES[agent].signIn.command} />
       <div className="flex h-8 items-center gap-2">
         <Button
           variant="primary"

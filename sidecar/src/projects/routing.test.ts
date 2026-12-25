@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ProviderKind } from '@droidex/protocol';
-import { harnessNames } from '../providers/providerKind.js';
+import { mapHarnesses, type ProviderKind } from '@droidex/protocol';
+import { harnessNames } from '../providers/harnessNames.js';
 import { parsePlan, parseTeam, type Parsed } from './formats.js';
 import { routeTask } from './routing.js';
 
@@ -46,6 +46,7 @@ function team(lines = '') {
 }
 
 const availability: Input['availability'] = {
+  ...mapHarnesses(() => ({ readiness: 'missing' as const })),
   claude: { readiness: 'ready', defaultModel: 'claude-opus-5-5' },
   codex: { readiness: 'ready', defaultModel: 'gpt-6.1-sol' },
   droid: { readiness: 'ready', defaultModel: 'gpt-6-luna' },

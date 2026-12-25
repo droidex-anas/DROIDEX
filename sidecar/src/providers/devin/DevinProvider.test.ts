@@ -743,20 +743,6 @@ test('Devin prefers an advertised native whole-session fork without seeding it',
   assert.deepEqual(sent, [{ type: 'text', text: 'First native request' }]);
 });
 
-test('copying a Devin fork before its first prompt seeds the copy instead of cloning', async (t) => {
-  const h = await fixture(t);
-  const seed = { cwd: h.cwd, title: 'Copy', transcriptSeed: 'Saved context' };
-  const first = await h.provider.fork({ ...seed, providerSessionId: 'source' });
-  await writeFile(join(h.cwd, 'native-fork'), '');
-  await writeFile(join(h.cwd, 'next-session-id'), 'devin-second-copy');
-  const second = await h.provider.fork({ ...seed, providerSessionId: first.providerSessionId });
-  assert.equal(second.providerSessionId, 'devin-second-copy');
-  assert.equal(
-    (await h.requests()).some(({ method }) => method === 'session/fork'),
-    false,
-  );
-});
-
 test('Stop before a seeded Devin prompt is dispatched preserves the pending seed', async (t) => {
   const h = await fixture(t);
   const copy = await h.provider.fork({

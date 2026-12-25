@@ -3,6 +3,8 @@ import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import {
+  BOT_HARNESSES,
+  PROJECT_HARNESSES,
   BOT_CHILD_KINDS,
   BOT_COMMITMENT_ID,
   BOT_DEPTHS,
@@ -12,7 +14,6 @@ import {
   BOT_REMINDER_MIN_MINUTES,
   BOT_REMINDER_REPEATS,
   BOT_TOOL_ROLES,
-  PROVIDER_KINDS,
   type BotToolRole,
   type BotToolSet,
   type PermissionKind,
@@ -78,7 +79,7 @@ const revision = z.number().int().min(0);
 const projectId = text(200).describe('Id from project_read.');
 const projectLead = z
   .object({
-    harness: z.enum(PROVIDER_KINDS),
+    harness: z.enum(PROJECT_HARNESSES),
     model: text(200).optional().describe('A model id from models. Its default when left out.'),
   })
   .strict();
@@ -382,7 +383,7 @@ const HOME_TOOLS = [
       brief: text(8_192).describe(
         'What to design, for whom and in what style, with all you know that matters to it.',
       ),
-      harness: z.enum(PROVIDER_KINDS),
+      harness: z.enum(BOT_HARNESSES),
       model: text(200).optional().describe('A model id from models. Its default when left out.'),
       effort: reasoningEffortSchema.optional(),
       canvas: text(80)

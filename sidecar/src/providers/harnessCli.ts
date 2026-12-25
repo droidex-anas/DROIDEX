@@ -2,93 +2,37 @@ import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import {
+  buildInstallCommand,
   completedProcessExitCode,
   runStreaming,
   streamingInvocation,
   type ShellCommand,
 } from '../CliInstaller.js';
-import { isExecutable, resolveCliExecutable } from '../Environment.js';
-import type {
-  ClientCommand,
-  HarnessCliProvider,
-  HarnessCliState,
-  HarnessInstallSource,
-  InstallChannel,
-  ServerEvent,
+import { isExecutable, resolveHarnessCli } from '../Environment.js';
+import {
+  HARNESSES,
+  HARNESS_CLI_PROVIDERS,
+  type ClientCommand,
+  type HarnessCliProvider,
+  type HarnessCliState,
+  type HarnessInstallSource,
+  type InstallChannel,
+  type ServerEvent,
 } from '@droidex/protocol';
 import { resolveClaudePath } from './claude/claudeExecutable.js';
 import { resolveCodexPath, wrapCodexInvocation } from './codex/codexExecutable.js';
 import { resolveOpenCodePath } from './opencode/opencodeExecutable.js';
 import { childEnv } from '../childEnv.js';
 
-const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-];
 const VERSION_TIMEOUT_MS = 10_000;
 
 const execFileAsync = promisify(execFile);
 
 type HarnessCliEvent = Extract<ServerEvent, { type: `harness.cli.${string}` }>;
-
-// Each CLI's documented installers. Codex publishes no install script.
-const INSTALLERS: Record<HarnessCliProvider, Partial<Record<InstallChannel, ShellCommand>>> = {
-  claude: {
-    // Downloaded to a file first so a failed curl stops before bash runs.
-    script: {
-      command: 'sh',
-      args: [
-        '-c',
-        'f="$(mktemp)" && curl -fsSL https://claude.ai/install.sh -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
-      ],
-    },
-    brew: { command: 'brew', args: ['install', '--cask', 'claude-code'] },
-    npm: { command: 'npm', args: ['install', '-g', '@anthropic-ai/claude-code'] },
-  },
-  codex: {
-    brew: { command: 'brew', args: ['install', '--cask', 'codex'] },
-    npm: { command: 'npm', args: ['install', '-g', '@openai/codex'] },
-  },
-  devin: {
-    script: {
-      command: 'sh',
-      args: [
-        '-c',
-        'f="$(mktemp)" && curl -fsSL https://cli.devin.ai/install.sh -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
-      ],
-    },
-    brew: { command: 'brew', args: ['install', '--cask', 'devin-cli'] },
-  },
-  opencode: {
-    script: {
-      command: 'sh',
-      args: [
-        '-c',
-        'f="$(mktemp)" && curl -fsSL https://opencode.ai/v2/install -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
-      ],
-    },
-    brew: { command: 'brew', args: ['install', 'anomalyco/tap/opencode-v2'] },
-    npm: { command: 'npm', args: ['install', '-g', '@opencode/cli'] },
-  },
-};
-
-export function buildHarnessInstallCommand(
-  provider: HarnessCliProvider,
-  channel: InstallChannel,
-): ShellCommand {
-  if (!HARNESS_CLI_PROVIDERS.includes(provider)) {
-    throw new Error(`No installable CLI for provider: ${provider}`);
-  }
-  const command = INSTALLERS[provider][channel];
-  if (!command) throw new Error(`${provider} has no ${channel} installer.`);
-  return command;
-}
 
 interface InstalledCli {
   path: string;
@@ -101,7 +45,11 @@ interface InstalledCli {
 // file's location names the installer that owns it, and so the command that
 // can replace it. Each updater is invoked by the path the install itself
 // implies, since a GUI-launched app does not inherit the shell's PATH.
-export function locateInstall(path: string, resolvedPath: string): InstalledCli {
+export function locateInstall(
+  provider: HarnessCliProvider,
+  path: string,
+  resolvedPath: string,
+): InstalledCli {
   if (resolvedPath.includes('/ChatGPT.app/Contents/'))
     return { path, source: 'chatgpt', update: null };
   const brew = /^(.*)\/(Caskroom|Cellar)\/([^/]+)\//.exec(resolvedPath);
@@ -132,12 +80,11 @@ export function locateInstall(path: string, resolvedPath: string): InstalledCli 
       },
     };
   }
-  // Native installs update themselves in place. OpenCode's canonical command is
-  // `upgrade`; `update` is only its alias.
+  // Native installs update themselves in place.
   return {
     path,
     source: 'native',
-    update: { command: path, args: [basename(path) === 'opencode' ? 'upgrade' : 'update'] },
+    update: { command: path, args: [...HARNESSES[provider].cli.updateArgs] },
   };
 }
 
@@ -147,10 +94,10 @@ function resolveHarnessPath(provider: HarnessCliProvider): string | undefined {
       return resolveClaudePath();
     case 'codex':
       return resolveCodexPath();
-    case 'devin':
-      return resolveCliExecutable('devin', 'DEVIN_PATH', { pathFirst: true, requireFile: true });
     case 'opencode':
       return resolveOpenCodePath();
+    default:
+      return resolveHarnessCli(HARNESSES[provider].cli);
   }
 }
 
@@ -158,7 +105,7 @@ function findInstall(provider: HarnessCliProvider): InstalledCli | undefined {
   const path = resolveHarnessPath(provider);
   if (!path) return undefined;
   try {
-    return locateInstall(path, realpathSync(path));
+    return locateInstall(provider, path, realpathSync(path));
   } catch {
     return undefined;
   }
@@ -271,7 +218,7 @@ export class HarnessCliInstaller {
   // A first install has no old version to lose if DROIDEX quits halfway, so
   // unlike an update it streams its output for the onboarding log.
   private async install(provider: HarnessCliProvider, channel: InstallChannel): Promise<void> {
-    const command = buildHarnessInstallCommand(provider, channel);
+    const command = buildInstallCommand(provider, channel);
     if (this.busy.has(provider)) return;
     this.busy.add(provider);
     let exitCode: number;

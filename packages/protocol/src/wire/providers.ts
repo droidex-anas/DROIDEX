@@ -1,5 +1,6 @@
 import { z } from 'zod/v3';
-import { DROID_PROFILES, PROVIDER_KINDS, PROVIDER_READINESS } from '../providers.js';
+import { PROVIDER_KINDS } from '../harnesses.js';
+import { DROID_PROFILES, PROVIDER_READINESS } from '../providers.js';
 import { finiteNum, nonEmptyStr, nonNegInt } from './primitives.js';
 
 export const providerKindSchema = z.enum(PROVIDER_KINDS);

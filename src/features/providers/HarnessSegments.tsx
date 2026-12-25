@@ -1,16 +1,12 @@
-import { PROVIDER_KINDS, type ProviderKind, type ProviderStatus } from '@droidex/protocol';
+import {
+  HARNESSES,
+  PROVIDER_KINDS,
+  type ProviderKind,
+  type ProviderStatus,
+} from '@droidex/protocol';
 import { ModelIcon } from '../../components/ModelIcon';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { harnessChoice, PROVIDER_MARKS } from './providerIdentity';
-
-// The chosen harness names itself in the row, where a short name fits.
-const SHORT_LABELS: Record<ProviderKind, string> = {
-  droid: 'Droid',
-  claude: 'Claude',
-  codex: 'Codex',
-  devin: 'Devin',
-  opencode: 'OpenCode',
-};
 
 /**
  * The harness row of the model pickers: one mark per harness on one line, the
@@ -20,10 +16,13 @@ const SHORT_LABELS: Record<ProviderKind, string> = {
 export default function HarnessSegments({
   provider,
   statuses,
+  harnesses = PROVIDER_KINDS,
   onSelect,
 }: {
   provider: ProviderKind;
   statuses: ProviderStatus[];
+  /** The ones to offer, when the work rules some out. */
+  harnesses?: readonly ProviderKind[] | undefined;
   onSelect: (kind: ProviderKind) => void;
 }) {
   return (
@@ -33,9 +32,9 @@ export default function HarnessSegments({
       nameChosen
       value={provider}
       onChange={onSelect}
-      options={PROVIDER_KINDS.map((kind) => ({
+      options={harnesses.map((kind) => ({
         value: kind,
-        text: SHORT_LABELS[kind],
+        text: HARNESSES[kind].shortName,
         mark: <ModelIcon provider={PROVIDER_MARKS[kind]} size={14} />,
         ...harnessChoice(kind, statuses),
       }))}
