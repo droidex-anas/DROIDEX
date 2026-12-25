@@ -13,9 +13,11 @@ import {
   nonNegInt,
   plainRecord,
   posInt,
+  reasoningEffortSchema,
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import { ANSWERING_PROVIDERS } from '../providers.js';
+import { GUESS_OUTCOMES, TASK_SEARCHES } from '../suggestions.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -882,9 +884,21 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     settings: z.object({
       predictions: z.boolean(),
       predictionModel: z
-        .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string() })
+        .object({
+          provider: z.enum(ANSWERING_PROVIDERS),
+          modelId: z.string(),
+          effort: reasoningEffortSchema.optional(),
+        })
         .nullable(),
       tasks: z.boolean(),
+      taskSearch: z.enum(TASK_SEARCHES),
+      taskSearchModel: z
+        .object({
+          provider: z.enum(ANSWERING_PROVIDERS),
+          modelId: z.string(),
+          effort: reasoningEffortSchema.optional(),
+        })
+        .nullable(),
       leftOut: z.array(z.string()),
       tasksForgottenAt: z.number(),
     }),
@@ -892,6 +906,13 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
     prediction: z.string().nullable(),
+  }),
+  'suggestions.lastGuess': z.object({
+    lastGuess: z.object({
+      askedAt: z.number(),
+      outcome: z.enum(GUESS_OUTCOMES),
+      reason: z.string().optional(),
+    }),
   }),
   'suggestions.tasks': z.object({
     cwd: z.string(),
@@ -901,6 +922,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
         title: z.string(),
         quote: z.string(),
+        prompt: z.string().optional(),
         saidBy: z.enum(['user', 'agent']).optional(),
         done: z.array(z.string()),
         left: z.array(z.string()),

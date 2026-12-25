@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ANSWERING_PROVIDERS, type PredictionModel } from '@droidex/protocol';
+import type { LastGuess } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
-import { ModelIcon } from '../../components/ModelIcon';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
+import { formatTurnBreakTime } from '../../components/transcript/messageTime';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -11,7 +11,7 @@ import { Collapse, FoldChevron } from '../../components/ui/Collapse';
 import { Menu } from '../../components/ui/Menu';
 import { PageHeader } from '../../components/ui/Page';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { Select } from '../../components/ui/Select';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import {
@@ -22,7 +22,13 @@ import {
   restoreSuggestedTask,
 } from '../../lib/commands';
 import { pathWithin, uniqueRepositoryWorkspaceCwds, workspaceName } from '../../lib/workspaces';
-import { PROVIDER_MARKS, providerModelCatalog } from '../providers/providerIdentity';
+import { SuggestionModelPicker } from './SuggestionModelPicker';
+
+const TASK_SEARCH_OPTIONS = [
+  { value: 'off', label: 'Off' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+] as const;
 
 export function SuggestionsSettings() {
   const settings = useStoreSelector((state) => state.suggestionSettings);
@@ -50,10 +56,30 @@ export function SuggestionsSettings() {
             }}
           />
         </SettingRow>
-        <PredictionModelRow />
+        <SettingRow
+          label="Prediction model"
+          description={
+            <>
+              It is sent the last few prompts and replies, and stays quiet when only you know what
+              comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every
+              other chat goes to whichever of the two you are signed in to, so to Anthropic or
+              OpenAI. High reasoning makes a guess slower.
+              {settings?.predictions && <LastGuessLine />}
+            </>
+          }
+        >
+          <SuggestionModelPicker
+            label="Prediction model"
+            chosen={settings?.predictionModel ?? null}
+            disabled={!settings?.predictions}
+            onChoose={(predictionModel) => {
+              configureSuggestions({ predictionModel });
+            }}
+          />
+        </SettingRow>
         <SettingRow
           label="Suggested tasks"
-          description="A new chat shows what earlier chats left open in that repository. Found on this computer, without a model."
+          description="A new chat shows work earlier chats left open in that repository. Agents write each one up as they find it, which adds a little to their replies. Applies to agents started after you change it."
         >
           <Switch
             label="Suggested tasks"
@@ -64,6 +90,36 @@ export function SuggestionsSettings() {
             }}
           />
         </SettingRow>
+        <SettingRow
+          label="Find forgotten ideas"
+          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up, or more with high reasoning. The first one goes back two weeks."
+        >
+          <SegmentedControl
+            size="md"
+            label="Find forgotten ideas"
+            value={settings?.taskSearch ?? 'off'}
+            options={TASK_SEARCH_OPTIONS}
+            disabled={!settings?.tasks}
+            onChange={(taskSearch) => {
+              configureSuggestions({ taskSearch });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Reading model"
+          description="It is sent what you typed and the replies around it, and matching file names, lines of code, commits and pull request titles. It gets no tools. Automatic is Haiku, or Luna without a Claude Code sign-in."
+        >
+          <SuggestionModelPicker
+            label="Reading model"
+            chosen={settings?.taskSearchModel ?? null}
+            disabled={!settings?.tasks || settings.taskSearch === 'off'}
+            // Haiku was still thinking after 17 minutes, and a reading is given up after 20.
+            leftOutEffort="max"
+            onChoose={(taskSearchModel) => {
+              configureSuggestions({ taskSearchModel });
+            }}
+          />
+        </SettingRow>
       </Card>
       <SectionHeader title="Your chats" />
       <Card className="mb-8">
@@ -71,7 +127,7 @@ export function SuggestionsSettings() {
         <HiddenTasks />
         <SettingRow
           label="Clear suggestion data"
-          description="Forgets what was found and what you hid. Your chats stay."
+          description="Forgets the tasks agents wrote, what was found and what you hid. Your chats stay."
         >
           <ClearButton disabled={!settings} />
         </SettingRow>
@@ -80,53 +136,24 @@ export function SuggestionsSettings() {
   );
 }
 
-const AUTOMATIC = 'automatic';
-const modelKey = ({ provider, modelId }: PredictionModel) => `${provider}:${modelId}`;
+const GUESS_ENDS: Record<LastGuess['outcome'], string> = {
+  shown: 'Shown in the chat',
+  nothing: 'Nothing to suggest',
+  tooLong: 'The answer was too long to show',
+  late: 'No answer within 30 seconds',
+  dropped: 'Dropped before it was ready',
+  failed: 'Failed',
+};
 
-function PredictionModelRow() {
-  const { settings, models, statuses } = useStoreSelector(
-    (state) => ({
-      settings: state.suggestionSettings,
-      models: state.models,
-      statuses: state.providerStatuses,
-    }),
-    shallowEqual,
-  );
-  const chosen = settings?.predictionModel;
-  const choices = ANSWERING_PROVIDERS.flatMap((provider) =>
-    providerModelCatalog(provider, models, statuses).map(({ id, displayName }) => ({
-      model: { provider, modelId: id },
-      label: displayName,
-    })),
-  );
-  // A model its harness no longer lists is still the one being asked.
-  if (chosen && !choices.some(({ model }) => modelKey(model) === modelKey(chosen)))
-    choices.push({ model: chosen, label: chosen.modelId });
-  return (
-    <SettingRow
-      label="Prediction model"
-      description="It is sent your last prompt and the reply. Automatic is Haiku in Claude Code chats and Luna in Codex chats, and predicts nowhere else. One you pick predicts in every chat."
-    >
-      <Select
-        label="Prediction model"
-        value={chosen ? modelKey(chosen) : AUTOMATIC}
-        className="w-44"
-        disabled={!settings?.predictions}
-        options={[
-          { value: AUTOMATIC, label: 'Automatic' },
-          ...choices.map(({ model, label }) => ({
-            value: modelKey(model),
-            label,
-            icon: <ModelIcon provider={PROVIDER_MARKS[model.provider]} size={14} />,
-          })),
-        ]}
-        onChange={(key) => {
-          const picked = choices.find(({ model }) => modelKey(model) === key);
-          configureSuggestions({ predictionModel: picked?.model ?? null });
-        }}
-      />
-    </SettingRow>
-  );
+/** Tells a guess that had nothing to say from one that broke, which look the same in a chat. */
+function LastGuessLine() {
+  const last = useStoreSelector((state) => state.lastGuess);
+  let line = 'No guess since DROIDEX started.';
+  if (last) {
+    const end = GUESS_ENDS[last.outcome] + (last.reason ? `: ${last.reason}` : '');
+    line = `Last guess: ${formatTurnBreakTime(last.askedAt, Date.now())}. ${end}.`;
+  }
+  return <span className="mt-1 block">{line}</span>;
 }
 
 function SkippedRepositories() {

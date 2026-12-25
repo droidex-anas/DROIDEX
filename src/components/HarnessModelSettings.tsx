@@ -3,6 +3,7 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useSt
 import type { HarnessModel } from '../hooks/persistedUiPreferences';
 import { listModels, refreshProviders } from '../lib/commands';
 import {
+  capitalize,
   draftEffortFor,
   isReasoningEffort,
   reasoningAfterModelSwitch,
@@ -24,10 +25,6 @@ import { Card } from './ui/Card';
 
 const HARNESSES = Object.keys(PROVIDER_LABELS) as ProviderKind[];
 const DEFAULT_VALUE = '';
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 /**
  * The model and reasoning effort a new chat starts with on each harness. These

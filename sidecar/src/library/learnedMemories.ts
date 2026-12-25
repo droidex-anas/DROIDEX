@@ -13,6 +13,8 @@ export interface TypedMessage {
   text: string;
   /** The end of what the agent said just before, so "no, not like that" makes sense. */
   before?: string;
+  /** The end of the reply to it. */
+  after?: string;
 }
 
 /** A correction heard in one chat so far, or one the user has not answered yet. */

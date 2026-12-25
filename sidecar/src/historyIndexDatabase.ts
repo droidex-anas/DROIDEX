@@ -26,6 +26,7 @@ import type {
   SessionFileSnapshot,
 } from './sessionFileCache.js';
 import {
+  briefTimesOf,
   TaskLedger,
   type ChatTranscript,
   type TaskLedgerReply,
@@ -189,7 +190,7 @@ export class HistoryIndexDatabase {
     const transcripts = this.transcriptsOf(request.chats, searchIndex);
     // What was said last settles most tasks, so those messages skip the indexing queue.
     if (!(await this.catchUpWith(transcripts, outOfTime, TASK_CATCH_UP_BYTES)))
-      return { tasks: [], pending: true };
+      return { tasks: [], settled: [], pending: true };
     return this.ledger().read(request, transcripts, outOfTime);
   }
 
@@ -201,7 +202,9 @@ export class HistoryIndexDatabase {
     const transcripts = this.transcriptsOf(chats, this.requireSearchIndex());
     if (!(await this.catchUpWith(transcripts, outOfTime))) return { messages: [], pending: true };
     const typed = new Map(chats.map((chat) => [chat.appSessionId, chat]));
-    const messages = await readTypedMessages(transcripts, typed, this.indexedMessages());
+    const indexed = this.indexedMessages();
+    const briefTimes = briefTimesOf(chats, transcripts, indexed);
+    const messages = await readTypedMessages(transcripts, typed, indexed, briefTimes);
     return { messages, pending: false };
   }
 

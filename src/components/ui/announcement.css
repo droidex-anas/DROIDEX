@@ -1,0 +1,23 @@
+/* The sky an announcement's picture floats in: one colour, deep overhead, with
+   the light coming up from the horizon. It holds still, so the picture is the
+   only thing that moves. */
+.announcement-sky {
+  aspect-ratio: 8 / 5;
+  --sky-high: color-mix(in oklab, var(--sky) 88%, var(--brand-paper));
+  --sky-light: color-mix(in oklab, var(--sky) 8%, var(--brand-paper));
+  background:
+    radial-gradient(
+      90% 70% at 50% 108% in oklab,
+      var(--sky-light),
+      color-mix(in oklab, var(--sky-light) 55%, transparent) 38%,
+      color-mix(in oklab, var(--sky-light) 16%, transparent) 70%,
+      transparent
+    ),
+    linear-gradient(to bottom in oklab, var(--sky-high), var(--sky));
+}
+
+/* The colour itself is lighter in the dark theme, so night comes from the ink. */
+[data-theme='dark'] .announcement-sky {
+  --sky-high: color-mix(in oklab, var(--sky) 34%, var(--brand-ink));
+  --sky-light: color-mix(in oklab, var(--sky) 34%, var(--brand-paper));
+}

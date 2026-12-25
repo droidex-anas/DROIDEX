@@ -138,10 +138,18 @@ export interface StartedLocalMcpResources {
   configs: McpServerConfig[];
   inAppServers?: SdkMcpServer[];
   ownedMcpServerNames?: readonly string[];
+  /** When the agent should use these tools without being asked. */
+  guidance?: string;
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
 }
+
+function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
+  const systemPromptAppend = parts.filter(Boolean).join('\n\n');
+  return systemPromptAppend ? { systemPromptAppend } : {};
+}
+
 /**
  * The prompt the app opens a chat with, when only the launch's own
  * beforeFirstTurn work decides it. Its receipt says whether the runtime took it.
@@ -583,9 +591,7 @@ export class SessionLifecycle {
       sessionPurpose: command.sessionPurpose,
       appDesignSystem: input.appDesignSystem,
       projectRole: mcp.projectRole,
-      ...(launchContext?.systemPromptAppend
-        ? { systemPromptAppend: launchContext.systemPromptAppend }
-        : {}),
+      ...withGuidance(launchContext?.systemPromptAppend, mcp.guidance),
       extraEnv: input.extraEnv,
       ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       interactionMode: input.interactionMode,
@@ -1074,9 +1080,7 @@ export class SessionLifecycle {
       appSessionId,
       projectRole: mcp.projectRole,
       appDesignSystem: input.appDesignSystem,
-      ...(restoredContext?.systemPromptAppend
-        ? { systemPromptAppend: restoredContext.systemPromptAppend }
-        : {}),
+      ...withGuidance(restoredContext?.systemPromptAppend, mcp.guidance),
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),

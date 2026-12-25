@@ -656,6 +656,19 @@ kilobytes and megabytes, are converted. A table whose cells cannot be compared i
 shown as a table. The class names are a contract with `VISUALS_GUIDANCE`, so change
 both together.
 
+Droid has a `visualize` skill of its own, about 8,000 tokens long, which it offers
+the model in a note when a chat is reopened. The last line of `VISUALS_GUIDANCE` asks
+for an `app` fence instead, unless the user names the skill. `/visualize` is DROIDEX's
+command, but Droid loads its own skill on it, so every prompt sent to Droid has it
+escaped.
+
+That skill writes `<droid-visualization>` tags instead of a fence. The sidecar puts an
+`app` fence around them (`sidecar/src/droidVisuals.ts`), in streamed and in stored
+replies alike, so the rest of the app sees one kind of visual.
+`src/components/appBlockDroidKit.ts` gives the frame the `--vis-*` colours, the
+`vis-*` classes and the `window.vis` chart helpers that the skill promises the model.
+Those names are Droid's, so a new Droid version can add to them.
+
 A `<button data-prompt="...">` puts its words in the message box of its own chat and
 never sends them. They arrive over a private port that the frame hands to the host
 before any of the App's scripts run (`droidex:prompt-port`), and only a real click

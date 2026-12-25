@@ -201,7 +201,8 @@ test('only authenticated parent themes update CSS, the getter, and the change ev
   sendTheme(theme);
   assert.equal(style.colorScheme, 'light');
   assert.equal(variables.get('--app-accent'), '#123456');
-  assert.equal(variables.size, 6);
+  // Every colour of the theme, which is all of it but the scheme.
+  assert.equal(variables.size, Object.keys(DEFAULT_APP_THEME).length - 1);
   assert.equal(api.theme.accent, '#123456');
   assert.equal(changes[0], api.theme);
   assert.ok(Object.isFrozen(api.theme));

@@ -12,6 +12,7 @@ import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStar
 import { sidebarTools } from './sidebar/sidebarMcpTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
+import { taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
 
 function checkLimitsTool(limits: HarnessLimits) {
   return sessionTool(
@@ -48,6 +49,8 @@ export function createSessionsMcpServer(
   limits: HarnessLimits,
   secrets: SecretToolsHost,
   watches?: PrWatchService,
+  /** Absent when the user wants no suggested tasks here. */
+  tasks?: TaskSuggester,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();
@@ -65,6 +68,7 @@ export function createSessionsMcpServer(
         ...sidebarTools(appSessionId, sidebar),
         ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
         ...secretTools(appSessionId, secrets),
+        ...(tasks ? taskTools(appSessionId, tasks) : []),
       ],
     },
     (toolName) => `No DROIDEX session tool is named ${toolName}.`,

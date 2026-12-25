@@ -4,9 +4,11 @@ import { childEnv } from '../../childEnv.js';
 import { isExecutable } from '../../Environment.js';
 import type { ModelInfo, ProviderStatus, SkillInfo } from '@droidex/protocol';
 import type {
+  ProviderAnswer,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderOpenInput,
+  ProviderQuestion,
   ProviderResumeInput,
   ProbedProvider,
   UsageReading,
@@ -14,11 +16,13 @@ import type {
 import { unavailableStatus } from '../providerStatus.js';
 import { configModelCatalog, effortMetadata } from '../acp/acpModels.js';
 import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from '../acp/acpProvider.js';
+import { inQuestionFolder } from '../questionFolder.js';
 import {
   openCodeExecutableCandidates,
   parseOpenCodeVersion,
   wrapOpenCodeInvocation,
 } from './opencodeExecutable.js';
+import { askOpenCode } from './opencodeQuestion.js';
 import {
   createOpenCodeClient,
   openCodeAuthRequiredError,
@@ -92,6 +96,15 @@ export class OpenCodeProvider implements ProbedProvider {
           openCodeAuthRequiredError(error) ??
           (error instanceof Error ? error : new Error(String(error))),
       });
+    });
+  }
+
+  ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    return this.withExecutableFallback(async (executable) => {
+      const version = await this.version(executable);
+      return inQuestionFolder((cwd) =>
+        askOpenCode({ ...question, cwd }, executable, version, signal),
+      );
     });
   }
 

@@ -3,11 +3,11 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { HiddenTask } from '@droidex/protocol';
 import { droidexUserDataDir } from '../../droidexPaths.js';
-import type { OpenTask } from './reconcileTasks.js';
-import { sameTask } from './taskWords.js';
+import { taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
+import { sameTask, wordsOf } from './taskWords.js';
 
 // Each entry takes the file one version further. Only ever add to the end:
-// what the user hid is theirs and cannot be worked out again.
+// what the user hid and what agents wrote cannot be worked out again.
 const MIGRATIONS = [
   `
   CREATE TABLE hidden_tasks (
@@ -23,12 +23,48 @@ const MIGRATIONS = [
     tasks TEXT NOT NULL
   );
   `,
+  // What was found before came from agents' wording too, which is no longer read.
+  `
+  CREATE TABLE written_tasks (
+    workspace TEXT NOT NULL,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    chat TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (workspace, key)
+  );
+  DELETE FROM open_tasks;
+  `,
+  `
+  CREATE TABLE chats_opened_with_brief (chat TEXT PRIMARY KEY);
+  `,
+  // An idea of the user's is a task whose prompt is still empty.
+  `
+  ALTER TABLE written_tasks ADD COLUMN said TEXT;
+  ALTER TABLE written_tasks ADD COLUMN said_at INTEGER;
+  ALTER TABLE written_tasks ADD COLUMN days_passed_over INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE written_tasks ADD COLUMN passed_over_on TEXT;
+  CREATE TABLE idea_readings (
+    workspace TEXT PRIMARY KEY,
+    finished_at INTEGER NOT NULL DEFAULT 0,
+    read_to INTEGER NOT NULL DEFAULT 0
+  );
+  ALTER TABLE chats_opened_with_brief ADD COLUMN workspace TEXT;
+  ALTER TABLE chats_opened_with_brief ADD COLUMN title TEXT;
+  ALTER TABLE chats_opened_with_brief ADD COLUMN prompt TEXT;
+  `,
 ];
 
+type Brief = Pick<WrittenTask, 'title' | 'prompt'>;
+
+// Every word counts: "Add tests for pairing" and "Fix tests for pairing" are two briefs.
+const briefKey = (title: string): string => taskKey([wordsOf(title).join(' ')]);
+
 /**
- * The suggested tasks the user hid, kept apart from the search index so
- * rebuilding that one loses none of them, and the tasks each workspace had
- * when it was last read, so a new chat shows them at once.
+ * The suggested tasks that were written, the ideas that wait and those the user hid, kept apart from the
+ * search index so rebuilding that one loses none of them, and the tasks each
+ * workspace had when it was last read, so a new chat shows them at once.
  */
 export class SuggestedTaskStore {
   private readonly db: DatabaseSync;
@@ -63,6 +99,116 @@ export class SuggestedTaskStore {
     this.db.exec('DELETE FROM open_tasks');
   }
 
+  /** Newest first, ideas that wait to be written up included. */
+  writtenTasks(workspace: string): WrittenTask[] {
+    return this.db
+      .prepare(
+        `SELECT key, title, prompt, chat, ts, said, said_at AS saidAt
+         FROM written_tasks WHERE workspace = ? ORDER BY ts DESC`,
+      )
+      .all(workspace) as unknown as WrittenTask[];
+  }
+
+  /** In place of a brief of the same name. */
+  write(workspace: string, task: Omit<WrittenTask, 'key'>): void {
+    const { title, prompt, chat, ts, said, saidAt } = task;
+    this.withdraw(workspace, title);
+    this.db
+      .prepare(
+        `INSERT INTO written_tasks (workspace, key, title, prompt, chat, ts, said, said_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(workspace, briefKey(title), title, prompt, chat, ts, said, saidAt);
+  }
+
+  /** These ideas were on show when the user started something else. After `mostDays` such days they go. */
+  passOver(workspace: string, keys: readonly string[], day: string, mostDays: number): void {
+    const count = this.db.prepare(
+      `UPDATE written_tasks SET days_passed_over = days_passed_over + 1, passed_over_on = ?
+       WHERE workspace = ? AND key = ? AND said IS NOT NULL AND passed_over_on IS NOT ?`,
+    );
+    for (const key of keys) count.run(day, workspace, key, day);
+    this.db.prepare('DELETE FROM written_tasks WHERE days_passed_over >= ?').run(mostDays);
+  }
+
+  /** Whether there was one by that name. */
+  withdraw(workspace: string, title: string): boolean {
+    const { changes } = this.db
+      .prepare('DELETE FROM written_tasks WHERE workspace = ? AND key = ?')
+      .run(workspace, briefKey(title));
+    return Number(changes) > 0;
+  }
+
+  /**
+   * The prompt that opened this chat is a brief, not the user's own words. Sent
+   * again, the brief belongs to the new chat, and the earlier one has no say in it.
+   */
+  rememberSent(workspace: string, chat: string, { title, prompt }: Brief): void {
+    this.db
+      .prepare(
+        `UPDATE chats_opened_with_brief SET title = NULL, prompt = NULL
+         WHERE workspace = ? AND title = ?`,
+      )
+      .run(workspace, title);
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO chats_opened_with_brief (chat, workspace, title, prompt)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(chat, workspace, title, prompt);
+  }
+
+  /** The briefs that were sent, by the chat that has each now. */
+  sentBriefs(workspace: string): Map<string, Brief> {
+    const rows = this.db
+      .prepare(
+        `SELECT chat, title, prompt FROM chats_opened_with_brief
+         WHERE workspace = ? AND title IS NOT NULL`,
+      )
+      .all(workspace);
+    return new Map(
+      rows.map((row) => [
+        String(row.chat),
+        { title: String(row.title), prompt: String(row.prompt) },
+      ]),
+    );
+  }
+
+  chatsOpenedWithBrief(): Set<string> {
+    const rows = this.db.prepare('SELECT chat FROM chats_opened_with_brief').all();
+    return new Set(rows.map(({ chat }) => String(chat)));
+  }
+
+  /** Leaves a brief written after `asOf`, which takes the place of the one that was judged. */
+  settle(workspace: string, keys: readonly string[], asOf = Date.now()): void {
+    const remove = this.db.prepare(
+      'DELETE FROM written_tasks WHERE workspace = ? AND key = ? AND ts <= ?',
+    );
+    for (const key of keys) remove.run(workspace, key, asOf);
+  }
+
+  /** When the reader last finished there, and up to when it has read. 0 for never. */
+  ideaReading(workspace: string): { finishedAt: number; readTo: number } {
+    const row = this.db
+      .prepare('SELECT finished_at, read_to FROM idea_readings WHERE workspace = ?')
+      .get(workspace);
+    return { finishedAt: Number(row?.finished_at ?? 0), readTo: Number(row?.read_to ?? 0) };
+  }
+
+  saveIdeaReading(workspace: string, change: { finishedAt?: number; readTo?: number }): void {
+    const { finishedAt, readTo } = { ...this.ideaReading(workspace), ...change };
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO idea_readings (workspace, finished_at, read_to) VALUES (?, ?, ?)',
+      )
+      .run(workspace, finishedAt, readTo);
+  }
+
+  forgetWritten(): void {
+    this.db.exec('DELETE FROM written_tasks');
+    this.db.exec('UPDATE chats_opened_with_brief SET title = NULL, prompt = NULL');
+  }
+
   hide(workspace: string, { key, terms, title }: Pick<OpenTask, 'key' | 'terms' | 'title'>): void {
     this.db
       .prepare(
@@ -77,7 +223,7 @@ export class SuggestedTaskStore {
   }
 
   /** Whether the user hid this, in these words or close to them. */
-  hiddenIn(workspace: string): (task: OpenTask) => boolean {
+  hiddenIn(workspace: string): (task: Pick<OpenTask, 'key' | 'terms'>) => boolean {
     const hidden = this.db
       .prepare('SELECT key, terms FROM hidden_tasks WHERE workspace = ?')
       .all(workspace)

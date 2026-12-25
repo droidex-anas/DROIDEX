@@ -5,15 +5,11 @@ import {
   type StoredMessageLine,
   type StoredSessionStart,
 } from '../../sessionTranscriptParser.js';
-import { withTodoSnapshot } from '../../todoSnapshot.js';
 import type { IndexedMessage } from './indexedMessages.js';
 import { shortened, type TaskSignal } from './reconcileTasks.js';
-import { mayHoldSecret, saidTasks, sentencesOf } from './taskSignals.js';
-import { startsWithVerb } from './taskWords.js';
+import { mayHoldSecret, sentencesOf } from './taskSignals.js';
 
-// Reads one stored chat for work it left open. The search index says which
-// messages are worth a look; their full text, the last plan and the way the
-// last turn ended are read from the transcript itself.
+// Reads one stored chat for work that broke off, and any message as it was written.
 
 interface StoredChat {
   appSessionId: string;
@@ -22,34 +18,24 @@ interface StoredChat {
   /** Where its last indexed message ends; nothing past it is read. */
   sizeBytes: number;
   title: string;
+  /** When agents' briefs were sent, whose words are not the user's own. */
+  briefTimes: ReadonlySet<number>;
+  /** For a last turn so long that its prompt lies before the part that is read. */
+  lastPrompt: () => IndexedMessage | undefined;
 }
 
-const MAY_SAY_SO =
-  /\b(?:later|next|afterwards|eventually|some ?day|at some point|still|forget|remind|leave|left|skip\w*|park\w*|defer\w*|postpone\w*|blocked|to-?do|undone|follow-?ups?|not (?:yet )?(?:covered|done|built|implemented|included|wired|started|finished)|after (?:this|that)|in (?:a|another|the next) )/i;
 const LONGEST_TITLE = 60;
 const LINE_BYTES = 256 * 1024;
 const TAIL_BYTES = 512 * 1024;
 
-export async function readChatTasks(
-  chat: StoredChat,
-  messages: readonly IndexedMessage[],
-): Promise<TaskSignal[]> {
+/** The task a chat leaves when its last turn stopped on an error. */
+export async function readChatTasks(chat: StoredChat): Promise<TaskSignal[]> {
   const file = await open(chat.path, 'r');
   try {
-    const signals: TaskSignal[] = [];
-    for (const [index, message] of messages.entries()) {
-      // Of an agent's messages, only the one that closed its turn says where things stand.
-      const closing = message.author === 'user' || messages.at(index + 1)?.author !== 'agent';
-      if (!closing || appWrote(message) || !MAY_SAY_SO.test(message.text)) continue;
-      const event = await messageAt(file, chat, message);
-      if (!event?.text) continue;
-      for (const { kind, subject, quote } of saidTasks(message.author, event.text))
-        signals.push(signalOf(chat, event, message.author, { kind, subject, quote }));
-    }
     const start = Math.max(0, chat.sizeBytes - TAIL_BYTES);
     const lines = (await read(file, start, chat.sizeBytes - start)).split('\n');
     // The first line of a tail starts midway.
-    return [...signals, ...tailTasks(chat, start > 0 ? lines.slice(1) : lines)];
+    return brokenOff(chat, start > 0 ? lines.slice(1) : lines);
   } finally {
     await file.close();
   }
@@ -79,86 +65,42 @@ const APP_PROMPT =
 export const appWrote = ({ author, text }: Pick<IndexedMessage, 'author' | 'text'>): boolean =>
   author === 'user' && APP_PROMPT.test(text);
 
-// A plan's own housekeeping is no reason to go back to a chat.
-const CHORE =
-  /^(?:re-?run|run|verify|test|check|commit|push|(?:ship|release|tag) v?\d|add(?:\/update)? tests|open|report|summari[sz]e|clean ?up|review|document|deliver|finali[sz]e|wait|monitor|validate|confirm|typecheck|lint|rebase|merge|read|inspect|explore|investigate|publish|write (?:a |the )?(?:note|report|summary)|understand|gather|wrap|record|capture|final|full|self-review|draft|prepare|send|tell|ask|update (?:the )?(?:docs?|pr|description|plan))\b/i;
 // Turns the user ended, or that ended well. Anything else stopped the work.
 const EXPECTED_ENDINGS = new Set(['completed', 'cancelled', 'permission_rejected']);
-const ALL_DONE =
-  /\b(?:all (?:done|set|complete)|everything(?: is|'s)? (?:done|complete|in place)|done|finished|complete|merged|shipped)\b/i;
 
-interface ChatEnd {
-  plan?: { event: TranscriptEvent; steps: string[]; started: boolean };
-  prompt?: TranscriptEvent;
-  /** The last turn stopped on an error. */
-  failed: boolean;
-  /** The agent's last words, when nothing was asked since. */
-  closing: string;
-}
-
-function endOf(chat: StoredChat, lines: readonly string[]): ChatEnd {
-  const end: ChatEnd = { failed: false, closing: '' };
+/** A chat whose last turn stopped on an error, named by the prompt that opened that turn. */
+function brokenOff(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
+  let inTail: TranscriptEvent | undefined;
+  let failed = false;
   for (const line of lines) {
     const outcome = /^\{"type":"agent_turn_outcome".*?"reason":"(\w+)"/.exec(line)?.[1];
-    if (outcome && !EXPECTED_ENDINGS.has(outcome)) end.failed = true;
+    if (outcome && !EXPECTED_ENDINGS.has(outcome)) failed = true;
     for (const event of eventsOf(chat, line)) {
-      const steps = planSteps(event);
-      if (steps) end.plan = { event, ...steps };
-      else if (event.kind === 'error') end.failed = true;
+      if (event.kind === 'error') failed = true;
       else if (event.kind === 'text' && event.text) {
-        end.failed = false;
-        if (event.author === 'user') end.prompt = event;
-        end.closing = event.author === 'user' ? '' : event.text;
+        failed = false;
+        if (event.author === 'user') inTail = event;
       }
     }
   }
-  return end;
-}
-
-function tailTasks(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
-  const { plan, prompt, failed, closing } = endOf(chat, lines);
-  const signals: TaskSignal[] = [];
-  const step = plan?.steps.find((text) => startsWithVerb(text) && !CHORE.test(text));
-  // A plan nobody ticked off proves nothing once the agent says it is done.
-  if (plan?.started && step && !ALL_DONE.test(closing) && !mayHoldSecret(step))
-    signals.push(signalOf(chat, plan.event, 'agent', { kind: 'plan', subject: step, quote: step }));
-  const asked = failed && !mayHoldSecret(chat.title) ? prompt : undefined;
-  if (asked?.text && !appWrote({ author: 'user', text: asked.text })) {
-    const quote = mayHoldSecret(asked.text) ? '' : (sentencesOf(asked.text).at(0) ?? '');
-    const title = `Continue “${shortTitle(chat.title)}”`;
-    signals.push(
-      signalOf(chat, asked, 'user', { kind: 'broken', subject: chat.title, title, quote }),
-    );
-  }
-  return signals;
-}
-
-/** The steps a plan update leaves open, and whether any was finished. */
-function planSteps(event: TranscriptEvent): { steps: string[]; started: boolean } | undefined {
-  const args = withTodoSnapshot(event).toolArgs as { todos?: unknown } | undefined;
-  if (event.kind !== 'tool_call' || !/todo/i.test(event.toolName ?? '')) return undefined;
-  if (typeof args?.todos !== 'string') return undefined;
-  const open = [...args.todos.matchAll(/^\d+\.\s*\[(?:pending|in_progress)\]\s*(.+)$/gm)];
-  return {
-    steps: open.map(([, text]) => text.trim()),
-    started: args.todos.includes('[completed]'),
-  };
-}
-
-function signalOf(
-  chat: StoredChat,
-  event: TranscriptEvent,
-  author: 'user' | 'agent',
-  said: Pick<TaskSignal, 'kind' | 'subject' | 'quote' | 'title'>,
-): TaskSignal {
-  return {
-    ...said,
-    quote: shortened(said.quote),
-    author,
-    ts: event.ts,
-    chat: chat.appSessionId,
-    turnId: event.id,
-  };
+  if (!failed || mayHoldSecret(chat.title)) return [];
+  const prompt = inTail ?? chat.lastPrompt();
+  if (!prompt?.text) return [];
+  if (appWrote({ author: 'user', text: prompt.text })) return [];
+  const isQuotable = !chat.briefTimes.has(prompt.ts) && !mayHoldSecret(prompt.text);
+  const quote = isQuotable ? (sentencesOf(prompt.text).at(0) ?? '') : '';
+  const title = `Continue “${shortTitle(chat.title)}”`;
+  return [
+    {
+      author: 'user',
+      subject: chat.title,
+      title,
+      quote: shortened(quote),
+      ts: prompt.ts,
+      chat: chat.appSessionId,
+      turnId: inTail?.id,
+    },
+  ];
 }
 
 // A chat nobody named is called by its first prompt, which may open with an id

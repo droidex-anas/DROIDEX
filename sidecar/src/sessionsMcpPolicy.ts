@@ -16,6 +16,8 @@ const TOOL_TITLES = new Map([
   ['secret_request', 'Ask for a secret'],
   ['secret_run', 'Run a command with a secret'],
   ['secret_list', 'List saved secrets'],
+  ['task_suggest', 'Suggest a task'],
+  ['task_withdraw', 'Take back a suggested task'],
 ]);
 
 const PR_WATCH_TITLES = new Map([
@@ -25,7 +27,8 @@ const PR_WATCH_TITLES = new Map([
   ['once', 'Report when a PR finishes its checks'],
 ]);
 
-// Reading the sidebar or the accounts' usage changes nothing.
+// Reading the sidebar or the accounts' usage changes nothing, and a suggested
+// task does nothing until the user sends it.
 // Starting a chat spends real work under its own autonomy, and messaging,
 // or stopping a chat the user follows acts on their work, so those ask
 // unless this chat runs at High. secret_run and secret_request raise DROIDEX's
@@ -38,6 +41,8 @@ const ALWAYS_ALLOWED = new Set([
   'secret_request',
   'secret_run',
   'secret_list',
+  'task_suggest',
+  'task_withdraw',
 ]);
 
 /** Human approval text for DROIDEX tools; task context stays out of the card. */

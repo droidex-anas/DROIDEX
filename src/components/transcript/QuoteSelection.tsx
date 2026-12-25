@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { getOverflowAncestors } from '@floating-ui/react';
 import { Copy, Quote } from '@droidex/icons';
 import { withQuote, type EditChatDraft } from '../../features/composer-drafts/chatDraft';
 import { useStoreSelector } from '../../hooks/useStore';
@@ -78,26 +79,33 @@ interface Selected {
   quote: string;
   range: Range;
   at: AnchorPoint;
-  /** Which side of the words has room: they were selected towards it. */
   side: 'top' | 'bottom';
 }
 
-// A selection taller than two lines has an end of its own to sit beside.
-const MAX_LINE_PX = 32;
+// A shorter move is a click that slipped.
+const DRAG_THRESHOLD_PX = 4;
+// The button, and the gap under it.
+const OFFER_ROOM_PX = 48;
 
-// Beside the end of the selection the pointer let go at, or over it for the keyboard.
-function selectedIn(transcript: HTMLElement, pointer?: AnchorPoint): Selected | null {
+// Over the middle of the words, or under it when the view has no room above their first line.
+function selectedIn(transcript: HTMLElement): Selected | null {
   const text = selectedTextIn(transcript);
   const range = text ? window.getSelection()?.getRangeAt(0).cloneRange() : undefined;
   if (!range) return null;
   const box = range.getBoundingClientRect();
-  const lowerHalf = pointer !== undefined && pointer.y > box.top + box.height / 2;
-  const side = lowerHalf && box.height > 2 * MAX_LINE_PX ? 'bottom' : 'top';
-  const x = Math.min(pointer?.x ?? box.left + box.width / 2, box.right);
-  return { text, quote: quoteOf(text), range, at: { x, y: box[side] }, side };
+  const view = getOverflowAncestors(transcript)[0];
+  const viewTop = view instanceof Element ? view.getBoundingClientRect().top : 0;
+  const side = box.top - viewTop < OFFER_ROOM_PX ? 'bottom' : 'top';
+  return {
+    text,
+    quote: quoteOf(text),
+    range,
+    at: { x: box.left + box.width / 2, y: box[side] },
+    side,
+  };
 }
 
-/** The button over words just selected. It never takes the focus, which would let go of them. */
+/** The button centred over words just selected. It never takes the focus, which would let go of them. */
 function QuoteOffer({
   selected,
   transcriptRef,
@@ -141,7 +149,8 @@ function QuoteOffer({
 
 /**
  * Quotes the text selected in a transcript into its chat's draft: from the button
- * that comes up beside it, by right-click or by shortcut. Each opens a box to answer it in.
+ * that comes up over words dragged across, by right-click or by shortcut. Each
+ * opens a box to answer it in.
  */
 export default function QuoteSelection({
   transcriptRef,
@@ -169,14 +178,19 @@ export default function QuoteSelection({
     // What was selected when the pointer went down, until the selection changes:
     // a press on a button leaves it be, and brings up no offer.
     let held: string | null = null;
-    const onPointerDown = () => {
+    let pressedAt = { x: 0, y: 0 };
+    const onPointerDown = ({ clientX, clientY }: PointerEvent) => {
       held = selectedTextIn(transcript);
+      pressedAt = { x: clientX, y: clientY };
     };
     // A press that lets go of the selection does so only after the button comes up.
-    const onPointerUp = ({ button, target, clientX, clientY }: PointerEvent) => {
+    const onPointerUp = ({ button, target, clientX, clientY, shiftKey }: PointerEvent) => {
       if (button !== 0 || (target instanceof Element && target.closest('.floating-layer'))) return;
+      // A double click also selects, often a word nobody meant to quote.
+      const moved = Math.hypot(clientX - pressedAt.x, clientY - pressedAt.y);
+      if (moved < DRAG_THRESHOLD_PX && !shiftKey) return;
       requestAnimationFrame(() => {
-        const selected = selectedIn(transcript, { x: clientX, y: clientY });
+        const selected = selectedIn(transcript);
         if (selected?.text !== held) setOffered(selected);
       });
     };

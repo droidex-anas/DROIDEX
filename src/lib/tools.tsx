@@ -419,7 +419,7 @@ const DROIDEX_TOOLS = [
     family: 'chat',
     server: 'droidex-sessions',
     pattern:
-      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|list)|pr_watch_(?:set|status))$/,
+      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw))$/,
   },
   {
     family: 'project',
@@ -697,6 +697,20 @@ function chatToolLabel(
     }
     case 'secret_list':
       return phrase(failed, ['Listed', 'Listing', 'list'], 'saved secrets');
+    case 'task_suggest':
+      return phrase(
+        failed,
+        ['Suggested', 'Suggesting', 'suggest'],
+        '',
+        cutTitle(args.title) || 'a task',
+      );
+    case 'task_withdraw':
+      return phrase(
+        failed,
+        ['Took back', 'Taking back', 'take back'],
+        '',
+        cutTitle(args.title) || 'a task',
+      );
     case 'pr_watch_set':
     case 'pr_watch_status':
       return prWatchLabel(tool, args, toolResult(output), failed);

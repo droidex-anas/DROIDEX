@@ -16,6 +16,10 @@ export type ToolHandlerResult = string | { content: ToolContent[]; isError?: boo
 /** Why there is no such tool, or a whole answer when asking for it is no failure. */
 type UnknownToolAnswer = string | { content: ToolContent[] };
 
+// Claude Code hides a tool's description until the model looks the tool up. One
+// that nobody asks for by name is never looked up.
+const LOADED_UP_FRONT = new Set(['task_suggest']);
+
 /** How long a changed tool list waits for a client that may never read it again. */
 const LIST_READ_TIMEOUT_MS = 3_000;
 
@@ -112,6 +116,7 @@ export function rawArgsServer(
       inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
         $refStrategy: 'none',
       }),
+      ...(LOADED_UP_FRONT.has(name) && { _meta: { 'anthropic/alwaysLoad': true } }),
     })),
   }));
   server.server.setRequestHandler(
