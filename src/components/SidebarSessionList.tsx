@@ -83,7 +83,7 @@ export function SidebarSessionList({
     <div>
       {visible.map(renderRow)}
       {(remaining > 0 || isExpanded) && (
-        <div className="flex items-center gap-3 px-3 py-2">
+        <div className="flex min-h-control-md items-center gap-3 px-3">
           {remaining > 0 && (
             <button onClick={onShowMore} className={CONTROL_CLASS}>
               Show more

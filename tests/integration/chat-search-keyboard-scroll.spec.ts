@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import type { ClientCommand, ServerEvent, SessionSummary } from '@droidex/protocol';
 import { sessionSummary } from '../../src/test/sessionSummary';
 
-test.use({ viewport: { width: 1280, height: 800 } });
+// Short enough that twelve one-line rows have to scroll.
+test.use({ viewport: { width: 1280, height: 500 } });
 
 // Fifteen title matches, newest first, so the search caps them at twelve rows.
 async function mockPlanSessions(page: Page, now: number) {

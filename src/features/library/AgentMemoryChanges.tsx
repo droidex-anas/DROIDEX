@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight, Undo } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { rowFill } from '../../components/ui/Row';
 import { formatRelativeTime } from './libraryFormat';
 import type { AgentMemoryChange, AgentMemoryChangeGroup } from './memoryGrouping';
 
@@ -13,8 +14,7 @@ const ACTION_LABEL: Record<AgentMemoryChange['action'], string> = {
   retired: 'Retired',
 };
 
-const ROW =
-  'group flex h-11 items-center gap-3 rounded-lg px-3 transition-colors duration-150 hover:bg-elevated';
+const ROW = `group flex h-11 items-center gap-3 px-3 ${rowFill(false)}`;
 
 function changeDetail(who: string, change: AgentMemoryChange): string {
   const why = change.action === 'retired' ? change.entry.retiredReason : change.entry.sourceQuote;
@@ -92,7 +92,7 @@ export function AgentMemoryChanges({
   return (
     <section className="-mx-3 space-y-1">
       <h3 className="px-3 pb-1 text-caption font-medium text-muted">Changed by agents</h3>
-      <div className="space-y-0.5">
+      <div>
         {shown.map((group) => {
           if (group.changes.length === 1) {
             return (
@@ -112,7 +112,7 @@ export function AgentMemoryChanges({
               <button
                 type="button"
                 aria-expanded={open}
-                className={`${ROW} w-full text-left outline-none focus-visible:bg-elevated`}
+                className={`${ROW} w-full text-left outline-none focus-visible:before:bg-raised-hover`}
                 onClick={() => {
                   setOpenWho(open ? null : group.who);
                 }}
@@ -129,7 +129,7 @@ export function AgentMemoryChanges({
                 </span>
               </button>
               {open && (
-                <div className="space-y-0.5">
+                <div>
                   {group.changes.map((change) => (
                     <ChangeRow
                       key={change.entry.id}

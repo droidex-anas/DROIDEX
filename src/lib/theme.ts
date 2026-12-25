@@ -20,6 +20,8 @@ export interface ThemeSettings extends ThemeColors {
   diffStyle: 'soft' | 'focused';
   uiFont: string;
   uiFontSize: number;
+  chatFontSize: number;
+  spacing: UiSpacing;
   codeFontSize: number;
   translucentSidebar: boolean;
   contrast: number;
@@ -57,10 +59,10 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
     id: DEFAULT_THEME_ID,
     name: 'Default',
     dark: {
-      bg: '#121212',
+      bg: '#0a0a0a',
       fg: '#ededed',
-      surface: '#1b1b1b',
-      border: '#2a2a2a',
+      surface: '#161616',
+      border: '#242424',
       accent: '#f2f2f2',
     },
     light: {
@@ -71,16 +73,17 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
       accent: '#2d2a26',
     },
   },
-  // A true black page with neutral greys above it, and a neutral white paper to
-  // match, for people who want no tint at all.
+  // Black from edge to edge: the panel tone is too close to the page to see, so
+  // the sidebar joins it and the shadows' rings part the window (see themeTokens). Its light
+  // side is a neutral white paper.
   {
     id: 'pitch-black',
-    name: 'Pitch black',
+    name: 'Full black',
     dark: {
       bg: '#000000',
       fg: '#ededed',
-      surface: '#111111',
-      border: '#1f1f1f',
+      surface: '#0c0c0c',
+      border: '#262626',
       accent: '#f2f2f2',
     },
     light: {
@@ -91,16 +94,16 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
       accent: '#1f1f1f',
     },
   },
-  // Two untinted greys. Neutral keeps the page deep and steps the sidebar and
-  // cards well clear of it; Graphite lifts the whole window to a soft mid-grey.
+  // Default is a black page with grey panels. These two are grey throughout,
+  // each a clear step lighter than the one before.
   {
     id: 'neutral',
-    name: 'Neutral',
+    name: 'Grey',
     dark: {
-      bg: '#111111',
+      bg: '#191919',
       fg: '#f0f0f0',
-      surface: '#202020',
-      border: '#303030',
+      surface: '#232323',
+      border: '#333333',
       accent: '#f0f0f0',
     },
     light: {
@@ -115,10 +118,10 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
     id: 'graphite',
     name: 'Graphite',
     dark: {
-      bg: '#1a1a1a',
+      bg: '#212121',
       fg: '#e8e8e8',
-      surface: '#242424',
-      border: '#343434',
+      surface: '#2b2b2b',
+      border: '#3b3b3b',
       accent: '#e8e8e8',
     },
     light: {
@@ -434,12 +437,15 @@ function uiFontStack(id: string): string {
   return UI_FONTS.find((f) => f.id === id)?.stack ?? SYSTEM_FONT_STACK;
 }
 
-// The Appearance text size is the size of `body`, so 13 there is 13px in a row.
-// The type scale below is drawn at it and every other size scales from it.
+// The UI font size is the size of `body`, so 13 there is 13px in a row. The type
+// scale below is drawn at the base.
 export const UI_FONT_SIZE_BASE_PX = 13;
 export const UI_FONT_SIZE_DEFAULT_PX = UI_FONT_SIZE_BASE_PX;
 export const UI_FONT_SIZE_MIN_PX = 12;
 export const UI_FONT_SIZE_MAX_PX = 18;
+// The chat font size is the size of `prose`, set apart from the rows around it.
+export const CHAT_FONT_SIZE_MIN_PX = 12;
+export const CHAT_FONT_SIZE_MAX_PX = 20;
 export const CODE_FONT_SIZE_BASE_PX = 12;
 export const CODE_FONT_SIZE_MIN_PX = 10;
 export const CODE_FONT_SIZE_MAX_PX = 16;
@@ -467,6 +473,16 @@ export function normalizeUiFontSize(value: unknown): number {
     UI_FONT_SIZE_DEFAULT_PX,
     UI_FONT_SIZE_MIN_PX,
     UI_FONT_SIZE_MAX_PX,
+  );
+}
+
+/** A chat size nobody has set is one more than the UI size. */
+export function normalizeChatFontSize(value: unknown, uiFontSize: number): number {
+  return normalizeFontSize(
+    value,
+    normalizeUiFontSize(uiFontSize) + 1,
+    CHAT_FONT_SIZE_MIN_PX,
+    CHAT_FONT_SIZE_MAX_PX,
   );
 }
 
@@ -503,28 +519,42 @@ const UI_TYPE_SCALE = {
   overline: { size: 11, line: 14, minSize: 10 },
 } as const satisfies Record<string, TypeScaleSpec>;
 
-// Control and icon sizes at the base UI size (docs/design-system/tokens.json).
-// control-sm caps at 32px so icon buttons always center inside a fixed 36px pane
-// header, and `.window-strip` (index.css) sizes its own from it.
-const UI_SIZE_SCALE = {
-  'control-sm': { base: 28, min: 24, max: 32 },
-  'control-md': { base: 32, min: 28, max: 56 },
-  'control-lg': { base: 36, min: 32, max: 64 },
-  'icon-sm': { base: 14, min: 12, max: 22 },
-  'icon-md': { base: 16, min: 14, max: 24 },
-  'icon-lg': { base: 20, min: 16, max: 32 },
+// Rows, controls and icons follow the spacing setting and never the text size,
+// so larger text stays in the same window instead of zooming it. Comfortable is
+// docs/design-system/tokens.json. control-sm stays within 32px so icon buttons
+// always center inside a fixed 36px pane header, and `.window-strip` (index.css)
+// sizes its own from it.
+const UI_SIZES = {
+  'control-sm': { compact: 26, comfortable: 28, roomy: 32 },
+  'control-md': { compact: 28, comfortable: 32, roomy: 36 },
+  'control-lg': { compact: 32, comfortable: 36, roomy: 40 },
+  'icon-sm': { compact: 14, comfortable: 14, roomy: 16 },
+  'icon-md': { compact: 14, comfortable: 16, roomy: 18 },
+  'icon-lg': { compact: 18, comfortable: 20, roomy: 22 },
 } as const;
+type UiSizeName = keyof typeof UI_SIZES;
+export type UiSpacing = 'compact' | 'comfortable' | 'roomy';
 
-/** A control or icon size in pixels, for a list that places rows it has not drawn. */
-export function uiSizePx(name: keyof typeof UI_SIZE_SCALE, uiFontSize: number): number {
-  const { base, min, max } = UI_SIZE_SCALE[name];
-  return roundEven((base * normalizeUiFontSize(uiFontSize)) / UI_FONT_SIZE_BASE_PX, min, max);
+export function normalizeUiSpacing(value: unknown): UiSpacing {
+  return value === 'compact' || value === 'roomy' ? value : 'comfortable';
 }
 
-function roundEven(value: number, min: number, max?: number): number {
-  const even = Math.round(value / 2) * 2;
-  const low = Math.max(min, even);
-  return max === undefined ? low : Math.min(max, low);
+/** A control or icon size in pixels, for a list that places rows it has not drawn. */
+export function uiSizePx(name: UiSizeName, spacing: UiSpacing): number {
+  return UI_SIZES[name][spacing];
+}
+
+export function deriveUiSizeTokens(spacing: UiSpacing): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(UI_SIZES).map(([name, sizes]) => [
+      `--size-${name}`,
+      `${String(sizes[spacing])}px`,
+    ]),
+  );
+}
+
+function roundEven(value: number, min: number): number {
+  return Math.max(min, Math.round(value / 2) * 2);
 }
 
 function minLineHeight(fontSize: number, tight?: boolean): number {
@@ -533,23 +563,32 @@ function minLineHeight(fontSize: number, tight?: boolean): number {
 }
 
 /**
- * Derive integer-snapped typography, line-height, icon, and control-size tokens
- * for the active UI and code font sizes. Line heights, icons, and control
- * heights snap to even integers for crisp pixel alignment at every scale.
+ * Derive the font-size and line-height tokens for the active UI, code and chat
+ * font sizes. Fonts are whole pixels and line heights even ones, for crisp
+ * alignment at every size.
  */
-export function deriveUiScaleTokens(
+export function deriveTypeTokens(
   uiFontSize: number,
   codeFontSize: number = CODE_FONT_SIZE_BASE_PX,
+  chatFontSize?: number,
 ): Record<string, string> {
-  const uiScale = normalizeUiFontSize(uiFontSize) / UI_FONT_SIZE_BASE_PX;
+  const growth = normalizeUiFontSize(uiFontSize) - UI_FONT_SIZE_BASE_PX;
   const normalizedCode = normalizeCodeFontSize(codeFontSize);
   const codeScale = normalizedCode / CODE_FONT_SIZE_BASE_PX;
+  const chatSize = normalizeChatFontSize(chatFontSize, uiFontSize);
   const tokens: Record<string, string> = {};
 
+  // Rows take every pixel of a larger UI size. Titles and small text take half,
+  // so larger text keeps its order of importance instead of zooming the window.
+  const sizeOf = (name: string, base: number) => {
+    if (name === 'prose') return chatSize;
+    return name.startsWith('body') ? base + growth : base + growth / 2;
+  };
+
   for (const [name, spec] of Object.entries(UI_TYPE_SCALE)) {
-    const fontSize = Math.max(spec.minSize, Math.round(spec.size * uiScale));
+    const fontSize = Math.max(spec.minSize, Math.floor(sizeOf(name, spec.size)));
     const lineHeight = roundEven(
-      spec.line * uiScale,
+      (spec.line * fontSize) / spec.size,
       minLineHeight(fontSize, 'tight' in spec && spec.tight),
     );
     tokens[`--font-size-${name}`] = `${String(fontSize)}px`;
@@ -566,10 +605,6 @@ export function deriveUiScaleTokens(
   tokens['--font-size-code-sm'] = `${String(codeSmSize)}px`;
   tokens['--line-height-code-sm'] = `${String(codeSmLine)}px`;
 
-  for (const name of Object.keys(UI_SIZE_SCALE) as (keyof typeof UI_SIZE_SCALE)[]) {
-    tokens[`--size-${name}`] = `${String(uiSizePx(name, uiFontSize))}px`;
-  }
-
   return tokens;
 }
 
@@ -579,9 +614,10 @@ export function applyTheme(theme: ThemeSettings) {
   for (const [name, value] of Object.entries(deriveThemeTokens(theme))) {
     root.style.setProperty(name, value);
   }
-  for (const [name, value] of Object.entries(
-    deriveUiScaleTokens(theme.uiFontSize, theme.codeFontSize),
-  )) {
+  for (const [name, value] of Object.entries({
+    ...deriveTypeTokens(theme.uiFontSize, theme.codeFontSize, theme.chatFontSize),
+    ...deriveUiSizeTokens(theme.spacing),
+  })) {
     root.style.setProperty(name, value);
   }
   // Drives Tailwind's `dark:` variant, for the few styles that differ by
@@ -594,8 +630,7 @@ export function applyTheme(theme: ThemeSettings) {
   root.style.setProperty('--ui-font-size', `${String(theme.uiFontSize)}px`);
   root.style.setProperty('--code-font-size', `${String(theme.codeFontSize)}px`);
 
-  // Apply contrast as a filter only below 100% so it never creates a stacking
-  // context that would defeat the sidebar's backdrop blur at the default value.
+  // Contrast is a filter over the whole window, so the default value sets none.
   const rootEl = document.getElementById('root');
   if (rootEl)
     rootEl.style.filter = theme.contrast >= 100 ? '' : `contrast(${String(theme.contrast)}%)`;

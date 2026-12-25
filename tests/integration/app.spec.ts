@@ -330,8 +330,8 @@ test('the sidebar context menus open at the pointer and from the row button', as
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 
-  // The hover "..." button anchors the menu to its own right edge, so the menu
-  // stays inside the sidebar instead of hanging off the window.
+  // Under the hover "..." button the menu starts at the button's left edge, so
+  // it grows over the page and leaves the list readable.
   const actions = page.getByRole('button', { name: /^Actions for / });
   await row.hover();
   await actions.click();
@@ -341,7 +341,7 @@ test('the sidebar context menus open at the pointer and from the row button', as
     .poll(async () => {
       const box = await menu.boundingBox();
       if (!box) return Number.POSITIVE_INFINITY;
-      return Math.abs(box.x + box.width - (buttonBox.x + buttonBox.width));
+      return Math.abs(box.x - buttonBox.x);
     })
     .toBeLessThan(1.5);
   await expect

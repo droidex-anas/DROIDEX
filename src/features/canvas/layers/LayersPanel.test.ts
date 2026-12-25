@@ -10,6 +10,7 @@ import { OverlayStore } from '../overlayStore';
 import { PreviewRuns } from '../previewRuns';
 import type { CanvasFrame, FrameRect, OutlineNode } from '@droidex/protocol';
 import type { HoveredElement } from '../useElementHover';
+import { StaticStoreProvider, initialState } from '../../../hooks/useStore';
 import { LayersPanel, type LayersPanelProps } from './LayersPanel';
 
 function frame(designId: string, name: string, rect: FrameRect): CanvasFrame {
@@ -38,26 +39,30 @@ function frame(designId: string, name: string, rect: FrameRect): CanvasFrame {
 
 function panel(props: Partial<LayersPanelProps>): string {
   return renderToStaticMarkup(
-    createElement(LayersPanel, {
-      board: { current: null },
-      frames: [],
-      selectedFrameIds: [],
-      agentWorking: false,
-      elements: {
-        runs: new PreviewRuns(),
-        picked: null,
-        hovered: new OverlayStore(null),
-        pick: () => undefined,
-        hover: () => undefined,
-      },
-      onRename: undefined,
-      onSetHidden: undefined,
-      onReorder: undefined,
-      onPick: () => undefined,
-      onFocusFrame: () => undefined,
-      onLeave: () => undefined,
-      onClose: () => undefined,
-      ...props,
+    createElement(StaticStoreProvider, {
+      state: initialState,
+      dispatch: () => undefined,
+      children: createElement(LayersPanel, {
+        board: { current: null },
+        frames: [],
+        selectedFrameIds: [],
+        agentWorking: false,
+        elements: {
+          runs: new PreviewRuns(),
+          picked: null,
+          hovered: new OverlayStore(null),
+          pick: () => undefined,
+          hover: () => undefined,
+        },
+        onRename: undefined,
+        onSetHidden: undefined,
+        onReorder: undefined,
+        onPick: () => undefined,
+        onFocusFrame: () => undefined,
+        onLeave: () => undefined,
+        onClose: () => undefined,
+        ...props,
+      }),
     }),
   );
 }
@@ -199,5 +204,5 @@ test('an element picked on the board opens its frame, and rows its preview has n
       ['Repeat, locked', false],
     ],
   );
-  assert.doesNotMatch(markup, / bg-elevated/);
+  assert.doesNotMatch(markup, / before:bg-raised-hover/);
 });

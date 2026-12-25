@@ -20,6 +20,7 @@ import { SidebarPullRequests } from './SidebarPullRequests';
 import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
+import { SECTION_GAP, SECTION_GAP_BELOW } from './SidebarSectionHeading';
 import { SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
   chatDisplayTitle,
@@ -416,7 +417,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
 
       {/* Navigation rows sit at session-row scale so the sidebar reads as one
               list instead of a banner above it. */}
-      <div className="px-2 pb-4 pt-2 short:pb-1 short:pt-0.5">
+      <div className={`px-2 pt-2 short:pt-0.5 ${SECTION_GAP_BELOW}`}>
         {/* The plus overlays the row's trailing edge, like a session row's menu. */}
         <div className="relative">
           <Row icon={<SquarePen className="size-icon-md" />} label="New chat" onClick={newChat} />
@@ -452,7 +453,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
       {/* Projects are a destination of their own, outside what the view
           options below filter; on a short window they scroll in their share. */}
       <div
-        className="scrollbar-while-scrolling shrink-0 overflow-y-auto pb-4 pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden short:pb-2"
+        className={`scrollbar-while-scrolling shrink-0 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden ${SECTION_GAP_BELOW}`}
         style={{ maxHeight: '40%' }}
       >
         <SidebarProjects />
@@ -478,7 +479,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
             translucentSidebar ? 'scroll-fade-y-end' : ''
           }`}
         >
-          <div className="space-y-4 short:space-y-2">
+          <div className={SECTION_GAP}>
             {unreadOnly && unreadCount === 0 && (
               <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
             )}

@@ -60,7 +60,8 @@ import { ToolActivitySettings } from './ToolActivitySettings';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { Page, PageHeader } from './ui/Page';
-import { Row } from './ui/Row';
+import { SECTION_GAP, SidebarHeading } from './SidebarSectionHeading';
+import { Row, rowFill } from './ui/Row';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
 
@@ -132,7 +133,6 @@ function ConfigurationSection() {
             <AutonomySelector
               scope="settings"
               value={defaultAutonomy}
-              placement="bottom-end"
               onSelect={(level) => {
                 dispatch({ type: 'SET_DEFAULT_AUTONOMY', autonomy: level });
               }}
@@ -196,9 +196,7 @@ function SettingsSearchResults({
               onClick={() => {
                 onOpen(hit);
               }}
-              className={`group flex w-full select-none items-center justify-between gap-3 rounded-md px-3 py-2 text-left transition-colors duration-150 ease-out ${
-                onActiveTab ? 'bg-active' : 'hover:bg-elevated'
-              }`}
+              className={`group flex w-full select-none items-center justify-between gap-3 px-3 py-2 text-left ${rowFill(onActiveTab)}`}
             >
               <div className="min-w-0">
                 <div className="truncate text-body-strong text-primary">{hit.label}</div>
@@ -370,7 +368,7 @@ export default function SettingsPanel() {
         </div>
         <nav
           ref={navRef}
-          className="scrollbar-while-scrolling flex-1 space-y-4 overflow-y-auto pb-3 pl-2 pr-0.5 [scrollbar-gutter:stable]"
+          className={`scrollbar-while-scrolling flex-1 overflow-y-auto pb-3 pl-2 pr-0.5 [scrollbar-gutter:stable] ${SECTION_GAP}`}
         >
           {NAV.map(({ group, items }) => {
             const filtered = items.filter(
@@ -379,7 +377,7 @@ export default function SettingsPanel() {
             if (filtered.length === 0) return null;
             return (
               <div key={group}>
-                <div className="mb-1 select-none px-3 text-body text-muted">{group}</div>
+                <SidebarHeading>{group}</SidebarHeading>
                 <div className="flex flex-col">
                   {filtered.map((item) => (
                     <Row

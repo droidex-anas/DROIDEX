@@ -119,19 +119,21 @@ export default function ModelPicker({
           />
         )}
       </div>
-      <div className="px-2 pt-1 text-caption text-muted">{PROVIDER_LABELS[provider]} models</div>
-      <ChatModelList
-        models={models}
-        hasRealModels={catalog.length > 0}
-        provider={provider}
-        selectedModelId={selectedModelId}
-        defaultModelId={defaultModelId}
-        query={query}
-        // A highlighted row is still to be chosen; a chosen one needs no repeat.
-        onSelectModel={(modelId) => {
-          if (onHighlightModel || modelId !== selectedModelId) onSelectModel(modelId);
-        }}
-      />
+      <div className="flex min-h-0 flex-col">
+        <Menu.Label>{PROVIDER_LABELS[provider]} models</Menu.Label>
+        <ChatModelList
+          models={models}
+          hasRealModels={catalog.length > 0}
+          provider={provider}
+          selectedModelId={selectedModelId}
+          defaultModelId={defaultModelId}
+          query={query}
+          // A highlighted row is still to be chosen; a chosen one needs no repeat.
+          onSelectModel={(modelId) => {
+            if (onHighlightModel || modelId !== selectedModelId) onSelectModel(modelId);
+          }}
+        />
+      </div>
       {footer && <Menu.Footer>{footer}</Menu.Footer>}
     </div>
   );

@@ -131,7 +131,7 @@ export function ApprovalAnswers({
           description={means}
           lasting={lasting}
           sending={busy && picked === label}
-          className="first:bg-raised-hover group-hover/answers:[&:not(:hover)]:bg-transparent"
+          className="first:before:bg-raised-hover group-hover/answers:[&:not(:hover)]:before:bg-transparent"
           aria-disabled={busy || undefined}
           onClick={(event) => {
             // The second click of a double click may land on the request that follows.

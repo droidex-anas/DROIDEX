@@ -7,12 +7,15 @@ import {
   detectPresetId,
   findPreset,
   isHexColor,
+  normalizeChatFontSize,
   normalizeCodeFontSize,
   normalizeUiFontSize,
+  normalizeUiSpacing,
   parseCustomThemes,
   resolveVariant,
   type ThemeColors,
   type ThemePreset,
+  type UiSpacing,
 } from '../lib/theme';
 import { getLocalStorage } from '../lib/localStorage';
 
@@ -31,6 +34,8 @@ export interface ThemeConfig {
   border: string;
   uiFont: string;
   uiFontSize: number;
+  chatFontSize: number;
+  spacing: UiSpacing;
   codeFontSize: number;
   translucentSidebar: boolean;
   diffStyle: DiffStyle;
@@ -44,6 +49,8 @@ const defaultTheme: ThemeConfig = {
   ...DEFAULT_THEME.dark,
   uiFont: 'system',
   uiFontSize: UI_FONT_SIZE_DEFAULT_PX,
+  chatFontSize: normalizeChatFontSize(undefined, UI_FONT_SIZE_DEFAULT_PX),
+  spacing: 'comfortable',
   codeFontSize: CODE_FONT_SIZE_BASE_PX,
   translucentSidebar: false,
   diffStyle: 'soft',
@@ -97,6 +104,7 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
     border: savedColor(saved, 'border'),
     accent: savedColor(saved, 'accent'),
   };
+  const uiFontSize = normalizeUiFontSize(saved.uiFontSize);
   const theme: ThemeConfig = {
     mode: saved.mode === 'light' || saved.mode === 'system' ? saved.mode : 'dark',
     appIconMode: normalizeAppIconMode(saved.appIconMode),
@@ -107,7 +115,9 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
         : detectPresetId(colors, customThemes),
     ...colors,
     uiFont: typeof saved.uiFont === 'string' ? saved.uiFont : defaultTheme.uiFont,
-    uiFontSize: normalizeUiFontSize(saved.uiFontSize),
+    uiFontSize,
+    chatFontSize: normalizeChatFontSize(saved.chatFontSize, uiFontSize),
+    spacing: normalizeUiSpacing(saved.spacing),
     codeFontSize: normalizeCodeFontSize(saved.codeFontSize),
     translucentSidebar:
       typeof saved.translucentSidebar === 'boolean'

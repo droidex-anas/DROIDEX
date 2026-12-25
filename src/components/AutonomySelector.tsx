@@ -39,7 +39,7 @@ export default function AutonomySelector({
   pending = false,
   disabled = false,
   onSelect,
-  placement = 'top-end',
+  placement,
 }: {
   scope: AutonomyScope;
   value: Autonomy;

@@ -10,14 +10,16 @@ const TRAILING_SPACE_PX = 8;
 // Above this share of the line, an indent would leave too little room to type,
 // so the selections take a line of their own instead.
 const MAX_LINE_SHARE = 0.55;
-// The composer's field sets the lead and trail its draft is inset by.
+// The composer's field sets the insets its draft has.
 const FLOATING_STYLE = {
   color: SKILL,
+  top: 'var(--composer-pad)',
   left: 'var(--composer-lead)',
-  transition: 'left 240ms var(--ease-smooth-out)',
+  transition: 'top 240ms var(--ease-smooth-out), left 240ms var(--ease-smooth-out)',
 };
 const ROW_STYLE = {
   color: SKILL,
+  paddingTop: 'var(--composer-pad)',
   paddingLeft: 'var(--composer-lead)',
   paddingRight: 'var(--composer-trail)',
 };
@@ -89,13 +91,13 @@ export function DraftSelections({
   return (
     <div
       ref={rowRef}
-      // Sharing the line means floating over it: the field's lead, top-4, and
+      // Sharing the line means floating over it: the field's insets and
       // text-prose's line box match the draft's first line. Too wide for that, and the
       // selections become an ordinary row above the draft.
       className={
         sharesFirstLine
-          ? 'pointer-events-none absolute top-4 z-10 flex items-center gap-2 text-prose font-medium'
-          : 'flex flex-wrap items-center gap-2 pt-4 text-prose font-medium'
+          ? 'pointer-events-none absolute z-10 flex items-center gap-2 text-prose font-medium'
+          : 'flex flex-wrap items-center gap-2 text-prose font-medium'
       }
       style={sharesFirstLine ? FLOATING_STYLE : ROW_STYLE}
     >

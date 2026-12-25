@@ -17,6 +17,7 @@ import {
 } from '@droidex/icons';
 import { pushEscapeLayer } from './ui/escapeStack';
 import { PickedMark } from './ui/PickedMark';
+import { ITEM_HIGHLIGHT, ITEM_ROW } from './ui/Menu';
 import {
   DEFAULT_SIDEBAR_PREFERENCES,
   type SidebarActivityPreferences,
@@ -70,9 +71,7 @@ const STATUS: Option<SidebarActivityPreferences['filter']>[] = [
 ];
 
 // The Menu item look; the cascade is hand-rolled because Menu has no submenus.
-const ROW_HIGHLIGHT = 'bg-raised-hover';
-const ROW =
-  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary outline-none transition-colors enabled:hover:bg-raised-hover enabled:focus-visible:bg-raised-hover';
+const ROW = `${ITEM_ROW} text-primary ${ITEM_HIGHLIGHT.pointer}`;
 
 type Submenu = 'view' | 'order' | 'limit' | 'filter';
 
@@ -124,7 +123,7 @@ function FlyoutRow<T extends string | number>({
       }}
     >
       <button
-        className={`${ROW} ${isOpen ? ROW_HIGHLIGHT : ''}`}
+        className={ROW}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         onClick={() => {
@@ -401,7 +400,7 @@ export default function SidebarCustomizeMenu({
       )}
       <div role="separator" className="h-2" />
       <button
-        className={`${ROW} disabled:text-muted`}
+        className={unreadCount === 0 ? `${ITEM_ROW} text-muted` : ROW}
         disabled={unreadCount === 0}
         onMouseEnter={closeSubmenu}
         onClick={() => {

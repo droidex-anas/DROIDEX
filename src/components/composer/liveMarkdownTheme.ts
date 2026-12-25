@@ -182,7 +182,7 @@ const composerField = EditorView.theme({
   '.cm-scroller': { lineHeight: 'var(--line-height-prose)', overflow: 'auto' },
   '.cm-content': {
     padding:
-      '16px var(--composer-trail) 16px calc(var(--composer-lead) + var(--composer-indent, 0px))',
+      'var(--composer-pad) var(--composer-trail) var(--composer-pad) calc(var(--composer-lead) + var(--composer-indent, 0px))',
     transition: `padding ${FIELD_EASE}`,
   },
 });

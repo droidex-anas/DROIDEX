@@ -3,6 +3,21 @@ import { ChevronRight } from '@droidex/icons';
 import { Spinner } from './ui/Spinner';
 import { CountBadge } from './ui/Badge';
 
+// The one gap between two sections of the sidebar, in every view: between the
+// sections of a list, and below a block that stands on its own. Inside a section
+// every step is one row, from the heading on.
+export const SECTION_GAP = 'space-y-4 short:space-y-2';
+export const SECTION_GAP_BELOW = 'pb-4 short:pb-2';
+
+/** A section's title in a sidebar, as tall as the rows under it. */
+export function SidebarHeading({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-control-md select-none items-center gap-2 px-3 text-label text-muted">
+      {children}
+    </div>
+  );
+}
+
 // A collapsible sidebar section label: text with a trailing chevron, no fill.
 // The label brightens on hover; an optional trailing action (e.g. "+") sits
 // outside the toggle so it never collapses the section.
@@ -28,14 +43,14 @@ export function SidebarSectionHeading({
 }) {
   const folded = !open;
   return (
-    <div className="flex items-center gap-2 px-3 py-2">
+    <SidebarHeading>
       <h3 className="min-w-0 flex-1">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className={`group/heading flex w-full cursor-pointer items-center gap-1 rounded-md text-left text-body transition-colors ${
-            folded && unread ? 'font-semibold text-primary' : 'text-muted hover:text-secondary'
+          className={`group/heading flex w-full cursor-pointer items-center gap-1 rounded-md text-left transition-colors ${
+            folded && unread ? 'font-semibold text-primary' : 'hover:text-secondary'
           }`}
         >
           {working && (
@@ -57,6 +72,6 @@ export function SidebarSectionHeading({
         </button>
       </h3>
       {action}
-    </div>
+    </SidebarHeading>
   );
 }

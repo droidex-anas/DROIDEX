@@ -13,7 +13,7 @@ import { digestTranscriptMemo } from '../../lib/activityDigest';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
 import { HoverCard } from '../../components/ui/HoverCard';
-import { Row } from '../../components/ui/Row';
+import { Row, rowFill } from '../../components/ui/Row';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
@@ -236,8 +236,8 @@ function TaskRow({
           tabIndex={open ? undefined : 0}
           role={open ? undefined : 'group'}
           aria-label={open ? undefined : `${task.title}, ${status.text}`}
-          className={`group relative flex gap-2.5 rounded-md px-3 ${oneLine ? 'py-1.5' : 'py-2'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-            open ? 'transition-colors duration-150 ease-out hover:bg-elevated' : ''
+          className={`group flex gap-2.5 px-3 ${oneLine ? 'py-1.5' : 'py-2'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            open ? rowFill(false) : 'relative rounded-md'
           }`}
         >
           {open && (

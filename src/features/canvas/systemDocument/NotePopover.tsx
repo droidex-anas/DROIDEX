@@ -69,14 +69,7 @@ export function NotePopover({
   };
 
   return (
-    <Popover
-      open
-      onClose={close}
-      anchorRef={anchorRef}
-      label={label}
-      width={WIDTH_PX}
-      placement="bottom-end"
-    >
+    <Popover open onClose={close} anchorRef={anchorRef} label={label} width={WIDTH_PX}>
       <header className="flex h-10 items-center gap-0.5 pl-4 pr-2">
         <StickyNote aria-hidden="true" className="size-icon-md shrink-0 text-muted" />
         <h2 className="ml-1.5 min-w-0 flex-1 truncate text-label text-secondary">{title}</h2>

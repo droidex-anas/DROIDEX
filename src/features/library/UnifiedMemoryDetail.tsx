@@ -24,6 +24,7 @@ import {
   type MemoryTopicGroup,
 } from './memoryGrouping';
 import { BackButton } from '../../components/ui/BackButton';
+import { rowFill } from '../../components/ui/Row';
 
 export type MemoryDetailSelection =
   | { kind: 'profile' }
@@ -232,7 +233,7 @@ export function UnifiedMemoryDetail({
             No saved entries here yet. Use Quick memory or + Add memory to save one anytime.
           </p>
         ) : (
-          <div className="space-y-1">
+          <div>
             {entries.map((entry) => (
               <MemoryDetailRow
                 key={entry.id}
@@ -345,7 +346,6 @@ function ProfileInlineEditor({
                 <Globe className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
               }
               width="w-full"
-              align="left"
               onChange={setTimezone}
             />
             {timezone !== systemTimeZone && (
@@ -504,7 +504,7 @@ function MemoryDetailRow({
   const retired = entry.status === 'retired';
   return (
     <div
-      className={`group -mx-3 flex items-start justify-between gap-4 rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-elevated/70 ${retired ? 'opacity-60' : ''}`}
+      className={`group -mx-3 flex items-start justify-between gap-4 px-3 py-3 ${rowFill(false)} ${retired ? 'opacity-60' : ''}`}
     >
       <div className="min-w-0 flex-1 space-y-1">
         <p className="whitespace-pre-wrap text-body text-primary">{entry.text}</p>

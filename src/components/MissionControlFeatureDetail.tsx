@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, CircleCheck, FileDiff } from '@droidex/icons';
 import { Spinner } from './ui/Spinner';
+import { rowFill } from './ui/Row';
 import type { BridgeFeature, TranscriptEvent } from '@droidex/protocol';
 import { extractFileChange, type FileChange } from '../lib/diff';
 import { displayPath } from '../lib/pathDisplay';
@@ -40,7 +41,7 @@ function ActionRow({
     <button
       disabled={!clickable}
       onClick={() => change && onOpenDiff?.(change)}
-      className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left ${clickable ? 'hover:bg-elevated/60 cursor-pointer' : 'cursor-default'}`}
+      className={`w-full flex items-center gap-2.5 min-h-control-md px-2.5 py-1.5 text-left ${clickable ? `cursor-pointer ${rowFill(false)}` : 'cursor-default'}`}
       title={detail || undefined}
     >
       <span className="text-label text-secondary shrink-0">{CAT_LABEL[cat]}</span>
@@ -161,7 +162,7 @@ export default function FeatureFocus({
             </button>
           )}
         </div>
-        <div className="space-y-1">
+        <div>
           {shown.map((e) => (
             <ActionRow key={e.id} event={e} cwd={cwd} onOpenDiff={onOpenDiff} />
           ))}

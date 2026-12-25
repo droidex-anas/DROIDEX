@@ -23,11 +23,13 @@ import { SectionHeader } from './ui/SectionHeader';
 import { EnvironmentSection } from './environment/EnvironmentSection';
 import type { DiffStatMode } from '../types/vcs';
 import { diffModeToReviewScope } from '../lib/reviewScopes';
+import { uiSizePx } from '../lib/theme';
 import { Card } from './ui/Card';
 import { PanelHeader } from './ui/PanelHeader';
 
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
+  const iconSize = useStoreSelector((current) => uiSizePx('icon-md', current.theme.spacing));
   const openAgent = useOpenAgent();
   const state = useStoreSelector((current) => {
     const activeSession = current.activeAppSessionId
@@ -85,19 +87,17 @@ export default function RightPanel() {
             activeSession.modelId,
             PROVIDER_MARKS[activeSession.provider],
           )}
-          size={16}
+          size={iconSize}
         />
       }
       label={
         isDroidProxyModel(modelInfo, activeSession.modelId) ? (
           <span className="flex items-center gap-1.5">
             <DroidProxyMark size={12} />
-            <span className="min-w-0 flex-1 truncate font-medium">
-              {shortModelName(modelLabel)}
-            </span>
+            <span className="min-w-0 flex-1 truncate">{shortModelName(modelLabel)}</span>
           </span>
         ) : (
-          <span className="font-medium">{modelLabel}</span>
+          modelLabel
         )
       }
       title={modelLabel}
@@ -134,9 +134,9 @@ export default function RightPanel() {
           {working && <span className="shimmer-text text-caption font-medium">Working</span>}
         </PanelHeader>
 
-        {/* The gutter keeps the rows' focus outlines inside the scroller; the
-            negative margin keeps the scrollbar on the card's edge. */}
-        <div className="-mx-1.5 flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
+        {/* The negative margin keeps the scrollbar on the card's edge, where
+            its room stands in for the right padding. */}
+        <div className="-mx-1.5 flex-1 min-h-0 overflow-y-auto pb-2 pl-1.5">
           {/* Environment — git-backed rows only exist for folder-backed chats */}
           {activeSession && hasFolder && (
             <div>

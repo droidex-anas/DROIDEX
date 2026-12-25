@@ -7,6 +7,7 @@ import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { buildPrTimeline, openedEvent, shortSha } from '../lib/prTimeline';
 import { GithubAvatar } from './GithubAvatar';
 import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
+import { rowFill } from '../../../components/ui/Row';
 import { PrCommentCard } from './PrCommentCard';
 
 function TimelineRow({ marker, children }: { marker: ReactNode; children: ReactNode }) {
@@ -86,7 +87,7 @@ function CommitsEntry({ commits }: { commits: PrCommit[] }) {
             onClick={() => {
               setOpen((value) => !value);
             }}
-            className="group flex h-control-sm w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-quick hover:bg-elevated"
+            className={`group flex h-control-md w-full items-center gap-2 px-2 text-left ${rowFill(false)}`}
           >
             <span className="text-body tabular-nums text-secondary">
               {commits.length} {commits.length === 1 ? 'commit' : 'commits'}

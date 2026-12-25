@@ -69,7 +69,7 @@ function SessionHome({
     openBrowser({ appSessionId, url });
   };
   return (
-    <div className="h-full overflow-y-auto px-2">
+    <div className="h-full overflow-y-auto pl-2 pr-0.5">
       <div className="mx-auto flex h-full max-w-md flex-col">
         <div className="flex min-h-fit shrink-0 basis-2/5 flex-col justify-end px-3 pb-2 pt-4">
           <UtilityToolGrid tools={tools} onSelect={onOpenTool} />
