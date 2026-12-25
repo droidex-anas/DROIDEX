@@ -15,6 +15,7 @@
  * Exported contract (consumed by the renderer via IPC):
  *   listDirectory(rootDir, relativePath?, options?) -> Promise<DirectoryListing>
  *   readPreview(rootDir, relativePath, options?)    -> Promise<FilePreviewPayload>
+ *   readExcerpt(filePath)                           -> Promise<string | null>
  *   writeDocument(rootDir, relativePath, change)    -> Promise<void>
  *   openDefault(rootDir, relativePath, shell)       -> Promise<OpenResult>
  *   revealInFolder(rootDir, relativePath, shell)    -> Promise<OpenResult>
@@ -30,6 +31,7 @@ const { resolveWithin } = require('./filesPathSecurity.cjs');
 const LISTING_CAP_DEFAULT = 1000;
 const LISTING_CAP_MAX = 5000;
 const TEXT_PREVIEW_CAP_BYTES = 5 * 1024 * 1024; // 5 MiB
+const TEXT_EXCERPT_BYTES = 4 * 1024;
 const BINARY_PREVIEW_CAP_BYTES = 25 * 1024 * 1024; // 25 MiB
 // The player decodes a recording as it plays, so it can be larger than a file
 // the renderer has to parse whole.
@@ -311,14 +313,14 @@ async function openRegularFile(target, changedMessage) {
  * and no payload, so the UI can prompt the user to open externally rather than
  * silently truncating.
  */
-async function readPreview(rootDir, relativePath) {
+async function readPreview(rootDir, relativePath, { maxBytes = Infinity } = {}) {
   const resolved = await resolveWithin(rootDir, relativePath);
   const { handle, stat } = await openRegularFile(resolved.target, 'file changed during preview');
   try {
     const name = path.basename(resolved.target);
     const category = classifyByName(name);
     const totalSize = stat.size;
-    const sizeCapBytes = previewSizeCap(category);
+    const sizeCapBytes = Math.min(previewSizeCap(category), maxBytes);
 
     if (category === 'external') {
       return {
@@ -378,6 +380,20 @@ async function readPreview(rootDir, relativePath) {
       data: buffer,
       path: { root: resolved.root, relative: resolved.relative },
     };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** How a text file begins, for a card that shows no more than that; null when it is not text. */
+async function readExcerpt(filePath) {
+  const { handle, stat } = await openRegularFile(
+    await fsp.realpath(filePath),
+    'file changed during preview',
+  );
+  try {
+    const buffer = await readExactBytes(handle, Math.min(stat.size, TEXT_EXCERPT_BYTES));
+    return containsBinaryProbe(buffer) ? null : buffer.toString('utf8');
   } finally {
     await handle.close();
   }
@@ -487,6 +503,7 @@ async function revealInFolder(rootDir, relativePath, shell) {
 
 module.exports = {
   listDirectory,
+  readExcerpt,
   readPreview,
   writeDocument,
   openDefault,

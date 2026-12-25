@@ -16,7 +16,7 @@ import {
   Shadow,
   StickyNote,
   Hash,
-  Pictures,
+  Picture,
   Layers,
   MoveHorizontal,
   Palette,
@@ -73,7 +73,7 @@ const KIND_ICON: Partial<Record<DocumentSection['kind'], IconComponent>> = {
   notes: StickyNote,
   motion: Wind,
   components: Component,
-  assets: Pictures,
+  assets: Picture,
 };
 
 // Other token sections say what they hold only in their title.

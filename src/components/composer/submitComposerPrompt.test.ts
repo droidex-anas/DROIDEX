@@ -113,6 +113,7 @@ const SAMPLE_ARTIFACT: ArtifactRecord = {
   id: 'art-lib-1',
   title: 'Architecture notes',
   kind: 'doc',
+  ext: '.md',
   mimeType: 'text/markdown',
   sizeBytes: 64,
   previewText: 'Key architecture decisions',

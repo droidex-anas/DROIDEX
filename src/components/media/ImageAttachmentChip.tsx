@@ -1,10 +1,9 @@
-import { useState } from 'react';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { ImageChip } from '../composer/ImageChip';
 import { usePictureName } from '../composer/useAttachmentDisplayName';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { CopyImageButton } from './CopyImageButton';
-import { ImageLightbox } from './ImageLightbox';
+import { openFiles } from '../../lib/openedFiles';
 
 /**
  * An image attached to a message: the composer's picture tile, so a pasted
@@ -19,34 +18,22 @@ export function ImageAttachmentChip({ path, onRemove }: { path: string; onRemove
   const displaySrc = src === null ? null : (imageThumbSrc(path, 512, workspaceRoot) ?? src);
   const name = usePictureName(path);
   const label = name ?? 'Image';
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <ImageChip
-        src={displaySrc}
-        name={name}
-        onOpen={() => {
-          setOpen(true);
-        }}
-        onRemove={onRemove}
-        corner={
-          src &&
-          !onRemove && (
-            <span className="absolute right-1.5 top-1.5 opacity-0 transition-opacity duration-150 ease-out group-focus-within/chip:opacity-100 group-hover/chip:opacity-100">
-              <CopyImageButton src={src} label={label} />
-            </span>
-          )
-        }
-      />
-      {open && src && (
-        <ImageLightbox
-          src={src}
-          label={label}
-          onClose={() => {
-            setOpen(false);
-          }}
-        />
-      )}
-    </>
+    <ImageChip
+      src={displaySrc}
+      name={name}
+      onOpen={() => {
+        if (src) openFiles({ kind: 'images', images: [{ reference: path, src }], index: 0 });
+      }}
+      onRemove={onRemove}
+      corner={
+        src &&
+        !onRemove && (
+          <span className="absolute right-1.5 top-1.5 opacity-0 transition-opacity duration-150 ease-out group-focus-within/chip:opacity-100 group-hover/chip:opacity-100">
+            <CopyImageButton src={src} label={label} />
+          </span>
+        )
+      }
+    />
   );
 }

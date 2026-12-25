@@ -1,76 +1,68 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { FolderOpen } from '@droidex/icons';
-import { readAttachmentPreview, revealAttachment } from '../../lib/desktop';
-import type { FilePreviewPayload } from '../../lib/desktopContract';
-import { fileKindInfo, fileSummary } from '../../lib/fileKind';
-import { previewErrorMessage } from '../../lib/filePreview';
-import { toast } from '../../lib/toast';
+import { attachmentDisplayName, fileKindInfo } from '../../lib/fileKind';
+import type { OpenedFiles } from '../../lib/openedFiles';
+import { useOpenedImageName } from '../composer/useAttachmentDisplayName';
+import { ImageLightbox } from '../media/ImageLightbox';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { FilePreviewBody } from './FilePreviewPane';
-import { PreviewLoading, PreviewProblem } from './PreviewStatus';
+import { AttachedFileBody, revealAttachedFile, useAttachedFile } from './AttachedFile';
 import { ViewerHeader } from './ViewerHeader';
 
-type Loaded = { payload: FilePreviewPayload } | { error: string };
+/** An opened file or pictures over the page, for where there is no side panel to show them in. */
+export function FileViewer({ opened, onClose }: { opened: OpenedFiles; onClose: () => void }) {
+  return opened.kind === 'file' ? (
+    <FileDialog path={opened.path} name={opened.name} onClose={onClose} />
+  ) : (
+    <PictureDialog opened={opened} onClose={onClose} />
+  );
+}
 
-/**
- * An attached file in a dialog: a PDF's pages, Markdown as a document, text,
- * CSV, Word and Excel, through the Files pane's renderers. `fileName` picks the
- * renderer; `name` is what the user sees.
- */
-export function FileViewer({
-  path,
-  name,
-  fileName,
+function PictureDialog({
+  opened: { images, index: openedAt },
   onClose,
 }: {
-  path: string;
-  name: string;
-  fileName: string;
+  opened: Extract<OpenedFiles, { kind: 'images' }>;
   onClose: () => void;
 }) {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const reveal = () => {
-    revealAttachment(path).catch((error: unknown) => toast.error(previewErrorMessage(error)));
-  };
+  const [index, setIndex] = useState(openedAt);
+  const label = useOpenedImageName(images[index]);
+  return (
+    <ImageLightbox
+      src={images[index].src}
+      label={label}
+      pages={
+        images.length > 1
+          ? { srcs: images.map((image) => image.src), index, onShow: setIndex }
+          : undefined
+      }
+      onClose={onClose}
+    />
+  );
+}
 
-  useEffect(() => {
-    let active = true;
-    readAttachmentPreview(path).then(
-      (payload) => {
-        if (active) setLoaded({ payload });
-      },
-      (error: unknown) => {
-        if (active) setLoaded({ error: previewErrorMessage(error) });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [path]);
-
+function FileDialog({ path, name, onClose }: { path: string; name: string; onClose: () => void }) {
+  const { loaded, meta } = useAttachedFile(path);
   // A recording is one player, so its dialog is only as tall as that.
-  const compact = fileKindInfo(fileName).kind === 'audio';
-  const size = loaded && 'payload' in loaded ? loaded.payload.totalSize : 0;
-  const meta = fileSummary(fileName, size);
-
+  const compact = fileKindInfo(attachmentDisplayName(path)).kind === 'audio';
   return (
     <Dialog onClose={onClose} size={compact ? 'content' : 'expanded'}>
       <ViewerHeader title={name} meta={meta} onClose={onClose}>
-        <Button variant="ghost" size="sm" icon={FolderOpen} onClick={reveal}>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={FolderOpen}
+          onClick={() => {
+            revealAttachedFile(path);
+          }}
+        >
           Show in folder
         </Button>
       </ViewerHeader>
       <div
         className={`mt-4 overflow-hidden rounded-lg bg-bg ${compact ? 'h-48' : 'min-h-0 flex-1'}`}
       >
-        {loaded === null && <PreviewLoading label={`Loading ${name}`} />}
-        {loaded && 'error' in loaded && (
-          <PreviewProblem title="Couldn't open this file" detail={loaded.error} />
-        )}
-        {loaded && 'payload' in loaded && (
-          <FilePreviewBody payload={loaded.payload} fileName={fileName} />
-        )}
+        <AttachedFileBody loaded={loaded} path={path} name={name} />
       </div>
     </Dialog>
   );

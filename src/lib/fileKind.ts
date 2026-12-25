@@ -1,6 +1,5 @@
-// Type classification for file-attachment chips: the subtitle under the file
-// name ("Text document", "PDF", "Video") and which icon tile the chip shows.
-// Pure mapping from the file name (extension first, MIME as fallback) so the
+// What kind of file a name says it is: the words for it ("Text document",
+// "PDF", "Video") and the letters on its mark. Pure mapping from the file name (extension first, MIME as fallback) so the
 // same logic serves pasted blobs, picker paths, and queued-prompt restores.
 
 import { formatFileSize } from './fileSize';
@@ -136,6 +135,23 @@ export function fileKindInfo(name: string, mime?: string): FileKindInfo {
   return { kind, label: KIND_LABELS[kind] };
 }
 
+const FORMAT_LETTERS: Record<string, string> = {
+  docx: 'DOC',
+  xlsx: 'XLS',
+  pptx: 'PPT',
+  markdown: 'MD',
+  yaml: 'YML',
+  jsonl: 'JSON',
+  jpeg: 'JPG',
+};
+
+/** The letters a file's mark carries, or '' when its name says no short format. */
+export function fileMarkLabel(name: string): string {
+  const ext = /[^/\\]\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
+  const letters = FORMAT_LETTERS[ext] ?? ext.toUpperCase();
+  return letters.length <= 4 ? letters : '';
+}
+
 /** What a viewed file is, and how big: "Image · 48 KB". */
 export function fileSummary(name: string, size: number): string {
   const { label } = fileKindInfo(name);
@@ -179,4 +195,8 @@ export function isDurableAttachmentPath(path: string): boolean {
     parts.at(-2) === 'objects' &&
     /^[0-9a-f]{64}\.[a-z0-9]{1,16}$/.test(parts.at(-1) ?? '')
   );
+}
+
+export function isDelimited(name: string): boolean {
+  return /\.[ct]sv$/i.test(name);
 }

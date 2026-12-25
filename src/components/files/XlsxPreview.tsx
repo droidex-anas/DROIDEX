@@ -5,6 +5,7 @@ import { PreviewTable, TABLE_COL_LIMIT, TABLE_ROW_LIMIT } from './PreviewTable';
 interface XlsxSheet {
   sheet: string;
   data: string[][];
+  limited: boolean;
 }
 
 export function XlsxPreview({ bytes }: { bytes: Uint8Array }) {
@@ -35,7 +36,13 @@ export function XlsxPreview({ bytes }: { bytes: Uint8Array }) {
               return String(cell);
             }),
           );
-          return { sheet: sheet.sheet || 'Sheet', data: rows };
+          return {
+            sheet: sheet.sheet || 'Sheet',
+            data: rows,
+            limited:
+              sheet.data.length > TABLE_ROW_LIMIT ||
+              sheet.data.some((row) => row.length > TABLE_COL_LIMIT),
+          };
         });
         setSheets(trimmed);
         setActiveSheet(0);
@@ -86,9 +93,11 @@ export function XlsxPreview({ bytes }: { bytes: Uint8Array }) {
         </div>
       )}
       <PreviewTable rows={sheet.data} />
-      <div className="shrink-0 bg-surface px-3 py-1 text-caption text-pretty tabular-nums text-muted">
-        Limited to {TABLE_ROW_LIMIT} rows × {TABLE_COL_LIMIT} columns per sheet.
-      </div>
+      {sheet.limited && (
+        <div className="shrink-0 bg-surface px-3 py-1 text-caption text-pretty tabular-nums text-muted">
+          Showing the first {TABLE_ROW_LIMIT} rows and {TABLE_COL_LIMIT} columns.
+        </div>
+      )}
     </div>
   );
 }

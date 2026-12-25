@@ -1,4 +1,5 @@
 import { isRemoteClient } from '../lib/desktop';
+import type { OpenedFiles } from '../lib/openedFiles';
 import { applyOpenReviewAt, clearReviewFocus, type OpenReviewAtAction } from '../lib/reviewFocus';
 import {
   activateUtilityTab,
@@ -29,6 +30,7 @@ export type UtilityPanelsAction =
       filePath?: string;
       prNumber?: number;
       artifactId?: string;
+      opened?: OpenedFiles;
       label?: string;
       agentId?: string | null;
       canvasId?: string | null;
@@ -117,6 +119,7 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
           filePath: action.filePath,
           prNumber: action.prNumber,
           artifactId: action.artifactId,
+          opened: action.opened,
           label: action.label,
           agentId: action.agentId,
           canvasId: action.canvasId,

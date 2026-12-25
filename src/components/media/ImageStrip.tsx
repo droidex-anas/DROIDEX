@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ImageOff } from '@droidex/icons';
+import { Picture } from '@droidex/icons';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { prefersReducedMotion } from '../../lib/motion';
+import { openFiles } from '../../lib/openedFiles';
 import { usePictureName } from '../composer/useAttachmentDisplayName';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { cn } from '../ui/cn';
-import { ImageLightbox } from './ImageLightbox';
-import type { ViewerPages } from './viewerChrome';
 
 export interface StripPicture {
   reference: string;
@@ -25,7 +24,7 @@ type StripSize = keyof typeof TILE_HEIGHT;
  * a tool returned, as one row of thumbnails of the same height. A row longer
  * than the chat scrolls sideways instead of stacking the pictures down the
  * transcript. The row is one tab stop with the arrow keys moving along it, and
- * any thumbnail, or the count on the corner, opens the full view on all of them.
+ * any thumbnail, or the count on the corner, opens all of them beside the chat.
  */
 export function ImageStrip({
   images,
@@ -42,7 +41,6 @@ export function ImageStrip({
   const rowRef = useRef<HTMLDivElement>(null);
   // The thumbnail Tab lands on, and the picture the viewer opens at.
   const [current, setCurrent] = useState(0);
-  const [viewing, setViewing] = useState(false);
 
   const pictures = images.map((image) => {
     const picture = typeof image === 'string' ? { reference: image } : image;
@@ -65,15 +63,17 @@ export function ImageStrip({
     return thumb;
   };
 
-  // The viewer hands focus back to what opened it; by then another picture may
-  // be the one on screen, so the row takes it from there.
-  useEffect(() => {
-    if (!viewing) return;
-    const row = rowRef.current;
-    return () => {
-      row?.querySelector<HTMLElement>('button[tabindex="0"]')?.focus({ preventScroll: true });
-    };
-  }, [viewing]);
+  const view = (index: number) => {
+    openFiles({
+      kind: 'images',
+      images: viewable.map(({ reference, src, alt }) => ({
+        reference,
+        src,
+        ...(alt?.trim() ? { label: alt.trim() } : {}),
+      })),
+      index,
+    });
+  };
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -116,7 +116,7 @@ export function ImageStrip({
               isTabStop={index === currentIndex}
               onOpen={() => {
                 setCurrent(index);
-                setViewing(true);
+                view(index);
               }}
             />
           );
@@ -127,29 +127,12 @@ export function ImageStrip({
           type="button"
           title={`View all ${String(viewable.length)} images`}
           onClick={() => {
-            setViewing(true);
+            view(currentIndex);
           }}
           className="absolute bottom-1.5 right-1.5 flex h-control-sm items-center rounded-full bg-bg/70 px-2 text-caption tabular-nums text-primary shadow-sm frosted transition-colors duration-150 ease-out hover:bg-bg/90"
         >
           {viewable.length} images
         </button>
-      )}
-      {viewing && currentIndex >= 0 && (
-        <StripLightbox
-          picture={viewable[currentIndex]}
-          pages={
-            viewable.length > 1
-              ? {
-                  srcs: viewable.map((picture) => picture.src),
-                  index: currentIndex,
-                  onShow: show,
-                }
-              : undefined
-          }
-          onClose={() => {
-            setViewing(false);
-          }}
-        />
       )}
     </div>
   );
@@ -222,23 +205,10 @@ function MissingImage({ label, size }: { label: string; size: StripSize }) {
       title={`${label} is no longer available`}
       className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-text/5 px-2 text-muted ${SQUARE_TILE[size]}`}
     >
-      <ImageOff className="size-icon-md shrink-0" />
+      <Picture className="size-control-md shrink-0" />
       <span className="max-w-full truncate text-caption">{label}</span>
     </span>
   );
-}
-
-function StripLightbox({
-  picture,
-  pages,
-  onClose,
-}: {
-  picture: StripPicture & { src: string };
-  pages?: ViewerPages;
-  onClose: () => void;
-}) {
-  const label = useStripPictureName(picture) ?? 'Image';
-  return <ImageLightbox src={picture.src} label={label} pages={pages} onClose={onClose} />;
 }
 
 // What the author called it, else its file's own name. Markdown often carries an

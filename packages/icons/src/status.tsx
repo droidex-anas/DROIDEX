@@ -184,14 +184,6 @@ export const Lock = createIcon(
   </>,
 );
 
-export const ImageOff = createIcon(
-  'image-off',
-  <>
-    <path d="M9 4h7.5Q21 4 21 8.5V15M3 8.5v7Q3 20 7.5 20H15M5 18.75l6.25-6M3.5 3.5l17 17" />
-    <circle cx="15.75" cy="9" r="1.5" fill="currentColor" stroke="none" />
-  </>,
-);
-
 export const MousePointer = createIcon(
   'mouse-pointer',
   <path d="M6 4.4c-1.3-.5-2.1.3-1.6 1.6l5 13.2c.45 1.2 1.8 1.2 2.25 0l1.55-4.6a2.2 2.2 0 0 1 1.4-1.4l4.6-1.55c1.2-.45 1.2-1.8 0-2.25Z" />,

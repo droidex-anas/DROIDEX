@@ -57,11 +57,16 @@ test('Refresh renders updated PDF bytes on the same path', async ({ page }) => {
   }, pdfFixture(600));
   const tree = await showFiles(page, 'repo-chat');
   await tree.getByRole('treeitem', { name: 'edges.pdf' }).click();
-  const canvas = page.getByRole('complementary', { name: 'Utility pane' }).locator('canvas');
-  await expect(canvas).toHaveAttribute('width', '840');
-  await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Next page', exact: true }).click();
-  await expect(canvas).toHaveAttribute('width', '251');
+  const pane = page.getByRole('complementary', { name: 'Utility pane' });
+  const firstPage = pane.getByRole('img', { name: 'Page 1', exact: true });
+  const next = pane.getByRole('button', { name: 'Next page', exact: true });
+  const drawnShape = () =>
+    firstPage
+      .locator('canvas')
+      .evaluate((canvas: HTMLCanvasElement) => (canvas.width / canvas.height).toFixed(1));
+  await expect.poll(drawnShape).toBe((600 / 360).toFixed(1));
+  await next.click();
+  await expect(next).toBeDisabled();
   const reads = await disk.evaluate((disk) => disk.reads);
   await page.getByRole('button', { name: 'Refresh files' }).click();
   await expect.poll(() => disk.evaluate((disk) => disk.reads)).toBe(reads + 1);
@@ -71,17 +76,16 @@ test('Refresh renders updated PDF bytes on the same path', async ({ page }) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
-  await expect(canvas).toHaveAttribute('width', '251');
-  await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeDisabled();
+  await expect(next).toBeDisabled();
   const replacement = pdfFixture(800);
   await disk.evaluate((disk, data) => {
     disk.data = data;
     disk.ctimeMs += 1;
   }, replacement);
   await page.getByRole('button', { name: 'Refresh files' }).click();
-  await expect(canvas).toHaveAttribute('width', '1120');
-  await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
-  await expect(page.getByText("Couldn't render this PDF", { exact: true })).toHaveCount(0);
+  await expect.poll(drawnShape).toBe((800 / 360).toFixed(1));
+  await expect(next).toBeEnabled();
+  await expect(page.getByText("Couldn't open this PDF", { exact: true })).toHaveCount(0);
 });
 
 test('PDF edges remain reachable and fitting pages stay centered', async ({ page }) => {
@@ -101,43 +105,37 @@ test('PDF edges remain reachable and fitting pages stay centered', async ({ page
   }, pdfFixture());
   const tree = await showFiles(page, 'repo-chat');
   await tree.getByRole('treeitem', { name: 'edges.pdf' }).click();
-  const canvas = page.getByRole('complementary', { name: 'Utility pane' }).locator('canvas');
-  const next = page.getByRole('button', { name: 'Next page', exact: true });
-  await expect(canvas).toHaveAttribute('width', '1400');
-  await expect(next).toBeEnabled();
+  const pane = page.getByRole('complementary', { name: 'Utility pane' });
+  const firstPage = pane.getByRole('img', { name: 'Page 1', exact: true });
+  await expect(firstPage.locator('canvas')).toBeVisible();
   const measure = () =>
-    canvas.evaluate((element) => {
-      const scroller = element.parentElement!;
-      const item = element.getBoundingClientRect();
-      const pane = scroller.getBoundingClientRect();
+    firstPage.evaluate((element) => {
+      const scroller = element.closest('[role="document"]')!;
+      const sheet = element.getBoundingClientRect();
+      const left = scroller.getBoundingClientRect().left;
       return {
-        width: item.width,
-        height: item.height,
-        paneWidth: pane.width,
-        left: item.left - pane.left,
-        right: item.right - pane.right,
-        scrollLeft: scroller.scrollLeft,
+        width: sheet.width,
+        height: sheet.height,
+        paneWidth: scroller.clientWidth,
+        left: sheet.left - left,
+        right: left + scroller.clientWidth - sheet.right,
       };
     });
-  await canvas.evaluate((element) => {
-    element.parentElement!.scrollLeft = 0;
-  });
-  const left = await measure();
-  expect(left.width).toBeGreaterThan(left.paneWidth);
-  expect(left.left).toBeGreaterThanOrEqual(-1);
-  expect(Math.abs(left.height - (left.width * 360) / 1000)).toBeLessThanOrEqual(2);
-  await canvas.evaluate((element) => {
-    element.parentElement!.scrollLeft = element.parentElement!.scrollWidth;
-  });
-  const right = await measure();
-  expect(right.scrollLeft).toBeGreaterThan(0);
-  expect(right.right).toBeLessThanOrEqual(1);
-  await next.click();
-  await expect(canvas).toHaveAttribute('width', '251');
-  await expect(next).toBeDisabled();
   const fitting = await measure();
   expect(fitting.width).toBeLessThan(fitting.paneWidth);
-  expect(Math.abs(fitting.left + fitting.right)).toBeLessThanOrEqual(1);
-  await page.getByRole('button', { name: 'Previous page', exact: true }).click();
-  await expect(canvas).toHaveAttribute('width', '1400');
+  expect(Math.abs(fitting.left - fitting.right)).toBeLessThanOrEqual(1);
+  expect(Math.abs(fitting.height - (fitting.width * 360) / 1000)).toBeLessThanOrEqual(2);
+
+  for (let step = 0; step < 4; step += 1)
+    await pane.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect.poll(async () => (await measure()).width).toBeGreaterThan(fitting.paneWidth);
+  const scrollTo = (edge: 'left' | 'right') =>
+    firstPage.evaluate((element, edge) => {
+      const scroller = element.closest('[role="document"]')!;
+      scroller.scrollLeft = edge === 'left' ? 0 : scroller.scrollWidth;
+    }, edge);
+  await scrollTo('left');
+  expect((await measure()).left).toBeGreaterThanOrEqual(-1);
+  await scrollTo('right');
+  expect((await measure()).right).toBeGreaterThanOrEqual(-1);
 });
