@@ -87,7 +87,7 @@
     "relay:typecheck": "node node_modules/@typescript/native/bin/tsc -p relay/tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@napi-rs/canvas": "1.0.2",
+    "@napi-rs/canvas": "1.2.1",
     "@sentry/core": "^10.67.0",
     "@sentry/electron": "^7.16.0",
     "electron-updater": "^6.8.9",
