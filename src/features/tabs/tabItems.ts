@@ -26,6 +26,7 @@ const VIEW_LABELS = {
   'pull-requests': 'Pull requests',
   automations: 'Automations',
   library: 'Library',
+  profile: 'Profile',
 } as const;
 
 function pageItem(state: AppState, id: string, page: FocusedPage): TabItem {

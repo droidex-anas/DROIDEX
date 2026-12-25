@@ -23,7 +23,7 @@ export function ProfileAvatar({ seed, size }: { seed: string; size: number }) {
       <rect
         width={size}
         height={size}
-        rx={size * 0.26}
+        rx={size / 2}
         style={{ fill: `color-mix(in srgb, ${color} 16%, var(--elevated))` }}
       />
       {grid.map((row, r) =>

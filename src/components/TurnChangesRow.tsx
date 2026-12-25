@@ -60,7 +60,7 @@ export default function TurnChangesRow({
           onClick={() => {
             setOpen((current) => !current);
           }}
-          className="-ml-1.5 flex h-control-sm items-center gap-2 whitespace-nowrap rounded-md px-1.5 text-body text-muted transition-colors hover:bg-elevated/60 hover:text-secondary"
+          className="touch-target -ml-1.5 flex h-control-sm items-center gap-2 whitespace-nowrap rounded-md px-1.5 text-body text-muted transition-colors hover:bg-elevated/60 hover:text-secondary"
         >
           <span>
             {countFormat.format(files.length)} {files.length === 1 ? 'file' : 'files'} changed
@@ -76,7 +76,7 @@ export default function TurnChangesRow({
             onClick={() => {
               onOpenFile(first.path, first);
             }}
-            className={`flex h-control-sm items-center rounded-md px-1.5 text-label text-muted transition-opacity hover:bg-elevated/60 hover:text-primary focus-visible:opacity-100 group-hover/changes:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}
+            className={`touch-target flex h-control-sm items-center rounded-md px-1.5 text-label text-muted transition-opacity hover:bg-elevated/60 hover:text-primary focus-visible:opacity-100 group-hover/changes:opacity-100 ${open ? 'opacity-100' : 'can-hover:opacity-0'}`}
           >
             View changes
           </button>

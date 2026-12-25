@@ -60,7 +60,7 @@ function TimeToggle({
       aria-expanded={expanded}
       aria-label={expanded ? 'Hide message actions' : 'Show message actions'}
       onClick={onToggle}
-      className="touch-target rounded-sm"
+      className="touch-target rounded-md"
     >
       {children}
     </button>

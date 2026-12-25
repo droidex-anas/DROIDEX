@@ -10,6 +10,7 @@ const sizes = {
   'control-sm': 'var(--size-control-sm)',
   'control-md': 'var(--size-control-md)',
   'control-lg': 'var(--size-control-lg)',
+  'control-touch': 'var(--size-control-touch)',
   'icon-sm': 'var(--size-icon-sm)',
   'icon-md': 'var(--size-icon-md)',
   'icon-lg': 'var(--size-icon-lg)',
@@ -90,6 +91,7 @@ export default {
         update: v('--update'),
         'update-hover': v('--update-hover'),
         'on-update': v('--on-update'),
+        'qr-tile': v('--qr-tile'),
         selection: v('--selection'),
         'on-selection': v('--on-selection'),
         'presence-crimson': v('--presence-crimson'),
@@ -220,8 +222,13 @@ export default {
       // A bottom sheet's tallest (ui/Sheet): a strip of page stays visible above
       // it, and above the on-screen keyboard (--app-height, visibleViewport.ts).
       // A `tall` sheet holds that height (h-sheet).
-      height: { ...sizes, 'dialog-expanded': '82vh', sheet: sheetHeight },
-      maxHeight: { sheet: sheetHeight },
+      // `remote-setup` is the Remote setup card's one height on every step
+      // (the smallest on the 4px grid that holds its first step), which the
+      // card's form area keeps as a minimum where the preview stacks above it.
+      height: { ...sizes, 'dialog-expanded': '82vh', sheet: sheetHeight, 'remote-setup': '392px' },
+      // The sidebar projects block shares a short window with the session
+      // list (`max-h-projects`); landscape phones halve its share.
+      maxHeight: { sheet: sheetHeight, projects: '40%', 'projects-short': '25%' },
       // The fixed shell columns (rules.md "Sizes"): `w-sidebar`, the phone's
       // navigation drawer, the floating context panel the chat insets its
       // content for and the pull-request inbox, plus the transcript's media and
@@ -258,7 +265,7 @@ export default {
         palette: '576px',
       },
       size: sizes,
-      minHeight: sizes,
+      minHeight: { ...sizes, 'remote-setup': '392px' },
       minWidth: sizes,
       // Interaction values from feel.md and the README's states: the 0.97
       // button press, the 1.5px ring (focus, invalid fields), the motion

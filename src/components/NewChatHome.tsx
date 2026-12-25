@@ -147,7 +147,7 @@ export function NewChatStarters({
     // just above the middle of the page, where the eye expects it. Its scrollbar
     // gutters hang outside, so it keeps the composer's edges in a narrow tile.
     <div
-      className="scrollbar-gutter-both scroll-fade-y -mx-1.5 min-h-0 overflow-y-auto px-6"
+      className="new-chat-starters scrollbar-gutter-both scroll-fade-y -mx-1.5 min-h-0 overflow-y-auto px-6"
       style={{ flex: '1.25 1 0%' }}
     >
       <div

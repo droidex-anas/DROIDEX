@@ -3,6 +3,7 @@ import { Reorder } from 'framer-motion';
 import {
   Automation,
   Books,
+  CircleUser,
   Columns,
   GitPullRequest,
   Plus,
@@ -24,21 +25,6 @@ import { ProjectName } from '../projects/ProjectName';
 import { activeProduct, revealActiveTab, scrollTabsSideways, type ProductMode } from './tabStrip';
 import { useTabItems, type TabItem } from './tabItems';
 import { TRANSITION } from '../../lib/motion';
-// The width .scroll-fade-x fades at an edge the strip continues past.
-const EDGE_FADE_PX = 28;
-
-// Only the strip scrolls: scrollIntoView would also move the window's own scrollers.
-function revealActiveTab(strip: HTMLElement, behavior: ScrollBehavior) {
-  const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
-  if (!tab) return;
-  const stripRect = strip.getBoundingClientRect();
-  const tabRect = tab.getBoundingClientRect();
-  if (tabRect.left < stripRect.left + EDGE_FADE_PX) {
-    strip.scrollBy({ left: tabRect.left - stripRect.left - EDGE_FADE_PX, behavior });
-  } else if (tabRect.right > stripRect.right - EDGE_FADE_PX) {
-    strip.scrollBy({ left: tabRect.right - stripRect.right + EDGE_FADE_PX, behavior });
-  }
-}
 
 function tabIndexForKey(key: string, index: number, count: number): number | null {
   switch (key) {
@@ -77,6 +63,8 @@ function TabGlyph({ item }: { item: TabItem }) {
       return <Project className="size-icon-sm" />;
     case 'library':
       return <Books className="size-icon-sm" />;
+    case 'profile':
+      return <CircleUser className="size-icon-sm" />;
   }
 }
 

@@ -6,17 +6,20 @@ import { useSyncExternalStore } from 'react';
 export const PHONE_QUERY = '(max-width: 639px), (hover: none) and (max-height: 500px)';
 export const TOUCH_QUERY = '(hover: none)';
 
-// One store per query, so React subscribes once rather than on every render.
+// One store and one MediaQueryList per query: every transcript row reads these
+// on each render, and matchMedia parses its query on every call.
 function mediaQueryStore(query: string) {
+  let list: MediaQueryList | undefined;
+  const media = () => (list ??= window.matchMedia(query));
   return {
     subscribe: (onChange: () => void) => {
-      const list = window.matchMedia(query);
-      list.addEventListener('change', onChange);
+      const current = media();
+      current.addEventListener('change', onChange);
       return () => {
-        list.removeEventListener('change', onChange);
+        current.removeEventListener('change', onChange);
       };
     },
-    matches: () => window.matchMedia(query).matches,
+    matches: () => media().matches,
   };
 }
 

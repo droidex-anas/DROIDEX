@@ -17,6 +17,7 @@ import {
   Places,
 } from './FolderPickerParts';
 import { EASE_OUT } from './GateLayout';
+import './folderPicker.css';
 
 type ListDirectories = (path: string) => Promise<DirectoryListing>;
 
@@ -161,10 +162,10 @@ function FolderPicker({
     if (listing && !loading && !error) onDone(listing.path);
   };
   const canGoBack = problem !== null && !problem.retryable && listing !== null;
-  // A phone sheet stretches its two actions across the footer at the larger size.
+  // A phone sheet stretches its two actions across the footer at a thumb's height.
   const footerActions = layout.sheet
-    ? ({ size: 'lg', cancel: 'flex-1', choose: 'flex-1' } as const)
-    : ({ size: 'md', cancel: 'ml-auto', choose: undefined } as const);
+    ? ({ cancel: 'flex-1 h-control-touch', choose: 'flex-1 h-control-touch' } as const)
+    : ({ cancel: 'ml-auto', choose: undefined } as const);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     // The app behind this dialog has its own shortcuts; none of these keys are for it.
@@ -208,7 +209,7 @@ function FolderPicker({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.16 }}
-      className="fixed inset-0 z-dialog flex items-end justify-center bg-bg/60 sm:items-center sm:p-6"
+      className="fixed inset-0 z-dialog flex items-end justify-center bg-scrim sm:items-center sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onDone(null);
       }}
@@ -227,8 +228,8 @@ function FolderPicker({
         transition={{ duration: layout.sheet ? 0.28 : 0.18, ease: EASE_OUT }}
         className={`flex w-full flex-col overflow-hidden bg-raised text-primary shadow-lg outline-none ${
           layout.sheet
-            ? 'folder-picker-sheet rounded-t-xl'
-            : `folder-picker-dialog rounded-xl ${hasPlaces ? 'max-w-dialog-content' : 'max-w-dialog-form'}`
+            ? 'folder-picker-sheet rounded-t-lg'
+            : `folder-picker-dialog rounded-lg ${hasPlaces ? 'max-w-dialog-content' : 'max-w-dialog-form'}`
         }`}
       >
         {layout.sheet && (
@@ -237,11 +238,11 @@ function FolderPicker({
             className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-active"
           />
         )}
-        <header className="shrink-0 px-5 pb-3 pt-4 sm:px-6 sm:pt-5">
-          <h2 id="folder-picker-title" className="text-subheading text-primary">
+        <header className="shrink-0 px-4 pb-3 pt-4 sm:px-6 sm:pt-5">
+          <h2 id="folder-picker-title" className="text-heading text-primary">
             Choose a folder on your laptop
           </h2>
-          <div className="mt-3 flex items-center gap-1.5">
+          <div className="mt-3 flex items-center gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -283,7 +284,7 @@ function FolderPicker({
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              className="h-control-lg w-full rounded-md bg-elevated pl-8 pr-8 text-body text-primary transition-colors duration-150 placeholder:text-muted"
+              className="h-control-md w-full rounded-md bg-elevated pl-8 pr-8 text-body text-primary transition-colors duration-150 placeholder:text-muted"
               onChange={(event) => {
                 setFilter(event.target.value);
                 setActiveIndex(0);
@@ -343,10 +344,9 @@ function FolderPicker({
           </div>
         </div>
 
-        <footer className="flex shrink-0 items-center gap-2 bg-bg/30 px-5 py-3.5 sm:px-6">
+        <footer className="flex shrink-0 items-center gap-2 bg-bg/30 px-4 py-3 sm:px-6">
           {!layout.touch && (
-            <p className="mr-auto hidden items-center gap-3 text-caption text-muted md:flex">
-              <KeyHint keys="↑↓" label="Move" />
+            <p className="mr-auto hidden min-w-0 items-center gap-3 overflow-hidden whitespace-nowrap text-caption text-muted md:flex">
               <KeyHint keys="↵" label="Open" />
               <KeyHint keys="⌫" label="Back" />
               <KeyHint keys={`${modifierLabel}↵`} label="Choose" />
@@ -355,7 +355,6 @@ function FolderPicker({
           <Button
             type="button"
             variant="ghost"
-            size={footerActions.size}
             className={footerActions.cancel}
             onClick={() => {
               onDone(null);
@@ -366,7 +365,6 @@ function FolderPicker({
           <Button
             type="button"
             variant="primary"
-            size={footerActions.size}
             className={footerActions.choose}
             disabled={!listing || loading || error !== ''}
             onClick={choose}

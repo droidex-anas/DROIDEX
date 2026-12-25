@@ -119,3 +119,34 @@
     left: 6px;
   }
 }
+
+/* A folded unchanged run is one quiet row. It is prose chrome inside the
+   mono diff, so it uses the UI face and the caption scale. */
+.review-diff-fold {
+  min-height: var(--size-control-sm);
+  padding: 3px 8px 3px 88px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.review-diff-fold:focus-visible {
+  background: var(--elevated);
+  color: var(--text-secondary);
+}
+
+@media (hover: hover) {
+  .review-diff-fold:hover {
+    background: var(--elevated);
+    color: var(--text-secondary);
+  }
+}
+
+@container (max-width: 700px) {
+  .review-diff-fold {
+    padding-left: 72px;
+  }
+}

@@ -126,9 +126,8 @@ export default function Sidebar({
   const state = useStoreSelector(selectSidebarState, equalSidebarState);
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
   const searchShortcut = useStoreSelector((current) => current.shortcutBindings.openSearch);
-  // A touch device has no keyboard to press the chord with; a phone shows no
-  // feature announcements such as the Remote launch card.
-  const { touch, phone } = useViewportLayout();
+  // A touch device has no keyboard to press the chord with.
+  const { touch } = useViewportLayout();
   // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,
   // not the root store.
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -442,12 +441,13 @@ export default function Sidebar({
               onClick={() => {
                 startChat('');
               }}
+              className="touch-target"
             />
           </Tooltip>
         </div>
         {/* Its place is kept, so the rows below stay put when it comes. */}
         <Suspense fallback={<Row icon={null} label="" aria-hidden="true" />}>
-          <SidebarBotRow />
+          <SidebarBotRow onOpen={onNavigate} />
         </Suspense>
         <Row
           icon={<Search className="size-icon-md" />}
@@ -460,16 +460,15 @@ export default function Sidebar({
           }}
         />
         <SidebarNavigation onNavigate={onNavigate} />
-        <SidebarNewProject />
+        <SidebarNewProject onNavigate={onNavigate} />
       </div>
 
       {/* Projects are a destination of their own, outside what the view
           options below filter; on a short window they scroll in their share. */}
       <div
-        className={`scrollbar-while-scrolling shrink-0 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden ${SECTION_GAP_BELOW}`}
-        style={{ maxHeight: '40%' }}
+        className={`scrollbar-while-scrolling max-h-projects shrink-0 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden short:max-h-projects-short ${SECTION_GAP_BELOW}`}
       >
-        <SidebarProjects />
+        <SidebarProjects onNavigate={onNavigate} />
       </div>
       <SidebarCustomize
         preferences={preferences}

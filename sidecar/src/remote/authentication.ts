@@ -1,6 +1,5 @@
 import { authenticatorUri, createTotpSecret } from '../../../packages/remote/src/index.js';
-import { importIdentity, privateKeySchema, validateUrls } from './hostState.js';
-import { claimHandle } from './relayConnection.js';
+import { privateKeySchema } from './hostState.js';
 import { createPushIdentity } from './push.js';
 import {
   fingerprint,
@@ -67,24 +66,21 @@ export async function authenticateDevice(
   return { kind: 'new', id, key, name: value.deviceName.trim() || 'Phone' };
 }
 
+/** The laptop's identity key, made the first time a username is claimed. */
+export async function identityKey(state: Stored): Promise<JsonWebKey> {
+  if (state.privateKey) return state.privateKey;
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+    'verify',
+  ]);
+  return crypto.subtle.exportKey('jwk', keys.privateKey);
+}
+
 export async function setupAuthenticator(state: Stored, save: () => Promise<void>) {
   if (state.settings.enabled) throw new Error('Turn off remote access before setup');
-  if (!state.settings.profile.username) throw new Error('Choose a username first');
+  if (!state.usernameClaimed) throw new Error('Claim your username first');
   if (state.authenticatorReady)
     throw new Error('Authenticator already configured. Reset pairing to replace it');
-  if (!state.privateKey) {
-    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-      'sign',
-      'verify',
-    ]);
-    const privateKey = await crypto.subtle.exportKey('jwk', keys.privateKey);
-    state.privateKey = privateKey;
-  }
-  validateUrls(state.settings);
-  await save();
-  const identity = await importIdentity(state.privateKey);
-  await claimHandle(state.settings.relayUrl, state.settings.profile.username, identity);
-  state.usernameClaimed = true;
   if (!state.pushIdentity) {
     const generated = await createPushIdentity();
     state.pushIdentity = {
@@ -95,7 +91,6 @@ export async function setupAuthenticator(state: Stored, save: () => Promise<void
   state.secret ??= createTotpSecret();
   await save();
   return {
-    identity,
     secret: state.secret,
     uri: authenticatorUri(state.settings.profile.username, state.secret),
   };

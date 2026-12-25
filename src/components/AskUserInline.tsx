@@ -5,7 +5,6 @@ import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondQuestion } from '../lib/commands';
 import type { QuestionAnswer, SessionQuestion } from '@droidex/protocol';
 import { inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
-import { useViewportLayout } from '../hooks/useViewportLayout';
 import { Button } from './ui/Button';
 import { ChoiceRow, handleChoiceKeys } from './ui/Choice';
 import { cn } from './ui/cn';
@@ -168,9 +167,6 @@ export function QuestionCard({
   onCancel?: () => void;
 }) {
   const reduceMotion = useReducedMotion();
-  const { phone } = useViewportLayout();
-  // A phone's finger needs the taller buttons.
-  const actionSize = phone ? 'md' : 'sm';
   const total = question.questions.length;
   const { requestId, whileWorking } = question;
   const [steppers, setSteppers] = useState<Partial<Record<string, StepperState>>>({});
@@ -285,6 +281,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={ChevronLeft}
               aria-label="Previous question"
               disabled={position === 1}
@@ -298,6 +295,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={ChevronRight}
               aria-label="Next question"
               disabled={position === count}
@@ -312,6 +310,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={folded ? ChevronUp : ChevronDown}
               aria-label="Question"
               aria-expanded={!folded}
@@ -324,6 +323,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={X}
               aria-label="Dismiss question"
               onClick={onCancel}

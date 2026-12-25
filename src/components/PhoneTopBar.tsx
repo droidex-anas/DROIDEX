@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { Ellipsis, PanelLeft, PanelRight, Plus, Search, Settings } from '@droidex/icons';
+import { Ellipsis, PanelRight, Search, Settings } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { chatDisplayTitle } from '../lib/chatMetadata';
-import { resolveNewChatCwd } from '../lib/workspaces';
 import { useTabItems } from '../features/tabs/tabItems';
+import { useProjects } from '../features/projects/client';
 import { ContextListIcon } from './ContextListIcon';
+import { PhoneNavControls } from './PhoneNavControls';
 import { Button } from './ui/Button';
 import { Menu } from './ui/Menu';
 
@@ -13,6 +14,7 @@ const VIEW_TITLES = {
   'pull-requests': 'Pull requests',
   automations: 'Automations',
   library: 'Library',
+  profile: 'Profile',
 } as const;
 
 /**
@@ -39,54 +41,32 @@ export default function PhoneTopBar({
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const tabs = useTabItems();
-  const { title, home, newChatCwd, activeTabId } = useStoreSelector((current) => {
+  const { projects } = useProjects();
+  const { title, home, activeTabId } = useStoreSelector((current) => {
     const session = current.activeAppSessionId
       ? current.sessions[current.activeAppSessionId]
       : null;
     let viewTitle = 'New chat';
-    if (current.mainView !== 'session') viewTitle = VIEW_TITLES[current.mainView];
+    if (current.mainView === 'project') {
+      // The pane switch inside the view leads, so the bar names the project.
+      const active = projects.find((project) => project.id === current.activeProjectId);
+      if (active) viewTitle = active.name;
+      else viewTitle = VIEW_TITLES.project;
+    } else if (current.mainView !== 'session') viewTitle = VIEW_TITLES[current.mainView];
     else if (session) {
       viewTitle = chatDisplayTitle(session, current.chatMetadata[session.appSessionId]);
     }
     return {
       title: viewTitle,
       home: current.mainView === 'session' && !session,
-      // New chat follows the active session's folder, as the sidebar's does.
-      newChatCwd: resolveNewChatCwd(session, current.draftChat),
       activeTabId: current.tabStrip.activeTabId,
     };
   }, shallowEqual);
 
-  const newChat = () => {
-    dispatch({
-      type: 'START_CHAT',
-      cwd: newChatCwd,
-      executionMode: newChatCwd ? 'worktree' : 'local',
-    });
-  };
-
   return (
     <header className="flex shrink-0 items-center pt-safe">
-      <div className="flex h-9 min-w-0 flex-1 items-center gap-2 px-2">
-        {onOpenNav && (
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={PanelLeft}
-            aria-label="Open navigation"
-            aria-expanded={navOpen}
-            onClick={onOpenNav}
-            className="touch-target"
-          />
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={Plus}
-          aria-label="New chat"
-          onClick={newChat}
-          className="touch-target"
-        />
+      <div className="window-strip flex min-w-0 flex-1 items-center gap-2 px-2">
+        <PhoneNavControls navOpen={navOpen} onOpenNav={onOpenNav} />
         {/* The new-chat home names itself; a visible "New chat" beside the
             plus would read as one labelled button. */}
         <h1 className="min-w-0 flex-1 truncate text-body-strong text-primary">

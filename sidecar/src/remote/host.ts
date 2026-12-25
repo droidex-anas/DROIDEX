@@ -1,6 +1,6 @@
-import { authenticateDevice, setupAuthenticator } from './authentication.js';
+import { authenticateDevice, identityKey, setupAuthenticator } from './authentication.js';
 import { settingsSchema, importIdentity, validateUrls, loadHostState } from './hostState.js';
-import { RelayConnection } from './relayConnection.js';
+import { claimHandle, RelayConnection } from './relayConnection.js';
 import {
   createHostHello,
   fingerprint,
@@ -25,6 +25,7 @@ import {
 import type {
   RemoteDevice,
   RemotePending,
+  RemoteSettings,
   RemoteState,
 } from '../../../packages/remote/src/desktop.js';
 import { createPushNotifications, validatePushSubscription } from './push.js';
@@ -165,6 +166,7 @@ export async function createRemoteHost(options: {
       devices: state.devices.filter((device) => device.expiresAt > Date.now()),
       temporaryDevices: temporaryDevices(),
       pending: [...pending.values()].map((item) => item.view),
+      usernameClaimed: state.usernameClaimed,
       authenticatorReady: state.authenticatorReady,
       ...(pin && state.settings.profile.username
         ? { pairingUrl: `${clientUrl}/${state.settings.profile.username}#key=${pin}` }
@@ -196,6 +198,7 @@ export async function createRemoteHost(options: {
       devices: [],
       temporaryDevices: [],
       pending: remembered(peer) ? [...pending.values()].map((item) => item.view) : [],
+      usernameClaimed: state.usernameClaimed,
       authenticatorReady: state.authenticatorReady,
     };
   }
@@ -209,17 +212,38 @@ export async function createRemoteHost(options: {
       if (peer.session && !peer.dismissed)
         send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
   }
-  // One write chain for the host state file: electron's save chains writes in
-  // call order, but the chain alone cannot help a snapshot that was serialized
-  // before an approval it needed to include. Serializing when the write
-  // actually starts means a persist queued behind an approval captures the
-  // devices the approval added, and the approval is itself a step on the
-  // chain so nothing can slip a stale snapshot in after it.
+  // Every host-state write is a step on this chain and serializes `state` when
+  // its turn comes, not when it was queued, so a persist queued behind an
+  // approval write saves the devices that approval added.
   let writes: Promise<void> = Promise.resolve();
   function persist(): Promise<void> {
     const run = writes.then(() => options.save(JSON.stringify(state)));
     writes = run.catch(() => undefined);
     return run;
+  }
+  // A published profile lives at the claimed username on its relay, so it has
+  // to come down before either changes.
+  async function requireUnpublished(): Promise<void> {
+    if (!state.usernameClaimed || !identity) return;
+    const currentUsername = state.settings.profile.username;
+    if (!currentUsername || !state.settings.relayUrl) {
+      throw new Error('Restore your Remote address before changing username or relay');
+    }
+    if (await readPublishedProfile(state.settings.relayUrl, currentUsername, identity)) {
+      throw new Error('Unpublish your profile before changing username or relay');
+    }
+  }
+  // Registers the username at the relay under the laptop's key, making the
+  // key first if this is the laptop's first claim. Nothing is stored here: the
+  // caller keeps the key only once the relay has accepted it.
+  async function claimUsername(
+    next: RemoteSettings,
+  ): Promise<{ privateKey: JsonWebKey; identity: Identity }> {
+    if (!next.relayUrl) throw new Error('Configure the Remote relay before claiming');
+    const privateKey = await identityKey(state);
+    const claimant = await importIdentity(privateKey);
+    await claimHandle(next.relayUrl, next.profile.username, claimant);
+    return { privateKey, identity: claimant };
   }
   function profileCredentials(): { identity: Identity; relayUrl: string; username: string } {
     const username = state.settings.profile.username;
@@ -423,11 +447,8 @@ export async function createRemoteHost(options: {
       // A refusal here leaves the request waiting, so it can be approved after a revoke.
       if (item.rememberDevice && others.length >= 20)
         throw new Error('Revoke a device before pairing another');
-      // Remembered approvals commit to disk before they commit to memory, as
-      // one step on the write chain: a persist queued while the approval is
-      // in flight starts after it and serializes the devices it added, and a
-      // failed write still applies nothing, so the request can be approved
-      // again once writing works.
+      // A remembered approval reaches disk before memory, as one step on the
+      // write chain: a failed write applies nothing, so it can be retried.
       if (item.rememberDevice) {
         const nextDevices = [...others, approvedDevice];
         const run = writes.then(async () => {
@@ -515,10 +536,8 @@ export async function createRemoteHost(options: {
       expiresAt: device.expiresAt,
       pushPublicKey: remembered ? (state.pushIdentity?.publicKey ?? null) : null,
     });
-    // A remembered browser reconnects with whatever it last saw; its mounted
-    // hook only re-reads on this event, so approvals made while it was away
-    // (a device revoked on the laptop, a pairing approved elsewhere) reach it
-    // now rather than on the next laptop-side change.
+    // A reconnecting browser only re-reads its state on this event, so changes
+    // made while it was away reach it now rather than on the next change.
     send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
   }
   function mutate<T>(action: () => Promise<T>): Promise<T> {
@@ -595,19 +614,23 @@ export async function createRemoteHost(options: {
         const publicationLocationChanged =
           next.profile.username !== state.settings.profile.username ||
           next.relayUrl !== state.settings.relayUrl;
-        if (state.usernameClaimed && identity && publicationLocationChanged) {
-          const currentUsername = state.settings.profile.username;
-          if (!currentUsername || !state.settings.relayUrl) {
-            throw new Error('Restore your Remote address before changing username or relay');
-          }
-          if (await readPublishedProfile(state.settings.relayUrl, currentUsername, identity)) {
-            throw new Error('Unpublish your profile before changing username or relay');
-          }
-        }
+        if (publicationLocationChanged) await requireUnpublished();
+        // A username is stored only once the relay gave it to this laptop's
+        // key. A profile saved before claiming moved here claims on its next save.
+        const claimed =
+          next.profile.username !== '' &&
+          (publicationLocationChanged || (!state.usernameClaimed && 'profile' in patch))
+            ? await claimUsername(next)
+            : null;
         const reconnect =
           next.enabled !== state.settings.enabled || next.relayUrl !== state.settings.relayUrl;
         if (reconnect) stop();
-        if (publicationLocationChanged) state.usernameClaimed = false;
+        if (claimed) {
+          state.privateKey = claimed.privateKey;
+          state.usernameClaimed = true;
+          identity = claimed.identity;
+          pin = await fingerprint(identity.publicKey);
+        } else if (publicationLocationChanged) state.usernameClaimed = false;
         state.settings = next;
         await persist();
         if (next.enabled) {
@@ -621,13 +644,8 @@ export async function createRemoteHost(options: {
     setup() {
       return mutate(async () => {
         const setup = await setupAuthenticator(state, persist);
-        identity = setup.identity;
-        pin = await fingerprint(identity.publicKey);
         changed();
-        return {
-          secret: setup.secret,
-          uri: setup.uri,
-        };
+        return setup;
       });
     },
     confirm(code: unknown) {

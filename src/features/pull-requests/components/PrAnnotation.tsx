@@ -9,6 +9,7 @@ import { diffLineAnchorKey, type DiffLineSide } from '../../../lib/unifiedDiff';
 import type { PrComment } from '../../../types/vcs';
 import type { PrLineAnnotation } from '../lib/prAnnotations';
 import { PrInlineComment } from './PrInlineComment';
+import './pullRequest.css';
 
 const MAX_HEIGHT = 160;
 

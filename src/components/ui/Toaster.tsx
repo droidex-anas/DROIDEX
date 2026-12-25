@@ -83,19 +83,30 @@ const Toaster = memo(function Toaster() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <ToastStack
-        label="Other chats"
-        toasts={toasts.filter((t) => t.chat).reverse()}
-        className="right-4 top-14"
-        enterFrom={{ x: 24 }}
-      />
-      <ToastStack
-        label="Notifications"
-        toasts={toasts.filter((t) => !t.chat)}
-        className="toast-stack"
-        style={{ bottom: BOTTOM }}
-        enterFrom={{ y: 16 }}
-      />
+      {phone ? (
+        <ToastStack
+          label="Notifications"
+          toasts={toasts}
+          className="toast-stack"
+          enterFrom={{ y: -8 }}
+        />
+      ) : (
+        <>
+          <ToastStack
+            label="Other chats"
+            toasts={toasts.filter((t) => t.chat).reverse()}
+            className="right-4 top-14"
+            enterFrom={{ x: 24 }}
+          />
+          <ToastStack
+            label="Notifications"
+            toasts={toasts.filter((t) => !t.chat)}
+            className="toast-stack"
+            style={{ bottom: BOTTOM }}
+            enterFrom={{ y: 16 }}
+          />
+        </>
+      )}
     </MotionConfig>
   );
 });
@@ -115,6 +126,7 @@ function ToastStack({
 }) {
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const regionRef = useRef<HTMLElement>(null);
+  const { phone } = useViewportLayout();
 
   // A focused toast is the topmost Escape layer, so Escape dismisses it and
   // nothing beneath it (an open popover, Settings).
@@ -276,7 +288,7 @@ function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: ChatNotice }) {
   );
 }
 
-const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
+const REVEALED_ON_HOVER = 'can-hover:opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
 
 function DismissButton({ id, className }: { id: number; className: string }) {
   return (

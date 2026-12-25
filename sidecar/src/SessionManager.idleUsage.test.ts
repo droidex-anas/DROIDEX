@@ -7,43 +7,7 @@ import {
   sessionUpdates,
 } from './testing/sessionManagerTestContext.js';
 
-test('a usage tally Droid reports after its turn ended still reaches the chat totals', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await h.create(chatCommand('idle-usage', { goal: 'initial' }));
-    await h.provider.waitForPrompts('provider-1', 1);
-    await h.waitForIdle();
-
-    h.provider.session('provider-1').emitNotification({
-      jsonrpc: '2.0',
-      method: 'droid.session_notification',
-      params: {
-        notification: {
-          type: 'session_token_usage_changed',
-          sessionId: 'provider-1',
-          tokenUsage: {
-            inputTokens: 120,
-            outputTokens: 30,
-            cacheReadTokens: 0,
-            cacheCreationTokens: 0,
-            thinkingTokens: 0,
-          },
-        },
-      },
-    });
-
-    const summary = sessionUpdates(h.events).at(-1);
-    assert.deepEqual([summary?.tokensIn, summary?.tokensOut], [120, 30]);
-    // The tally is cumulative lifetime spend, not the context window: without
-    // a lastCallTokenUsage it must not move the meter. The fake turn leaves the
-    // meter at 0; the cumulative reading would invent 150.
-    assert.equal(summary?.contextTokens, 0);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('an idle usage tally with a last-call reading moves the meter by that call only', async () => {
+test('a usage tally Droid reports after its turn ended reaches the chat totals and moves the meter by its last call only', async () => {
   const h = createSessionManagerTestContext();
   try {
     await h.create(chatCommand('idle-usage-context', { goal: 'initial' }));

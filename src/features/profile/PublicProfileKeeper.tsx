@@ -51,7 +51,7 @@ async function republishIfStale(api: DroidexApi, isActive: () => boolean): Promi
   if (revision === null) return;
   const stored = await api.getPublishedProfile();
   const published = stored && (await verifyPublishedProfile(stored, profile.username));
-  // Unpublished, or unverifiable: Profile settings surfaces that to the owner.
+  // Unpublished, or unverifiable: the Profile page surfaces that to the owner.
   if (!published) return;
   if (
     published.profile.lifetimeTokens === usage.lifetimeTokens &&

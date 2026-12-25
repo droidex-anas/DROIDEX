@@ -51,9 +51,8 @@ export function ReasoningChip({
     <>
       <Chip
         ref={chipRef}
-        className="shrink-0"
         icon={compact ? undefined : Brain}
-        className={compact ? 'touch-target min-w-0' : undefined}
+        className={compact ? 'touch-target min-w-0' : 'shrink-0'}
         aria-disabled={!canPick || undefined}
         aria-haspopup="dialog"
         aria-expanded={open}

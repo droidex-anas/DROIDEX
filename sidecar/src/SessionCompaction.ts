@@ -46,7 +46,7 @@ const PRIMARY_RAW_NOTIFICATIONS = new Set([
 ]);
 // The usage tally reaches the event flow through the stream while a turn runs;
 // one that lands after the stream ended arrives only here.
-const PRIMARY_IDLE_RAW_NOTIFICATIONS = new Set(['session_token_usage_changed']);
+const PRIMARY_IDLE_RAW_NOTIFICATION = 'session_token_usage_changed';
 
 export interface CompactionLimitRequest {
   modelId?: string;
@@ -241,7 +241,7 @@ export class SessionCompaction {
       if (
         typeof type === 'string' &&
         (PRIMARY_RAW_NOTIFICATIONS.has(type) ||
-          (!liveSession.turn.streaming && PRIMARY_IDLE_RAW_NOTIFICATIONS.has(type)))
+          (!liveSession.turn.streaming && type === PRIMARY_IDLE_RAW_NOTIFICATION))
       )
         this.dependencies.onPrimaryNotification(target, note);
     });

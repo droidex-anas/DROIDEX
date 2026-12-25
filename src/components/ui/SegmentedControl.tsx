@@ -362,7 +362,8 @@ function segmentClass(chosen: boolean, disabled: boolean, inset: string): string
   return cn(
     'relative isolate flex h-full w-full min-w-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md text-label transition-colors duration-quick ease-smooth-out',
     // The hit area takes the track's padding and gaps, so a 28px track is 28px to click.
-    'after:absolute after:-inset-x-px after:-inset-y-0.5',
+    // A phone stretches it to the 44px touch target past the track's edge.
+    'after:absolute after:-inset-x-px after:-inset-y-0.5 phone:after:-inset-y-1.5',
     inset,
     chosen ? 'text-primary' : 'text-muted',
     !disabled && 'cursor-pointer hover:text-primary active:text-primary',

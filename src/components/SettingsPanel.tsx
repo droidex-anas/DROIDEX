@@ -1,8 +1,6 @@
 import { RemoteSettings } from './RemoteSettings';
 import { RemoteBrowserSettings } from './RemoteBrowserSettings';
-import { ProfileSettings } from './ProfileSettings';
 import { PersonalisationSettings } from '../features/library/PersonalisationSettings';
-import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import {
   ArrowLeft,
@@ -11,7 +9,6 @@ import {
   X,
   Settings,
   CircleArrowUp,
-  CircleUser,
   Personalisation,
   Remote,
   Palette,
@@ -82,7 +79,6 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { label: 'General', icon: Settings },
       { label: 'Setup & updates', icon: CircleArrowUp },
-      { label: 'Profile', icon: CircleUser },
       { label: 'Personalisation', icon: Personalisation },
       { label: 'Remote', icon: Remote },
       { label: 'Appearance', icon: Palette },
@@ -111,13 +107,10 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [{ label: 'Archived chats', icon: Archive }],
   },
 ];
-// The public profile is published with the laptop's Remote identity, which a
-// paired browser cannot use. Notifications are the laptop's desktop banners; a
-// paired browser turns on its own alerts under Remote. Secrets are typed and
-// managed only where the Keychain holding them is, and only the laptop can
-// grant control of itself.
+// Notifications are the laptop's desktop banners; a paired browser turns on its
+// own alerts under Remote. Secrets are typed and managed only where the Keychain
+// holding them is, and only the laptop can grant control of itself.
 const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set([
-  'Profile',
   'Notifications',
   'Computer use',
   'Secrets',
@@ -301,18 +294,11 @@ export default function SettingsPanel() {
     case 'Laptop only':
       content = <LaptopOnlySection title={shownTab} />;
       break;
-    case 'Profile':
-      content = <ProfileSection />;
-      break;
     case 'Personalisation':
       content = <PersonalisationSettings />;
       break;
     case 'Remote':
-      content = remote ? (
-        <RemoteBrowserSettings />
-      ) : (
-        <RemoteSettings claimUsername={request?.tab === 'Remote'} />
-      );
+      content = remote ? <RemoteBrowserSettings /> : <RemoteSettings />;
       break;
     case 'Appearance':
       content = <AppearanceSection found={hits.map((hit) => hit.label)} />;
@@ -532,7 +518,7 @@ function PhoneSettingsHeader({
 }) {
   return (
     <header className="flex shrink-0 items-center px-2">
-      <div className="flex h-9 min-w-0 flex-1 items-center gap-2">
+      <div className="window-strip flex min-w-0 flex-1 items-center gap-2">
         <Button
           variant="ghost"
           size="sm"
@@ -544,37 +530,5 @@ function PhoneSettingsHeader({
         <h1 className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</h1>
       </div>
     </header>
-  );
-}
-
-function ProfileSection() {
-  const { state, error } = useRemoteAccess();
-  if (!state) {
-    if (error) {
-      return (
-        <p role="alert" className="text-body text-muted">
-          {error}
-        </p>
-      );
-    }
-    return (
-      <Card role="status" aria-label="Loading profile" className="skeleton-delayed">
-        <div className="skeleton-block h-28" aria-hidden="true" />
-        <div className="h-44" aria-hidden="true" />
-      </Card>
-    );
-  }
-  return (
-    <ProfileSettings
-      publishingReady={Boolean(state.pairingUrl)}
-      usernameLocked={state.authenticatorReady}
-      profile={state.profile}
-      webClientUrl={state.clientUrl.trim() || 'https://droidex.vercel.app'}
-      onProfileChange={(profile) => {
-        const api = window.droidex;
-        if (!api) return Promise.reject(new Error('Open the desktop app to edit your profile.'));
-        return api.configureRemote({ profile });
-      }}
-    />
   );
 }

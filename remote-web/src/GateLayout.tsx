@@ -2,12 +2,15 @@ import { MotionConfig, motion } from 'framer-motion';
 import type { ReactNode } from 'react';
 import { Lock } from '@droidex/icons';
 import { BrandMark } from '../../src/components/BrandMark';
-import { RemoteArt, type RemoteArtScene } from '../../src/features/remote/RemoteArt';
+import { Button, type ButtonProps } from '../../src/components/ui/Button';
+import { cn } from '../../src/components/ui/cn';
+import { ProfileAvatar, profileSeed } from '../../src/features/profile/ProfileAvatar';
 import { JourneySteps } from '../../src/features/remote/RemoteJourney';
+import './gates.css';
 
 export const EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
-const JOURNEY = ['Username', 'Code', 'Approval'] as const;
+const JOURNEY = ['Pair', 'Code', 'Allow'] as const;
 
 /** Where a browser is on its way in; past the last step means connected. */
 export type GateStep = 0 | 1 | 2 | 3;
@@ -25,23 +28,27 @@ export function GateHeader({ label, children }: { label: string; children?: Reac
   );
 }
 
+/** A gate's action: as wide as its form, and as tall as a thumb on a phone. */
+export function GateButton({ className, ...rest }: ButtonProps) {
+  return <Button {...rest} className={cn('w-full phone:h-control-touch', className)} />;
+}
+
 /**
  * The full-screen frame for every Remote screen shown before, or instead of,
- * the app. The picture and the steps stay put while the words change. When the
- * visible height is short, as with the keyboard up, the picture and footer
- * step aside so the field and its action stay in view (index.css).
+ * the app. The laptop and the steps stay put while the words change. When the
+ * visible height is short, as with the keyboard up, the laptop and footer step
+ * aside so the field and its action stay in view (index.css).
  */
 export function GateLayout({
   label = 'Remote',
   handle,
-  scene,
   step,
   footer,
   children,
 }: {
   label?: string;
+  /** The laptop this browser opens, shown so nobody unlocks the wrong one. */
   handle?: string;
-  scene: RemoteArtScene;
   /** Left out on screens that sit outside the journey, such as offline. */
   step?: GateStep;
   footer?: ReactNode;
@@ -56,15 +63,17 @@ export function GateLayout({
         transition={{ duration: 0.22, ease: EASE_OUT }}
         className="remote-gate fixed inset-0 z-tooltip flex flex-col overflow-y-auto bg-bg text-primary"
       >
-        <GateHeader label={label}>
+        <GateHeader label={label} />
+        <div className="remote-gate-body mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-6 py-10">
           {handle && (
-            <p className="truncate text-label text-muted" title="Your laptop">
-              @{handle}
-            </p>
+            <div className="remote-gate-laptop flex items-center gap-3">
+              <ProfileAvatar seed={profileSeed({ username: handle, displayName: '' })} size={44} />
+              <div className="min-w-0">
+                <p className="truncate text-body-strong text-primary">@{handle}</p>
+                <p className="text-caption text-muted">Your laptop</p>
+              </div>
+            </div>
           )}
-        </GateHeader>
-        <div className="remote-gate-body mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-8 px-6 py-10">
-          <RemoteArt scene={scene} className="remote-gate-art mx-auto max-w-64" />
           {step !== undefined && (
             <JourneySteps label="Connecting this browser" steps={JOURNEY} current={step} />
           )}
@@ -107,8 +116,8 @@ export function GateScreen({
       className="flex flex-col gap-6"
     >
       <div className="flex flex-col gap-2">
-        <h1 className="text-title text-primary">{title}</h1>
-        <p className="text-body-lg text-secondary">{line}</p>
+        <h1 className="text-balance text-headline text-primary">{title}</h1>
+        <p className="text-pretty text-body text-secondary">{line}</p>
       </div>
       {children}
     </motion.section>

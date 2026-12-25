@@ -42,6 +42,11 @@
   --prompt-bubble-bg: var(--elevated);
 }
 
+/* A QR tile is white in every theme: the code scans by its contrast. */
+:root {
+  --qr-tile: #ffffff;
+}
+
 /* Icon swap in the inbox row's mark slot: the status mark and the settle
    control share one cell; hovering the row cross-fades them with blur and
    scale (transitions.dev icon swap, hover-driven). The control's own hidden
@@ -240,6 +245,13 @@
   /* An open keyboard covers the home indicator, so nothing pads for it. */
   html[data-keyboard] {
     --safe-bottom: 0px;
+  }
+
+  /* The keyboard leaves room for the greeting and the composer, not the
+     starter tiles (rules.md "Phone"); visibleViewport.ts only sets
+     data-keyboard in the phone layout. */
+  html[data-keyboard] .new-chat-starters {
+    display: none;
   }
 
   /* iOS enlarges text it judges too small when a phone turns sideways; the
@@ -654,41 +666,6 @@
      diagonal band drifting behind the same grid used as a mask, so the dots
      brighten in a slow sweep. Transform-only, so it stays compositor-only
      beside a streaming transcript. */
-  @keyframes image-grid-sweep {
-    0% {
-      transform: translate3d(-18%, -18%, 0);
-    }
-    100% {
-      transform: translate3d(18%, 18%, 0);
-    }
-  }
-
-  .image-grid-dots {
-    background-image: radial-gradient(
-      circle at center,
-      color-mix(in srgb, var(--text) 12%, transparent) 1px,
-      transparent 1.6px
-    );
-    background-size: 9px 9px;
-  }
-
-  .image-grid-mask {
-    --image-grid-dot: radial-gradient(circle at center, #000 1px, transparent 1.6px);
-    -webkit-mask-image: var(--image-grid-dot);
-    mask-image: var(--image-grid-dot);
-    -webkit-mask-size: 9px 9px;
-    mask-size: 9px 9px;
-  }
-
-  .image-grid-sweep {
-    background: linear-gradient(
-      135deg,
-      transparent 34%,
-      color-mix(in srgb, var(--text) 55%, transparent) 50%,
-      transparent 66%
-    );
-    animation: image-grid-sweep 5.5s ease-in-out infinite alternate;
-  }
 
   /* Infinite status indicators must respect reduced-motion preferences. */
   @media (prefers-reduced-motion: reduce) {
@@ -708,12 +685,6 @@
 
     .agent-avatar-sheen {
       display: none;
-    }
-
-    /* The grid stays, lit across the middle of the card instead of drifting. */
-    .image-grid-sweep {
-      animation: none;
-      transform: translate3d(0, 0, 0);
     }
   }
 
@@ -835,64 +806,6 @@
     }
   }
 
-  /* An agent's card in the transcript (ScreenCard). Its one screen grows from
-     a thumbnail over the heading's leading edge to the card's width, so the
-     live picture carries on while it moves. */
-  .screen-card {
-    --agent-cursor-scale: 0.7;
-    --screen-inset: 8px;
-    --screen-thumb: 96px;
-    --screen-thumb-height: calc(var(--screen-thumb) / 1.6);
-  }
-  .screen-card-header {
-    height: 56px;
-  }
-  .screen-card-heading {
-    padding-left: 12px;
-  }
-  .screen-card-screen {
-    width: 0;
-    margin: calc(var(--screen-inset) * -1) var(--screen-inset) var(--screen-inset);
-    opacity: 0;
-  }
-  .screen-card[data-size='small'] .screen-card-header {
-    height: calc(var(--screen-thumb-height) + var(--screen-inset) * 2);
-  }
-  .screen-card[data-size='small'] .screen-card-heading {
-    padding-left: calc(var(--screen-thumb) + var(--screen-inset) + 12px);
-  }
-  .screen-card[data-size='small'] .screen-card-screen {
-    width: var(--screen-thumb);
-    margin-top: calc((var(--screen-thumb-height) + var(--screen-inset)) * -1);
-    opacity: 1;
-  }
-  .screen-card[data-size='full'] .screen-card-screen {
-    width: calc(100% - var(--screen-inset) * 2);
-    margin-top: 0;
-    opacity: 1;
-  }
-  .screen-card-header,
-  .screen-card-heading,
-  .screen-card-screen {
-    transition-property: width, height, margin, padding, opacity, background-color;
-    transition-duration: var(--duration-fast);
-    transition-timing-function: var(--ease-smooth-out);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .screen-card-header,
-    .screen-card-heading,
-    .screen-card-screen {
-      transition: none;
-    }
-  }
-  /* A thumbnail is too small to read a name on. */
-  .screen-card[data-size='small'] {
-    --agent-cursor-scale: 0.45;
-  }
-  .screen-card[data-size='small'] .agent-cursor-name {
-    display: none;
-  }
-
   /* Sidebar titles longer than the row rest truncated; on hover the title
      sweeps left to reveal the full name, holds, then slides back. Travel
      distance and duration are per-row CSS vars measured while it is hovered. */
@@ -992,21 +905,8 @@
       transform: translateY(0);
     }
   }
-  /* Profile heatmap cells pop in column by column; the delay is set inline per
-     column and the whole effect is gated behind a reduced-motion check. */
-  @keyframes profile-cell-in {
-    from {
-      opacity: 0;
-      transform: scale(0.5);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1);
-    }
-  }
-
-  /* Profile avatar pixels and banner bars grow from their own box, so a new
-     username visibly re-assembles the creature. */
+  /* Profile avatar pixels grow from their own box, so a new username visibly
+     re-assembles the creature. */
   @keyframes profile-pixel-in {
     from {
       opacity: 0;
@@ -1024,33 +924,8 @@
     animation: profile-pixel-in 0.42s cubic-bezier(0.34, 1.4, 0.64, 1) both;
   }
 
-  @keyframes profile-bar-in {
-    from {
-      transform: scaleY(0);
-    }
-    to {
-      transform: scaleY(1);
-    }
-  }
-
-  .profile-banner-bar {
-    transform-box: fill-box;
-    transform-origin: bottom;
-    animation: profile-bar-in 0.7s var(--ease-smooth-out) both;
-  }
-
-  @keyframes profile-indeterminate {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(300%);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .profile-avatar-pixel,
-    .profile-banner-bar {
+    .profile-avatar-pixel {
       animation: none;
     }
   }
@@ -1100,8 +975,7 @@
     right: var(--board-toasts-right, theme('spacing.4'));
     bottom: max(
       var(--board-toasts-bottom, theme('spacing.11')),
-      calc(var(--approval-panel-offset, 0px) + theme('spacing.4')),
-      calc(var(--safe-bottom, env(safe-area-inset-bottom)) + theme('spacing.4'))
+      calc(var(--approval-panel-offset, 0px) + theme('spacing.4'))
     );
     transition:
       right 240ms var(--ease-smooth-out),
@@ -1707,104 +1581,6 @@
     scrollbar-gutter: stable;
   }
 
-  /* A GitHub body sits under the pull request's own title, so its headings
-     step down the type ladder instead of competing with it. */
-  .pr-body :is(h1, h2) {
-    @apply text-subheading;
-  }
-
-  .pr-body :is(h3, h4, h5) {
-    @apply text-body-strong;
-  }
-
-  /* The summary and its composer share one calm reading column so the composer
-     always lines up with the conversation above it and never sprawls across a
-     wide screen. */
-  .pr-reading-width {
-    width: 100%;
-    max-width: 48rem;
-    margin-inline: auto;
-  }
-
-  /* Two-pane workspace summary: the outer container owns the inline-size query
-     so `@container` can switch `.pr-summary-shell` between a stacked single
-     column and a two-column split where the reading column owns the docked
-     comment composer and the metadata rail scrolls beside it. */
-  .pr-summary-container {
-    container-type: inline-size;
-    height: 100%;
-    min-height: 0;
-  }
-
-  .pr-summary-shell {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
-
-  .pr-summary-column {
-    display: contents;
-  }
-
-  .pr-summary-scroll {
-    order: 1;
-  }
-
-  .pr-summary-rail {
-    order: 2;
-    padding: 0 1.5rem 1.5rem;
-  }
-
-  .pr-summary-composer {
-    order: 3;
-    position: sticky;
-    bottom: 0;
-    z-index: 10;
-    background: var(--bg);
-  }
-
-  @container (min-width: 720px) {
-    .pr-summary-shell {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 16rem;
-      overflow: hidden;
-      scrollbar-gutter: auto;
-    }
-
-    .pr-summary-column {
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-      min-height: 0;
-      min-width: 0;
-    }
-
-    .pr-summary-scroll {
-      order: initial;
-      flex: 1 1 0%;
-      min-height: 0;
-      overflow-y: auto;
-    }
-
-    .pr-summary-composer {
-      order: initial;
-      position: static;
-      flex-shrink: 0;
-      background: transparent;
-    }
-
-    .pr-summary-rail {
-      order: initial;
-      height: 100%;
-      min-height: 0;
-      overflow-y: auto;
-      padding: 1.25rem 1.5rem 1.5rem 1rem;
-    }
-  }
-
   .review-pane,
   .files-workspace,
   .pr-diff {
@@ -1884,46 +1660,6 @@
     border-left: 2px solid transparent;
   }
 
-  /* Anchored note editors and cards rise into place with opacity and
-     transform only; insertion never starts a layout animation. */
-  @media (prefers-reduced-motion: no-preference) {
-    .pr-note-enter {
-      animation: pr-note-in 180ms var(--ease-smooth-out) backwards;
-    }
-  }
-
-  @keyframes pr-note-in {
-    from {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.98);
-    }
-  }
-
-  /* A folded unchanged run is one quiet row. It is prose chrome inside the
-     mono diff, so it uses the UI face and the caption scale. */
-  .review-diff-fold {
-    min-height: var(--size-control-sm);
-    padding: 3px 8px 3px 88px;
-    background: color-mix(in srgb, var(--surface) 78%, transparent);
-    font-size: var(--font-size-caption);
-    line-height: var(--line-height-caption);
-    transition:
-      background-color 120ms ease,
-      color 120ms ease;
-  }
-
-  .review-diff-fold:focus-visible {
-    background: var(--elevated);
-    color: var(--text-secondary);
-  }
-
-  @media (hover: hover) {
-    .review-diff-fold:hover {
-      background: var(--elevated);
-      color: var(--text-secondary);
-    }
-  }
-
   /* Content anchored below a diff line: inset past the gutters so cards align
      with the code, and full-width so the row tone reads as part of the file. */
   .review-diff-review-row {
@@ -1968,10 +1704,6 @@
     .review-diff-meta-gutter {
       flex-basis: 4rem;
     }
-
-    .review-diff-fold {
-      padding-left: 72px;
-    }
   }
 
   @container (max-width: 540px) {
@@ -2007,21 +1739,6 @@
     animation: file-tree-in 160ms var(--ease-smooth-out);
   }
 
-  .image-checkerboard {
-    background-color: var(--surface);
-    background-image:
-      linear-gradient(45deg, color-mix(in srgb, var(--text) 7%, transparent) 25%, transparent 25%),
-      linear-gradient(-45deg, color-mix(in srgb, var(--text) 7%, transparent) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--text) 7%, transparent) 75%),
-      linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--text) 7%, transparent) 75%);
-    background-position:
-      0 0,
-      0 8px,
-      8px -8px,
-      -8px 0;
-    background-size: 16px 16px;
-  }
-
   /* Expand and collapse (feel.md): the grid's single row animates 0fr → 1fr,
      so the content keeps its natural height without being measured. */
   .expand-rows {
@@ -2047,85 +1764,9 @@
     }
   }
 
-  /* Remote art: dashes travelling along the encrypted link while it carries. */
-  .remote-link-flow {
-    stroke-dasharray: 2 6;
-    animation: remote-link-flow 1.6s linear infinite;
-  }
-  @keyframes remote-link-flow {
-    to {
-      stroke-dashoffset: -32;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .remote-link-flow {
-      animation: none;
-    }
-  }
-
-  /* Remote's full-screen gate. Short (a phone's keyboard is up: it sizes to
-     --app-height), it drops the picture and footer and tightens, so the code
-     field and its action stay on screen. */
-  .remote-gate {
-    container-type: size;
-  }
-  /* Scoped under .remote-gate to outrank the elements' own utilities. A
-     small phone (iPhone SE under Safari's bars) keeps a smaller picture so the
-     form and its error line stay above the fold. */
-  @container (max-height: 680px) {
-    .remote-gate .remote-gate-art {
-      max-width: theme('spacing.32');
-    }
-    .remote-gate .remote-gate-body {
-      gap: theme('spacing.6');
-      padding-block: theme('spacing.6');
-    }
-  }
-  @container (max-height: 560px) {
-    .remote-gate .remote-gate-art,
-    .remote-gate .remote-gate-footer {
-      display: none;
-    }
-    .remote-gate .remote-gate-body {
-      gap: theme('spacing.4');
-      padding-block: theme('spacing.4');
-    }
-  }
-
-  /* Remote's full-screen gate clears the phone's notch and home indicator. */
-  .remote-gate-top {
-    padding-top: max(1.5rem, env(safe-area-inset-top));
-  }
-  .remote-gate-bottom {
-    padding-bottom: max(1.5rem, var(--safe-bottom, env(safe-area-inset-bottom)));
-  }
-  /* Remote's folder picker: a phone sheet clears the home indicator. */
-  .folder-picker-sheet {
-    height: min(88dvh, 720px);
-    padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
-  }
-  .folder-picker-dialog {
-    height: min(600px, calc(100dvh - 48px));
-  }
-  /* Long listings skip layout for rows out of view. */
-  .folder-picker-row {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 36px;
-  }
-
-  /* The profile share panel: a card preview at the share image's ratio beside its actions. */
+  /* The card preview holds the share image's ratio while it renders. */
   .profile-card-preview {
     aspect-ratio: 1200 / 630;
-  }
-  @media (min-width: 640px) {
-    .profile-share-panel {
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    }
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .profile-indeterminate {
-      animation: profile-indeterminate 1.6s ease-in-out infinite;
-    }
   }
 
   .transcript-find-hit {
@@ -2240,5 +1881,16 @@
   }
   to {
     --fade-start: 0.75rem;
+  }
+}
+
+/* A landscape phone (the height clause of the phone query) is too short for
+   the taller touch rows: they keep desktop density so the drawer and lists
+   stay usable. The doubled class outspecifies the utility, which the build
+   emits after this file's own rules. */
+@media (hover: none) and (max-height: 500px) {
+  .phone\:py-3.phone\:py-3 {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
   }
 }

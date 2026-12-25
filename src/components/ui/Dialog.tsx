@@ -15,13 +15,12 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { wrapTabFocus } from '../../lib/focusTrap';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
-import { EASE_SMOOTH_OUT } from '../../lib/motion';
+import { EASE_SMOOTH_OUT, prefersReducedMotion } from '../../lib/motion';
 import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
 import { FloatingLayerRoot } from './floatingLayerRoot';
 import { openingFocusTarget } from './openingFocus';
 import { LazySheet } from './LazySheet';
-import { useExitFade } from './useExitFade';
 
 type DialogSize = 'confirm' | 'form' | 'content' | 'expanded' | 'full';
 
@@ -68,7 +67,13 @@ export function Dialog({ size = 'confirm', ...props }: DialogProps) {
   return phone ? <DialogSheet {...props} /> : <CenteredDialog size={size} {...props} />;
 }
 
-function DialogSheet({ className, children, ...rest }: Omit<DialogProps, 'size'>) {
+function DialogSheet({
+  className,
+  children,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the sheet portals itself; kept off its DOM element
+  container,
+  ...rest
+}: Omit<DialogProps, 'size'>) {
   const titleId = useId();
   return (
     <LazySheet open labelledBy={titleId} {...rest} className={cn('px-6 pb-6', className)}>
@@ -109,7 +114,31 @@ function CenteredDialog({
     [],
   );
 
-  useExitFade(layerRef, EXIT_MS);
+  // Unmounting closes a dialog, and React removes it at once, so the exit
+  // fades a copy of its last frame. Callers then need no AnimatePresence.
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    if (!layer) return;
+    return () => {
+      if (prefersReducedMotion()) return;
+      const copy = placeExitCopy(layer);
+      queueMicrotask(() => {
+        // Still in the document: StrictMode replaying the effect, or a
+        // Suspense boundary hiding the dialog, rather than a close.
+        if (layer.isConnected) {
+          copy.remove();
+          return;
+        }
+        const fade = copy.animate(
+          { opacity: 0 },
+          { duration: EXIT_MS, easing: 'ease-in', fill: 'forwards' },
+        );
+        fade.onfinish = () => {
+          copy.remove();
+        };
+      });
+    };
+  }, []);
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -188,6 +217,23 @@ function CenteredDialog({
     </>,
     container ?? document.body,
   );
+}
+
+// An inert copy of the layer placed beside it, scrolled where the layer is (a
+// clone starts at the top) and without ids, which the document must not repeat.
+function placeExitCopy(layer: HTMLElement): HTMLElement {
+  const copy = layer.cloneNode(true) as HTMLElement;
+  copy.inert = true;
+  layer.after(copy);
+  const copies = copy.querySelectorAll('*');
+  layer.querySelectorAll('*').forEach((original, index) => {
+    const element = copies.item(index);
+    if (original.scrollTop || original.scrollLeft) {
+      element.scrollTo(original.scrollLeft, original.scrollTop);
+    }
+    element.removeAttribute('id');
+  });
+  return copy;
 }
 
 export function DialogTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {

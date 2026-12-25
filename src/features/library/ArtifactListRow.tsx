@@ -145,7 +145,7 @@ export function ArtifactListRow({
           className={cn(
             'transition-opacity duration-quick',
             !artifact.pinned &&
-              'opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100',
+              'can-hover:opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100',
           )}
         />
       </Tooltip>

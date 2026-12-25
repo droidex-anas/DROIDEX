@@ -41,11 +41,6 @@ export function writeSharedPublication(
   for (const listener of sharedPublication.listeners) listener();
 }
 
-/** The store's write revision; a lookup captures it and writes only if it still stands. */
-function sharedPublicationRevision(): number {
-  return sharedPublication.revision;
-}
-
 function subscribeSharedPublication(listener: () => void): () => void {
   sharedPublication.listeners.add(listener);
   return () => {
@@ -103,11 +98,11 @@ export function useProfilePublication(username: string, publishingReady: boolean
       };
     }
     setLookup({ username, state: 'checking' });
-    const revision = sharedPublicationRevision();
+    const revision = sharedPublication.revision;
     void readPublishedProfile(username)
       .then((value) => {
         if (!active) return;
-        if (sharedPublicationRevision() === revision) setPublication(value);
+        if (sharedPublication.revision === revision) setPublication(value);
         setLookup({ username, state: 'known' });
       })
       .catch((cause: unknown) => {
@@ -126,10 +121,10 @@ export function useProfilePublication(username: string, publishingReady: boolean
 
   const refetch = async () => {
     setLookup({ username, state: 'checking' });
-    const revision = sharedPublicationRevision();
+    const revision = sharedPublication.revision;
     try {
       const value = await readPublishedProfile(username);
-      if (sharedPublicationRevision() === revision) setPublication(value);
+      if (sharedPublication.revision === revision) setPublication(value);
       setLookup({ username, state: 'known' });
     } catch {
       // Keep the last verified publication visible if the conflict refresh fails.

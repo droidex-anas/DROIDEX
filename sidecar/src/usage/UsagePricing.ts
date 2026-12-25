@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { type DatabaseSync, type StatementSync } from 'node:sqlite';
 
 import type { UsageEvent, UsageTokenCounts } from './types.js';
@@ -70,6 +71,10 @@ const OFFICIAL_PRICES: readonly ModelPrice[] = [
   openai('gpt-6-sol', '2026-09-22', 2, 10, 0.2, 2.5),
   openai('gpt-6-luna', '2026-09-22', 0.1, 0.5, 0.01, 0.125),
   openai('gpt-6.1-sol', '2026-09-29', 2, 10, 0.1, 2.5),
+  openai('gpt-6.1-terra', '2026-10-26', 1, 5, 0.05, 1.25),
+  openai('gpt-6.2-sol', '2026-11-17', 2, 10, 0.1, 2.5),
+  openai('gpt-6.2-astra', '2026-11-17', 8, 40, 0.4, 10),
+  openai('gpt-6.3-astra', '2026-12-11', 8, 40, 0.4, 10),
 ];
 
 export function latestModelPrice(model: string): Readonly<ModelPrice> | undefined {
@@ -86,11 +91,27 @@ export function latestModelPrice(model: string): Readonly<ModelPrice> | undefine
   );
 }
 
+export function canonicalModel(model: string, aliases: ReadonlyMap<string, string>): string {
+  return (aliases.get(model) ?? model).replace(/^claude-([a-z]+)-(\d+)\.(\d+)$/, 'claude-$1-$2-$3');
+}
+
 export class UsagePricer {
   private readonly findPrice: StatementSync;
 
-  constructor(db: DatabaseSync) {
+  readonly fingerprint: string;
+
+  constructor(
+    db: DatabaseSync,
+    private readonly aliases: ReadonlyMap<string, string> = new Map(),
+  ) {
     seedPrices(db);
+    const catalog = db.prepare('SELECT * FROM model_price ORDER BY model, effective_from').all();
+    const sortedAliases = [...aliases].sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+    this.fingerprint = createHash('sha256')
+      .update(JSON.stringify(['canonical-model-rollups-v1', catalog, sortedAliases]))
+      .digest('hex');
     this.findPrice = db.prepare(`
       SELECT * FROM model_price
       WHERE model = ? AND effective_from <= ?
@@ -100,16 +121,17 @@ export class UsagePricer {
 
   price(event: UsagePricingInput): UsagePriceResult {
     if (!event.model) return unknownPrice();
-    const tierMultiplier = serviceTierMultiplier(event);
+    const model = canonicalModel(event.model, this.aliases);
+    const tierMultiplier = serviceTierMultiplier(model, event.serviceTier, event.tsMs);
     if (tierMultiplier === null) return unknownPrice();
-    const row = this.findPrice.get(event.model, event.tsMs);
+    const row = this.findPrice.get(model, event.tsMs);
     if (!row) return unknownPrice();
     const price = priceFromRow(row);
     const longContext =
       price.maxStandardInputTokens !== null &&
       event.inputTokens !== null &&
       event.inputTokens > price.maxStandardInputTokens;
-    const haikuLong = longContext && event.model === 'claude-haiku-5-5';
+    const haikuLong = longContext && model === 'claude-haiku-5-5';
     let inputMultiplier = tierMultiplier;
     let outputMultiplier = tierMultiplier;
     if (longContext) {
@@ -122,7 +144,7 @@ export class UsagePricer {
       cacheWriteMicrousdPerMtok: scale(price.cacheWriteMicrousdPerMtok, inputMultiplier),
       cacheReadMicrousdPerMtok: scale(price.cacheReadMicrousdPerMtok, inputMultiplier),
       cacheWrite1hMicrousdPerMtok:
-        event.model.startsWith('claude-') && price.inputMicrousdPerMtok !== null
+        model.startsWith('claude-') && price.inputMicrousdPerMtok !== null
           ? price.inputMicrousdPerMtok * 2 * inputMultiplier
           : null,
     });
@@ -287,13 +309,12 @@ function utcDate(date: string): number {
   return Date.parse(`${date}T00:00:00.000Z`);
 }
 
-function serviceTierMultiplier(event: UsagePricingInput): number | null {
-  const tier = event.serviceTier;
+function serviceTierMultiplier(model: string, tier: string | null, tsMs: number): number | null {
   if (tier === null || tier === 'auto' || tier === 'default' || tier === 'standard') return 1;
   if (tier === 'batch') return 0.5;
-  if (tier === 'flex' && event.model?.startsWith('gpt-')) return 0.5;
+  if (tier === 'flex' && model.startsWith('gpt-')) return 0.5;
   if (tier !== 'fast' && tier !== 'priority') return null;
-  if (event.model?.startsWith('gpt-') && event.tsMs >= utcDate('2026-07-30')) return 2;
+  if (model.startsWith('gpt-') && tsMs >= utcDate('2026-07-30')) return 2;
   if (
     [
       'claude-fable-5-2',
@@ -302,7 +323,7 @@ function serviceTierMultiplier(event: UsagePricingInput): number | null {
       'claude-opus-5-5',
       'claude-opus-5',
       'claude-opus-4-8',
-    ].includes(event.model ?? '')
+    ].includes(model)
   )
     return 2;
   return null;

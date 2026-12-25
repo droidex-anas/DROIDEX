@@ -15,6 +15,7 @@ import {
   type ServerEventBatch,
 } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
+import { usageSnapshot } from './testing/usageSnapshotFixture.js';
 
 interface Harness {
   port: number;
@@ -69,71 +70,6 @@ test('profile usage is available only through the authenticated local route', as
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await response.json(), profile);
 });
-
-function usageSnapshot() {
-  return {
-    sync: {
-      status: 'ready',
-      sources: { jsonl: 'ready', openCode: 'ready', droid: 'ready' },
-    },
-    lifetimeTokens: 42,
-    peakDayTokens: 42,
-    sessions: 1,
-    currentStreak: 1,
-    longestStreak: 1,
-    trackingSince: 1,
-    mostUsedHarness: 'codex',
-    days: [
-      {
-        date: '2026-10-14',
-        tokens: 42,
-        events: 1,
-        tokensComplete: true,
-        costMicrousd: null,
-        costComplete: false,
-      },
-    ],
-    harnesses: [
-      {
-        id: 'codex',
-        name: 'Codex',
-        sessions: 1,
-        turns: 1,
-        events: 1,
-        tokens: 42,
-        tokensComplete: true,
-        costMicrousd: null,
-        costComplete: false,
-      },
-    ],
-    models: [
-      {
-        id: 'gpt-6',
-        name: 'gpt-6',
-        sessions: 1,
-        turns: 1,
-        events: 1,
-        tokens: 42,
-        tokensComplete: true,
-        costMicrousd: null,
-        costComplete: false,
-      },
-    ],
-    totals: {
-      events: 1,
-      inputTokens: 40,
-      outputTokens: 2,
-      cacheWriteTokens: null,
-      cacheReadTokens: null,
-      reasoningTokens: null,
-      providerCostMicrousd: null,
-      estimatedCostMicrousd: null,
-      tokensComplete: true,
-    },
-    coverage: { inputTokens: { known: 1, events: 1 } },
-    timeZone: 'UTC',
-  };
-}
 
 /** The bridge socket URL with a valid token and the current protocol, plus `query`. */
 function bridgeUrl(harness: Harness, query = ''): string {

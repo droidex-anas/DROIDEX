@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { cn } from '../../components/ui/cn';
 
 /**
@@ -43,32 +42,5 @@ export function JourneySteps({
         </li>
       ))}
     </ol>
-  );
-}
-
-/**
- * One moment of the journey: a headline, one line of why, then the single
- * thing to do. Key it by step so a new step rises in.
- */
-export function JourneyStep({
-  level,
-  title,
-  line,
-  children,
-}: {
-  level: 1 | 2;
-  title: string;
-  line: ReactNode;
-  children?: ReactNode;
-}) {
-  const Heading = level === 1 ? 'h1' : 'h2';
-  return (
-    <section className="droid-rise flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <Heading className="text-heading text-primary">{title}</Heading>
-        <p className="text-body text-secondary">{line}</p>
-      </div>
-      {children}
-    </section>
   );
 }

@@ -117,7 +117,7 @@ export default function PaletteShell({
           toolbar={toolbar}
           footer={
             <>
-              <div className="flex items-center gap-3 text-caption text-muted">
+              <div className="hidden items-center gap-3 text-caption text-muted can-hover:flex">
                 <span className="flex items-center gap-2">
                   <Kbd>↑↓</Kbd>
                   Navigate

@@ -18,7 +18,6 @@ import {
   revealFile,
 } from '../../lib/desktop';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
-
 import type { FilesEntry, FilesListing } from '../../lib/desktopContract';
 import { pathFileName } from '../../lib/pathDisplay';
 import { toast } from '../../lib/toast';
@@ -258,14 +257,12 @@ export function FilesWorkspace({
 
   const rootListing = listings[''];
   const phonePreview = phone && relative !== '';
-  // Back from the phone preview remounts the rows in the same commit; the
-  // scroll offset is reapplied before paint, so the tree returns exactly
-  // where the user left it.
+  // Back from the phone preview remounts the rows in this same commit, so the
+  // scroll offset and the focus closePreview asked for are applied here, once
+  // the rows exist and before paint.
   useLayoutEffect(() => {
     if (phonePreview || !treeRef.current) return;
     treeRef.current.scrollTop = treeScrollTop.current;
-    // Back from the phone preview: the rows remount in this same commit, so
-    // the focus closePreview asked for lands here, once they exist.
     const wanted = treeFocusAfterPreview.current;
     if (wanted === undefined) return;
     treeFocusAfterPreview.current = undefined;

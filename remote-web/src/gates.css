@@ -1,0 +1,25 @@
+/* Remote's full-screen gate. Short (a phone's keyboard is up: it sizes to
+   --app-height), it drops the picture and footer and tightens, so the code
+   field and its action stay on screen. */
+.remote-gate {
+  container-type: size;
+}
+/* Scoped under .remote-gate to outrank the elements' own utilities. */
+@container (max-height: 560px) {
+  .remote-gate .remote-gate-laptop,
+  .remote-gate .remote-gate-footer {
+    display: none;
+  }
+  .remote-gate .remote-gate-body {
+    gap: theme('spacing.4');
+    padding-block: theme('spacing.4');
+  }
+}
+
+/* Remote's full-screen gate clears the phone's notch and home indicator. */
+.remote-gate-top {
+  padding-top: max(1.5rem, env(safe-area-inset-top));
+}
+.remote-gate-bottom {
+  padding-bottom: max(1.5rem, var(--safe-bottom, env(safe-area-inset-bottom)));
+}

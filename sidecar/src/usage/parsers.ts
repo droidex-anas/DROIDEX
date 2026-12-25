@@ -11,6 +11,7 @@ import {
 import {
   CLAUDE_USAGE_PARSER_VERSION,
   CODEX_USAGE_PARSER_VERSION,
+  type ClaudeUsageEvent,
   type ClaudeUsageParserState,
   type CodexUsageParserState,
   type UsageEvent,
@@ -34,7 +35,7 @@ export function parseClaudeUsageRecord(
   value: unknown,
   state: ClaudeUsageParserState,
   position: UsageSourcePosition,
-): UsageParseResult<ClaudeUsageParserState> {
+): UsageParseResult<ClaudeUsageParserState, ClaudeUsageEvent> {
   requireState(state, 'claude-code', CLAUDE_USAGE_PARSER_VERSION);
   const record = object(value);
   if (record?.type !== 'assistant' || isReplay(record)) return { events: [], state };
@@ -87,16 +88,20 @@ export function parseClaudeUsageRecord(
           counts,
           cost: providerCostMicrousd,
         });
+  const claudeTerminal = message.stop_reason !== null && message.stop_reason !== undefined;
   const snapshotSignature = hashParts(
     signature,
     JSON.stringify(counts),
     String(cacheWrite1hTokens),
+    String(providerCostMicrousd),
+    String(claudeTerminal),
   );
   if (snapshotSignature === state.lastSignature) return { events: [], state };
 
   const event = usageEvent({
     dedupeKey: `claude-code:${signature}`,
     harnessId: 'claude-code',
+    ...(claudeTerminal ? { claudeTerminal: true as const } : {}),
     harnessDisplayName: 'Claude Code',
     sourceId: position.sourceId,
     sessionId: text(record.sessionId ?? record.session_id, MAX_ID_LENGTH),
@@ -418,6 +423,7 @@ function codexRecordSignature({
   project,
   sessionStartedAtMs,
 }: CodexSignatureInput): string {
+  // A rollout may move or be compressed. Only provider IDs and log metadata identify events.
   const identities = [
     ['response', payload.response_id ?? payload.responseId ?? info.response_id ?? info.responseId],
     ['request', payload.request_id ?? payload.requestId ?? info.request_id ?? info.requestId],
@@ -506,6 +512,7 @@ type UsageEventInput = Omit<
   keyof UsageTokenCounts | 'estimatedCostMicrousd' | 'pricingVersion'
 > & {
   counts: UsageTokenCounts;
+  claudeTerminal?: true;
 };
 
 function usageEvent({ counts, ...event }: UsageEventInput): UsageEvent {

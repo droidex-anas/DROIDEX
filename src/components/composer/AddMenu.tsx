@@ -139,7 +139,6 @@ export default function AddMenu({
           <Plus className="size-icon-md" aria-hidden="true" />
         </button>
       </Tooltip>
-
       <LazyBoundary
         error={inPopover(
           <Menu.Note>Prompt options unavailable. Reload the window to try again.</Menu.Note>,

@@ -33,6 +33,8 @@ export interface RemoteState extends RemoteSettings {
   temporaryDevices: RemoteDevice[];
   pending: RemotePending[];
   pairingUrl?: string;
+  /** The relay registered the username to this laptop's key. */
+  usernameClaimed: boolean;
   authenticatorReady: boolean;
 }
 export interface RemoteSetup {

@@ -23,7 +23,7 @@ export interface UtilityToolOption {
   description?: string;
 }
 
-export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
+const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
   {
     tool: 'review',
     label: 'Review',
@@ -55,7 +55,7 @@ export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
 ];
 
 /** Where the pane runs: a phone-width layout, and a Remote client rather than the laptop. */
-export interface ToolHost {
+interface ToolHost {
   phone: boolean;
   remote: boolean;
 }
@@ -79,7 +79,6 @@ export function pickerTools(host: ToolHost): UtilityTool[] {
 
 // Opened from an agent row, never from the picker: the tool grid stays the
 // four tools a session always has.
-
 const AGENTS_TOOL_OPTION: UtilityToolOption = {
   tool: 'agents',
   label: 'Subagents',

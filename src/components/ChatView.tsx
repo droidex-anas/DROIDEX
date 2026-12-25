@@ -630,21 +630,8 @@ export default function ChatView({
   const namedByTab = tabStripShown && !tile;
   let header: ReactNode = null;
   if (phone) {
-    // The phone's top bar names the chat; only a crumb back needs a row here,
-    // and no window controls float over it.
-    if (activeSession && chatHeaderSub) {
-      header = (
-        <ChatHeader
-          key={activeSession.appSessionId}
-          title={displayTitle}
-          live={working}
-          leadPx={16}
-          trailPx={16}
-          tile={undefined}
-          sub={chatHeaderSub}
-        />
-      );
-    }
+    // The phone's top bar names the chat, and no window controls float over it.
+    header = null;
   } else if (activeSession && inDesign && boardCanvasId !== null && !tile) {
     header = (
       <Suspense fallback={<WindowBar />}>

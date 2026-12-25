@@ -44,6 +44,8 @@ export const meanings = {
   // Computer
   Environment: 'Runtime environment',
   Laptop: 'Local machine and main checkout',
+  Phone: 'A phone',
+  Tablet: 'A tablet',
   Personalisation: 'Personal preferences',
   Configuration: 'Configuration settings',
   Remote: 'Remote access',

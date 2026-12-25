@@ -6,7 +6,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, Pencil, Plus, Trash, Upload } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import { useViewportLayout } from '../hooks/useViewportLayout';
 import { persistCustomThemes, type ThemeConfig } from '../hooks/persistedThemePreferences';
 import {
   applyTheme,
@@ -113,28 +112,6 @@ function ThemeColorRow({
         </ColorPopover>
       )}
     </SettingRow>
-  );
-}
-
-// A phone keeps the card's header to one line, so Import shows only its icon.
-function ImportThemeButton({ onClick }: { onClick: () => void }) {
-  const { phone } = useViewportLayout();
-  if (phone) {
-    return (
-      <Button
-        variant="ghost"
-        size="sm"
-        icon={Upload}
-        aria-label="Import theme"
-        onClick={onClick}
-        className="touch-target"
-      />
-    );
-  }
-  return (
-    <Button variant="ghost" size="sm" icon={Upload} onClick={onClick}>
-      Import
-    </Button>
   );
 }
 

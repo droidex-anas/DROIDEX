@@ -46,7 +46,6 @@ import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ComposerImageViewer } from './composer/ComposerImageViewer';
 import { partitionImagePaths } from '../lib/localImage';
 import { isDurableAttachmentPath } from '../lib/fileKind';
-import { QueuedPrompts } from './composer/QueuedPrompts';
 import { useAppUpdate } from '../lib/appUpdate';
 import { activeDraftTileId } from '../features/tabs/tabNavigation';
 import { activeProduct } from '../features/tabs/tabStrip';
@@ -78,7 +77,6 @@ import { ComposerFrame } from './composer/ComposerFrame';
 import { ReasoningChip } from './composer/ReasoningChip';
 import { useMcpServersOffToast } from './composer/useMcpServersOffToast';
 import { useViewportLayout } from '../hooks/useViewportLayout';
-
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
 import { APP_TOOLS, isAppTool, promptTools } from '../lib/appTools';
@@ -145,6 +143,7 @@ import {
   supportsSpecMode,
 } from '../features/providers/providerIdentity';
 import AutonomySelector from './AutonomySelector';
+import { cn } from './ui/cn';
 import { Chip } from './ui/Chip';
 import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
@@ -187,6 +186,9 @@ function preloadSelectionMenu() {
   void loadSelectionMenu().catch(() => undefined);
 }
 const SchedulePromptPopover = lazy(() => import('../features/automations/SchedulePromptPopover'));
+const QueuedPrompts = lazy(async () => ({
+  default: (await import('./composer/QueuedPrompts')).QueuedPrompts,
+}));
 const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPrompts'));
 // Usage shows only after /usage, a limit or a pace warning, so its slot is not
 // part of the composer's first frame.
@@ -1859,7 +1861,6 @@ export default function PromptInput({
     phone,
     placeholder,
   });
-
   const hasContent =
     input.trim().length > 0 ||
     pastedTexts.length > 0 ||
@@ -2124,7 +2125,6 @@ export default function PromptInput({
       />
     );
   })();
-
   const modelPicker = (
     <>
       <Chip
@@ -2353,14 +2353,18 @@ export default function PromptInput({
 
           {modeLabel}
 
-          <QueuedPrompts
-            queue={queue}
-            usageLimit={usageLimit}
-            workspaceRoot={cwd}
-            onReorder={reorderQueue}
-            onEdit={editQueuedInComposer}
-            onRemove={removeQueued}
-          />
+          {queue.length > 0 && (
+            <Suspense fallback={null}>
+              <QueuedPrompts
+                queue={queue}
+                usageLimit={usageLimit}
+                workspaceRoot={cwd}
+                onReorder={reorderQueue}
+                onEdit={editQueuedInComposer}
+                onRemove={removeQueued}
+              />
+            </Suspense>
+          )}
           {activeSession && visibleTarget.kind === 'primary' && (
             <Suspense fallback={null}>
               <ScheduledPrompts

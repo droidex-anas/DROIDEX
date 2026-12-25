@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 
 import { DroidSettingsIngest, droidSettingsRoots } from './DroidSettingsIngest.js';
@@ -117,7 +119,7 @@ test('finishes discovery beyond the per-pass directory limit and reloads its cur
   assert.equal(fixture.database.snapshot().lifetimeTokens, 2);
 });
 
-test('preserves known baselines across gaps and detects raw counter decreases', async (t) => {
+test('preserves known baselines across gaps and accounts for bucket shifts', async (t) => {
   const fixture = await ledgerFixture(t);
   const source = join(fixture.root, 'session.settings.json');
   await writeSettings(source, usage(10, 4, 1, 2, 1));
@@ -145,13 +147,12 @@ test('preserves known baselines across gaps and detects raw counter decreases', 
   });
   assert.equal((await ingest.reconcile()).insertedEvents, 1);
 
-  // Normalized input rises, but the raw input counter fell: this is a new generation.
   await changes.run(() => writeSettings(source, usage(11, 4, 1, 4, 1)));
   assert.equal((await ingest.reconcile()).insertedEvents, 1);
-  assert.equal(fixture.database.snapshot().lifetimeTokens, 41);
+  assert.equal(fixture.database.snapshot().lifetimeTokens, 21);
 });
 
-test('starts a generation for replaced totals and preserves unknown token categories', async (t) => {
+test('ignores lower replacement totals and preserves unknown token categories', async (t) => {
   const fixture = await ledgerFixture(t);
   const source = join(fixture.root, 'session.settings.json');
   await writeSettings(source, {
@@ -171,7 +172,7 @@ test('starts a generation for replaced totals and preserves unknown token catego
   const replacement = join(fixture.root, 'replacement.tmp');
   await writeSettings(replacement, usage(3, 2, 1, 1, 1, 'model-b'));
   await rename(replacement, source);
-  assert.equal((await ingest.reconcile()).insertedEvents, 1);
+  assert.equal((await ingest.reconcile()).insertedEvents, 0);
 
   await writeSettings(join(fixture.root, 'partial.settings.json'), {
     model: 'x'.repeat(161),
@@ -179,12 +180,193 @@ test('starts a generation for replaced totals and preserves unknown token catego
   });
   assert.equal((await ingest.reconcile()).insertedEvents, 1);
   const snapshot = fixture.database.snapshot();
-  assert.equal(snapshot.totals.events, 3);
-  assert.equal(snapshot.lifetimeTokens, 24);
+  assert.equal(snapshot.totals.events, 2);
+  assert.equal(snapshot.lifetimeTokens, 16);
   assert.equal(snapshot.totals.tokensComplete, false);
-  assert.deepEqual(snapshot.models.map((model) => model.name).sort(), ['model-a', 'model-b']);
-  assert.equal(snapshot.coverage.inputTokens.known, 2);
-  assert.equal(snapshot.coverage.cacheReadTokens.known, 3);
+  assert.deepEqual(snapshot.models.map((model) => model.name).sort(), ['model-a']);
+  assert.equal(snapshot.coverage.inputTokens.known, 1);
+  assert.equal(snapshot.coverage.cacheReadTokens.known, 2);
+});
+
+test('alternating Droid writers only bill high-water growth and clamp subset deltas', async (t) => {
+  const { database, databasePath, root } = await ledgerFixture(t);
+  const source = join(root, 'alternating.settings.json');
+  const a = usage(22_300_000, 100, 0, 0, 0);
+  const b = usage(20_000_000, 90, 0, 0, 0);
+  const c = usage(18_000_000, 90, 700_000, 10_000_000, 20);
+  const inserted = [];
+  for (const snapshot of [a, b, a, c, b, c]) {
+    await writeSettings(source, snapshot);
+    const result = await ingestDroidSettingsFile(database, root, source, 1_048_576, true);
+    inserted.push(result.kind === 'processed' ? result.insertedEvents : result.kind);
+  }
+  assert.deepEqual(inserted, [1, 0, 0, 1, 0, 0]);
+  const raw = new DatabaseSync(databasePath, { readOnly: true });
+  t.after(() => raw.close());
+  const events = raw
+    .prepare(
+      `
+    SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens
+    FROM usage_event ORDER BY id
+  `,
+    )
+    .all()
+    .map((row) => Object.values(row));
+  assert.deepEqual(events, [
+    [22_300_000, 100, 0, 0, 0],
+    [6_400_000, 10, 6_400_000, 0, 10],
+  ]);
+  assert.equal(database.snapshot().totals.inputTokens, 28_700_000);
+  assert.equal(database.snapshot().totals.outputTokens, 110);
+});
+
+test('Droid byModel bills each model separately and keeps its mode through missing breakdowns', async (t) => {
+  const { database, databasePath, root } = await ledgerFixture(t);
+  const source = join(root, 'models.settings.json');
+  const first = usage(100, 40, 10, 20, 1, 'auto');
+  const byModel = {
+    'model-a': usage(40, 15, 4, 8, 0).tokenUsage,
+    'model-b': usage(60, 25, 6, 12, 1).tokenUsage,
+  };
+  await writeSettings(source, { ...first, tokenUsage: { ...first.tokenUsage, byModel } });
+  assert.deepEqual(await ingestDroidSettingsFile(database, root, source, 1_048_576, true), {
+    kind: 'processed',
+    discovered: true,
+    insertedEvents: 2,
+  });
+  const sourcePath = await realpath(source);
+  const before = database.usageSourceCursor(sourcePath, 'droid-settings');
+  await writeSettings(source, usage(150, 50, 20, 30, 2, 'auto'));
+  assert.deepEqual(await ingestDroidSettingsFile(database, root, source, 1_048_576, true), {
+    kind: 'processed',
+    discovered: false,
+    insertedEvents: 0,
+  });
+  assert.deepEqual(database.usageSourceCursor(sourcePath, 'droid-settings'), before);
+  byModel['model-b'].inputTokens += 10;
+  await writeSettings(source, { ...first, tokenUsage: { ...first.tokenUsage, byModel } });
+  assert.deepEqual(await ingestDroidSettingsFile(database, root, source, 1_048_576, true), {
+    kind: 'processed',
+    discovered: false,
+    insertedEvents: 1,
+  });
+  const raw = new DatabaseSync(databasePath, { readOnly: true });
+  t.after(() => raw.close());
+  assert.deepEqual(
+    raw
+      .prepare(
+        'SELECT s.value AS model, input_tokens, output_tokens FROM usage_event e LEFT JOIN usage_string s ON s.id = e.model ORDER BY e.id',
+      )
+      .all()
+      .map(Object.values),
+    [
+      ['model-a', 52, 15],
+      ['model-b', 78, 26],
+      ['model-b', 10, 0],
+    ],
+  );
+});
+
+test('Droid v2 repairs only present overcounted sources and rebuilds totals and models', async (t) => {
+  const { database, databasePath, root } = await ledgerFixture(t);
+  async function seed(name: string, generation: number, inputs: number[]) {
+    const sourcePath = join(root, `${name}.settings.json`);
+    const sourceId = 'droid-settings:' + createHash('sha256').update(sourcePath).digest('hex');
+    const totals = {
+      inputTokens: inputs.at(-1) ?? 0,
+      outputTokens: 1,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 0,
+      reasoningTokens: 0,
+    };
+    return database.ingestUsageSource({
+      expectedCursor: null,
+      nextCursor: {
+        sourcePath,
+        sourceId,
+        adapterName: 'droid-settings',
+        adapterVersion: 2,
+        state: JSON.stringify({
+          contentHash: 'a'.repeat(64),
+          fileIdentity: '1:1',
+          fileSize: 1,
+          mtimeMs: 0,
+          verifiedAtMs: 0,
+          generation,
+          rawBaselines: totals,
+          totals,
+        }),
+      },
+      reset: false,
+      events: inputs.map((inputTokens, index) => ({
+        ...totals,
+        inputTokens,
+        sourceId,
+        sessionId: sourceId,
+        harnessId: 'droid',
+        harnessDisplayName: 'Droid',
+        dedupeKey: `${name}:${String(index)}`,
+        project: null,
+        sessionStartedAtMs: null,
+        tsMs: 0,
+        model: `old-${name}`,
+        serviceTier: null,
+        providerCostMicrousd: null,
+        estimatedCostMicrousd: null,
+        pricingVersion: null,
+      })),
+    }).cursor;
+  }
+  const repaired = await seed('repair', 2, [70, 100]);
+  const unchanged = await seed('steady', 0, [5]);
+  const missing = await seed('missing', 1, [9, 10]);
+  await writeSettings(repaired.sourcePath, usage(100, 1, 0, 0, 0, 'repaired-model'));
+  const steady = usage(5, 1, 0, 0, 0, 'new-steady');
+  await writeSettings(unchanged.sourcePath, {
+    ...steady,
+    tokenUsage: { ...steady.tokenUsage, byModel: { 'new-steady': steady.tokenUsage } },
+  });
+  const ingest = new DroidSettingsIngest({ store: database, roots: [root] });
+  t.after(() => ingest.close());
+  assert.equal((await ingest.reconcile()).insertedEvents, 1);
+
+  assert.equal(
+    database.usageSourceCursor(repaired.sourcePath, 'droid-settings')?.adapterVersion,
+    3,
+  );
+  const upgraded = database.usageSourceCursor(unchanged.sourcePath, 'droid-settings');
+  assert.equal(upgraded?.adapterVersion, 3);
+  assert.equal(JSON.parse(upgraded?.state ?? '{}').mode, 'total');
+  assert.deepEqual(database.usageSourceCursor(missing.sourcePath, 'droid-settings'), missing);
+
+  const raw = new DatabaseSync(databasePath, { readOnly: true });
+  t.after(() => raw.close());
+  assert.deepEqual(
+    raw
+      .prepare(
+        'SELECT s.value AS model, sum(input_tokens) FROM usage_event e LEFT JOIN usage_string s ON s.id = e.model GROUP BY s.value ORDER BY s.value',
+      )
+      .all()
+      .map(Object.values),
+    [
+      ['old-missing', 19],
+      ['old-steady', 5],
+      ['repaired-model', 100],
+    ],
+  );
+  assert.deepEqual(
+    Object.values(
+      raw.prepare('SELECT events, input_tokens, output_tokens FROM usage_totals').get() ?? {},
+    ),
+    [4, 124, 4],
+  );
+  assert.deepEqual(
+    database
+      .snapshot()
+      .models.map(({ name }) => name)
+      .sort(),
+    ['old-missing', 'old-steady', 'repaired-model'],
+  );
 });
 
 test('bounds file reads and ignores settings symlinks outside the configured root', async (t) => {
@@ -318,15 +500,16 @@ async function ledgerFixture(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-droid-settings-'));
   const root = join(directory, 'sessions');
   await mkdir(root);
+  const databasePath = join(directory, 'usage.sqlite');
   const database = new UsageDatabase({
-    databasePath: join(directory, 'usage.sqlite'),
+    databasePath,
     timeZone: 'UTC',
   });
   t.after(() => {
     database.close();
     return rm(directory, { force: true, recursive: true });
   });
-  return { database, directory, root };
+  return { database, databasePath, directory, root: await realpath(root) };
 }
 
 function usage(

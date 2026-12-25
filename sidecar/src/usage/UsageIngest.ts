@@ -3,10 +3,10 @@ import { lstat, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isPathInside } from './isPathInside.js';
 
-import type { UsageDatabase } from './UsageDatabase.js';
 import {
   defaultUsageRoots,
   discoverUsageFiles,
+  isUsageFile,
   type UsageDiscoveryItem,
   type UsageSourceFile,
   type UsageSourceRoot,
@@ -30,7 +30,7 @@ export interface UsageReconcileResult {
   unavailableSources: number;
 }
 export interface UsageIngestOptions {
-  database: Pick<UsageDatabase, 'cursor' | 'ingest'>;
+  database: Parameters<typeof ingestUsageFile>[1];
   roots?: readonly UsageSourceRoot[];
   onError?: (error: Error) => void;
   onReconciled?: () => void;
@@ -221,7 +221,7 @@ export class UsageIngest {
             this.scheduleReconcile(250, true);
             return;
           }
-          if (!path.endsWith('.jsonl')) {
+          if (!isUsageFile(root.parserName, path)) {
             if (event === 'rename') this.scheduleReconcile(250, true);
             return;
           }

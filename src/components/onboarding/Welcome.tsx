@@ -2,8 +2,8 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/provid
 import { BrandMark } from '../BrandMark';
 import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/Button';
-import { SetupTitle } from './SetupTitle';
 import { AGENTS } from './agents';
+import { SetupTitle } from './SetupTitle';
 
 export function Welcome({
   finishing,
@@ -24,14 +24,14 @@ export function Welcome({
         className="droid-rise mt-5 max-w-sm text-body-lg text-secondary"
         style={{ animationDelay: '80ms' }}
       >
-        One desktop for your coding agents. Run them side by side, each in its own chats.
+        Every coding agent you use, side by side on one desktop.
       </p>
       <div className="droid-rise mt-9 flex w-80 flex-col gap-2" style={{ animationDelay: '160ms' }}>
         <Button variant="primary" data-primary className="w-full" onClick={onStart}>
           Get started
         </Button>
         <Button
-          variant="secondary"
+          variant="ghost"
           className="w-full"
           loading={finishing}
           disabled={finishing}

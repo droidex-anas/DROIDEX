@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
-import { Button } from '../../src/components/ui/Button';
-import { CodeField } from './CodeField';
-import { GateScreen } from './GateLayout';
+import { cn } from '../../src/components/ui/cn';
+import { CodeField } from '../../src/components/ui/CodeField';
+import { GateButton, GateScreen } from './GateLayout';
 import type { ConnectionStatus } from './remoteConnection';
 
 /** Asks for a fresh authenticator code before this browser may request the laptop's approval. */
@@ -21,6 +21,7 @@ export function UnlockScreen({
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(status.feedback);
+  const [pasteHint, setPasteHint] = useState('');
   // A rejected code comes back as a new code status, not as a failed authenticate().
   const [attempt, setAttempt] = useState(status);
   if (attempt !== status) {
@@ -51,7 +52,7 @@ export function UnlockScreen({
       }
     >
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-4"
         onSubmit={(event: SyntheticEvent<HTMLFormElement>) => {
           event.preventDefault();
           if (code.length === 6) unlock(code);
@@ -61,28 +62,29 @@ export function UnlockScreen({
           value={code}
           onChange={(value) => {
             setCode(value);
+            setPasteHint('');
             if (error) setError('');
           }}
           onComplete={unlock}
+          onPasteProblem={setPasteHint}
           busy={submitting}
           invalid={error !== ''}
         />
-        {error && (
-          <p role="alert" className="text-body text-danger">
-            {error}
-          </p>
-        )}
-        <Button
+        {/* One line whatever it says, so a refused code moves nothing. */}
+        <p
+          role={error ? 'alert' : 'status'}
+          className={cn('min-h-5 text-body', error ? 'text-danger' : 'text-muted')}
+        >
+          {error || pasteHint || 'Next, allow this browser on your laptop.'}
+        </p>
+        <GateButton
           type="submit"
           variant="primary"
-          size="lg"
-          className="mt-1 w-full"
           loading={submitting}
           disabled={submitting || code.length !== 6}
         >
           Unlock
-        </Button>
-        <p className="text-caption text-muted">Next, approve this browser on your laptop.</p>
+        </GateButton>
       </form>
       {children}
     </GateScreen>

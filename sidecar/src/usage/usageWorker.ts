@@ -1,7 +1,12 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { watch, type FSWatcher } from 'node:fs';
+import { readFileSync, watch, type FSWatcher } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
-import { DroidSettingsIngest, type DroidSettingsReconcileResult } from './DroidSettingsIngest.js';
+import {
+  DroidSettingsIngest,
+  droidSettingsRoots,
+  type DroidSettingsReconcileResult,
+} from './DroidSettingsIngest.js';
 import {
   OpenCodeIngest,
   openCodeDataRoots,
@@ -25,8 +30,10 @@ const data = validWorkerData(workerData);
 if (!parentPort || !data) throw new Error('Usage worker requires a parent port and database path.');
 const openCodeRoots = data.openCodeRoots ?? openCodeDataRoots();
 
+const droidRoots = data.droidSettingsRoots ?? droidSettingsRoots();
 const database = new UsageDatabase({
   databasePath: data.databasePath,
+  modelAliases: loadDroidModelAliases(droidRoots),
   ...(data.timeZone ? { timeZone: data.timeZone } : {}),
 });
 const sourceState: UsageSyncStatus['sources'] = {
@@ -66,7 +73,7 @@ const openCode = new OpenCodeIngest({
 });
 const droid = new DroidSettingsIngest({
   store: database,
-  ...(data.droidSettingsRoots ? { roots: data.droidSettingsRoots } : {}),
+  roots: droidRoots,
   onDirty: wakeDroid,
 });
 let tail = Promise.resolve();
@@ -428,6 +435,32 @@ function reply(port: UsageWorkerEnvelope['replyPort'], response: UsageWorkerResp
   } finally {
     port.close();
   }
+}
+
+function loadDroidModelAliases(roots: readonly string[]): ReadonlyMap<string, string> {
+  const aliases = new Map<string, string>();
+  for (const root of roots) {
+    let settings: unknown;
+    try {
+      settings = JSON.parse(readFileSync(join(dirname(resolve(root)), 'settings.json'), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!isRecord(settings) || !Array.isArray(settings.customModels)) continue;
+    for (const model of settings.customModels) {
+      if (
+        isRecord(model) &&
+        typeof model.id === 'string' &&
+        model.id.length > 0 &&
+        typeof model.model === 'string' &&
+        model.model.length > 0 &&
+        !aliases.has(model.id)
+      ) {
+        aliases.set(model.id, model.model);
+      }
+    }
+  }
+  return aliases;
 }
 
 function validWorkerData(value: unknown): UsageWorkerData | null {

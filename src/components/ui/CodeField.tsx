@@ -1,10 +1,12 @@
 import { motion } from 'framer-motion';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardPaste } from '@droidex/icons';
-import { Button } from '../../src/components/ui/Button';
-import { cn } from '../../src/components/ui/cn';
+import { Button } from './Button';
+import { Spinner } from './Spinner';
+import { cn } from './cn';
 
 const CODE_LENGTH = 6;
+const SHAKE = { x: [0, -4, 4, -4, 4, 0] };
 
 /**
  * A six-digit authenticator code shown as separate cells. One real input lies
@@ -17,18 +19,27 @@ export function CodeField({
   value,
   onChange,
   onComplete,
+  onPasteProblem,
   busy,
   invalid,
 }: {
   value: string;
   onChange: (value: string) => void;
+  /** The sixth digit landed: the code is ready to check without another press. */
   onComplete: (code: string) => void;
+  /** The clipboard held no code, or the browser kept it private; says what to do instead. */
+  onPasteProblem: (message: string) => void;
   busy: boolean;
+  /** The last code was refused: the cells shake once and the field takes focus back. */
   invalid: boolean;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
-  const [pasteHint, setPasteHint] = useState('');
   const activeIndex = Math.min(value.length, CODE_LENGTH - 1);
+
+  useEffect(() => {
+    if (invalid) inputRef.current?.focus();
+  }, [invalid]);
 
   const enter = (text: string) => {
     const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
@@ -42,26 +53,26 @@ export function CodeField({
       (text) => {
         const digits = text.replace(/\D/g, '');
         if (digits.length !== CODE_LENGTH) {
-          setPasteHint('The clipboard has no 6-digit code.');
+          onPasteProblem('The clipboard has no 6-digit code.');
           return;
         }
-        setPasteHint('');
         enter(digits);
       },
       () => {
-        setPasteHint('This browser kept the clipboard private. Press and hold the code to paste.');
+        onPasteProblem('The clipboard is private here. Type the code, or press and hold to paste.');
       },
     );
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex items-center gap-2">
       <motion.div
-        className="relative"
-        animate={invalid ? { x: [0, -6, 6, -3, 3, 0] } : { x: 0 }}
-        transition={{ duration: 0.32 }}
+        className="relative min-w-0 max-w-64 flex-1"
+        animate={invalid ? SHAKE : { x: 0 }}
+        transition={{ duration: 0.24 }}
       >
         <input
+          ref={inputRef}
           aria-label="Authenticator code"
           aria-invalid={invalid || undefined}
           value={value}
@@ -81,51 +92,55 @@ export function CodeField({
             setFocused(false);
           }}
           onChange={(event) => {
-            setPasteHint('');
             enter(event.target.value);
           }}
         />
-        <div aria-hidden="true" className="pointer-events-none grid grid-cols-6 gap-2">
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none grid grid-cols-6 gap-2 transition-opacity duration-quick ease-out',
+            busy && 'opacity-60',
+          )}
+        >
           {Array.from({ length: CODE_LENGTH }, (_, index) => {
             const digit = value[index] ?? '';
             const active = focused && !busy && index === activeIndex;
+            const rest = invalid ? 'bg-danger-soft' : 'bg-field';
             return (
               <span
                 key={index}
                 className={cn(
-                  'grid h-14 place-items-center rounded-lg font-mono text-title tabular-nums text-primary transition duration-150 ease-out',
-                  active ? 'bg-active ring-1.5 ring-focus-ring' : 'bg-field',
-                  invalid && !active && 'bg-danger-soft',
-                  busy && 'opacity-60',
+                  'grid h-control-touch place-items-center rounded-md text-heading tabular-nums text-primary transition-colors duration-quick ease-out',
+                  active ? 'bg-active' : rest,
                 )}
               >
                 {digit}
                 {active && !digit && (
-                  <span className="h-6 w-0.5 rounded-full bg-text animate-pulse motion-reduce:animate-none" />
+                  <span className="h-4 w-0.5 animate-pulse rounded-full bg-text motion-reduce:animate-none" />
                 )}
               </span>
             );
           })}
         </div>
       </motion.div>
-      <div className="flex items-center gap-2">
+      {/* The spinner takes the Paste button's box, so the line never reflows. */}
+      <span className="relative shrink-0">
         <Button
-          type="button"
           variant="ghost"
           size="sm"
           icon={ClipboardPaste}
           disabled={busy}
           onClick={paste}
-          className="touch-target -ml-2.5"
+          className={cn('touch-target', busy && 'invisible')}
         >
-          Paste code
+          Paste
         </Button>
-        {pasteHint && (
-          <p role="status" className="min-w-0 text-caption text-muted">
-            {pasteHint}
-          </p>
+        {busy && (
+          <span className="absolute inset-0 grid place-items-center text-muted">
+            <Spinner className="size-icon-sm animate-spin" aria-label="Checking the code" />
+          </span>
         )}
-      </div>
+      </span>
     </div>
   );
 }

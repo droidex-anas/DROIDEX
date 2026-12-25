@@ -86,7 +86,7 @@ export function SidebarWorkspaceRow({
           onClick={onToggle}
           {...longPress}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md text-left active:bg-elevated"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md text-left active:bg-raised-hover"
         >
           <WorkspaceFolderIcon open={open} reorderable={reorderable} />
           <Tooltip label={name} className="min-w-0 flex-1">

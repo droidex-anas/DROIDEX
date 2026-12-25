@@ -21,6 +21,7 @@ export function UnreadFilterButton({
         aria-label={unreadCount > 0 ? `${label}, ${String(unreadCount)} unread` : label}
         aria-pressed={unreadOnly}
         onClick={onToggle}
+        className="touch-target"
       />
       {unreadCount > 0 && (
         <span className="pointer-events-none absolute right-2 top-2 size-1.5 rounded-full bg-presence-blue" />

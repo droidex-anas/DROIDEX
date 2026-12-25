@@ -55,7 +55,7 @@ function useActs(mood: BotMood): boolean {
  * The bot's own row, right under New chat: its face, its name, and one cue (a dot until you meet, how many texts you haven't
  * read, or what it is up to).
  */
-export function SidebarBotRow() {
+export function SidebarBotRow({ onOpen }: { onOpen?: () => void }) {
   const chat = useBotStatus();
   const open = useBotChatOpen();
   const acts = useActs(chat.mood);
@@ -96,6 +96,7 @@ export function SidebarBotRow() {
       onClick={() => {
         reactBot(BOT_ID, { kind: 'greet' });
         openBotChat();
+        onOpen?.();
       }}
     />
   );

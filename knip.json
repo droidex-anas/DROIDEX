@@ -13,9 +13,15 @@
     "electron/*.cjs",
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
-    "src/components/ui/{Field,Row}.tsx"
+    "src/components/ui/{Field,Row}.tsx",
+    "remote-web/src/main.tsx"
   ],
-  "project": ["src/**/*.{ts,tsx}", "electron/**/*.cjs", "*.config.{js,ts}"],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "electron/**/*.cjs",
+    "*.config.{js,ts}",
+    "remote-web/src/**/*.{ts,tsx}"
+  ],
   "ignore": ["sidecar/**"],
   "ignoreExportsUsedInFile": { "interface": true, "type": true },
   "ignoreBinaries": ["iconutil", "ps", "xdotool"],

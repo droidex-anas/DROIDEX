@@ -200,7 +200,7 @@ function SheetLayer({
           onDragEnd={handleDragEnd}
           {...rest}
           onKeyDown={handleKeyDown}
-          className="flex min-h-0 w-full flex-1 flex-col rounded-t-2xl bg-surface pb-safe pl-safe pr-safe shadow-lg outline-none"
+          className="flex min-h-0 w-full flex-1 flex-col rounded-t-lg bg-surface pl-safe pr-safe shadow-lg outline-none [padding-bottom:max(0.5rem,var(--safe-bottom,env(safe-area-inset-bottom)))]"
         >
           <div
             className="shrink-0 touch-none select-none pb-2 pt-2"

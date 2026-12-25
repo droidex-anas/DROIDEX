@@ -9,11 +9,13 @@ account, VPN or inbound laptop port is required.
 
 1. Open **Settings → Remote** (or the Remote card in the sidebar) and choose
    **Get started**.
-2. **Claim your username**: enter your name and a public username. The official
-   client and relay are already configured. To run your own, open **Self-host
-   Remote** and enter your HTTPS client and WSS relay origins.
+2. **Claim your username**: enter your name and a public username. The laptop
+   registers the username with the relay before saving it, so a name another
+   laptop owns is refused here. The official client and relay are already
+   configured. To run your own, open **Self-host Remote** and enter your HTTPS
+   client and WSS relay origins.
 3. **Link an authenticator**: scan the QR with an authenticator app and enter
-   its current code. The laptop claims the username before showing the QR.
+   its current code.
 4. When Remote is live, scan the pairing code with your other device, or open
    the pairing link there. Enter a fresh authenticator code in the browser,
    then choose **Approve** in the card at the bottom right of the laptop window,
@@ -107,9 +109,10 @@ that owns the username. There is no account recovery for a lost laptop key.
 
 ## Profile
 
-**Settings → Profile** shows normalized local token totals, an interactive
-daily/weekly/cumulative activity chart, streaks, cost coverage, and harness/model
-rankings. A sidecar worker incrementally reads supported harness histories into
+The **Profile** page, opened from the sidebar's footer, shows normalized local token
+totals, an interactive daily/weekly/cumulative activity chart, streaks, cost coverage,
+and harness/model rankings. A nickname is optional and stays on the laptop until you
+share the page or pair a device. A sidecar worker incrementally reads supported harness histories into
 the append-only `usage.sqlite` ledger, including activity created outside the
 DROIDEX window. Unknown categories stay unknown instead of becoming zero. Cost
 is shown only when reported or calculable and is labeled as an API-equivalent
@@ -149,7 +152,7 @@ Deploy the [relay](../relay/README.md) and [static client](../remote-web/README.
 under origins you control. Set the relay's `WEB_ORIGIN` to the exact client
 origin and the client's `VITE_REMOTE_RELAY_URL` to the relay's WSS origin.
 Set `DROIDEX_REMOTE_RELAY_URL` and `DROIDEX_REMOTE_CLIENT_URL` for development;
-the same addresses can be saved in the desktop onboarding flow.
+the same addresses can be saved in Settings → Remote.
 
 The official site keeps marketing and Remote in separate Vercel projects. Ordered
 project routes on `droidex.vercel.app` proxy valid `/<username>` and

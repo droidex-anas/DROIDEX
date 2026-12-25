@@ -412,7 +412,6 @@ void usageSessions.queue(manager.history.appSessionIds());
 // Indexing runs in the background from shortly after launch so the ledger
 // keeps up live, without slowing startup or waiting for Profile to open.
 const usageStartTimer = setTimeout(() => {
-  if (shuttingDown) return;
   usage.start();
   void usageSessions.queue([], true);
 }, USAGE_WORKER_START_DELAY_MS);
@@ -811,7 +810,6 @@ async function shutdown(): Promise<void> {
         );
       },
       shutdownUsage: async () => {
-        clearTimeout(usageStartTimer);
         try {
           await usageSessions.flushIfStarted();
         } finally {

@@ -4,7 +4,6 @@ import { preloadLazySurface } from '../../lib/chunkPreloader';
 import type { LazySurface } from '../../lib/lazySurfaces';
 import { Menu } from '../ui/Menu';
 import { Row } from '../ui/Row';
-import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { utilityToolOption } from './utilityToolOptions';
 
 const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
@@ -117,8 +116,6 @@ export function UtilityToolMenu({
   tools: UtilityTool[];
   onSelect: (tool: UtilityTool) => void;
 }) {
-  // A touch device has no keyboard to press the chords with.
-  const { touch } = useViewportLayout();
   return (
     <Menu open={open} onClose={onClose} anchorRef={anchorRef} label="Open utility tool">
       {tools.map((tool) => {
@@ -133,7 +130,7 @@ export function UtilityToolMenu({
             }}
           >
             <span className="min-w-0 flex-1 truncate">{option.label}</span>
-            {option.shortcut && !touch && <Menu.Shortcut>{option.shortcut}</Menu.Shortcut>}
+            {option.shortcut && <Menu.Shortcut>{option.shortcut}</Menu.Shortcut>}
           </Menu.Item>
         );
       })}

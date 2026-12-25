@@ -43,7 +43,8 @@ export function SettingRow({
       <div
         className={cn(
           'flex min-w-0 flex-1 items-center gap-3',
-          description ? 'basis-48' : undefined,
+          Boolean(description) && 'basis-48',
+          !switchControl && 'phone:flex-none',
         )}
       >
         {icon}

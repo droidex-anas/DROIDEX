@@ -8,7 +8,6 @@ import {
   AUTONOMY_LABELS,
   AUTONOMY_LEVELS,
 } from '../lib/autonomy';
-import { useViewportLayout } from '../hooks/useViewportLayout';
 import { Chip } from './ui/Chip';
 import { cn } from './ui/cn';
 import { Menu } from './ui/Menu';
@@ -65,7 +64,6 @@ export default function AutonomySelector({
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const { touch } = useViewportLayout();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const consequenceId = useId();
 

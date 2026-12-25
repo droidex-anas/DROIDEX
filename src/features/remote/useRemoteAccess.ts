@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RemoteState } from '../../../packages/remote/src/desktop';
+import { ipcErrorMessage } from '../../lib/ipcError';
+
+/** Runs a change on the laptop; false when it failed and `error` says why. */
+export type RunRemote = (action: () => Promise<RemoteState>) => Promise<boolean>;
 
 export function useRemoteAccess() {
   const [state, setState] = useState<RemoteState | null>(null);
@@ -24,7 +28,7 @@ export function useRemoteAccess() {
         if (active && revision.current === requestRevision) setState(next);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : 'Could not load Remote.');
+        if (active) setError(ipcErrorMessage(cause));
       });
     return () => {
       active = false;
@@ -40,7 +44,7 @@ export function useRemoteAccess() {
       if (revision.current === requestRevision) setState(next);
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Remote action failed.');
+      setError(ipcErrorMessage(cause));
       return false;
     } finally {
       setBusy(false);

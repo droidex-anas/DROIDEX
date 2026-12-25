@@ -303,8 +303,10 @@ export function isRemoteHostMethod(value: unknown): value is RemoteHostMethod {
   return REMOTE_HOST_METHODS.some((method) => method === value);
 }
 
+const REMOTE_EVENTS = [...REMOTE_DESKTOP_EVENTS, ...REMOTE_HOST_EVENTS];
+
 function isRemoteEvent(value: unknown): value is RemoteDesktopEvent | RemoteHostEvent {
-  return [...REMOTE_DESKTOP_EVENTS, ...REMOTE_HOST_EVENTS].some((event) => event === value);
+  return REMOTE_EVENTS.some((event) => event === value);
 }
 
 function requestId(value: unknown): number {

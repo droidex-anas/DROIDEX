@@ -487,8 +487,7 @@ export default function MissionControl() {
           pending={visiblePending}
           cwd={mission.cwd}
           onOpenDiff={setOpenDiff}
-          onOpenChildSession={onOrchestrator ? openChildSession : undefined}
-          childSessionActivity={onOrchestrator ? childSessionActivity : undefined}
+          onOpenChildSession={onOrchestrator ? selectChild : undefined}
           streamingTextEvent={streamingTextEvent}
         />
       )}
@@ -496,52 +495,49 @@ export default function MissionControl() {
     </>
   );
   const overlays = (
-    <>
-      {/* ─── Expand overlays ─── */}
-      <AnimatePresence>
-        {expanded === 'features' && (
-          <Dialog key="features" size="expanded" onClose={closeExpanded}>
-            <ExpansionHeader title="Features" onClose={closeExpanded} />
-            <FeaturesColumn
-              features={features}
-              selectedId={selectedFeatureId}
-              onSelect={(f) => {
-                selectFeature(f);
-                setExpanded(null);
-              }}
-              big
-              paused={mission.phase === 'paused'}
-            />
-          </Dialog>
-        )}
-        {expanded === 'context' && (
-          <Dialog key="context" size="expanded" onClose={closeExpanded}>
-            <ExpansionHeader title="Context" onClose={closeExpanded} />
-            <ContextColumn
-              mission={mission}
-              childSessions={childSessions}
-              progress={progress}
-              selectedChildSessionId={visibleChildSessionId}
-              primaryIsLive={isLive}
-              models={models}
-              pendingAutonomy={pendingAutonomy}
-              childRuntime={childRuntime}
-              onSelectChild={(childSessionId) => {
-                selectChild(childSessionId);
-                setExpanded(null);
-              }}
-              big
-            />
-          </Dialog>
-        )}
-        {openDiff && (
-          <Dialog key="diff" size="expanded" onClose={closeDiff}>
-            <ExpansionHeader title={displayPath(openDiff.path, mission.cwd)} onClose={closeDiff} />
-            <DiffFull change={openDiff} cwd={mission.cwd} />
-          </Dialog>
-        )}
-      </AnimatePresence>
-    </>
+    <AnimatePresence>
+      {expanded === 'features' && (
+        <Dialog key="features" size="expanded" onClose={closeExpanded}>
+          <ExpansionHeader title="Features" onClose={closeExpanded} />
+          <FeaturesColumn
+            features={features}
+            selectedId={selectedFeatureId}
+            onSelect={(f) => {
+              selectFeature(f);
+              setExpanded(null);
+            }}
+            big
+            paused={mission.phase === 'paused'}
+          />
+        </Dialog>
+      )}
+      {expanded === 'context' && (
+        <Dialog key="context" size="expanded" onClose={closeExpanded}>
+          <ExpansionHeader title="Context" onClose={closeExpanded} />
+          <ContextColumn
+            mission={mission}
+            childSessions={childSessions}
+            progress={progress}
+            selectedChildSessionId={visibleChildSessionId}
+            primaryIsLive={isLive}
+            models={models}
+            pendingAutonomy={pendingAutonomy}
+            childRuntime={childRuntime}
+            onSelectChild={(childSessionId) => {
+              selectChild(childSessionId);
+              setExpanded(null);
+            }}
+            big
+          />
+        </Dialog>
+      )}
+      {openDiff && (
+        <Dialog key="diff" size="expanded" onClose={closeDiff}>
+          <ExpansionHeader title={displayPath(openDiff.path, mission.cwd)} onClose={closeDiff} />
+          <DiffFull change={openDiff} cwd={mission.cwd} />
+        </Dialog>
+      )}
+    </AnimatePresence>
   );
 
   if (phone) {

@@ -113,9 +113,9 @@ function drawAvatar(
   const { grid, color } = pixelCreature(seed);
   ctx.fillStyle = mix(ELEVATED, color, 0.18);
   ctx.beginPath();
-  ctx.roundRect(x, y, size, size, size * 0.26);
+  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
   ctx.fill();
-  const padding = size * 0.2;
+  const padding = size * 0.26;
   const cell = (size - padding * 2) / CREATURE_CELLS;
   ctx.fillStyle = color;
   grid.forEach((row, r) => {
@@ -240,7 +240,7 @@ function drawProfileCard(snapshot: PublicProfileSnapshot): HTMLCanvasElement {
   ctx.font = `400 26px ${FONT}`;
   ctx.fillText(`@${snapshot.username}`, textX, 232);
   if (snapshot.currentStreak > 0)
-    drawChip(ctx, `${days(snapshot.currentStreak)} streak`, textX, 248, color);
+    drawChip(ctx, `${String(snapshot.currentStreak)}-day streak`, textX, 248, color);
 
   const minimum = snapshot.tokensComplete ? '' : '≥';
   const tokenValue = snapshot.tokensReported
@@ -256,7 +256,7 @@ function drawProfileCard(snapshot: PublicProfileSnapshot): HTMLCanvasElement {
         ? 'Measured tokens (minimum)'
         : 'Lifetime tokens',
     ],
-    [integer.format(snapshot.sessions), 'DROIDEX sessions'],
+    [integer.format(snapshot.sessions), 'Chats in DROIDEX'],
     [peakValue, 'Peak day'],
     [days(snapshot.longestStreak), 'Longest streak'],
   ];

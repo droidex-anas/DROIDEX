@@ -73,7 +73,7 @@ remove the device in DROIDEX or turn remote access off on the laptop.
 
 ## Shared profiles
 
-Settings → Profile publishes an opt-in
+The Profile page's **Share** publishes an opt-in
 `https://droidex.vercel.app/public/<username>` aggregate snapshot. Public
 profiles show normalized local token activity, DROIDEX session count, streaks, and
 harness/model rankings. They contain no prompts, source paths, raw session identifiers,

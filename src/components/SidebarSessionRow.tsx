@@ -54,12 +54,12 @@ const AutomationSessionBadge = lazy(async () => {
 // of adding a filled square on top of the row's own hover tint. The slot lets
 // the pointer through to the row while the control is hidden.
 export const HOVER_SLOT = 'pointer-events-none absolute top-1/2 -translate-y-1/2';
-export const HOVER_ACTION =
-  'flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted opacity-0 pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
+const ROW_ACTION =
+  'flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
+export const HOVER_ACTION = `${ROW_ACTION} pointer-events-none opacity-0`;
 // The "..." trigger also rests visible where nothing can hover, with a 44px
 // hit area on a phone around its 24px glyph.
-const MENU_ACTION =
-  'flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted can-hover:opacity-0 can-hover:pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 phone:before:absolute phone:before:-inset-2.5';
+const MENU_ACTION = `${ROW_ACTION} pointer-events-auto can-hover:pointer-events-none can-hover:opacity-0 phone:before:absolute phone:before:-inset-2.5`;
 
 // The 24px hover target is centred on the glyph inside the row's 12px inset.
 export const hoverInset = 'calc(var(--size-icon-md) / 2)';
@@ -529,7 +529,7 @@ export const SessionRow = memo(function SessionRow({
             if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
           }}
           {...longPress}
-          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center'} gap-2.5 rounded-md px-3 text-left ${
+          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center phone:min-h-control-touch'} gap-2.5 rounded-md px-3 text-left ${
             actionable ? '' : fill
           }`}
         >

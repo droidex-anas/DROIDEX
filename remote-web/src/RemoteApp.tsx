@@ -8,10 +8,9 @@ import {
 } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Spinner } from '@droidex/icons';
-import type { RemoteArtScene } from '../../src/features/remote/RemoteArt';
 import { Button } from '../../src/components/ui/Button';
 import type { RemoteBrowserControls } from '../../src/lib/desktopContract';
-import { GateLayout, GateScreen, type GateStep } from './GateLayout';
+import { GateButton, GateLayout, GateScreen, type GateStep } from './GateLayout';
 import { LaunchScreen } from './LaunchScreen';
 import { loadLaptopRenderer } from './laptopRenderer';
 import { ReconnectPill } from './ReconnectPill';
@@ -21,15 +20,7 @@ import { UnlockScreen } from './UnlockScreen';
 
 type GateStatus = Exclude<ConnectionStatus, { kind: 'connecting' }>;
 
-const GATE: Record<GateStatus['kind'], { scene: RemoteArtScene; step?: GateStep }> = {
-  code: { scene: 'key', step: 1 },
-  pairing: { scene: 'waiting', step: 2 },
-  ready: { scene: 'live', step: 3 },
-  denied: { scene: 'denied' },
-  removed: { scene: 'denied' },
-  offline: { scene: 'offline' },
-  error: { scene: 'offline' },
-};
+const STEP: Partial<Record<GateStatus['kind'], GateStep>> = { code: 1, pairing: 2, ready: 3 };
 
 /** The laptop's DROIDEX once this browser is unlocked, and the screens that get it there. */
 export function RemoteApp({
@@ -74,18 +65,16 @@ export function RemoteApp({
   let overlay;
   if (loadError)
     overlay = (
-      <GateLayout key="gate" handle={connection.handle} scene="offline">
+      <GateLayout key="gate" handle={connection.handle}>
         <GateScreen title="DROIDEX couldn’t open" line={loadError}>
-          <Button
+          <GateButton
             variant="primary"
-            size="lg"
-            className="w-full"
             onClick={() => {
               window.location.reload();
             }}
           >
             Reload
-          </Button>
+          </GateButton>
         </GateScreen>
       </GateLayout>
     );
@@ -100,7 +89,7 @@ export function RemoteApp({
     );
   else
     overlay = (
-      <GateLayout key="gate" handle={connection.handle} {...GATE[status.kind]}>
+      <GateLayout key="gate" handle={connection.handle} step={STEP[status.kind]}>
         <AnimatePresence mode="wait" initial={false}>
           <StatusScreen
             key={status.kind}
@@ -153,8 +142,8 @@ function StatusScreen({
     case 'pairing':
       return (
         <GateScreen
-          title="Approve on your laptop"
-          line="DROIDEX on your laptop is asking whether to trust this browser. Choose Approve there to continue."
+          title="Allow it on your laptop"
+          line="DROIDEX on your laptop is asking whether to trust this browser. Choose Allow there to continue."
         >
           <WaitingLine text="Waiting for your laptop. Keep this page open." />
         </GateScreen>
@@ -185,12 +174,12 @@ function StatusScreen({
       return (
         <GateScreen
           title="Your laptop declined this browser"
-          line="If that was a mistake, ask again and choose Approve on your laptop."
+          line="If that was a mistake, ask again and choose Allow on your laptop."
         >
           <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" onClick={retry}>
+            <GateButton variant="primary" onClick={retry}>
               Ask again
-            </Button>
+            </GateButton>
             <ForgetBrowserButton controls={controls} />
           </div>
         </GateScreen>
@@ -202,9 +191,9 @@ function StatusScreen({
           line="Your laptop removed access for this browser. Unlock again to reconnect."
         >
           <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" onClick={retry}>
+            <GateButton variant="primary" onClick={retry}>
               Unlock again
-            </Button>
+            </GateButton>
             <ForgetBrowserButton controls={controls} />
           </div>
         </GateScreen>
@@ -213,9 +202,9 @@ function StatusScreen({
       return (
         <GateScreen title="Couldn’t connect" line={<span role="alert">{status.message}</span>}>
           <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" onClick={retry}>
+            <GateButton variant="primary" onClick={retry}>
               Try again
-            </Button>
+            </GateButton>
             <ForgetBrowserButton controls={controls} />
           </div>
         </GateScreen>
@@ -229,9 +218,8 @@ function ForgetBrowserButton({ controls }: { controls: RemoteBrowserControls }) 
   const [error, setError] = useState('');
   return (
     <div className="flex flex-col gap-1">
-      <Button
+      <GateButton
         variant="ghost"
-        size="lg"
         loading={forgetting}
         disabled={forgetting}
         onClick={() => {
@@ -244,7 +232,7 @@ function ForgetBrowserButton({ controls }: { controls: RemoteBrowserControls }) 
         }}
       >
         Forget this browser
-      </Button>
+      </GateButton>
       {error && (
         <p role="alert" className="text-caption text-danger">
           {error}

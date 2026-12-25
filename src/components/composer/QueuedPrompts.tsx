@@ -55,11 +55,7 @@ export function QueuedPrompts({
   const { phone, touch } = useViewportLayout();
   const [expanded, setExpanded] = useState(false);
 
-  if (queue.length === 0) {
-    // The next queue starts folded.
-    if (expanded) setExpanded(false);
-    return null;
-  }
+  if (queue.length === 0) return null;
 
   const handleDrop = (to: number) => {
     if (dragIndex !== null && dragIndex !== to) onReorder(dragIndex, to);
