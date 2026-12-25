@@ -319,6 +319,8 @@ export interface ProviderQuestion {
   cwd: string;
   /** Only a harness of `SMALL_MODEL_PROVIDERS` may be asked without one. */
   modelId?: string;
+  /** One the model lists. Absent asks for little or none, as each harness's question file says. */
+  effort?: ReasoningEffort;
   instructions: string;
   prompt: string;
 }

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type {
-  AnsweringProvider,
+  PredictionModel,
   ProviderKind,
   SessionSummary,
   SuggestionSettings,
@@ -31,10 +31,8 @@ import {
 import { mayHoldSecret } from './taskSignals.js';
 import { coverage, sameTask, termsOf } from './taskWords.js';
 
-interface AskedModel {
-  provider: AnsweringProvider;
-  modelId?: string;
-}
+/** Without a model id, the harness's own small one. */
+export type AskedModel = Pick<PredictionModel, 'provider'> & Partial<PredictionModel>;
 
 export interface IdeaReaderHost
   extends
@@ -114,7 +112,7 @@ export class IdeaReader {
       const question = { cwd: this.cwdFor(workspace, model), instructions, prompt };
       const answer = await this.host.ask(
         model.provider,
-        { ...question, modelId: model.modelId },
+        { ...question, modelId: model.modelId, effort: model.effort },
         signal,
       );
       signal.throwIfAborted();

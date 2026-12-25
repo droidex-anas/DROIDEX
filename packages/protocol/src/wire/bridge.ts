@@ -13,6 +13,7 @@ import {
   nonNegInt,
   plainRecord,
   posInt,
+  reasoningEffortSchema,
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import { ANSWERING_PROVIDERS } from '../providers.js';
@@ -883,12 +884,20 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     settings: z.object({
       predictions: z.boolean(),
       predictionModel: z
-        .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string() })
+        .object({
+          provider: z.enum(ANSWERING_PROVIDERS),
+          modelId: z.string(),
+          effort: reasoningEffortSchema.optional(),
+        })
         .nullable(),
       tasks: z.boolean(),
       taskSearch: z.enum(TASK_SEARCHES),
       taskSearchModel: z
-        .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string() })
+        .object({
+          provider: z.enum(ANSWERING_PROVIDERS),
+          modelId: z.string(),
+          effort: reasoningEffortSchema.optional(),
+        })
         .nullable(),
       leftOut: z.array(z.string()),
       tasksForgottenAt: z.number(),

@@ -6,7 +6,7 @@ import { createOpenCodeClient } from './opencodeSession.js';
 // Only the user's plugins still load: some of them are how a provider signs in.
 /** Asks once in a session whose agent has no tools or instructions of its own, then deletes it. */
 export async function askOpenCode(
-  { cwd, modelId, instructions, prompt }: ProviderQuestion,
+  { cwd, modelId, effort = 'low', instructions, prompt }: ProviderQuestion,
   executable: string,
   version: string | undefined,
   signal: AbortSignal,
@@ -51,8 +51,8 @@ export async function askOpenCode(
       );
     let options = created.configOptions ?? [];
     if (modelId) options = (await configure('model', modelId)).configOptions;
-    if (selectValues(options.find(({ id }) => id === 'effort')).includes('low'))
-      await configure('effort', 'low');
+    if (selectValues(options.find(({ id }) => id === 'effort')).includes(effort))
+      await configure('effort', effort);
     const { usage } = await agent.request(
       'session/prompt',
       { sessionId, prompt: [{ type: 'text', text: prompt }] },

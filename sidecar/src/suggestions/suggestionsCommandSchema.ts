@@ -1,4 +1,5 @@
 import { ANSWERING_PROVIDERS, TASK_SEARCHES } from '@droidex/protocol';
+import { reasoningEffortSchema } from '@droidex/protocol/wire';
 import { z } from 'zod';
 
 const appSessionId = z.string().min(1).max(256);
@@ -6,7 +7,11 @@ const folder = z.string().min(1).max(4_096);
 const key = z.string().min(1).max(64);
 
 export const predictionModelSchema = z
-  .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string().min(1).max(256) })
+  .object({
+    provider: z.enum(ANSWERING_PROVIDERS),
+    modelId: z.string().min(1).max(256),
+    effort: reasoningEffortSchema.optional(),
+  })
   .nullable();
 
 export const taskSearchSchema = z.enum(TASK_SEARCHES);

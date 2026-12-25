@@ -20,7 +20,7 @@ import { EVENTS_READ, exchangesIn, type Exchange } from './exchanges.js';
 import { predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
-import { IdeaReader, type IdeaReaderHost } from './tasks/IdeaReader.js';
+import { IdeaReader, type AskedModel, type IdeaReaderHost } from './tasks/IdeaReader.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
 import type { TaskSuggester } from './tasks/taskTools.js';
@@ -210,10 +210,7 @@ export class Suggestions {
   }
 
   /** The one the user chose, or else a small one: of this harness if it has one, or of another that is signed in. */
-  private modelFor(
-    chosen: PredictionModel | null,
-    own?: ProviderKind,
-  ): { provider: AnsweringProvider; modelId?: string } | undefined {
+  private modelFor(chosen: PredictionModel | null, own?: ProviderKind): AskedModel | undefined {
     if (chosen) return chosen;
     const provider =
       SMALL_MODEL_PROVIDERS.find((able) => able === own) ??
@@ -233,12 +230,13 @@ export class Suggestions {
     const reply = turn.reportReply;
     // The model may belong to another company than the chat's own.
     if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
-    const { provider, modelId } = model;
+    const { provider, modelId, effort } = model;
     return async (signal) => {
       try {
         const question = {
           cwd: provider === chat.provider ? workspace : tmpdir(),
           modelId,
+          effort,
           ...predictionQuestion(provider, { prompt, reply }, await this.earlierIn(chat)),
         };
         return predictionIn((await this.host.ask(provider, question, signal)).text);

@@ -11,7 +11,7 @@ const LIGHT_EFFORTS = ['none', 'off', 'minimal', 'low'] as const;
 /** Asks once in a Droid session without tools or hooks. `cwd` must be the question's own folder. */
 export async function askDroid(
   runtime: FactoryRuntime,
-  { cwd, modelId, instructions, prompt }: ProviderQuestion,
+  { cwd, modelId, effort, instructions, prompt }: ProviderQuestion,
   signal: AbortSignal,
 ): Promise<ProviderAnswer> {
   const settingsPath = join(cwd, 'settings.json');
@@ -31,8 +31,9 @@ export async function askDroid(
     const model = mergeModelCatalog([...(availableModels ?? [])]).find(
       ({ id }) => id === settings.modelId,
     );
-    const reasoningEffort = LIGHT_EFFORTS.find((effort) =>
-      model?.supportedReasoningEfforts?.includes(effort),
+    const wanted = effort ? [effort, ...LIGHT_EFFORTS] : LIGHT_EFFORTS;
+    const reasoningEffort = wanted.find((level) =>
+      model?.supportedReasoningEfforts?.includes(level),
     );
     if (reasoningEffort)
       await session.updateSettings({ reasoningEffort: factoryReasoningEffort(reasoningEffort) });

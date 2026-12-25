@@ -1,4 +1,5 @@
 import type { AnsweringProvider } from './providers.js';
+import type { ReasoningEffort } from './sessions.js';
 
 /** How often a model looks for tasks by itself in a repository the user works in. */
 export const TASK_SEARCHES = ['off', 'daily', 'weekly'] as const;
@@ -24,6 +25,8 @@ export interface SuggestionSettings {
 export interface PredictionModel {
   provider: AnsweringProvider;
   modelId: string;
+  /** Absent asks for little or none, as each harness's question file says. */
+  effort?: ReasoningEffort;
 }
 
 /** Why a task counts as open: put off, an unfinished plan, a promise, something in its way, or broken. */

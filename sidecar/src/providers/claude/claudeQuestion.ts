@@ -1,13 +1,15 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { childEnv } from '../../childEnv.js';
 import type { ProviderAnswer, ProviderQuestion } from '../session.js';
+import { claudeEffort } from './claudeOptions.js';
 
 /** Asks once in a Claude Code that has no tools, reads no CLAUDE.md and saves nothing. */
 export async function askClaude(
-  { cwd, modelId, instructions, prompt }: ProviderQuestion & { modelId: string },
+  { cwd, modelId, effort, instructions, prompt }: ProviderQuestion & { modelId: string },
   executable: string,
   signal: AbortSignal,
 ): Promise<ProviderAnswer> {
+  const level = claudeEffort(effort);
   const abort = new AbortController();
   const stop = () => {
     abort.abort();
@@ -24,7 +26,7 @@ export async function askClaude(
         model: modelId,
         systemPrompt: instructions,
         maxTurns: 1,
-        thinking: { type: 'disabled' },
+        ...(level ? { effort: level } : { thinking: { type: 'disabled' } }),
         tools: [],
         mcpServers: {},
         strictMcpConfig: true,

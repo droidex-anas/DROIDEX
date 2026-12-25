@@ -56,7 +56,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Prediction model"
-          description="It is sent the last few prompts and replies, and stays quiet when only you know what comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every other chat goes to whichever of the two you are signed in to, so to Anthropic or OpenAI."
+          description="It is sent the last few prompts and replies, and stays quiet when only you know what comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every other chat goes to whichever of the two you are signed in to, so to Anthropic or OpenAI. High reasoning makes a guess slower."
         >
           <SuggestionModelPicker
             label="Prediction model"
@@ -82,7 +82,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Find forgotten ideas"
-          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up. The first one goes back two weeks."
+          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up, or more with high reasoning. The first one goes back two weeks."
         >
           <SegmentedControl
             size="md"
@@ -103,6 +103,8 @@ export function SuggestionsSettings() {
             label="Reading model"
             chosen={settings?.taskSearchModel ?? null}
             disabled={!settings?.tasks || settings.taskSearch === 'off'}
+            // Haiku was still thinking after 17 minutes, and a reading is given up after 20.
+            leftOutEffort="max"
             onChoose={(taskSearchModel) => {
               configureSuggestions({ taskSearchModel });
             }}

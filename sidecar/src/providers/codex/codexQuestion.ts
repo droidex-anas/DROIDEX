@@ -45,7 +45,7 @@ interface TurnCompleted {
 /** Asks once in a thread that Codex does not save. The client is initialized and the caller's to close. */
 export async function askCodex(
   client: AppServerClient,
-  { cwd, modelId, instructions, prompt }: ProviderQuestion,
+  { cwd, modelId, effort = 'low', instructions, prompt }: ProviderQuestion,
 ): Promise<ProviderAnswer> {
   let text = '';
   let tokens = 0;
@@ -78,7 +78,7 @@ export async function askCodex(
   });
   await client.request('turn/start', {
     threadId: thread.id,
-    effort: 'low',
+    effort,
     input: [{ type: 'text', text: prompt }],
   });
   const { status, error } = await completed;

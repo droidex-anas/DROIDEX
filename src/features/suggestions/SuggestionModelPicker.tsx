@@ -3,17 +3,21 @@ import {
   ANSWERING_PROVIDERS,
   catalogModel,
   type AnsweringProvider,
+  type ModelInfo,
   type PredictionModel,
   type ProviderKind,
   type ProviderStatus,
+  type ReasoningEffort,
 } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { ModelIcon, shortModelName } from '../../components/ModelIcon';
 import ModelPicker from '../../components/ModelPicker';
+import { Dropdown } from '../../components/settingsKit';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { listModels, refreshProviders } from '../../lib/commands';
+import { capitalize, isReasoningEffort } from '../../lib/reasoningEffort';
 import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
@@ -31,16 +35,43 @@ function whyNot({ provider, version }: ProviderStatus): string | undefined {
   return undefined;
 }
 
-/** Which harness and model is asked, in the picker a chat's model chip opens. */
+/** What a question asks for when the user chooses no effort, as the sidecar's question files have it. */
+function defaultEffortOf(
+  provider: AnsweringProvider,
+  model: ModelInfo,
+): ReasoningEffort | undefined {
+  // It is told not to think. Haiku does so all the same, and no level is sent that could be named.
+  if (provider === 'claude') return undefined;
+  if (provider === 'codex') return 'low';
+  const light: ReasoningEffort[] =
+    provider === 'droid' ? ['none', 'off', 'minimal', 'low'] : ['low'];
+  return (
+    light.find((effort) => model.supportedReasoningEfforts?.includes(effort)) ??
+    model.defaultReasoningEffort
+  );
+}
+
+/** The efforts worth choosing between. Codex's `ultra` only adds helpers, and a question has none. */
+function effortsOf(model: ModelInfo, leftOut?: ReasoningEffort): ReasoningEffort[] {
+  const efforts = (model.supportedReasoningEfforts ?? []).filter(
+    (effort) => effort !== 'ultra' && effort !== leftOut,
+  );
+  return efforts.length > 1 ? efforts : [];
+}
+
+/** Which harness and model is asked, in the picker a chat's model chip opens, and how hard it thinks. */
 export function SuggestionModelPicker({
   label,
   chosen,
   disabled,
+  leftOutEffort,
   onChoose,
 }: {
   label: string;
   chosen: PredictionModel | null;
   disabled: boolean;
+  /** One that does not suit what is asked. */
+  leftOutEffort?: ReasoningEffort;
   onChoose: (model: PredictionModel | null) => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
@@ -74,6 +105,8 @@ export function SuggestionModelPicker({
     isShown && !catalog.some(({ id }) => id === picked.model.id)
       ? [picked.model, ...catalog]
       : catalog;
+  const efforts = picked && !disabled ? effortsOf(picked.model, leftOutEffort) : [];
+  const defaultEffort = picked && defaultEffortOf(picked.provider, picked.model);
   const name = picked ? shortModelName(picked.model.displayName) : 'Automatic';
 
   useEffect(() => {
@@ -93,7 +126,7 @@ export function SuggestionModelPicker({
   };
 
   return (
-    <>
+    <div className="flex shrink-0 items-center gap-2">
       <Button
         ref={anchor}
         aria-haspopup="dialog"
@@ -119,7 +152,8 @@ export function SuggestionModelPicker({
           selectedModelId={highlighted ?? (isShown ? picked.model.id : undefined)}
           onHighlightModel={setHighlighted}
           onSelectModel={(modelId) => {
-            choose({ provider, modelId });
+            // Clicking the model already picked keeps its effort.
+            choose(isShown && modelId === picked.model.id ? chosen : { provider, modelId });
           }}
           onSelectHarness={(next) => {
             if (canAnswer(next)) setBrowsed(next);
@@ -139,6 +173,28 @@ export function SuggestionModelPicker({
           }
         />
       </Popover>
-    </>
+      {chosen && efforts.length > 0 && (
+        <Dropdown
+          ariaLabel={`${label} reasoning effort`}
+          value={chosen.effort ?? ''}
+          options={[
+            {
+              value: '',
+              label: defaultEffort ? `Default (${capitalize(defaultEffort)})` : 'Default',
+            },
+            ...efforts.map((effort) => ({ value: effort, label: capitalize(effort) })),
+          ]}
+          width="w-36"
+          onChange={(value) => {
+            const { provider: asked, modelId } = chosen;
+            onChoose({
+              provider: asked,
+              modelId,
+              ...(isReasoningEffort(value) && { effort: value }),
+            });
+          }}
+        />
+      )}
+    </div>
   );
 }

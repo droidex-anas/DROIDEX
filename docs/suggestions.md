@@ -40,7 +40,19 @@ An empty composer after a reply is often the right answer: after small talk, or 
 
 Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. MiniMax once claimed on the user's behalf that something was tested, when Droid's agent instructions came along with the question. Droid is now asked with DROIDEX's instruction in their place.
 
-The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. What came earlier matters: on 28 made-up chats whose next step only follows from earlier turns, each asked twice, Haiku got 10 of 56 right from the last exchange alone and 49 with the four before it, in the same time and for 130 to 270 tokens more. Those turns are also a temptation, so the rule against taking a value from them is said twice. On 22 chats that hold a wrong answer to the agent's question, it stayed quiet 65 times in 66. There is no reasoning setting: a larger budget did not score better, and Haiku on low effort stayed quiet even when the reply offered a step. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
+The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. What came earlier matters: on 28 made-up chats whose next step only follows from earlier turns, each asked twice, Haiku got 10 of 56 right from the last exchange alone and 49 with the four before it, in the same time and for 130 to 270 tokens more. Those turns are also a temptation, so the rule against taking a value from them is said twice. On 22 chats that hold a wrong answer to the agent's question, it stayed quiet 65 times in 66. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
+
+### Reasoning
+
+Beside a model the user picks, for predictions or for reading, stands a choice of the efforts that model lists. Automatic has none, since there is no one model to choose for, and nor does a model with fewer than two. Codex's `ultra` is left out: it only adds helpers, which a question does not have. The choice is kept as `effort` on the picked model in `suggestions.json`. Picking another model drops it. Reading for ideas does not offer `max`, see [Forgotten ideas](#forgotten-ideas).
+
+With nothing chosen a question asks for little reasoning, each harness in its own way:
+
+- Codex and OpenCode get `low`.
+- Droid gets the first of `none`, `off`, `minimal` and `low` that the model lists, or else the model's own default.
+- Claude Code is told not to think. Haiku 5.5 does so all the same. No level is sent with it, so the menu says Default without naming one.
+
+What it changes was measured on Claude Code and Droid only. A guess on a long made-up chat took Haiku 3 to 4 seconds and 3,500 tokens by default, and 11 to 16 seconds and 5,700 to 6,900 tokens at `max`. Opus 5.6, Fable 5.2, GLM-5.4 and MiniMax M3.1 Flash stayed under 7 seconds at `max`. A guess is given up after 30 seconds. In those few tries the guesses were as good at every level.
 
 ## Suggested tasks
 
@@ -71,7 +83,7 @@ Written ideas stand beside agents' briefs. One forgotten for two weeks ranks abo
 
 A prompt or a line of code that may hold a credential is never sent, nor is a skipped repository, a chat an automation started, a message of more than 1,500 characters, or a brief an agent wrote. The model answers from text alone because a harness that can read files cannot be held to the repository: Codex, for one, lets a command the user once allowed out of its read-only sandbox.
 
-Any model that can predict can be picked. Automatic is Haiku, or Luna without a Claude Code sign-in. A find costs 200 to 400 tokens for each prompt the user typed, and a write 5,000 to 9,000.
+Any model that can predict can be picked. Automatic is Haiku, or Luna without a Claude Code sign-in. A find costs 200 to 400 tokens for each prompt the user typed, and a write 5,000 to 9,000. On one history with Haiku, a find took about 25,000 tokens by default, 28,000 to 32,000 at `high` and 38,000 at `xhigh`, and a write went from 7,000 to 9,000 at `high`. None of it found more ideas. `max` is not offered here: Haiku was still thinking after 17 minutes, a reading is given up after 20, and the tokens are spent all the same. Sonnet and MiniMax M3.1 Flash did finish at `max`, and found no more either.
 
 Haiku was scored on four made-up histories of 75 to 90 prompts, each with ideas hidden beside orders, ideas that were later done or dropped in other words, small talk and planted orders to the reader. Over fifteen rounds it found 165 of 188 forgotten ideas and noted one wrongly, which had been done since. It took up no order, small talk or planted order. On the history that no wording was tried on, it found 43 of 56. It misses mostly complaints that name no wish. All 24 ideas of two histories were written up, and the four that a commit had finished were dropped. In one round each, Sonnet found 11 of 12 and MiniMax M3 9 of 12. Making the model say what later messages did about each idea is what keeps it from noting finished ones, so keep that part of the answer when changing the wording, and prefer the wording that notes less.
 
