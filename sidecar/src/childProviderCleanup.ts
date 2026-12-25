@@ -100,7 +100,7 @@ export class ChildProviderCleanup {
           () => !entry.parent.closing && !entry.parent.lease.turn.closeMode,
         );
         // Parent closure follows its kill pass; an exited provider cannot adopt.
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Parent closure can begin during the adoption await.
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- Parent closure can begin during the adoption await.
         if (!adopted && !entry.parent.closing && this.d.runtime.isProcessAlive(entry.session))
           throw new Error('Could not preserve child processes before retiring their provider.');
       }

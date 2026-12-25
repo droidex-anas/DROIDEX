@@ -28,7 +28,7 @@ import {
 const POLL_MS = 12000;
 
 export function prActionError(message: string | undefined, fallback: string): string {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty bridge message gets the fallback too
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty bridge message gets the fallback too
   return message || fallback;
 }
 

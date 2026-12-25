@@ -67,6 +67,7 @@ export async function askDroid(
     throw new Error('Droid did not answer.');
   } finally {
     stopNotes();
+    // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise
     await session.close().finally(() => forgetSessionsIn(cwd));
   }
 }

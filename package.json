@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "bot-kit": "vite --port 5390 --open /bot-kit.html",
-    "build": "tsc && vite build && npm run sidecar:build && npm run electron:check",
+    "build": "node node_modules/@typescript/native/bin/tsc && vite build && npm run sidecar:build && npm run electron:check",
     "build:renderer": "vite build",
     "assets:build": "node tools/render-brand-assets.mjs",
     "sparkle:prepare": "node tools/prepare-sparkle.mjs",
@@ -39,13 +39,12 @@
     "test:smoke:electron-child-sessions": "npm run build && playwright test --config=playwright.child-sessions-smoke.config.ts",
     "test:smoke:electron-canvas": "npm run build && playwright test --config=playwright.canvas-smoke.config.ts",
     "test:smoke:electron-droid": "npm run build && RUN_AUTHENTICATED_DROID_SMOKE=1 playwright test --config=playwright.droid-smoke.config.ts",
-    "typecheck": "tsc --noEmit",
-    "typecheck:incremental": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/app.tsbuildinfo",
-    "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit",
-    "typecheck:strict:core": "tsc -p tsconfig.strict-core.json --noEmit",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit",
+    "typecheck:incremental": "node node_modules/@typescript/native/bin/tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/app.tsbuildinfo",
+    "typecheck:strict": "node node_modules/@typescript/native/bin/tsc -p tsconfig.strict.json --noEmit",
+    "typecheck:strict:core": "node node_modules/@typescript/native/bin/tsc -p tsconfig.strict-core.json --noEmit",
     "sidecar:typecheck:strict": "npm --prefix sidecar run typecheck:strict",
-    "lint": "eslint .",
-    "lint:fast": "oxlint",
+    "lint": "oxlint && eslint .",
     "lint:fix": "eslint . --fix",
     "quality:file-size": "node tools/check-file-size.mjs",
     "quality:design-tokens": "node tools/check-design-tokens.mjs",
@@ -82,9 +81,9 @@
     "format:check": "prettier --check .",
     "preview": "vite preview",
     "remote:dev": "vite --config remote-web/vite.config.ts",
-    "remote:typecheck": "tsc -p remote-web/tsconfig.json",
+    "remote:typecheck": "node node_modules/@typescript/native/bin/tsc -p remote-web/tsconfig.json",
     "remote:build": "npm run remote:typecheck && vite build --config remote-web/vite.config.ts",
-    "relay:typecheck": "tsc -p relay/tsconfig.json --noEmit"
+    "relay:typecheck": "node node_modules/@typescript/native/bin/tsc -p relay/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@napi-rs/canvas": "1.0.2",
@@ -161,10 +160,12 @@
   },
   "lint-staged": {
     "sidecar/**/*.{ts,tsx,js,cjs,mjs}": [
+      "oxlint --no-error-on-unmatched-pattern",
       "eslint --fix",
       "prettier --write"
     ],
     "!(sidecar/**).{ts,tsx,js,cjs,mjs}": [
+      "oxlint --no-error-on-unmatched-pattern",
       "eslint --fix",
       "prettier --write"
     ],
