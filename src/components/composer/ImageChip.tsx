@@ -36,7 +36,7 @@ export function ImageChip({
     <Tooltip
       label={error ?? (failed ? `${label} is no longer available` : `View ${name ?? 'image'}`)}
     >
-      <span className="group/chip relative block h-28 w-32 shrink-0">
+      <span className="group/chip relative block size-32 shrink-0">
         <button
           type="button"
           onClick={onOpen}

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { artifactFilename, untitledExt } from './artifactFilename';
 import type { ArtifactRecord, LibraryAttachmentRef } from '@droidex/protocol';
 
 export interface StagedLibraryArtifact {
@@ -187,6 +188,9 @@ export function formatLibraryArtifactsForPrompt(
       `kind="${artifact.kind}"`,
       `title="${artifact.title.replaceAll('"', "'")}"`,
       `version="${versionTag}"`,
+      ...(artifactFilename(artifact) === artifactFilename({ ...artifact, ext: '' })
+        ? []
+        : [`ext="${untitledExt(artifact)}"`]),
       ...(artifact.designLink
         ? [`canvasId="${artifact.designLink.canvasId}"`, `frameId="${artifact.designLink.frameId}"`]
         : []),

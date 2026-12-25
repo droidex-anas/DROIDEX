@@ -105,8 +105,8 @@ function viewportCenter(layout: Layout): Point {
 }
 
 /**
- * Zoom and pan for a full-window viewer: `contentRef` is the transformed
- * element, laid out inside `stageRef`, which fills the window. Ctrl/Cmd + wheel
+ * Zoom and pan for a picture: `contentRef` is the transformed element, laid
+ * out inside `stageRef`, which is the room it has. Ctrl/Cmd + wheel
  * zooms toward the pointer (a trackpad pinch arrives as Ctrl + wheel; touch
  * screens get no pinch), a plain wheel or a drag pans once zoomed in, and
  * double-click toggles between fit and 2x. `maxScale` is relative to the
@@ -161,20 +161,20 @@ export function useZoomPan({
             ),
       );
     };
-    // A smaller window shrinks the room to pan in; pull the view back inside it.
-    const onResize = () => {
+    // A smaller stage shrinks the room to pan in; pull the view back inside it.
+    const resized = new ResizeObserver(() => {
       const layout = measureLayout(stageRef, contentRef);
       if (layout) setView((current) => clampView(current, layout));
-    };
+    });
     stage.addEventListener('wheel', onWheel, { passive: false });
-    window.addEventListener('resize', onResize);
+    resized.observe(stage);
     return () => {
       stage.removeEventListener('wheel', onWheel);
-      window.removeEventListener('resize', onResize);
+      resized.disconnect();
     };
   }, [contentRef, enabled, maxScale, stageRef]);
 
-  // A larger window shrinks how far the image is scaled down to fit, which
+  // A larger stage shrinks how far the image is scaled down to fit, which
   // lowers the ceiling relative to the fit; bring a deeper zoom back under it.
   useEffect(() => {
     const layout = measureLayout(stageRef, contentRef);

@@ -16,11 +16,8 @@ export type FilePresentationKind =
   | 'config'
   | 'env'
   | 'image'
-  | 'pdf'
-  | 'document'
-  | 'spreadsheet'
-  | 'archive'
-  | 'unknown';
+  /** Drawn by its FileMark, which knows more kinds than this. */
+  | 'other';
 
 export interface FilePresentation {
   kind: FilePresentationKind;
@@ -58,8 +55,6 @@ const MARKDOWN_FILES = new Set([
   'code_of_conduct',
   'security',
 ]);
-
-const DOCUMENT_FILES = new Set(['license', 'licence', 'authors', 'notice']);
 
 const CONFIG_FILES = new Set([
   '.babelrc',
@@ -127,25 +122,8 @@ const EXTENSIONS: Readonly<Record<string, FilePresentation>> = {
   tif: { kind: 'image' },
   tiff: { kind: 'image' },
   heic: { kind: 'image' },
-  pdf: { kind: 'pdf' },
-  doc: { kind: 'document' },
-  docx: { kind: 'document' },
-  odt: { kind: 'document' },
-  rtf: { kind: 'document' },
-  txt: { kind: 'document' },
-  xls: { kind: 'spreadsheet' },
-  xlsx: { kind: 'spreadsheet' },
-  ods: { kind: 'spreadsheet' },
-  csv: { kind: 'spreadsheet', language: 'csv' },
-  tsv: { kind: 'spreadsheet', language: 'csv' },
-  zip: { kind: 'archive' },
-  tar: { kind: 'archive' },
-  gz: { kind: 'archive' },
-  tgz: { kind: 'archive' },
-  bz2: { kind: 'archive' },
-  xz: { kind: 'archive' },
-  '7z': { kind: 'archive' },
-  rar: { kind: 'archive' },
+  csv: { kind: 'other', language: 'csv' },
+  tsv: { kind: 'other', language: 'csv' },
 };
 
 function languageForExtension(extension: string): Language | undefined {
@@ -181,7 +159,6 @@ export function resolveFilePresentation(filename: string): FilePresentation {
 
   const extensionlessName = basename.replace(/\.(?:md|mdx|markdown|txt)$/, '');
   if (MARKDOWN_FILES.has(extensionlessName)) return { kind: 'markdown', language: 'markdown' };
-  if (DOCUMENT_FILES.has(extensionlessName)) return { kind: 'document' };
 
   if (
     CONFIG_FILES.has(basename) ||
@@ -191,5 +168,5 @@ export function resolveFilePresentation(filename: string): FilePresentation {
     return withLanguage('config', languageForExtension(extension));
   }
 
-  return EXTENSIONS[extension] ?? { kind: 'unknown' };
+  return EXTENSIONS[extension] ?? { kind: 'other' };
 }

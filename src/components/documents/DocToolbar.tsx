@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import {
   Bold,
   Code,
@@ -22,6 +22,7 @@ import type { DraftFormatAction } from '../../lib/composerFormatting';
 import { countWords, type MarkdownEditorHandle } from '../markdown/MarkdownEditor';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
+import { FloatingBar } from '../ui/FloatingBar';
 import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from '../ui/Menu';
 import { PickedMark } from '../ui/PickedMark';
 import { Popover } from '../ui/Popover';
@@ -58,23 +59,6 @@ const BLOCKS: FormatItem[] = [
 ];
 
 type EditorRef = RefObject<MarkdownEditorHandle | null>;
-
-// The floating bar of docs/design-system/components/Board.md.
-function FloatingBar({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div
-      role="toolbar"
-      aria-label={label}
-      className="inline-flex select-none items-center gap-1 rounded-lg bg-raised p-1 shadow-sm"
-      // The text keeps its selection, which is what these act on.
-      onMouseDown={(event) => {
-        event.preventDefault();
-      }}
-    >
-      {children}
-    </div>
-  );
-}
 
 function FormatButton({ item, editorRef }: { item: FormatItem; editorRef: EditorRef }) {
   return (
@@ -258,7 +242,7 @@ export function DocToolbar({
             editorRef={editorRef}
           />
           <FormatMenu label="Insert" icon={Plus} groups={[BLOCKS]} editorRef={editorRef} />
-          <span className="mx-1 h-4 w-px bg-divider" aria-hidden="true" />
+          <FloatingBar.Divider />
         </>
       )}
       <ViewMenu text={text} />

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { CircleCheckFilled, Copy, Crop, Download, ImageOff, Minus, Plus } from '@droidex/icons';
 import { wrapTabFocus } from '../../lib/focusTrap';
@@ -9,7 +9,8 @@ import { CropOverlay } from './CropOverlay';
 import { downloadImage } from './downloadImage';
 import { CropControls, useImageCrop } from './ImageCrop';
 import { IMAGE_VIEWER_TRANSITION, imageViewerContentMotion } from './imageViewerMotion';
-import { useZoomPan, ZOOM_STEP } from './useZoomPan';
+import { useImageZoom, zoomForKey } from './useImageZoom';
+import { ZOOM_STEP } from './useZoomPan';
 import {
   ViewerCloseButton,
   ViewerPager,
@@ -26,38 +27,10 @@ export interface ImageLightboxProps {
   // a canvas of its own instead of floating, transparent, over the backdrop.
   vector?: boolean;
   onClose: () => void;
-  // Object URLs cannot be fetched by the shell, so byte-backed previews supply
-  // their own download path.
-  onDownload?: () => Promise<void>;
   // Set when the image may be cropped, with the selection in its own pixels.
   onCrop?: (rect: CropRect) => Promise<void>;
   // Set when the image is one of several opened together.
   pages?: ViewerPages;
-}
-
-// Zoom tops out at eight screen pixels per image pixel.
-const MAX_PIXEL_ZOOM = 8;
-
-// The fitted image's drawn width over its pixel width, so the zoom readout says
-// 100% at actual size rather than at fit. Re-measured as the window resizes.
-function useFitRatio(
-  imageRef: RefObject<HTMLImageElement | null>,
-  src: string,
-  enabled: boolean,
-): number {
-  const [ratio, setRatio] = useState(1);
-  useEffect(() => {
-    const image = imageRef.current;
-    if (!image || !enabled) return;
-    const observer = new ResizeObserver(() => {
-      if (image.naturalWidth > 0) setRatio(image.clientWidth / image.naturalWidth);
-    });
-    observer.observe(image);
-    return () => {
-      observer.disconnect();
-    };
-  }, [enabled, imageRef, src]);
-  return enabled ? ratio : 1;
 }
 
 export function ImageLightboxContent({
@@ -65,7 +38,6 @@ export function ImageLightboxContent({
   label,
   vector = false,
   onClose,
-  onDownload,
   onCrop,
   pages,
 }: ImageLightboxProps) {
@@ -75,27 +47,18 @@ export function ImageLightboxContent({
   const imageRef = useRef<HTMLImageElement>(null);
   const [failed, setFailed] = useState(false);
   const reduceMotion = useReducedMotion();
-  // A diagram has no pixel size, so its readout stays relative to the fit.
-  const fitRatio = useFitRatio(imageRef, src, !vector && !failed);
   const crop = useImageCrop(imageRef, onCrop);
   const canZoom = !failed && !crop.active;
-  const zoom = useZoomPan({
-    stageRef,
-    contentRef,
-    enabled: canZoom,
-    maxScale: MAX_PIXEL_ZOOM / fitRatio,
-  });
+  const zoom = useImageZoom({ stageRef, contentRef, imageRef, src, vector, enabled: canZoom });
   const { zoomBy, reset } = zoom;
-  const zoomPercent = String(Math.round(zoom.scale * fitRatio * 100));
-  // Another picture starts from a fresh view, not the last one's zoom, and
-  // takes its place at once: only opening the viewer is animated.
+  const zoomPercent = String(zoom.percent);
+  // Another picture takes its place at once: only opening the viewer is animated.
   const [shownSrc, setShownSrc] = useState(src);
   const [stepped, setStepped] = useState(false);
   if (shownSrc !== src) {
     setShownSrc(src);
     setStepped(true);
     setFailed(false);
-    reset();
   }
   const canCopy = !/^blob:/i.test(src);
   const { copied, copy } = useCopyImage(src);
@@ -127,19 +90,8 @@ export function ImageLightboxContent({
   // Capture keys before the page behind the dialog can handle them.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (canZoom && (e.key === '+' || e.key === '=')) {
+      if (canZoom && zoomForKey(e.key, { zoomBy, reset })) {
         e.preventDefault();
-        zoomBy(ZOOM_STEP);
-        return;
-      }
-      if (canZoom && e.key === '-') {
-        e.preventDefault();
-        zoomBy(1 / ZOOM_STEP);
-        return;
-      }
-      if (canZoom && e.key === '0') {
-        e.preventDefault();
-        reset();
         return;
       }
       if (!failed && canCopy && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
@@ -287,7 +239,7 @@ export function ImageLightboxContent({
               <ViewerToolbarButton
                 label="Download"
                 onClick={() => {
-                  void (onDownload ? onDownload() : downloadImage(src, label));
+                  void downloadImage(src, label);
                 }}
               >
                 <Download className="size-icon-md" />

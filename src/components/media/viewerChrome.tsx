@@ -83,8 +83,19 @@ export interface ViewerPages {
   onShow: (index: number) => void;
 }
 
+/** Loads the pictures either side ahead, so a step swaps pictures instead of blinking. */
+export function usePreloadedNeighbours(pages: ViewerPages | undefined) {
+  const previous = pages?.srcs[pages.index - 1];
+  const next = pages?.srcs[pages.index + 1];
+  useEffect(() => {
+    for (const src of [previous, next]) if (src) new Image().src = src;
+  }, [next, previous]);
+}
+
 /** Steps through pictures opened together, as the left and right arrow keys do. */
-export function ViewerPager({ srcs, index, onShow }: ViewerPages) {
+export function ViewerPager(pages: ViewerPages) {
+  const { srcs, index, onShow } = pages;
+  usePreloadedNeighbours(pages);
   const step = useEffectEvent((by: 1 | -1) => {
     const target = index + by;
     if (target >= 0 && target < srcs.length) onShow(target);
@@ -103,13 +114,6 @@ export function ViewerPager({ srcs, index, onShow }: ViewerPages) {
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, []);
-
-  // The neighbours load ahead, so a step swaps pictures instead of blinking.
-  const previous = srcs[index - 1];
-  const next = srcs[index + 1];
-  useEffect(() => {
-    for (const src of [previous, next]) if (src) new Image().src = src;
-  }, [next, previous]);
 
   return (
     <>

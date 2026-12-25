@@ -52,11 +52,9 @@ test('several pictures in a reply are one sideways row that keys and the count o
   await expect(row.getByRole('button', { name: 'View Screen 5, 5 of 6' })).toBeFocused();
 
   await page.getByRole('button', { name: '6 images', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Image: Screen 5' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Screen 5' })).toBeVisible();
   await expect(page.getByText('5 of 6', { exact: true })).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('dialog', { name: 'Image: Screen 6' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Screen 6' })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(last).toBeFocused();
 });

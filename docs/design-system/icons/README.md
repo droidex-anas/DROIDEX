@@ -24,13 +24,14 @@ Browse the set with `npm --prefix packages/icons run dev`, or open `packages/ico
 
 ## Colour
 
-An icon takes the colour of the text beside it: `text-secondary` at rest, `text` on hover or when selected, `text-muted` for folders and for files with no language mark. Colour appears on an icon in three cases only:
+An icon takes the colour of the text beside it: `text-secondary` at rest, `text` on hover or when selected, `text-muted` for folders and for files with no language mark. Colour appears on an icon in four cases only:
 
 | Case | Colour | Where |
 | --- | --- | --- |
 | Status | `success`, `warning`, `danger`, `accent` | A check, an alert, a session's activity glyph, a pull request's state. Always beside a word. |
 | Identity mark | `visualize-mark` | The Visualize icon keeps its hue wherever it sits. A skill has no icon: it reads as its slash name in `skill` blue. Adding a mark to this list is a design decision. |
-| Language mark | `accent`, `warning`, `success`, `danger` | A file's language or kind in a file tree, a diff or a file card. One tone per kind, set in `FileTypeIcon`. |
+| Language mark | `accent`, `warning`, `success`, `danger` | A file's language in a file tree or a diff. One tone per language, set in `FileTypeIcon`. |
+| Format mark | `danger`, `success`, `link`, `warning` | A PDF, a sheet, a document and a deck, in that order, wherever the file is shown. Every other format is `text-muted`. Set in `FileMark`. |
 
 A subagent's pixel creature is an avatar, not an icon, and keeps its own colour.
 
@@ -40,7 +41,7 @@ Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of
 
 ## Files and folders
 
-A file wears the published mark of its language or tool, so a TypeScript file reads as TypeScript before the name is read. The marks are solid shapes in `languages.tsx`, each in one tone. A kind with no mark of its own uses a DROIDEX glyph in the muted tone.
+A file wears the published mark of its language or tool, so a TypeScript file reads as TypeScript before the name is read. The marks are solid shapes in `languages.tsx`, each in one tone. Any other file wears its format mark: the top of a sheet over the letters of its format (`PDF`, `XLS`, `ZIP`), drawn by `FileMark`. The letters stand under the open sheet, never inside it. A picture, a video and a sound keep their glyph, and a file whose name gives no short format is a plain `File`.
 
 | Kind | Icon |
 | --- | --- |
@@ -51,9 +52,9 @@ A file wears the published mark of its language or tool, so a TypeScript file re
 | Markdown | `Markdown` |
 | Dockerfile, `.env` | `Docker`, `Dotenv` |
 | Configuration | `SlidersHorizontal` |
-| Picture, spreadsheet, archive | `Picture`, `Table`, `Archive` |
-| Text, PDF | `FileText` |
-| Anything else | `File` |
+| Picture, video, sound | `Picture`, `Video`, `Music` |
+| PDF, document, sheet, deck, archive, any other format | `FileMark` |
+| No format in the name | `File` |
 
 Documents sit on the sheet: a page with one corner cut and no fold line. `FileDiff`, `FileSearch` and `Files` are drawn on it too.
 

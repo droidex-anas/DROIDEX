@@ -39,6 +39,7 @@ import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
+import { OverPageFiles } from './components/files/OverPageFiles';
 import { ArtifactViewer } from './features/library/ArtifactViewer';
 import { OutsideSecrets } from './components/secrets/OutsideSecrets';
 import { Button } from './components/ui/Button';
@@ -124,6 +125,7 @@ import {
   LazyFilesWorkspace,
   LazyMissionControl,
   LazyPullRequestsView,
+  LazyFilePane,
   LazyLibraryDocPane,
   LazyPullRequestPane,
   LazyReviewPanel,
@@ -1188,6 +1190,30 @@ export default function App() {
                             </Suspense>
                           );
                         }
+                        if (tab.tool === 'file') {
+                          if (!tab.opened) return null;
+                          return (
+                            <Suspense fallback={utilityToolFallback('file')}>
+                              <LazyFilePane
+                                opened={tab.opened}
+                                expanded={paneExpanded}
+                                onToggleExpanded={() => {
+                                  setExpandedPaneAppSessionId(
+                                    paneExpanded ? null : activeSession.appSessionId,
+                                  );
+                                }}
+                                onRename={(label) => {
+                                  dispatch({
+                                    type: 'UPDATE_UTILITY_TAB',
+                                    tabId: tab.id,
+                                    appSessionId: activeSession.appSessionId,
+                                    label,
+                                  });
+                                }}
+                              />
+                            </Suspense>
+                          );
+                        }
                         if (tab.tool === 'terminal') {
                           return (
                             <Suspense fallback={utilityToolFallback('terminal')}>
@@ -1318,6 +1344,7 @@ export default function App() {
           ))}
         {!embedded && <OutsideSecrets />}
         <ArtifactViewer />
+        <OverPageFiles />
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
 

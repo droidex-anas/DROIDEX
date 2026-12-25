@@ -46,7 +46,7 @@ export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
       />
     );
 
-  const fileName = artifactFilename({ ...item, ext: '' });
+  const fileName = artifactFilename(item);
   return (
     <AttachmentCard
       name={item.title}
@@ -54,6 +54,8 @@ export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
       title={`View ${item.title}`}
       preview={
         <LibraryCardPreview
+          id={item.id}
+          version={sentArtifactVersion(item)}
           kind={item.kind}
           fileName={fileName}
           excerpt={item.excerpt}

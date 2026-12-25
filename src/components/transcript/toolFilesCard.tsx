@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { attachmentDisplayName } from '../../lib/fileKind';
 import {
   attachmentFilePath,
@@ -21,7 +20,7 @@ import { isWorkspaceFilePath, pathFileName, resolveFilePath } from '../../lib/pa
 import { namesAFileName } from '../../lib/prosePaths';
 import { searchResultFiles } from '../../lib/searchResultFiles';
 import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
-import { ImageLightbox } from '../media/ImageLightbox';
+import { useFileOpener } from '../files/useFileOpener';
 import { Expand } from './primitives';
 import { useProseWorkspaceRoot, useReviewRoots } from './ProseFileLink';
 import { ToolLine } from './toolLine';
@@ -31,11 +30,6 @@ import { ToolLine } from './toolLine';
 const FileTypeIcon = lazy(() =>
   import('../FileTypeIcon').then((module) => ({ default: module.FileTypeIcon })),
 );
-// The viewer and its renderers (pdf.js, the document view) load on first open.
-const FileViewer = lazy(() =>
-  import('../files/FileViewer').then((module) => ({ default: module.FileViewer })),
-);
-
 // One row of chips before the rail folds the rest behind a count.
 const CHIPS_SHOWN_INITIALLY = 4;
 
@@ -47,8 +41,8 @@ const CHIP_LOOK =
 // settings preview) is the same pill at rest, not a disabled control. A file
 // still being read shimmers its name; `entering` gives a chip that lands while
 // the turn runs its entrance, so history renders still. Review opens files in
-// the workspace. A file the agent read opens wherever it lives: a picture in the
-// image viewer, anything else outside the workspace in the file viewer. A file
+// the workspace. A file the agent read opens wherever it lives: a picture, or
+// anything else outside the workspace, beside the chat. A file
 // it only named, such as a search hit or a failed read, opens nowhere else.
 function ToolFileChip({
   path,
@@ -65,7 +59,7 @@ function ToolFileChip({
 }) {
   const roots = useReviewRoots();
   const name = useAttachmentDisplayName(path);
-  const [viewing, setViewing] = useState(false);
+  const open = useFileOpener();
   // A relative path means the folder the agent ran in, which may be below the
   // worktree root; Review and the viewers get the file it resolves to.
   const file = resolveFilePath(path, roots.at(0));
@@ -92,46 +86,24 @@ function ToolFileChip({
     );
   }
   return (
-    <>
-      <button
-        type="button"
-        title={inViewer ? `View ${name}` : `Open ${path} in Review`}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (inViewer) setViewing(true);
-          else onOpen?.(file);
-        }}
-        className={`${look} hover:bg-elevated hover:text-primary`}
-      >
-        {body}
-      </button>
-      {viewing && image !== null && (
-        <ImageLightbox
-          src={image}
-          label={name}
-          onClose={() => {
-            setViewing(false);
-          }}
-        />
-      )}
-      {viewing &&
-        elsewhere !== null &&
-        // Portalled: a transcript row is transformed, which would pin a fixed
-        // overlay inside it.
-        createPortal(
-          <Suspense fallback={null}>
-            <FileViewer
-              path={elsewhere}
-              name={name}
-              fileName={attachmentDisplayName(elsewhere)}
-              onClose={() => {
-                setViewing(false);
-              }}
-            />
-          </Suspense>,
-          document.body,
-        )}
-    </>
+    <button
+      type="button"
+      title={inViewer ? `View ${name}` : `Open ${path} in Review`}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (image !== null)
+          open({
+            kind: 'images',
+            images: [{ reference: file, src: image, label: name }],
+            index: 0,
+          });
+        else if (elsewhere !== null) open({ kind: 'file', path: elsewhere, name });
+        else onOpen?.(file);
+      }}
+      className={`${look} hover:bg-elevated hover:text-primary`}
+    >
+      {body}
+    </button>
   );
 }
 

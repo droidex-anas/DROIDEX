@@ -18,7 +18,7 @@ test('resolveFilePresentation maps extensions, special names, and paths to a kin
     // Compound filenames use the final extension.
     ['archive.spec.ts', { kind: 'typescript', language: 'typescript' }],
     ['photo.backup.PNG', { kind: 'image' }],
-    ['release.tar.gz', { kind: 'archive' }],
+    ['release.tar.gz', { kind: 'other' }],
     // Special filenames take precedence over their extensions.
     ['package.json', { kind: 'package', language: 'json' }],
     ['config/tsconfig.build.json', { kind: 'config', language: 'json' }],
@@ -27,18 +27,18 @@ test('resolveFilePresentation maps extensions, special names, and paths to a kin
     // Extensionless names and dotfiles.
     ['Dockerfile', { kind: 'docker', language: 'docker' }],
     ['README', { kind: 'markdown', language: 'markdown' }],
-    ['LICENSE', { kind: 'document' }],
+    ['LICENSE', { kind: 'other' }],
     ['.env.local', { kind: 'env', language: 'bash' }],
     ['.gitignore', { kind: 'config' }],
     ['Makefile', { kind: 'config' }],
-    // Binary and office formats, then the unknown fallback.
+    // Formats that FileMark draws, known or not.
     ['design.svg', { kind: 'image', language: 'markup' }],
-    ['report.PDF', { kind: 'pdf' }],
-    ['brief.docx', { kind: 'document' }],
-    ['budget.xlsx', { kind: 'spreadsheet' }],
-    ['source.7z', { kind: 'archive' }],
-    ['binary.wasm', { kind: 'unknown' }],
-    ['no-extension', { kind: 'unknown' }],
+    ['report.PDF', { kind: 'other' }],
+    ['brief.docx', { kind: 'other' }],
+    ['budget.xlsx', { kind: 'other' }],
+    ['source.7z', { kind: 'other' }],
+    ['binary.wasm', { kind: 'other' }],
+    ['no-extension', { kind: 'other' }],
     // Windows separators.
     [String.raw`C:\workspace\src\App.tsx`, { kind: 'react', language: 'tsx' }],
   ];
