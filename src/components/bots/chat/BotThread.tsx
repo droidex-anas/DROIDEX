@@ -350,9 +350,6 @@ function RunView({
   );
 }
 
-/** A text lands first, and then says that it did. */
-const RECEIPT_AFTER_S = 0.3;
-
 const isCard = ({ kind }: ThreadEntry) => kind === 'job' || kind === 'decision' || kind === 'page';
 
 function spaceBetween(above: ThreadEntry, entry: ThreadEntry): string {
@@ -434,10 +431,11 @@ function EntryView({
               )}
             </div>
           </BubbleRow>
-          <AnimatePresence initial={placement.arriving}>
+          {/* With a new text it is there at once, so the chat makes room for both in one move. */}
+          <AnimatePresence initial={false}>
             {receipt && (
-              <Unfold key="receipt" arriving after={RECEIPT_AFTER_S}>
-                <Receipt message={message} />
+              <Unfold key="receipt" arriving>
+                <Receipt message={message} arriving={placement.arriving} />
               </Unfold>
             )}
           </AnimatePresence>

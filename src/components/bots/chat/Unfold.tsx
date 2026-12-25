@@ -9,14 +9,11 @@ import { cn } from '../../ui/cn';
  */
 export function Unfold({
   arriving,
-  after = 0,
   className,
   children,
 }: {
   /** Came while you were watching; anything already there is just there. */
   arriving: boolean;
-  /** Seconds it waits for what it belongs to, before it comes. */
-  after?: number;
   className?: string;
   children: ReactNode;
 }) {
@@ -25,11 +22,7 @@ export function Unfold({
   return (
     <motion.div
       initial={arriving && !still ? { height: 0, overflowY: 'clip' } : false}
-      animate={{
-        height: 'auto',
-        transition: { ...move, delay: after },
-        transitionEnd: { overflowY: 'visible' },
-      }}
+      animate={{ height: 'auto', transition: move, transitionEnd: { overflowY: 'visible' } }}
       exit={{ height: 0, opacity: 0, overflowY: 'clip', transition: move }}
       className="w-full"
     >

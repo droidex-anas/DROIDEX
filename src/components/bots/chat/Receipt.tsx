@@ -1,19 +1,29 @@
 import type { BotReceiptState } from '@droidex/protocol';
 import { Button } from '../../ui/Button';
+import { cn } from '../../ui/cn';
 import { bot } from '../../../features/bot/bot';
 import { StepText } from '../kit/StepText';
 import { attempt } from './act';
 import { readTime } from './chatTime';
 import type { YourMessage } from './thread';
 
-/** "Delivered", which rolls into "Read 2:03 PM" once the bot has it. */
-export function Receipt({ message: { delivery, readAt } }: { message: YourMessage }) {
+/** "Delivered", a beat after the text it is about, which rolls into "Read 2:03 PM" once the bot has it. */
+export function Receipt({
+  message: { delivery, readAt },
+  arriving = false,
+}: {
+  message: YourMessage;
+  arriving?: boolean;
+}) {
   const word = delivery === 'delivered' ? 'Read' : 'Delivered';
   return (
     <StepText
       text={word}
       live={false}
-      className="select-none pt-1.5 text-right text-caption text-muted"
+      className={cn(
+        'select-none pt-1.5 text-right text-caption text-muted',
+        arriving && 'animate-fade-in-late',
+      )}
     >
       <span className="font-semibold">{word}</span>
       {word === 'Read' && readAt !== undefined && ` ${readTime(readAt)}`}
