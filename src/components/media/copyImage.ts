@@ -3,7 +3,7 @@ import { desktopApi } from '../../lib/desktop';
 import { toast } from '../../lib/toast';
 
 /** Copies the displayed image's original pixels through the platform owner. */
-export async function copyImage(src: string): Promise<void> {
+async function copyImage(src: string): Promise<void> {
   const api = desktopApi();
   if (!api?.copyImage) throw new Error('Copying images needs the desktop app.');
   await api.copyImage(src);

@@ -7,6 +7,7 @@ import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal
 import type { ProcessRecord } from './processes/processTree.js';
 import { SessionLineageStore, sessionLineagePath } from './sessionLineage.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
+import { fastForward } from './testing/fastForward.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
   chatCommand,
@@ -590,7 +591,7 @@ test('a post-unregister close failure still allows a queued resume to reopen the
   }
 });
 
-test('idle retirement aborts before SIGTERM when the kill snapshot discovers a new child, while explicit close still kills it', async () => {
+test('idle retirement aborts before SIGTERM when the kill snapshot discovers a new child, while explicit close still kills it', async (t) => {
   const root: ProcessRecord = { pid: 600, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid' };
   const child: ProcessRecord = {
     pid: 700,
@@ -646,7 +647,9 @@ test('idle retirement aborts before SIGTERM when the kill snapshot discovers a n
     );
 
     // Explicit close still terminates the owned child and closes the runtime.
-    await h.handle({ type: 'session.close', appSessionId: 'app-parent' });
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    await fastForward(t, h.handle({ type: 'session.close', appSessionId: 'app-parent' }));
+    t.mock.timers.reset();
     assert.deepEqual(killed, [[700, 'SIGTERM']]);
     assert.deepEqual(providerCloses(h), ['provider-parent']);
   } finally {
