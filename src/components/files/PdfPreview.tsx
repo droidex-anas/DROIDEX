@@ -299,7 +299,7 @@ const PdfPage = memo(function PdfPage({
       canvas.className = 'block size-full';
       task = page.render({ canvas, viewport });
       await task.promise;
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- set by the cleanup
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- set by the cleanup
       if (cancelled) return;
       sheet.replaceChildren(canvas);
       setFailed(false);

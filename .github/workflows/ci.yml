@@ -138,23 +138,17 @@ jobs:
         run: ${{ needs.integration-shards.result == 'success' || needs.changes.outputs.interface == 'false' }}
 
   lint:
-    name: Lint (${{ matrix.part }})
+    name: Lint
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: renderer, files: src }
-          - { part: everything else, files: ". --ignore-pattern 'src/**'" }
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/setup
         with:
           sidecar: true
-      - run: npx eslint ${{ matrix.files }}
+      - run: npm run lint
 
   quality-checks:
     name: Quality checks
