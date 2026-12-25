@@ -431,13 +431,22 @@ function endTurn(home: BotRecord['home']): void {
   delete home.answering;
 }
 
+/** Whether a turn has been handed this message, which the user can take back no more. */
+function isHandedOver({ delivery }: Readonly<BotRecord>, messageId: string): boolean {
+  return delivery?.messageIds.includes(messageId) === true;
+}
+
 function snapshotFields(bot: BotRecord) {
   return {
     paused: bot.paused,
     profile: bot.profile,
     instructions: bot.instructions,
     memory: bot.memory,
-    home: { ...bot.home, waiting: shownHold(bot) },
+    home: {
+      ...bot.home,
+      queued: bot.home.queued.filter(({ messageId }) => !isHandedOver(bot, messageId)),
+      waiting: shownHold(bot),
+    },
     delegation: bot.delegation,
     rules: bot.rules,
     reminders: reminderRows(bot),
@@ -1775,7 +1784,7 @@ export class BotService {
       if (message?.kind !== 'user')
         throw new BotMutationError('not-found', 'That is not a message you sent Bot.');
       if (message.delivery === 'cancelled') return;
-      if (message.delivery !== 'queued' || draft.delivery?.messageIds.includes(messageId))
+      if (message.delivery !== 'queued' || isHandedOver(draft, messageId))
         throw new BotMutationError('refused', 'It is too late to take that message back.');
       draft.home.queued = draft.home.queued.filter((item) => item.messageId !== messageId);
       message.delivery = 'cancelled';

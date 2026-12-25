@@ -249,7 +249,7 @@ async function answer(id: string) {
   const sent = state.homeMessages.find((message) => message.id === id);
   if (sent?.kind !== 'user' || sent.delivery === 'cancelled') return;
   changeMessage(id, { delivery: 'delivered' });
-  void change({ home: { ...snapshotNow().home, busy: true, answering: [id] } });
+  void change({ home: { ...snapshotNow().home, busy: true, answering: [id], queued: [] } });
   await pause(1800);
   if (!snapshotNow().home.busy) return;
   const text = 'This is the kit, so nobody is behind me. In the app I’d be on it.';
@@ -285,12 +285,11 @@ const sample: Partial<BotClient> = {
   readHome: () => Promise.resolve({ ok: true, messages: [...state.homeMessages] }),
   sendHomeMessage: (text) => {
     const id = crypto.randomUUID();
+    const at = Date.now();
     publish({
-      homeMessages: [
-        ...state.homeMessages,
-        { kind: 'user', id, at: Date.now(), text, delivery: 'queued' },
-      ],
+      homeMessages: [...state.homeMessages, { kind: 'user', id, at, text, delivery: 'queued' }],
     });
+    void change({ home: { ...snapshotNow().home, queued: [{ messageId: id, text, at }] } });
     void answer(id);
     return Promise.resolve({ ok: true, messageId: id });
   },

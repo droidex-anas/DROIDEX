@@ -232,6 +232,8 @@ test('a message sent while Home works goes into that turn, and is read once the 
   const second = await h.runtime.send('Also check the open PRs.');
   await handedOver(1);
   assert.deepEqual([steers[0].text, readState(second)], ['Also check the open PRs.', 'queued']);
+  // Its turn has it, so it is no longer among those the user can take back.
+  assert.deepEqual(h.service.snapshot().home.queued, []);
   steers[0].settle('taken');
   await h.waitFor(() => readState(second) === 'delivered');
   assert.deepEqual(h.service.snapshot().home.answering, [second]);

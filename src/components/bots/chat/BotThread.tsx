@@ -405,7 +405,7 @@ function EntryView({
             at={at}
             from="you"
             reaction={message.reaction}
-            tools={toolsForYours(id, message.delivery === 'queued')}
+            tools={toolsForYours(id, snapshot)}
           >
             <div className="flex min-w-0 flex-col items-end gap-1">
               <SentFiles files={files} library={library} />
@@ -456,12 +456,12 @@ function EntryView({
   }
 }
 
-function toolsForYours(id: string, unread: boolean): BubbleTools {
+function toolsForYours(id: string, { home }: BotSnapshot): BubbleTools {
   return {
     onReply: () => {
       setBotUi({ replyTo: id });
     },
-    ...(unread && {
+    ...(home.queued.some(({ messageId }) => messageId === id) && {
       onUnsend: () => {
         void attempt(bot.withdrawHomeMessage(id));
       },

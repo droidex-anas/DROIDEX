@@ -83,7 +83,7 @@ On mount: `open()`, then `readHome()`.
 | Action | Method | Refusals to expect |
 |---|---|---|
 | Send | `sendHomeMessage(text)` | rejects `invalid-command` if blank or too long |
-| Take back a message still queued | `withdrawHomeMessage(messageId)` | `refused` "It is too late to take that message back." |
+| Take back a message still in `home.queued` | `withdrawHomeMessage(messageId)` | `refused` "It is too late to take that message back." |
 | Stop | `stopHome()` | none; also fine when nothing runs |
 | React | `reactToMessage({ messageId, reaction })`, `null` removes | `not-found` for a message Bot did not write |
 | Older | `readHome({ before: homeNextCursor })` | `not-found` once Bot no longer keeps it |
@@ -185,7 +185,7 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 
 ## 3. How Home behaves
 
-**Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. While Bot works, it goes into the running turn, which takes it between two steps; until then it stays `queued`, though it can no longer be withdrawn. `delivered` means the model has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
+**Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. While Bot works, it goes into the running turn, which takes it between two steps; until then it stays `queued`, though it has left `home.queued` and can no longer be withdrawn. `delivered` means the model has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
 
 **Its browser page.** The user can take the page to themselves and give it back:
 
