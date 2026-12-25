@@ -1,224 +1,128 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { mkdtemp, readFile, readdir, rm, writeFile } = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 
-const USER_DATA = '/tmp/droidex-usage-analytics-test';
-
-// Minimal in-memory userData. Writes go through a temporary file and a rename,
-// exactly as the module does on disk.
-function missing(filePath) {
-  return Object.assign(new Error(`missing ${filePath}`), { code: 'ENOENT' });
-}
-
-function memoryFs(seed = {}) {
-  const files = new Map(Object.entries(seed));
-  return {
-    files,
-    readFile: async (filePath) => {
-      if (!files.has(filePath)) throw missing(filePath);
-      return files.get(filePath);
-    },
-    stat: async (filePath) => {
-      if (!files.has(filePath)) throw missing(filePath);
-      return { isFile: () => true };
-    },
-    mkdir: async () => undefined,
-    writeFile: async (filePath, contents) => {
-      files.set(filePath, contents);
-    },
-    rename: async (from, to) => {
-      files.set(to, files.get(from));
-      files.delete(from);
-    },
-    unlink: async (filePath) => {
-      if (!files.has(filePath)) throw missing(filePath);
-      files.delete(filePath);
-    },
+async function installation(t) {
+  const userData = await mkdtemp(path.join(os.tmpdir(), 'droidex-usage-'));
+  t.after(() => rm(userData, { recursive: true, force: true }));
+  const sent = [];
+  const clock = { now: new Date(2026, 11, 25, 9) };
+  const network = { answer: async () => ({ ok: true, status: 200 }) };
+  /** A fresh run of the app over the same userData. */
+  const launch = (overrides = {}) => {
+    const analytics = createUsageAnalytics({
+      app: { getPath: () => userData, getVersion: () => '1.8.0' },
+      projectKey: 'phc_test',
+      host: 'https://us.i.posthog.com',
+      env: {},
+      now: () => clock.now,
+      logError: () => undefined,
+      fetch: async (url, request) => {
+        const response = await network.answer(request);
+        sent.push({ url: String(url), ...JSON.parse(request.body) });
+        return response;
+      },
+      ...overrides,
+    });
+    analytics.notePriorInstall();
+    return analytics;
   };
+  return { userData, sent, clock, network, launch };
 }
 
-const CONFIG = {
-  applicationId: 'app-id',
-  clientToken: 'pub-client-token',
-  site: 'datadoghq.eu',
-  distributionChannel: 'release',
-};
+test('an installation is counted once on each day it is used', async (t) => {
+  const { sent, clock, launch } = await installation(t);
+  const first = launch();
+  await Promise.all([first.reportActive(), first.reportActive()]);
+  await launch().reportActive();
+  assert.equal(sent.length, 1);
 
-let uuidCounter = 0;
-function options(overrides = {}) {
-  const fs = overrides.fs ?? memoryFs();
-  return {
-    app: {
-      getPath: () => USER_DATA,
-      getVersion: () => '1.3.0',
-      isPackaged: true,
-      ...overrides.app,
-    },
-    config: overrides.config ?? CONFIG,
-    fs,
-    exists: (filePath) => fs.files.has(filePath),
-    env: overrides.env ?? {},
-    platform: 'darwin',
-    arch: 'arm64',
-    now: () => new Date('2026-09-20T09:00:00Z'),
-    randomUUID: () => `00000000-0000-4000-8000-${String(++uuidCounter).padStart(12, '0')}`,
-  };
-}
-
-const installationPath = path.join(USER_DATA, 'usage-analytics.json');
-const preferencePath = path.join(USER_DATA, 'usage-analytics-preferences.json');
-
-test('installation id is a random UUID that survives restarts and updates', async () => {
-  const fs = memoryFs();
-  const first = await createUsageAnalytics(options({ fs })).bootstrap();
-  assert.equal(first.enabled, true);
-  assert.match(
-    first.installationId,
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  clock.now = new Date(2026, 11, 26, 9);
+  await first.reportActive();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].distinct_id, sent[0].distinct_id);
+  assert.deepEqual(
+    sent.map((event) => event.properties.new_install),
+    [true, false],
   );
-
-  // A later launch is a fresh module instance reading the same userData.
-  const second = await createUsageAnalytics(options({ fs })).bootstrap();
-  assert.equal(second.installationId, first.installationId);
-
-  const stored = JSON.parse(fs.files.get(installationPath));
-  assert.equal(stored.installationId, first.installationId);
-  assert.equal(stored.version, 1);
 });
 
-test('the id is not derived from device, account, or network identity', async () => {
-  const fs = memoryFs();
-  const analytics = createUsageAnalytics(
-    options({
-      fs,
-      // Values that a fingerprinting implementation would reach for.
-      env: { USER: 'anas', HOSTNAME: 'anas-macbook', HOME: '/Users/anas' },
-    }),
-  );
-  const bootstrap = await analytics.bootstrap();
-  const serialized = JSON.stringify(bootstrap).toLowerCase();
-  for (const secret of ['anas', 'macbook', '/users/']) {
-    assert.equal(serialized.includes(secret), false, `payload leaked ${secret}`);
-  }
-  assert.deepEqual(Object.keys(bootstrap.context).sort(), [
+test('an event carries the random id and build facts, and nothing else', async (t) => {
+  const { sent, launch } = await installation(t);
+  await launch().reportActive();
+  assert.deepEqual(Object.keys(sent[0]).sort(), [
+    'api_key',
+    'distinct_id',
+    'event',
+    'properties',
+    'url',
+  ]);
+  assert.deepEqual(Object.keys(sent[0].properties).sort(), [
+    '$geoip_disable',
+    '$process_person_profile',
     'app_version',
     'architecture',
-    'distribution_channel',
+    'new_install',
     'platform',
   ]);
 });
 
-test('development builds, unconfigured builds, and the kill switch report nothing', async () => {
-  const silent = [
-    options({ app: { isPackaged: false } }),
-    options({ config: {} }),
-    options({ config: { ...CONFIG, applicationId: '' } }),
-    options({ config: { ...CONFIG, clientToken: '' } }),
-    options({ config: { ...CONFIG, site: '' } }),
-    options({ env: { DROIDEX_DISABLE_USAGE_ANALYTICS: '1' } }),
-  ];
-  for (const silentOptions of silent) {
-    assert.deepEqual(await createUsageAnalytics(silentOptions).bootstrap(), { enabled: false });
-  }
+test('someone who already used DROIDEX is not a new installation', async (t) => {
+  const { userData, sent, launch } = await installation(t);
+  await writeFile(path.join(userData, 'diagnostics.json'), '{}');
+  await launch().reportActive();
+  assert.equal(sent[0].properties.new_install, false);
 });
 
-test('maintainer builds report the local channel, not release', async () => {
-  const analytics = createUsageAnalytics(
-    options({ config: { ...CONFIG, distributionChannel: undefined } }),
-  );
-  const bootstrap = await analytics.bootstrap();
-  assert.equal(bootstrap.context.distribution_channel, 'local');
+test('a failed report is tried again for the same installation', async (t) => {
+  const { sent, network, launch } = await installation(t);
+  const analytics = launch();
+  network.answer = async () => ({ ok: false, status: 503 });
+  await analytics.reportActive();
+  network.answer = async () => ({ ok: true, status: 200 });
+  await analytics.reportActive();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].distinct_id, sent[0].distinct_id);
+  assert.equal(sent[1].properties.new_install, true);
 });
 
-test('first launch is reported once per installation, retrying until it is recorded', async () => {
-  const fs = memoryFs();
-  const analytics = createUsageAnalytics(options({ fs }));
-  const first = await analytics.bootstrap();
-  assert.equal(first.firstLaunch, true);
-  assert.equal(first.installOrigin, 'new_install');
-  await analytics.markFirstLaunchReported();
-
-  const relaunch = await createUsageAnalytics(options({ fs })).bootstrap();
-  assert.equal(relaunch.firstLaunch, false);
-  assert.equal(relaunch.installationId, first.installationId);
-
-  // A launch that quits before recording its report retries on the next one.
-  const unreported = memoryFs();
-  const minted = await createUsageAnalytics(options({ fs: unreported })).bootstrap();
-  const retried = await createUsageAnalytics(options({ fs: unreported })).bootstrap();
-  assert.equal(retried.installationId, minted.installationId);
-  assert.equal(retried.firstLaunch, true);
+test('a build without a key and the environment switch send nothing', async (t) => {
+  const { userData, sent, launch } = await installation(t);
+  await launch({ projectKey: undefined }).reportActive();
+  await launch({ env: { DROIDEX_DISABLE_USAGE_ANALYTICS: '1' } }).reportActive();
+  assert.equal(sent.length, 0);
+  assert.deepEqual(await readdir(userData), []);
 });
 
-test('only files from before this run tag an update into an instrumented build as existing', async () => {
-  // Older builds already wrote these into userData.
-  const fs = memoryFs({ [path.join(USER_DATA, 'diagnostics.json')]: '{}' });
-  const bootstrap = await createUsageAnalytics(options({ fs })).bootstrap();
-  assert.equal(bootstrap.firstLaunch, true);
-  assert.equal(bootstrap.installOrigin, 'existing_install');
+test('turning it off stops a report on its way and deletes the id', async (t) => {
+  const { userData, sent, network, launch } = await installation(t);
+  const analytics = launch();
+  let onTheWay;
+  const started = new Promise((resolve) => (onTheWay = resolve));
+  network.answer = ({ signal }) =>
+    new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+      onTheWay();
+    });
+  const report = analytics.reportActive();
+  await started;
+  await analytics.setEnabled(false);
+  await report;
+  assert.equal(sent.length, 0);
+  assert.deepEqual(await readdir(userData), ['usage-analytics-preferences.json']);
 
-  // Files this run writes at startup (diagnostics' identity) do not count.
-  const freshFs = memoryFs();
-  const fresh = createUsageAnalytics(options({ fs: freshFs }));
-  fresh.notePriorInstall();
-  freshFs.files.set(path.join(USER_DATA, 'diagnostics.json'), '{}');
-  assert.equal((await fresh.bootstrap()).installOrigin, 'new_install');
-});
-
-test('opting out stops reporting and deletes the stored id', async () => {
-  const fs = memoryFs();
-  const analytics = createUsageAnalytics(options({ fs }));
-  await analytics.bootstrap();
-  assert.equal(fs.files.has(installationPath), true);
-
-  assert.deepEqual(await analytics.setEnabled(false), { enabled: false });
-  // A late first-launch report must not write the id back.
-  assert.deepEqual(await analytics.markFirstLaunchReported(), { recorded: false });
-  assert.equal(fs.files.has(installationPath), false);
-  assert.deepEqual(await analytics.bootstrap(), { enabled: false });
-  assert.equal(JSON.parse(fs.files.get(preferencePath)).enabled, false);
+  network.answer = async () => ({ ok: true, status: 200 });
+  await analytics.reportActive();
+  await launch().reportActive();
+  assert.equal(sent.length, 0);
 
   await analytics.setEnabled(true);
-  assert.equal((await analytics.bootstrap()).enabled, true);
-});
-
-test('unreadable state never throws at startup', async () => {
-  const failing = {
-    ...memoryFs(),
-    readFile: async () => {
-      throw new Error('disk is on fire');
-    },
-    writeFile: async () => {
-      throw new Error('disk is on fire');
-    },
-  };
-  const analytics = createUsageAnalytics(options({ fs: failing }));
-  assert.deepEqual(await analytics.bootstrap(), { enabled: false });
-  assert.deepEqual(await analytics.markFirstLaunchReported(), { recorded: false });
-});
-
-test('opting out while the id is being written leaves nothing behind', async () => {
-  const fs = memoryFs();
-  const rename = fs.rename;
-  // Holds the installation write open until the opt-out overlaps it.
-  let releaseWrite = () => undefined;
-  const writeHeld = new Promise((resolve) => {
-    releaseWrite = resolve;
-  });
-  fs.rename = async (from, to) => {
-    await writeHeld;
-    return rename(from, to);
-  };
-  const analytics = createUsageAnalytics(options({ fs }));
-
-  const launch = analytics.bootstrap();
-  for (let tick = 0; tick < 3; tick += 1) await new Promise(setImmediate);
-  const optingOut = analytics.setEnabled(false);
-  releaseWrite();
-  await optingOut;
-
-  assert.equal(fs.files.has(installationPath), false);
-  assert.deepEqual(await launch, { enabled: false });
-  assert.equal(fs.files.has(installationPath), false);
+  await analytics.reportActive();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].properties.new_install, false);
+  const stored = JSON.parse(await readFile(path.join(userData, 'usage-analytics.json'), 'utf8'));
+  assert.equal(stored.installationId, sent[0].distinct_id);
 });

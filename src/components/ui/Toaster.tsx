@@ -18,6 +18,7 @@ import { cn } from './cn';
 import { Spinner } from './Spinner';
 import { pushEscapeLayer } from './escapeStack';
 import { SPRING } from '../../lib/motion';
+import { isAppInForeground, onAppFocusChange } from '../../lib/appFocus';
 
 export const TOAST_WIDTH_PX = 356;
 
@@ -122,20 +123,12 @@ function ToastStack({
     // stack is hovered or focused, waits like the ones already there.
     // One that is leaving still holds focus, but no longer holds the others.
     const occupied = escapeTargetId !== null || regionRef.current?.matches(':hover') === true;
-    if (!document.hasFocus() || occupied) pauseAll(toasts);
+    if (!isAppInForeground() || occupied) pauseAll(toasts);
     else resumeAll(toasts);
-    const onBlur = () => {
-      pauseAll(toasts);
-    };
-    const onFocus = () => {
-      if (!regionRef.current?.matches(':hover, :focus-within')) resumeAll(toasts);
-    };
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('focus', onFocus);
-    return () => {
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('focus', onFocus);
-    };
+    return onAppFocusChange(() => {
+      if (!isAppInForeground()) pauseAll(toasts);
+      else if (!regionRef.current?.matches(':hover, :focus-within')) resumeAll(toasts);
+    });
   }, [toasts, escapeTargetId]);
 
   const toastOrder = toasts.map((item) => item.id).join(',');

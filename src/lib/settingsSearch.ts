@@ -300,9 +300,9 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   e('Privacy & diagnostics', 'Anonymous usage analytics', [
     'usage analytics',
     'analytics',
-    'datadog',
+    'posthog',
     'installation id',
-    'active installations',
+    'active users',
     'opt out',
   ]),
 

@@ -21,7 +21,7 @@ import { isEmbedded } from '../lib/embed';
 import { endPlaceDrag, startPlaceDrag } from '../features/tabs/tileDrag';
 import type { RowMenuAnchor } from '../hooks/useSidebarRowActions';
 import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
-import type { ActivityStatus } from '../lib/sidebarActivity';
+import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
 import { ActivityStatusGlyph, ActivityToggleGlyph } from './ActivityStatusGlyph';
 import { ActivityRowActions, ActivityRowChanges } from './SidebarActivityRow';
@@ -58,8 +58,8 @@ export const HOVER_ACTION =
 // The 24px hover target is centred on the glyph inside the row's 12px inset.
 export const hoverInset = 'calc(var(--size-icon-md) / 2)';
 
-// A blocked chat cannot move until the user acts, so list rows still mark it.
-const WAITING_ON_USER: ReadonlySet<ActivityStatus> = new Set(['approval', 'input', 'plan']);
+// The agent asked for something, and the chat does not move until the user answers.
+const ASKING: ReadonlySet<ActivityStatus> = new Set(['approval', 'input', 'plan', 'reply']);
 
 // Hover-swapped slots hide while the row's own hover controls take their place.
 export const HIDE_ON_HOVER = 'group-hover:invisible group-focus-within:invisible';
@@ -80,6 +80,18 @@ function HarnessMark({
       className={`harness-mark flex w-icon-md shrink-0 justify-center text-muted ${className}`}
     >
       <ModelIcon provider={provider} size={14} />
+    </span>
+  );
+}
+
+// Yellow while the chat asks the user for something, blue for a reply they have not read.
+function StateDot({ asking, className = '' }: { asking?: ActivityStatus; className?: string }) {
+  return (
+    <span className={`flex w-icon-md shrink-0 justify-center ${className}`}>
+      <span
+        {...(asking && { role: 'img', 'aria-label': ACTIVITY_LABELS[asking] })}
+        className={`size-1.5 rounded-full ${asking ? 'bg-asking' : 'bg-presence-blue'}`}
+      />
     </span>
   );
 }
@@ -256,6 +268,20 @@ export const SessionRow = memo(function SessionRow({
       className={twoLine ? '' : HIDE_ON_HOVER}
     />
   );
+  const asking = ASKING.has(activityStatus) ? activityStatus : undefined;
+  // What is new takes the last slot, on the side where Bot and the bell show theirs.
+  // Only Activity reads replies for a question, so here such a reply is just unread.
+  const blocked = asking === 'reply' ? undefined : asking;
+  const trailingMark =
+    !inbox && !working && (blocked || unread) ? (
+      // Faded, not hidden, so a focused row still says what it asks for.
+      <StateDot
+        asking={blocked}
+        className="transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+      />
+    ) : (
+      harnessMark
+    );
   const accountMark = <AccountMark profile={session.droidProfile} />;
   const needsYouBadge = needsYouCount > 0 && (
     <CountBadge
@@ -373,15 +399,12 @@ export const SessionRow = memo(function SessionRow({
     if (inbox) {
       if (working) return spinner;
       // The mark yields to the settle control on hover when the chat can be settled.
-      return (
-        <ActivityStatusGlyph
-          status={activityStatus}
-          className={onToggleSettled ? 'inbox-mark' : ''}
-        />
-      );
+      const yields = onToggleSettled ? 'inbox-mark' : '';
+      if (asking) return <StateDot asking={asking} className={yields} />;
+      return <ActivityStatusGlyph status={activityStatus} className={yields} />;
     }
-    // List rows keep the slot for what is new: a working chat spins and an unread
-    // one shows a dot, each giving way to the row's own mark on hover.
+    // List rows keep the slot for what the chat is. A working one spins there, and
+    // gives way to its pull request on hover.
     if (working && prIcon) {
       return (
         <span className="relative flex">
@@ -392,20 +415,7 @@ export const SessionRow = memo(function SessionRow({
         </span>
       );
     }
-    if (working) return spinner;
-    if (WAITING_ON_USER.has(activityStatus)) return <ActivityStatusGlyph status={activityStatus} />;
-    const mark = restingMark();
-    if (!unread) return mark;
-    return (
-      <span className="relative flex size-icon-sm items-center justify-center">
-        <span
-          className={`size-1.5 rounded-full bg-presence-blue ${mark ? 'transition-opacity group-hover:opacity-0' : ''}`}
-        />
-        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
-          {mark}
-        </span>
-      </span>
-    );
+    return working ? spinner : restingMark();
   };
 
   const titleLine = (
@@ -567,7 +577,7 @@ export const SessionRow = memo(function SessionRow({
                 <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
                   {timeLabel}
                 </span>
-                {harnessMark}
+                {trailingMark}
               </span>
             </>
           )}

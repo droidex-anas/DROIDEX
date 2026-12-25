@@ -163,7 +163,7 @@ const diagnostics = createDiagnostics({
 });
 const usageAnalytics = createUsageAnalytics({
   app,
-  config: buildMetadata.datadog,
+  ...buildMetadata.posthog,
   logError: (message, error) => console.error('[usage-analytics] %s:', message, error),
 });
 const agentSecrets = createAgentSecrets({
@@ -352,6 +352,7 @@ const remoteAccess = createRemoteAccess({
 const profileUsage = createProfileUsage({ bridgeInfo: () => sidecarSupervisor.getBridgeInfo() });
 
 usageAnalytics.notePriorInstall();
+app.on('browser-window-focus', () => void usageAnalytics.reportActive());
 const diagnosticsInitialization = diagnostics.initialize();
 const { registerLocalImageProtocol, registerFaviconProtocol, registerCanvasPreviewProtocol } =
   createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canvasPreviewHosts });

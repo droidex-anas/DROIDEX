@@ -3,8 +3,9 @@
 export const FINISH_NOTIFICATION_TOGGLES = [
   {
     key: 'inApp' as const,
-    label: 'Notifications in DROIDEX',
-    description: 'Show a card at the top right when another chat finishes, fails or needs you.',
+    label: 'In-app notifications',
+    description:
+      'While you are in DROIDEX, show a card at the top right when another chat finishes, fails or needs you.',
     keywords: [
       'approval',
       'question',

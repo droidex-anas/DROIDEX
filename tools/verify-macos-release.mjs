@@ -616,13 +616,10 @@ for (const architecture of architectures) {
       typeof packagedMetadata.sentryDsn === 'string' && packagedMetadata.sentryDsn.length > 0,
       `${name} package is missing Sentry reporting configuration`,
     );
-    const { datadog } = packagedMetadata;
+    const { posthog } = packagedMetadata;
     assert(
-      datadog?.distributionChannel === 'release' &&
-        [datadog.applicationId, datadog.clientToken, datadog.site].every(
-          (value) => typeof value === 'string' && value.length > 0,
-        ),
-      `${name} package is missing Datadog installation counting configuration`,
+      posthog?.projectKey?.startsWith('phc_') && posthog.host?.startsWith('https://'),
+      `${name} package is missing PostHog usage counting configuration`,
     );
   }
 
