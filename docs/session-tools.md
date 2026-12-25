@@ -202,6 +202,47 @@ Typed and spoken turns share the thread and its tools. Codex restores the
 declarations on resume, but cannot add them to a thread started before this
 feature; that chat keeps working without in-app tools. Start a new Codex chat to use them.
 
+## Switching MCP servers off
+
+Settings > MCP servers lists every MCP server a DROIDEX chat loads: DROIDEX's
+own, the ones in Droid's settings that DROIDEX also hands to Claude Code, Devin
+and OpenCode, and each harness's own. Each harness is asked itself, in a session
+that is never prompted, and only when the page asks. What is off is kept in
+`mcp-switches.json` in DROIDEX's data folder. No harness's settings are written.
+
+A server that is off does not start in a DROIDEX chat, and the model gets none
+of its tools, its name or its instructions:
+
+| Harness | How a chat goes without a server |
+| --- | --- |
+| Claude Code | `deniedMcpServers` in the chat's settings, by name and by address, since Claude Code loads a second server at the same address once the first is denied |
+| Codex | `enabled: false` in the thread's config; `features.apps` for the ChatGPT apps |
+| Droid | a settings file of DROIDEX's own, passed for the one session |
+| OpenCode | a disabled entry in the config passed to its server |
+| Devin | a config folder of DROIDEX's own that links to the user's and has its own copy of the servers file. Servers from a project's `.mcp.json` or `.devin` files have no switch |
+
+DROIDEX leaves its own servers out itself. A Canvas chat keeps Canvas, a Project
+its Project tools and Bot its whole set. Without the Library a chat gets no
+memory header, and without Canvas no design system note.
+
+A change applies to new chats. The page counts the open chats that started
+before it and can restart them: each reopens with its history on its next
+message. A restarted Codex chat keeps the DROIDEX tools it started with, because
+Codex fixes them when a thread starts.
+
+Each harness implements one contract, `HarnessMcp` in `providers/mcpListing.ts`:
+how to list its servers, what a chat is sent of one at its start, and whether it
+takes the shared ones. `providers/mcpHarnesses.ts` holds them, and the switches,
+the totals and the page work from that alone. DROIDEX leaves its own and the
+shared servers out before a harness is given any, so a new harness, or one that
+speaks ACP, only leaves out what it loads by itself: the servers in
+`mcpSwitches.offFor(kind)`. One it cannot leave out it lists with the reason,
+and the page then shows that in place of a switch.
+
+The token figures are what a server adds before the model asks for a tool.
+Droid's are measured. The others are estimates and carry ≈, and a total ends in
++ when a server that is on has a size its harness does not give.
+
 ## Known gaps
 
 - Unread, settled and the Activity view's other marks live in the window, so
