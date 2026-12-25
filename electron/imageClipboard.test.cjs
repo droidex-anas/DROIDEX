@@ -33,11 +33,11 @@ test('clipboardImageFromBytes PNG-converts through canvas when native decode fai
   assert.equal(image.getSize().width, 2);
 });
 
-test('clipboardImageFromBytes rejects bytes neither backend can decode', async () => {
+test('clipboardImageFromBytes rejects an image still refused after conversion', async () => {
   const nativeImage = fakeNativeImage({ acceptBytes: () => false });
   await assert.rejects(
-    () => clipboardImageFromBytes(Buffer.from('not an image'), nativeImage, 'image/png'),
-    /dimensions could not be verified/,
+    () => clipboardImageFromBytes(pngBuffer(), nativeImage, 'image/png'),
+    /cannot be copied/,
   );
 });
 
