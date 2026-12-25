@@ -3,7 +3,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { generatedImagePaths, imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { toolArgString } from '../../lib/tools';
 import { CopyImageButton } from './CopyImageButton';
-import { useFileOpener } from '../files/useFileOpener';
+import { openFiles } from '../../lib/openedFiles';
 
 /**
  * An image the agent generated, as one square card in the assistant's column.
@@ -23,7 +23,6 @@ export function GeneratedImageCard({
   result?: TranscriptEvent;
   running?: boolean;
 }) {
-  const open = useFileOpener();
   // Keyed by src: a card that failed to load one file must not stay failed when
   // a later render points it at another, and can fall back to the next source.
   const [failedSrcs, setFailedSrcs] = useState<string[]>([]);
@@ -69,7 +68,7 @@ export function GeneratedImageCard({
     <div className="group relative my-1.5 aspect-square w-chat-card max-w-full">
       <button
         onClick={() => {
-          open({ kind: 'images', images: [{ reference: src, src, label }], index: 0 });
+          openFiles({ kind: 'images', images: [{ reference: src, src, label }], index: 0 });
         }}
         title={`View ${label}`}
         className="block h-full w-full overflow-hidden rounded-lg bg-elevated"

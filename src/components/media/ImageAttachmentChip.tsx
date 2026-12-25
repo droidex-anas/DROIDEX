@@ -3,7 +3,7 @@ import { ImageChip } from '../composer/ImageChip';
 import { usePictureName } from '../composer/useAttachmentDisplayName';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { CopyImageButton } from './CopyImageButton';
-import { useFileOpener } from '../files/useFileOpener';
+import { openFiles } from '../../lib/openedFiles';
 
 /**
  * An image attached to a message: the composer's picture tile, so a pasted
@@ -18,13 +18,12 @@ export function ImageAttachmentChip({ path, onRemove }: { path: string; onRemove
   const displaySrc = src === null ? null : (imageThumbSrc(path, 512, workspaceRoot) ?? src);
   const name = usePictureName(path);
   const label = name ?? 'Image';
-  const open = useFileOpener();
   return (
     <ImageChip
       src={displaySrc}
       name={name}
       onOpen={() => {
-        if (src) open({ kind: 'images', images: [{ reference: path, src }], index: 0 });
+        if (src) openFiles({ kind: 'images', images: [{ reference: path, src }], index: 0 });
       }}
       onRemove={onRemove}
       corner={

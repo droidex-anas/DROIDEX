@@ -13,4 +13,4 @@ What a file or a picture opened from a chat looks like. It opens in one **File**
 
 A table, a design or a change from the Library keeps its own full-size surface.
 
-Implemented by `FilePane`, `ImageStage`, `PdfPreview`, `stageControls`, `useFileOpener` and `OverPageFiles` in `src/components/files/`, and `FloatingBar` in `src/components/ui/`.
+Implemented by `FilePane`, `ImageStage`, `PdfPreview`, `stageControls` and `OpenedFilesHost` in `src/components/files/`, with `FloatingBar` in `src/components/ui/`.

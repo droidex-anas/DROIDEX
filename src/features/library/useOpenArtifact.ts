@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import type { ArtifactRecord } from '@droidex/protocol';
-import { useSidePanelSession } from '../../components/files/useFileOpener';
-import { useStoreDispatch } from '../../hooks/useStore';
+import { sidePanelSession } from '../../components/files/sidePanelSession';
+import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { isLatestOpening, nextOpening, type FilesToOpen } from '../../lib/openedFiles';
 import { toast } from '../../lib/toast';
 import { artifactFilename } from './artifactFilename';
@@ -15,12 +15,13 @@ import { useLibraryObjectUrl } from './useLibrary';
  */
 export function useOpenArtifact(): (opened: OpenedArtifact) => void {
   const dispatch = useStoreDispatch();
-  const appSessionId = useSidePanelSession();
+  const { getState } = useStoreApi();
   const objectUrl = useLibraryObjectUrl();
   return useCallback(
     (opened) => {
       const { artifact } = opened;
       const opening = nextOpening();
+      const appSessionId = sidePanelSession(getState());
       if (!appSessionId) {
         openArtifact(opened);
         return;
@@ -67,7 +68,7 @@ export function useOpenArtifact(): (opened: OpenedArtifact) => void {
           toast.error(cause instanceof Error ? cause.message : `Could not open ${artifact.title}.`),
       );
     },
-    [appSessionId, dispatch, objectUrl],
+    [dispatch, getState, objectUrl],
   );
 }
 

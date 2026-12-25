@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react';
 import { attachmentDisplayName } from '../../lib/fileKind';
 import { attachmentFilePath } from '../../lib/localImage';
 import { FileMark } from '../files/FileMark';
-import { useFileOpener } from '../files/useFileOpener';
+import { openFiles } from '../../lib/openedFiles';
 import { AttachmentCard } from './AttachmentCard';
 import { useAttachmentDisplayName } from './useAttachmentDisplayName';
 
@@ -29,7 +29,6 @@ export function FileCard({
   const displayName = useAttachmentDisplayName(path, name);
   const fileName = attachmentDisplayName(path);
   const filePath = attachmentFilePath(path, workspaceRoot);
-  const open = useFileOpener();
   return (
     <AttachmentCard
       name={displayName}
@@ -38,7 +37,7 @@ export function FileCard({
       onOpen={
         filePath
           ? () => {
-              open({ kind: 'file', path: filePath, name: displayName });
+              openFiles({ kind: 'file', path: filePath, name: displayName });
             }
           : undefined
       }

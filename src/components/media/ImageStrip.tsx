@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ImageOff } from '@droidex/icons';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { prefersReducedMotion } from '../../lib/motion';
-import { useFileOpener } from '../files/useFileOpener';
+import { openFiles } from '../../lib/openedFiles';
 import { usePictureName } from '../composer/useAttachmentDisplayName';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { cn } from '../ui/cn';
@@ -41,7 +41,6 @@ export function ImageStrip({
   const rowRef = useRef<HTMLDivElement>(null);
   // The thumbnail Tab lands on, and the picture the viewer opens at.
   const [current, setCurrent] = useState(0);
-  const open = useFileOpener();
 
   const pictures = images.map((image) => {
     const picture = typeof image === 'string' ? { reference: image } : image;
@@ -65,7 +64,7 @@ export function ImageStrip({
   };
 
   const view = (index: number) => {
-    open({
+    openFiles({
       kind: 'images',
       images: viewable.map(({ reference, src, alt }) => ({
         reference,

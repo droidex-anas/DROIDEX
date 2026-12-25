@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from 'react';
-
 /** A picture opened from a chat. */
 export interface OpenedImage {
   /** The path or URL the chat names it by. */
@@ -37,24 +35,18 @@ export function claimOpeningFocus(opening: number): boolean {
   return true;
 }
 
-let overPage: OpenedFiles | null = null;
-const listeners = new Set<() => void>();
+type OpenFiles = (opened: OpenedFiles) => void;
+let host: OpenFiles | null = null;
 
-/** Shows files over the page, for where there is no side panel; null closes them. */
-export function showOverPage(opened: OpenedFiles | null): void {
-  overPage = opened;
-  for (const listener of listeners) listener();
+/** The app's root says where opened files go. */
+export function onOpenFiles(open: OpenFiles): () => void {
+  host = open;
+  return () => {
+    if (host === open) host = null;
+  };
 }
 
-export function useOverPageFiles(): OpenedFiles | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    () => overPage,
-    () => null,
-  );
+/** Opens a file or pictures to look at, beside the chat where there is one. */
+export function openFiles(files: FilesToOpen): void {
+  host?.({ ...files, opening: nextOpening() });
 }

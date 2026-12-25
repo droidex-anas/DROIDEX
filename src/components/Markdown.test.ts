@@ -7,7 +7,6 @@ import { prerenderToNodeStream } from 'react-dom/static';
 import { Markdown, MarkdownTree, markdownFenceOptions } from './Markdown';
 import { SpecRenderer } from './SpecRenderer';
 import { AppLinkContext, ChatGitHubRepoContext } from './linkActions';
-import { initialState, StaticStoreProvider } from '../hooks/useStore';
 import { resetMarkdownOutputCacheForTest } from '../lib/markdownOutputCache';
 
 test('disabled generated content renders svg and app fences as escaped code', () => {
@@ -85,19 +84,11 @@ test('formatted spec headings keep a usable text slug', () => {
   assert.doesNotMatch(html, /id=""/);
 });
 
-// A picture opens in the chat's side panel, which the store knows.
-const renderWithStore = (source: string) =>
-  renderToStaticMarkup(
-    createElement(StaticStoreProvider, {
-      state: initialState,
-      dispatch: () => {},
-      children: createElement(Markdown, null, source),
-    }),
-  );
-
 test('a picture on disk loads from a path with spaces, as the Library keeps its files', () => {
   const picture = (name: string) =>
-    renderWithStore(`![Shot](</Users/me/Application Support/${name}>)`);
+    renderToStaticMarkup(
+      createElement(Markdown, null, `![Shot](</Users/me/Application Support/${name}>)`),
+    );
   const folder = 'droidex-img://local/\\?p=%2FUsers%2Fme%2FApplication%20Support%2F';
   assert.match(picture('a b.png'), new RegExp(`src="${folder}a%20b\\.png`));
   assert.match(picture('100%.png'), new RegExp(`src="${folder}100%25\\.png`));
@@ -109,7 +100,7 @@ test('a linked image renders one image control without a wrapping anchor', () =>
   const imageOnly = '[![Preview](https://x.test/a.png)](https://x.test/full)';
   const imageAndText = '[![Preview](https://x.test/a.png) full size](https://x.test/full)';
   for (const source of [imageOnly, imageAndText]) {
-    const html = renderWithStore(source);
+    const html = renderToStaticMarkup(createElement(Markdown, null, source));
     assert.match(html, /<button[^>]*title="View Preview"/, source);
     assert.doesNotMatch(html, /<a[^>]*href="https:\/\/x\.test\/full"/, source);
     // Link text beside the image still renders.
@@ -119,14 +110,20 @@ test('a linked image renders one image control without a wrapping anchor', () =>
 
 test('pictures one after another share a row, and ones written among words stay small', () => {
   const picture = (name: string) => `![${name}](https://x.test/${name}.png)`;
-  const row = renderWithStore(`${picture('dawn')}\n\n${picture('dusk')}\n\nTwo views.`);
+  const row = renderToStaticMarkup(
+    createElement(Markdown, null, `${picture('dawn')}\n\n${picture('dusk')}\n\nTwo views.`),
+  );
   assert.match(row, /role="group" aria-label="2 images"/);
 
-  const among = renderWithStore(`Compare ${picture('dawn')} with ${picture('dusk')} today.`);
+  const among = renderToStaticMarkup(
+    createElement(Markdown, null, `Compare ${picture('dawn')} with ${picture('dusk')} today.`),
+  );
   assert.doesNotMatch(among, /role="group"/);
   assert.equal(among.match(/max-h-16/g)?.length, 2);
 
-  const captioned = renderWithStore(`The dashboard:\n${picture('dawn')}`);
+  const captioned = renderToStaticMarkup(
+    createElement(Markdown, null, `The dashboard:\n${picture('dawn')}`),
+  );
   assert.doesNotMatch(captioned, /max-h-16|role="group"/);
 });
 

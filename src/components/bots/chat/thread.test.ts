@@ -166,6 +166,7 @@ test('a message carries what it answers and what came along, and reads back apar
     kind: 'doc',
     title: 'The "auth" <plan>',
     currentVersion: 2,
+    ext: '.md',
     previewText: '',
   } as ArtifactRecord;
   const everything = { text: 'Ship it', files, library: [{ artifact, path: '/lib/objects/4f' }] };

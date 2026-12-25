@@ -39,7 +39,7 @@ import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
-import { OverPageFiles } from './components/files/OverPageFiles';
+import { OpenedFilesHost } from './components/files/OpenedFilesHost';
 import { ArtifactViewer } from './features/library/ArtifactViewer';
 import { OutsideSecrets } from './components/secrets/OutsideSecrets';
 import { Button } from './components/ui/Button';
@@ -1353,7 +1353,7 @@ export default function App() {
           ))}
         {!embedded && <OutsideSecrets />}
         <ArtifactViewer />
-        <OverPageFiles />
+        <OpenedFilesHost />
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
 

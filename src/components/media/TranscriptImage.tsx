@@ -4,7 +4,7 @@ import { setRecent } from '../../lib/recentValues';
 import { imageSrc, imageThumbSrc, pathBaseName } from '../../lib/localImage';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { CopyImageButton } from './CopyImageButton';
-import { useFileOpener } from '../files/useFileOpener';
+import { openFiles } from '../../lib/openedFiles';
 
 // The transcript unmounts rows out of sight, so a picture that was on screen
 // comes back at its own size instead of growing from nothing under the reader.
@@ -51,7 +51,6 @@ export function TranscriptImage({
   // A file overwritten since it was last shown loads at another size than the one
   // held for it. A new size renders again, so its box follows.
   const [, setLoadedSize] = useState('');
-  const open = useFileOpener();
   // Markdown images frequently carry an empty alt, so fall back to the file name.
   const altLabel = alt?.trim() ?? '';
   const baseName = pathBaseName(reference);
@@ -77,7 +76,7 @@ export function TranscriptImage({
     >
       <button
         onClick={() => {
-          open({ kind: 'images', images: [{ reference, src, label }], index: 0 });
+          openFiles({ kind: 'images', images: [{ reference, src, label }], index: 0 });
         }}
         title={title ?? `View ${label}`}
         className="block max-w-full overflow-hidden rounded-lg bg-bg/40 transition-colors duration-150 ease-out hover:bg-elevated/40"

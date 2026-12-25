@@ -20,7 +20,7 @@ import { isWorkspaceFilePath, pathFileName, resolveFilePath } from '../../lib/pa
 import { namesAFileName } from '../../lib/prosePaths';
 import { searchResultFiles } from '../../lib/searchResultFiles';
 import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
-import { useFileOpener } from '../files/useFileOpener';
+import { openFiles } from '../../lib/openedFiles';
 import { Expand } from './primitives';
 import { useProseWorkspaceRoot, useReviewRoots } from './ProseFileLink';
 import { ToolLine } from './toolLine';
@@ -59,7 +59,6 @@ function ToolFileChip({
 }) {
   const roots = useReviewRoots();
   const name = useAttachmentDisplayName(path);
-  const open = useFileOpener();
   // A relative path means the folder the agent ran in, which may be below the
   // worktree root; Review and the viewers get the file it resolves to.
   const file = resolveFilePath(path, roots.at(0));
@@ -92,12 +91,12 @@ function ToolFileChip({
       onClick={(e) => {
         e.stopPropagation();
         if (image !== null)
-          open({
+          openFiles({
             kind: 'images',
             images: [{ reference: file, src: image, label: name }],
             index: 0,
           });
-        else if (elsewhere !== null) open({ kind: 'file', path: elsewhere, name });
+        else if (elsewhere !== null) openFiles({ kind: 'file', path: elsewhere, name });
         else onOpen?.(file);
       }}
       className={`${look} hover:bg-elevated hover:text-primary`}
