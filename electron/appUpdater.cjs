@@ -26,30 +26,21 @@ function createAppUpdater(options) {
       return updateInfo(current, current, false, platform, arch, installMode);
     }
     try {
+      let latest = '';
       if (installMode === 'sparkle') {
         // This appcast read controls only the sidebar hint. Sparkle still owns
         // update presentation, signature verification, download, and install.
         if (checkOptions.interactive === true) {
           options.sparkleUpdater().checkForUpdates(true, true, false);
         }
-        let latest = '';
         try {
           latest = parseSparkleVersion(await fetchText(options.sparkleFeedUrl));
         } catch (error) {
           options.logError?.('Sparkle appcast check failed', error);
         }
-        return updateInfo(
-          current,
-          latest,
-          compareSemverParts(latest, current) > 0,
-          platform,
-          arch,
-          installMode,
-        );
+      } else {
+        latest = String((await loadUpdater().checkForUpdates())?.updateInfo?.version || current);
       }
-      const latest = String(
-        (await loadUpdater().checkForUpdates())?.updateInfo?.version || current,
-      );
       return updateInfo(
         current,
         latest,

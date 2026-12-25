@@ -71,9 +71,7 @@ test('resolveWithin rejects chained dangling symlinks that escape the root', asy
 });
 
 test('root access registry resolves only opaque tokens for authorized canonical roots', async () => {
-  const registry = createRootAccessRegistry({
-    createToken: () => 'test-files-token-0000000000000001',
-  });
+  const registry = createRootAccessRegistry();
   const token = await registry.authorize(root);
 
   assert.equal(registry.resolve(token), rootReal);

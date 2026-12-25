@@ -100,7 +100,6 @@ export default function BranchMenuBody({
         const res = await createGitBranch(cwd, {
           name,
           base: current ?? undefined,
-          checkout: true,
         });
         if (res.ok) {
           toast.success(`Created and checked out ${name}`);

@@ -153,7 +153,6 @@ export interface GitActionResult {
 export interface CreateBranchOptions {
   name: string;
   base?: string;
-  checkout?: boolean;
 }
 
 export type CreateWorktreeOptions =
@@ -161,7 +160,6 @@ export type CreateWorktreeOptions =
       branch: string;
       base?: string;
       newBranch?: boolean;
-      location?: string;
       detached?: false;
     }
   | {
@@ -176,10 +174,7 @@ export interface CommitOptions {
 }
 
 export interface PushOptions {
-  remote?: string;
-  branch?: string;
   setUpstream?: boolean;
-  force?: boolean;
 }
 
 interface PullRequestReviewRef {

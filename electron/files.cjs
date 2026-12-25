@@ -29,7 +29,6 @@ const crypto = require('node:crypto');
 const { resolveWithin } = require('./filesPathSecurity.cjs');
 
 const LISTING_CAP_DEFAULT = 1000;
-const LISTING_CAP_MAX = 5000;
 const TEXT_PREVIEW_CAP_BYTES = 5 * 1024 * 1024; // 5 MiB
 const TEXT_EXCERPT_BYTES = 4 * 1024;
 const BINARY_PREVIEW_CAP_BYTES = 25 * 1024 * 1024; // 25 MiB
@@ -196,13 +195,11 @@ function compareEntries(a, b) {
 /**
  * Non-recursive directory listing.
  *
- * Returns folders-first, alphabetical entries capped at `options.cap`
- * (default 1000, hard-clamped to LISTING_CAP_MAX). Each entry carries its
- * name and kind. The payload reports whether the cap truncated the result so
+ * Returns folders-first, alphabetical entries capped at `cap`. Each entry
+ * carries its name and kind. The payload reports whether the cap truncated the result so
  * the UI can warn the user.
  */
-async function listDirectory(rootDir, relativePath, options = {}) {
-  const cap = clampCap(options.cap);
+async function listDirectory(rootDir, relativePath, { cap = LISTING_CAP_DEFAULT } = {}) {
   const resolved = await resolveWithin(rootDir, relativePath);
   const stat = await fsp.lstat(resolved.target);
   if (!stat.isDirectory()) {
@@ -252,12 +249,6 @@ async function listDirectory(rootDir, relativePath, options = {}) {
     capped,
     permissionDenied: false,
   };
-}
-
-function clampCap(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return LISTING_CAP_DEFAULT;
-  return Math.min(Math.floor(n), LISTING_CAP_MAX);
 }
 
 async function readExactBytes(handle, length) {
@@ -400,11 +391,7 @@ async function readExcerpt(filePath) {
 }
 
 function containsBinaryProbe(buffer) {
-  const len = Math.min(buffer.length, TEXT_BINARY_PROBE_BYTES);
-  for (let i = 0; i < len; i += 1) {
-    if (buffer[i] === 0) return true;
-  }
-  return false;
+  return buffer.subarray(0, TEXT_BINARY_PROBE_BYTES).includes(0);
 }
 
 const DOCUMENT_EXTENSIONS = new Set(['.md', '.markdown', '.mdx']);
@@ -468,13 +455,9 @@ async function writeDocument(rootDir, relativePath, { expected, text }) {
  */
 async function openDefault(rootDir, relativePath, shell) {
   const resolved = await resolveWithin(rootDir, relativePath);
-  const openPath = shell?.openPath;
-  if (typeof openPath !== 'function') {
-    throw new Error('shell.openPath is required');
-  }
   const { handle } = await openRegularFile(resolved.target, 'file changed before open');
   try {
-    const openError = await openPath(resolved.target);
+    const openError = await shell.openPath(resolved.target);
     if (typeof openError === 'string' && openError !== '') {
       throw new Error(openError);
     }
@@ -493,11 +476,7 @@ async function revealInFolder(rootDir, relativePath, shell) {
   const resolved = await resolveWithin(rootDir, relativePath);
   // Allow reveal on directories too: selecting a folder in Finder is a normal
   // Files-tab interaction. We only require the path to exist.
-  const showItem = shell?.showItemInFolder;
-  if (typeof showItem !== 'function') {
-    throw new Error('shell.showItemInFolder is required');
-  }
-  await showItem(resolved.target);
+  await shell.showItemInFolder(resolved.target);
   return { revealed: true, target: resolved.target, root: resolved.root };
 }
 
@@ -510,6 +489,5 @@ module.exports = {
   revealInFolder,
   classifyByName,
   // constants (also useful to consumers / tests)
-  LISTING_CAP_MAX,
   TEXT_PREVIEW_CAP_BYTES,
 };

@@ -1,12 +1,6 @@
 // Productive agent execution is not paused here; the tier only drops
 // informational/UI maintenance work.
 
-function resolvePowerTier({ windowVisible, documentVisible, onBattery }) {
-  const visible = windowVisible !== false && documentVisible !== false;
-  if (visible) return 'interactive';
-  return onBattery ? 'low-power' : 'hidden';
-}
-
 function createPowerTier(options = {}) {
   const powerMonitor = options.powerMonitor;
   const now = options.now || Date.now;
@@ -16,7 +10,6 @@ function createPowerTier(options = {}) {
   let pressureArmed = false;
   const listeners = new Set();
   const pressureListeners = new Set();
-  const detachPower = [];
 
   function emit() {
     const tier = current();
@@ -24,7 +17,8 @@ function createPowerTier(options = {}) {
   }
 
   function current() {
-    return resolvePowerTier({ windowVisible, documentVisible: true, onBattery });
+    if (windowVisible) return 'interactive';
+    return onBattery ? 'low-power' : 'hidden';
   }
 
   function snapshot() {
@@ -68,44 +62,24 @@ function createPowerTier(options = {}) {
   }
 
   function attachWindow(win) {
-    if (!win || typeof win.on !== 'function') return () => {};
     const hide = () => setWindowVisible(false);
     const show = () => setWindowVisible(true);
     win.on('hide', hide);
     win.on('show', show);
     win.on('minimize', hide);
     win.on('restore', show);
-    if (typeof win.isVisible === 'function')
-      setWindowVisible(win.isVisible() && !win.isMinimized?.());
-    return () => {
-      win.off?.('hide', hide);
-      win.off?.('show', show);
-      win.off?.('minimize', hide);
-      win.off?.('restore', show);
-    };
+    setWindowVisible(win.isVisible() && !win.isMinimized());
   }
 
   function start() {
-    if (!powerMonitor) return () => {};
-    try {
-      if (typeof powerMonitor.isOnBatteryPower === 'function') {
-        onBattery = Boolean(powerMonitor.isOnBatteryPower());
-      }
-    } catch {
-      onBattery = false;
-    }
+    onBattery = powerMonitor.isOnBatteryPower();
     const battery = () => setOnBattery(true);
     const ac = () => setOnBattery(false);
-    if (typeof powerMonitor.on === 'function') {
-      powerMonitor.on('on-battery', battery);
-      powerMonitor.on('on-ac', ac);
-      detachPower.push(() => {
-        powerMonitor.off?.('on-battery', battery);
-        powerMonitor.off?.('on-ac', ac);
-      });
-    }
+    powerMonitor.on('on-battery', battery);
+    powerMonitor.on('on-ac', ac);
     return () => {
-      for (const detach of detachPower.splice(0)) detach();
+      powerMonitor.off('on-battery', battery);
+      powerMonitor.off('on-ac', ac);
     };
   }
 
@@ -122,4 +96,4 @@ function createPowerTier(options = {}) {
   };
 }
 
-module.exports = { createPowerTier, resolvePowerTier };
+module.exports = { createPowerTier };

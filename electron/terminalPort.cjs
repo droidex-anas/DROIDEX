@@ -57,14 +57,14 @@ function createPortLink(options) {
     batchWindowMs,
     batchMaxBytes,
     maxPendingBytes,
-    maxInputBytes,
     onClosed,
   } = options;
 
   let closed = false;
   let overflowed = false;
   let unackedBytes = 0;
-  let lastAckedByteOffset = 0;
+  // The port keeps order, so everything up to here arrives even before its ack.
+  let postedByteOffset = 0;
   let pendingChunks = [];
   let pendingBytes = 0;
   let pendingSequence = 0;
@@ -94,6 +94,7 @@ function createPortLink(options) {
       close();
       return false;
     }
+    if (payload.byteOffset !== undefined) postedByteOffset = payload.byteOffset;
     const bytes = payloadBytes(payload);
     if (bytes > 0) {
       unackedBytes += bytes;
@@ -147,7 +148,7 @@ function createPortLink(options) {
     if (closed) return;
     let payload;
     try {
-      payload = resyncPayload(terminalManager, terminalId, lastAckedByteOffset);
+      payload = resyncPayload(terminalManager, terminalId, postedByteOffset);
     } catch {
       close();
       return;
@@ -159,7 +160,7 @@ function createPortLink(options) {
       overflowed = true;
       return;
     }
-    if (payload.byteOffset <= lastAckedByteOffset && payload.data.length === 0) return;
+    if (payload.data.length === 0) return;
     post(payload);
   }
 
@@ -207,7 +208,7 @@ function createPortLink(options) {
       if (!data || typeof data !== 'object' || Array.isArray(data)) return;
       if (data.type === 'input') {
         if (typeof data.data !== 'string') return;
-        if (Buffer.byteLength(data.data, 'utf8') > maxInputBytes) return;
+        if (Buffer.byteLength(data.data, 'utf8') > TERMINAL_MAX_INPUT_BYTES) return;
         try {
           terminalManager.write(terminalId, data.data);
         } catch {
@@ -217,11 +218,8 @@ function createPortLink(options) {
       }
       if (data.type !== 'ack') return;
       const bytes = data.bytes;
-      const byteOffset = data.byteOffset;
       if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return;
-      if (typeof byteOffset !== 'number' || !Number.isFinite(byteOffset) || byteOffset < 0) return;
       if (bytes > 0) unackedBytes = Math.max(0, unackedBytes - bytes);
-      if (byteOffset > lastAckedByteOffset) lastAckedByteOffset = byteOffset;
       if (overflowed && unackedBytes < maxPendingBytes / 2) resync();
     } catch {
       // Malformed renderer messages must not tear down the PTY or the port.
@@ -256,26 +254,12 @@ function createPortLink(options) {
     detachPort = () => {
       port.removeListener?.('message', onMessage);
       port.removeListener?.('close', onClose);
-      port.off?.('message', onMessage);
-      port.off?.('close', onClose);
       detachPort = () => {};
     };
     disposeManager = terminalManager.subscribe(terminalId, onManagerEvent);
   }
 
-  return {
-    attach,
-    close,
-    get closed() {
-      return closed;
-    },
-    get unackedBytes() {
-      return unackedBytes;
-    },
-    get overflowed() {
-      return overflowed;
-    },
-  };
+  return { attach, close };
 }
 
 function createTerminalSubscriptionRegistry(terminalManager, options = {}) {
@@ -284,7 +268,6 @@ function createTerminalSubscriptionRegistry(terminalManager, options = {}) {
   const batchWindowMs = options.batchWindowMs ?? TERMINAL_BATCH_WINDOW_MS;
   const batchMaxBytes = options.batchMaxBytes ?? TERMINAL_BATCH_MAX_BYTES;
   const maxPendingBytes = options.maxPendingBytes ?? TERMINAL_MAX_PENDING_BYTES;
-  const maxInputBytes = options.maxInputBytes ?? TERMINAL_MAX_INPUT_BYTES;
   const senders = new Map();
 
   function clear(senderId) {
@@ -327,7 +310,6 @@ function createTerminalSubscriptionRegistry(terminalManager, options = {}) {
       batchWindowMs,
       batchMaxBytes,
       maxPendingBytes,
-      maxInputBytes,
       onClosed: () => {
         const current = senders.get(sender.id);
         if (current?.subscriptions.get(terminalId) === link) {
@@ -350,7 +332,6 @@ function createTerminalSubscriptionRegistry(terminalManager, options = {}) {
       link.close();
       throw error;
     }
-    return link;
   }
 
   return { subscribe, unsubscribe, clear };

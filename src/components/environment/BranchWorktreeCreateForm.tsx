@@ -61,8 +61,6 @@ export function BranchWorktreeCreateForm({
           setName('');
           setBaseChoice(null);
           onCreated(res.path, res.branch ?? branch);
-        } else if (res.reason === 'exists') {
-          toast.error('A worktree already exists at that path');
         } else {
           toast.error(res.message ?? 'Could not create worktree');
         }

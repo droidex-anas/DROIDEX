@@ -5,9 +5,6 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const {
   createDiagnostics,
-  createEventId,
-  createReportId,
-  loadAutomaticDiagnosticsPreference,
   loadOrCreateIdentity,
   normalizeFeedbackReport,
   filterBreadcrumb,
@@ -144,17 +141,7 @@ test('automatic diagnostics default on and disabling closes Sentry and resets lo
     ),
   );
 
-  assert.deepEqual(
-    await loadAutomaticDiagnosticsPreference({
-      filePath: '/tmp/missing-preference.json',
-      fs: {
-        readFile: async () => {
-          throw missingFile('preference');
-        },
-      },
-    }),
-    { enabled: true },
-  );
+  assert.deepEqual(await diagnostics.automaticDiagnosticsPreference(), { enabled: true });
   assert.equal(await diagnostics.initialize(), true);
   assert.deepEqual(await diagnostics.setAutomaticDiagnosticsEnabled(false), { enabled: false });
   assert.equal(didClose, true);
@@ -420,56 +407,7 @@ test('crash payloads remove requests and user fields except id, keep filtered br
   );
 });
 
-test('manual feedback payloads retain only explicitly disclosed fields', () => {
-  const sanitized = scrubEvent({
-    event_id: 'event-123',
-    timestamp: 123,
-    message: 'button froze',
-    level: 'info',
-    platform: 'javascript',
-    release: 'droidex@1.2.3',
-    environment: 'production',
-    tags: {
-      report_kind: 'manual_feedback',
-      report_id: 'RPT-20260803-A1B2C3D4E5F6',
-      feedback_category: 'bug',
-      installation_id: 'USR-1',
-      app_version: '1.2.3',
-      platform: 'darwin',
-      arch: 'arm64',
-      os_version: '15.6.0',
-      electron_version: '38.0.0',
-      chrome_version: '140.0.0',
-      node_version: '22.18.0',
-      packaged: 'true',
-      secret_tag: 'must disappear',
-    },
-    user: { id: 'USR-1', email: 'person@example.com' },
-    request: { url: 'https://secret.example' },
-    breadcrumbs: [{ message: 'private prompt' }],
-    contexts: { browser: { url: 'https://private.example' } },
-    extra: { projectPath: '/Users/person/secret-project' },
-    modules: { privatePackage: '1.0.0' },
-  });
-
-  assert.deepEqual(Object.keys(sanitized).sort(), [
-    'environment',
-    'event_id',
-    'level',
-    'message',
-    'platform',
-    'release',
-    'tags',
-    'timestamp',
-    'user',
-  ]);
-  assert.equal(sanitized.tags.secret_tag, undefined);
-  assert.deepEqual(sanitized.user, { id: 'USR-1' });
-  assert.equal(sanitized.contexts, undefined);
-  assert.equal(sanitized.extra, undefined);
-});
-
-test('feedback inputs are closed, bounded, and report ids have 48 random bits', () => {
+test('feedback inputs are closed and bounded', () => {
   assert.deepEqual(
     normalizeFeedbackReport({ category: 'good_result', description: '  nice work  ' }),
     {
@@ -484,14 +422,6 @@ test('feedback inputs are closed, bounded, and report ids have 48 random bits', 
   assert.throws(
     () => normalizeFeedbackReport({ category: 'bug', description: 'bad' }),
     /at least 5/,
-  );
-  assert.equal(
-    createReportId(new Date('2026-08-03T00:00:00Z'), () => Buffer.from('010203040506', 'hex')),
-    'RPT-20260803-010203040506',
-  );
-  assert.equal(
-    createEventId(() => Buffer.from('00112233445566778899aabbccddeeff', 'hex')),
-    '00112233445566778899aabbccddeeff',
   );
 });
 

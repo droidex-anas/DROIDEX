@@ -416,8 +416,6 @@ class GuestRun implements PreviewRun {
         if (event.sequence === this.latestCommand)
           this.options.observer.onSelection(event.element, event.sequence);
         return;
-      case 'interaction':
-        return;
     }
   }
 

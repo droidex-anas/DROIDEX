@@ -1,4 +1,4 @@
-const { run, tryRun, sanitizeGitError } = require('./gitCommand.cjs');
+const { WRITE_TIMEOUT, run, tryRun, sanitizeGitError } = require('./gitCommand.cjs');
 const { repoRootOf, cachedRead } = require('./gitRepository.cjs');
 const {
   freshEnvironment,
@@ -92,7 +92,11 @@ function validBranchName(name) {
     .every((seg) => seg.length > 0 && !seg.startsWith('.') && !seg.endsWith('.lock'));
 }
 
-async function createBranch(dir, { name, base, checkout = true } = {}) {
+function switchBranch(root, args) {
+  return run(root, ['switch', ...args], { timeout: WRITE_TIMEOUT });
+}
+
+async function createBranch(dir, { name, base } = {}) {
   const root = await repoRootOf(dir);
   if (!root) return { ok: false, reason: 'not_a_repo' };
   if (!validBranchName(name))
@@ -104,8 +108,7 @@ async function createBranch(dir, { name, base, checkout = true } = {}) {
   const baseRef = (await resolvesToCommit(root, base)) ? base : null;
   try {
     // `--` ends option parsing so a base ref can never be read as a flag.
-    if (checkout) await run(root, ['switch', '-c', name, ...(baseRef ? ['--', baseRef] : [])]);
-    else await run(root, ['branch', '--', name, ...(baseRef ? [baseRef] : [])]);
+    await switchBranch(root, ['-c', name, ...(baseRef ? ['--', baseRef] : [])]);
     await rememberBase(root, name, baseRef);
     return { ok: true, environment: await freshEnvironment(root) };
   } catch (err) {
@@ -130,7 +133,7 @@ async function checkout(dir, { ref, allowDirty = false } = {}) {
   const exactLocal = await tryRun(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${ref}`]);
   if (exactLocal) {
     try {
-      await run(root, ['switch', '--', ref]);
+      await switchBranch(root, ['--', ref]);
       return { ok: true, environment: await freshEnvironment(root) };
     } catch (err) {
       return { ok: false, reason: 'git_error', message: sanitizeGitError(err.message) };
@@ -156,7 +159,7 @@ async function checkout(dir, { ref, allowDirty = false } = {}) {
       ]);
       try {
         if (hasLocal) {
-          await run(root, ['switch', '--', local]);
+          await switchBranch(root, ['--', local]);
           // The user picked a specific remote ref; if the existing local branch
           // tracks a different one, repoint its upstream to honor that choice.
           const current = await tryRun(root, [
@@ -172,7 +175,7 @@ async function checkout(dir, { ref, allowDirty = false } = {}) {
           // Name the new branch after the part *following* the matched remote.
           // A bare `git switch --track <ref>` derives the name by stripping only
           // the first path component, which is wrong for slash-named remotes.
-          await run(root, ['switch', '-c', local, '--track', '--', ref]);
+          await switchBranch(root, ['-c', local, '--track', '--', ref]);
         }
         return { ok: true, environment: await freshEnvironment(root) };
       } catch (err) {
@@ -182,7 +185,7 @@ async function checkout(dir, { ref, allowDirty = false } = {}) {
   }
 
   try {
-    await run(root, ['switch', '--', ref]);
+    await switchBranch(root, ['--', ref]);
     return { ok: true, environment: await freshEnvironment(root) };
   } catch (err) {
     // `switch` refuses non-branch refs, so detach for tags/sha. `--detach`
@@ -191,7 +194,7 @@ async function checkout(dir, { ref, allowDirty = false } = {}) {
     // flag (e.g. `-f`) from being parsed as an option and silently discarding
     // working-tree changes.
     try {
-      await run(root, ['switch', '--detach', '--', ref]);
+      await switchBranch(root, ['--detach', '--', ref]);
       return { ok: true, environment: await freshEnvironment(root) };
     } catch {
       return { ok: false, reason: 'git_error', message: sanitizeGitError(err.message) };

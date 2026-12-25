@@ -1,26 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createPowerTier, resolvePowerTier } = require('./powerTier.cjs');
+const { createPowerTier } = require('./powerTier.cjs');
 
 test('visibility and battery resolve the power tier, and changes notify listeners', () => {
-  assert.equal(
-    resolvePowerTier({ windowVisible: true, documentVisible: true, onBattery: true }),
-    'interactive',
-  );
-  assert.equal(
-    resolvePowerTier({ windowVisible: true, documentVisible: false, onBattery: false }),
-    'hidden',
-  );
-  assert.equal(
-    resolvePowerTier({ windowVisible: false, documentVisible: true, onBattery: true }),
-    'low-power',
-  );
-  assert.equal(
-    resolvePowerTier({ windowVisible: false, documentVisible: true, onBattery: false }),
-    'hidden',
-  );
-
   const events = [];
   const power = createPowerTier();
   power.onChange((tier) => events.push(tier));

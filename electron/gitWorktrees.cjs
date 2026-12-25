@@ -1,23 +1,16 @@
 const path = require('node:path');
-const os = require('node:os');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const { run, tryRun, sanitizeGitError } = require('./gitCommand.cjs');
-const {
-  expandHome,
-  isWithin,
-  repoRootOf,
-  cachedRead,
-  invalidateReads,
-} = require('./gitRepository.cjs');
+const { WRITE_TIMEOUT, run, tryRun, sanitizeGitError } = require('./gitCommand.cjs');
+const { expandHome, repoRootOf, cachedRead, invalidateReads } = require('./gitRepository.cjs');
 const { rememberBase, resolvesToCommit, worktreeCleanupSafety } = require('./gitEnvironment.cjs');
 const { validBranchName } = require('./gitBranches.cjs');
 const { instanceIdentity, isInstanceId } = require('./instanceIdentity.cjs');
 
 const WORKTREE_ADD_TIMEOUT = 45000;
-// A checkout with its packages installed takes a while to delete, and killing
-// Git halfway leaves it broken.
-const WORKTREE_REMOVE_TIMEOUT = 120000;
+// The sidecar's shutdown (sidecar.cjs) waits only this long for a committed
+// removal of a temporary checkout.
+const TEMPORARY_REMOVE_TIMEOUT = 6000;
 
 const TEMPORARY_WORKTREE_MARKER = 'droidex-temporary';
 
@@ -157,20 +150,6 @@ async function ensureDefaultWorktreeIgnored(root) {
   }
 }
 
-// A custom worktree location is user-typed, so keep it inside places a checkout
-// plausibly lives: the repo itself, its parent (sibling worktrees), or the home
-// directory. Anything else (e.g. /etc, /tmp planted by a hostile renderer) is
-// rejected, as is nesting inside the .git dir where it would corrupt the repo.
-function allowedWorktreeTarget(root, target) {
-  const resolved = path.resolve(target);
-  if (isWithin(path.join(root, '.git'), resolved)) return false;
-  return (
-    isWithin(root, resolved) ||
-    isWithin(path.dirname(root), resolved) ||
-    isWithin(os.homedir(), resolved)
-  );
-}
-
 async function createWorktree(dir, options = {}) {
   const root = await repoRootOf(dir);
   if (!root) return { ok: false, reason: 'not_a_repo' };
@@ -178,7 +157,6 @@ async function createWorktree(dir, options = {}) {
   const branch = options.branch;
   const base = options.base;
   const newBranch = options.newBranch ?? false;
-  const location = options.location;
   const worktreeName = detached ? sanitizeSegment(options.name) : branch;
   if (detached) {
     if (!worktreeName || worktreeName === '.' || worktreeName === '..')
@@ -188,46 +166,25 @@ async function createWorktree(dir, options = {}) {
   } else if (!validBranchName(branch)) {
     return { ok: false, reason: 'invalid_name', message: `Invalid branch name "${branch ?? ''}"` };
   }
-  // A relative custom location must resolve against the repo root (where git
-  // creates it), not the Electron process cwd — otherwise the existence check,
-  // the actual creation, and the returned path could all refer to different
-  // directories, missing collisions and starting the chat at the wrong cwd.
-  let target = location
-    ? path.resolve(root, expandHome(location))
-    : detached
-      ? detachedWorktreeLocation(root, worktreeName)
-      : defaultWorktreeLocation(root, worktreeName);
-  if (location) {
-    if (!allowedWorktreeTarget(root, target))
-      return {
-        ok: false,
-        reason: 'invalid_location',
-        message: 'Worktree location must be inside the repo, next to it, or in your home folder',
-      };
-    if (fs.existsSync(target)) return { ok: false, reason: 'exists', path: target };
-  } else {
-    // Default-location worktrees auto-suffix so a second worktree for the same
-    // branch (or a leftover directory) never collides — keeps the flow workable.
-    // Both kinds claim the whole `.worktrees/<name>` directory, so a temporary
-    // checkout never lands inside a persistent worktree of the same name.
-    for (let n = 2; fs.existsSync(detached ? path.dirname(target) : target); n++) {
-      target = detached
-        ? detachedWorktreeLocation(root, `${worktreeName}-${String(n)}`)
-        : `${defaultWorktreeLocation(root, worktreeName)}-${String(n)}`;
-    }
+  let target = detached
+    ? detachedWorktreeLocation(root, worktreeName)
+    : defaultWorktreeLocation(root, worktreeName);
+  // Auto-suffix so a second worktree for the same branch (or a leftover
+  // directory) never collides, which keeps the flow workable. Both kinds claim
+  // the whole `.worktrees/<name>` directory, so a temporary checkout never
+  // lands inside a persistent worktree of the same name.
+  for (let n = 2; fs.existsSync(detached ? path.dirname(target) : target); n++) {
+    target = detached
+      ? detachedWorktreeLocation(root, `${worktreeName}-${String(n)}`)
+      : `${defaultWorktreeLocation(root, worktreeName)}-${String(n)}`;
   }
   try {
-    // Ignore `.worktrees/` whenever the target lives there, even if the caller
-    // passed the default path explicitly as `location` — otherwise it would
-    // surface as untracked in the original checkout.
-    const defaultRoot = path.join(root, '.worktrees') + path.sep;
-    if (path.resolve(target).startsWith(defaultRoot)) await ensureDefaultWorktreeIgnored(root);
+    await ensureDefaultWorktreeIgnored(root);
     await fsp.mkdir(path.dirname(target), { recursive: true });
     // Only fork a new worktree branch from a base that resolves to a commit
     // (mirrors createBranch); an unborn base ref would fail.
     const baseRef = newBranch && (await resolvesToCommit(root, base)) ? base : null;
-    // `--` ends option parsing so a user-editable target path (e.g. a relative
-    // `-wt`) or ref can never be read as a git option.
+    // `--` ends option parsing so a ref can never be read as a git option.
     const args = detached
       ? ['worktree', 'add', '--detach', '--', target, base]
       : newBranch
@@ -262,7 +219,7 @@ async function createWorktree(dir, options = {}) {
 
 async function removeWorktree(
   dir,
-  { path: target, force = false, deleteBranch = false, timeout } = {},
+  { path: target, force = false, deleteBranch = false, timeout = WRITE_TIMEOUT } = {},
   beforeRemove,
   checkProcesses,
 ) {
@@ -270,10 +227,9 @@ async function removeWorktree(
   if (!root) return { ok: false, reason: 'not_a_repo' };
   if (!target)
     return { ok: false, reason: 'invalid_worktree', message: 'No worktree path specified' };
-  // Resolve the target against the repo root (matching how createWorktree
-  // resolves relative locations) and validate it is a registered linked
-  // worktree — never the main worktree — so a compromised renderer cannot
-  // remove arbitrary directories or wipe the primary checkout.
+  // Validate the target is a registered linked worktree, never the main
+  // worktree, so a compromised renderer cannot remove arbitrary directories or
+  // wipe the primary checkout.
   const resolvedTarget = path.resolve(root, expandHome(target));
   const registered = await worktrees(root);
   const match = registered.find((wt) => wt.path && path.resolve(wt.path) === resolvedTarget);
@@ -344,12 +300,7 @@ async function removeFinishedWorktree(dir, target, beforeRemove, checkProcesses)
     const now = (await worktrees(dir, { live: true })).find((entry) => entry.path === target);
     return now !== undefined && !(await finishedWorktree(now)).keep;
   };
-  return removeWorktree(
-    dir,
-    { path: target, timeout: WORKTREE_REMOVE_TIMEOUT },
-    beforeRemove,
-    isFree,
-  );
+  return removeWorktree(dir, { path: target }, beforeRemove, isFree);
 }
 
 // The sidecar supplies the final fence: no async work may separate admission
@@ -371,7 +322,12 @@ async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses
   // fenced once Git unlinks its own `.git`. That layout is never removed.
   if (await pathEntryExists(path.join(path.dirname(realTarget), '.git')))
     return { ok: false, reason: 'unsafe' };
-  return removeWorktree(dir, { path: target, force: false }, beforeRemove, checkProcesses);
+  return removeWorktree(
+    dir,
+    { path: target, timeout: TEMPORARY_REMOVE_TIMEOUT },
+    beforeRemove,
+    checkProcesses,
+  );
 }
 
 function pathEntryExists(target) {
@@ -488,11 +444,8 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
 
 module.exports = {
   worktrees,
-  isManagedTemporaryCheckoutRoot,
   temporaryWorktreeAdmissionBlocked,
-  temporaryWorktreeOwnershipSync,
   sanitizeSegment,
-  allowedWorktreeTarget,
   createWorktree,
   removeWorktree,
   finishedWorktree,
