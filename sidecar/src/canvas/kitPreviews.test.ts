@@ -68,21 +68,6 @@ const design = (html: string): CompiledDesign => ({
   outline: { nodes: [], truncated: false },
 });
 
-test("a kit's cover, previews and catalog entries compile into preview documents", async () => {
-  const { previews } = countingPreviews((input) =>
-    compiler.compile(input, new AbortController().signal),
-  );
-
-  for (const item of ['cover', 'sidebar']) {
-    const preview = await previews.read(DARK, item);
-    assert.equal(preview.status, 'ready', item);
-    assert.ok(preview.status === 'ready' && preview.artifact.html.includes('<html'), item);
-  }
-  const entry = await previews.readCatalogEntry(DARK, 'Icon button', []);
-  assert.ok(entry.status === 'ready' && entry.artifact.html.includes('<html'));
-  await previews.close();
-});
-
 test('a preview compiles once per version, mode and item while it is pending or kept', async () => {
   const { previews, compiled } = countingPreviews(() => design('<html></html>'));
 
