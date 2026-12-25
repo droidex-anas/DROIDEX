@@ -8,254 +8,172 @@ const {
   writeJsonFile,
 } = require('./preferenceFile.cjs');
 
-// Anonymous installation counting.
+// Anonymous usage counting: one `app_active` event per installation on each day
+// it is used, sent to PostHog. Daily, weekly and monthly users, new
+// installations and versions in use are all read from that one event.
 //
-// The only identifier is a random UUID minted on the first launch that reaches
-// this module and kept in userData, so it survives restarts and updates. It is
-// never derived from hardware, account, username, or network identity: two
-// machines that install the same build share nothing, and the same machine
-// reinstalling over a preserved userData keeps counting as one installation.
-//
-// Telemetry is reported by the renderer through Datadog RUM. This module owns
-// the parts the renderer must not decide for itself: whether reporting is
-// allowed at all, the identifier, and the small fixed set of build facts that
-// may accompany an event.
+// The only identifier is a random UUID kept in userData. It is never derived
+// from hardware, account, username or network identity.
 
-const USAGE_ANALYTICS_DEFAULT = true;
 const INSTALLATION_FILENAME = 'usage-analytics.json';
 const PREFERENCE_FILENAME = 'usage-analytics-preferences.json';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const INVALID_PREFERENCE_MESSAGE =
-  'Usage analytics preference is invalid. Toggle it again in Settings.';
-const OPTED_OUT_MESSAGE = 'Usage analytics was turned off during this launch.';
+const SEND_TIMEOUT_MS = 10_000;
 
-// Files an earlier run leaves in userData. Seeing one means an existing user
-// updated into an instrumented build rather than a new installation. This build
-// writes diagnostics.json itself during startup, so the check has to run before
-// that: see notePriorInstall().
+// Files an earlier run leaves in userData. Seeing one means someone who already
+// used DROIDEX updated into a build that counts, not a new installation.
 const EXISTING_INSTALL_MARKERS = ['diagnostics.json', 'onboarding.json', 'chats'];
 
-const DISABLED = Object.freeze({ enabled: false });
+function createUsageAnalytics({
+  app,
+  projectKey,
+  host,
+  logError,
+  fs: fileSystem = fs,
+  exists = existsSync,
+  fetch: send = fetch,
+  env = process.env,
+  now = () => new Date(),
+}) {
+  const userDataFile = (name) => path.join(app.getPath('userData'), name);
+  const isConfigured = Boolean(projectKey && host) && !isTurnedOffByEnvironment(env);
+  let hadEarlierRun = false;
+  let reportedDay = null;
+  let optOut = new AbortController();
+  // Reports and preference changes touch the same files, so they take turns.
+  let work = Promise.resolve();
 
-function createUsageAnalytics(options) {
-  const app = options.app;
-  const config = options.config || {};
-  const fileSystem = options.fs || fs;
-  const randomUUID = options.randomUUID || crypto.randomUUID;
-  const env = options.env || process.env;
-  const exists = options.exists || existsSync;
-  let installationPromise = null;
-  let priorInstall = null;
-  // Set the moment the user opts out, so work already under way stops instead
-  // of writing the identifier back after the file has been deleted.
-  let optedOut = false;
-  let fileWork = Promise.resolve();
-
-  /**
-   * Runs everything that touches the installation file one after another. Opting
-   * out deletes that file, and without this a write still in flight could land
-   * after the delete and leave the identifier on disk.
-   */
-  function queueFileWork(work) {
-    const done = fileWork.then(work, work);
-    fileWork = done.then(ignore, ignore);
+  function inTurn(task) {
+    const done = work.then(task);
+    work = done.catch(() => undefined);
     return done;
   }
 
-  /** Snapshot whether an earlier run left files behind. Call before anything this run writes to userData. */
+  /** Call before this run writes anything to userData. */
   function notePriorInstall() {
-    priorInstall ??= EXISTING_INSTALL_MARKERS.some((marker) =>
-      exists(path.join(app.getPath('userData'), marker)),
-    );
-  }
-
-  function installationFilePath() {
-    return path.join(app.getPath('userData'), INSTALLATION_FILENAME);
-  }
-
-  function preferenceFilePath() {
-    return path.join(app.getPath('userData'), PREFERENCE_FILENAME);
+    hadEarlierRun = EXISTING_INSTALL_MARKERS.some((marker) => exists(userDataFile(marker)));
   }
 
   function preference() {
     return loadBooleanPreference({
-      filePath: preferenceFilePath(),
+      filePath: userDataFile(PREFERENCE_FILENAME),
       fs: fileSystem,
-      fallback: USAGE_ANALYTICS_DEFAULT,
-      invalidMessage: INVALID_PREFERENCE_MESSAGE,
+      fallback: true,
+      invalidMessage: 'Usage analytics preference is invalid. Toggle it again in Settings.',
     });
   }
 
   async function setEnabled(enabled) {
     if (typeof enabled !== 'boolean')
       throw new Error('Usage analytics preference must be boolean.');
-    optedOut = !enabled;
-    await saveBooleanPreference({ filePath: preferenceFilePath(), enabled, fs: fileSystem });
-    installationPromise = null;
-    if (!enabled) {
-      await queueFileWork(async () => {
-        try {
-          await fileSystem.unlink(installationFilePath());
-        } catch (error) {
-          if (error?.code !== 'ENOENT') throw error;
-        }
+    // Applies at once: cuts off a report that is on its way or waiting its turn.
+    if (enabled) optOut = new AbortController();
+    else optOut.abort();
+    await inTurn(async () => {
+      await saveBooleanPreference({
+        filePath: userDataFile(PREFERENCE_FILENAME),
+        enabled,
+        fs: fileSystem,
       });
-    }
+      if (enabled) return;
+      reportedDay = null;
+      // Someone who turns counting off and on again is not a new installation.
+      hadEarlierRun = true;
+      await fileSystem.unlink(userDataFile(INSTALLATION_FILENAME)).catch((error) => {
+        if (error?.code !== 'ENOENT') throw error;
+      });
+    });
+    if (enabled) void reportActive();
     return { enabled };
   }
 
-  function installation() {
-    if (optedOut) return Promise.reject(new Error(OPTED_OUT_MESSAGE));
-    notePriorInstall();
-    installationPromise ??= queueFileWork(() => {
-      if (optedOut) throw new Error(OPTED_OUT_MESSAGE);
-      return loadOrCreateInstallation({
-        filePath: installationFilePath(),
-        priorInstall,
-        randomUUID,
-        fs: fileSystem,
-        now: options.now,
-      });
-    });
-    return installationPromise;
+  /**
+   * Counts this installation as used today. Runs whenever a window gets focus,
+   * so an app left open for a week counts on the days someone returns to it. A
+   * report that fails is tried again at the next focus. Never rejects.
+   */
+  async function reportActive() {
+    if (!isConfigured || reportedDay === localDay(now())) return;
+    try {
+      await inTurn(sendToday);
+    } catch (error) {
+      if (error?.name !== 'AbortError') logError('Daily usage report skipped', error);
+    }
   }
 
-  /**
-   * The payload the renderer needs to start Datadog RUM, or `{ enabled: false }`
-   * when this build must stay silent. Never rejects: telemetry that cannot be
-   * configured is telemetry that is simply not sent.
-   */
-  async function bootstrap() {
-    try {
-      if (!app.isPackaged) return DISABLED;
-      if (isOptedOutByEnvironment(env)) return DISABLED;
-      if (!config.applicationId || !config.clientToken || !config.site) return DISABLED;
-      if (!(await preference()).enabled) return DISABLED;
-      const record = await installation();
-      // The user can have opted out while the identifier was being read.
-      if (optedOut) return DISABLED;
-      return {
-        enabled: true,
-        applicationId: config.applicationId,
-        clientToken: config.clientToken,
-        site: config.site,
-        version: app.getVersion(),
-        installationId: record.installationId,
-        // Until the report is recorded, every launch retries it, including launches
-        // after one that minted the ID and quit before recording.
-        firstLaunch: !record.firstLaunchReportedAt,
-        installOrigin: record.origin,
-        context: buildContext(app, config, options),
+  async function sendToday() {
+    const day = localDay(now());
+    if (reportedDay === day || !(await preference()).enabled) return;
+    const installation = await loadInstallation();
+    if (installation.lastActiveDay !== day) {
+      await post(installation);
+      const sent = {
+        ...installation,
+        firstLaunchReportedAt: installation.firstLaunchReportedAt ?? now().toISOString(),
+        lastActiveDay: day,
       };
-    } catch (error) {
-      options.logError?.('Usage analytics bootstrap skipped', error);
-      return DISABLED;
+      await writeJsonFile(fileSystem, userDataFile(INSTALLATION_FILENAME), sent);
     }
+    reportedDay = day;
   }
 
-  /**
-   * Records that `install_first_launch` was handed to the SDK, so later
-   * launches stop reporting it. A launch that quits before this runs leaves the
-   * marker unset and the next launch reports it again.
-   */
-  async function markFirstLaunchReported() {
+  async function loadInstallation() {
+    const filePath = userDataFile(INSTALLATION_FILENAME);
     try {
-      const record = await installation();
-      if (record.firstLaunchReportedAt) return { recorded: true };
-      const reportedAt = (options.now?.() ?? new Date()).toISOString();
-      const reported = { ...record, firstLaunchReportedAt: reportedAt };
-      await queueFileWork(async () => {
-        if (optedOut) throw new Error(OPTED_OUT_MESSAGE);
-        await writeInstallation(fileSystem, installationFilePath(), reported);
-        installationPromise = Promise.resolve(reported);
-      });
-      return { recorded: true };
-    } catch (error) {
-      options.logError?.('Usage analytics first-launch marker skipped', error);
-      return { recorded: false };
+      const stored = JSON.parse(await fileSystem.readFile(filePath, 'utf8'));
+      if (stored?.version === 1 && UUID_PATTERN.test(stored.installationId)) return stored;
+    } catch {
+      // A missing or malformed record is replaced below.
     }
+    const created = {
+      version: 1,
+      installationId: crypto.randomUUID(),
+      origin: hadEarlierRun ? 'existing_install' : 'new_install',
+      createdAt: now().toISOString(),
+    };
+    // Saved before the first report, so a retry counts the same installation.
+    await writeJsonFile(fileSystem, filePath, created);
+    return created;
+  }
+
+  async function post(installation) {
+    const response = await send(new URL('/i/v0/e/', host), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.any([optOut.signal, AbortSignal.timeout(SEND_TIMEOUT_MS)]),
+      body: JSON.stringify({
+        api_key: projectKey,
+        event: 'app_active',
+        distinct_id: installation.installationId,
+        properties: {
+          app_version: app.getVersion(),
+          platform: process.platform,
+          architecture: process.arch,
+          new_install: installation.origin === 'new_install' && !installation.firstLaunchReportedAt,
+          // No profile for the installation and no location from its IP address.
+          $process_person_profile: false,
+          $geoip_disable: true,
+        },
+      }),
+    });
+    if (!response.ok) throw new Error(`PostHog answered ${String(response.status)}.`);
   }
 
   function registerIpc(desktopIpc) {
-    desktopIpc.handle('usage-analytics-bootstrap', bootstrap);
-    desktopIpc.handle('usage-analytics-first-launch-reported', markFirstLaunchReported);
     desktopIpc.handle('usage-analytics-preference-get', preference);
-    desktopIpc.handle('usage-analytics-preference-set', async ({ enabled }) => {
-      return setEnabled(enabled);
-    });
+    desktopIpc.handle('usage-analytics-preference-set', ({ enabled }) => setEnabled(enabled));
   }
 
-  return {
-    registerIpc,
-    bootstrap,
-    markFirstLaunchReported,
-    notePriorInstall,
-    preference,
-    setEnabled,
-  };
+  return { registerIpc, notePriorInstall, preference, setEnabled, reportActive };
 }
 
-function buildContext(app, config, options) {
-  return {
-    app_version: app.getVersion(),
-    platform: options.platform || process.platform,
-    architecture: options.arch || process.arch,
-    distribution_channel: normalizeChannel(config.distributionChannel),
-  };
+function localDay(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-');
 }
 
-/**
- * `release` is stamped only by the signed release workflow. Every other
- * packaged build — a maintainer's local `npm run dist:mac`, an unsigned
- * preview, a one-off — reports `local`, so dashboards can count real users
- * without counting the people building the app.
- */
-function normalizeChannel(value) {
-  return value === 'release' ? 'release' : 'local';
-}
-
-function ignore() {}
-
-function isOptedOutByEnvironment(env) {
+function isTurnedOffByEnvironment(env) {
   const value = env.DROIDEX_DISABLE_USAGE_ANALYTICS;
   return value === '1' || value === 'true';
-}
-
-async function loadOrCreateInstallation(options) {
-  try {
-    const parsed = JSON.parse(await options.fs.readFile(options.filePath, 'utf8'));
-    if (parsed?.version === 1 && UUID_PATTERN.test(parsed.installationId)) {
-      return {
-        installationId: parsed.installationId,
-        origin: parsed.origin === 'existing_install' ? 'existing_install' : 'new_install',
-        createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : undefined,
-        firstLaunchReportedAt:
-          typeof parsed.firstLaunchReportedAt === 'string'
-            ? parsed.firstLaunchReportedAt
-            : undefined,
-      };
-    }
-  } catch {
-    // A missing or malformed record is replaced by a fresh installation below.
-  }
-  const record = {
-    installationId: options.randomUUID(),
-    origin: options.priorInstall ? 'existing_install' : 'new_install',
-    createdAt: (options.now?.() ?? new Date()).toISOString(),
-  };
-  await writeInstallation(options.fs, options.filePath, record);
-  return record;
-}
-
-function writeInstallation(fileSystem, filePath, record) {
-  const payload = {
-    version: 1,
-    installationId: record.installationId,
-    origin: record.origin,
-    createdAt: record.createdAt,
-  };
-  if (record.firstLaunchReportedAt) payload.firstLaunchReportedAt = record.firstLaunchReportedAt;
-  return writeJsonFile(fileSystem, filePath, payload);
 }
 
 module.exports = { createUsageAnalytics };

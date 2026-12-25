@@ -1,6 +1,8 @@
-# Sentry instrumentation guide
+# Instrumentation guide
 
-The canonical implementation is `electron/diagnostics.cjs`.
+Sentry lives in `electron/diagnostics.cjs`, described below. The daily PostHog
+event lives in `electron/usageAnalytics.cjs`, described in
+`docs/deployment-observability.md`.
 
 ## Startup order
 
@@ -20,11 +22,10 @@ The canonical implementation is `electron/diagnostics.cjs`.
 - Default PII: disabled
 - Breadcrumbs: disabled
 - Performance tracing: disabled
-- Product analytics events: none
+- Product analytics events: none; those go to PostHog
 
-Do not use `captureMessage` as an analytics `track` substitute. Add a dedicated
-analytics destination and update the tracking plan before instrumenting feature
-usage.
+Do not use `captureMessage` as an analytics `track` substitute. Update the
+tracking plan before adding an event to PostHog.
 
 Automatic crash intake uses the Sentry Electron default integrations. It can
 include exception stacks, technical contexts, and native minidumps containing

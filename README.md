@@ -152,10 +152,11 @@ Release builds send two kinds of data, and you can turn off each one under
 
 - **Crash reports**, so bugs get fixed. They include crash details and device
   and runtime information, tied to a random local ID.
-- **Anonymous usage analytics**, so we know how many installations are active.
-  They include a random installation ID, the app version, your platform and
-  architecture, and the release channel. The analytics service also sees the IP
-  address the request comes from and the approximate location it resolves to.
+- **Anonymous usage analytics**, so we know how many people use DROIDEX. On each
+  day you open or return to it, the app sends a random installation ID, the app version,
+  your platform and architecture, and whether the installation is new. The
+  counting service, PostHog, also sees the IP address the request comes from,
+  and is told not to look up a location from it.
 
 DROIDEX never sends your prompts, messages, file contents, repository names, or
 paths. Reports you send with `/bug` or `/feedback` go out only when you submit
