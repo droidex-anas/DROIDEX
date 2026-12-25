@@ -417,7 +417,10 @@ export function sessionManagerInteractions(manager: SessionManager): BotInteract
       return { cwd: chat.cwd, isPlanning: chat.interactionMode === 'spec' };
     },
     note: (id, text) => {
-      manager.timeline.appendStatus(id, text);
+      // What it tells of is done, so a line that cannot be kept holds nothing up.
+      manager.appendStoredStatus(id, text, { newSetting: true }).catch((error: unknown) => {
+        console.error('Bot could not leave a line in a chat', error);
+      });
     },
     isQuestionPending: (id, requestId) => interactions.isQuestionPending(id, requestId),
     answerQuestion: (id, requestId, answers, deliveryId, isCurrent) =>

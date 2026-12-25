@@ -165,3 +165,12 @@ test("only the user's own open chats are theirs to hand over, never Bot's or a P
     [mine],
   );
 });
+
+test("a line Bot leaves in a chat is stored there and stays in sight when the turn's work folds", () => {
+  const left: unknown[] = [];
+  const { note } = sessionManagerInteractions({
+    appendStoredStatus: (...row: unknown[]) => Promise.resolve(void left.push(row)),
+  } as unknown as SessionManager);
+  note(mine, 'Bot allowed this step for you.');
+  assert.deepEqual(left, [[mine, 'Bot allowed this step for you.', { newSetting: true }]]);
+});

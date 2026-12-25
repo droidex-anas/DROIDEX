@@ -88,8 +88,9 @@ export interface TranscriptEvent {
   // DROIDEX (Factory Droid's own PR auto-fix), shown with the PR, not in the feed.
   pullRequestUpdate?: PullRequestUpdate;
   modelSwitch?: ModelSwitch;
-  // On a 'status' row: the user's own message changed a setting, so the row
-  // stays in sight when its turn folds.
+  // On a 'status' row: something the user asked for changed here, a setting by
+  // their own message or a step that Bot answered for them, so the row stays in
+  // sight when its turn folds.
   newSetting?: true;
   errorKind?: 'usage_limit';
   resetsAt?: number;
