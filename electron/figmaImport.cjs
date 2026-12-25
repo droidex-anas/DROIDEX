@@ -17,6 +17,7 @@ const MAX_DEPTH = 48;
 const MAX_PICTURES = 200;
 const MAX_IMAGES = 50;
 const RENDER_BATCH = 50;
+const DOWNLOADS_AT_ONCE = 8;
 
 const FRAME_TYPES = new Set([
   'FRAME',
@@ -127,23 +128,15 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
     const rendered = await api(
       `/images/${fileKey}?ids=${encodeURIComponent(batch.join(','))}&format=svg`,
     );
-    for (const id of batch) {
-      const url = rendered?.images?.[id];
-      const svg = typeof url === 'string' ? await download(request, url, signal) : null;
-      // An empty vector renders nothing; a huge one is left out like a huge photo.
-      if (svg === null) continue;
+    for await (const [id, svg] of downloads(request, batch, rendered?.images, signal))
       pictureAssets.set(id, (await importImage('figma.svg', svg)).assetId);
-    }
   }
 
   const imageAssets = new Map();
   if (plan.imageRefs.size > 0) {
     const fills = await api(`/files/${fileKey}/images`);
-    for (const ref of plan.imageRefs) {
-      const url = fills?.meta?.images?.[ref];
-      if (typeof url !== 'string') continue;
-      const bytes = await download(request, url, signal);
-      if (bytes === null) continue;
+    const refs = [...plan.imageRefs];
+    for await (const [ref, bytes] of downloads(request, refs, fills?.meta?.images, signal)) {
       const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[
         imageMediaType(bytes)
       ];
@@ -419,6 +412,21 @@ function hex(color, opacity) {
 }
 
 /** The response's bytes, or null once they pass the canvas's image limit. */
+// Each key's file, in order. A key with no address (an empty vector renders
+// nothing) or with a huge file is left out.
+async function* downloads(request, keys, urls, signal) {
+  for (let start = 0; start < keys.length; start += DOWNLOADS_AT_ONCE) {
+    const batch = keys.slice(start, start + DOWNLOADS_AT_ONCE);
+    const files = await Promise.all(
+      batch.map((key) =>
+        typeof urls?.[key] === 'string' ? download(request, urls[key], signal) : null,
+      ),
+    );
+    for (const [index, key] of batch.entries())
+      if (files[index] !== null) yield [key, files[index]];
+  }
+}
+
 async function download(request, url, signal) {
   const response = await call(request, url, { signal });
   if (!response.ok || !response.body) throw unreachable();
