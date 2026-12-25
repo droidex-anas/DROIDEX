@@ -230,16 +230,25 @@ function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: ChatNotice }) {
         }}
         className="flex w-full items-start gap-2 rounded-lg py-3 pl-3.5 pr-11 text-left transition-colors hover:bg-text/5"
       >
-        <span className="mt-px flex size-icon-md shrink-0 items-center justify-center">
-          {chat.status ? (
-            <ActivityStatusGlyph status={chat.status} />
-          ) : (
-            <ModelIcon provider={PROVIDER_MARKS[chat.provider]} size={16} />
-          )}
-        </span>
+        {'face' in chat.from ? (
+          chat.from.face
+        ) : (
+          <span className="mt-px flex size-icon-md shrink-0 items-center justify-center">
+            {chat.status ? (
+              <ActivityStatusGlyph status={chat.status} />
+            ) : (
+              <ModelIcon provider={PROVIDER_MARKS[chat.from.provider]} size={16} />
+            )}
+          </span>
+        )}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-strong text-primary">{t.message}</span>
-          <span className="mt-0.5 line-clamp-2 break-words text-label text-secondary">
+          <span
+            className={cn(
+              'mt-0.5 break-words text-label text-secondary',
+              'face' in chat.from ? 'line-clamp-3' : 'line-clamp-2',
+            )}
+          >
             {chat.body}
           </span>
         </span>

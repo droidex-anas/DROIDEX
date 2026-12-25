@@ -58,6 +58,12 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
     if (entry.action && !entry.action.acts) entry.action.isAgents = false;
   }
 
+  // The page changed hands, so what it raises next is the user's, also in the
+  // middle of a step.
+  function handedOver(entry) {
+    if (entry.action) entry.action.isAgents = false;
+  }
+
   function isAgents(entry) {
     return Boolean(entry.action?.isAgents) && Date.now() < entry.action.until;
   }
@@ -173,7 +179,17 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
     return entry.notes.splice(0);
   }
 
-  return { during, userActed, watch, watchDownloads, refusePopup, becameDownload, told, toldLate };
+  return {
+    during,
+    userActed,
+    handedOver,
+    watch,
+    watchDownloads,
+    refusePopup,
+    becameDownload,
+    told,
+    toldLate,
+  };
 }
 
 // Keeps a line for the agent's next answer, which may be the next step's.

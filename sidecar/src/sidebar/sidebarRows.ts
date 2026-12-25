@@ -32,6 +32,7 @@ export interface SidebarRow {
   label: string;
   onScreen?: true;
   pinned?: true;
+  archived?: true;
   permission?: { title: string; detail: string };
   question?: { requestId: string; questions: SessionQuestion['questions'] };
 }
@@ -54,15 +55,17 @@ const PERMISSION_DETAIL_CHARS = 2_000;
 /**
  * The chats the sidebar shows, or those of `appSessionIds` it shows, and those
  * of `appSessionIds` it knows but hides (archived, deleted or never listed).
+ * `withArchived` counts the archived ones as shown.
  */
-export function sidebarRows(host: SidebarRowsHost, appSessionIds?: string[]) {
+export function sidebarRows(host: SidebarRowsHost, appSessionIds?: string[], withArchived = false) {
   const rows: SidebarRow[] = [];
   const hidden: string[] = [];
   const wanted = appSessionIds && new Set(appSessionIds);
   const chats = host.listChats().filter((chat) => !wanted || wanted.has(chat.appSessionId));
   for (const chat of chats) {
     const organization = host.organization(chat.appSessionId);
-    if (isListed(chat) && !isHidden(organization)) rows.push(row(host, chat, organization));
+    const isShown = withArchived ? organization?.deletedAt === undefined : !isHidden(organization);
+    if (isListed(chat) && isShown) rows.push(row(host, chat, organization));
     else if (appSessionIds) hidden.push(chat.appSessionId);
   }
   return { rows, hidden };
@@ -94,6 +97,7 @@ function row(
   };
   if (host.onScreen(id)) result.onScreen = true;
   if (organization?.pinnedAt !== undefined) result.pinned = true;
+  if (organization?.archivedAt !== undefined) result.archived = true;
   const permission = host.pendingApproval(id);
   if (permission)
     result.permission = {

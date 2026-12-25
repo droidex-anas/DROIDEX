@@ -27,6 +27,7 @@ function createDesktopApi({ invoke, on }) {
         body,
         silent: options?.silent === true,
         appSessionId: typeof options?.appSessionId === 'string' ? options.appSessionId : undefined,
+        picture: typeof options?.picture === 'string' ? options.picture : undefined,
       }),
     onNotificationActivate: (handler) => on('notification-activate', handler),
     readPendingNotificationSession: () => invoke('notification-read-pending'),

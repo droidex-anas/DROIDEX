@@ -20,7 +20,11 @@ function createBrowser() {
         setPermissionCheckHandler: (handler) => (ses.check = handler),
         setPermissionRequestHandler: (handler) => (ses.request = handler),
         on() {},
-        webRequest: { onSendHeaders() {}, onCompleted() {}, onErrorOccurred() {} },
+        webRequest: {
+          onSendHeaders: (_filter, handler) => (ses.requestSent = handler),
+          onCompleted: (_filter, handler) => (ses.requestDone = handler),
+          onErrorOccurred() {},
+        },
       };
       sessions.set(partition, ses);
       return ses;
@@ -53,6 +57,7 @@ function createBrowser() {
       getType: () => 'webview',
       isDestroyed: () => false,
       getURL: () => guest.url,
+      getTitle: () => 'Page',
       isLoadingMainFrame: () => false,
       navigationHistory: {
         getActiveIndex: () => 0,
@@ -144,6 +149,58 @@ test('a crashed page reports the crash and blocks actions until it is reloaded',
     'reload:https://app.test/',
     'https://app.test/next',
   ]);
+});
+
+test('a page is where it stayed, not where a link would have led', async () => {
+  const { manager, mountGuest } = createBrowser();
+  const guest = mountGuest('tab');
+  await manager.open('tab', 'https://app.test/');
+  guest.emit('will-navigate', { preventDefault() {} }, 'https://app.test/next');
+  assert.equal(manager.handOver('tab', true).url, 'https://app.test/');
+});
+
+test('what the page logs while the user has it is never the agent’s', async () => {
+  const { manager, mountGuest } = createBrowser();
+  const guest = mountGuest('tab');
+  await manager.open('tab', 'https://app.test/');
+  const log = (message) => guest.emit('console-message', { level: 'info', message });
+  log('before');
+  manager.handOver('tab', true);
+  log('signed in as the user');
+  manager.handOver('tab', false);
+  log('after');
+
+  const read = { action: 'console', browserSessionId: 'tab', startBy: Infinity };
+  const { consoleEvents } = await manager.runAgentAction(read);
+  assert.deepEqual(
+    consoleEvents.map(({ message }) => message),
+    ['before', 'after'],
+  );
+});
+
+test('a request the user made is not the agent’s when it is answered after the page is given back', async () => {
+  const { manager, mountGuest, sessions } = createBrowser();
+  mountGuest('tab').id = 7;
+  await manager.open('tab', 'https://app.test/');
+  const [{ requestSent, requestDone }] = sessions.values();
+  const request = (id) => ({ id, webContentsId: 7, url: `https://app.test/${id}` });
+  const send = (id, timestamp) => requestSent({ ...request(id), timestamp });
+  const answer = (id) => requestDone({ ...request(id), timestamp: Date.now(), statusCode: 200 });
+
+  manager.handOver('tab', true);
+  send('sign-in', Date.now() - 1000);
+  manager.handOver('tab', false);
+  send('sign-in', Date.now() + 1); // a redirect goes on under the same id
+  answer('sign-in');
+  send('mine', Date.now() + 1);
+  answer('mine');
+
+  const read = { action: 'network', browserSessionId: 'tab', startBy: Infinity };
+  const { networkEvents } = await manager.runAgentAction(read);
+  assert.deepEqual(
+    networkEvents.map(({ url }) => url),
+    ['https://app.test/mine'],
+  );
 });
 
 test('a page action still waiting on a load does nothing once the browser closes', async () => {

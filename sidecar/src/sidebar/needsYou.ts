@@ -44,7 +44,7 @@ export const needsYouSettleSchema = z.union([
 type Host = Pick<
   SidebarHost,
   | 'summary'
-  | 'isProjectSession'
+  | 'isOwnedSession'
   | 'organization'
   | 'deliver'
   | 'respondToApproval'
@@ -82,7 +82,7 @@ export class NeedsYou {
   /** The chat whose Needs You lists what this chat asks: the chat that started it. */
   parentOf(appSessionId: string): string | undefined {
     const startedBy = this.host.summary(appSessionId)?.startedBy;
-    return startedBy?.by === 'chat' && !this.host.isProjectSession(appSessionId)
+    return startedBy?.by === 'chat' && !this.host.isOwnedSession(appSessionId)
       ? startedBy.appSessionId
       : undefined;
   }
@@ -181,7 +181,7 @@ export class NeedsYou {
         this.restoring.get(id);
       return row && { store, row };
     });
-    if (!found) throw new Error('That item was already answered.');
+    if (!found || this.owned(found.row)) throw new Error('That item was already answered.');
     const { store, row } = found;
     if ((row.ask.kind === 'approval') !== 'decision' in answer)
       throw new Error(
@@ -258,7 +258,7 @@ export class NeedsYou {
       receipt = await this.host.deliver(
         row.source,
         earlierAnswer(row.ask, answers),
-        () => !this.closed && this.answering.has(row.id),
+        () => !this.closed && this.answering.has(row.id) && !this.owned(row),
       );
     } catch (error) {
       this.putBack(store, row);
@@ -362,7 +362,14 @@ export class NeedsYou {
       ...store.all().filter((row) => !this.retiring.has(row.id)),
       ...this.answering.values(),
       ...this.restoring.values(),
-    ].sort((a, b) => a.id - b.id);
+    ]
+      .filter((row) => !this.owned(row))
+      .sort((a, b) => a.id - b.id);
+  }
+
+  /** A row an earlier run kept for a chat a Project or the Bot now owns: neither listed nor answered. */
+  private owned(row: StoredNeedsYou): boolean {
+    return this.host.isOwnedSession(row.parent) || this.host.isOwnedSession(row.source);
   }
 
   private warn(problem: string): void {

@@ -9,7 +9,7 @@
 
 import { Linter } from 'eslint';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
@@ -94,7 +94,10 @@ export function runUiSizesCheck(cwd = process.cwd(), baseRef) {
 
   const defaultBase =
     git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main').trim() || 'HEAD';
-  const base = git('merge-base', baseRef ?? defaultBase, 'HEAD').trim();
+  // A merge being committed already holds what it brings in from the base, so that is not new here.
+  const merging = existsSync(resolve(cwd, git('rev-parse', '--git-path', 'MERGE_HEAD').trim()));
+  const tips = merging ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
+  const base = git('merge-base', baseRef ?? defaultBase, ...tips).trim();
   const list = (...args) =>
     git(...args)
       .split('\0')

@@ -126,10 +126,10 @@ export type WakeRequest =
 
 export type ProjectWake = WakeRequest & { id: string };
 
-/** A wake waiting for a lead turn. Only a `message` is the user's own words. */
+/** A wake waiting for a lead turn. Only a `message` is the user's own words; `bot` is DROIDEX Bot's. */
 export interface LeadWake {
   id: string;
-  kind: 'message' | 'report' | 'time' | 'pull-request';
+  kind: 'message' | 'bot' | 'report' | 'time' | 'pull-request';
   text: string;
   at: number;
   nativeRequest?: { appSessionId: string; requestId: string };

@@ -126,26 +126,27 @@ function createSidecarSupervisor(options) {
     return stopping !== null;
   }
 
-  // A windowless sidecar also waits for the chats a report is about to wake.
-  async function workingSessionCount({ includeReportWakes = false } = {}) {
+  // What closing now would cut off (`working`, `reminders`), and what a sidecar
+  // without windows stays for besides (`wakesDue`).
+  async function workLeft() {
     // A sidecar coming up may resume the agents an earlier run left working.
     if (lifecycle === 'starting' || lifecycle === 'restarting') {
       throw new Error('The sidecar is starting and cannot report its work yet.');
     }
     const info = bridgeInfo;
     const run = activeRun;
-    if (!info || !isLiveChild(child)) return 0;
+    if (!info || !isLiveChild(child)) return { working: 0, wakesDue: 0 };
     const health = await requestHealth({
       port: info.port,
       token: info.token,
       timeoutMs: heartbeatTimeoutMs,
     });
     if (activeRun !== run) throw new Error('The sidecar stopped before reporting its work.');
-    const counts = [health?.workingSessions, includeReportWakes ? health?.reportWakesDue : 0];
-    if (!counts.every((count) => Number.isSafeInteger(count) && count >= 0)) {
+    const { workingSessions: working, reportWakesDue: wakesDue, reminders } = health ?? {};
+    if (![working, wakesDue].every((count) => Number.isSafeInteger(count) && count >= 0)) {
       throw new Error('Sidecar health did not report its working sessions.');
     }
-    return counts[0] + counts[1];
+    return { working, wakesDue, reminders };
   }
 
   function start() {
@@ -521,7 +522,7 @@ function createSidecarSupervisor(options) {
     snapshot,
     subscribe,
     isStopping,
-    workingSessionCount,
+    workLeft,
     async acquireTerminalAdmission(cwd) {
       await getBridgeInfo();
       if (!activeRun) throw new Error('Terminal admission is unavailable.');
@@ -539,7 +540,7 @@ async function defaultRequestHealth({ port, token, timeoutMs }) {
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`Sidecar health returned ${String(response.status)}.`);
-    // The heartbeat needs only HTTP 200; a quit reads workingSessions.
+    // The heartbeat needs only HTTP 200; a quit reads the work left.
     return await response.json();
   } finally {
     clearTimeout(timer);

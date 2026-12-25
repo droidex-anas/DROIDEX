@@ -122,6 +122,7 @@ import {
   ImportSessionLazySurface,
   LazyAgentsWorkspace,
   LazyBackgroundWorkspace,
+  LazyBotChat,
   LazyFilesWorkspace,
   LazyMissionControl,
   LazyPullRequestsView,
@@ -137,12 +138,14 @@ import {
   utilityToolFallback,
 } from './lib/lazySurfaces';
 import { noteComposerNotApplicable, noteFirstMeaningfulShellPaint } from './lib/rendererPerf';
+import { useBotChatRoute } from './components/bots/useBotChatRoute';
 
 const LazyRemoteApprovalPanel = lazy(() =>
   import('./components/RemoteApprovalPanel').then((module) => ({
     default: module.RemoteApprovalPanel,
   })),
 );
+const LazyBotHost = lazy(() => import('./components/bots/BotHost'));
 
 function ContextListIcon({ className }: { className?: string }) {
   return (
@@ -242,6 +245,7 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
+  const botChatOpen = useBotChatRoute();
   const closeImportSession = useCallback(() => {
     dispatch({ type: 'CLOSE_IMPORT_SESSION' });
   }, [dispatch]);
@@ -349,7 +353,8 @@ export default function App() {
   // the visit and it comes back with the chat.
   const fullContentRoute =
     !embedded &&
-    (state.mainView === 'pull-requests' ||
+    (botChatOpen ||
+      state.mainView === 'pull-requests' ||
       state.mainView === 'automations' ||
       state.mainView === 'project' ||
       state.mainView === 'library');
@@ -863,7 +868,11 @@ export default function App() {
                       : `relative min-h-0 flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
                   }`}
                 >
-                  {!embedded && state.mainView === 'pull-requests' ? (
+                  {!embedded && botChatOpen ? (
+                    <Suspense fallback={null}>
+                      <LazyBotChat />
+                    </Suspense>
+                  ) : !embedded && state.mainView === 'pull-requests' ? (
                     <Suspense fallback={<PullRequestsSkeleton />}>
                       <LazyPullRequestsView />
                     </Suspense>
@@ -1347,6 +1356,12 @@ export default function App() {
         <OverPageFiles />
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
+
+        {!embedded && (
+          <Suspense fallback={null}>
+            <LazyBotHost welcome={onboard.ready && !showWizard && !isRemoteClient()} />
+          </Suspense>
+        )}
 
         {/* Every chat's browser page. Last, so the pane's slot is laid out before
           the pages anchored to it. */}

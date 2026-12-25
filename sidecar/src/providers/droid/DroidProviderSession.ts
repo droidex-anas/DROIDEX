@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   factoryReasoningEffort,
   mapAutonomy,
@@ -22,7 +23,6 @@ import { normalizeAutonomy } from '../../values.js';
 import { AUTONOMY_LEVELS, SessionAutonomy } from '../sessionAutonomy.js';
 import { DroidVisuals } from '../../droidVisuals.js';
 import { errMsg } from '../../errors.js';
-import { randomUUID } from 'node:crypto';
 import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
 import { buildDroidTurnMedia, promptWithTurnAttachments } from '../turnAttachments.js';
@@ -35,7 +35,6 @@ import type {
   SteerOutcome,
 } from '../session.js';
 import { UsageLimitError } from '../usageLimit.js';
-import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { droidErrorDetails, droidSessionNotice } from './droidErrors.js';
 import {
   DroidBackgroundProcesses,
@@ -92,8 +91,7 @@ export class DroidProviderSession implements ProviderSession {
     const level = this.permissions.latestAutonomy;
     // A step Droid runs without asking never reaches DROIDEX's own review. At
     // medium that is any command the model itself rates as medium risk.
-    const asksFirst = this.projectRole === 'worker' || (this.autoFix && level === 'high');
-    return mapAutonomy(asksFirst ? 'off' : level);
+    return mapAutonomy(this.gated || (this.autoFix && level === 'high') ? 'off' : level);
   }
 
   constructor(
@@ -104,7 +102,8 @@ export class DroidProviderSession implements ProviderSession {
     private readonly runtime: DroidProcessRuntime,
     autonomy: Autonomy = 'off',
     private readonly droidProfile?: DroidProfile,
-    private readonly projectRole?: ProjectRole['role'],
+    /** Whether DROIDEX decides this session's steps, whatever autonomy it shows. */
+    private readonly gated = false,
   ) {
     this.nativeAutonomy = droid.initResult.settings.autonomyLevel;
     this.permissions = new SessionAutonomy(autonomy, {
@@ -220,6 +219,7 @@ export class DroidProviderSession implements ProviderSession {
       // any, has been read. The chat follows the switch from there, or as the
       // turn ends however it ends.
       this.limitDetail = undefined;
+      const turnId = randomUUID();
       const effectivePrompt = promptWithTurnAttachments(prompt, attachments);
       const media = buildDroidTurnMedia(attachments);
       for (const notice of media.notices) {
@@ -239,6 +239,7 @@ export class DroidProviderSession implements ProviderSession {
       try {
         for await (const event of this.runtime.streamTurn(this.droid, effectivePrompt, {
           includePartialMessages: true,
+          turnId,
           ...(media.images.length > 0 ? { images: media.images } : {}),
           ...(media.files.length > 0 ? { files: media.files } : {}),
         })) {
@@ -248,6 +249,8 @@ export class DroidProviderSession implements ProviderSession {
           // with a result.
           if (event.type === 'error' && droidErrorDetails(event.message).errorKind)
             this.limitDetail ??= event.message;
+          // Droid adds the prompt to its conversation, under the turn's id, only once it takes it up.
+          if (event.type === 'user' && event.message.id === turnId) yield { promptTaken: true };
           const normalizeStartedAt = performance.now();
           const normalized = normalizeStreamEvent(
             this.appSessionId,

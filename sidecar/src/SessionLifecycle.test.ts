@@ -21,6 +21,7 @@ import { SessionModelSettings } from './SessionModelSettings.js';
 import type {
   DelegatedTurnEnd,
   Provider,
+  ProviderOpenInput,
   ProviderResumeInput,
   ProviderProcess,
 } from './providers/session.js';
@@ -33,6 +34,7 @@ import { DevinProvider } from './providers/devin/DevinProvider.js';
 import { devinAcpCli, writeDevinTestCredentials } from './testing/devinAcpCli.js';
 import { SessionContext } from './SessionContext.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
+import { botToolRole, botToolSet } from './bot/botMcpServer.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
 import {
@@ -1815,6 +1817,89 @@ test('scheduled delivery resumes the exact historical provider and waits for a r
   await harness.lifecycle.closeAll();
 });
 
+test('a scheduled delivery reopens a closed chat, prepares it, and sends nothing when that is refused', async () => {
+  const harness = createHarness([summary('prepared-app', 'prepared-provider')]);
+  const provider = queueLoad(harness, 'prepared-provider');
+  const deliver = (refusal?: string) =>
+    harness.lifecycle.deliverScheduled('prepared-app', 'after the change', () => true, {
+      prepare: () => {
+        assert.equal(requireLive(harness, 'prepared-app').session.isClosed, false);
+        assert.deepEqual(provider.prompts, []);
+        return Promise.resolve(refusal);
+      },
+    });
+  assert.deepEqual(await deliver('Not on its new settings.'), {
+    status: 'unavailable',
+    error: 'Not on its new settings.',
+  });
+  const receipt = await deliver();
+  assert.equal(receipt.status, 'accepted');
+  if (receipt.status === 'accepted') await receipt.settled;
+  assert.deepEqual(provider.prompts, ['after the change']);
+  await harness.lifecycle.closeAll();
+});
+
+test('deliverScheduled forwards deliveryId into the primary turn request and scheduled delivery handle', async () => {
+  const seen: { requestId?: string; handleId?: string }[] = [];
+  const harness = createHarness([summary('scheduled-del', 'scheduled-del')], undefined, {
+    runPrimaryTurn: (_live, request) => {
+      seen.push({ requestId: request.deliveryId, handleId: request.delivery?.deliveryId });
+      request.delivery?.accepted();
+      return Promise.resolve();
+    },
+  });
+  queueLoad(harness, 'scheduled-del');
+  const receipt = await harness.lifecycle.deliverScheduled(
+    'scheduled-del',
+    'check status',
+    () => true,
+    { deliveryId: 'del-lifecycle-1' },
+  );
+  assert.equal(receipt.status, 'accepted');
+  if (receipt.status === 'accepted') await receipt.settled;
+  assert.deepEqual(seen, [{ requestId: 'del-lifecycle-1', handleId: 'del-lifecycle-1' }]);
+  await harness.lifecycle.closeAll();
+});
+
+test('deliverScheduled cancels when Stop completes during pending settings or settings mutations before dispatch', async () => {
+  for (const stage of ['applyPending', 'waitMutations'] as const) {
+    const id = `stop-during-${stage}`;
+    const harness = createHarness([summary(id, id, { provider: 'claude' })]);
+    const provider = new FakeFactorySession(id, {}, harness.calls);
+    harness.setProvider(harnessResumeProvider(harness, provider, 'claude'));
+    await harness.lifecycle.resume(id);
+
+    let releaseSettings: () => void = () => undefined;
+    if (stage === 'applyPending') {
+      harness.setPendingApply(
+        () =>
+          new Promise<boolean>((resolve) => {
+            releaseSettings = () => resolve(true);
+          }),
+      );
+    } else {
+      harness.setSettingsWait(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseSettings = resolve;
+          }),
+      );
+    }
+
+    const pending = harness.lifecycle.deliverScheduled(id, 'must not run after Stop', () => true, {
+      deliveryId: `del-${id}`,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    // Interrupt starts and finishes before settings settle, so live.turn.interrupting is cleared again.
+    await harness.lifecycle.interrupt(id);
+    releaseSettings();
+
+    assert.deepEqual(await pending, { status: 'cancelled' }, stage);
+    assert.deepEqual(provider.prompts, [], stage);
+    await harness.lifecycle.closeAll();
+  }
+});
+
 test('scheduled delivery waits outside pendingSends for turns, compaction, interactions and ready user sends', async () => {
   const harness = createHarness([
     summary('scheduled-busy', 'scheduled-busy', { provider: 'claude' }),
@@ -3025,6 +3110,54 @@ test('a steer pending across provider adoption cannot lease the replacement turn
   assert.equal(h.canvasTurns.activeScope('adopted-steer')?.scopeId, next.scopeId);
   nextGate.resolve();
   await sending;
+});
+
+test('a Bot chat is recorded at the autonomy its provider holds it to, not the one asked for', async () => {
+  const h = createHarness();
+  queueCreate(h, 'held-off');
+  // As Droid does for a Bot session: whatever is asked, it runs at Off.
+  const droid = new DroidProvider(h.runtime, () => undefined);
+  h.setProvider(
+    Object.assign(Object.create(droid) as DroidProvider, {
+      create: (input: ProviderOpenInput) => droid.create({ ...input, autonomy: 'off' }),
+    }),
+  );
+  const command = {
+    ...createCommand(),
+    sessionPurpose: 'bot' as const,
+    autonomy: 'medium' as const,
+  };
+  assert.equal(
+    await h.lifecycle.createAutomatic(command, 'bot-home', {
+      firstTurn: { prompt: () => 'hello', isCurrent: () => true, dispatched: () => undefined },
+      botTools: botToolSet('home'),
+    }),
+    true,
+  );
+  assert.equal(h.registry.getCanonicalSummary('bot-home')?.autonomy, 'off');
+  await h.lifecycle.closeAll();
+});
+
+test('a resumed Droid Bot chat keeps its tool set, which its approvals key on, and a reader runs at Off', async () => {
+  for (const [role, level] of [
+    ['home', 'medium'],
+    ['reader', 'off'],
+  ] as const) {
+    const botTools = botToolSet(role);
+    const h = createHarness([
+      summary(`bot-${role}`, `provider-${role}`, {
+        sessionPurpose: 'bot',
+        botTools,
+        autonomy: 'medium',
+      }),
+    ]);
+    queueLoad(h, `provider-${role}`);
+    assert.ok(await h.lifecycle.resume(`bot-${role}`));
+    const live = requireLive(h, `bot-${role}`);
+    assert.equal(botToolRole(live.summary.botTools), role);
+    assert.equal(live.summary.autonomy, level);
+    await h.lifecycle.closeAll();
+  }
 });
 
 test("delegated notifications preserve a running typed turn's leases and interrupt state", async () => {

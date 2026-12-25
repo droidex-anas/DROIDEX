@@ -55,6 +55,7 @@ export const LAZY_SURFACE_LOADERS = {
     mod.prewarmLibrarySnapshot();
     return { default: mod.LibraryRoute };
   },
+  botChat: () => import('../components/bots/chat/BotChat'),
   review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),
   rightPanel: () => import('../components/RightPanel'),
   browser: named(
@@ -104,6 +105,7 @@ export const LazyFilePane = lazy(LAZY_SURFACE_LOADERS.file);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectRoute = lazy(LAZY_SURFACE_LOADERS.project);
 export const LazyLibraryRoute = lazy(LAZY_SURFACE_LOADERS.library);
+export const LazyBotChat = lazy(LAZY_SURFACE_LOADERS.botChat);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
 const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 

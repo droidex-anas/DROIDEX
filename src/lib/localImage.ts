@@ -102,7 +102,8 @@ export function localImageFilePath(reference: string): string | null {
   return null;
 }
 
-function decodeUriPath(path: string): string {
+/** A URI-encoded path as the disk has it; one that is not encoded right stays as it is. */
+export function decodeUriPath(path: string): string {
   try {
     return decodeURIComponent(path);
   } catch {

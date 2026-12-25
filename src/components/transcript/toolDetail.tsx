@@ -8,6 +8,7 @@ import {
   type LoadedTool,
 } from '../../lib/tools';
 import { isComputerUseTool } from '../../lib/computerUseTool';
+import { fileImageReference } from '../../lib/localImage';
 import { pathFileName } from '../../lib/pathDisplay';
 import { Markdown } from '../Markdown';
 import { ImageStrip } from '../media/ImageStrip';
@@ -1034,10 +1035,14 @@ function chatPreview(
       const answers = Array.isArray(args.answers)
         ? args.answers.flatMap((a) => textOf(a) ?? [])
         : [];
+      const images = Array.isArray(args.images)
+        ? args.images.flatMap((path) => textOf(path) ?? [])
+        : [];
       return (
         <div className="space-y-2">
           {answers.length > 0 && <p className="text-secondary">Answered {answers.join(', ')}</p>}
           {textOf(args.text) && <Prose text={textOf(args.text) ?? ''} />}
+          <ImageStrip images={images.map(fileImageReference)} />
         </div>
       );
     }

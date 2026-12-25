@@ -365,6 +365,8 @@ test('an announcement waits for a pause, leads to its setting and never comes ba
   // Every look Playwright takes at the page counts as the user pressing something.
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userActivation', { value: { isActive: true } });
+    // The launch in which the Bot introduces itself announces nothing.
+    localStorage.setItem('droid-sidebar-card-seen:bot-welcome', '1');
   });
   const pause = () =>
     page.evaluate(() => {

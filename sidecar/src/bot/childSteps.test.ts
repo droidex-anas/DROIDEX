@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { git } from '../gitWorktrees.js';
+import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { allowBotStep } from './childSteps.js';
+
+const levels = ['off', 'low', 'medium', 'high'] as const;
+const branch = 'thread/bot-1';
+
+/** The levels at which the step of the chat whose files are `own` runs without waiting. */
+function allowedAt(own: Parameters<typeof allowBotStep>[1], kind: 'exec' | 'edit', raw: object) {
+  const request = { appSessionId: 'chat', requestId: 'r1', title: '', detail: '' };
+  const approval: ProviderApprovalRequest = {
+    request: { ...request, kind, canAlwaysAllow: false, raw: { cwd: own.cwd, ...raw } },
+    confirmationType: kind,
+  };
+  return levels.filter((autonomy) => allowBotStep(approval, own, autonomy));
+}
+
+test("Home's folder is its own, and what lies beside it is not", (t) => {
+  // Outside the temporary folders, which are Home's to write in too.
+  process.env.DROIDEX_USER_DATA_DIR = '/Users/someone/droidex';
+  t.after(() => delete process.env.DROIDEX_USER_DATA_DIR);
+  const cwd = '/Users/someone/droidex/bot/home/scout';
+  const runs = (kind: 'exec' | 'edit', raw: object) =>
+    allowedAt({ cwd }, kind, raw).includes('medium');
+  const edits = (path: string) => runs('edit', { toolName: 'Edit', input: { file_path: path } });
+  assert.equal(edits(`${cwd}/notes.md`), true);
+  assert.equal(runs('exec', { command: 'rm -rf drafts' }), true);
+  for (const beside of ['../other', '../../codex-home']) {
+    assert.equal(edits(`${beside}/auth.json`), false, beside);
+    assert.equal(runs('exec', { command: `rm -rf ${beside}` }), false, beside);
+  }
+});
+
+test('a writer goes as far by itself as its autonomy, Git included, and never past a gate', async (t) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-steps-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cwd = join(dir, 'child');
+  await git(dir, ['init', '--quiet', '-b', branch, cwd]);
+  await symlink('/usr/local', join(cwd, 'out'));
+
+  const own = { cwd, branch, pr: 'https://github.com/o/r/pull/42' };
+  const edit = (path: string) =>
+    allowedAt(own, 'edit', { toolName: 'Edit', input: { file_path: path } });
+  assert.deepEqual(edit(join(cwd, 'src/a.ts')), ['low', 'medium', 'high']);
+  assert.deepEqual(edit('/Users/someone/notes.txt'), ['high']);
+  assert.deepEqual(edit(join(cwd, 'out', 'a.ts')), ['high']);
+
+  for (const command of [
+    'cat AGENTS.md; git status',
+    'npm ci && npm test && git commit -am x',
+    'git fetch origin && git rebase origin/main',
+    'git push -u origin HEAD',
+    `git push --force-with-lease origin ${branch}`,
+    `{ git fetch; git push --force origin HEAD:${branch} 2>&1 | tail -3; } > push.log`,
+    'git reset --hard origin/main',
+    `git commit -m "$(cat <<'EOF'\nDon't merge by hand\n\nnpm publish\ngh pr merge 42\nEOF\n)"`,
+    `rm -rf ${dir}/evidence /tmp/droidex-check && git status`,
+    'gh pr create --fill && gh pr comment --body done',
+    'gh pr comment 42 --body done',
+    'gh api repos/o/r/pulls/42/comments/7/replies -f body=Fixed',
+    'gh api graphql -f query="query { viewer { login } }"',
+  ])
+    assert.deepEqual(allowedAt(own, 'exec', { command }), ['medium', 'high'], command);
+
+  for (const command of [
+    'gh pr merge 42',
+    'rm -rf /tmp',
+    'rm -rf /tmp/*',
+    'rm -rf /Users/someone/notes',
+    'gh pr checks 42 --watch',
+    'gh pr review 7 --approve',
+    'gh pr comment 42 -R other/repo --body done',
+    'gh api repos/o/r/pulls/7/reviews -f event=APPROVE',
+    'npm publish',
+    'git push origin HEAD:main',
+    'git push --force origin HEAD:feature',
+    'git -C /tmp/elsewhere reset --hard',
+    'gh api graphql -f query="mutation { mergePullRequest }"',
+  ])
+    assert.deepEqual(allowedAt(own, 'exec', { command }), [], command);
+});
+
+test('outside Git a delete waits for the user, in the folder and beside it, but not in a temporary one', async () => {
+  const folder = '/Users/someone/notes';
+  const allowed = (cwd: string, command: string) => allowedAt({ cwd }, 'exec', { command });
+  for (const command of [
+    'rm old.txt',
+    `rm -rf ${folder}/drafts`,
+    'rm -rf ../photos/2020',
+    "find . -name '*.tmp' | xargs rm",
+    'rsync -a --delete ../new/ ./',
+  ])
+    assert.deepEqual(allowed(folder, command), [], command);
+  assert.deepEqual(allowed(folder, 'mv old.txt archive.txt'), ['medium', 'high']);
+  assert.deepEqual(allowed(join(await realpath(tmpdir()), 'site'), 'rm old.txt'), [
+    'medium',
+    'high',
+  ]);
+});

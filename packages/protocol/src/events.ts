@@ -17,6 +17,7 @@ import type { SuggestionsEvent } from './suggestions.js';
 import type { McpServerEvent } from './mcp.js';
 import type { OutsideSecretCard, SecretRequest, SecretRun } from './secrets.js';
 import type { AutomationBridgeEvent } from './automations.js';
+import type { BotReply, BotServerEvent } from './bot.js';
 import type { LibraryEvent } from './library.js';
 import type {
   ContextStatsSnapshot,
@@ -107,6 +108,7 @@ export type ServerEvent =
   | { type: 'voice.error'; appSessionId: string; message: string }
   | McpServerEvent
   | AutomationBridgeEvent
+  | BotServerEvent
   | LibraryEvent
   | { type: 'connection'; status: 'connected' | 'error'; message?: string }
   | {
@@ -434,6 +436,7 @@ export type ServerWireMessage =
   | Extract<ServerEvent, { type: 'error' }>
   | ComputerUsePictureEvent
   | LibraryEvent
+  | BotReply
   | ServerEventBatch
   | BridgeResetMessage
   | BridgeSnapshotMessage;

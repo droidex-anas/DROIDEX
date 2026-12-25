@@ -8,6 +8,7 @@ import type { ProviderKind } from '@droidex/protocol';
 import type { WorkerToolPort } from '../projects/workerTools.js';
 import { LibraryService } from '../library/LibraryService.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
+import { storedDroidLogin } from './storedDroidLogin.js';
 import type { UsageReading } from '../providers/session.js';
 import type { LeadToolPort } from '../projects/leadTools.js';
 import { ProjectService } from '../projects/ProjectService.js';
@@ -50,6 +51,7 @@ export function testLimits(
     { limits: (provider) => Promise.resolve(usage(provider)) },
     ready,
     () => true,
+    storedDroidLogin,
   );
 }
 

@@ -37,6 +37,8 @@ interface BrowserSlot {
   radius: string;
   /** A standard-size page drawn at this scale; Fit pages fill the slot. */
   scale?: number;
+  /** The slot is in a dialog, so the page draws over that. */
+  inDialog: boolean;
 }
 
 export interface BrowserHostState {
@@ -55,6 +57,7 @@ let state: BrowserHostState = { pages: [], slot: null, working: {}, watched: [],
 const listeners = new Set<() => void>();
 const reserving = new Map<string, Promise<void>>();
 const lastUsed = new Map<string, number>();
+const lastFrames = new Map<string, NativeBrowserFrame>();
 const unloadTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let useCounter = 0;
 
@@ -78,6 +81,12 @@ function getBrowserHostState(): BrowserHostState {
 export function useBrowserHost(): BrowserHostState {
   return useSyncExternalStore(subscribe, getBrowserHostState, getBrowserHostState);
 }
+
+/**
+ * Where a dialog that shows a page stands: before the pages, since a page can
+ * only be anchored to what comes before it.
+ */
+export const PAGE_DIALOGS_ID = 'browser-page-dialogs';
 
 function touch(browserSessionId: string): void {
   lastUsed.set(browserSessionId, ++useCounter);
@@ -150,7 +159,10 @@ export function watchBrowserPage(
 ): () => void {
   update({ watched: [...state.watched, browserSessionId] });
   void ensureBrowserPage(browserSessionId, savedUrl, savedMode).catch(() => undefined);
-  const stop = watchNativeBrowser(browserSessionId, onFrame);
+  const stop = watchNativeBrowser(browserSessionId, (frame) => {
+    lastFrames.set(browserSessionId, frame);
+    onFrame(frame);
+  });
   return () => {
     stop();
     update({ watched: state.watched.toSpliced(state.watched.indexOf(browserSessionId), 1) });
@@ -158,8 +170,14 @@ export function watchBrowserPage(
   };
 }
 
+/** The page's picture as it was last watched. */
+export function lastBrowserFrame(browserSessionId: string): NativeBrowserFrame | undefined {
+  return lastFrames.get(browserSessionId);
+}
+
 export function closeBrowserPage(browserSessionId: string): void {
   reserving.delete(browserSessionId);
+  lastFrames.delete(browserSessionId);
   lastUsed.delete(browserSessionId);
   setBrowserPageCrashed(browserSessionId, false);
   if (state.slot?.browserSessionId === browserSessionId) setSlot(null);
@@ -249,12 +267,14 @@ export function useBrowserSlot(
     hidden,
     radius,
     scale,
+    inDialog,
     url,
     viewportMode,
   }: {
     hidden: boolean;
     radius: string;
     scale?: number;
+    inDialog: boolean;
     url: string;
     viewportMode: BrowserViewportMode;
   },
@@ -268,11 +288,11 @@ export function useBrowserSlot(
       () => undefined,
     );
     const { radius: corners, scale: drawnAt } = latest.current;
-    setSlot({ browserSessionId, anchor, radius: corners, scale: drawnAt });
+    setSlot({ browserSessionId, anchor, radius: corners, scale: drawnAt, inDialog });
     return () => {
       if (state.slot?.anchor === anchor) setSlot(null);
     };
-  }, [anchor, browserSessionId, hidden]);
+  }, [anchor, browserSessionId, hidden, inDialog]);
   // Corners and scale follow the pane in place; withdrawing the slot would put
   // the page to sleep for a frame.
   useLayoutEffect(() => {

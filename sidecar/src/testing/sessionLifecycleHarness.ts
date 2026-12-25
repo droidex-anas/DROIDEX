@@ -148,14 +148,14 @@ export function createHarness(
       },
       closeParent: (appSessionId) => closeChildren(appSessionId),
     },
-    startLocalMcpServers: () => {
+    startLocalMcpServers: ({ botTools }) => {
       const resourceId = ++mcpId;
       record('runtime', 'mcp.start', resourceId);
       const close = () => {
         record('cleanup', 'mcp.close', `mcp-${String(resourceId)}`);
         return Promise.resolve();
       };
-      return Promise.resolve({ servers: [{ close }], configs: mcpConfigs });
+      return Promise.resolve({ servers: [{ close }], configs: mcpConfigs, botTools });
     },
     interactionsFor: () => ({
       requestApproval: () => new Promise<PermissionOutcome>(() => undefined),

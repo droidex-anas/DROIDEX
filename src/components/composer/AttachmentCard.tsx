@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { IconComponent } from '@droidex/icons';
 import { FileMark } from '../files/FileMark';
 import { Tooltip } from '../ui/Tooltip';
 import { ChipRemoveButton } from './ChipRemoveButton';
@@ -13,6 +14,7 @@ import { CHIP_SURFACE } from './chipSurface';
 export function AttachmentCard({
   name,
   iconName = name,
+  icon: Icon,
   preview,
   title,
   status,
@@ -23,6 +25,8 @@ export function AttachmentCard({
   name: string;
   // The file name the footer mark is chosen from, when `name` is a label.
   iconName?: string;
+  // For what is no file: its icon, instead of one chosen from a name.
+  icon?: IconComponent;
   preview: ReactNode;
   title: string;
   status?: ReactNode;
@@ -36,7 +40,11 @@ export function AttachmentCard({
         {preview}
       </span>
       <span className="flex h-8 min-w-0 items-center gap-1.5 px-2.5">
-        <FileMark name={iconName} className="size-icon-md" />
+        {Icon ? (
+          <Icon className="size-icon-md shrink-0 text-muted" />
+        ) : (
+          <FileMark name={iconName} className="size-icon-md" />
+        )}
         <span className="truncate text-label text-primary">{name}</span>
       </span>
     </>

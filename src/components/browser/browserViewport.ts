@@ -49,12 +49,13 @@ export function pageLayout(
   frame: Size,
   viewport: BrowserViewport,
   mode: BrowserViewportMode,
+  padding = PAGE_PADDING,
 ): Size & { left: number; top: number; scale?: number } {
   if (mode === 'fit') {
     return { width: pixels(frame.width), height: pixels(frame.height), left: 0, top: 0 };
   }
-  const availableWidth = Math.max(1, frame.width - PAGE_PADDING * 2);
-  const availableHeight = Math.max(1, frame.height - PAGE_PADDING * 2);
+  const availableWidth = Math.max(1, frame.width - padding * 2);
+  const availableHeight = Math.max(1, frame.height - padding * 2);
   const scale = Math.min(1, availableWidth / viewport.width, availableHeight / viewport.height);
   const width = viewport.width * scale;
   const height = viewport.height * scale;
