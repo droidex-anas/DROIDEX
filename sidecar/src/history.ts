@@ -85,12 +85,13 @@ export {
 
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
-         s.value_json AS started_by, w.value_json AS report_wakes, b.value_json AS bot_tools,
+         COALESCE(s.value_json, o.value_json) AS started_by, w.value_json AS report_wakes, b.value_json AS bot_tools,
          u.value_json AS ultracode
   FROM app_sessions
   LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings s ON s.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings o ON o.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings w ON w.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings b ON b.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings u ON u.scope = ? || app_sessions.app_session_id

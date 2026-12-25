@@ -9,6 +9,8 @@ export const SESSION_SETTINGS = {
   droidProfile: DROID_PROFILE_SCOPE_PREFIX,
   projectTools: 'session.project-tools:',
   startedBy: 'session.started-by:',
+  // Apart, since a DROIDEX from before Bot refuses every chat over a starter it does not know.
+  startedByBot: 'session.started-by-bot:',
   reportWakes: 'session.report-wakes:',
   botTools: 'session.bot-tools:',
   ultracode: 'session.ultracode:',
@@ -190,6 +192,7 @@ export class HistoryWriteStatements {
       droidProfile: profileScope,
       projectTools: toolsScope,
       startedBy: starterScope,
+      startedByBot: botStarterScope,
       reportWakes: wakesScope,
       botTools: botToolsScope,
       ultracode: ultracodeScope,
@@ -199,8 +202,10 @@ export class HistoryWriteStatements {
       this.saveSetting.run(toolsScope + appSessionId, JSON.stringify(projectTools), updatedAt, 0);
     if (botTools)
       this.saveSetting.run(botToolsScope + appSessionId, JSON.stringify(botTools), updatedAt, 0);
-    if (startedBy)
-      this.saveSetting.run(starterScope + appSessionId, JSON.stringify(startedBy), updatedAt, 1);
+    if (startedBy) {
+      const scope = startedBy.by === 'bot' ? botStarterScope : starterScope;
+      this.saveSetting.run(scope + appSessionId, JSON.stringify(startedBy), updatedAt, 1);
+    }
     if (reportWakes !== undefined)
       this.saveSetting.run(wakesScope + appSessionId, JSON.stringify(reportWakes), updatedAt, 1);
     if (ultracode !== undefined)

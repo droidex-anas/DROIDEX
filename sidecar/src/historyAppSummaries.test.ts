@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionSummary } from '@droidex/protocol';
 import { isServerEvent } from '@droidex/protocol/wire';
-import { persistTestEvent, persistTestSummaries } from './testing/historyPersistenceFixture.js';
+import {
+  persistTestEvent,
+  persistTestSummaries,
+  readTestSetting,
+} from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import { reconciledHistorySessions } from './testing/historyCharacterizationSupport.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
@@ -220,6 +224,8 @@ test('Bot Home and children restart whole, and a file with half a Bot record is 
     await file.flush();
   }
   persistTestSummaries([home, child]);
+  // A DROIDEX from before Bot reads this scope for every chat, and refuses the whole list over a Bot in it.
+  assert.equal(readTestSetting(`session.started-by:${child.appSessionId}`), undefined);
 
   const restored = new Map(
     reconciledHistorySessions().map(({ summary: row }) => [row.appSessionId, row]),
