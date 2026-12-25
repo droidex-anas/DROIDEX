@@ -18,6 +18,7 @@ import { closePanel, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
 import { CHAT_DRAFT, useAddFiles } from './draft';
+import { useLivePage } from './LivePage';
 import { doingOf, threadEntries } from './thread';
 import BotWelcome from '../welcome/BotWelcome';
 
@@ -41,10 +42,11 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
   const meetsHere = !met && welcome === null;
   const messages = useBot((state) => state.homeMessages);
   const doing = useBot(doingOf);
+  const page = useLivePage(snapshot.home.activeAppSessionId);
   const { activity: jobs, decisions } = snapshot;
   const entries = useMemo(
-    () => threadEntries({ messages, jobs, decisions, settled, doing }),
-    [messages, jobs, decisions, settled, doing],
+    () => threadEntries({ messages, jobs, decisions, settled, page, doing }),
+    [messages, jobs, decisions, settled, page, doing],
   );
 
   const drop = useComposerFileDrop(useAddFiles(CHAT_DRAFT));

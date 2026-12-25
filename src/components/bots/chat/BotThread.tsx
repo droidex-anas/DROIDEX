@@ -20,6 +20,7 @@ import { dayName, formatTime } from './chatTime';
 import { DecisionItem } from './DecisionItem';
 import { JobCard } from './JobCard';
 import { SentFiles } from './MessageFiles';
+import { LivePage } from './LivePage';
 import { NotDelivered, Receipt } from './Receipt';
 import { readMessage, takesAnswer, type AsideMessage, type ThreadEntry } from './thread';
 import { DoingBubble } from './DoingBubble';
@@ -46,6 +47,7 @@ const SIDE: Record<ThreadEntry['kind'], Side> = {
   bots: 'bot',
   job: 'bot',
   decision: 'bot',
+  page: 'bot',
   doing: 'bot',
   aside: 'aside',
 };
@@ -345,7 +347,7 @@ function RunView({
   );
 }
 
-const isCard = ({ kind }: ThreadEntry) => kind === 'job' || kind === 'decision';
+const isCard = ({ kind }: ThreadEntry) => kind === 'job' || kind === 'decision' || kind === 'page';
 
 function spaceBetween(above: ThreadEntry, entry: ThreadEntry): string {
   if (entry.kind === 'aside') return 'pt-2';
@@ -370,6 +372,12 @@ function EntryView({
   switch (entry.kind) {
     case 'doing':
       return <DoingBubble doing={entry.doing} first={placement.first} />;
+    case 'page':
+      return (
+        <Card arriving={placement.arriving}>
+          <LivePage chat={entry.chat} />
+        </Card>
+      );
     case 'aside':
       return <Aside message={entry.message} snapshot={snapshot} />;
     case 'job':

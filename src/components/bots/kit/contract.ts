@@ -58,8 +58,6 @@ export interface BotBrowser {
   steps: string[];
   /** Where its cursor is, as a share of the page. */
   cursor: { x: number; y: number } | null;
-  /** Who is driving: you, after Take over, until you hand it back. */
-  control: 'bot' | 'you';
 }
 
 export interface BotCriterion {

@@ -3,7 +3,12 @@ import { Memory, Moon } from '@droidex/icons';
 import type { BotLook, BotSnapshot } from '@droidex/protocol';
 import { lookOf, nameOf } from '../components/bots/botView';
 import { BotJobCard } from '../components/bots/kit/BotJobCard';
-import { BeforeAfterCard, BrowserAway, BrowserCard } from '../components/bots/kit/BrowserCards';
+import {
+  BeforeAfterCard,
+  BrowserAway,
+  BrowserCard,
+  BrowserStage,
+} from '../components/bots/kit/BrowserCards';
 import type {
   ApprovalRequest,
   BotBrowser,
@@ -456,46 +461,32 @@ const BROWSER_MOODS = (Object.keys(BROWSER_STATES) as BrowserMood[]).map((mood) 
 
 function BrowserStates({ who }: { who: Who }) {
   const [mood, setMood] = useState<BrowserMood>('working');
-  const [control, setControl] = useState<BotBrowser['control']>('bot');
-  const [beside, setBeside] = useState(false);
   const { step, cursor, page } = BROWSER_STATES[mood];
   const browser: BotBrowser = {
     url: 'https://preview.fernway.test/signup',
     mood,
     steps: ['Opening the page', step],
     cursor,
-    control,
   };
   return (
     <Section
       title="In its browser"
-      description="Watch it work, take over any time, and see the proof as a picture."
+      description="Watch it work, take control any time, and see the proof as a picture."
     >
       <SegmentedControl
         label="Browser state"
         options={BROWSER_MOODS}
         value={mood}
-        onChange={(next) => {
-          setMood(next);
-          setControl('bot');
-        }}
+        onChange={setMood}
         className="col-span-full justify-self-start"
       />
-      <Specimen name="BrowserCard" from="bots/kit/BrowserCards.tsx" unused>
+      <Specimen name="BrowserCard" from="bots/kit/BrowserCards.tsx">
         <BrowserCard
-          browser={browser}
-          look={who.look}
-          page={<SamplePage page={page} />}
-          beside={beside}
-          onOpenBeside={() => {
-            setBeside(!beside);
-          }}
-          onTakeOver={() => {
-            setControl('you');
-          }}
-          onHandBack={() => {
-            setControl('bot');
-          }}
+          url={browser.url}
+          step={step}
+          page={<BrowserStage browser={browser} page={<SamplePage page={page} />} />}
+          onOpen={nothing}
+          onTakeControl={nothing}
         />
       </Specimen>
       <Specimen name="BrowserAway" from="bots/kit/BrowserCards.tsx" unused>

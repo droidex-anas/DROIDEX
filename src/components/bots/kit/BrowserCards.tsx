@@ -1,26 +1,23 @@
-// The bot in its browser, at every size: a card in the chat, the view beside
-// it, a strip once the page is elsewhere or done, and a small card that stays
-// with you when you leave the chat. The page is a slot, so the live picture of
-// a real page and a sample one sit in the same frame.
+// The bot in its browser: a card in the chat, and a small one that stays with
+// you when you leave the chat. The page is a slot, so the live picture of a
+// real page and a sample one sit in the same frame.
 
 import { useState, type PointerEvent, type ReactNode } from 'react';
-import { motion } from 'framer-motion';
 import { BOT_DEFAULT_NAME, type BotLook } from '@droidex/protocol';
-import { ChevronDown, Globe, MousePointer, PanelRight } from '@droidex/icons';
-import { TRANSITION } from '../../../lib/motion';
+import { Globe } from '@droidex/icons';
+import { describeLink } from '../../../lib/linkPresentation';
 import { AgentCursor } from '../../AgentCursor';
+import { LinkBadge } from '../../transcript/LinkBadge';
 import { Button } from '../../ui/Button';
-import { Tooltip } from '../../ui/Tooltip';
 import { cn } from '../../ui/cn';
 import { BotAvatar } from '../BotAvatar';
-import { BotCard } from './BotCard';
+import { BotCard, RowText, Tile } from './BotCard';
 import type { BotBrowser } from './contract';
 import { MoodMark } from './MoodMark';
-import { StatusIcon, type BotStatus } from './status';
 import { StepText } from './StepText';
 
-/** The page with the bot's cursor on it, gliding from place to place. */
-function BrowserStage({
+/** A sample page with the bot's cursor on it, gliding from place to place. */
+export function BrowserStage({
   browser,
   page,
   className,
@@ -29,12 +26,11 @@ function BrowserStage({
   page: ReactNode;
   className?: string;
 }) {
-  const { cursor, control, mood } = browser;
-  const yours = control === 'you';
+  const { cursor, mood } = browser;
   return (
     <div className={cn('relative aspect-browser overflow-hidden bg-elevated', className)}>
       {page}
-      {cursor && !yours && mood !== 'done' && (
+      {cursor && mood !== 'done' && (
         <div
           aria-hidden="true"
           className="agent-cursor-layer pointer-events-none absolute inset-0 overflow-hidden"
@@ -47,173 +43,65 @@ function BrowserStage({
           />
         </div>
       )}
-      {yours && (
-        <motion.p
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0, transition: TRANSITION.open }}
-          className="absolute inset-x-0 top-3 mx-auto flex w-fit items-center gap-2 rounded-full bg-raised px-3 py-1 text-label text-primary shadow-lg"
-        >
-          <MousePointer className="size-icon-sm text-muted" aria-hidden="true" />
-          You have control
-        </motion.p>
-      )}
     </div>
   );
 }
-
-const shortUrl = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-
-/** The bot's face, what it is doing, and the one button that matters now. */
-function BrowserFooter({
-  browser,
-  look,
-  onTakeOver,
-  onHandBack,
-}: {
-  browser: BotBrowser;
-  look: BotLook;
-  onTakeOver: () => void;
-  onHandBack: () => void;
-}) {
-  const { mood, control } = browser;
-  const asking = mood === 'needs_you' && control === 'bot';
-  return (
-    <div className="flex min-h-14 items-center gap-3 px-5 py-2.5">
-      <BotAvatar
-        look={look}
-        mood={control === 'you' ? 'waiting' : mood}
-        size={30}
-        cutout="var(--surface)"
-      />
-      <StepText
-        text={
-          control === 'you'
-            ? 'Watching. Hand it back when you are done.'
-            : (browser.steps.at(-1) ?? '')
-        }
-        live={control === 'bot' && (mood === 'thinking' || mood === 'working')}
-        className={cn('flex-1 text-prose', asking ? 'text-primary' : 'text-secondary')}
-      />
-      {control === 'you' ? (
-        <Button variant="primary" onClick={onHandBack}>
-          Hand back
-        </Button>
-      ) : (
-        mood !== 'done' && (
-          <Button variant={asking ? 'primary' : 'secondary'} onClick={onTakeOver}>
-            Take over
-          </Button>
-        )
-      )}
-    </div>
-  );
-}
-
-const STRIP_STATUS: Record<BotBrowser['mood'], BotStatus> = {
-  thinking: 'running',
-  working: 'running',
-  stuck: 'waiting',
-  needs_you: 'needs-you',
-  done: 'done',
-};
 
 /**
- * In the chat: the live page, the bot's cursor, and Take over. It folds to one
- * line when it is done or open beside the chat, and that line unfolds it again.
+ * In the chat while it is on a page: the site, the page as it is right now, what
+ * it is doing there, and the two ways in.
  */
 export function BrowserCard({
-  browser,
-  look,
+  url,
+  step,
   page,
-  beside,
-  onOpenBeside,
-  onTakeOver,
-  onHandBack,
+  onOpen,
+  onTakeControl,
 }: {
-  browser: BotBrowser;
-  look: BotLook;
+  url: string;
+  /** What it does on the page, such as "Clicking Sign in". */
+  step: string | null;
   page: ReactNode;
-  /** It is open beside the chat now. */
-  beside: boolean;
-  onOpenBeside: () => void;
-  onTakeOver: () => void;
-  onHandBack: () => void;
+  onOpen: () => void;
+  onTakeControl: () => void;
 }) {
-  const [unfolded, setUnfolded] = useState(false);
-  const done = browser.mood === 'done';
-  const folded = beside || (done && !unfolded);
-  const now = browser.steps.at(-1) ?? '';
+  const link = describeLink(url);
+  const site = link?.host.replace(/^www\./, '') ?? 'A page';
   return (
-    <BotCard label={`Browser: ${now}`} flush>
-      <button
-        type="button"
-        aria-expanded={!folded}
-        disabled={!done && !beside}
-        onClick={() => {
-          if (beside) onOpenBeside();
-          else setUnfolded(!unfolded);
-        }}
-        className={cn(
-          'flex w-full items-center gap-3 py-3 pl-5 text-left',
-          // The open-beside button sits over the row's right end.
-          beside || done ? 'pr-5' : 'pr-14',
-        )}
-      >
-        {folded ? (
-          <StatusIcon status={STRIP_STATUS[browser.mood]} />
-        ) : (
-          <Globe className="size-icon-md shrink-0 text-muted" aria-hidden="true" />
-        )}
-        <StepText
-          text={folded && !done ? now : shortUrl(browser.url)}
-          live={folded && (browser.mood === 'thinking' || browser.mood === 'working')}
-          className={cn('flex-1 text-prose', folded && !done ? 'text-primary' : 'text-secondary')}
-        />
-        {done && (
-          <span className="bot-card-aside shrink-0 text-body tabular-nums text-muted">
-            {browser.steps.length} steps
-          </span>
-        )}
-        {done && !beside && (
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              'size-icon-sm shrink-0 text-muted transition-transform duration-quick ease-out',
-              !folded && 'rotate-180',
-            )}
-          />
-        )}
-        {beside && (
-          <PanelRight
-            className="size-icon-md shrink-0 text-muted"
-            aria-label="Open beside the chat"
-          />
-        )}
-      </button>
-      {!done && !beside && (
-        <Tooltip label="Open beside the chat" className="absolute right-3 top-2.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={PanelRight}
-            aria-label="Open beside the chat"
-            onClick={onOpenBeside}
-          />
-        </Tooltip>
-      )}
-      <div className="expand-rows" data-open={!folded || undefined}>
-        <div className="min-h-0 overflow-hidden" inert={folded}>
-          <BrowserStage browser={browser} page={page} />
-          {!done && (
-            <BrowserFooter
-              browser={browser}
-              look={look}
-              onTakeOver={onTakeOver}
-              onHandBack={onHandBack}
-            />
+    <BotCard label={`In its browser: ${site}`} flush>
+      <header className="flex items-center gap-3 px-5 py-3">
+        <Tile>
+          {link ? (
+            <LinkBadge key={link.host} link={link} className="size-icon-md" />
+          ) : (
+            <Globe className="size-icon-md" aria-hidden="true" />
           )}
-        </div>
+        </Tile>
+        <RowText
+          title={site}
+          detail={
+            <span className="flex items-center gap-2 text-secondary">
+              <span className="bot-live-dot size-2 rounded-full bg-success" aria-hidden="true" />
+              Live
+            </span>
+          }
+        />
+      </header>
+      <div className="relative aspect-browser overflow-hidden bg-elevated">
+        {page}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Open browser"
+          onClick={onOpen}
+          className="absolute inset-0 cursor-pointer"
+        />
       </div>
+      <footer className="flex flex-wrap items-center justify-end gap-2 py-2.5 pl-5 pr-3">
+        <StepText text={step ?? ''} live className="flex-1 text-body text-secondary" />
+        <Button onClick={onOpen}>Open browser</Button>
+        <Button onClick={onTakeControl}>Take control</Button>
+      </footer>
     </BotCard>
   );
 }

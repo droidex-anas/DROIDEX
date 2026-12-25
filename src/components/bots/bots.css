@@ -845,7 +845,8 @@
   }
   .bot-doing-question *,
   .bot-doing-search,
-  .bot-doing-bar {
+  .bot-doing-bar,
+  .bot-live-dot {
     animation: none !important;
   }
 }
@@ -861,6 +862,17 @@
 }
 .bot-doing-search {
   animation: bot-doing-search 1.8s linear infinite;
+}
+
+/* A page you see as it is right now. */
+.bot-live-dot {
+  animation: bot-live 2s ease-in-out infinite;
+}
+
+@keyframes bot-live {
+  50% {
+    opacity: 0.45;
+  }
 }
 .bot-doing-bar {
   animation: bot-mark-bar 0.9s ease-in-out infinite;

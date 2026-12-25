@@ -37,6 +37,8 @@ export type ThreadEntry =
   | { kind: 'aside'; id: string; at: number; message: AsideMessage }
   | { kind: 'job'; id: string; at: number; job: BotActivityRow }
   | { kind: 'decision'; id: string; at: number; decision: BotDecisionView }
+  /** Its browser, live, while it works on a page. */
+  | { kind: 'page'; id: 'page'; at: null; chat: string }
   | { kind: 'doing'; id: 'doing'; at: null; doing: Doing };
 
 function messageEntry(message: BotHomeMessage): ThreadEntry {
@@ -60,6 +62,7 @@ export function threadEntries({
   jobs,
   decisions,
   settled,
+  page,
   doing,
 }: {
   messages: readonly BotHomeMessage[];
@@ -68,6 +71,8 @@ export function threadEntries({
   decisions: readonly BotDecisionView[];
   /** What you answered while this window was open; it stands in for the same one above. */
   settled: readonly BotDecisionView[];
+  /** The chat whose page it works on right now. */
+  page: string | null;
   doing: Doing | null;
 }): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
@@ -94,6 +99,7 @@ export function threadEntries({
   }
   for (const decision of waiting.filter(isOpen))
     entries.push({ kind: 'decision', id: decision.id, at: decision.createdAt, decision });
+  if (page) entries.push({ kind: 'page', id: 'page', at: null, chat: page });
   if (doing) entries.push({ kind: 'doing', id: 'doing', at: null, doing });
   return entries;
 }

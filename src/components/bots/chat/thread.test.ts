@@ -38,7 +38,7 @@ const writing = (text: string): TranscriptEvent => ({
   kind: 'text',
   text,
 });
-const nothing = { messages: [], jobs: [], decisions: [], settled: [], doing: null };
+const nothing = { messages: [], jobs: [], decisions: [], settled: [], page: null, doing: null };
 const ids = (input: Partial<Parameters<typeof threadEntries>[0]>) =>
   threadEntries({ ...nothing, ...input }).map(({ id }) => id);
 

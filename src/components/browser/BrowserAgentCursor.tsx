@@ -9,6 +9,7 @@ import {
   type NativeBrowserAgentTouch,
 } from '../../lib/nativeBrowser';
 import { AgentCursor } from '../AgentCursor';
+import { useBotStatus } from '../bots/botStatus';
 
 // As long as the cursor over the user's apps stays after its last move.
 const REST_MS = 6000;
@@ -33,7 +34,10 @@ export function BrowserAgentCursor({
 }) {
   const [point, setPoint] = useState<NativeBrowserAgentPoint | null>(null);
   const [resting, setResting] = useState(false);
+  const bot = useBotStatus();
   const name = useStoreSelector(({ browsers, sessions }) => {
+    const its = bot.chat && bot.chat in browsers ? browsers[bot.chat] : undefined;
+    if (its?.browserSessionId === browserSessionId) return bot.name;
     const chat = Object.values(sessions).find(
       ({ appSessionId: id }) =>
         id in browsers && browsers[id].browserSessionId === browserSessionId,
