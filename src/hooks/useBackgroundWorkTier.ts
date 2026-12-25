@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useDocumentVisible } from './useDocumentVisible';
 import { useStoreDispatch, useStoreSelector } from './useStore';
 import { chatsOnScreen, sameEntries } from '../features/tabs/tabStrip';
+import { bridge } from '../lib/bridge';
 import { setBackgroundWork } from '../lib/commands';
 import { resolveBackgroundWorkTier, type BackgroundWorkTier } from '../lib/backgroundWork';
 import {
@@ -57,6 +58,16 @@ export function useBackgroundWorkTier(): void {
       stopPressure();
     };
   }, [dispatch]);
+
+  // A sidecar that was replaced, or missed a report while the socket was closed.
+  useEffect(
+    () =>
+      bridge.onReconnected(() => {
+        const sent = lastSent.current;
+        if (sent) setBackgroundWork(sent.tier, sent.focused, sent.visible);
+      }),
+    [],
+  );
 
   useEffect(() => {
     // The sidecar keeps one background-work report, and the laptop window owns it.

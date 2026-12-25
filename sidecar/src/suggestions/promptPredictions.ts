@@ -13,89 +13,109 @@ type FailedGuess = Pick<LastGuess, 'reason'> & { outcome: 'failed' };
 export type Guess = (signal: AbortSignal) => Promise<string | FailedGuess | undefined>;
 
 export interface PromptPredictionsDependencies {
-  /** The user has this chat in front of them. */
-  isInFront: (appSessionId: string) => boolean;
+  /** The chats the user has in front of them with an empty composer. */
+  inFront: () => readonly string[];
+  /** For a last reply this was not told of, if it may have a guess. */
+  readBack: (appSessionId: string) => Guess | undefined;
   /** Null takes back what the chat shows. */
   publish: (appSessionId: string, prediction: string | null) => void;
   /** Every guess that was asked for ends once. */
   ended: (guess: LastGuess) => void;
 }
 
-interface AnsweredTurn {
+interface LastReply {
   ask: Guess;
   stale: AbortController;
   progress: 'unseen' | 'asked';
   shown?: string;
 }
 
+const unseen = (ask: Guess): LastReply => ({
+  ask,
+  stale: new AbortController(),
+  progress: 'unseen',
+});
+
 /**
- * What the user may send next, asked for at most once per answered turn and
- * only when they have the chat in front of them: as the reply arrives, or once
- * they come to it. A turn they never look at costs nothing.
+ * What the user may send next, asked for at most once per reply and only when
+ * they have the chat in front of them: as the reply arrives, or once they come
+ * to it. A reply they never look at costs nothing.
  */
 export class PromptPredictions {
-  // Each chat's last turn, until it is stale or its guess came to nothing.
-  private readonly turns = new Map<string, AnsweredTurn>();
+  // Each chat's last reply. Null is one the user dismissed, or one that a newer turn replaces.
+  private readonly replies = new Map<string, LastReply | null>();
   private arriving?: NodeJS.Timeout;
 
   constructor(private readonly dependencies: PromptPredictionsDependencies) {}
 
-  async turnAnswered(appSessionId: string, ask: Guess): Promise<void> {
+  /** Without a way to guess now, one may still be found once a setting changes. */
+  async turnAnswered(appSessionId: string, ask: Guess | undefined): Promise<void> {
     this.drop(appSessionId);
-    this.turns.set(appSessionId, { ask, stale: new AbortController(), progress: 'unseen' });
+    if (!ask) {
+      this.replies.delete(appSessionId);
+      return;
+    }
+    this.replies.set(appSessionId, unseen(ask));
     await this.guess(appSessionId);
   }
 
-  /** The user came to a chat or left one. */
+  /** The user came to a chat or left one, or emptied its composer. */
   inFrontChanged(): void {
     clearTimeout(this.arriving);
     this.arriving = setTimeout(() => {
-      for (const appSessionId of this.turns.keys()) void this.guess(appSessionId);
+      for (const appSessionId of this.dependencies.inFront()) {
+        const ask = !this.replies.has(appSessionId) && this.dependencies.readBack(appSessionId);
+        if (ask) this.replies.set(appSessionId, unseen(ask));
+        void this.guess(appSessionId);
+      }
     }, ARRIVED_AFTER_MS);
     this.arriving.unref();
   }
 
   // Once asked it is paid for, so it is kept for a user who leaves meanwhile.
   private async guess(appSessionId: string): Promise<void> {
-    const turn = this.turns.get(appSessionId);
-    if (turn?.progress !== 'unseen' || !this.dependencies.isInFront(appSessionId)) return;
-    turn.progress = 'asked';
+    const reply = this.replies.get(appSessionId);
+    if (reply?.progress !== 'unseen' || !this.dependencies.inFront().includes(appSessionId)) return;
+    reply.progress = 'asked';
     const askedAt = Date.now();
-    const signal = AbortSignal.any([turn.stale.signal, AbortSignal.timeout(LONGEST_WAIT_MS)]);
-    const answer = await turn.ask(signal);
-    const isStale = turn.stale.signal.aborted;
-    if (isStale) this.dependencies.ended({ askedAt, outcome: 'dropped' });
+    const signal = AbortSignal.any([reply.stale.signal, AbortSignal.timeout(LONGEST_WAIT_MS)]);
+    const answer = await reply.ask(signal);
+    if (reply.stale.signal.aborted) this.dependencies.ended({ askedAt, outcome: 'dropped' });
     else if (signal.aborted) this.dependencies.ended({ askedAt, outcome: 'late' });
     else if (typeof answer === 'object') this.dependencies.ended({ askedAt, ...answer });
     else {
       const text = answer?.trim();
       if (text && text.length <= LONGEST_TEXT) {
-        turn.shown = text;
+        reply.shown = text;
         this.dependencies.publish(appSessionId, text);
         this.dependencies.ended({ askedAt, outcome: 'shown' });
         return;
       }
       this.dependencies.ended({ askedAt, outcome: text ? 'tooLong' : 'nothing' });
     }
-    // The chat may be on a newer turn by now.
-    if (!isStale) this.turns.delete(appSessionId);
   }
 
   /** A window that connects makes every window forget what it showed. */
   showAgain(): void {
-    for (const [appSessionId, { shown }] of this.turns)
-      if (shown) this.dependencies.publish(appSessionId, shown);
+    for (const [appSessionId, reply] of this.replies)
+      if (reply?.shown) this.dependencies.publish(appSessionId, reply.shown);
   }
 
   drop(appSessionId: string): void {
-    const turn = this.turns.get(appSessionId);
-    if (!turn) return;
-    this.turns.delete(appSessionId);
-    turn.stale.abort();
-    if (turn.shown) this.dependencies.publish(appSessionId, null);
+    const reply = this.replies.get(appSessionId);
+    this.replies.set(appSessionId, null);
+    if (!reply) return;
+    reply.stale.abort();
+    if (reply.shown) this.dependencies.publish(appSessionId, null);
   }
 
-  dropAll(): void {
-    for (const appSessionId of [...this.turns.keys()]) this.drop(appSessionId);
+  /** Every last reply may be guessed at afresh, but for the dismissed ones. */
+  startOver(): void {
+    for (const [appSessionId, reply] of this.replies) {
+      if (!reply) continue;
+      this.drop(appSessionId);
+      this.replies.delete(appSessionId);
+    }
+    this.inFrontChanged();
   }
 }

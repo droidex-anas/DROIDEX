@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LastGuess } from '@droidex/protocol';
+import { SMALL_MODEL_PROVIDERS, type LastGuess } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
@@ -32,6 +32,15 @@ const TASK_SEARCH_OPTIONS = [
 
 export function SuggestionsSettings() {
   const settings = useStoreSelector((state) => state.suggestionSettings);
+  const lacksAutomatic = useStoreSelector(({ providerStatuses }) =>
+    // One that has not reported yet may still be ready.
+    SMALL_MODEL_PROVIDERS.every((able) =>
+      providerStatuses.some(
+        ({ provider, readiness }) => provider === able && readiness !== 'ready',
+      ),
+    ),
+  );
+  const reads = settings?.tasks && settings.taskSearch !== 'off';
   return (
     <>
       <PageHeader
@@ -64,7 +73,8 @@ export function SuggestionsSettings() {
               comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every
               other chat goes to whichever of the two you are signed in to, so to Anthropic or
               OpenAI. High reasoning makes a guess slower.
-              {settings?.predictions && <LastGuessLine />}
+              {settings?.predictions &&
+                (lacksAutomatic && !settings.predictionModel ? <NoAutomatic /> : <LastGuessLine />)}
             </>
           }
         >
@@ -107,12 +117,19 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Reading model"
-          description="It is sent what you typed and the replies around it, and matching file names, lines of code, commits and pull request titles. It gets no tools. Automatic is Haiku, or Luna without a Claude Code sign-in."
+          description={
+            <>
+              It is sent what you typed and the replies around it, and matching file names, lines of
+              code, commits and pull request titles. It gets no tools. Automatic is Haiku, or Luna
+              without a Claude Code sign-in.
+              {reads && lacksAutomatic && !settings.taskSearchModel && <NoAutomatic />}
+            </>
+          }
         >
           <SuggestionModelPicker
             label="Reading model"
             chosen={settings?.taskSearchModel ?? null}
-            disabled={!settings?.tasks || settings.taskSearch === 'off'}
+            disabled={!reads}
             // Haiku was still thinking after 17 minutes, and a reading is given up after 20.
             leftOutEffort="max"
             onChoose={(taskSearchModel) => {
@@ -133,6 +150,14 @@ export function SuggestionsSettings() {
         </SettingRow>
       </Card>
     </>
+  );
+}
+
+function NoAutomatic() {
+  return (
+    <span className="mt-1 block">
+      Automatic needs Claude Code or Codex, and neither is ready. Pick a model instead.
+    </span>
   );
 }
 
