@@ -57,6 +57,7 @@ function suggesting(t: TestContext) {
     liveSessionFile: () => undefined,
     learning: () => undefined,
     isAgentWorking: () => false,
+    isChatWorking: () => false,
     transcriptTail: () => Promise.resolve([]),
   });
   t.after(() => {

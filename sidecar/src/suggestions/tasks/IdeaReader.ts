@@ -28,7 +28,7 @@ import {
   type SuggestedTasksHost,
 } from './SuggestedTasks.js';
 import { mayHoldSecret } from './taskSignals.js';
-import { coverage, sameTask, termsOf } from './taskWords.js';
+import { coverage, namesTask, sameTask, termsOf } from './taskWords.js';
 
 /** Without a model id, the harness's own small one. */
 export type AskedModel = Pick<PredictionModel, 'provider'> & Partial<PredictionModel>;
@@ -43,6 +43,8 @@ export interface IdeaReaderHost
   settings: () => Pick<SuggestionSettings, 'taskSearch'>;
   /** The model the user chose, or a small one that is signed in. */
   asks: () => AskedModel | undefined;
+  /** Its turn or a subagent of it still runs, so its last reply is not whole yet. */
+  isChatWorking: (appSessionId: string) => boolean;
   /** Nobody typed what a schedule sends. */
   isAutomationRun: (appSessionId: string) => Promise<boolean>;
   ask: (
@@ -119,7 +121,7 @@ export class IdeaReader {
     try {
       await this.host.whenHistoryKnown();
       await this.findIdeas(workspace, ask, signal);
-      await this.writeUp(workspace, ask);
+      await this.writeUp(workspace, ask, signal);
       this.tasks.saveIdeaReading(workspace, { finishedAt: Date.now() });
     } catch (error) {
       if (running.signal.aborted) return;
@@ -136,10 +138,11 @@ export class IdeaReader {
     const now = Date.now();
     const chats = ownChats(this.host, now - LOOK_BACK);
     return [...new Set(chats.map((chat) => workspaceOf(chat.cwd)))].find((workspace) => {
-      const { finishedAt } = this.tasks.ideaReading(workspace);
+      const { finishedAt, readTo } = this.tasks.ideaReading(workspace);
       if (now - finishedAt < period || !this.host.wants(workspace) || !existsSync(workspace))
         return false;
-      const since = finishedAt || now - READS_BACK;
+      // From what was read, so prompts left unread still count.
+      const since = Math.max(readTo, now - READS_BACK);
       return (
         chats.some((chat) => chat.updatedAt > since && workspaceOf(chat.cwd) === workspace) ||
         this.waiting(workspace).length > 0
@@ -155,12 +158,8 @@ export class IdeaReader {
     return isUsedThere ? workspace : tmpdir();
   }
 
-  /** Notes the ideas in what was typed since last time. */
-  private async findIdeas(
-    workspace: string,
-    ask: (instructions: string, prompt: string) => Promise<string>,
-    signal: AbortSignal,
-  ): Promise<void> {
+  /** What was typed there after the last prompt that was read, oldest first. */
+  private async unread(workspace: string, signal: AbortSignal): Promise<TypedMessage[]> {
     const since = Math.max(this.tasks.ideaReading(workspace).readTo, Date.now() - READS_BACK);
     const chats: SessionSummary[] = [];
     for (const chat of ownChats(this.host, since))
@@ -170,14 +169,33 @@ export class IdeaReader {
       )
         chats.push(chat);
     const briefed = this.tasks.chatsOpenedWithBrief();
-    const wanted = chats.map(({ appSessionId }) => ({
+    const wanted = chats.map(({ appSessionId, lineage }) => ({
       appSessionId,
       since,
       openedWithBrief: briefed.has(appSessionId),
+      forkedAt: lineage?.forkedAt,
     }));
     const typed = (await typedIn(this.host, chats, wanted, signal)) ?? [];
     signal.throwIfAborted();
-    for (const messages of inReadings(typed)) {
+    return typed;
+  }
+
+  /** Notes the ideas in what was typed since last time. */
+  private async findIdeas(
+    workspace: string,
+    ask: (instructions: string, prompt: string) => Promise<string>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const startedAt = Date.now();
+    // Before their replies are read, so a turn that ends meanwhile counts as working.
+    const working = new Set(
+      ownChats(this.host, 0)
+        .map(({ appSessionId }) => appSessionId)
+        .filter((id) => this.host.isChatWorking(id)),
+    );
+    const typed = await this.unread(workspace, signal);
+    const end = firstUnfinished(typed, working, startedAt);
+    for (const messages of inReadings(typed.filter(({ ts }) => ts < end))) {
       const askedAt = Date.now();
       const known = this.tasks.standing(workspace);
       const answer = await ask(
@@ -202,8 +220,11 @@ export class IdeaReader {
     }
   }
 
-  /** Ideas that have waited long enough, the longest first. */
-  private waiting(workspace: string): WrittenTask[] {
+  /** Ideas that have waited long enough, the longest first. An agent may be at work on one that `unread` names. */
+  private waiting(workspace: string, unread: readonly TypedMessage[] = []): WrittenTask[] {
+    const unreadTerms = unread.map(({ text }) => new Set(termsOf(text)));
+    const isUnderWay = ({ title }: WrittenTask) =>
+      unreadTerms.some((terms) => namesTask(terms, termsOf(title)));
     const standing = this.tasks.standing(workspace);
     const written = standing.filter(({ prompt }) => prompt);
     const room = MOST_BRIEFS - written.filter(({ said }) => said !== null).length;
@@ -211,7 +232,8 @@ export class IdeaReader {
     const isWritten = ({ title }: WrittenTask) =>
       written.some((brief) => sameTask(termsOf(brief.title), termsOf(title)));
     return standing
-      .filter((idea) => !idea.prompt && Date.now() - idea.ts >= WAITS && !isWritten(idea))
+      .filter((idea) => !idea.prompt && Date.now() - idea.ts >= WAITS)
+      .filter((idea) => !isWritten(idea) && !isUnderWay(idea))
       .sort((left, right) => left.ts - right.ts)
       .slice(0, Math.max(room, 0));
   }
@@ -220,8 +242,10 @@ export class IdeaReader {
   private async writeUp(
     workspace: string,
     ask: (instructions: string, prompt: string) => Promise<string>,
+    signal: AbortSignal,
   ): Promise<void> {
-    const ideas = this.waiting(workspace);
+    if (this.waiting(workspace).length === 0) return;
+    const ideas = this.waiting(workspace, await this.unread(workspace, signal));
     if (ideas.length === 0) return;
     const askedAt = Date.now();
     const commits = (await recentCommits(workspace, askedAt - LOOK_BACK)).filter(
@@ -253,8 +277,9 @@ export class IdeaReader {
       WRITE_INSTRUCTIONS,
       writePrompt(material, pullRequests, commits.slice(0, MOST_COMMITS)),
     );
-    // Meanwhile an agent may have written one up or taken it back, or the user hidden it.
-    const stillWaiting = new Set(this.waiting(workspace).map(({ key }) => key));
+    // Meanwhile an agent may have written one up or taken it back, or the user hidden or started it.
+    const unread = await this.unread(workspace, signal);
+    const stillWaiting = new Set(this.waiting(workspace, unread).map(({ key }) => key));
     for (const [place, brief] of writtenIn(answer)) {
       const idea = ideas[place] as WrittenTask | undefined;
       if (!idea || !stillWaiting.has(idea.key)) continue;
@@ -262,6 +287,23 @@ export class IdeaReader {
       else this.tasks.settle(workspace, [idea.key], askedAt);
     }
   }
+}
+
+/**
+ * When the first prompt was typed that an agent still works on. Its reply may yet do
+ * what it mentions, so it is read next time, with all after it. A turn that has run for
+ * a day holds nothing back, or a chat that never rests would stop the reading for good.
+ * Without such a prompt, when this pass began.
+ */
+function firstUnfinished(
+  messages: readonly TypedMessage[],
+  working: ReadonlySet<string>,
+  startedAt: number,
+): number {
+  const lastTyped = new Map<string, number>();
+  for (const { appSessionId, ts } of messages)
+    if (working.has(appSessionId) && ts < startedAt) lastTyped.set(appSessionId, ts);
+  return Math.min(startedAt, ...[...lastTyped.values()].filter((ts) => ts > startedAt - DAY));
 }
 
 /** Cut where one question is full, oldest first. */
