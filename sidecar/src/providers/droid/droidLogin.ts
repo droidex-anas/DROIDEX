@@ -14,6 +14,15 @@ export interface DroidLogin {
   organizationId: string;
 }
 
+/** The stored access token ran out. It lasts a day, and only a running Droid renews it. */
+export class ExpiredDroidLoginError extends Error {
+  constructor() {
+    super(
+      "This account's Droid login has expired and Droid could not renew it. Check the connection, or sign in to Droid on this account again.",
+    );
+  }
+}
+
 export function hasDroidLogin(home: string): boolean {
   const factory = join(home, '.factory');
   return (
@@ -26,7 +35,7 @@ export function hasDroidLogin(home: string): boolean {
  * The token a Droid login under `home` holds now. Droid seals its login with
  * AES-256-GCM and keeps the key in a file beside it, or in the macOS login
  * Keychain, which Droid itself reads through `security` as this does. The
- * login is only read: Droid renews it the next time it runs on that account.
+ * login is only read: `DroidRuntime.readLogin` has Droid renew one that ran out.
  */
 export async function readDroidLogin(home: string): Promise<DroidLogin> {
   const factory = join(home, '.factory');
@@ -53,10 +62,7 @@ export async function readDroidLogin(home: string): Promise<DroidLogin> {
   if (!accessToken || !organizationId)
     throw new Error("This account's Droid login has no organization token.");
   const expiresAt = tokenExpiry(accessToken);
-  if (expiresAt !== undefined && expiresAt <= Date.now())
-    throw new Error(
-      "This account's Droid login token has expired. Droid renews it the next time it runs on this account.",
-    );
+  if (expiresAt !== undefined && expiresAt <= Date.now()) throw new ExpiredDroidLoginError();
   return { accessToken, organizationId };
 }
 

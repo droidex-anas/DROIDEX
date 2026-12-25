@@ -42,7 +42,7 @@ function harness() {
   const organization = new Map<string, ChatOrganization>();
   const host: ConstructorParameters<typeof NeedsYou>[0] = {
     summary: (id) => h.liveSessions.get(id)?.summary,
-    isProjectSession: () => false,
+    isOwnedSession: () => false,
     organization: (id) => organization.get(id),
     deliver: (id, prompt, isCurrent) => {
       if (!isCurrent()) return Promise.resolve({ status: 'cancelled' });

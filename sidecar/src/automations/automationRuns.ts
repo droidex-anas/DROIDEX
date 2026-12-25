@@ -6,7 +6,7 @@ import type {
   AutomationRun,
   AutomationRunStatus,
 } from '@droidex/protocol';
-import { assertModelSelection, PAUSED_AFTER_FAILURES } from './automationInput.js';
+import { assertBotMayRun, assertModelSelection, PAUSED_AFTER_FAILURES } from './automationInput.js';
 import { clip } from '../clipText.js';
 import {
   auditRunSelection,
@@ -146,10 +146,11 @@ export class AutomationRuns {
    * Queues a run the user asked for. An automation that already has a run
    * waiting or in progress returns that run instead of stacking another.
    */
-  async queueManual(automationId: string): Promise<AutomationRun> {
+  async queueManual(automationId: string, byBot: boolean): Promise<AutomationRun> {
     return this.options.commit(async () => {
       const automation = this.automationFor(automationId);
       if (!automation) throw new Error('Automation not found.');
+      if (byBot) assertBotMayRun(automation);
       if (automation.target.kind === 'new-session') {
         assertModelSelection(automation);
         await this.options.validateSelection(automation.modelId, automation.reasoningEffort);

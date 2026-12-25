@@ -230,9 +230,9 @@ function createTerminalManager(opts) {
     let ptyInstance;
     let admission;
     try {
-      // Only `.worktrees`-shaped checkouts can be cleanup targets. Other
-      // terminals never overlap a removal root, so they must not depend on
-      // the sidecar being up.
+      // Cleanup nobody asked for only takes `.worktrees`-shaped checkouts. A
+      // worktree the user has Bot remove is guarded by the processes found in
+      // it, so other terminals must not depend on the sidecar being up.
       if (cwdResult.cwd.split(/[\\/]/).includes('.worktrees'))
         admission = await acquireAdmission(cwdResult.cwd);
       if (entry.disposed) throw new Error('Terminal creation was cancelled.');

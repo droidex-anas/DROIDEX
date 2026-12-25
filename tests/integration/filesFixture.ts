@@ -101,6 +101,8 @@ export async function openFiles(page: Page, disk: Disk) {
         })),
       repoStatus: async () => null,
       githubAvailable: () => new Promise(() => undefined),
+      // The Remote panel can load after this is installed.
+      getRemoteState: () => new Promise(() => undefined),
       nativeBrowserSetShortcuts: async () => undefined,
     };
     const desktop = new Proxy(calls, {

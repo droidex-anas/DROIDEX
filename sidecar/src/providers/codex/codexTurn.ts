@@ -3,15 +3,19 @@ import { isAbsolute } from 'node:path';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { Autonomy, ProviderMention } from '@droidex/protocol';
 
-import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import type { ProviderModelSettings, SteerOutcome } from '../session.js';
 import { buildCodexImageInputs, promptWithTurnAttachments } from '../turnAttachments.js';
-import { codexAutonomy, codexSandboxPolicy } from './codexApprovals.js';
+import {
+  codexAutonomy,
+  codexReviewer,
+  codexSandboxPolicy,
+  type LaunchRole,
+} from './codexApprovals.js';
 
 export interface TurnSettings {
   autonomy: Autonomy;
-  projectRole?: ProjectRole['role'];
+  role?: LaunchRole;
   model: ProviderModelSettings;
   // The model the thread resolved to, which is what a cleared model goes back
   // to: a turn's overrides stick to the thread, so omitting the field would
@@ -27,14 +31,15 @@ export function turnStartParams(
   settings: TurnSettings,
   attachments?: readonly ResolvedTurnAttachment[],
 ) {
-  const { approvalPolicy, sandbox } = codexAutonomy(settings.autonomy, settings.projectRole);
+  const { approvalPolicy, sandbox } = codexAutonomy(settings.autonomy, settings.role);
   const model = settings.model.modelId ?? settings.threadModel;
   return {
     threadId,
     serviceTier: settings.model.fastMode ? 'priority' : 'default',
     input: turnInput(prompt, mentions, attachments),
     approvalPolicy,
-    sandboxPolicy: codexSandboxPolicy(sandbox),
+    ...codexReviewer(settings.role),
+    sandboxPolicy: codexSandboxPolicy(sandbox, settings.role),
     ...(model ? { model } : {}),
     ...(settings.model.reasoningEffort ? { effort: settings.model.reasoningEffort } : {}),
     // Codex reports no reasoning at all until a turn asks for a summary: the

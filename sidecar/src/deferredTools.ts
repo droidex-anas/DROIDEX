@@ -2,6 +2,7 @@ import {
   AUTOMATION_MCP_SERVER_NAME,
   normalizeMcpServerName,
 } from './automations/permissionPolicy.js';
+import { BOT_MCP_DESCRIPTION, BOT_MCP_SERVER_NAME } from './bot/botMcpServer.js';
 import { BROWSER_MCP_SERVER_NAME } from './browser/browserMcpName.js';
 import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
 import { COMPUTER_USE_MCP_SERVER_NAME } from './computerUse/computerUsePolicy.js';
@@ -39,6 +40,7 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
     LIBRARY_MCP_SERVER_NAME,
     "DROIDEX Library: the user's memory, shared by every harness, and their saved files. Remember what they ask you to, record facts you proved, correct or retire entries that are wrong, search memory, and save, search or read versioned artifacts. Use it, not memory files of your own.",
   ],
+  [BOT_MCP_SERVER_NAME, BOT_MCP_DESCRIPTION],
 ]);
 
 /** Tells the model about the tools on a harness that shows it no server's description. */
@@ -54,5 +56,9 @@ export const LOAD_TOOLS = 'load_tools';
 
 /** Loading only shows the model tools it already has, so nobody is asked. */
 export function shouldAutoApproveLoadTools(serverName: string, toolName: string): boolean {
-  return toolName === LOAD_TOOLS && MCP_SERVER_DESCRIPTIONS.has(normalizeMcpServerName(serverName));
+  const name = normalizeMcpServerName(serverName);
+  // Bot's server lists its tools itself, so load_tools there is some other server's.
+  return (
+    toolName === LOAD_TOOLS && name !== BOT_MCP_SERVER_NAME && MCP_SERVER_DESCRIPTIONS.has(name)
+  );
 }

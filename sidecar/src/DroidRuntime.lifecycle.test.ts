@@ -657,3 +657,56 @@ test('daemon background processes track pre-resolve updates, untrack on exit, an
     },
   );
 });
+
+test('a fenced Bot session opens only in its own untrusted folder, on a checked Droid', async () => {
+  await withFakeDaemon(
+    'droid-fence-',
+    {
+      home: true,
+      setup: `if (process.argv.includes('--version')) { console.log(process.env.FAKE_DROID_VERSION); process.exit(0); }`,
+      onRequest: `if (req.method === 'daemon.check_folder_trust') { reply({ isTrusted: req.params.path.endsWith('trusted'), trustRootPath: req.params.path, promptRequired: true }); return; }`,
+    },
+    async ({ dir, home, runtime }) => {
+      const repo = join(dir, 'repo');
+      const trusted = join(dir, 'trusted');
+      mkdirSync(repo);
+      mkdirSync(trusted);
+      const sessions = join(home!, '.factory', 'sessions', 'proj');
+      mkdirSync(sessions, { recursive: true });
+      writeFileSync(
+        join(sessions, 'native.jsonl'),
+        `${JSON.stringify({ type: 'session_start', cwd: repo })}\n`,
+      );
+      const extraEnv = { FACTORY_REQUIRE_FOLDER_TRUST: '1' };
+      const open = (cwd: string) =>
+        runtime.createSession({ cwd, interactionMode: 'auto', extraEnv, fencedFolder: cwd });
+      process.env.FAKE_DROID_VERSION = 'droid 1.38.0';
+
+      await (await open(repo)).close();
+      await assert.rejects(open(trusted), /Droid trusts .*trusted/);
+      // A load is checked against the folder Droid's own transcript reopens.
+      await (await runtime.loadSession('native', { extraEnv, fencedFolder: repo })).close();
+      for (const [id, folder] of [
+        ['native', trusted],
+        ['missing', repo],
+      ] as const)
+        await assert.rejects(
+          runtime.loadSession(id, { extraEnv, fencedFolder: folder }),
+          /Droid would not open this Bot chat/,
+        );
+
+      // A Droid older than the one the fence was checked on never starts.
+      process.env.FAKE_DROID_VERSION = 'droid 1.37.9';
+      await assert.rejects(
+        runtime.createSession({
+          cwd: repo,
+          interactionMode: 'auto',
+          extraEnv: { ...extraEnv, FACTORY_HOME_OVERRIDE: dir },
+          fencedFolder: repo,
+        }),
+        /needs Droid 1\.38\.0 or later/,
+      );
+      delete process.env.FAKE_DROID_VERSION;
+    },
+  );
+});

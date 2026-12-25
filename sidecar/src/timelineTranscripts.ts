@@ -1,17 +1,22 @@
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { appendSessionNotice } from './sessionNotices.js';
 import { errMsg } from './errors.js';
+import { isBotSummary } from './ownedSession.js';
+import { recordDroidAcceptance, recordDroidPrompt } from './providers/droid/droidDeliveries.js';
 
 // Native providers store the full transcript; Droid stores only app notices
-// separately from its harness-owned session file.
+// and Bot's deliveries, separately from its harness-owned session file.
 export interface TimelineTranscript {
   /** The file it writes, which the history index learns of when the session closes. */
   readonly path: string;
-  appendPrompt(text: string, steered?: boolean): Promise<void>;
+  appendPrompt(text: string, steered?: boolean, deliveryId?: string): Promise<void>;
+  appendDeliveryAccepted?(deliveryId: string): Promise<void>;
   append(event: TranscriptEvent): void | Promise<void>;
   flush(): Promise<void>;
   // Every line queued so far is on disk; the message still streaming stays open.
   written(): Promise<void>;
+  /** The message still streaming, which no stored line holds yet. */
+  openEvents(): readonly TranscriptEvent[];
   // The stored file once every line queued before the call is written.
   read(): Promise<string>;
 }
@@ -37,8 +42,32 @@ export class TimelineTranscripts {
     return this.byId.get(appSessionId)?.path;
   }
 
-  recordPrompt(appSessionId: string, prompt: string, steered = false): void | Promise<void> {
-    return this.byId.get(appSessionId)?.appendPrompt(prompt, steered);
+  /** Whether a tracked prompt can be saved before it is sent. Ordinary Droid chats keep no such record. */
+  canRecordDelivery(appSessionId: string): boolean {
+    return this.byId.has(appSessionId) || this.isDroidBotChat(appSessionId);
+  }
+
+  private isDroidBotChat(appSessionId: string): boolean {
+    const summary = this.summary(appSessionId);
+    return summary?.provider === 'droid' && isBotSummary(summary);
+  }
+
+  recordPrompt(
+    appSessionId: string,
+    prompt: string,
+    steered = false,
+    deliveryId?: string,
+  ): void | Promise<void> {
+    const transcript = this.byId.get(appSessionId);
+    if (transcript) return transcript.appendPrompt(prompt, steered, deliveryId);
+    if (deliveryId && this.isDroidBotChat(appSessionId))
+      return recordDroidPrompt(appSessionId, deliveryId);
+  }
+
+  recordDeliveryAccepted(appSessionId: string, deliveryId: string): void | Promise<void> {
+    const transcript = this.byId.get(appSessionId);
+    if (transcript) return transcript.appendDeliveryAccepted?.(deliveryId);
+    if (this.isDroidBotChat(appSessionId)) return recordDroidAcceptance(appSessionId, deliveryId);
   }
 
   // After coalescing, so one stored block is one settled run of output. A write
@@ -69,8 +98,13 @@ export class TimelineTranscripts {
     await this.byId.get(appSessionId)?.flush();
   }
 
-  async written(appSessionId: string): Promise<void> {
-    await this.byId.get(appSessionId)?.written();
+  /** The same promise until another line is queued or another writer takes over. */
+  written(appSessionId: string): Promise<void> | undefined {
+    return this.byId.get(appSessionId)?.written();
+  }
+
+  openEvents(appSessionId: string): readonly TranscriptEvent[] {
+    return this.byId.get(appSessionId)?.openEvents() ?? [];
   }
 
   // Undefined when no writer holds the session, whose file is then complete.

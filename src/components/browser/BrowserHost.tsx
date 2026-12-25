@@ -5,6 +5,7 @@ import { BrowserAgentCursor } from './BrowserAgentCursor';
 import {
   closeBrowserPage,
   isBrowserPageAwake,
+  PAGE_DIALOGS_ID,
   setBrowserPageCrashed,
   setBrowserPageWorking,
   useBrowserHost,
@@ -12,6 +13,7 @@ import {
   type BrowserPage,
 } from '../../lib/browserHost';
 import { addDesignReference } from '../../lib/commands';
+import { cn } from '../ui/cn';
 import {
   addDesignMark,
   attachDesignShot,
@@ -141,6 +143,7 @@ export function BrowserHost() {
 
   return (
     <div className="contents">
+      <div id={PAGE_DIALOGS_ID} />
       {host.pages.map((page) => {
         const slot = host.slot?.browserSessionId === page.browserSessionId ? host.slot : null;
         return (
@@ -151,6 +154,7 @@ export function BrowserHost() {
             anchor={slot?.anchor}
             radius={slot?.radius ?? '0'}
             scale={slot?.scale}
+            inDialog={slot?.inDialog ?? false}
             size={sizes.get(page.browserSessionId) ?? DEFAULT_PAGE_SIZE}
           />
         );
@@ -165,6 +169,7 @@ function BrowserPageFrame({
   anchor,
   radius,
   scale,
+  inDialog,
   size,
 }: {
   page: BrowserPage;
@@ -172,6 +177,7 @@ function BrowserPageFrame({
   anchor?: string;
   radius: string;
   scale?: number;
+  inDialog: boolean;
   size: PageSize;
 }) {
   const dispatch = useStoreDispatch();
@@ -258,8 +264,12 @@ function BrowserPageFrame({
   }, [page.browserSessionId]);
 
   return (
-    // eslint-disable-next-line design-policy/design-tokens -- web page canvas: pages paint on white unless they set their own background
-    <div className="bg-white" style={frameStyle(placement, anchor, radius)} aria-hidden={!shown}>
+    <div
+      // eslint-disable-next-line design-policy/design-tokens -- web page canvas: pages paint on white unless they set their own background
+      className={cn('bg-white', inDialog && 'browser-page-in-dialog')}
+      style={frameStyle(placement, anchor, radius, inDialog)}
+      aria-hidden={!shown}
+    >
       <webview
         ref={webviewRef}
         src={page.src}
@@ -298,14 +308,20 @@ function pageStyle(size: PageSize, scale?: number): CSSProperties {
   };
 }
 
-function frameStyle(placement: Placement, anchor: string | undefined, radius: string) {
+function frameStyle(
+  placement: Placement,
+  anchor: string | undefined,
+  radius: string,
+  inDialog: boolean,
+) {
   if (placement === 'shown' && anchor) {
     // Anchored to the pane's slot, so the page follows the pane's layout with
     // no measuring. The page is pane content: anything the app stacks (menus,
-    // the expanded composer, dialogs) draws over it.
+    // the expanded composer, dialogs) draws over it. A dialog's own page is
+    // over that dialog, and under toasts and tooltips.
     return {
       position: 'fixed',
-      zIndex: 1,
+      zIndex: inDialog ? 1101 : 1,
       positionAnchor: anchor,
       positionVisibility: 'always',
       top: 'anchor(top)',

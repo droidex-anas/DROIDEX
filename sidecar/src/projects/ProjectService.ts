@@ -66,6 +66,11 @@ const gateActions = {
   'change-goal': 'change the goal',
 };
 
+/** Who asks for which kind of step, out of a gate's text. The command after it can hold a secret. */
+export function gateAsk(text: string): string {
+  return /^.*? (?:wants to [a-z ]+|needs your approval)/.exec(text)?.[0] ?? 'A step needs approval';
+}
+
 type BoundWorkerAdmission = WorkerAdmission & {
   brief: string;
   settle: (outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>;
@@ -145,6 +150,8 @@ export class ProjectService {
   private readonly deliveredAnswers = new Set<string>();
   private readonly gateStops = new WeakMap<ProjectWorker, symbol>();
   private readonly gateDeliveries = new Map<Gate, AbortController>();
+  /** The Project of every session in `records`, read once per save since a list asks for each chat. */
+  private owners?: { records: ProjectRecord[]; bySession: Map<string, ProjectRecord> };
 
   private constructor(
     private readonly store: ProjectStore,
@@ -208,6 +215,15 @@ export class ProjectService {
     return this.records.map((record) => this.view(record));
   }
 
+  /** Where the Projects not archived work: in their own checkout and their workers' worktrees. */
+  folders(): string[] {
+    return this.records.flatMap(({ archivedAt, cwd, tasks }) =>
+      archivedAt === undefined
+        ? [cwd, ...workersOf(tasks).flatMap(({ worktree }) => worktree ?? [])]
+        : [],
+    );
+  }
+
   /** The record as last saved; a change replaces it, so a held copy never changes under the reader. */
   find(projectId: string): Readonly<ProjectRecord> | undefined {
     return this.records.find((record) => record.id === projectId);
@@ -225,12 +241,9 @@ export class ProjectService {
 
   /** The Project whose lead, worker or rescue this session is; the Library files its work under it. */
   projectForSession(appSessionId: string): { id: string; title: string } | undefined {
-    const record = this.records.find(
-      (candidate) =>
-        candidate.lead.appSessionId === appSessionId ||
-        candidate.tasks.some((task) => task.rescue?.appSessionId === appSessionId) ||
-        workersOf(candidate.tasks).some((task) => task.appSessionId === appSessionId),
-    );
+    if (this.owners?.records !== this.records)
+      this.owners = { records: this.records, bySession: sessionOwners(this.records) };
+    const record = this.owners.bySession.get(appSessionId);
     return record && { id: record.id, title: record.name };
   }
 
@@ -292,8 +305,11 @@ export class ProjectService {
     return parsed.value;
   }
 
-  /** In a Git repository the Project works on its own integration branch, in a worktree cut for it. */
-  async create(input: NewProject): Promise<ProjectView> {
+  /**
+   * In a Git repository the Project works on its own integration branch, in a
+   * worktree cut for it. `requireCurrent` is asked right before it is saved.
+   */
+  async create(input: NewProject, requireCurrent?: () => void): Promise<ProjectView> {
     const name = input.name.trim();
     if (!name) throw new Error('A Project needs a name.');
     if (!input.goal.trim()) throw new Error('A Project needs a goal.');
@@ -330,7 +346,7 @@ export class ProjectService {
           renderTeam({ rules: [], decisions: [], routing: [] }),
         );
         await this.folder.put(record.id, 'LEAD.md', renderLead(record, undefined));
-        await this.save([record, ...this.records], record.id);
+        await this.save([record, ...this.records], record.id, requireCurrent);
       } catch (error) {
         if (integration) await removeThreadWorkspace(input.cwd, integration).catch(() => undefined);
         await this.folder.remove(record.id);
@@ -1752,8 +1768,11 @@ export class ProjectService {
     });
   }
 
-  /** Queues the user's message or a worker's report for the lead's next turn. */
-  queueWake(projectId: string, wake: { kind: 'message' | 'report'; text: string }): Promise<void> {
+  /** Queues a message of the user's or Bot's, or a worker's report, for the lead's next turn. */
+  queueWake(
+    projectId: string,
+    wake: { kind: 'message' | 'bot' | 'report'; text: string },
+  ): Promise<void> {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
       const inbox = this.appendWake(record, this.leadWake(wake.kind, wake.text));
@@ -1764,7 +1783,7 @@ export class ProjectService {
   private appendWake(record: ProjectRecord, wake: LeadWake) {
     if (!wake.text.trim()) throw new Error('A wake needs text.');
     // The user's own messages are never refused, even when reports fill the inbox.
-    if (wake.kind === 'report' && record.inbox.length >= INBOX_LIMIT)
+    if ((wake.kind === 'report' || wake.kind === 'bot') && record.inbox.length >= INBOX_LIMIT)
       throw new Error(
         `The lead already has ${String(INBOX_LIMIT)} wakes waiting. Try again once it has read them.`,
       );
@@ -1899,28 +1918,34 @@ export class ProjectService {
   }
 
   /**
-   * Queues the user's words for the lead and closes the item in one save.
+   * Queues the user's or Bot's words for the lead and closes the item in one save.
    * A failure without choices stays until the lead settles it. Words on the
    * lead's own failure let it carry on in its chat.
    * ProjectRuntime.answerGate delivers gate answers to the worker that asked.
    */
-  answer(projectId: string, waitingId: string, answer: string): Promise<void> {
+  answer(
+    projectId: string,
+    waitingId: string,
+    answer: string,
+    from: 'message' | 'bot' = 'message',
+  ): Promise<void> {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
       // Another window may have answered first; its answer stands.
       const item = record.waiting.find(({ id }) => id === waitingId);
       if (!item) throw new Error('That is no longer waiting on you.');
       if (item.kind === 'gate') throw new Error('A gate goes back to its worker, not the lead.');
+      const who = from === 'bot' ? 'Bot' : 'The user';
       const text =
         item.kind === 'question'
-          ? `You asked: ${item.text}\nThe user answered: ${answer}`
-          : `About: ${item.text}\nThe user said: ${answer}`;
+          ? `You asked: ${item.text}\n${who} answered: ${answer}`
+          : `About: ${item.text}\n${who} said: ${answer}`;
       // Saving reconciles the task, which resumes once nothing else holds it.
       const stays = item.kind === 'failure' && !item.choices;
       const answered = {
         ...record,
         waiting: stays ? record.waiting : record.waiting.filter((entry) => entry !== item),
-        inbox: this.appendWake(record, this.leadWake('message', text)),
+        inbox: this.appendWake(record, this.leadWake(from, text)),
       };
       const leadFailure = item.kind === 'failure' && item.taskId === undefined;
       await this.writeLeadAfter(
@@ -2128,6 +2153,18 @@ const waitingOrder: Record<ProjectWaiting['kind'], number> = {
   failure: 1,
   question: 2,
 };
+
+function sessionOwners(records: readonly ProjectRecord[]): Map<string, ProjectRecord> {
+  const owners = new Map<string, ProjectRecord>();
+  for (const record of records)
+    for (const { appSessionId } of [
+      record.lead,
+      ...workersOf(record.tasks),
+      ...record.tasks.flatMap(({ rescue }) => rescue ?? []),
+    ])
+      if (appSessionId && !owners.has(appSessionId)) owners.set(appSessionId, record);
+  return owners;
+}
 
 export function workersOf(tasks: readonly ProjectTask[]) {
   return tasks.flatMap((task) => task.workers);

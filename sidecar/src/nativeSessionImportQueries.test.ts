@@ -96,6 +96,8 @@ test('SessionHistoryQueries deduplicates, serializes concurrent imports, and rep
     const queries = new SessionHistoryQueries({
       searchSessions: () => Promise.resolve({ results: [], indexingIncomplete: false }),
       resolveSummary: (id) => tracked.get(id),
+      isBotSession: () => false,
+      botSessionAliases: () => [],
       whenBootReconciled: async () => {
         if (bootGate) await bootGate;
       },
@@ -595,6 +597,8 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
     const queries = new SessionHistoryQueries({
       searchSessions: () => Promise.resolve({ results: [], indexingIncomplete: false }),
       resolveSummary: (id) => tracked.get(id),
+      isBotSession: () => false,
+      botSessionAliases: () => [],
       whenBootReconciled: () => Promise.resolve(),
       nativeSessionLookup:
         (options) =>
@@ -774,6 +778,75 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
     }
     const filesAfterRetry = readdirSync(providerDir).filter((f) => !filesBeforeCodex.has(f));
     assert.deepEqual(filesAfterRetry, remainingAfterClaimFail);
+  } finally {
+    if (prevUserData === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = prevUserData;
+    cleanup();
+  }
+});
+
+test('a Bot chat neither crowds ordinary sessions out of the native list nor gets imported', async () => {
+  const { root, sources, cleanup } = createFixtureRoot();
+  const prevUserData = process.env.DROIDEX_USER_DATA_DIR;
+  process.env.DROIDEX_USER_DATA_DIR = join(root, 'user-data');
+  try {
+    const projectDir = join(sources.claudeProjectsDir, '-Users-dev-repo');
+    for (const [sessionId, mtimeMs] of [
+      ['claude-ordinary', 1_775_500_000_000],
+      ['claude-bot', 1_775_600_000_000],
+    ] as const)
+      writeJsonl(
+        join(projectDir, `${sessionId}.jsonl`),
+        [
+          {
+            type: 'user',
+            uuid: `u-${sessionId}`,
+            sessionId,
+            cwd: '/Users/dev/repo',
+            message: { role: 'user', content: 'Hello' },
+          },
+        ],
+        mtimeMs,
+      );
+    const events: ServerEvent[] = [];
+    let indexCalls = 0;
+    // The Bot has reserved this id for a chat it is still launching.
+    const queries = new SessionHistoryQueries({
+      searchSessions: () => Promise.resolve({ results: [], indexingIncomplete: false }),
+      resolveSummary: () => undefined,
+      isBotSession: (id) => id === 'claude-bot',
+      botSessionAliases: () => ['claude-bot'],
+      whenBootReconciled: () => Promise.resolve(),
+      nativeSessionLookup:
+        () =>
+        ({ nativeSessionId }) =>
+          nativeSessionId === 'claude-bot' ? 'claude-bot' : undefined,
+      indexSessionFiles: () => {
+        indexCalls += 1;
+        return Promise.resolve();
+      },
+      updateStoredSummary: () => Promise.resolve(undefined),
+      nativeSessionSources: sources,
+      emit: (event) => events.push(event),
+    });
+
+    await queries.listNative({ type: 'sessions.listNative', requestId: 'l', limit: 1 });
+    const listed = events.find((event) => event.type === 'sessions.nativeList');
+    assert.deepEqual(
+      listed?.sessions.map((session) => session.nativeSessionId),
+      ['claude-ordinary'],
+    );
+
+    await queries.importNative({
+      type: 'sessions.importNative',
+      requestId: 'i',
+      provider: 'claude',
+      nativeSessionId: 'claude-bot',
+    });
+    const imported = events.find((event) => event.type === 'sessions.nativeImported');
+    assert.ok(imported && !imported.ok);
+    assert.match(imported.message, /Bot manages this chat/);
+    assert.equal(indexCalls, 0);
   } finally {
     if (prevUserData === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
     else process.env.DROIDEX_USER_DATA_DIR = prevUserData;

@@ -110,9 +110,10 @@ export function rawArgsServer(
     instructions,
   });
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: listTools().map(({ name, description, inputSchema }) => ({
+    tools: listTools().map(({ name, description, inputSchema, annotations }) => ({
       name,
       description,
+      ...(annotations && { annotations }),
       inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
         $refStrategy: 'none',
       }),

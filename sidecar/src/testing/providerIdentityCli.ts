@@ -33,9 +33,20 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (message.id === undefined) return;
   let result = { data: [], nextCursor: null };
+  if (message.method === 'config/read') result = { config: {}, layers: message.params.includeLayers ? [] : null };
   if (message.method === 'thread/start' || message.method === 'thread/resume') {
     threadId = message.params.threadId ?? 'codex-backend-thread';
-    result = { thread: { id: threadId }, model: 'test-model' };
+    // Codex reports the settings the thread runs under, read off its config overrides.
+    const { approvalPolicy, approvalsReviewer, sandbox, config = {} } = message.params;
+    const pinned = (key) => config['sandbox_workspace_write.' + key];
+    result = { thread: { id: threadId }, model: 'test-model', cwd: message.params.cwd, approvalPolicy,
+      approvalsReviewer: approvalsReviewer ?? 'user',
+      sandbox: sandbox === 'read-only' ? { type: 'readOnly', networkAccess: false }
+        : sandbox === 'danger-full-access' ? { type: 'dangerFullAccess' }
+        : { type: 'workspaceWrite', writableRoots: pinned('writable_roots') ?? [],
+            networkAccess: pinned('network_access') ?? false,
+            excludeTmpdirEnvVar: pinned('exclude_tmpdir_env_var') ?? false,
+            excludeSlashTmp: pinned('exclude_slash_tmp') ?? false } };
   }
   if (message.method === 'plugin/installed') result = { marketplaces: [] };
   if (message.method === 'turn/start') result = { turn: { id: 'turn', status: 'inProgress' } };

@@ -1,0 +1,171 @@
+import { useEffect, useMemo, useRef, type PointerEvent } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
+import type { BotSnapshot } from '@droidex/protocol';
+import { bot, useBot } from '../../../features/bot/bot';
+import { useComposerFileDrop } from '../../../hooks/useComposerFileDrop';
+import { useWidth } from '../../../hooks/useWidth';
+import { toast } from '../../../lib/toast';
+import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
+import { accentStyle } from '../accents';
+import { BotAvatar } from '../BotAvatar';
+import { useBotStatus } from '../botStatus';
+import { accentOf } from '../botView';
+import { whyNot } from './act';
+import { BotComposer } from './BotComposer';
+import { BotFace, BotTopRow } from './BotHeader';
+import { BotLinks } from './BotLinks';
+import { BotPanel } from './BotPanel';
+import { BotThread } from './BotThread';
+import { useWelcomeCover } from '../botChatOpen';
+import { closePanel, useBotUi, type PanelPage } from './botUi';
+import { CharacterDialog } from './CharacterDialog';
+import { InstructionsDialog } from './InstructionsDialog';
+import { CHAT_DRAFT, useAddFiles } from './draft';
+import { useOpenPage } from './LivePage';
+import { closePageWindow } from './pageControl';
+import { PageWindow } from './PageWindow';
+import { doingOf } from './doing';
+import { threadEntries } from './thread';
+import BotWelcome from '../welcome/BotWelcome';
+
+/** The first time, this also has Bot pick what it runs on. */
+function open() {
+  bot.open().catch((error: unknown) => {
+    // With nothing to show yet, the chat itself says so.
+    if (bot.getState().snapshot) toast.error(whyNot(error));
+  });
+}
+
+/** The bot's chat, filling the main pane: you text it like a person. */
+export default function BotChat() {
+  const snapshot = useBot((state) => state.snapshot);
+  const failure = useBot(({ status, error }) => (status === 'error' ? error : null));
+
+  useEffect(open, []);
+
+  return snapshot ? (
+    <Conversation snapshot={snapshot} />
+  ) : (
+    <NotHereYet failure={failure} onRetry={open} />
+  );
+}
+
+/** While it loads, which can take a moment after launch, and when it could not. */
+function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () => void }) {
+  const { name, look } = useBotStatus();
+  const face = <BotAvatar look={look} mood={failure ? 'stuck' : 'thinking'} size={72} />;
+  return (
+    <div className="flex h-full min-w-0 flex-1 items-center justify-center px-6">
+      {failure ? (
+        <EmptyState
+          illustration={face}
+          title={`${name} could not start`}
+          description={failure}
+          className="max-w-md"
+        >
+          <Button onClick={onRetry}>Try again</Button>
+        </EmptyState>
+      ) : (
+        <div role="status" aria-label={`Loading ${name}`}>
+          {face}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
+  const { panel, dialog, pageWindow, settled } = useBotUi();
+  const welcome = useWelcomeCover();
+  const met = useBotStatus().met;
+  const meetsHere = !met && welcome === null;
+  const messages = useBot((state) => state.homeMessages);
+  const doing = useBot(doingOf);
+  const page = useOpenPage(snapshot.home.activeAppSessionId);
+  const { activity: jobs, decisions } = snapshot;
+  const entries = useMemo(
+    () => threadEntries({ messages, jobs, decisions, settled, page, doing }),
+    [messages, jobs, decisions, settled, page, doing],
+  );
+
+  // Left from under it, such as by a notification, the window does not wait for your return.
+  useEffect(() => closePageWindow, []);
+
+  const drop = useComposerFileDrop(useAddFiles(CHAT_DRAFT));
+  const root = useRef<HTMLDivElement>(null);
+  const width = useWidth(root);
+  const panelWidth = panelWidthFor(panel.page, width);
+  const narrow = width - panelWidth < CHAT_MIN_PX;
+  const panelOpen = met && panel.open;
+
+  // Over the chat in a narrow window, the panel closes when you go back to the chat.
+  const onChatPress = (event: PointerEvent) => {
+    if (!narrow || !panelOpen) return;
+    if (event.target instanceof Element && event.target.closest('[data-panel-toggle]')) return;
+    closePanel();
+  };
+
+  return (
+    <LayoutGroup id="bot-chat">
+      {/* Its own layer, so the Browser host's page draws over the panel that holds its place. */}
+      <div
+        ref={root}
+        style={accentStyle(accentOf(snapshot))}
+        className="relative isolate flex h-full min-h-0 min-w-0 flex-1 overflow-hidden"
+      >
+        <div
+          {...drop}
+          inert={!met}
+          onPointerDown={onChatPress}
+          className="bot-pane relative flex min-w-0 flex-1 flex-col"
+        >
+          <BotTopRow covered={narrow && panelOpen} />
+          {/* The chat runs up under the bot's face and fades out before the window's edge. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-50% to-transparent"
+          />
+          {/* The rest is here before you meet, behind the welcome, so the bot's
+              flight from there to here has nothing else to wait for. */}
+          {met && <BotFace talking={doing === 'typing'} />}
+          <BotLinks chat={snapshot.home.activeAppSessionId}>
+            <BotThread snapshot={snapshot} entries={entries} besidePanel={panel.open} />
+          </BotLinks>
+          <BotComposer snapshot={snapshot} entries={entries} met={met} besidePanel={panel.open} />
+        </div>
+        <AnimatePresence>
+          {panelOpen && (
+            <BotPanel key="panel" snapshot={snapshot} width={panelWidth} overlay={narrow} />
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {meetsHere && (
+            <motion.div
+              key="welcome"
+              initial={false}
+              exit={{ opacity: 0, pointerEvents: 'none' }}
+              transition={{ duration: 0.35 }}
+              className="absolute inset-0 z-30 bg-bg"
+            >
+              <BotWelcome snapshot={snapshot} place="pane" awakeAlready />
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {dialog === 'character' && <CharacterDialog snapshot={snapshot} />}
+        {dialog === 'instructions' && <InstructionsDialog snapshot={snapshot} />}
+        {pageWindow && <PageWindow chat={pageWindow} snapshot={snapshot} />}
+      </div>
+    </LayoutGroup>
+  );
+}
+
+/** Below this the chat gets too thin beside the panel, so the panel goes over it. */
+const CHAT_MIN_PX = 440;
+
+/** As wide as DROIDEX's context panel; what there is to read or watch takes about half. */
+function panelWidthFor(page: PanelPage, width: number): number {
+  if (page.kind === 'about') return 312;
+  if (page.kind === 'job') return 400;
+  return Math.round(Math.min(720, Math.max(400, width * 0.52)));
+}

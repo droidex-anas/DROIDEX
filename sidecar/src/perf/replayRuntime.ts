@@ -15,11 +15,13 @@ import type {
   CreateRuntimeSessionOptions,
   FactoryRuntime,
   FactorySession,
+  LoginModels,
   RuntimeHandlers,
   RuntimeStatus,
 } from '../DroidRuntime.js';
 import type { ReplayTurnPlan } from './scenario.js';
 import { successfulResultEvent } from '../testing/fakeFactoryRuntime.js';
+import { storedDroidLogin } from '../testing/storedDroidLogin.js';
 
 export interface ReplayYieldReport {
   sessionIndex: number;
@@ -215,6 +217,12 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
 
   readContextBreakdown(): Promise<unknown> {
     return Promise.resolve(undefined);
+  }
+
+  readonly readLogin = storedDroidLogin;
+
+  readLoginModels(): Promise<LoginModels> {
+    return Promise.resolve({ models: [] });
   }
 
   processIdOf(): number | undefined {

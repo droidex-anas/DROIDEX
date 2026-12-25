@@ -64,6 +64,7 @@ const SESSION_FILE_CACHE_COLUMNS = [
   'settings_mtime_ms',
   'summary_json',
   'launch_settings_json',
+  'native_binding_json',
 ];
 
 test('an origin/main index with a leftover file cache opens, and the first derived index rebuilds the cache beside it', async () => {

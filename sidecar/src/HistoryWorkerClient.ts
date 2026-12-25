@@ -38,7 +38,8 @@ export interface HistorySearchClient {
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<SessionFileReconciliation>;
   sessionFileSnapshot(): Promise<SessionFileSnapshot>;
   setIndexingIdle(isIdle: boolean): Promise<void>;
-  search(query: string, minTs?: number): Promise<HistorySearchReply>;
+  /** Sessions matching `query`, leaving out any of the `hidden` ids before the result limit. */
+  search(query: string, minTs?: number, hidden?: readonly string[]): Promise<HistorySearchReply>;
   openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply>;
   forgetTasks(): Promise<void>;
   typedMessages(chats: TypedPromptsOf[]): Promise<TypedMessagesReply>;
@@ -114,11 +115,16 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
     await this.call<{ accepted: true }>({ type: 'indexing-idle', isIdle }).promise;
   }
 
-  async search(query: string, minTs?: number): Promise<HistorySearchReply> {
+  async search(
+    query: string,
+    minTs?: number,
+    hidden: readonly string[] = [],
+  ): Promise<HistorySearchReply> {
     return await this.call<HistorySearchReply>({
       type: 'search',
       query,
       ...(minTs !== undefined ? { minTs } : {}),
+      hidden,
     }).promise;
   }
 

@@ -1,10 +1,14 @@
-import { Fragment, useContext, useState } from 'react';
+import { Fragment, lazy, useContext, useState } from 'react';
 import { ChatText } from '@droidex/icons';
 import { ProjectUserWords } from '../../features/projects/projectUserWords';
 import { MessageBody } from '../MessageBody';
+import { LazyBoundary } from '../ui/LazyBoundary';
 import type { ChatNotice } from './chatNoticeText';
 import { Caret } from './primitives';
 import { RowBody, RowLine, RowObject, RowToggle, RowVerb, ToolPanel } from './row';
+
+// The bot's face and its bubble stay out of what the app loads first.
+const BotText = lazy(() => import('./BotText').then((module) => ({ default: module.BotText })));
 
 export function ChatNotices({ notices }: { notices: readonly ChatNotice[] }) {
   return (
@@ -12,11 +16,9 @@ export function ChatNotices({ notices }: { notices: readonly ChatNotice[] }) {
       {notices.map((notice) => {
         const key = `${notice.lead}:${notice.body.slice(0, 40)}`;
         if (notice.row) return <Fragment key={key}>{notice.row}</Fragment>;
-        return notice.from === 'user' ? (
-          <UserWords key={key} notice={notice} />
-        ) : (
-          <Notice key={key} notice={notice} />
-        );
+        if (notice.from === 'user') return <UserWords key={key} notice={notice} />;
+        if (notice.from === 'bot') return <BotWords key={key} notice={notice} />;
+        return <Notice key={key} notice={notice} />;
       })}
     </div>
   );
@@ -34,6 +36,17 @@ function UserWords({ notice }: { notice: ChatNotice }) {
         <MessageBody text={notice.body} live={false} />
       </div>
     </div>
+  );
+}
+
+/* The user's Bot wrote to this chat: a text from it, or a row like any other
+   chat's while its face loads. */
+function BotWords({ notice }: { notice: ChatNotice }) {
+  const row = <Notice notice={{ ...notice, lead: `Message from ${notice.lead}` }} />;
+  return (
+    <LazyBoundary loading={row} error={row}>
+      <BotText name={notice.lead} text={notice.body} />
+    </LazyBoundary>
   );
 }
 

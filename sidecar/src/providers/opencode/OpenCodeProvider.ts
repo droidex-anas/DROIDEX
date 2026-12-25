@@ -59,7 +59,7 @@ export class OpenCodeProvider implements ProbedProvider {
 
   create(input: ProviderOpenInput): Promise<OpenCodeSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input, await this.version(executable));
+      const session = await this.session(executable, input);
       await session.open();
       return session;
     });
@@ -67,10 +67,18 @@ export class OpenCodeProvider implements ProbedProvider {
 
   resume(providerSessionId: string, input: ProviderResumeInput): Promise<OpenCodeSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input, await this.version(executable));
+      const session = await this.session(executable, input);
       await session.open(providerSessionId);
       return session;
     });
+  }
+
+  private async session(executable: string, input: ProviderOpenInput | ProviderResumeInput) {
+    const version = await this.version(executable);
+    // Older ones run a checkout's plugins whatever OPENCODE_DISABLE_PROJECT_CONFIG says.
+    if (input.botTools && version && /^(0|1\.[01])\./.test(version))
+      throw new Error(`Bot needs OpenCode 1.2 or newer, and this is ${version}. Update OpenCode.`);
+    return new OpenCodeSession(executable, input, version);
   }
 
   fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
