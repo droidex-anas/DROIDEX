@@ -7,7 +7,11 @@ const { installRendererNavigationGuard } = require('./rendererSecurity.cjs');
 const { installContextMenu } = require('./contextMenu.cjs');
 const { createRendererOomRecovery, isRendererMemoryExit } = require('./rendererOomRecovery.cjs');
 const { openExternal } = require('./externalLinks.cjs');
-const { defaultWindowAppearance, windowOptionsForAppearance } = require('./windowAppearance.cjs');
+const {
+  applyWindowAppearance,
+  defaultWindowAppearance,
+  windowOptionsForAppearance,
+} = require('./windowAppearance.cjs');
 
 const WINDOW_REVEAL_FALLBACK_MS = 1_500;
 
@@ -75,7 +79,7 @@ function createMainWindowController({
     const devStartUrl = app.isPackaged ? undefined : process.env.ELECTRON_START_URL;
     const rendererFile = path.join(appRoot(), 'dist/index.html');
     const rendererEntryUrl = devStartUrl || pathToFileURL(rendererFile).toString();
-    const { backgroundColor, vibrancy } = windowOptionsForAppearance(getInitialWindowAppearance());
+    const appearance = getInitialWindowAppearance();
     mainWindow = new BrowserWindow({
       width: 1440,
       height: 900,
@@ -87,8 +91,7 @@ function createMainWindowController({
         'assets',
         process.platform === 'darwin' ? 'icon.icns' : 'icon.png',
       ),
-      backgroundColor,
-      vibrancy,
+      ...windowOptionsForAppearance(appearance),
       visualEffectState: 'followWindow',
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
       // Centres the 14px buttons on the renderer's 44px top row.
@@ -105,6 +108,7 @@ function createMainWindowController({
         webviewTag: true,
       },
     });
+    applyWindowAppearance(mainWindow, appearance);
     if (devInstance) mainWindow.on('page-title-updated', (event) => event.preventDefault());
     installWebviewAttachment(mainWindow.webContents);
     installRendererNavigationGuard(mainWindow.webContents, rendererEntryUrl, (url) =>

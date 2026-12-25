@@ -75,6 +75,7 @@ export function LibraryFilterMenu({ filters }: { filters: readonly LibraryFilter
         }}
         anchorRef={triggerRef}
         label="Filter the Library"
+        // A pick adds a count to the button, which widens it to the left.
         placement="bottom-end"
         width={260}
       >

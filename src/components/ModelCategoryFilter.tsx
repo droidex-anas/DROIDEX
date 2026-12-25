@@ -57,7 +57,6 @@ export default function ModelCategoryFilter({
         }}
         anchorRef={buttonRef}
         label="Filter models by category"
-        placement="bottom-end"
       >
         {options.map((option) => {
           const on = option.value === selected;

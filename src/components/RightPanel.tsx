@@ -23,11 +23,13 @@ import { SectionHeader } from './ui/SectionHeader';
 import { EnvironmentSection } from './environment/EnvironmentSection';
 import type { DiffStatMode } from '../types/vcs';
 import { diffModeToReviewScope } from '../lib/reviewScopes';
+import { uiSizePx } from '../lib/theme';
 import { Card } from './ui/Card';
 import { PanelHeader } from './ui/PanelHeader';
 
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
+  const iconSize = useStoreSelector((current) => uiSizePx('icon-md', current.theme.spacing));
   const openAgent = useOpenAgent();
   const state = useStoreSelector((current) => {
     const activeSession = current.activeAppSessionId
@@ -85,7 +87,7 @@ export default function RightPanel() {
             activeSession.modelId,
             PROVIDER_MARKS[activeSession.provider],
           )}
-          size={16}
+          size={iconSize}
         />
       }
       label={

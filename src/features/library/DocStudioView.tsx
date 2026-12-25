@@ -408,7 +408,6 @@ export function DocStudioView({
             open={moreOpen}
             anchorRef={moreBtnRef}
             label="Document actions"
-            placement="bottom-end"
             width={220}
             onClose={() => {
               setMoreOpen(false);

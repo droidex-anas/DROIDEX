@@ -428,7 +428,6 @@ export function SheetStudioView({
             open={moreOpen}
             anchorRef={moreBtnRef}
             label="Sheet actions"
-            placement="bottom-end"
             width={210}
             onClose={() => {
               setMoreOpen(false);

@@ -82,7 +82,6 @@ export function PrMergeButton({
         open={open && !disabled}
         onClose={close}
         anchorRef={triggerRef}
-        placement="bottom-end"
         label="Merge pull request"
         width={256}
       >

@@ -50,7 +50,6 @@ export default function ContextWindowMenu({
         }}
         anchorRef={buttonRef}
         label={CONTEXT_WINDOW_LABEL}
-        placement="bottom-end"
       >
         <Menu.Label>{CONTEXT_WINDOW_LABEL}</Menu.Label>
         {options.map((option) => (

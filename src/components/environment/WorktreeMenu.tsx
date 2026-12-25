@@ -53,14 +53,7 @@ export function WorktreeMenu({
         trailing={<RowCaret open={open} />}
       />
 
-      <Popover
-        open={open}
-        onClose={close}
-        anchorRef={anchorRef}
-        label="Worktrees"
-        placement="bottom-end"
-        width={288}
-      >
+      <Popover open={open} onClose={close} anchorRef={anchorRef} label="Worktrees" width={288}>
         <LazyBoundary
           error={<div className="p-3 text-label text-muted">Worktrees unavailable</div>}
           loading={<div className="h-40" />}

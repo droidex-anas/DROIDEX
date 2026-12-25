@@ -134,7 +134,6 @@ export function Dropdown({
   placeholder = 'Select…',
   triggerIcon,
   width = 'w-44',
-  align = 'right',
 }: {
   value: string;
   options: DropdownOption[];
@@ -144,7 +143,6 @@ export function Dropdown({
   placeholder?: string;
   triggerIcon?: React.ReactNode;
   width?: string;
-  align?: 'left' | 'right';
 }) {
   const [open, setOpen] = useState(false);
   const [minWidth, setMinWidth] = useState<number>();
@@ -223,7 +221,6 @@ export function Dropdown({
         onClose={close}
         anchorRef={triggerRef}
         label={ariaLabel}
-        placement={align === 'right' ? 'bottom-end' : 'bottom-start'}
         style={{ minWidth }}
         className="max-w-80"
       >

@@ -334,8 +334,7 @@ export function SidebarProjects() {
               <>
                 <Row
                   icon={<Archive className="size-icon-md" />}
-                  label="Archived"
-                  labelClassName="text-muted"
+                  label={<span className="text-muted">Archived</span>}
                   aria-expanded={showArchived}
                   meta={archived.length}
                   trailing={<RowCaret open={showArchived} />}

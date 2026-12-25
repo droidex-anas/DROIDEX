@@ -88,7 +88,6 @@ export function ProjectActionsMenu({
       anchorRef={anchorRef}
       anchorPoint={anchorPoint}
       label="Project options"
-      placement={anchorPoint ? 'bottom-start' : 'bottom-end'}
       width={220}
       onContextMenu={(event) => {
         event.preventDefault();

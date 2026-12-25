@@ -345,7 +345,6 @@ function ProfileInlineEditor({
                 <Globe className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
               }
               width="w-full"
-              align="left"
               onChange={setTimezone}
             />
             {timezone !== systemTimeZone && (

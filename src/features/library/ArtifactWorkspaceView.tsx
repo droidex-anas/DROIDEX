@@ -350,7 +350,6 @@ function MediaArtifactView({
             open={moreOpen}
             anchorRef={moreBtnRef}
             label="Artifact actions"
-            placement="bottom-end"
             width={210}
             onClose={() => {
               setMoreOpen(false);

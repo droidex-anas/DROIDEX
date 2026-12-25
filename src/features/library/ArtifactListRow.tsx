@@ -166,7 +166,6 @@ export function ArtifactListRow({
         }}
         anchorRef={menuRef}
         label={`Actions for ${artifact.title}`}
-        placement="bottom-end"
         width={200}
       >
         <Menu.Item

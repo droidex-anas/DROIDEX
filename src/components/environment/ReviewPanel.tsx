@@ -553,7 +553,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             setCommitOpen(false);
           }}
           anchorRef={commitRef}
-          placement="bottom-end"
           label="Commit changes"
           width={320}
         >
@@ -571,7 +570,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             setPrOpen(false);
           }}
           anchorRef={prRef}
-          placement="bottom-end"
           label="Create pull request"
           width={340}
         >
@@ -594,7 +592,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             setMoreOpen(false);
           }}
           anchorRef={moreRef}
-          placement="bottom-end"
           label="Review options"
           width={224}
         >

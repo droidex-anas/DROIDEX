@@ -141,7 +141,6 @@ export default function EditorOpenMenu({
         }}
         anchorRef={buttonRef}
         label="Open with"
-        placement="bottom-end"
       >
         <Menu.Item
           disabled={!hasCwd}

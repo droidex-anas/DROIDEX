@@ -323,7 +323,6 @@ export function SectionsMenu({ labelled, ...props }: DocumentNavProps & { labell
         anchorRef={anchorRef}
         label="Sections"
         width={280}
-        placement="bottom-end"
         className="max-h-96 overflow-y-auto p-1.5"
       >
         <DocumentNav

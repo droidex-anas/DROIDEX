@@ -61,14 +61,7 @@ export function BranchMenu({
         trailing={<RowCaret open={open} />}
       />
 
-      <Popover
-        open={open}
-        onClose={close}
-        anchorRef={anchorRef}
-        label="Switch branch"
-        placement="bottom-end"
-        width={288}
-      >
+      <Popover open={open} onClose={close} anchorRef={anchorRef} label="Switch branch" width={288}>
         <LazyBoundary
           error={<div className="p-3 text-label text-muted">Branches unavailable</div>}
           loading={<div className="h-40" />}

@@ -232,7 +232,6 @@ function AgentsSection({
           provider={mission.provider}
           value={mission.autonomy}
           pending={pendingAutonomy}
-          placement="bottom-end"
           onSelect={(level) => {
             const requestId = newClientRef();
             dispatch({

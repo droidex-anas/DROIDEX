@@ -298,7 +298,6 @@ function MoreSegment({
         anchorRef={anchor}
         label={more.label}
         width={160}
-        placement="bottom-end"
       >
         {more.options.map((option) => (
           <Menu.Item

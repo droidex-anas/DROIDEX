@@ -95,7 +95,6 @@ export function NewArtifactMenu({
         open={open}
         anchorRef={buttonRef}
         label="Create new artifact"
-        placement="bottom-end"
         width={210}
         onClose={() => {
           setOpen(false);

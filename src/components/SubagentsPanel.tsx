@@ -119,7 +119,6 @@ export function SubagentsSection({
         }}
         anchorRef={anchorRef}
         label="Subagents"
-        placement="bottom-end"
         width={264}
       >
         <div className="max-h-72 overflow-y-auto p-1.5">

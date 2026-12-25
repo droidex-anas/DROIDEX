@@ -21,7 +21,6 @@ export function SelectMenu<Value extends string>({
   placeholder = 'Select',
   searchable = false,
   disabled = false,
-  align = 'end',
   width = 300,
   ariaLabel,
 }: {
@@ -31,7 +30,6 @@ export function SelectMenu<Value extends string>({
   placeholder?: string;
   searchable?: boolean;
   disabled?: boolean;
-  align?: 'start' | 'end';
   width?: number;
   ariaLabel?: string;
 }) {
@@ -79,14 +77,7 @@ export function SelectMenu<Value extends string>({
         />
       </button>
 
-      <Popover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={close}
-        label={label}
-        placement={align === 'end' ? 'bottom-end' : 'bottom-start'}
-        width={width}
-      >
+      <Popover open={open} anchorRef={buttonRef} onClose={close} label={label} width={width}>
         <OptionPicker
           value={value}
           options={options}

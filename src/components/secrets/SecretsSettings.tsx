@@ -237,7 +237,6 @@ function SecretRow({
         }}
         anchorRef={moreRef}
         label={secret.label}
-        placement="bottom-end"
       >
         {onCheck && (
           <Menu.Item disabled={checking} onSelect={onCheck}>

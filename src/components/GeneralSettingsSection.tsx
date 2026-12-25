@@ -180,7 +180,6 @@ function CompactionModelPicker({
         onClose={close}
         anchorRef={triggerRef}
         label="Compaction model"
-        placement="bottom-end"
         width={288}
       >
         <div className="p-1.5">
@@ -538,7 +537,6 @@ export function GeneralSettingsSection() {
               placeholder="Add a model override…"
               triggerIcon={<Plus aria-hidden="true" className="size-icon-sm text-muted" />}
               width="w-full"
-              align="left"
               options={availableForOverride.map((m) => ({
                 value: m.id,
                 label: m.displayName,

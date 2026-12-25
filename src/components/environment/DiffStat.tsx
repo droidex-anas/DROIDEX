@@ -105,7 +105,6 @@ export function DiffStat({
         }}
         anchorRef={caretRef}
         label="Diff mode"
-        placement="bottom-end"
         width={224}
       >
         {DIFF_MODES.map((option) => (

@@ -139,7 +139,6 @@ function OverflowActions({
           setOpen(false);
         }}
         anchorRef={triggerRef}
-        placement="bottom-end"
         label="Pull request actions"
         width={240}
       >

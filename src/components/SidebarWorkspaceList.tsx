@@ -366,7 +366,7 @@ export function SidebarWorkspaceList({
             />
             <Expand open={open}>
               {chatSessions.length === 0 ? (
-                <Row label="No chats yet." labelClassName="text-muted" />
+                <Row label={<span className="text-muted">No chats yet.</span>} />
               ) : (
                 renderSessionList('__chats__', chatSessions)
               )}
