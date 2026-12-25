@@ -10,12 +10,24 @@
     "vite.config.ts",
     "playwright*.config.ts",
     "electron/*.cjs",
+    "relay/src/worker.ts",
+    "remote-web/src/main.tsx",
+    "remote-web/vite.config.ts",
+    "relay/src/**/*.test.ts",
+    "remote-web/src/**/*.test.ts",
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
     "src/components/ui/{Field,Row}.tsx"
   ],
-  "project": ["src/**/*.{ts,tsx}", "electron/**/*.cjs", "*.config.{js,ts}"],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "electron/**/*.cjs",
+    "relay/src/**/*.ts",
+    "remote-web/src/**/*.{ts,tsx}",
+    "*.config.{js,ts}"
+  ],
   "ignore": ["sidecar/**"],
+  "ignoreIssues": { "remote-web/src/deviceName.ts": ["exports"] },
   "ignoreExportsUsedInFile": { "interface": true, "type": true },
   "ignoreBinaries": ["iconutil", "ps", "xdotool"],
   "ignoreDependencies": [

@@ -171,6 +171,7 @@ jobs:
       - run: npm run quality:tech-debt
       - run: npm run quality:design-tokens
       - run: npm run quality:boundaries
+      - run: npm run quality:version-drift
       - run: npm run quality:deps
       - run: npm run quality:deadcode
       - run: npm run quality:duplicates
