@@ -111,7 +111,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   async register(liveSession: TLive, assertCurrent?: () => void): Promise<void> {
     // Runtime boundary guard: live session data can carry a child role even
     // though the type forbids it, so the narrow type alone is not sufficient.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Runtime validation despite the narrow declared type.
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Runtime validation despite the narrow declared type.
     if (liveSession.summary.role !== 'primary' && liveSession.summary.role !== 'user') {
       throw new Error('SessionRegistry accepts top-level sessions only.');
     }

@@ -784,7 +784,7 @@ export class AgentProcessMonitor {
       if (observedRoots.size === 0 || !hasDescendants) nextPorts = new Map();
       else if (sawNew || nextTick % PORT_SCAN_EVERY === 1)
         nextPorts = (await this.d.listListeningPorts()) ?? this.ports;
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur during port discovery.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Disposal can occur during port discovery.
       if (this.disposed || !rootsUnchanged()) return;
 
       const prunedRoots = this.pruneDeadRoots(table, observedRoots);

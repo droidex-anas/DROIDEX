@@ -1283,6 +1283,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return { status: 'busy', retryOn: 'target' };
       if (receipt.status !== 'accepted') return receipt;
       accepted = true;
+      // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise
       return { ...receipt, settled: receipt.settled.finally(finish) };
     } finally {
       if (!accepted) await finish();

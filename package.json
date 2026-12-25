@@ -44,8 +44,7 @@
     "typecheck:strict": "node node_modules/@typescript/native/bin/tsc -p tsconfig.strict.json --noEmit",
     "typecheck:strict:core": "node node_modules/@typescript/native/bin/tsc -p tsconfig.strict-core.json --noEmit",
     "sidecar:typecheck:strict": "npm --prefix sidecar run typecheck:strict",
-    "lint": "eslint .",
-    "lint:fast": "oxlint",
+    "lint": "oxlint && eslint .",
     "lint:fix": "eslint . --fix",
     "quality:file-size": "node tools/check-file-size.mjs",
     "quality:design-tokens": "node tools/check-design-tokens.mjs",
@@ -161,10 +160,12 @@
   },
   "lint-staged": {
     "sidecar/**/*.{ts,tsx,js,cjs,mjs}": [
+      "oxlint --no-error-on-unmatched-pattern",
       "eslint --fix",
       "prettier --write"
     ],
     "!(sidecar/**).{ts,tsx,js,cjs,mjs}": [
+      "oxlint --no-error-on-unmatched-pattern",
       "eslint --fix",
       "prettier --write"
     ],
