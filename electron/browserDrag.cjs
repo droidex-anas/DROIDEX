@@ -50,12 +50,16 @@ async function dragOn(dbg, { from, to, ready, stillOn }) {
       isDropped = true;
     }
   } finally {
-    if (isPressed && (await stillOn())) {
-      if (carried && !isDropped) await carry('dragCancel', at).catch(() => undefined);
-      await mouse('mouseReleased', at);
+    // The checks and the release can reject once the frame's session is gone.
+    try {
+      if (isPressed && (await stillOn())) {
+        if (carried && !isDropped) await carry('dragCancel', at).catch(() => undefined);
+        await mouse('mouseReleased', at);
+      }
+    } finally {
+      dbg.removeListener('message', onMessage);
+      await dbg.sendCommand('Input.setInterceptDrags', { enabled: false }).catch(() => undefined);
     }
-    dbg.removeListener('message', onMessage);
-    await dbg.sendCommand('Input.setInterceptDrags', { enabled: false }).catch(() => undefined);
   }
 }
 
