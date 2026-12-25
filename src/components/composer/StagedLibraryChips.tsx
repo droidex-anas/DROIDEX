@@ -87,6 +87,8 @@ export default function StagedLibraryChips({
             removeTitle={`Remove ${artifact.title}`}
             preview={
               <LibraryCardPreview
+                id={artifact.id}
+                version={pinnedArtifactVersion(item)}
                 kind={artifact.kind}
                 fileName={fileName}
                 excerpt={artifact.previewText}

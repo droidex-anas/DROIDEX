@@ -37,7 +37,6 @@ import type {
   OnboardingState,
 } from './onboarding';
 import type { AppIconMode } from './appIcon';
-import type { UsageAnalyticsBootstrap } from './usageAnalytics';
 import type {
   CommitOptions,
   CreateBranchOptions,
@@ -477,8 +476,6 @@ export interface DroidexApi {
   checkAppUpdate: (options: AppUpdateCheckOptions) => Promise<AppUpdateInfo>;
   downloadAppUpdate: () => Promise<AppUpdateResult>;
   submitFeedbackReport: (report: FeedbackReportRequest) => Promise<FeedbackReportReceipt>;
-  usageAnalyticsBootstrap: () => Promise<UsageAnalyticsBootstrap>;
-  usageAnalyticsFirstLaunchReported: () => Promise<{ recorded: boolean }>;
   getUsageAnalytics: () => Promise<{ enabled: boolean }>;
   setUsageAnalytics: (enabled: boolean) => Promise<{ enabled: boolean }>;
   getHardwareAcceleration: () => Promise<{ enabled: boolean }>;
@@ -550,7 +547,9 @@ export interface DroidexApi {
   ) => Promise<void>;
   filesOpen: (accessToken: string, relative: string) => Promise<void>;
   filesReveal: (accessToken: string, relative: string) => Promise<void>;
-  attachmentPreview: (path: string) => Promise<FilePreviewPayload>;
+  attachmentPreview: (path: string, maxBytes?: number) => Promise<FilePreviewPayload>;
+  /** How a text file begins, for its card; null when it is not text. */
+  attachmentExcerpt: (path: string) => Promise<string | null>;
   attachmentReveal: (path: string) => Promise<void>;
   nativeBrowserReserve: (
     browserSessionId: string,

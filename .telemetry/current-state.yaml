@@ -1,8 +1,11 @@
-# Current State: Sentry operational telemetry; no product analytics events
-# Scanned: 2026-08-04
-# SDK: @sentry/electron
+# Current State: Sentry operational telemetry; one daily PostHog usage event
+# Scanned: 2026-12-25
+# SDK: @sentry/electron; PostHog over plain HTTP
 
-events: []
+events:
+  - name: app_active
+    location: electron/usageAnalytics.cjs
+    destination: posthog
 identity:
   identify_calls:
     - location: electron/diagnostics.cjs
@@ -27,4 +30,4 @@ operational_telemetry:
     - Sentry Electron runtime and device contexts
     - native crash minidumps that may contain incidental sensitive data
   user_control: Settings > Privacy & diagnostics
-  product_events: none
+  product_events: app_active, sent to PostHog

@@ -1,3 +1,5 @@
+import type { OpenedFiles } from './openedFiles';
+
 export type UtilityTool =
   | 'review'
   | 'terminal'
@@ -8,7 +10,8 @@ export type UtilityTool =
   | 'background'
   | 'side'
   | 'pull-request'
-  | 'document';
+  | 'document'
+  | 'file';
 
 export interface UtilityTab {
   id: string;
@@ -21,6 +24,8 @@ export interface UtilityTab {
   prNumber?: number;
   // The document pane: the Library doc it shows.
   artifactId?: string;
+  // The file pane: the file or pictures last opened from the chat.
+  opened?: OpenedFiles;
   // The agents pane: the agent it is showing, absent or null while it shows the list.
   agentId?: string | null;
   // A named Canvas Open views this canvas without changing the chat attachment.
@@ -36,6 +41,7 @@ export interface UtilityTab {
 // The ids that point a singleton pane at one thing. Opening the tool again with
 // a different one re-points the pane that is already open.
 const TARGET_KEYS = [
+  'opened',
   'agentId',
   'canvasId',
   'frameId',
@@ -64,6 +70,7 @@ const SINGLETON_TOOLS = new Set<UtilityTool>([
   'agents',
   'background',
   'side',
+  'file',
 ]);
 
 // The tools whose pane can take the whole content row.
@@ -73,7 +80,8 @@ export function isExpandableTool(tool: UtilityTool | undefined): boolean {
     tool === 'canvas' ||
     tool === 'agents' ||
     tool === 'side' ||
-    tool === 'document'
+    tool === 'document' ||
+    tool === 'file'
   );
 }
 
@@ -347,10 +355,11 @@ export function utilityTerminalCwds(
     .filter((cwd): cwd is string => Boolean(cwd));
 }
 
-// A terminal is a live process and an agents pane follows live work: neither
-// is something a restart can bring back, so neither is stored or restored.
+// A terminal is a live process and an agents pane follows live work, which a
+// restart cannot bring back. A file pane is a glance at something in the chat,
+// which opens it again.
 function isRestoredTool(tool: UtilityTool): boolean {
-  return tool !== 'terminal' && tool !== 'agents';
+  return tool !== 'terminal' && tool !== 'agents' && tool !== 'file';
 }
 
 function utilityToolLabel(tool: UtilityTool, tabs: UtilityTab[]): string {

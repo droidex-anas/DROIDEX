@@ -29,5 +29,8 @@ telemetry system.
 Automatic crash intake can include exception stacks, technical Sentry contexts,
 and native minidumps that may contain incidental sensitive process data. Users
 can disable automatic diagnostics and reset the local profile ID in Settings.
-Sentry is not the product-analytics destination. Feature adoption, funnels, and
-retention require a separate privacy-reviewed analytics system and tracking plan.
+
+PostHog receives one `app_active` event per installation on each day the app is
+used, under a random ID of its own that is not the Sentry profile ID. It answers
+how many people use DROIDEX and nothing about what they do. Feature adoption and
+funnels need a privacy review and a new entry in the tracking plan first.

@@ -310,12 +310,23 @@ export const Type = createIcon(
   <path d="M4.5 7.5V6q0-1.5 1.5-1.5h12q1.5 0 1.5 1.5v1.5M12 4.5v15m-3.5 0h7" />,
 );
 
+// Lettered like a file's format mark, which it stands beside.
 export const Picture = createIcon(
   'picture',
   <>
-    <rect x="3" y="4" width="18" height="16" rx="4.5" />
-    <circle cx="8.5" cy="9.5" r="1.55" fill="currentColor" stroke="none" />
-    <path d="m4.5 18.5 8-7.5q2.5-2.25 5 0l3.5 3.5" />
+    <path d="M5 11V7.25C5 4.65 6.15 3.5 8.75 3.5h5.1c.75 0 1.35.25 1.9.8l2.45 2.45c.55.55.8 1.15.8 1.9V11" />
+    <text
+      x="12"
+      y="21.25"
+      textAnchor="middle"
+      fontSize="8.75"
+      fontWeight="800"
+      fill="currentColor"
+      stroke="none"
+      style={{ fontFamily: 'var(--font-sans, system-ui, sans-serif)' }}
+    >
+      IMG
+    </text>
   </>,
 );
 
@@ -585,16 +596,4 @@ export const Memory = createIcon(
 export const NewTab = createIcon(
   'new-tab',
   <path d="M3 18h18M5 18V9q0-4 4-4h6q4 0 4 4v9M9.5 11.5h5M12 9v5" />,
-);
-
-export const Pictures = createIcon(
-  'pictures',
-  <>
-    <g transform="rotate(-8 9.5 14)">
-      <rect x="3" y="8" width="13.5" height="12.5" rx="3.5" />
-      <circle cx="7" cy="12" r="1.2" fill="currentColor" stroke="none" />
-      <path d="m4 19 5-4.5q1.75-1.5 3.5 0l3.5 3.25" />
-    </g>
-    <path d="M8 5q.8-2.5 4-2l6 .8q3.5.5 3 4l-.75 5.5q-.25 1.8-1.25 2.5" />
-  </>,
 );

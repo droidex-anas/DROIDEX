@@ -401,8 +401,18 @@ export async function writeDocumentFile(
   );
 }
 
-export async function readAttachmentPreview(path: string): Promise<FilePreviewPayload> {
-  return requireDesktopApi('Files are only available in the desktop app.').attachmentPreview(path);
+export async function readAttachmentPreview(
+  path: string,
+  maxBytes?: number,
+): Promise<FilePreviewPayload> {
+  return requireDesktopApi('Files are only available in the desktop app.').attachmentPreview(
+    path,
+    maxBytes,
+  );
+}
+
+export async function readAttachmentExcerpt(path: string): Promise<string | null> {
+  return (await desktopApi()?.attachmentExcerpt(path)) ?? null;
 }
 
 export async function revealAttachment(path: string): Promise<void> {

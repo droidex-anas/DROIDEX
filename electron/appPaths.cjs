@@ -45,7 +45,7 @@ function readBuildMetadata() {
       sparkleFeedUrl: process.env.SPARKLE_FEED_URL || '',
       updateInstallMode: 'sparkle',
       isSignedRelease: false,
-      datadog: readDatadogMetadata(process.env),
+      posthog: {},
     };
   }
   try {
@@ -55,7 +55,7 @@ function readBuildMetadata() {
       sparkleFeedUrl: typeof metadata.sparkleFeedUrl === 'string' ? metadata.sparkleFeedUrl : '',
       updateInstallMode: metadata.updateInstallMode === 'automatic' ? 'automatic' : 'sparkle',
       isSignedRelease: metadata.isSignedRelease === true,
-      datadog: readDatadogMetadata(metadata.datadog || {}),
+      posthog: metadata.posthog || {},
     };
   } catch {
     return {
@@ -63,23 +63,9 @@ function readBuildMetadata() {
       sparkleFeedUrl: '',
       updateInstallMode: 'sparkle',
       isSignedRelease: false,
-      datadog: readDatadogMetadata({}),
+      posthog: {},
     };
   }
-}
-
-// Datadog RUM ships an application id and a *client* token. Both are meant to
-// be public in a client build; the Datadog API key is a CI-only secret and is
-// never read here or embedded in the app.
-function readDatadogMetadata(source) {
-  const read = (key) => (typeof source[key] === 'string' ? source[key].trim() : '');
-  return {
-    applicationId: read('DATADOG_APPLICATION_ID') || read('applicationId'),
-    clientToken: read('DATADOG_CLIENT_TOKEN') || read('clientToken'),
-    site: read('DATADOG_SITE') || read('site'),
-    distributionChannel:
-      read('DROIDEX_DISTRIBUTION_CHANNEL') || read('distributionChannel') || 'local',
-  };
 }
 
 module.exports = {

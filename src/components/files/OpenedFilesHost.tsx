@@ -1,0 +1,49 @@
+import { lazy, startTransition, Suspense, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
+import { onOpenFiles, type OpenedFiles } from '../../lib/openedFiles';
+import { sidePanelSession } from './sidePanelSession';
+
+// The viewer and its renderers (pdf.js, the document view) load on first open.
+const FileViewer = lazy(() => import('./FileViewer').then((m) => ({ default: m.FileViewer })));
+
+/**
+ * Shows what `openFiles` was given: in the File tab beside the chat, or over the
+ * page where there is no chat, such as a prompt not sent yet. Mounted once, at
+ * the app's root.
+ */
+export function OpenedFilesHost() {
+  const { getState } = useStoreApi();
+  const dispatch = useStoreDispatch();
+  const [overPage, setOverPage] = useState<OpenedFiles | null>(null);
+  useEffect(
+    () =>
+      onOpenFiles((opened) => {
+        const appSessionId = sidePanelSession(getState());
+        if (appSessionId) {
+          dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'file', appSessionId, opened });
+          return;
+        }
+        startTransition(() => {
+          setOverPage(opened);
+        });
+      }),
+    [dispatch, getState],
+  );
+  return (
+    overPage &&
+    // Portalled: it can be opened from inside another dialog, and goes over it.
+    createPortal(
+      <Suspense fallback={null}>
+        <FileViewer
+          key={overPage.opening}
+          opened={overPage}
+          onClose={() => {
+            setOverPage(null);
+          }}
+        />
+      </Suspense>,
+      document.body,
+    )
+  );
+}

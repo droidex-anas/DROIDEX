@@ -6,6 +6,7 @@ import {
   pictureName,
 } from '../../lib/fileKind';
 import { desktopApi } from '../../lib/desktop';
+import type { OpenedImage } from '../../lib/openedFiles';
 
 const metadataCache = new Map<string, string | null>();
 
@@ -53,4 +54,10 @@ export function useAttachmentDisplayName(path: string, explicit?: string): strin
 /** What to call a picture, or undefined when it never had a name of its own. */
 export function usePictureName(path: string): string | undefined {
   return useOriginalName(path) ?? pictureName(path);
+}
+
+/** What to call an opened picture: its author's words, else its file's name. */
+export function useOpenedImageName({ label, reference }: OpenedImage): string {
+  const name = usePictureName(reference);
+  return label ?? name ?? 'Image';
 }

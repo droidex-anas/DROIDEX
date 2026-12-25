@@ -127,8 +127,6 @@ export function createRemoteDesktopApi(
     getHardwareAcceleration: laptopOnly('Hardware acceleration'),
     setHardwareAcceleration: laptopOnly('Hardware acceleration'),
     submitFeedbackReport: laptopOnly('Sending feedback'),
-    usageAnalyticsBootstrap: laptopOnly('Usage analytics'),
-    usageAnalyticsFirstLaunchReported: laptopOnly('Usage analytics'),
 
     nativeBrowserReserve: laptopOnly('The built-in browser'),
     nativeBrowserRelease: () => Promise.resolve(),

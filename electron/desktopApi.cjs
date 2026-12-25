@@ -106,8 +106,6 @@ function createDesktopApi({ invoke, on }) {
     remoteQr: (text) => invoke('remote-qr', text),
     onRemoteState: (handler) => on('remote-state-changed', handler),
     getProfileUsage: () => invoke('profile-usage-get'),
-    usageAnalyticsBootstrap: () => invoke('usage-analytics-bootstrap'),
-    usageAnalyticsFirstLaunchReported: () => invoke('usage-analytics-first-launch-reported'),
     getUsageAnalytics: () => invoke('usage-analytics-preference-get'),
     setUsageAnalytics: (enabled) => invoke('usage-analytics-preference-set', { enabled }),
     getHardwareAcceleration: () => invoke('hardware-acceleration-preference-get'),
@@ -132,7 +130,8 @@ function createDesktopApi({ invoke, on }) {
       invoke('files-write-document', { accessToken, relative, expected, text }),
     filesOpen: (accessToken, relative) => invoke('files-open', { accessToken, relative }),
     filesReveal: (accessToken, relative) => invoke('files-reveal', { accessToken, relative }),
-    attachmentPreview: (path) => invoke('attachment-preview', { path }),
+    attachmentPreview: (path, maxBytes) => invoke('attachment-preview', { path, maxBytes }),
+    attachmentExcerpt: (path) => invoke('attachment-excerpt', { path }),
     attachmentReveal: (path) => invoke('attachment-reveal', { path }),
 
     nativeBrowserReserve: (browserSessionId, savedUrl, savedMode) =>
