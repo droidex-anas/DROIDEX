@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Browser } from '@droidex/icons';
 import type { BrowserState } from '@droidex/protocol';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
-import { useBrowserHost, watchBrowserPage } from '../../lib/browserHost';
+import { lastBrowserFrame, useBrowserHost, watchBrowserPage } from '../../lib/browserHost';
 import type { NativeBrowserFrame } from '../../lib/nativeBrowser';
 import { BrowserAgentCursor } from '../browser/BrowserAgentCursor';
 import { ScreenNotice } from './ScreenCard';
@@ -13,7 +13,14 @@ interface PageSize {
 }
 
 /** A read-only live picture; the native page keeps its viewport and ownership. */
-export function BrowserScreen({ browser }: { browser: BrowserState }) {
+export function BrowserScreen({
+  browser,
+  live = true,
+}: {
+  browser: BrowserState;
+  /** False rests it on the last picture, and lets the page sleep. */
+  live?: boolean;
+}) {
   const { browserSessionId } = browser;
   // What the page takes up again if it was unloaded.
   const saved = useRef(browser);
@@ -68,12 +75,16 @@ export function BrowserScreen({ browser }: { browser: BrowserState }) {
     const onFrame = (next: NativeBrowserFrame) => {
       draw(next).catch(() => undefined);
     };
-    const stop = watchBrowserPage(browserSessionId, onFrame, url, viewportMode);
+    const last = lastBrowserFrame(browserSessionId);
+    if (last) onFrame(last);
+    const stop = live
+      ? watchBrowserPage(browserSessionId, onFrame, url, viewportMode)
+      : () => undefined;
     return () => {
       stopped = true;
       stop();
     };
-  }, [browserSessionId, visible]);
+  }, [browserSessionId, live, visible]);
 
   // The page is fitted whole inside the box, so a phone's tall page stands
   // in the middle rather than being cut off below its top.
@@ -84,7 +95,7 @@ export function BrowserScreen({ browser }: { browser: BrowserState }) {
     <div ref={boxRef} className="absolute inset-0">
       {!shown && (
         <ScreenNotice icon={<Browser className="size-icon-md" aria-hidden="true" />}>
-          {crashed ? 'Open the browser to reload it.' : 'Waiting for the browser…'}
+          {screenNotice(crashed, live)}
         </ScreenNotice>
       )}
       <div
@@ -101,4 +112,9 @@ export function BrowserScreen({ browser }: { browser: BrowserState }) {
       </div>
     </div>
   );
+}
+
+function screenNotice(crashed: boolean, live: boolean): string {
+  if (crashed) return 'Open the browser to reload it.';
+  return live ? 'Waiting for the browser…' : 'Open the browser to see the page.';
 }

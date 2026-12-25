@@ -25,12 +25,18 @@ interface NativeBrowserSurfaceProps {
   pencilMode: boolean;
   designMarks: readonly DesignReference[];
   expanded?: boolean;
+  /** A dialog shows the page, not a pane. */
+  inDialog?: boolean;
   frameSize: Size;
   onLoaded: (event: NativeBrowserLoaded) => void;
   /** A key meant for the app, pressed while the page has the focus. */
   onDesignKey: (key: 'draw' | 'escape') => void;
   onLoadFailed?: (failure: NativeBrowserLoadFailed) => void;
 }
+
+// A dialog keeps Tab to itself and the page stands outside it, so the slot
+// takes the Tab and hands the keyboard on.
+const PAGE_TAB_STOP = { role: 'group', tabIndex: 0, 'aria-label': 'Page' } as const;
 
 // The pane's slot for the chat's browser page. The page itself lives in the
 // Browser host, which lays it over this slot.
@@ -43,6 +49,7 @@ export function NativeBrowserSurface({
   pencilMode,
   designMarks,
   expanded = false,
+  inDialog = false,
   frameSize,
   onLoaded,
   onDesignKey,
@@ -56,14 +63,15 @@ export function NativeBrowserSurface({
   // While the pane animates out, the page must not linger over what replaces it.
   const leaving = !useIsPresent();
   const surface = useMemo(
-    () => pageLayout(frameSize, viewport, viewportMode),
-    [frameSize, viewport, viewportMode],
+    () => pageLayout(frameSize, viewport, viewportMode, inDialog ? 0 : undefined),
+    [frameSize, inDialog, viewport, viewportMode],
   );
-  const radius = pageCorners(viewportMode, expanded);
+  const radius = inDialog ? '8px' : pageCorners(viewportMode, expanded);
   const anchor = useBrowserSlot(native ? visibleBrowserSessionId : undefined, {
     hidden: leaving || !surfaceReady,
     radius,
     scale: surface.scale,
+    inDialog,
     url,
     viewportMode,
   });
@@ -127,12 +135,17 @@ export function NativeBrowserSurface({
     };
   }, [visibleBrowserSessionId]);
 
+  const focusPage = () => {
+    document.querySelector<HTMLElement>('.browser-page-in-dialog webview')?.focus();
+  };
+
   return (
     <div
-      className={`relative h-full min-h-0 w-full overflow-hidden bg-bg ${expanded ? '' : 'rounded-t-lg'}`}
+      className={`relative h-full min-h-0 w-full overflow-hidden ${inDialog ? '' : 'bg-bg'} ${expanded || inDialog ? '' : 'rounded-t-lg'}`}
     >
       <div
-        className={`absolute overflow-hidden ${viewportMode === 'fit' ? '' : 'shadow-lg'}`}
+        {...(inDialog && { ...PAGE_TAB_STOP, onFocus: focusPage })}
+        className={`absolute overflow-hidden outline-none ${viewportMode === 'fit' ? '' : 'shadow-lg'}`}
         style={{
           borderRadius: radius,
           left: surface.left,

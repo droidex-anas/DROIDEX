@@ -47,6 +47,8 @@ interface DialogProps extends Omit<
   dismissible?: boolean;
   /** Takes focus on open; otherwise the first enabled control does. */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** Where it stands in the document, if not at its end. */
+  container?: HTMLElement | null;
   children: ReactNode;
 }
 
@@ -60,6 +62,7 @@ export function Dialog({
   size = 'confirm',
   dismissible = true,
   initialFocusRef,
+  container,
   className,
   onKeyDown,
   children,
@@ -189,7 +192,7 @@ export function Dialog({
       {layer}
       <div ref={setLayerRoot} className="relative z-dialog" />
     </>,
-    document.body,
+    container ?? document.body,
   );
 }
 

@@ -2005,6 +2005,11 @@
   initial-value: 0px;
 }
 
+/* The page of a dialog comes once the dialog has opened around it. */
+.browser-page-in-dialog {
+  animation: fadeIn 0.16s ease-out 0.16s both;
+}
+
 @keyframes scroll-fade-x {
   from {
     --fade-start: 0px;
