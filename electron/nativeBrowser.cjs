@@ -336,6 +336,7 @@ function createNativeBrowserManager(options) {
   function handOver(browserSessionId, userControl) {
     const entry = ensureNativeBrowserEntry(browserSessionId);
     entry.isUsers = userControl;
+    if (!userControl) entry.agentsSince = Date.now();
     interruptions.handedOver(entry);
     const contents = liveContents(entry);
     // The target may be a page it never got to; the page it shows is where it is.

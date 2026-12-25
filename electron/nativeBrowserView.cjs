@@ -42,7 +42,8 @@ function createNativeBrowserViewFactory({
       requestStarts.set(details.id, {
         page: details.webContentsId,
         resourceType: details.resourceType,
-        at: details.timestamp,
+        // A redirect goes on under the same id, and is as old as its request.
+        at: requestStarts.get(details.id)?.at ?? details.timestamp,
       });
     });
     ses.webRequest.onCompleted(pages, recordNetworkEvent);
@@ -64,7 +65,8 @@ function createNativeBrowserViewFactory({
     const entry = [...listEntries()].find(
       (candidate) => candidate.contents?.id === details.webContentsId,
     );
-    if (!entry || entry.isUsers) return;
+    // What the user's time with the page asked for may only arrive after it.
+    if (!entry || entry.isUsers || startedAt < entry.agentsSince) return;
     entry.networkEvents.push({
       timestamp: Date.now(),
       method: String(details.method || 'GET').slice(0, 16),
@@ -93,6 +95,7 @@ function createNativeBrowserViewFactory({
       shown: false,
       // The user has the page to themselves, so nothing it does is kept for the agent.
       isUsers: false,
+      agentsSince: 0,
       targetUrl: null,
       setup: null,
       failedRestoreUrl: null,

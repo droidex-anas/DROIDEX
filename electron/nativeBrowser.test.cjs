@@ -20,7 +20,11 @@ function createBrowser() {
         setPermissionCheckHandler: (handler) => (ses.check = handler),
         setPermissionRequestHandler: (handler) => (ses.request = handler),
         on() {},
-        webRequest: { onSendHeaders() {}, onCompleted() {}, onErrorOccurred() {} },
+        webRequest: {
+          onSendHeaders: (_filter, handler) => (ses.requestSent = handler),
+          onCompleted: (_filter, handler) => (ses.requestDone = handler),
+          onErrorOccurred() {},
+        },
       };
       sessions.set(partition, ses);
       return ses;
@@ -171,6 +175,31 @@ test('what the page logs while the user has it is never the agent’s', async ()
   assert.deepEqual(
     consoleEvents.map(({ message }) => message),
     ['before', 'after'],
+  );
+});
+
+test('a request the user made is not the agent’s when it is answered after the page is given back', async () => {
+  const { manager, mountGuest, sessions } = createBrowser();
+  mountGuest('tab').id = 7;
+  await manager.open('tab', 'https://app.test/');
+  const [{ requestSent, requestDone }] = sessions.values();
+  const request = (id) => ({ id, webContentsId: 7, url: `https://app.test/${id}` });
+  const send = (id, timestamp) => requestSent({ ...request(id), timestamp });
+  const answer = (id) => requestDone({ ...request(id), timestamp: Date.now(), statusCode: 200 });
+
+  manager.handOver('tab', true);
+  send('sign-in', Date.now() - 1000);
+  manager.handOver('tab', false);
+  send('sign-in', Date.now() + 1); // a redirect goes on under the same id
+  answer('sign-in');
+  send('mine', Date.now() + 1);
+  answer('mine');
+
+  const read = { action: 'network', browserSessionId: 'tab', startBy: Infinity };
+  const { networkEvents } = await manager.runAgentAction(read);
+  assert.deepEqual(
+    networkEvents.map(({ url }) => url),
+    ['https://app.test/mine'],
   );
 });
 
