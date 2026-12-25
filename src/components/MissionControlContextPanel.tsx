@@ -28,8 +28,7 @@ import { environmentLabels } from '../lib/repoEnvironment';
 import AutonomySelector from './AutonomySelector';
 import EditorOpenMenu, { openCodebase, openCurrentDiff } from './EditorOpenMenu';
 import { ModelIcon, providerOf } from './ModelIcon';
-
-const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${String(pct)}%, transparent)`;
+import { rowFill } from './ui/Row';
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <span className="text-mission-label font-medium text-muted">{children}</span>;
@@ -58,7 +57,7 @@ function EnvRow({
     <button
       onClick={onClick}
       title={title}
-      className="w-full flex items-center gap-3 px-2 py-2 rounded-md text-secondary hover:text-primary hover:bg-elevated/60 transition-colors"
+      className={`w-full flex min-h-control-md items-center gap-3 px-2 text-secondary hover:text-primary transition-colors ${rowFill(false)}`}
     >
       <span className="text-muted shrink-0">{icon}</span>
       <span className="text-mission-body leading-none">{label}</span>
@@ -249,7 +248,7 @@ function AgentsSection({
         />
       </div>
 
-      <div className="space-y-0.5">
+      <div>
         <AgentRow
           title="Orchestrator"
           id={mission.modelId}
@@ -313,8 +312,7 @@ function AgentRow({
   return (
     <button
       onClick={onClick}
-      className="group w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md transition-colors text-left hover:bg-elevated/50"
-      style={selected ? { background: accentMix(7) } : undefined}
+      className={`group w-full flex items-center gap-2.5 px-2 py-1.5 text-left ${rowFill(selected)}`}
     >
       <span className="relative shrink-0">
         <ModelIcon provider={provider} size={20} />
@@ -359,7 +357,7 @@ function ProgressSection({
           <span className="tabular-nums text-mission-meta text-muted">{progress.length}</span>
         )}
       </div>
-      <div className="space-y-0.5">
+      <div>
         {shown.map((entry, index) => (
           <button
             type="button"
@@ -369,8 +367,8 @@ function ProgressSection({
             onClick={() => {
               if (entry.workerChildSessionId) onSelectChild(entry.workerChildSessionId);
             }}
-            className={`w-full flex items-center gap-2 px-2 py-1 rounded-md text-left transition-colors ${
-              entry.workerChildSessionId ? 'hover:bg-elevated/35' : 'cursor-default'
+            className={`w-full flex items-center gap-2 min-h-control-md px-2 py-1 text-left ${
+              entry.workerChildSessionId ? rowFill(false) : 'cursor-default'
             }`}
           >
             <span className="tabular-nums text-mission-meta text-muted/70 shrink-0">

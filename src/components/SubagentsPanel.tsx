@@ -15,6 +15,7 @@ import { agentListSections, agentTally, type AgentRow } from './agents/agentMoni
 import { Popover } from './ui/Popover';
 import { RowCaret, rowFill } from './ui/Row';
 import { SectionHeader } from './ui/SectionHeader';
+import { cn } from './ui/cn';
 
 // Avatars on the summary line; the words beside them carry the count.
 const STACK_LIMIT = 4;
@@ -37,6 +38,7 @@ function SubagentPanelRow({
   onSelect: (childSessionId: string) => void;
 }) {
   const { child, name, modelName, effortName, status } = row;
+  const pending = isPendingChildPlaceholder(child);
   return (
     <button
       ref={pauseAnimationsWhenOffscreen}
@@ -44,12 +46,15 @@ function SubagentPanelRow({
       data-testid="subagent-row"
       data-child-session-id={child.childSessionId}
       // A spawn its harness has not reported on yet has no session to open.
-      disabled={isPendingChildPlaceholder(child)}
+      disabled={pending}
       onClick={() => {
         onSelect(child.childSessionId);
       }}
       title={`${name}\n${childSessionMeta(child, status, modelName)}\nChild ID: ${child.childSessionId}`}
-      className="group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors enabled:hover:bg-elevated/50 disabled:cursor-default"
+      className={cn(
+        'group flex w-full items-center gap-2.5 px-2 py-1.5 text-left disabled:cursor-default',
+        !pending && rowFill(false),
+      )}
     >
       <AgentAvatar seed={child.childSessionId} size={16} working={status === 'running'} />
       <span className="flex min-w-0 flex-1 flex-col">
@@ -121,7 +126,7 @@ export function SubagentsSection({
         label="Subagents"
         width={264}
       >
-        <div className="max-h-72 overflow-y-auto p-1.5">
+        <div className="max-h-72 overflow-y-auto py-1.5 pl-1.5">
           {ordered.map((row) => (
             <SubagentPanelRow
               key={row.child.childSessionId}

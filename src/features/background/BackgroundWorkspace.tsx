@@ -85,7 +85,10 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
     processes.length === 0 && earlier.length === 0 && sleepingOnAgents === 0 && !watched;
 
   return (
-    <div data-testid="background-workspace" className="h-full min-h-0 overflow-y-auto px-2 pb-4">
+    <div
+      data-testid="background-workspace"
+      className="h-full min-h-0 overflow-y-auto pb-4 pl-2 pr-0.5"
+    >
       {isEmpty && (
         <EmptyState
           icon={Background}

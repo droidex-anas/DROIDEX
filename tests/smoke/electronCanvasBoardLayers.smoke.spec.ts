@@ -561,8 +561,8 @@ test('Layers opens a frame on its elements, picks one in Edit and outlines one u
   const drawn = await box(page.locator('[data-design-frame="a"] .canvas-sheet'));
   await page.mouse.move(drawn.x + 40, drawn.y + 20);
   await page.clock.runFor(100);
-  await expect(title.locator('.bg-elevated')).toHaveCount(1);
-  await expect(card.locator('.bg-elevated')).toHaveCount(0);
+  await expect(title.locator('.before\\:bg-raised-hover')).toHaveCount(1);
+  await expect(card.locator('.before\\:bg-raised-hover')).toHaveCount(0);
 
   // An element picked on the board opens its shut frame, and its row takes the keyboard and the selection.
   await frameRow.getByRole('button', { name: 'Collapse' }).click();

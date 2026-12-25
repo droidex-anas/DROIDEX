@@ -4,6 +4,7 @@ import { Chat, ChatPlus, Ellipsis, Folder, Pin, PinOff, Trash } from '@droidex/i
 import type { ArtifactRecord } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
+import { rowFill } from '../../components/ui/Row';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { cn } from '../../components/ui/cn';
 import { artifactByline } from './artifactByline';
@@ -56,7 +57,7 @@ export function ArtifactListRow({
           event.stopPropagation();
           askToDelete(false);
         }}
-        className="flex h-12 items-center gap-2 rounded-lg bg-elevated px-2"
+        className="flex h-12 items-center gap-2 rounded-md bg-elevated px-2"
       >
         <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
           Delete “{artifact.title}”?
@@ -93,8 +94,9 @@ export function ArtifactListRow({
   return (
     <div
       className={cn(
-        'group flex h-12 items-center gap-1 rounded-lg pr-2 transition-colors hover:bg-elevated focus-within:bg-elevated',
-        menuOpen && 'bg-elevated',
+        'group flex h-12 items-center gap-1 pr-2 focus-within:before:bg-raised-hover',
+        rowFill(false),
+        menuOpen && 'before:bg-raised-hover',
         artifact.archived && 'opacity-65',
       )}
     >
@@ -103,7 +105,7 @@ export function ArtifactListRow({
         onClick={() => {
           onOpen(artifact);
         }}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-lg pl-2 text-left"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-md pl-2 text-left"
       >
         <ArtifactThumb artifact={artifact} objectUrl={objectUrl} className="bg-surface" />
         <span className="min-w-0 flex-1 truncate text-body-strong text-primary">

@@ -142,7 +142,7 @@ function TaskLine({
           </span>
         }
         // The cross at the end stands clear of both.
-        className="pr-9 group-hover:bg-raised-hover"
+        className="pr-9 group-hover:before:bg-raised-hover"
         onClick={onPick}
       />
       <Tooltip label="Don’t suggest again" className="absolute inset-y-0 right-1 flex items-center">

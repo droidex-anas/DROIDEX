@@ -21,6 +21,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Field';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { rowFill } from '../../components/ui/Row';
 import { AgentMemoryChanges } from './AgentMemoryChanges';
 import { searchLibraryMemories } from './libraryClient';
 import { MemorySuggestions } from './MemorySuggestions';
@@ -727,7 +728,7 @@ function MemoryGroupSection({ title, children }: { title: string; children: Reac
     <section>
       <SectionHeader title={title} />
       {/* The rows' inset hangs, so their text starts on the edge the page shares. */}
-      <div className="-mx-3 space-y-0.5">{children}</div>
+      <div className="-mx-3">{children}</div>
     </section>
   );
 }
@@ -751,7 +752,7 @@ function MemorySummaryRow({
 }) {
   return (
     // Fixed row height + opacity-only crossfade in the right slot prevent hover reflow flicker.
-    <div className="group flex h-11 items-center gap-3 rounded-lg px-3 transition-colors duration-150 hover:bg-elevated">
+    <div className={`group flex h-11 items-center gap-3 px-3 ${rowFill(false)}`}>
       <button
         type="button"
         onClick={onOpen}

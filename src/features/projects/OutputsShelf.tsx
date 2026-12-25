@@ -50,7 +50,7 @@ export function OutputsShelf({
 /** Every output, under the task it came from. */
 export function OutputsPage(outputs: OutputsProps) {
   return (
-    <div data-testid="project-outputs" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+    <div data-testid="project-outputs" className="min-h-0 flex-1 overflow-y-auto pb-4 pl-2 pr-0.5">
       {outputsBySource(outputs.project, outputs.artifacts).map(({ key, source, artifacts }) => (
         <section key={key} aria-label={source}>
           <SectionHeader inset title={source} />

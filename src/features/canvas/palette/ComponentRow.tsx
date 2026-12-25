@@ -6,6 +6,7 @@ import { Plus } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
 import { Tooltip } from '../../../components/ui/Tooltip';
+import { rowFill } from '../../../components/ui/Row';
 import { ADD_KEY_LABEL, TAG_KEY_LABEL } from '../boardKeys';
 import type { CatalogListing, DesignSystemRef, PropPick } from '@droidex/protocol';
 import { TagComponentButton } from '../TagComponentButton';
@@ -47,8 +48,8 @@ export function ComponentRow({
       aria-selected={active}
       title={entry.note ?? undefined}
       className={cn(
-        'group flex cursor-pointer select-none items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 ease-out',
-        active ? 'bg-active' : 'hover:bg-elevated',
+        'group flex cursor-pointer select-none items-center gap-2.5 px-2 py-1.5',
+        rowFill(active),
       )}
       onPointerDown={(event) => {
         // The search field keeps the keyboard.

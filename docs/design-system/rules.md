@@ -172,7 +172,7 @@ panel edge
 
 - **The hover shape is the hit shape.** What lights up on hover is exactly what's clickable, edge to edge. There are no dead pixels inside a highlighted row and no clickable area outside it.
 - **Minimum 28×28px** (`control-sm`) for anything clickable, even a 14px icon. WCAG's minimum is 24px.
-- **No dead zones in lists and menus.** Items touch (0 gap), so moving the pointer down a list never crosses a gap where nothing is highlighted. A `Row` draws its fill 1px inside its top and bottom edge, so two fills stand 2px apart while the whole row stays clickable.
+- **No dead zones in lists and menus.** Items touch (0 gap), so moving the pointer down a list never crosses a gap where nothing is highlighted. Every row, in a list, a menu, a picker or a tree, draws its fill 1px inside its top and bottom edge, with `radius-md` corners, so two fills stand 2px apart while the whole row stays clickable.
 - **Toolbars.** Icon buttons sit `space-1` apart, or `space-0.5` inside a floating bar padded `space-1`. Keep destructive actions at least `space-3` away from frequent ones, or behind a menu.
 - **Short travel.** Put an action next to what it acts on:
   - row actions inside the row, at its trailing edge;
@@ -192,7 +192,7 @@ panel edge
 
 - **Hidden at rest.** The thumb appears only while scrolling (or being dragged) and fades out about 800ms after scrolling stops. There is never a visible track.
 - **When it shows,** it's a 6px pill in `text` at 16% (26% while dragged), with no arrows and no track.
-- **Reserve the gutter** with `scrollbar-gutter: stable`, so content never shifts when scrolling becomes possible or when a dialog locks scrolling.
+- **Reserve the gutter** with `scrollbar-gutter: stable`, so content never shifts when scrolling becomes possible or when a dialog locks scrolling. That 6px is part of the list's right margin, not added to it: a side panel's list is `pl-2 pr-0.5` and a floating one `pl-1.5`, so highlights stand the same distance from both edges.
 - **Edge fades** (8–12px masks) are what tell people there's more, not the scrollbar.
 - **Never `overflow: scroll`.** Always `auto`, so short content gets no scrollbar at all.
 

@@ -10,6 +10,7 @@ import { displayLogin } from '../lib/prIdentity';
 import { hasMergeConflicts } from '../lib/prMeta';
 import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
+import { rowFill } from '../../../components/ui/Row';
 
 const compactCount = new Intl.NumberFormat('en', {
   notation: 'compact',
@@ -117,9 +118,7 @@ export function PrInboxRow({
       layout={reduceMotion ? false : 'position'}
       transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 40 }}
       data-pr-row={`${pr.cwd}#${String(pr.number)}`}
-      className={`group relative flex items-center rounded-lg transition-colors duration-quick ${
-        selected || focused ? 'bg-active' : 'hover:bg-raised-hover'
-      }`}
+      className={`group flex items-center ${rowFill(selected || focused)}`}
     >
       <button
         type="button"

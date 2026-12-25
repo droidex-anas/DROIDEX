@@ -61,7 +61,7 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { Page, PageHeader } from './ui/Page';
 import { SECTION_GAP, SidebarHeading } from './SidebarSectionHeading';
-import { Row } from './ui/Row';
+import { Row, rowFill } from './ui/Row';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
 
@@ -196,9 +196,7 @@ function SettingsSearchResults({
               onClick={() => {
                 onOpen(hit);
               }}
-              className={`group flex w-full select-none items-center justify-between gap-3 rounded-md px-3 py-2 text-left transition-colors duration-150 ease-out ${
-                onActiveTab ? 'bg-active' : 'hover:bg-elevated'
-              }`}
+              className={`group flex w-full select-none items-center justify-between gap-3 px-3 py-2 text-left ${rowFill(onActiveTab)}`}
             >
               <div className="min-w-0">
                 <div className="truncate text-body-strong text-primary">{hit.label}</div>

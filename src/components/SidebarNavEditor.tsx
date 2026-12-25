@@ -115,7 +115,7 @@ function EditorRow({
       onDragEnd={(event) => {
         onDragEnd(event.type !== 'pointercancel');
       }}
-      className={cn(ITEM_ROW, 'relative bg-raised')}
+      className={cn(ITEM_ROW, 'bg-raised')}
     >
       <button
         type="button"

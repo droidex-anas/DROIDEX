@@ -17,6 +17,7 @@ import { Popover } from './ui/Popover';
 import { Card } from './ui/Card';
 import { PickedMark } from './ui/PickedMark';
 import { SectionHeader } from './ui/SectionHeader';
+import { ITEM_HIGHLIGHT, ITEM_ROW } from './ui/Menu';
 
 /* ── compaction token limit helpers ── */
 // Format a raw token count for display: 200000 → "200K", 1500000 → "1.5M".
@@ -107,9 +108,7 @@ const CompactionModelOption = memo(function CompactionModelOption({
       onClick={() => {
         onSelect(id);
       }}
-      className={`flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left ${
-        active ? 'bg-active' : 'hover:bg-elevated dark:hover:bg-active'
-      }`}
+      className={`${ITEM_ROW} ${ITEM_HIGHLIGHT.pointer}`}
     >
       {model && <ModelIcon provider={providerOf(model, id)} size={16} />}
       <div className="min-w-0 flex-1">
@@ -194,7 +193,7 @@ function CompactionModelPicker({
             spellCheck={false}
           />
         </div>
-        <div className="min-h-0 overflow-y-auto px-1.5 pb-1.5">
+        <div className="min-h-0 overflow-y-auto pb-1.5 pl-1.5">
           <CompactionModelOption
             id="current-model"
             label="Current model"

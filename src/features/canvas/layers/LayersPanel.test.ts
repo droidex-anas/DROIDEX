@@ -204,5 +204,5 @@ test('an element picked on the board opens its frame, and rows its preview has n
       ['Repeat, locked', false],
     ],
   );
-  assert.doesNotMatch(markup, / bg-elevated/);
+  assert.doesNotMatch(markup, / before:bg-raised-hover/);
 });

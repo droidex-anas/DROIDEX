@@ -8,6 +8,7 @@ import { cn } from './ui/cn';
 import { Collapse, FoldChevron } from './ui/Collapse';
 import { PickedMark } from './ui/PickedMark';
 import { Popover } from './ui/Popover';
+import { ITEM_HIGHLIGHT, ITEM_ROW } from './ui/Menu';
 
 /* ── settings row: label + description on the left, control on the right ── */
 export function SettingRow({
@@ -229,7 +230,7 @@ export function Dropdown({
           role="listbox"
           aria-label={ariaLabel}
           onKeyDown={onListKeyDown}
-          className="min-h-0 overflow-y-auto p-1.5"
+          className="min-h-0 overflow-y-auto py-1.5 pl-1.5"
         >
           {options.map((o) => {
             const active = o.value === value;
@@ -243,9 +244,7 @@ export function Dropdown({
                   onChange(o.value);
                   close();
                 }}
-                className={`flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary ${
-                  active ? 'bg-active' : 'hover:bg-elevated dark:hover:bg-active'
-                }`}
+                className={cn(ITEM_ROW, 'text-primary', ITEM_HIGHLIGHT.pointer)}
               >
                 {o.icon}
                 <span className="min-w-0 flex-1 truncate">{o.label}</span>

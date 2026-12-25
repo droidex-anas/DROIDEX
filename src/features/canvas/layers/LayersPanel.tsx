@@ -258,7 +258,7 @@ export function LayersPanel({
           tabIndex={0}
           data-dragging={stack.dragging || move.dragging || undefined}
           data-refused={move.line?.drop.state === 'refused' || undefined}
-          className="canvas-layers-tree min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+          className="canvas-layers-tree min-h-0 flex-1 overflow-y-auto pb-2 pl-2 pr-0.5"
           onKeyDown={onKeyDown}
           onContextMenu={(event) => {
             // The menu key's own event, where the platform sends one, lands on the focused tree.

@@ -67,7 +67,7 @@ export function HandoffView({
   const handoff = parseHandoff(file.value.content);
   const when = handoff && handoffWhen(handoff);
   return (
-    <div data-testid="project-handoff" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+    <div data-testid="project-handoff" className="min-h-0 flex-1 overflow-y-auto pb-4 pl-2 pr-0.5">
       {when && <PanelText muted>Updated {when}</PanelText>}
       {handoff ? (
         HANDOFF_SECTIONS.map(({ key, title }) => {

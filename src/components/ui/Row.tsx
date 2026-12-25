@@ -6,12 +6,17 @@ import { cn } from './cn';
 // rows in a container with a `px-2` gutter: the row's `px-3` then puts icons,
 // labels and headers on the 20px content edge (rules.md, "Alignment").
 
+/** Where every row's highlight is drawn, in a list, a menu or a picker: a layer
+ *  1px inside the row's top and bottom, so stacked fills sit 2px apart while the
+ *  whole row stays clickable. The focus ring stays inside, where a list's edge
+ *  cannot clip it. */
+export const ROW_LAYER =
+  'relative isolate rounded-md before:absolute before:inset-x-0 before:inset-y-px before:-z-10 before:rounded-md focus-visible:-outline-offset-2';
+
 /** The fill of anything that stands as a row, for rows built by hand because
- *  they hold more than `Row` does: a tint on hover, a full step when selected.
- *  It is a layer 1px inside the row's top and bottom, so stacked fills sit 2px
- *  apart while the whole row stays clickable. */
+ *  they hold more than `Row` does: a tint on hover, a full step when selected. */
 export function rowFill(active: boolean): string {
-  return `relative isolate rounded-md before:absolute before:inset-x-0 before:inset-y-px before:-z-10 before:rounded-md before:transition-colors ${
+  return `${ROW_LAYER} before:transition-colors ${
     active ? 'before:bg-active' : 'hover:before:bg-raised-hover'
   }`;
 }

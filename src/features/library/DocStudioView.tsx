@@ -53,7 +53,7 @@ import {
   type MarkdownEditorHandle,
 } from '../../components/markdown/MarkdownEditor';
 import { Button } from '../../components/ui/Button';
-import { Menu } from '../../components/ui/Menu';
+import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from '../../components/ui/Menu';
 import { Popover } from '../../components/ui/Popover';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
@@ -564,7 +564,7 @@ export function DocStudioView({
             onClose={() => {
               setOutlineOpen(false);
             }}
-            className="p-2"
+            className="p-1.5"
           >
             <div className="px-2 py-1 text-caption font-medium text-muted">Outline</div>
             {headings.length === 0 ? (
@@ -572,7 +572,7 @@ export function DocStudioView({
                 Add headings with # to build an outline.
               </p>
             ) : (
-              <div className="max-h-72 space-y-0.5 overflow-y-auto">
+              <div className="-mr-1.5 max-h-72 overflow-y-auto">
                 {headings.map((item) => (
                   <button
                     key={`${String(item.line)}-${item.text}`}
@@ -582,12 +582,14 @@ export function DocStudioView({
                       setOutlineOpen(false);
                     }}
                     className={cn(
-                      'block w-full cursor-pointer truncate rounded-md px-2 py-1.5 text-left text-label text-secondary transition-colors hover:bg-active hover:text-primary',
+                      ITEM_ROW,
+                      ITEM_HIGHLIGHT.pointer,
+                      'cursor-pointer text-primary',
                       item.level === 2 && 'pl-4',
-                      item.level === 3 && 'pl-6 text-caption',
+                      item.level === 3 && 'pl-6',
                     )}
                   >
-                    {item.text}
+                    <span className="min-w-0 truncate">{item.text}</span>
                   </button>
                 ))}
               </div>
@@ -924,7 +926,7 @@ export function DocStudioView({
               <div className="h-px bg-divider/60" aria-hidden="true" />
               <div>
                 <div className="mb-1.5 text-caption font-medium text-muted">Font style</div>
-                <div className="space-y-0.5">
+                <div>
                   {(['sans', 'serif', 'mono'] as const).map((style) => (
                     <button
                       key={style}
@@ -933,9 +935,10 @@ export function DocStudioView({
                         setFontStyle(style);
                       }}
                       className={cn(
-                        'flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-label transition-colors hover:bg-active',
+                        ITEM_ROW,
+                        ITEM_HIGHLIGHT.pointer,
+                        'cursor-pointer justify-between text-primary',
                         DOC_FONT_CLASS[style],
-                        prefs.fontStyle === style ? 'bg-active/60 text-primary' : 'text-secondary',
                       )}
                     >
                       <span>{DOC_FONT_LABEL[style]}</span>
