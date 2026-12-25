@@ -35,6 +35,7 @@ export const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
 export async function seeded(
   t: TestContext,
   extra: (intents: BotIntent[]) => void = () => undefined,
+  committed: () => void = () => undefined,
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-decisions-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -61,5 +62,5 @@ export async function seeded(
   extra(record.intents);
   await new BotStore(directory).save(record);
   const limits = { read: () => Promise.resolve({ harnesses: [codexWithoutLimits] }) };
-  return { directory, service: await BotService.open(directory, () => undefined, limits) };
+  return { directory, service: await BotService.open(directory, committed, limits) };
 }

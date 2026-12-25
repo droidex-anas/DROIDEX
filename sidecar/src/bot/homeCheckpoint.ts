@@ -116,7 +116,7 @@ export function openWork(bot: BotRecord, isWorking: (chat: string) => boolean): 
   return fromDroidex(['Your open work now:', ...rows].join('\n'));
 }
 
-/** The children, watches and questions that will wake Home for a commitment. */
+/** The children, watches, chats of the user's and questions that will wake Home for a commitment. */
 function moversOf(
   bot: BotRecord,
   commitmentId: string,
@@ -136,6 +136,9 @@ function moversOf(
       if (watch.kind === 'time') return [`a reminder is due ${localTime(watch.at)}`];
       return [`${watch.pr} has checks ${watch.lastCheckStatus ?? 'not read yet'}`];
     }),
+    ...bot.chatWatches
+      .filter(isOwn)
+      .map(({ chat, handled }) => `you ${handled ? 'handle' : 'follow'} the user's ${chat}`),
     ...openDecisions(bot, commitmentId).map(({ id }) => `${id} waits for the user`),
   ];
 }
@@ -182,11 +185,21 @@ function childEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
 }
 
 function watchEntries(bot: BotRecord, withheld: ReadonlySet<string>): string[] {
-  const chats = bot.chatWatches.map(
-    ({ watchId, chat, reason }) => `- ${watchId}: chat or Project ${chat}. ${reason}`,
-  );
-  const handled = bot.handledChats.map(
-    (chat) => `- Chat ${chat}, which the user handed to you with session_handover.`,
+  const entry = (
+    { watchId, commitmentId, reason }: { watchId: string; commitmentId?: string; reason: string },
+    subject: string,
+  ) => {
+    const owner = commitmentId ? ` for ${commitmentId}` : '';
+    const why = commitmentId && withheld.has(commitmentId) ? 'Reason left out.' : reason;
+    return `- ${watchId}${owner}: ${subject}. ${why}`;
+  };
+  const chats = bot.chatWatches.map((watch) =>
+    entry(
+      watch,
+      watch.handled
+        ? `chat ${watch.chat}, which you handle for the user`
+        : `chat or Project ${watch.chat}`,
+    ),
   );
   const watches = bot.watches.flatMap((watch) => {
     if (watch.state !== 'active') return [];
@@ -195,12 +208,9 @@ function watchEntries(bot: BotRecord, withheld: ReadonlySet<string>): string[] {
       watch.kind === 'pr'
         ? `${watch.pr} at head ${watch.lastHead ?? 'not read yet'}, checks ${watch.lastCheckStatus ?? 'not read yet'}`
         : `due ${localTime(watch.at)}${rhythmNote(watch)}`;
-    const { commitmentId } = watch;
-    const reason = commitmentId && withheld.has(commitmentId) ? 'Reason left out.' : watch.reason;
-    const owner = commitmentId ? ` for ${commitmentId}` : '';
-    return [`- ${watch.watchId}${owner}: ${subject}. ${reason}`];
+    return [entry(watch, subject)];
   });
-  return [...watches, ...chats, ...handled];
+  return [...watches, ...chats];
 }
 
 /** Whether the user still grants the workspace this child was given. */

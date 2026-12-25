@@ -57,6 +57,14 @@ test('a commitment that nothing moves comes back to Home once per standstill', a
   await later();
   assert.deepEqual(told(), [notice]);
 
+  // So does a chat of the user's that Bot follows for it.
+  const watch = { reason: 'The site needs it.', commitmentId: 'c_1' };
+  await h.service.watchChat('chat-of-mine', watch);
+  await h.service.fireDue((standstill()?.since ?? 0) + 59 * 60_000);
+  assert.equal(standstill()?.told, undefined);
+  await h.service.fireDue((standstill()?.since ?? 0) + 61 * 60_000);
+  assert.match(h.service.readRecord().inbox.at(-1)?.text ?? '', /chat-of-mine/);
+
   // A child at work gets an hour. Any word of it starts the next one.
   await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
   const { since = 0, delivery } = standstill() ?? {};

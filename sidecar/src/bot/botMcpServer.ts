@@ -253,11 +253,13 @@ const HOME_TOOLS = [
   ),
   declare(
     'watch_set',
-    'Wake at a time: a reminder or routine for the user, something to look at again and again, or a check on your own work. Or hear at once of a chat of the user, the next time it stops or asks, or of a Project, each time until you cancel the watch. One you message or start is watched already. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
+    'Wake at a time: a reminder or routine for the user, something to look at again and again, or a check on your own work. Or follow a chat or Project of the user for a commitment: you hear at once each time it stops or asks, until the commitment ends. Without a commitment you hear of a chat the next time only, and of a Project until you cancel the watch. One you message or start is watched already, though for no commitment until you name it here. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
     {
       commitmentId: commitmentId
         .optional()
-        .describe('Required for a PR. Leave it out of a reminder that serves no commitment.'),
+        .describe(
+          'What the watch serves, and ends with. Required for a PR. Leave it out when there is none.',
+        ),
       kind: z.enum(['pr', 'time', 'chat']),
       pr: text(500).optional(),
       chat: text(128)
@@ -303,7 +305,11 @@ const HOME_TOOLS = [
       ),
     },
   ),
-  declare('watch_cancel', 'Cancel a watch.', { watchId: text(64) }),
+  declare(
+    'watch_cancel',
+    'Cancel a watch. For a chat that you handle this gives the chat back to the user.',
+    { watchId: text(64) },
+  ),
   declare(
     'watch_chats',
     "Which of the user's chats and Projects you hear of when they stop or ask: all of them, as from the start, or only those you watch. Change it when the user wants to hear less of them, or more again.",
@@ -327,6 +333,9 @@ const HOME_TOOLS = [
     {
       sessionId: text(128).describe("The user's chat, from session_list."),
       handled: z.boolean(),
+      commitmentId: commitmentId
+        .optional()
+        .describe('What you handle it for. The chat goes back to the user once that ends.'),
     },
   ),
   declare(
