@@ -7,12 +7,9 @@ import type {
   automationInputSchema,
   automationProposalMissingFieldSchema,
   automationProposalSchema,
-  automationProposalStatusSchema,
   automationRunSchema,
-  automationRunSnapshotSchema,
   automationRunStatusSchema,
   automationScheduleSchema,
-  automationSchedulerStatusSchema,
   automationSessionOriginSchema,
   automationSnapshotSchema,
   automationTargetSchema,
@@ -36,13 +33,10 @@ export type Automation = z.infer<typeof automationSchema>;
 export type AutomationPatch = {
   [Key in keyof AutomationInput]?: AutomationInput[Key] | undefined;
 };
-export type AutomationRunSnapshot = z.infer<typeof automationRunSnapshotSchema>;
 export type AutomationRun = z.infer<typeof automationRunSchema>;
-export type AutomationProposalStatus = z.infer<typeof automationProposalStatusSchema>;
 export type AutomationProposalMissingField = z.infer<typeof automationProposalMissingFieldSchema>;
 export type AutomationProposal = z.infer<typeof automationProposalSchema>;
 export type AutomationSessionOrigin = z.infer<typeof automationSessionOriginSchema>;
-export type AutomationSchedulerStatus = z.infer<typeof automationSchedulerStatusSchema>;
 export type AutomationSnapshot = z.infer<typeof automationSnapshotSchema>;
 export type AutomationBridgeEvent = z.infer<typeof automationBridgeEventSchema>;
 export type AutomationBridgeCommand = z.infer<typeof automationCommandSchema>;

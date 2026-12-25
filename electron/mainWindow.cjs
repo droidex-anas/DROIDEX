@@ -3,7 +3,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const githubVcs = require('./github.cjs');
 const { appRoot } = require('./appPaths.cjs');
-const { installRendererNavigationGuard } = require('./rendererSecurity.cjs');
+const { installRendererNavigationGuard, isTrustedRendererUrl } = require('./rendererSecurity.cjs');
 const { installContextMenu } = require('./contextMenu.cjs');
 const { createRendererOomRecovery, isRendererMemoryExit } = require('./rendererOomRecovery.cjs');
 const { openExternal } = require('./externalLinks.cjs');
@@ -114,7 +114,7 @@ function createMainWindowController({
     installRendererNavigationGuard(mainWindow.webContents, rendererEntryUrl, (url) =>
       shell.openExternal(url),
     );
-    installMainRendererLifecycle(mainWindow.webContents);
+    installMainRendererLifecycle(mainWindow.webContents, rendererEntryUrl);
     installContextMenu({
       Menu,
       clipboard,
@@ -185,7 +185,7 @@ function createMainWindowController({
     else mainWindow.webContents.reload();
   }
 
-  function installMainRendererLifecycle(contents) {
+  function installMainRendererLifecycle(contents, rendererEntryUrl) {
     let hasLoadedMainFrame = false;
     let cleanedForNavigation = false;
 
@@ -201,14 +201,9 @@ function createMainWindowController({
       hasLoadedMainFrame = true;
       cleanedForNavigation = false;
     });
-    contents.on('will-frame-navigate', (_event, _url, isInPlace, isMainFrame) => {
-      if (isMainFrame && !isInPlace) {
-        rendererOomRecovery.cancel();
-        cleanupForRendererReplacement();
-      }
-    });
-    contents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
-      if (isMainFrame && !isInPlace) {
+    contents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame) => {
+      // The navigation guard blocks any other page, so this renderer stays.
+      if (isMainFrame && !isInPlace && isTrustedRendererUrl(url, rendererEntryUrl)) {
         rendererOomRecovery.cancel();
         cleanupForRendererReplacement();
       }

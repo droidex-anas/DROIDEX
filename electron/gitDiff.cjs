@@ -492,11 +492,17 @@ async function adoptTurnBaseline(dir, clientRef, appSessionId) {
 
 // Every change against HEAD as one patch, untracked files included.
 async function workingTreeDiff(root) {
-  const parts = [await run(root, ['diff', 'HEAD', '--'])];
+  const hasHead = await tryRun(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  const parts = [await run(root, ['diff', hasHead ? 'HEAD' : EMPTY_TREE, '--'])];
   const untracked = await readUntrackedPaths(root);
-  for (const file of untracked) {
-    parts.push(await runSoft(root, ['diff', '--no-index', '--', os.devNull, file]));
+  const shown = untracked.slice(0, UNTRACKED_FILE_CAP);
+  for (let start = 0; start < shown.length; start += UNTRACKED_SCAN_CONCURRENCY) {
+    const batch = shown.slice(start, start + UNTRACKED_SCAN_CONCURRENCY);
+    const diffOf = (file) => runSoft(root, ['diff', '--no-index', '--', os.devNull, file]);
+    parts.push(...(await Promise.all(batch.map(diffOf))));
   }
+  if (untracked.length > shown.length)
+    parts.push(`Untracked files not shown: ${String(untracked.length - shown.length)}\n`);
   return parts.filter(Boolean).join('\n');
 }
 

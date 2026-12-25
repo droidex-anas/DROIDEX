@@ -55,20 +55,16 @@ async function canonicalPath(input) {
   return lexical;
 }
 
-function createRootAccessRegistry(options = {}) {
+function createRootAccessRegistry() {
   const rootsByToken = new Map();
   const tokensByRoot = new Map();
-  const createToken = options.createToken ?? (() => crypto.randomBytes(32).toString('base64url'));
 
   return {
     async authorize(rootDir) {
       const root = await canonicalDirectory(rootDir);
       const existing = tokensByRoot.get(root);
       if (existing) return existing;
-      const token = createToken();
-      if (typeof token !== 'string' || token.length < 16 || rootsByToken.has(token)) {
-        throw new Error('failed to create a unique files access token');
-      }
+      const token = crypto.randomBytes(32).toString('base64url');
       rootsByToken.set(token, root);
       tokensByRoot.set(root, token);
       return token;

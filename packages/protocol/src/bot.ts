@@ -7,7 +7,6 @@ import type {
   botActivityRowSchema,
   botCommandSchema,
   botDecisionChoiceSchema,
-  botDecisionSettledSchema,
   botDecisionViewSchema,
   botDelegationSchema,
   botEventSchema,
@@ -21,7 +20,6 @@ import type {
   botMemorySchema,
   botQuotaLineSchema,
   botReminderSchema,
-  botRuleSchema,
   botServerEventSchema,
   botSnapshotSchema,
 } from './wire/bot.js';
@@ -234,13 +232,10 @@ export type BotLogin = z.infer<typeof botLoginSchema>;
 export type BotHomeSettings = z.infer<typeof botHomeSettingsSchema>;
 export type BotHomeSettingsRequest = z.infer<typeof botHomeSettingsRequestSchema>;
 export type BotDelegation = z.infer<typeof botDelegationSchema>;
-/** A user-written standing rule that allows one gate kind, optionally in one workspace. */
-export type BotRule = z.infer<typeof botRuleSchema>;
 export type BotQuotaLine = z.infer<typeof botQuotaLineSchema>;
 export type BotHarnessOption = z.infer<typeof botHarnessOptionSchema>;
 /** What the renderer sees of a decision. The Store keeps the durable record. */
 export type BotDecisionView = z.infer<typeof botDecisionViewSchema>;
-export type BotDecisionSettled = z.infer<typeof botDecisionSettledSchema>;
 export type BotDecisionChoice = z.infer<typeof botDecisionChoiceSchema>;
 export type BotFileRef = z.infer<typeof botFileRefSchema>;
 export type BotFileRow = z.infer<typeof botFileRowSchema>;

@@ -114,26 +114,13 @@ test('an SVG is written only as the sidecar sanitised it, and never when it refu
 test('cancellation and captures main did not keep never write an image', async (t) => {
   const { save, dialogs, directory } = await boundary(t, { choose: { canceled: true } });
 
-  assert.equal(
-    (await save({ requestId: 'capture-2', bytes: capturedPng })).code,
-    'capture_unavailable',
-  );
+  for (const unkept of [{ requestId: 'capture-2' }, { suggestedName: 'design' }])
+    assert.equal((await save({ ...unkept, bytes: capturedPng })).code, 'capture_unavailable');
   assert.deepEqual(await save({ ...imageRef, suggestedName: 'Hey' }), {
     ok: false,
     cancelled: true,
   });
   assert.equal(dialogs.length, 1);
-  assert.deepEqual(await fsp.readdir(directory), []);
-});
-
-test('renderer-supplied PNG bytes never authorize an image save', async (t) => {
-  const { save, dialogs, directory } = await boundary(t);
-
-  assert.equal(
-    (await save({ suggestedName: 'design', bytes: capturedPng })).code,
-    'capture_unavailable',
-  );
-  assert.equal(dialogs.length, 0);
   assert.deepEqual(await fsp.readdir(directory), []);
 });
 

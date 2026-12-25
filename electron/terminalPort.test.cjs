@@ -274,6 +274,25 @@ test('pending port bytes stay bounded under flood until the renderer acks', asyn
   assert.equal(Buffer.byteLength(resync.data, 'utf8') <= MAX_REPLAY_BYTES, true);
 });
 
+test('output that overflowed the port is caught up without repeating what is in flight', async () => {
+  const { manager, instances, registry } = createHarness({
+    maxPendingBytes: 1000,
+    batchMaxBytes: 100,
+  });
+  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
+  const port = fakePort();
+  registry.subscribe(fakeSender(), terminal.id, port);
+
+  const emitted = Array.from({ length: 14 }, (_, index) => String(index % 10).repeat(100));
+  for (const chunk of emitted) instances[0].emitData(chunk);
+  for (let index = 0; index < port.posted.length; index += 1) {
+    const { data, byteOffset } = port.posted[index];
+    port.emitMessage({ type: 'ack', bytes: Buffer.byteLength(data), byteOffset });
+  }
+
+  assert.equal(port.posted.map(({ data }) => data).join(''), emitted.join(''));
+});
+
 test('unsubscribe, port close, sender destroy, clear, and exit all release the port', async () => {
   const { manager, instances, registry } = createHarness();
   const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });

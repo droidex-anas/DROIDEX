@@ -144,8 +144,9 @@ test('sanitizeAttachmentName strips traversal and caps unicode display metadata'
     attachments.sanitizeAttachmentName('\u0939\u093f\u0928\u094d\u0926\u0940.pdf'),
     '\u0939\u093f\u0928\u094d\u0926\u0940.pdf',
   );
-  const long = attachments.sanitizeAttachmentName(`${''.repeat(120)}.txt`);
+  const long = attachments.sanitizeAttachmentName(`${'é'.repeat(120)}.txt`);
   assert.ok(long !== null);
+  assert.ok(long.endsWith('.txt'));
   assert.ok(Buffer.byteLength(long, 'utf8') <= 200);
   assert.ok([...long].length <= 120);
 });

@@ -113,16 +113,15 @@ export interface PreviewFinding {
 }
 
 /**
- * Everything a preview may report; nothing produces `interaction` yet. A
- * `selection` echoes the sequence number of the pick or select it answers.
+ * Everything a preview may report. A `selection` echoes the sequence number of
+ * the pick or select it answers.
  */
 export type PreviewEvent =
   | { event: 'ready' }
   | { event: 'resize'; width: number; height: number }
   | ({ event: 'layout' } & PreviewLayout)
   | { event: 'diagnostics'; diagnostics: CanvasDiagnostic[] }
-  | { event: 'selection'; sequence: number; element: PreviewElement | null }
-  | { event: 'interaction'; kind: string };
+  | { event: 'selection'; sequence: number; element: PreviewElement | null };
 
 /**
  * A vector design's root `<svg>`, standalone with its tokens resolved, or why
@@ -319,10 +318,6 @@ function readEvent(value: unknown): PreviewEvent | null {
       return readDiagnostics(value.diagnostics);
     case 'selection':
       return readSelection(value);
-    case 'interaction':
-      return present(value.kind)
-        ? { event: 'interaction', kind: clampPreviewText(value.kind) }
-        : null;
     default:
       return null;
   }

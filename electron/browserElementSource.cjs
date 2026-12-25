@@ -125,11 +125,7 @@ function resolveAttributes(el) {
 }
 
 function componentName(type) {
-  if (typeof type === 'function') {
-    const name = type.displayName || type.name;
-    return name && /^[A-Z]/.test(name) ? name : undefined;
-  }
-  if (type && typeof type === 'object') {
+  if (type && (typeof type === 'function' || typeof type === 'object')) {
     const name = type.displayName || type.name;
     return name && /^[A-Z]/.test(name) ? name : undefined;
   }

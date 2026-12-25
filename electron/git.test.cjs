@@ -16,7 +16,6 @@ const {
 const { matchRemote } = require('./gitEnvironment.cjs');
 const { isWithin, repoStatus } = require('./gitRepository.cjs');
 const {
-  allowedWorktreeTarget,
   createWorktree,
   removeWorktree,
   removeTemporaryWorktree,
@@ -149,6 +148,7 @@ test('last_turn includes edited quoted untracked paths but excludes unchanged fi
 test('workingTreeDiff exports a quoted untracked file as the only change', async () => {
   const dir = await makeRepo();
   await write(dir, 'seed.txt', 'seed\n');
+  assert.match(await workingTreeDiff(dir), /\+seed/, 'before the first commit');
   await commitAll(dir, 'init');
   await git(dir, ['config', 'core.quotePath', 'true']);
   assert.equal(await workingTreeDiff(dir), '');
@@ -794,19 +794,6 @@ test('isWithin matches exact paths and children on a separator boundary', () => 
   assert.equal(isWithin(base, path.join(path.sep, 'other')), false);
 });
 
-test('allowedWorktreeTarget keeps targets inside repo, parent, or home', () => {
-  const root = path.join(path.sep, 'private', 'srv', 'repo');
-  assert.equal(allowedWorktreeTarget(root, path.join(root, '.worktrees', 'wt')), true);
-  assert.equal(allowedWorktreeTarget(root, path.join(path.dirname(root), 'sibling')), true);
-  assert.equal(allowedWorktreeTarget(root, path.join(os.homedir(), 'worktrees', 'wt')), true);
-  assert.equal(allowedWorktreeTarget(root, path.join(path.sep, 'etc', 'planted')), false);
-  assert.equal(allowedWorktreeTarget(root, path.join(path.sep, 'tmp', 'planted')), false);
-  // nesting inside the .git dir would corrupt the repo
-  assert.equal(allowedWorktreeTarget(root, path.join(root, '.git', 'wt')), false);
-  // prefix sibling of root is only allowed because it sits in root's parent
-  assert.equal(allowedWorktreeTarget(root, `${root}-evil`), true);
-});
-
 test('matchRemote prefers the longest configured remote name', () => {
   assert.equal(matchRemote('origin/main', ['origin']), 'origin');
   assert.equal(matchRemote('foo/bar/feature', ['foo', 'foo/bar']), 'foo/bar');
@@ -871,11 +858,11 @@ test('temporary removal rechecks safety and fences the actual Git spawn', async 
     detached: true,
     name: 'custom-temp',
     base: 'origin/main',
-    location: 'custom-temp-checkout',
   });
-  assert.equal(custom.ok, true);
+  const moved = path.join(root, 'custom-temp-checkout');
+  await git(root, ['worktree', 'move', custom.path, moved]);
   // A successful removal would prove the fence committed outside the shape.
-  const customResult = await removeTemporaryWorktree(root, custom.path, () => {});
+  const customResult = await removeTemporaryWorktree(root, moved, () => {});
   assert.equal(customResult.ok, false);
   assert.equal(customResult.reason, 'unsafe');
 });

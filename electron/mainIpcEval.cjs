@@ -7,6 +7,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { createElectronStub, installElectronStub } = require('./mainBootEval.cjs');
 const { preferenceFilePath } = require('./hardwareAcceleration.cjs');
 const { LOCAL_IMAGE_SCHEME } = require('./localImages.cjs');
@@ -458,7 +459,12 @@ async function checkMainWindow({
 
   // The window closes last: afterwards mainWindow.cjs has no main window to address.
   const teardowns = {
-    'renderer navigation': () => contents.emit('will-frame-navigate', {}, 'x', false, true),
+    'renderer navigation': () => {
+      contents.emit('did-start-navigation', {}, 'https://x.test/', false, true);
+      assert.deepEqual(calls, [], 'a navigation the guard blocks tore the renderer down');
+      const entry = pathToFileURL(path.join(electron.app.getAppPath(), 'dist/index.html')).href;
+      contents.emit('did-start-navigation', {}, entry, false, true);
+    },
     'renderer crash': () => contents.emit('render-process-gone', {}, { reason: 'crashed' }),
     // The stub sidecar is still starting, so the app quits again once it has exited.
     'app quit': () =>
