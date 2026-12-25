@@ -50,8 +50,7 @@ renames replace, never append.
 
 ### 1.1 Where the beta deliberately differs from the specification
 
-These are product scope choices. Each is the smaller safe default; the lead
-confirms them with the user before the release slice.
+These are product scope choices. Each is the smaller safe default.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
@@ -175,9 +174,9 @@ orchestration (observing sessions, delivery, Home replacement) and writes
 only through `BotService`. Bot is not a Project and no shared worker core is
 extracted.
 
-Bot is behind a sidecar flag (`DROIDEX_BOT=1`) that no build sets until the
-release slice. No Bot session starts, even in development, before the slice
-that freezes its role's full manifest and proves its entry paths (4.3, 4.12).
+Every DROIDEX has one Bot. It starts no session before the user opens it, and
+reads nothing of their chats before they have met it, which
+`profile.appearance` records.
 
 ### 4.2 Children are Bot-owned top-level threads, hidden and guarded
 

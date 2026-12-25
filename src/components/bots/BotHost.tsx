@@ -14,6 +14,7 @@ import { reactBot } from './botReactions';
 import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
 import { BOT_ID } from './chat/botUi';
 import { sameLook } from './chat/curatedLooks';
+import { rememberBot } from './lastKnown';
 import { doingOf, STEADY_MS, type Doing } from './chat/thread';
 import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
@@ -23,19 +24,20 @@ const USAGE_AGE_MS = 5 * 60_000;
 const FIRST_USAGE_AGE_MS = 60_000;
 
 /**
- * The bot while its chat is closed: finds out whether this DROIDEX runs one,
- * keeps its sidebar row current, and tells you what it said when you are away.
+ * The bot while its chat is closed: loads it, keeps its sidebar row current,
+ * and tells you what it said when you are away.
  */
 export default function BotHost({ welcome }: { welcome: boolean }) {
-  const { on } = useBotStatus();
-  useFindBot();
+  const { loaded, met, name, look } = useBotStatus();
+  useLoadBot();
+  useEffect(rememberBot, [met, name, look]);
   useEffect(followStatus, []);
   useEffect(keepUsageFresh, []);
   // Its chat is at hand before you first press its row.
   useEffect(() => {
-    if (on) preloadLazySurface('botChat');
-  }, [on]);
-  if (!on) return null;
+    if (loaded) preloadLazySurface('botChat');
+  }, [loaded]);
+  if (!loaded) return null;
   return (
     <>
       <BotNewsTeller />
@@ -44,8 +46,8 @@ export default function BotHost({ welcome }: { welcome: boolean }) {
   );
 }
 
-/** Without Bot turned on, the sidecar says so and nothing of it shows. */
-function useFindBot() {
+/** If it cannot start, its chat says why. */
+function useLoadBot() {
   const connected = useStoreSelector((state) => state.connection === 'connected');
   const found = useBot((state) => state.snapshot !== null);
   useEffect(() => {
@@ -103,12 +105,12 @@ function followStatus(): () => void {
     window.clearTimeout(later);
     if (mood === 'done') {
       const until = gladUntil(snapshot);
-      if (previous.on && until > cheered) reactBot(BOT_ID, { kind: 'hop' });
+      if (previous.loaded && until > cheered) reactBot(BOT_ID, { kind: 'hop' });
       cheered = until;
       later = window.setTimeout(publish, until - Date.now());
     }
     publishBotStatus({
-      on: true,
+      loaded: true,
       met: hasMet(snapshot),
       name: nameOf(snapshot),
       chat: snapshot.home.activeAppSessionId,
@@ -161,7 +163,7 @@ function keepUsageFresh(): () => void {
   let readAt = Date.now();
   let age = FIRST_USAGE_AGE_MS;
   const again = () => {
-    if (!bot.getState().snapshot || document.hidden || Date.now() - readAt < age) return;
+    if (!readBotStatus().met || document.hidden || Date.now() - readAt < age) return;
     readAt = Date.now();
     age = USAGE_AGE_MS;
     bot.refresh().catch(() => undefined);

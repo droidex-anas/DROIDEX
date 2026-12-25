@@ -9,6 +9,9 @@ import { MOOD_LABEL } from './moodLabels';
 import { MoodMark } from './kit/MoodMark';
 import { useBotStatus } from './botStatus';
 import { BOT_ID } from './chat/botUi';
+import { recallBot } from './lastKnown';
+
+recallBot();
 
 // Its pictures stay out of what the app loads first.
 const BotAvatar = lazy(() =>
@@ -55,9 +58,8 @@ function useActs(mood: BotMood): boolean {
 export function SidebarBotRow() {
   const chat = useBotStatus();
   const open = useBotChatOpen();
-  const acts = useActs(chat.on ? chat.mood : 'idle');
+  const acts = useActs(chat.mood);
   const unread = chat.unread > 0;
-  if (!chat.on) return null;
 
   let meta: ReactNode;
   if (!chat.met) meta = <span className="block size-1.5 rounded-full bg-link" />;

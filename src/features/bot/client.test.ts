@@ -148,6 +148,18 @@ test('a reconnect fails requests the old socket carried, and offline mutations a
   client.dispose();
 });
 
+test('opening while a look is under way still opens, and answers both', async () => {
+  const transport = new FakeBotTransport();
+  const client = new BotClient(transport);
+  const looked = client.refresh();
+  const opened = client.open();
+  assert.equal(sentCount(transport, 'bot.open'), 1);
+  transport.replySnapshot('bot.open', { seq: 3 });
+  assert.equal((await opened).seq, 3);
+  assert.equal((await looked).seq, 3);
+  client.dispose();
+});
+
 test('stops refetching after a bounded number of snapshots that never close a seq gap', async () => {
   const { transport, client } = await openClient({ seq: 12 });
   transport.emitBatch(20, [{ kind: 'changed', changes: { paused: true } }]);

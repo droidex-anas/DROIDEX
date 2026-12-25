@@ -30,15 +30,16 @@ async function readAgain() {
 const CARD_MAX_PX = 340;
 
 /**
- * What is used of your plans, wherever you are in the app: a ring for each
+ * What is used of your plans, wherever you are in the app, once you have met
+ * the bot, which reads it: a ring for each
  * agent at the end of the Settings line, and every account a press away.
  */
 export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | null> }) {
-  const { name, usage, share } = useBotStatus();
+  const { met, name, usage, share } = useBotStatus();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const rings = roomiest(usage);
-  if (rings.length === 0) return null;
+  if (!met || rings.length === 0) return null;
 
   const spoken = rings.map(
     ({ provider, pools }) =>

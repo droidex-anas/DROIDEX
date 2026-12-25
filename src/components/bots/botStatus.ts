@@ -1,15 +1,15 @@
 import { useSyncExternalStore } from 'react';
-import type { BotLook, BotMood } from '@droidex/protocol';
+import { BOT_DEFAULT_NAME, type BotLook, type BotMood } from '@droidex/protocol';
 import type { AccountUsage } from './accounts';
-import { CURATED_LOOKS } from './chat/curatedLooks';
+import { OWN_LOOK } from './ownLook';
 
 /**
  * Who the bot is and how it is doing, for everything that draws its face. Kept
  * apart from the client so the shell can show it without loading that.
  */
 export interface BotStatus {
-  /** This DROIDEX runs Bot. */
-  on: boolean;
+  /** The rest is what the sidecar holds, not what this window remembers. */
+  loaded: boolean;
   /** You have been through the welcome. */
   met: boolean;
   name: string;
@@ -25,12 +25,12 @@ export interface BotStatus {
 }
 
 let status: BotStatus = {
-  on: false,
+  loaded: false,
   met: false,
-  name: 'Bot',
+  name: BOT_DEFAULT_NAME,
+  look: OWN_LOOK,
   chat: undefined,
-  look: CURATED_LOOKS[0],
-  mood: 'asleep',
+  mood: 'idle',
   unread: 0,
   usage: [],
   share: 100,

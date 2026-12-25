@@ -9,8 +9,8 @@ import {
 import { shortModelName } from '../ModelIcon';
 import { ACCENTS, type Accent } from './accents';
 import { harnessOf, shareReached } from './accounts';
-import { CURATED_LOOKS } from './chat/curatedLooks';
 import { holdsTurn, isOpen, type Doing } from './chat/thread';
+import { OWN_LOOK } from './ownLook';
 
 /** `profile.appearance` is a free string; the bot's look and the chat's accent are kept in it as JSON. */
 export function appearanceOf(look: BotLook, accent: Accent): string {
@@ -26,7 +26,7 @@ function readAppearance({ profile }: BotSnapshot): unknown {
 }
 
 export function lookOf(snapshot: BotSnapshot): BotLook {
-  return parseBotLook(readAppearance(snapshot), snapshot.botId) ?? CURATED_LOOKS[0];
+  return parseBotLook(readAppearance(snapshot), snapshot.botId) ?? OWN_LOOK;
 }
 
 export function accentOf(snapshot: BotSnapshot): Accent {

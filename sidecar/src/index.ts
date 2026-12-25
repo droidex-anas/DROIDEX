@@ -663,9 +663,9 @@ const outsideSecrets = startOutsideEndpoint(
   (caller) => manager.outsideSessionTools(caller),
 );
 
-// Bot runs only behind its flag until its release slice. At boot it settles
-// what the last run left in flight and keeps queued work moving with Home
-// closed; a failed start is tried again on the next `bot.*` command.
+// At boot Bot settles what the last run left in flight and keeps queued work
+// moving with Home closed; a failed start is tried again on the next `bot.*`
+// command.
 let botReady: Promise<OpenBot> | undefined;
 function loadBot(): Promise<OpenBot> {
   botReady ??= startBot().catch((error: unknown) => {
@@ -674,14 +674,11 @@ function loadBot(): Promise<OpenBot> {
   });
   return botReady;
 }
-if (process.env.DROIDEX_BOT === '1') {
-  void loadBot().catch((error: unknown) => {
-    console.error('Bot did not start:', error);
-  });
-}
+void loadBot().catch((error: unknown) => {
+  console.error('Bot did not start:', error);
+});
 
 async function startBot(): Promise<OpenBot> {
-  if (process.env.DROIDEX_BOT !== '1') throw new Error('Bot is not turned on in this version.');
   openBot ??= await createBot();
   if (shuttingDown) throw new Error('DROIDEX is shutting down.');
   await openBot.runtime.start();
@@ -773,7 +770,7 @@ async function shutdown(): Promise<void> {
       },
       shutdownSessions: async () => {
         await Promise.all([manager.shutdown(), savedWatches, settleBotCommands()]);
-        // Closing Home's session ends its turn in the store.
+        // Closing Home's session settles what was being handed to it.
         await Promise.race([openBot?.runtime.settled(), delay(2_000)]);
         await openBot?.service.idle();
       },

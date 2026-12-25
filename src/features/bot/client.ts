@@ -174,6 +174,7 @@ interface SnapshotWaiter {
 interface SnapshotRequest {
   token: number;
   requestId: string;
+  kind: SnapshotCommandType;
   /** Set when events may have been missed, so loaded views refetch after commit. */
   resync: boolean;
 }
@@ -604,8 +605,12 @@ export class BotClient {
   open(): Promise<BotSnapshot> {
     this.assertNotDisposed();
     this.hasOpened = true;
-    // Events went by unread while no view was open.
-    return this.fetchSnapshot('bot.open', { force: false, resync: true });
+    return this.fetchSnapshot('bot.open', {
+      // A look under way would answer without opening anything.
+      force: this.snapshotInFlight?.kind === 'bot.snapshot',
+      // Events went by unread while no view was open.
+      resync: true,
+    });
   }
 
   refresh(options?: { force?: boolean }): Promise<BotSnapshot> {
@@ -1038,6 +1043,7 @@ export class BotClient {
     this.snapshotInFlight = {
       token,
       requestId,
+      kind,
       resync,
     };
 

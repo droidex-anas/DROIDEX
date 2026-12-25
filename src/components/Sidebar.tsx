@@ -49,7 +49,6 @@ import { WINDOW_CONTROLS_END_PX } from '../lib/windowChrome';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
-import { BOT_PREVIEW_ENABLED } from './bots/botPreview';
 import { activeGrid } from '../features/tabs/tabStrip';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
@@ -428,11 +427,9 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
             />
           </Tooltip>
         </div>
-        {BOT_PREVIEW_ENABLED && (
-          <Suspense fallback={null}>
-            <SidebarBotRow />
-          </Suspense>
-        )}
+        <Suspense fallback={null}>
+          <SidebarBotRow />
+        </Suspense>
         <Row
           icon={<Search className="size-icon-md" />}
           label="Search"

@@ -3,10 +3,6 @@ import { useStoreApi } from '../../hooks/useStore';
 import { closeBotChat, useBotChatOpen } from './botChatOpen';
 import { readBotUi } from './chat/botUi';
 
-// The bot's screens are in dev and in review builds (VITE_BOT_GALLERY=1), not yet
-// in releases. They stay out of sight until the sidecar runs Bot (DROIDEX_BOT=1).
-export const BOT_PREVIEW_ENABLED = import.meta.env.DEV || import.meta.env.VITE_BOT_GALLERY === '1';
-
 /** The sidebar row and the tab of what is behind the bot's chat. */
 const BEHIND =
   '[data-testid="left-navigation"] [aria-current], [aria-label="Tabs"] [role="tab"][aria-selected="true"]';

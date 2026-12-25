@@ -24,7 +24,7 @@ export function Announcements({ afterSetup }: { afterSetup: boolean }) {
   const { state: remote } = useRemoteAccess();
   const bot = useBotStatus();
   const isNew: Record<AnnouncementId, boolean> = {
-    bot: bot.on && !bot.met,
+    bot: bot.loaded && !bot.met,
     suggestions: useStoreSelector((state) => state.suggestionSettings?.predictions === false),
     'remote-launch': remote?.profile.username === '',
   };

@@ -17,9 +17,7 @@ Compared field by field on 24 December 2026. The screens show everything below e
 
 Bot is one persistent agent with one conversation, called Home. It turns what the user asks into commitments, hands the work to child chats that it starts on the user's harness accounts, checks the result, and comes back. The sidecar owns all state, records evidence, and asks the user about anything Bot may not do alone. The UI reads that state and sends the user's controls back.
 
-**Turn it on:** `DROIDEX_BOT=1 npm run electron`.
-
-**When it is off:** every `bot.*` command answers `unavailable`, "Bot is not turned on in this version." To find out without opening Home, call `client.refresh()` before `client.open()`: off, it rejects with `BotClientError` code `command-failed` and that sentence, and `status` becomes `error`. On, it brings the snapshot; `home.settings` stays absent until `open()` picks a harness for Home.
+**When it cannot start:** every `bot.*` command answers `unavailable` with the reason, such as a record this version cannot read, and `status` becomes `error`. Its row stays in the sidebar and its chat says why. `client.refresh()` brings the snapshot without opening Home; `home.settings` stays absent until `open()` picks a harness for Home.
 
 **Using the client.** Create one `BotClient` in the app shell, not in a screen, and keep it for the life of the window. Notifications and unread marks need it while no Bot screen is open.
 
@@ -89,6 +87,7 @@ On mount: `open()`, then `readHome()`.
 | Older | `readHome({ before: homeNextCursor })` | `not-found` once Bot no longer keeps it |
 | Switch harness or model | `updateHomeSettings(...)` | section 3 |
 | Pause all, resume | `pause()`, `resume()` | none |
+| Restart: the turn under way ends and a fresh session goes on from the checkpoint | `restart()`, then `open()` | `refused` while it moves to other settings |
 
 **Attachments.** The command carries text only. Attach a file the way the composer already does for a harness that reads paths: put an `@/absolute/path` mention in the text.
 
@@ -306,7 +305,7 @@ Not pushed: sign-in and usage changes outside Bot, and a file deleted on disk. `
 
 **Quitting** with reminders ahead asks first, in `electron/appQuit.cjs`: nothing reminds the user while DROIDEX is closed. The sidecar's `/health` says how many there are and when the next one is due; a paused Bot has none.
 
-**Notifications and unread** are the renderer's work: a new `bot` message, a decision that arrives, and a row that turns `verified` are the moments worth telling the user about.
+**Notifications and unread** are the renderer's work (`src/components/bots/BotNewsTeller.tsx`): a new `bot` message, a decision that arrives and a notice that a turn failed come up as a card in the window or as a notification, by the user's settings for finished chats.
 
 ## 7. Connectors
 
@@ -314,7 +313,7 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 
 ## 8. Acceptance checklist
 
-1. Without `DROIDEX_BOT=1`, nothing of Bot shows and nothing crashes.
+1. With a `bot.json` it cannot read, its chat says why, the file stays as it is and the rest of the app works.
 2. First open shows the name Bot and an empty conversation on a signed-in harness.
 3. A sent message goes from queued to delivered; the answer streams, then stays, and shows once.
 4. Stop during a long turn ends it, and the next message still works.

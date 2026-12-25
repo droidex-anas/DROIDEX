@@ -1,10 +1,5 @@
 /// <reference types="vite/client" />
 
-interface ImportMetaEnv {
-  /** Turns the bot’s screens on in a review build. */
-  readonly VITE_BOT_GALLERY?: string;
-}
-
 interface Window {
   __droidexPerf?: {
     getSnapshot: () => import('./lib/rendererPerf').RendererPerfSnapshot;

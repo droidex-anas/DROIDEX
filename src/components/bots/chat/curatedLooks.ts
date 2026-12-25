@@ -1,12 +1,13 @@
 import type { BotLook } from '@droidex/protocol';
+import { OWN_LOOK } from '../ownLook';
 
 /**
  * Twelve looks picked by hand: every shape and every
  * hue, never the same pair twice, some dressed up and some bare.
  */
 export const CURATED_LOOKS: BotLook[] = [
-  // The bot's own face comes first, so it is always one tap away.
-  { shape: 'orb', hue: 'orange', eyes: 'round', head: 'bunny-ears', face: 'blush', tilt: -4 },
+  // First, so it is always one tap away.
+  OWN_LOOK,
   { shape: 'bloom', hue: 'teal', eyes: 'round', head: null, face: null, tilt: 4 },
   { shape: 'clover', hue: 'blue', eyes: 'dot', head: 'antenna', face: null, tilt: -4 },
   { shape: 'peak', hue: 'violet', eyes: 'sleepy', head: 'beanie', face: null, tilt: 0 },

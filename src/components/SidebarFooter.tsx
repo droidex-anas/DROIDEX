@@ -3,7 +3,6 @@ import { Settings } from '@droidex/icons';
 import { useStoreDispatch } from '../hooks/useStore';
 import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
 import { Row } from './ui/Row';
-import { BOT_PREVIEW_ENABLED } from './bots/botPreview';
 import { SidebarAppUpdateButton } from './SidebarAppUpdateButton';
 
 // Bot reads what is used of your plans, so the rings show once it has.
@@ -31,11 +30,9 @@ export function SidebarFooter() {
           className="min-w-0 flex-1"
         />
         <SidebarAppUpdateButton />
-        {BOT_PREVIEW_ENABLED && (
-          <Suspense fallback={null}>
-            <SidebarUsage lineRef={lineRef} />
-          </Suspense>
-        )}
+        <Suspense fallback={null}>
+          <SidebarUsage lineRef={lineRef} />
+        </Suspense>
       </div>
     </div>
   );

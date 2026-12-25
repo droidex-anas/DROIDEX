@@ -4,6 +4,7 @@ import { Film } from '../../ui/Film';
 import { BotAvatar } from '../BotAvatar';
 import { reactBot } from '../botReactions';
 import { CURATED_LOOKS } from '../chat/curatedLooks';
+import { OWN_LOOK } from '../ownLook';
 import { SpeechTail } from './SpeechTail';
 import { useSpeaking } from './WelcomeFace';
 
@@ -15,7 +16,7 @@ type Beat = 'hello' | 'bug' | 'tests' | 'merge' | 'meeting';
 
 /** A few of its shapes and hues, and what each of them might text you. */
 const PORTRAITS: Record<Beat, { line: string; look: BotLook }> = {
-  hello: { line: 'Hi, I’m Bot.', look: CURATED_LOOKS[0] },
+  hello: { line: 'Hi, I’m Bot.', look: OWN_LOOK },
   bug: { line: 'Found the bug.', look: CURATED_LOOKS[1] },
   tests: { line: 'All tests are green.', look: CURATED_LOOKS[2] },
   merge: { line: 'Okay to merge?', look: CURATED_LOOKS[4] },

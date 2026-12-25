@@ -1,7 +1,6 @@
 import { Fragment, lazy, useContext, useState } from 'react';
 import { ChatText } from '@droidex/icons';
 import { ProjectUserWords } from '../../features/projects/projectUserWords';
-import { useBotStatus } from '../bots/botStatus';
 import { MessageBody } from '../MessageBody';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import type { ChatNotice } from './chatNoticeText';
@@ -41,11 +40,9 @@ function UserWords({ notice }: { notice: ChatNotice }) {
 }
 
 /* The user's Bot wrote to this chat: a text from it, or a row like any other
-   chat's while its face loads and where no Bot runs. */
+   chat's while its face loads. */
 function BotWords({ notice }: { notice: ChatNotice }) {
-  const { on } = useBotStatus();
   const row = <Notice notice={{ ...notice, lead: `Message from ${notice.lead}` }} />;
-  if (!on) return row;
   return (
     <LazyBoundary loading={row} error={row}>
       <BotText name={notice.lead} text={notice.body} />
