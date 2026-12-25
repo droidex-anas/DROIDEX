@@ -46,10 +46,10 @@ export function ReminderFace({
   );
 }
 
-/** Its name and the rest. One without a name goes by its first sentence. */
+/** Its name and the rest. One without a name goes by its first sentence, which "5 p.m. to" does not end. */
 export function headingOf({ title, text }: BotReminder): { title: string; note?: string } {
   if (title) return { title, note: text };
-  const [, first, rest] = /^(.+?)[.!?]\s+(.+)$/s.exec(text) ?? [];
+  const [, first, rest] = /^(.+?)[.!?]\s+(?![\s\p{Ll}])(.+)$/su.exec(text) ?? [];
   return first ? { title: first, note: rest } : { title: text };
 }
 

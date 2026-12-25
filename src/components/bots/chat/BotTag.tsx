@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Chat, Project, Task, type IconComponent } from '@droidex/icons';
+import type { BotActivityRow } from '@droidex/protocol';
 import { useBot } from '../../../features/bot/bot';
 import { ARTIFACT_KIND_META, listedKind } from '../../../features/library/libraryFormat';
 import { useLibrary } from '../../../features/library/useLibrary';
@@ -7,9 +8,10 @@ import type { AppLink } from '../../../lib/appLinks';
 import { formatRelativeTime } from '../../../lib/time';
 import { toast } from '../../../lib/toast';
 import { Tooltip } from '../../ui/Tooltip';
-import { COMMITMENT_STATUS, StatusIcon } from '../kit/status';
+import { StatusIcon } from '../kit/status';
 import { whyNot } from './act';
 import { showPage } from './botUi';
+import { standingOf, useJobDetail } from './jobs';
 import { openFromLibrary } from './openFromLibrary';
 import { useUserChat } from './userChat';
 
@@ -36,7 +38,7 @@ function JobTag({ id, children }: TagProps) {
     <Tag
       href={`droidex:job/${id}`}
       icon={Task}
-      mark={<StatusIcon status={COMMITMENT_STATUS[job.status]} />}
+      mark={<JobMark job={job} />}
       title={job.title}
       detail={job.preview}
       onOpen={() => {
@@ -46,6 +48,13 @@ function JobTag({ id, children }: TagProps) {
       {children}
     </Tag>
   );
+}
+
+/** Only an open card asks for the job's details. */
+function JobMark({ job }: { job: BotActivityRow }) {
+  const detail = useJobDetail(job.commitmentId, job.status === 'running');
+  const snapshot = useBot((state) => state.snapshot);
+  return snapshot && <StatusIcon status={standingOf(job, detail, snapshot)} labelled />;
 }
 
 function FileTag({ id, children }: TagProps) {

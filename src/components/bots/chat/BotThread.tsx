@@ -108,9 +108,10 @@ export function BotThread({
   );
 
   // Sending always brings you back down to your message, as in Messages.
+  const sentAt = lastYou && lastYou.at >= openedAt ? lastYou.at : undefined;
   useLayoutEffect(() => {
-    pinned.current = true;
-  }, [lastYou?.id]);
+    if (sentAt !== undefined) pinned.current = true;
+  }, [sentAt]);
 
   // The pin holds through every change of size: a message unfolding at the end, a
   // taller composer, or the panel docking beside the chat and rewrapping it.

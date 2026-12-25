@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, X } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
+import { markdownToPlainText } from '../../../lib/markdownText';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
@@ -168,7 +169,8 @@ function ReplyingTo({ entry, name }: { entry: Answerable; name: string }) {
     >
       <CornerDownLeft className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       <p className="min-w-0 flex-1 truncate text-body text-secondary">
-        <span className="text-body-strong text-primary">{to}</span> {excerpt(quoted(entry))}
+        <span className="text-body-strong text-primary">{to}</span>{' '}
+        {markdownToPlainText(excerpt(quoted(entry)))}
       </p>
       <Button
         variant="ghost"

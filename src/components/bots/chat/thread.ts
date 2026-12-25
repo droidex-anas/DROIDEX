@@ -133,8 +133,12 @@ export function doingOf({
 
 const EXCERPT_CHARS = 140;
 
+/** The start of a message in one line. It reaches the bot too, so only links are shortened: a `*` may be meant. */
 export function excerpt(message: string): string {
-  const line = markdownToPlainText(wordsOf(message)).replace(/\s+/g, ' ').trim();
+  const line = wordsOf(message)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
   return line.length > EXCERPT_CHARS ? `${line.slice(0, EXCERPT_CHARS - 1)}…` : line;
 }
 
@@ -173,5 +177,10 @@ export function readMessage(message: string): {
   const quoted = quote && said;
   const { text, files } = userMessageAttachments(quoted ? said : message, undefined);
   const { artifacts, cleanText } = extractLibraryArtifactTags(text);
-  return { quote: quoted ? quote : null, text: cleanText, files, library: artifacts };
+  return {
+    quote: quoted ? markdownToPlainText(quote) : null,
+    text: cleanText,
+    files,
+    library: artifacts,
+  };
 }

@@ -158,6 +158,11 @@ test('a message carries what it answers and what came along, and reads back apar
       library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2', excerpt: '' }],
     },
   );
+  assert.match(
+    writeMessage(everything, 'Delete the *.log files in src/**'),
+    /^> Delete the \*\.log files in src\/\*\*\n/,
+    'it gets your words as they are',
+  );
   assert.match(writeMessage(everything), /path="\/lib\/objects\/4f"/);
   const cutShort = writeMessage({ ...everything, files: [] }).slice(0, -9);
   assert.equal(wordsOf(cutShort), 'Ship it');
