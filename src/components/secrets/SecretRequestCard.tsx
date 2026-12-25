@@ -68,7 +68,7 @@ export function SecretRequestCard({
           <p className="break-words text-pretty text-body text-muted">
             {agent} says you pasted it, so check that it ends like yours. It is kept in your
             Keychain as {request.label} ({request.name}), and agents can then use it without seeing
-            it.
+            it. This chat keeps the message you pasted it in.
           </p>
           {error && (
             <p role="alert" className="text-body text-danger">

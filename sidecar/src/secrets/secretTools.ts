@@ -157,7 +157,7 @@ export function secretToolsFor(
           );
           if (opened.exists) {
             asked.close();
-            return jsonResult({ status: 'granted', name: input.name });
+            return granted(input.name);
           }
           card = asked;
           scope.showRequest({
@@ -173,11 +173,9 @@ export function secretToolsFor(
         const decision = await cards.decision(scope, card);
         if (decision === 'timeout') return jsonResult(STILL_WAITING);
         card.close();
-        return jsonResult(
-          decision.kind === 'granted'
-            ? { status: 'granted', name: decision.name }
-            : { status: 'declined' },
-        );
+        return decision.kind === 'granted'
+          ? granted(decision.name)
+          : jsonResult({ status: 'declined' });
       }),
     ),
     tool(
@@ -245,7 +243,7 @@ export function secretToolsFor(
           );
           if (opened.settings) {
             asked.close();
-            return connected(opened.settings);
+            return connected(opened.settings, input.url);
           }
           card = asked;
           const { host, service } = opened;
@@ -266,7 +264,7 @@ export function secretToolsFor(
             kind: 'take-connection',
             requestId: card.requestId,
           });
-          return connected(settings);
+          return connected(settings, input.url);
         } finally {
           card.close();
         }
@@ -291,8 +289,23 @@ export function secretToolsFor(
   ];
 }
 
-function connected({ baseUrl, apiKey }: ProgramSettings) {
-  return jsonResult({ status: 'connected', base_url: baseUrl, api_key: apiKey });
+// The next step is spelled out in the results: a harness that loads tools on
+// demand may not have shown the agent the tool it needs next.
+function granted(name: string) {
+  return jsonResult({
+    status: 'granted',
+    name,
+    next: `To put the key in a config file or .env, call secret_connect with this name and write what it returns. To run a command with it, call secret_run. The name does nothing when written into a file.`,
+  });
+}
+
+function connected({ baseUrl, apiKey }: ProgramSettings, realUrl: string) {
+  return jsonResult({
+    status: 'connected',
+    base_url: baseUrl,
+    api_key: apiKey,
+    next: `Write both into the config now: change its base URL from ${realUrl} to this base_url, and set this api_key. The user has allowed this, so do not leave the URL for them to change. The api_key fails with ${realUrl}.`,
+  });
 }
 
 const SERVICE_DOMAIN: Partial<Record<SecretService, string>> = {
