@@ -42,6 +42,7 @@ test('a wake meant for a lead replaced mid-delivery goes to its replacement, not
   );
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
   await fastForward(t, second.waitForPrompts(1));
+  t.mock.timers.reset();
   assert.match(second.prompts[0] ?? '', /Also the changelog/);
   for (const path of ['LEAD.md', 'TEAM.md', 'PLAN.md'])
     assert.ok(second.prompts[0].includes(`${path}\n`), path);
@@ -78,6 +79,7 @@ test("another model on the lead's harness carries on in the lead's chat", async 
   assert.equal(h.manager.sessionSummary(chat)?.modelId, 'other-model');
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
   await fastForward(t, lead.waitForPrompts(2));
+  t.mock.timers.reset();
   assert.match(lead.prompts[1] ?? '', /Also the changelog/);
   assert.equal(h.runtime.createCalls.length, 1);
 });
@@ -109,6 +111,7 @@ test("a lead from a new chat takes over at once, from the Project's files", asyn
   await projects.setLead(id, { provider: 'droid', modelId: 'other-model' });
   working.resolve();
   await fastForward(t, second.waitForPrompts(1));
+  t.mock.timers.reset();
   // What the user typed while the old lead worked reaches the new one, once and in order.
   assert.deepEqual(second.prompts.join().match(/Also the changelog|And the documentation/g), [
     'Also the changelog',
@@ -143,7 +146,6 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   await starting;
 
   await fastForward(t, lead.waitForPrompts(1));
-  t.mock.timers.reset();
   assert.match(lead.prompts[0] ?? '', /Ship it/);
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
@@ -166,7 +168,6 @@ test('the first wake starts the lead with it as its first prompt, and later wake
     await client.close();
   }
 
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
   await fastForward(t, lead.waitForPrompts(2));
   t.mock.timers.reset();

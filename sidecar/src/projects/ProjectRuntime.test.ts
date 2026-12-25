@@ -254,6 +254,7 @@ test("a closed lead's tools stop working, even once the chat reopens", async (t)
   await runtime.start();
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
   await fastForward(t, lead.waitForPrompts(1));
+  t.mock.timers.reset();
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
   const list = served.get('lead')?.server.tools.find((tool) => tool.name === 'list_agents');
@@ -340,6 +341,7 @@ test(
       .interactionsFor({ id: workerId })
       .requestQuestion(questions);
     await fastForward(t, lead.waitForPrompts(3));
+    t.mock.timers.reset();
     assert.match(lead.prompts[2], /1\. Which example.*First.*\n2\. Which color/);
     const requested = h.events.findLast((event) => event.type === 'question.requested');
     assert.ok(requested?.type === 'question.requested');
@@ -412,6 +414,7 @@ test('OpenCode and Devin briefs, lead messages and forwarded user captions stay 
   h.runtime.createQueue.push(lead);
   await projects.queueWake(id, { kind: 'message', text: 'Keep the examples.' });
   await fastForward(t, lead.waitForPrompts(1));
+  t.mock.timers.reset();
   await h.waitForIdle();
   const server = served.get('lead')?.server;
   assert.ok(server);
@@ -475,6 +478,7 @@ test(
     await runtime.start();
     await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
     await fastForward(t, lead.waitForPrompts(1));
+    t.mock.timers.reset();
     const leadServer = served.get('lead')?.server;
     assert.ok(leadServer);
     const callLead = toolCaller(leadServer);

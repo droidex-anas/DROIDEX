@@ -1,12 +1,41 @@
 // Run only from the trusted default branch in pull_request_target. The required
 // status is "Held-out regression suite unchanged", not this workflow's job name.
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const LABEL = 'regression-approved';
 const APPROVAL_CONTEXT = 'regression-approval';
 const GATE_CONTEXT = 'Held-out regression suite unchanged';
+const repository = process.env.GITHUB_REPOSITORY;
+const token = process.env.GITHUB_TOKEN;
+const apiUrl = process.env.GITHUB_API_URL;
+const runUrl = `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+
+async function request(path, body) {
+  const response = await fetch(`${apiUrl}/repos/${repository}/${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(body && { 'Content-Type': 'application/json' }),
+    },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok)
+    throw new Error(`GitHub ${response.status} while checking regression approval.`);
+  return response.json();
+}
+
+async function list(path) {
+  const items = [];
+  for (let page = 1; ; page += 1) {
+    const batch = await request(`${path}?per_page=100&page=${page}`);
+    if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid list.');
+    items.push(...batch);
+    if (batch.length < 100) return items;
+  }
+}
 
 function hasLabel(pr) {
   return pr.labels.some((label) => label.name === LABEL);
@@ -26,46 +55,14 @@ function assertSamePullRequest(actual, expected) {
   }
 }
 
-export async function runRegressionApproval(env = process.env) {
-  const repository = env.GITHUB_REPOSITORY;
-  const token = env.GITHUB_TOKEN;
-  const apiUrl = env.GITHUB_API_URL;
-  const runUrl = `${env.GITHUB_SERVER_URL}/${repository}/actions/runs/${env.GITHUB_RUN_ID}`;
-
-  async function request(path, body) {
-    const response = await fetch(`${apiUrl}/repos/${repository}/${path}`, {
-      method: body ? 'POST' : 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(body && { 'Content-Type': 'application/json' }),
-      },
-      body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (!response.ok)
-      throw new Error(`GitHub ${response.status} while checking regression approval.`);
-    return response.json();
-  }
-
-  async function list(path) {
-    const items = [];
-    for (let page = 1; ; page += 1) {
-      const batch = await request(`${path}?per_page=100&page=${page}`);
-      if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid list.');
-      items.push(...batch);
-      if (batch.length < 100) return items;
-    }
-  }
-
+async function main() {
   if (!repository || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !token || !apiUrl) {
     throw new Error('GitHub repository, token, and API URL are required.');
   }
-  if (env.GITHUB_EVENT_NAME !== 'pull_request_target') {
+  if (process.env.GITHUB_EVENT_NAME !== 'pull_request_target') {
     throw new Error('Regression approval must run from pull_request_target.');
   }
-  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const pr = event.pull_request;
   if (
     !Number.isSafeInteger(pr?.number) ||
@@ -126,7 +123,7 @@ export async function runRegressionApproval(env = process.env) {
       approvalLabelEvent &&
       event.action === 'labeled' &&
       isCurrentRevisionEvent &&
-      env.GITHUB_RUN_ATTEMPT === '1'
+      process.env.GITHUB_RUN_ATTEMPT === '1'
     ) {
       if (event.sender?.type === 'User') {
         const actor = encodeURIComponent(event.sender.login);
@@ -158,7 +155,8 @@ export async function runRegressionApproval(env = process.env) {
     if (!touched) description = 'The held-out regression suite is unchanged.';
     else if (approved) description = 'Regression edits approved for this PR head and base.';
     await postStatus(current.head.sha, GATE_CONTEXT, allowed ? 'success' : 'failure', description);
-    return { code: allowed ? 0 : 1, description };
+    console.log(description);
+    if (!allowed) process.exitCode = 1;
   } catch (error) {
     try {
       await postStatus(
@@ -174,15 +172,7 @@ export async function runRegressionApproval(env = process.env) {
   }
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  runRegressionApproval(process.env)
-    .then(({ code, description }) => {
-      console.log(description);
-      if (code !== 0) process.exitCode = code;
-    })
-    .catch((error) => {
-      console.error(error.message);
-      process.exitCode = 1;
-    });
-}
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

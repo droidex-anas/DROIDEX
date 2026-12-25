@@ -397,34 +397,48 @@ export class CompilerWorker {
   }
 }
 
-// Reuse one worker across back-to-back module reads, pick writes, and
-// adherence checks, retiring it once idle so it neither pays worker startup
-// per call nor holds the worker heap or event loop open indefinitely.
+// Keep one warm idle worker across back-to-back module reads, pick writes, and
+// adherence checks while giving concurrent calls separate workers and
+// terminating aborted or failed workers immediately.
 const ONE_SHOT_IDLE_MS = 5_000;
-let oneShot: { worker: CompilerWorker; inFlight: number; idle: NodeJS.Timeout | null } | null =
-  null;
+let idleOneShot: { worker: CompilerWorker; timer: NodeJS.Timeout } | null = null;
 
-async function withOneShotCompiler<T>(run: (compiler: CompilerWorker) => Promise<T>): Promise<T> {
-  const entry = (oneShot ??= { worker: new CompilerWorker(), inFlight: 0, idle: null });
-  if (entry.idle !== null) {
-    clearTimeout(entry.idle);
-    entry.idle = null;
-  }
-  entry.inFlight += 1;
-  entry.worker.setReferenced(true);
+function takeIdleOneShot(): CompilerWorker {
+  if (idleOneShot === null) return new CompilerWorker();
+  clearTimeout(idleOneShot.timer);
+  const { worker } = idleOneShot;
+  idleOneShot = null;
+  return worker;
+}
+
+function parkIdleOneShot(worker: CompilerWorker): boolean {
+  if (idleOneShot !== null) return false;
+  worker.setReferenced(false);
+  const timer = setTimeout(() => {
+    if (idleOneShot?.worker === worker) {
+      idleOneShot = null;
+      void worker.terminate();
+    }
+  }, ONE_SHOT_IDLE_MS);
+  timer.unref();
+  idleOneShot = { worker, timer };
+  return true;
+}
+
+async function withOneShotCompiler<T>(
+  run: (compiler: CompilerWorker) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const worker = takeIdleOneShot();
+  worker.setReferenced(true);
+  let reusable = false;
   try {
-    return await run(entry.worker);
+    const result = await run(worker);
+    reusable = !signal?.aborted;
+    return result;
   } finally {
-    entry.inFlight -= 1;
-    if (entry.inFlight === 0) {
-      entry.worker.setReferenced(false);
-      entry.idle = setTimeout(() => {
-        if (oneShot === entry && entry.inFlight === 0) {
-          oneShot = null;
-          void entry.worker.terminate();
-        }
-      }, ONE_SHOT_IDLE_MS);
-      entry.idle.unref();
+    if (!reusable || !parkIdleOneShot(worker)) {
+      void worker.terminate();
     }
   }
 }
@@ -435,8 +449,9 @@ export async function readModules(
   signal?: AbortSignal,
 ): Promise<ModuleDeclarations[]> {
   try {
-    return await withOneShotCompiler((compiler) =>
-      compiler.readModules(sources, signal ?? new AbortController().signal),
+    return await withOneShotCompiler(
+      (compiler) => compiler.readModules(sources, signal ?? new AbortController().signal),
+      signal,
     );
   } catch (error) {
     signal?.throwIfAborted();

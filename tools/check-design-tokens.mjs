@@ -10,7 +10,7 @@
 // update, and commit the lower numbers.
 
 import { Linter } from 'eslint';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
@@ -42,7 +42,7 @@ const lintConfig = {
   rules: { 'design-policy/design-tokens': 'error' },
 };
 
-export function runDesignTokensCheck(args = process.argv.slice(2)) {
+export function runDesignTokensCheck(args) {
   const option = (name) => {
     const index = args.indexOf(`--${name}`);
     return index === -1 ? undefined : args[index + 1];
@@ -169,8 +169,17 @@ export function runDesignTokensCheck(args = process.argv.slice(2)) {
   return result(0);
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+function isMainModule() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
   const { status, stdout, stderr } = runDesignTokensCheck(process.argv.slice(2));
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);

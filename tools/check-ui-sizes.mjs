@@ -9,7 +9,7 @@
 
 import { Linter } from 'eslint';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
@@ -144,8 +144,17 @@ export function runUiSizesCheck(cwd = process.cwd(), baseRef) {
   };
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+function isMainModule() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
   const { status, stdout, stderr } = runUiSizesCheck(process.cwd(), process.argv[2]);
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
