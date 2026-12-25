@@ -15,6 +15,7 @@ import { CODE_THEME, HIGHLIGHT_CHAR_LIMIT } from '../codeTheme';
 import { Button } from '../ui/Button';
 import { DocxPreview } from './DocxPreview';
 import { FILE_KIND_ICON } from './fileKindIcon';
+import { MarkdownFilePage } from './MarkdownFilePage';
 import { MediaPreview } from './MediaPreview';
 import { PdfPreview } from './PdfPreview';
 import { PreviewBusyChip, PreviewLoading, PreviewProblem } from './PreviewStatus';
@@ -149,6 +150,7 @@ export function FilePreviewPane({
         key={JSON.stringify([accessToken, relative])}
         payload={current.payload}
         fileName={pathFileName(relative)}
+        file={current}
         onOpenExternal={onOpenExternal}
         onReveal={onReveal}
       />
@@ -186,11 +188,14 @@ function PreviewFrame({ children }: { children: ReactNode }) {
 export function FilePreviewBody({
   payload,
   fileName,
+  file,
   onOpenExternal,
   onReveal,
 }: {
   payload: FilePreviewPayload;
   fileName: string;
+  // Where the file is in the workspace; Markdown there can be edited.
+  file?: { accessToken: string; relative: string };
   // Absent for attachments: opening a file the renderer named in its default
   // app is not something the viewer offers, and its header shows the folder.
   onOpenExternal?: () => void;
@@ -213,7 +218,7 @@ export function FilePreviewBody({
 
   switch (payload.category) {
     case 'text':
-      return <TextPreview text={payload.text ?? ''} fileName={fileName} />;
+      return <TextPreview text={payload.text ?? ''} fileName={fileName} file={file} />;
     case 'image':
       return <ImagePreview bytes={bytes} fileName={fileName} />;
     case 'pdf':
@@ -287,7 +292,15 @@ function FallbackNotice({
   );
 }
 
-function TextPreview({ text, fileName }: { text: string; fileName: string }) {
+function TextPreview({
+  text,
+  fileName,
+  file,
+}: {
+  text: string;
+  fileName: string;
+  file?: { accessToken: string; relative: string };
+}) {
   const ext = extensionOf(fileName);
   const isMarkdown = MARKDOWN_EXTENSIONS.has(ext);
   const isTabular = TABULAR_EXTENSIONS.has(ext);
@@ -302,6 +315,17 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
         delimiter={ext === 'tsv' ? '\t' : ','}
         truncated={truncated}
         originalLength={text.length}
+      />
+    );
+  }
+
+  if (isMarkdown && file && !truncated) {
+    return (
+      <MarkdownFilePage
+        accessToken={file.accessToken}
+        relative={file.relative}
+        fileName={fileName}
+        text={text}
       />
     );
   }

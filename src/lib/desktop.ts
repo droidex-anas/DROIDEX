@@ -380,6 +380,21 @@ export async function readFilePreview(
   );
 }
 
+/** Saves a Markdown file, refused when it no longer holds the `expected` text. */
+export async function writeDocumentFile(
+  accessToken: string,
+  relative: string,
+  expected: string,
+  text: string,
+): Promise<void> {
+  await requireDesktopApi('Files are only available in the desktop app.').filesWriteDocument(
+    accessToken,
+    relative,
+    expected,
+    text,
+  );
+}
+
 export async function readAttachmentPreview(path: string): Promise<FilePreviewPayload> {
   return requireDesktopApi('Files are only available in the desktop app.').attachmentPreview(path);
 }

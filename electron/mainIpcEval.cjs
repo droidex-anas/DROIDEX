@@ -40,6 +40,7 @@ function createBrowserWindowStub() {
       this.webContents = new EventEmitter();
       this.webContents.mainFrame = {};
       this.webContents.send = () => {};
+      this.webContents.executeJavaScript = async () => undefined;
       this.webContents.setWindowOpenHandler = () => {};
       created.resolve(this);
     }

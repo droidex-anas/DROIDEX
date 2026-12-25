@@ -571,7 +571,7 @@ test('Escape while the files are being checked attaches nothing', async ({ page 
   await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toHaveCount(0);
 });
 
-test('a Library file opens over the chat from the draft and from the sent message', async ({
+test('a Library doc opens beside the chat from the draft and from the sent message', async ({
   page,
 }) => {
   const bridge = await setupLibraryBridge(page);
@@ -587,18 +587,19 @@ test('a Library file opens over the chat from the draft and from the sent messag
   await picker.getByRole('button', { name: /^Attach/ }).click();
 
   const card = page.getByRole('button', { name: 'View Architecture Spec.md' });
-  const viewer = page.getByRole('dialog', { name: 'Architecture Spec.md' });
+  const tab = page.getByRole('tab', { name: 'Architecture Spec.md' });
+  const doc = page.getByLabel('Document content');
   await card.click();
-  await expect(viewer.getByText('Exact pinned version 2 content.')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(viewer).toHaveCount(0);
+  await expect(tab).toBeVisible();
+  await expect(doc.getByText('Exact pinned version 2 content.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close Architecture Spec.md' }).click();
+  await expect(tab).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toBeAttached();
 
   await page.getByRole('button', { name: 'Send prompt' }).click();
   await expect.poll(() => bridge.commands.some((c) => c.type === 'session.send')).toBe(true);
   await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toHaveCount(0);
   await card.click();
-  await expect(viewer.getByText('Exact pinned version 2 content.')).toBeVisible();
-  await viewer.getByRole('button', { name: 'Close' }).click();
-  await expect(viewer).toHaveCount(0);
+  await expect(tab).toBeVisible();
+  await expect(doc.getByText('Exact pinned version 2 content.')).toBeVisible();
 });

@@ -5,6 +5,7 @@ import {
   Files,
   GitPullRequest,
   DesignCanvas,
+  FileText,
   SideChat,
   SquareTerminal,
   type IconComponent,
@@ -69,11 +70,20 @@ const PULL_REQUEST_TOOL_OPTION: UtilityToolOption = {
   shortcut: '',
 };
 
+// Opened from a doc in a chat, which it shows beside it.
+const DOCUMENT_TOOL_OPTION: UtilityToolOption = {
+  tool: 'document',
+  label: 'Doc',
+  icon: FileText,
+  shortcut: '',
+};
+
 export function utilityToolOption(tool: UtilityTool): UtilityToolOption {
   if (tool === 'agents') return AGENTS_TOOL_OPTION;
   if (tool === 'background') return BACKGROUND_TOOL_OPTION;
   if (tool === 'side') return SIDE_TOOL_OPTION;
   if (tool === 'canvas') return CANVAS_TOOL_OPTION;
   if (tool === 'pull-request') return PULL_REQUEST_TOOL_OPTION;
+  if (tool === 'document') return DOCUMENT_TOOL_OPTION;
   return UTILITY_TOOL_OPTIONS.find((option) => option.tool === tool) ?? UTILITY_TOOL_OPTIONS[0];
 }
