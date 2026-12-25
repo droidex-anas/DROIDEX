@@ -11,13 +11,17 @@ import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import type { StoredMessageLine } from '../../sessionTranscriptParser.js';
 import type {
   Provider,
+  ProviderAnswer,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderOpenInput,
+  ProviderQuestion,
   ProviderResumeInput,
   ProviderSession,
   UsageReading,
 } from '../session.js';
+import { inQuestionFolder } from '../questionFolder.js';
+import { askDroid } from './droidQuestion.js';
 import { droidInteractionHandlers } from './droidInteractions.js';
 import { readFactoryUsage } from './factoryUsage.js';
 import { DroidProviderSession, droidSessionOf } from './DroidProviderSession.js';
@@ -212,6 +216,10 @@ export class DroidProvider implements Provider {
           copySession(session, title, point.rewindTo),
         );
     return { providerSessionId: copiedId };
+  }
+
+  ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    return inQuestionFolder((cwd) => askDroid(this.runtime, { ...question, cwd }, signal));
   }
 
   // An HTTP read, never a session: the account's limits live only on Factory.

@@ -1,12 +1,21 @@
 import type { AnsweringProvider } from './providers.js';
+import type { ReasoningEffort } from './sessions.js';
+
+/** How often a model looks for tasks by itself in a repository the user works in. */
+export const TASK_SEARCHES = ['off', 'daily', 'weekly'] as const;
+
+export type TaskSearchPeriod = (typeof TASK_SEARCHES)[number];
 
 export interface SuggestionSettings {
   /** Shows a predicted next prompt in an open chat's empty composer. */
   predictions: boolean;
-  /** Guesses in every chat. Null uses a small model of the chat's own harness, where it has one. */
+  /** Guesses in every chat. Null uses a small model, of the chat's own harness where it has one. */
   predictionModel: PredictionModel | null;
   /** Shows work left open in a workspace's chats on its new chat screen. */
   tasks: boolean;
+  taskSearch: TaskSearchPeriod;
+  /** Null is a small model of a harness that is signed in. */
+  taskSearchModel: PredictionModel | null;
   /** Repository folders whose chats are never read, nor sent to the prediction model. */
   leftOut: string[];
   /** When all found tasks were last forgotten. A window's copy from before then no longer holds. */
@@ -16,6 +25,19 @@ export interface SuggestionSettings {
 export interface PredictionModel {
   provider: AnsweringProvider;
   modelId: string;
+  /** Absent asks for little or none, as each harness's question file says. */
+  effort?: ReasoningEffort;
+}
+
+/** How a guess at the next prompt ended. `dropped` is one the chat or a setting overtook. */
+export const GUESS_OUTCOMES = ['shown', 'nothing', 'tooLong', 'late', 'dropped', 'failed'] as const;
+
+/** What Settings says of the latest guess. Never a word of the chat, nor of the guess. */
+export interface LastGuess {
+  askedAt: number;
+  outcome: (typeof GUESS_OUTCOMES)[number];
+  /** Why it failed, in plain words, when that is known. */
+  reason?: string;
 }
 
 /** Why a task counts as open: put off, an unfinished plan, a promise, something in its way, or broken. */
@@ -28,6 +50,8 @@ export interface SuggestedTask {
   title: string;
   /** The words that say it is open. */
   quote: string;
+  /** The whole brief, when an agent wrote one for this task. */
+  prompt?: string;
   /** Whose words they are. Absent when nobody's: a pull request's checks. */
   saidBy?: 'user' | 'agent';
   /** Its pieces, when some are finished already. */
@@ -56,7 +80,12 @@ export interface HiddenTask {
 export type SuggestionsCommand =
   | {
       type: 'suggestions.configure';
-      change: Partial<Pick<SuggestionSettings, 'predictions' | 'predictionModel' | 'tasks'>>;
+      change: Partial<
+        Pick<
+          SuggestionSettings,
+          'predictions' | 'predictionModel' | 'tasks' | 'taskSearch' | 'taskSearchModel'
+        >
+      >;
     }
   /** Stops reading the chats of this folder's repository, or reads them again. */
   | { type: 'suggestions.leaveOut'; cwd: string; leftOut: boolean }
@@ -81,6 +110,8 @@ export type SuggestionsEvent =
       /** What the user is likely to send next. Null takes back what the chat shows. */
       prediction: string | null;
     }
+  /** Sent as each guess ends and to a window that connects. Kept in memory only. */
+  | { type: 'suggestions.lastGuess'; lastGuess: LastGuess }
   /** At most three, best first. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }
   | { type: 'suggestions.hidden'; tasks: HiddenTask[] };

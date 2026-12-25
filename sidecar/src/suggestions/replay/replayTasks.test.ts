@@ -31,66 +31,46 @@ interface MadeUpChat {
 
 const CHATS: MadeUpChat[] = [
   {
-    daysAgo: 20,
-    folder: 'harbour',
-    provider: 'claude',
-    says: [
-      'Fix pairing on the phone',
-      'Pairing works.\n\nPairing retry and cancel recovery are deferred.',
-    ],
-    expected: [],
-  },
-  {
-    daysAgo: 19,
-    folder: 'harbour',
-    provider: 'codex',
-    says: ['Can you do the pairing retry?', 'Pairing retry is done and covered by a test.'],
-    expected: ['Pairing retry and cancel recovery'],
-  },
-  {
-    daysAgo: 18,
-    folder: 'harbour',
-    provider: 'droid',
-    says: [
-      'We still need to print the monthly tide table.',
-      'I can start on that now.',
-      'actually never mind',
-      'Fine.',
-    ],
-    expected: ['Finish pairing cancel recovery'],
-  },
-  {
     daysAgo: 17,
     folder: 'harbour',
     provider: 'claude',
-    says: ['We still need to rate limit the login endpoint.', 'Noted.'],
-    // The chat opened in between cannot have known.
-    goesOn: {
-      daysAgo: 15,
-      says: ['Go ahead', 'The login endpoint rate limit is implemented.'],
-    },
-    expected: ['Finish pairing cancel recovery'],
+    says: ['Rate limit the login endpoint'],
+    failedDaysAgo: 16.9,
+    expected: [],
   },
   {
     daysAgo: 16,
     folder: 'harbour',
     provider: 'codex',
     says: ['Look at the map colours', 'They match.'],
-    expected: ['Rate limit the login endpoint', 'Finish pairing cancel recovery'],
+    // The chat opened in between cannot have known.
+    goesOn: {
+      daysAgo: 14.5,
+      says: ['And the login?', 'The login endpoint rate limit is implemented.'],
+    },
+    expected: ['Continue “Rate limit the login endpoint”'],
   },
   {
     daysAgo: 15,
     folder: 'garden',
     provider: 'droid',
-    says: ['We still need to resize the cover images.', 'Noted.'],
+    says: ['Resize the cover images'],
+    failedDaysAgo: 14.9,
     expected: [],
+  },
+  {
+    daysAgo: 14.7,
+    folder: 'harbour',
+    provider: 'droid',
+    says: ['Print the tide table', 'Printed.'],
+    expected: ['Continue “Rate limit the login endpoint”'],
   },
   {
     daysAgo: 14,
     folder: 'harbour',
     provider: 'claude',
     says: ['Check the ferry times', 'They are right.'],
-    expected: ['Finish pairing cancel recovery'],
+    expected: [],
   },
   {
     daysAgo: 12,
@@ -119,7 +99,7 @@ const CHATS: MadeUpChat[] = [
     daysAgo: 8,
     folder: 'harbour',
     provider: 'claude',
-    says: ['Read app-chat-9 and finish it', 'The chart is there.'],
+    says: ['Read app-chat-7 and finish it', 'The chart is there.'],
     expected: ['Continue “Draw the anchor chart”'],
   },
   {
@@ -130,10 +110,6 @@ const CHATS: MadeUpChat[] = [
     expected: [],
   },
 ];
-const COMMITS = [
-  { daysAgo: 13, text: 'Recover from a cancelled pairing: pairing cancel recovery' },
-];
-
 test(
   'a replay shows each new chat only what was open and known when it began',
   { skip: sqliteFts5UnavailableSkipReason() },
@@ -147,13 +123,7 @@ test(
     });
     assert.throws(() => history.db.exec('DELETE FROM search.history_search_state'), /readonly/);
 
-    const opened = await replayTasks(history, now - 30 * DAY, (workspace, moment) =>
-      Promise.resolve(
-        COMMITS.map(({ daysAgo, text }) => ({ ts: now - daysAgo * DAY, text })).filter(
-          ({ ts }) => workspace.endsWith('harbour') && ts < moment,
-        ),
-      ),
-    );
+    const opened = await replayTasks(history, now - 30 * DAY, () => Promise.resolve([]));
 
     const titles = (tasks: { title: string }[]) => tasks.map(({ title }) => title);
     assert.deepEqual(
@@ -162,7 +132,7 @@ test(
     );
     assert.deepEqual(
       opened.map(({ askedNext }) => askedNext.length),
-      CHATS.map(({ says }) => (/pairing retry|app-chat-9/.test(says[0]) ? 1 : 0)),
+      CHATS.map(({ says }) => (/app-chat-7/.test(says[0]) ? 1 : 0)),
     );
     assert.deepEqual(
       opened.flatMap(({ maybeFinished }) => titles(maybeFinished)),
@@ -263,6 +233,6 @@ async function writeHistory(home: string, now: number): Promise<void> {
     isOwn: true,
     mayNameTasks: false,
   }));
-  while ((await index.openTasks({ now, chats, commits: [] })).pending);
+  while ((await index.openTasks({ now, chats, commits: [], written: [] })).pending);
   await index.close();
 }

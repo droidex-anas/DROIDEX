@@ -14,8 +14,11 @@ import { isHidden } from '../../sidebar/chatOrganization.js';
 import { failingPullRequestTasks } from './pullRequestTasks.js';
 import { recentCommits } from './recentCommits.js';
 import { shortTitle } from './readChatTasks.js';
-import type { OpenTask } from './reconcileTasks.js';
+import { holdsKey } from './taskSignals.js';
+import { confidenceInWritten, taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
 import { SuggestedTaskStore } from './SuggestedTaskStore.js';
+import type { TaskSuggester, WrittenBrief } from './taskTools.js';
+import { coverage, sameTask, termsOf, wordsOf } from './taskWords.js';
 
 type TaskHistory = Partial<
   Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'reconcileSessionFilePaths'>
@@ -53,20 +56,31 @@ export function workspaceOf(cwd: string): string {
   }
 }
 
-/** The first three, each from another chat: one that lists ten leftovers does not take every place. */
+/** The first three, from as many chats as there are: one with ten leftovers does not crowd out the rest. */
 export function topTasks<Task>(tasks: readonly Task[], chatOf: (task: Task) => string): Task[] {
   const firstOfEachChat = new Map<string, Task>();
   for (const task of tasks)
     if (!firstOfEachChat.has(chatOf(task))) firstOfEachChat.set(chatOf(task), task);
-  return [...firstOfEachChat.values()].slice(0, SHOWN);
+  return [...new Set([...firstOfEachChat.values(), ...tasks])].slice(0, SHOWN);
 }
 
+/** An idea the user saw on this many days, and started something else each time, is not wanted. */
+const PASSED_OVER_FOR = 5;
+
+// A brief sent with a few words changed is still that brief.
+const SENT_AS_WRITTEN = 0.75;
+
+// What a brief says to the next agent when the chat it was sent in broke off.
+const BROKE_OFF =
+  'An earlier chat began this and stopped on an error, so part of it may be there already. Check its branch and changes first, then finish what is left.';
+
 /**
- * Suggested tasks: the work a repository's chats leave open, across every
- * harness and worktree. It reads when a new chat opens and when a turn ends in
- * a repository already read, and never on a timer.
+ * Suggested tasks: what agents wrote up for the user to start, ideas of the
+ * user's that `IdeaReader` wrote up, and chats that broke off, across every
+ * harness and worktree of a repository. It reads when a new chat opens and when
+ * a turn ends in a repository already read, and never on a timer.
  */
-export class SuggestedTasks {
+export class SuggestedTasks implements TaskSuggester {
   private openedStore?: SuggestedTaskStore;
   // The folders new chat screens asked for, each with its repository.
   private readonly asked = new Map<string, string>();
@@ -87,6 +101,125 @@ export class SuggestedTasks {
     this.asked.set(cwd, workspace);
     this.publish(workspace);
     if (!this.isFresh(workspace)) this.read(workspace);
+  }
+
+  suggest(appSessionId: string, { title, prompt }: WrittenBrief): object {
+    const workspace = this.workspaceFor(appSessionId);
+    const terms = termsOf(title);
+    if (terms.length < 2) throw new Error('title: name the work in a few words.');
+    if (holdsKey(prompt) || holdsKey(title))
+      throw new Error('This holds what looks like a key. Leave it out and say where it is kept.');
+    if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms }))
+      throw new Error('The user chose not to be suggested this again.');
+    this.store.write(workspace, {
+      title,
+      prompt,
+      chat: appSessionId,
+      ts: Date.now(),
+      said: null,
+      saidAt: null,
+    });
+    this.publish(workspace);
+    return { suggested: title };
+  }
+
+  withdraw(appSessionId: string, title: string): object {
+    const workspace = this.workspaceFor(appSessionId);
+    if (!this.store.withdraw(workspace, title))
+      throw new Error('No suggested task has that title.');
+    this.publish(workspace);
+    return { withdrawn: title };
+  }
+
+  /**
+   * The user opened a chat with this prompt. True when it is a brief, which that
+   * chat then has: it is open again only if the chat breaks off.
+   */
+  started(appSessionId: string, prompt: string): boolean {
+    const cwd = this.host.chat(appSessionId)?.cwd;
+    if (!cwd) return false;
+    const workspace = workspaceOf(cwd);
+    const saidTerms = new Set(termsOf(prompt));
+    const said = wordsOf(prompt);
+    const briefs = [
+      ...this.store.writtenTasks(workspace),
+      ...this.store.sentBriefs(workspace).values(),
+    ];
+    const alike = briefs
+      .filter((task) => coverage(termsOf(task.prompt), saidTerms) >= SENT_AS_WRITTEN)
+      // Two briefs can differ in one small word, so the closest is told by all of them, both ways.
+      .map((brief) => {
+        const words = wordsOf(brief.prompt);
+        const likeness = coverage(words, new Set(said)) * coverage(said, new Set(words));
+        return { brief, likeness };
+      })
+      .sort((left, right) => right.likeness - left.likeness);
+    const sent = alike.at(0);
+    if (!sent) {
+      if (!this.host.wants(workspace)) return false;
+      const shown = this.best(workspace).map(({ key }) => key);
+      this.store.passOver(workspace, shown, new Date().toDateString(), PASSED_OVER_FOR);
+      this.publish(workspace);
+      return false;
+    }
+    this.store.withdraw(workspace, sent.brief.title);
+    this.store.rememberSent(workspace, appSessionId, sent.brief);
+    this.publish(workspace);
+    return true;
+  }
+
+  /** Every brief and idea that stands there and is not hidden. An archived chat's still does; a deleted one's goes with it. */
+  standing(workspace: string): WrittenTask[] {
+    const now = Date.now();
+    const isHiddenTask = this.store.hiddenIn(workspace);
+    return this.store
+      .writtenTasks(workspace)
+      .filter(
+        ({ key, title, chat, ts, saidAt }) =>
+          now - (saidAt ?? ts) < LOOK_BACK &&
+          this.isKept(chat) &&
+          !isHiddenTask({ key, terms: termsOf(title) }),
+      );
+  }
+
+  /** Something the user said they want, to be written up once it has waited. */
+  addIdea(workspace: string, idea: { title: string; said: string; saidAt: number; chat: string }) {
+    const terms = termsOf(idea.title);
+    const isKnown = this.standing(workspace).some(({ title }) => sameTask(termsOf(title), terms));
+    if (terms.length === 0 || isKnown) return;
+    if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms })) return;
+    this.store.write(workspace, { ...idea, prompt: '', ts: idea.saidAt });
+  }
+
+  writeUp(workspace: string, idea: WrittenTask, prompt: string): void {
+    this.store.write(workspace, { ...idea, prompt, ts: Date.now() });
+    this.publish(workspace);
+  }
+
+  /** These were found finished or called off, as they stood then. */
+  settle(workspace: string, keys: readonly string[], asOf: number): void {
+    this.store.settle(workspace, keys, asOf);
+    this.publish(workspace);
+  }
+
+  chatsOpenedWithBrief(): Set<string> {
+    return this.store.chatsOpenedWithBrief();
+  }
+
+  ideaReading(workspace: string): { finishedAt: number; readTo: number } {
+    return this.store.ideaReading(workspace);
+  }
+
+  saveIdeaReading(workspace: string, change: { finishedAt?: number; readTo?: number }): void {
+    this.store.saveIdeaReading(workspace, change);
+  }
+
+  private workspaceFor(appSessionId: string): string {
+    const cwd = this.host.chat(appSessionId)?.cwd;
+    const workspace = cwd && workspaceOf(cwd);
+    if (!workspace || !this.host.wants(workspace))
+      throw new Error('The user wants no suggested tasks here.');
+    return workspace;
   }
 
   turnEnded({ cwd }: SessionSummary, providerSessionId: string): void {
@@ -133,8 +266,9 @@ export class SuggestedTasks {
     this.host.emit({ type: 'suggestions.hidden', tasks: this.store.hiddenTasks() });
   }
 
-  /** Forgets what the user hid, and what each chat was found to say. */
+  /** Forgets what agents wrote, what the user hid, and what each chat was found to say. */
   async clearRecords(): Promise<void> {
+    this.store.forgetWritten();
     this.store.forgetHidden();
     this.listHidden();
     await this.host.history().forgetTasks?.();
@@ -161,13 +295,13 @@ export class SuggestedTasks {
     const isHiddenTask = this.store.hiddenIn(workspace);
     const visible = this.found(workspace).flatMap((task): SuggestedTask[] => {
       const [first, ...others] = task.sources.map((source) =>
-        this.visibleSource(workspace, source),
+        task.kind === 'deferred' ? this.sourceOf(source) : this.visibleSource(workspace, source),
       );
       // The first chat names the task, so nothing is left of it once that chat is gone.
       if (!first || isHiddenTask(task)) return [];
       const sources = [first, ...others.filter((source) => source !== undefined)];
-      const { key, kind, title, quote, saidBy, done, left, updatedAt } = task;
-      return [{ key, kind, title, quote, saidBy, done, left, sources, updatedAt }];
+      const { key, kind, title, quote, prompt, saidBy, left, updatedAt } = task;
+      return [{ key, kind, title, quote, prompt, saidBy, done: [], left, sources, updatedAt }];
     });
     return topTasks(visible, ({ sources }) => sources[0].appSessionId);
   }
@@ -179,20 +313,53 @@ export class SuggestedTasks {
       const chat = this.host.chat(appSessionId);
       return !!chat?.cwd && workspaceOf(chat.cwd) === workspace;
     });
-    return [...failing, ...this.store.openTasks(workspace)].sort(
+    const written = this.standing(workspace)
+      .filter(({ prompt }) => prompt)
+      .map((task) => openBrief(task, now));
+    const opened = this.store.chatsOpenedWithBrief();
+    const sent = this.store.sentBriefs(workspace);
+    // The brief says all that a chat's name does, and more.
+    const others = this.store
+      .openTasks(workspace)
+      .filter((task) => !written.some((brief) => sameTask(brief.terms, task.terms)))
+      .flatMap((task) => {
+        const [{ chat }] = task.sources;
+        const brief = sent.get(chat);
+        if (brief) return { ...task, prompt: `${brief.prompt}\n\n${BROKE_OFF}` };
+        // Its brief was sent again since the last reading, and is another chat's now.
+        return opened.has(chat) ? [] : task;
+      });
+    return [...failing, ...written, ...others].sort(
       (left, right) => right.confidence - left.confidence,
+    );
+  }
+
+  private isKept(appSessionId: string): boolean {
+    return (
+      this.host.chat(appSessionId) !== undefined &&
+      this.host.organization(appSessionId)?.deletedAt === undefined
     );
   }
 
   private visibleSource(
     workspace: string,
-    { chat: appSessionId, turnId, ts }: OpenTask['sources'][number],
+    source: OpenTask['sources'][number],
   ): SuggestedTaskSource | undefined {
-    const chat = this.host.chat(appSessionId);
-    const organization = this.host.organization(appSessionId);
+    const chat = this.host.chat(source.chat);
     // A chat can move to another repository after it was read.
-    if (!chat?.cwd || workspaceOf(chat.cwd) !== workspace || isHidden(organization))
-      return undefined;
+    if (!chat?.cwd || workspaceOf(chat.cwd) !== workspace) return undefined;
+    return isHidden(this.host.organization(source.chat)) ? undefined : this.sourceOf(source);
+  }
+
+  /** A brief stands on its own, so it stays when its chat is archived or its worktree is gone. */
+  private sourceOf({
+    chat: appSessionId,
+    turnId,
+    ts,
+  }: OpenTask['sources'][number]): SuggestedTaskSource | undefined {
+    const chat = this.host.chat(appSessionId);
+    if (!chat) return undefined;
+    const organization = this.host.organization(appSessionId);
     return {
       appSessionId,
       title: shortTitle(organization?.displayTitle ?? chat.title),
@@ -244,6 +411,9 @@ export class SuggestedTasks {
       now,
       chats: this.chatsOf(workspace, now),
       commits: await recentCommits(workspace, now - LOOK_BACK),
+      written: this.store
+        .writtenTasks(workspace)
+        .map(({ key, title, chat, ts }) => ({ key, title, chat, ts })),
     };
     for (;;) {
       if (!isWanted()) return;
@@ -251,6 +421,7 @@ export class SuggestedTasks {
       if (reply?.pending) continue;
       if (!reply || !isWanted()) return;
       this.store.saveOpenTasks(workspace, reply.tasks);
+      this.store.settle(workspace, reply.settled, now);
       this.lastRead.set(workspace, { revision, at: now });
       this.publish(workspace);
       return;
@@ -279,16 +450,40 @@ export class SuggestedTasks {
       homes.set(cwd, home);
       return home;
     };
+    const opened = this.store.chatsOpenedWithBrief();
+    const sent = this.store.sentBriefs(workspace);
     return this.host
       .chats()
       .filter(
         (chat) => chat.cwd && now - chat.updatedAt < LOOK_BACK && homeOf(chat.cwd) === workspace,
       )
       .map((chat) => {
-        const { appSessionId, title, streaming } = chat;
+        const { appSessionId, streaming } = chat;
         const isOwn = this.host.isOwnChat(chat);
-        const mayNameTasks = isOwn && !streaming && !isHidden(this.host.organization(appSessionId));
-        return { appSessionId, title, isOwn, mayNameTasks };
+        const openedWithBrief = opened.has(appSessionId);
+        const brief = sent.get(appSessionId);
+        const mayNameTasks =
+          isOwn &&
+          !streaming &&
+          !isHidden(this.host.organization(appSessionId)) &&
+          (!openedWithBrief || brief !== undefined);
+        // Commits and later messages name the work, not the words its brief opens with.
+        const title = brief?.title ?? chat.title;
+        return { appSessionId, title, isOwn, mayNameTasks, openedWithBrief };
       });
   }
 }
+
+const openBrief = (task: WrittenTask, now: number): OpenTask => ({
+  key: task.key,
+  terms: termsOf(task.title),
+  kind: 'deferred',
+  title: task.title,
+  quote: task.said ?? '',
+  prompt: task.prompt,
+  saidBy: task.said === null ? 'agent' : 'user',
+  left: [],
+  sources: [{ chat: task.chat, ts: task.saidAt ?? task.ts }],
+  updatedAt: task.ts,
+  confidence: confidenceInWritten(task, now),
+});

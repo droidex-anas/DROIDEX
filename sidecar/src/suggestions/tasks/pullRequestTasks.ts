@@ -1,5 +1,5 @@
 import type { PrWatch } from '@droidex/protocol';
-import { confidenceIn, taskKey, type OpenTask } from './reconcileTasks.js';
+import { confidenceInBroken, taskKey, type OpenTask } from './reconcileTasks.js';
 import { shortTitle } from './readChatTasks.js';
 
 /**
@@ -25,11 +25,10 @@ export function failingPullRequestTasks(
       kind: 'broken',
       title: `Fix the failing checks on ${name}`,
       quote: `Failing: ${checks.failing.join(', ')}`,
-      done: [],
       left: checks.failing,
       sources: chats.map((chat) => ({ chat, ts: updatedAt })),
       updatedAt,
-      confidence: confidenceIn('broken', 'user', updatedAt, now),
+      confidence: confidenceInBroken(updatedAt, now),
     };
   });
 }

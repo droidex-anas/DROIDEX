@@ -57,7 +57,9 @@ function classifyText(message: string, cleanExit: boolean): HarnessFailureKind {
       text,
     ) ||
     /\b(invalid|expired) (api key|(?:api |access |refresh )?token|oauth|login)\b/i.test(text) ||
-    /\b(api key|token|oauth|login)(?: session)? (?:is |has )?(invalid|expired)\b/i.test(text)
+    /\b(api key|token|oauth|login)(?: session)? (?:is |has )?(invalid|expired|revoked)\b/i.test(
+      text,
+    )
   ) {
     return 'auth-error';
   }
