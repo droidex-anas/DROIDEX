@@ -39,7 +39,11 @@ import { TranscriptImage } from './media/TranscriptImage';
 import { ImageStrip, type StripPicture } from './media/ImageStrip';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
 import { localImageFilePath } from '../lib/localImage';
-import { markdownFileLinkPath, schemelessSiteUrl } from '../lib/markdownFileLinks';
+import {
+  markdownFileLinkPath,
+  markdownImageReference,
+  schemelessSiteUrl,
+} from '../lib/markdownFileLinks';
 import {
   InlineCode,
   ProseWorkspaceOnly,
@@ -516,8 +520,8 @@ function createMarkdownComponents(specMode: boolean): Components {
 // can open in Review, and links to things in DROIDEX; every other URL keeps the
 // default safe-scheme filtering.
 const urlTransform: UrlTransform = (url, key) => {
-  if ((key === 'href' || key === 'src') && localImageFilePath(url)) return url;
-  if (key === 'href' && parseAppLink(url)) return url;
+  if (key === 'src') return markdownImageReference(url) ?? defaultUrlTransform(url);
+  if (key === 'href' && (localImageFilePath(url) || parseAppLink(url))) return url;
   return defaultUrlTransform(url);
 };
 

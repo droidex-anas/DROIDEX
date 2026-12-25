@@ -84,6 +84,18 @@ test('formatted spec headings keep a usable text slug', () => {
   assert.doesNotMatch(html, /id=""/);
 });
 
+test('a picture on disk loads from a path with spaces, as the Library keeps its files', () => {
+  const picture = (name: string) =>
+    renderToStaticMarkup(
+      createElement(Markdown, null, `![Shot](</Users/me/Application Support/${name}>)`),
+    );
+  const folder = 'droidex-img://local/\\?p=%2FUsers%2Fme%2FApplication%20Support%2F';
+  assert.match(picture('a b.png'), new RegExp(`src="${folder}a%20b\\.png`));
+  assert.match(picture('100%.png'), new RegExp(`src="${folder}100%25\\.png`));
+  // What follows a ? only busts a cache.
+  assert.match(picture('a.png?v=2'), new RegExp(`src="${folder}a\\.png&amp;w=512"`));
+});
+
 test('a linked image renders one image control without a wrapping anchor', () => {
   const imageOnly = '[![Preview](https://x.test/a.png)](https://x.test/full)';
   const imageAndText = '[![Preview](https://x.test/a.png) full size](https://x.test/full)';
