@@ -3,11 +3,12 @@ import { Activity, Globe } from '@droidex/icons';
 import type { BotActivityRow, BotSnapshot } from '@droidex/protocol';
 import { useStoreSelector } from '../../../hooks/useStore';
 import { formatRelativeTime } from '../../../lib/time';
+import { cn } from '../../ui/cn';
 import { EmptyState } from '../../ui/EmptyState';
 import { Row } from '../../ui/Row';
 import { nameOf } from '../botView';
 import { OpensMark } from '../kit/BotCard';
-import { STATUS, StatusIcon, type StatusTone } from '../kit/status';
+import { StatusIcon } from '../kit/status';
 import { showPage } from './botUi';
 import { JobPeek } from './JobPeek';
 import { isOver, standingOf, useJobDetail } from './jobs';
@@ -15,13 +16,6 @@ import { ShowEarlier } from './JobStory';
 import { MadeFile } from './MadeFile';
 
 const SHOWN_AT_FIRST = 8;
-
-const TONE: Record<StatusTone, string> = {
-  neutral: 'text-secondary',
-  success: 'text-success',
-  warning: 'text-warning',
-  danger: 'text-danger',
-};
 
 /** What waits on you comes first, then what is going on, then what is behind it. */
 function groupOf(job: BotActivityRow): 'Needs you' | 'In progress' | 'Finished' {
@@ -111,7 +105,6 @@ function OwnBrowser({ chat }: { chat: string | undefined }) {
 function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot }) {
   const detail = useJobDetail(job.commitmentId, job.status === 'running');
   const status = standingOf(job, detail, snapshot);
-  const { label, tone } = STATUS[status];
   const made = job.outputs.findLast((output) => output.kind === 'library');
   return (
     <li className="rounded-lg transition-colors duration-quick ease-out hover:bg-elevated">
@@ -124,7 +117,7 @@ function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot 
           className="flex w-full gap-3 rounded-lg px-3 py-2.5 text-left active:bg-active"
         >
           <span className="mt-px flex shrink-0">
-            <StatusIcon status={status} labelled />
+            <StatusIcon status={status} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline gap-3">
@@ -135,14 +128,13 @@ function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot 
                 {formatRelativeTime(job.changedAt)}
               </span>
             </span>
-            <span className="mt-0.5 block truncate text-body text-muted">
-              {status === 'needs-you' ? (
-                <span className={TONE[tone]}>{job.preview}</span>
-              ) : (
-                <>
-                  <span className={TONE[tone]}>{label}</span> · {job.preview}
-                </>
+            <span
+              className={cn(
+                'mt-0.5 line-clamp-2 text-pretty text-body',
+                status === 'needs-you' ? 'text-warning' : 'text-muted',
               )}
+            >
+              {job.preview}
             </span>
           </span>
         </button>

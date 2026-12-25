@@ -65,7 +65,12 @@ export function GoalCard({
 export function CriterionRow({ criterion }: { criterion: BotCriterion }) {
   return (
     <BotCardRow
-      leading={<StatusIcon status={EVIDENCE_STATUS[criterion.state]} />}
+      leading={
+        // As wide as a tile, so its words line up with the cards around it.
+        <span className="flex size-control-md shrink-0 items-center justify-center">
+          <StatusIcon status={EVIDENCE_STATUS[criterion.state]} />
+        </span>
+      }
       title={<span className="line-clamp-3 whitespace-normal">{criterion.text}</span>}
       detail={criterion.fact}
       muted={criterion.state === 'missing'}
