@@ -11,7 +11,7 @@ import { ChatNews, type ChatNewsHost } from './chatNews.js';
 const ROUND = 10 * 60_000;
 
 /** The user's chats by id, with what Bot would read of each now. `p` is a Project, led by `lead`. */
-async function follow(t: TestContext) {
+async function follow(t: TestContext, met = true) {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-news-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const service = await BotService.open(directory, () => undefined);
@@ -19,6 +19,7 @@ async function follow(t: TestContext) {
     { appSessionId: 'home', login: { provider: 'droid' }, botTools: 'tools', startedAt: 1 },
     { login: { provider: 'droid' }, modelId: 'model' },
   );
+  if (met) await service.updateProfile(0, { appearance: 'a look' });
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const reads: Record<string, Awaited<ReturnType<ChatNewsHost['read']>>> = {};
   const seen = new Set<string>();
@@ -75,6 +76,15 @@ test('Bot hears of the chats that stopped, unless the user saw them, they went o
   runTurn(news, 'a');
   await h.pass(ROUND);
   assert.equal(h.heard().length, 2);
+});
+
+test('Bot reads no chat of a user who has not met it yet', async (t) => {
+  const h = await follow(t, false);
+  const news = h.open();
+  h.reads.a = { line: 'a stopped.' };
+  runTurn(news, 'a');
+  await h.pass(ROUND);
+  assert.deepEqual(h.heard(), []);
 });
 
 test('a chat Bot messaged is told at once until it stops with no agents at work, also when it stopped with DROIDEX', async (t) => {

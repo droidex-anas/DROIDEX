@@ -193,6 +193,8 @@ export class ChatNews {
         (!bot.paused &&
           !bot.watchedChatsOnly &&
           bot.home.settings !== undefined &&
+          // Its look is saved as the welcome ends; until then the user has not said yes to it.
+          bot.profile.appearance !== undefined &&
           !this.host.isSeen(id)),
     );
   }
