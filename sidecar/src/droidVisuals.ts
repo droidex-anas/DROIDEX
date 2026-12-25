@@ -3,6 +3,17 @@
 // in a reply as it streams and in a stored one alike.
 import type { NormalizedEvent } from './normalize.js';
 
+// Droid loads the skill on any message that says /visualize, which is DROIDEX's own
+// command. Behind a backslash Droid reads it as plain text.
+export function escapeVisualize(prompt: string): string {
+  return prompt.replace(/(?<!\S)\/(?=visualize(?!\S))/gi, '\\/');
+}
+
+/** A stored prompt as it was written. */
+export function unescapeVisualize(prompt: string): string {
+  return prompt.replace(/(?<!\S)\\\/(?=visualize(?!\S))/gi, '/');
+}
+
 const OPENING_TAG = '<droid-visualization>';
 const CLOSING_TAG = '</droid-visualization>';
 // Longer than a fence that a visual's own script may hold.

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DroidVisuals, droidVisualsAsApps } from './droidVisuals.js';
+import {
+  DroidVisuals,
+  droidVisualsAsApps,
+  escapeVisualize,
+  unescapeVisualize,
+} from './droidVisuals.js';
 import type { NormalizedEvent } from './normalize.js';
 
 const VISUAL = '<droid-visualization>\n<b>1</b>\n</droid-visualization>';
@@ -45,5 +50,16 @@ test('a reply that only talks about the tag, or ends inside it, keeps its words'
   ]) {
     assert.equal(droidVisualsAsApps(text), text);
     for (const size of [1, 5]) assert.equal(streamed(text, size), text);
+  }
+});
+
+test('Droid never sees /visualize as its own command, and the prompt reads back unchanged', () => {
+  for (const [prompt, sent] of [
+    ['/visualize the week', '\\/visualize the week'],
+    ['Header:\n/review /Visualize', 'Header:\n/review \\/Visualize'],
+    ['Open /visualize/page.tsx', 'Open /visualize/page.tsx'],
+  ]) {
+    assert.equal(escapeVisualize(prompt), sent);
+    assert.equal(unescapeVisualize(sent), prompt);
   }
 });

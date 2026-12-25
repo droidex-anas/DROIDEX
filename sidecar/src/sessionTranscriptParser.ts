@@ -10,7 +10,7 @@ import { toolResultParts } from './toolResultImages.js';
 import { dateMs, numberValue, objectValue, stringValue } from './values.js';
 import { designPromptDisplayFromText } from './browser/designPromptDisplay.js';
 import { appPromptDisplayFromText, hasAppFence } from './appPrompt.js';
-import { droidVisualsAsApps } from './droidVisuals.js';
+import { droidVisualsAsApps, unescapeVisualize } from './droidVisuals.js';
 import { branchPromptDisplayFromText } from './branchPrompt.js';
 import { promptWithoutTurnAttachments } from './providers/turnAttachments.js';
 import { sideChatPromptDisplayFromText } from './sideChatPrompt.js';
@@ -216,7 +216,8 @@ function nonAssistantBlockEvent(
     });
   }
   if (messageRole === 'user' && type === 'text') {
-    const shown = userPromptDisplay(withoutSkillBody(nonEmpty(stringValue(block.text))));
+    const stored = unescapeVisualize(nonEmpty(stringValue(block.text)));
+    const shown = userPromptDisplay(withoutSkillBody(stored));
     if ((!shown.text && !shown.sideChatReplies) || isSystemText(shown.text)) return null;
     const sourceProviderSessionId = base.role === 'primary' ? 'user' : base.sourceProviderSessionId;
     return event({ ...base, sourceProviderSessionId }, index, 'text', { ...shown, author: 'user' });
