@@ -18,7 +18,7 @@ After a reply, the empty composer shows what the user might send next as its pla
 
 Only a turn whose prompt the user sent from a composer gets a guess. One that another chat, a schedule or Auto-fix started gets none, nor does a Project, a chat whose composer already holds a draft, or a reply from before the app started. There is at most one request per reply: a guess that was asked for stays for a user who leaves meanwhile. It goes for good as soon as a new turn starts, a draft begins, the user dismisses it or the settings for predictions change. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
 
-A small model makes the guess, asked once, without tools, hooks or project instructions and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt, the end of the reply to it, and 300 characters each of the four prompts and replies before that. An exchange that may hold a credential is left out. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
+A small model makes the guess, asked once, without tools, hooks or project instructions and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt, the end of the reply to it, and 300 characters each of the four prompts and replies before that. An exchange that may hold a credential is left out. No memories are added. What was learned of the user's [habits](#habits) goes along, at most six lines. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
 
 | Chat | Automatic | Cost of a guess |
 | --- | --- | --- |
@@ -53,6 +53,31 @@ With nothing chosen a question asks for little reasoning, each harness in its ow
 - Claude Code is told not to think. Haiku 5.5 does so all the same. No level is sent with it, so the menu says Default without naming one.
 
 What it changes was measured on Claude Code and Droid only. A guess on a long made-up chat took Haiku 3 to 4 seconds and 3,500 tokens by default, and 11 to 16 seconds and 5,700 to 6,900 tokens at `max`. Opus 5.6, Fable 5.2, GLM-5.4 and MiniMax M3.1 Flash stayed under 7 seconds at `max`. A guess is given up after 30 seconds. In those few tries the guesses were as good at every level.
+
+### Habits
+
+Guesses come closer when the model knows that this user wants tests before a commit, or writes in German without capitals. `HabitLearner.ts` learns that from what the user typed after replies in the last 30 days, and writes at most six lines. They go along with each guess, with the rule that they only help to choose between steps and to word the message.
+
+- It is on while predictions are, and has its own switch. Settings lists the lines. The model is told not to write a removed one again, and the same line is refused. After Forget all only later typing counts.
+- It looks every ten minutes, does nothing while an agent works, and learns at most once a day, once there are ten new moments. After an update that changes a wording in `predictionPrompt.ts` or `habitQuestion.ts`, the older moments count as new.
+- It asks the prediction model one question, with the last 300 characters of each reply and the first 300 of what was typed, for the newest 40 moments. That took 1,900 to 6,800 tokens for 9 to 14 of them.
+- Each time it starts over, so a habit the user gave up goes away.
+- Only prompts the composer saw being typed count. Their hashes find them in the chats again, for 30 days. A guess taken with Tab, a pasted or recalled prompt, a scheduled message and anything sent while learning was off teach nothing.
+- Skipped repositories, secrets, Projects, hidden chats and chats without a folder are left out. Skipping a repository drops the lines, because any of them may come from there.
+- On Automatic, the text of a Claude Code chat never goes to OpenAI for this, nor that of a Codex chat to Anthropic: it learns with the harness typed in last and leaves the other's chats out. The lines themselves go with every guess, whichever company makes it. A model the user picks reads all chats.
+- The model must name the moments behind each line and those that speak against it. Code drops a line with fewer than two, one the user has since given up, and any with a digit, a path or a file name in it. A person's name is kept out by the instruction alone.
+
+`habits.json` in the user data folder holds the lines, the removed ones and those hashes, and not one prompt.
+
+Haiku was scored on seven made-up users, among them one with mixed habits, one whose habits changed and one who writes German, over two rounds.
+
+| | Without | With habits |
+| --- | --- | --- |
+| The step this user would ask for | 38 of 180 | 158 of 180 |
+| Sounds like this user | 66 of 180 | 172 of 180 |
+| Quiet when only the user knows, or the work is complete | 717 of 730 | 726 of 730 |
+
+Made-up habits are stronger than real ones, so expect less in use. Lines cost about 250 tokens a guess. An earlier wording made the model ask for a pull request on work that was complete, so score finished chats too when changing it.
 
 ## Suggested tasks
 
@@ -118,4 +143,4 @@ Run it before and after changing what counts as open, and prefer the change that
 
 Everything in the search index can be rebuilt. What was written, the ideas that wait, which chats were opened with a brief and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds them. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
 
-Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found, written or hidden. The chats stay, so one that broke off is found again the next time they are read, but briefs, ideas and the chats a brief opened do not come back. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.
+Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets the habits and every task found, written or hidden. The chats stay, so one that broke off is found again the next time they are read, but briefs, ideas and the chats a brief opened do not come back. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.

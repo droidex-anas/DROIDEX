@@ -667,6 +667,18 @@ export const listHiddenTasks = () => {
   bridge.sendIfConnected({ type: 'suggestions.listHidden' });
 };
 
+export const listHabits = () => {
+  bridge.sendIfConnected({ type: 'suggestions.listHabits' });
+};
+
+export const removeHabit = (habit: string) => {
+  bridge.send({ type: 'suggestions.removeHabit', habit });
+};
+
+export const clearHabits = () => {
+  bridge.send({ type: 'suggestions.clearHabits' });
+};
+
 export const clearSuggestedTasks = () => {
   bridge.send({ type: 'suggestions.clear' });
 };

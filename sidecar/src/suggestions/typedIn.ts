@@ -1,12 +1,31 @@
 import type { SessionSummary } from '@droidex/protocol';
 import type { HistoryPersistence } from '../HistoryPersistence.js';
 import type { TypedMessage } from '../library/learnedMemories.js';
+import { isHidden } from '../sidebar/chatOrganization.js';
+import type { SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import type { TypedPromptsOf } from './tasks/typedMessages.js';
 
 export interface TypedHistoryHost {
   history: () => Partial<Pick<HistoryPersistence, 'typedMessages' | 'reconcileSessionFilePaths'>>;
   liveSessionFile: (providerSessionId: string) => string | undefined;
 }
+
+/** The user's own chats in a folder, newest first. */
+export const ownChats = (
+  host: Pick<SuggestedTasksHost, 'chats' | 'organization' | 'isOwnChat'>,
+  since: number,
+): SessionSummary[] =>
+  host
+    .chats()
+    .filter(
+      (chat) =>
+        chat.cwd &&
+        chat.workspaceKind !== 'none' &&
+        chat.updatedAt > since &&
+        host.isOwnChat(chat) &&
+        !isHidden(host.organization(chat.appSessionId)),
+    )
+    .sort((left, right) => right.updatedAt - left.updatedAt);
 
 /** What the user typed in these chats, oldest first. Undefined without a history to read, or once `signal` ends. */
 export async function typedIn(

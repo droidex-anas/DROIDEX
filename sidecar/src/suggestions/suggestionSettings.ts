@@ -9,8 +9,9 @@ import { predictionModelSchema, taskSearchSchema } from './suggestionsCommandSch
 const settingsSchema = z.object({
   predictions: z.boolean(),
   predictionModel: predictionModelSchema,
+  // A file from before these existed has none of them.
+  learnHabits: z.boolean().default(true),
   tasks: z.boolean(),
-  // A file from before these existed has neither.
   taskSearch: taskSearchSchema.default('off'),
   taskSearchModel: predictionModelSchema.default(null),
   leftOut: z.array(z.string()),
@@ -49,6 +50,7 @@ export class SuggestionSettingsFile {
         // Each one spends the user's tokens, so they turn it on themselves.
         predictions: false,
         predictionModel: null,
+        learnHabits: isNew,
         tasks: isNew,
         taskSearch: 'off',
         taskSearchModel: null,

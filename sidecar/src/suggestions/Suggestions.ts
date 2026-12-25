@@ -19,13 +19,16 @@ import type { TypedTurn } from '../PrimaryTurnState.js';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
 import { EVENTS_READ, exchangesIn, type Exchange } from './exchanges.js';
-import { predictionIn, predictionQuestion } from './predictionPrompt.js';
+import { HabitLearner } from './habits/HabitLearner.js';
+import { HABIT_INSTRUCTIONS } from './habits/habitQuestion.js';
+import { PREDICTION_WORDING, predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { IdeaReader, type AskedModel, type IdeaReaderHost } from './tasks/IdeaReader.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
 import type { TaskSuggester } from './tasks/taskTools.js';
+import { promptHash } from './tasks/typedMessages.js';
 
 interface OpenChat {
   summary: SessionSummary;
@@ -67,6 +70,7 @@ export class Suggestions {
   private readonly tasks: SuggestedTasks;
   private readonly learning: LearningPass;
   private readonly reader: IdeaReader;
+  private readonly habits: HabitLearner;
 
   constructor(private readonly host: SuggestionsHost) {
     const wants = (workspace: string) => this.settings.current.tasks && !this.isLeftOut(workspace);
@@ -80,10 +84,20 @@ export class Suggestions {
       },
       this.tasks,
     );
-    this.learning = new LearningPass({
-      ...host,
-      mayRead: (cwd) => !this.isLeftOut(workspaceOf(cwd)),
-    });
+    const mayRead = (cwd: string) => !this.isLeftOut(workspaceOf(cwd));
+    this.learning = new LearningPass({ ...host, mayRead });
+    this.habits = new HabitLearner(
+      {
+        ...host,
+        mayRead,
+        isOn: () => this.settings.current.predictions && this.settings.current.learnHabits,
+        asks: (chat) => this.modelFor(this.settings.current.predictionModel, chat?.provider),
+        changed: (habits) => {
+          host.emit({ type: 'suggestions.habits', habits });
+        },
+      },
+      promptHash(PREDICTION_WORDING + HABIT_INSTRUCTIONS),
+    );
   }
 
   async handle(command: SuggestionsCommand): Promise<void> {
@@ -113,6 +127,7 @@ export class Suggestions {
         const saved = this.settings.change(predictions);
         // Those on their way or still to come would ask the model that was just switched off.
         this.predictions.dropAll();
+        this.habits.stop();
         this.announce();
         await saved;
         return;
@@ -122,6 +137,7 @@ export class Suggestions {
         const others = this.settings.current.leftOut.filter((other) => other !== workspace);
         this.learning.interrupt();
         this.predictions.dropAll();
+        if (command.leftOut) this.habits.forgetSources();
         await this.changeAndForget({ leftOut: command.leftOut ? [...others, workspace] : others });
         return;
       }
@@ -137,7 +153,17 @@ export class Suggestions {
       case 'suggestions.listHidden':
         this.tasks.listHidden();
         return;
+      case 'suggestions.listHabits':
+        this.habits.list();
+        return;
+      case 'suggestions.removeHabit':
+        this.habits.remove(command.habit);
+        return;
+      case 'suggestions.clearHabits':
+        this.habits.clear();
+        return;
       case 'suggestions.clear':
+        this.habits.clear();
         // Every window hears of it, whatever becomes of the history worker's part.
         await Promise.all([this.tasks.clearRecords(), this.changeAndForget({})]);
     }
@@ -183,7 +209,9 @@ export class Suggestions {
   /** The user's prompt is on its way, and the turn may take a while to start. */
   sent(appSessionId: string, typed: string | undefined): void {
     this.predictions.drop(appSessionId);
-    if (typed) this.learning.typed(appSessionId, typed, Date.now());
+    if (!typed) return;
+    this.learning.typed(appSessionId, typed, Date.now());
+    this.habits.typed(appSessionId, typed);
   }
 
   /** The user opened this chat with this prompt. */
@@ -212,6 +240,7 @@ export class Suggestions {
   close(): void {
     this.learning.interrupt();
     this.reader.close();
+    this.habits.close();
     this.tasks.close();
   }
 
@@ -248,7 +277,12 @@ export class Suggestions {
           cwd: provider === chat.provider ? workspace : tmpdir(),
           modelId,
           effort,
-          ...predictionQuestion(provider, { prompt, reply }, await this.earlierIn(chat)),
+          ...predictionQuestion(
+            provider,
+            { prompt, reply },
+            await this.earlierIn(chat),
+            this.habits.habits,
+          ),
         };
         return predictionIn((await this.host.ask(provider, question, signal)).text);
       } catch (error) {

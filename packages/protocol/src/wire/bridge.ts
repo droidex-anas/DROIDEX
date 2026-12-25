@@ -890,6 +890,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
           effort: reasoningEffortSchema.optional(),
         })
         .nullable(),
+      learnHabits: z.boolean(),
       tasks: z.boolean(),
       taskSearch: z.enum(TASK_SEARCHES),
       taskSearchModel: z
@@ -914,6 +915,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       reason: z.string().optional(),
     }),
   }),
+  'suggestions.habits': z.object({ habits: z.array(z.string()) }),
   'suggestions.tasks': z.object({
     cwd: z.string(),
     tasks: z.array(
