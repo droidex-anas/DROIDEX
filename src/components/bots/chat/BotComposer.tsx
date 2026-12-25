@@ -6,9 +6,10 @@ import { bot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
+import { reactBot } from '../botReactions';
 import { nameOf } from '../botView';
 import { attempt, settle } from './act';
-import { cancelReply, setBotUi, useBotUi } from './botUi';
+import { BOT_ID, cancelReply, setBotUi, useBotUi } from './botUi';
 import { CHAT_DRAFT, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
 import { useHoldsPage } from './pageControl';
@@ -83,6 +84,7 @@ export function BotComposer({
         : await attempt(bot.sendHomeMessage(writeMessage(said, answering?.message.text)));
     // What you were answering comes back with the words.
     if (!sent) setBotUi({ replyTo });
+    else reactBot(BOT_ID, { kind: 'attend' });
     return Boolean(sent);
   };
 

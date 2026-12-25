@@ -9,6 +9,7 @@ import { cn } from '../../ui/cn';
 import { ScrollEdgeFade } from '../../ui/ScrollEdgeFade';
 import { useScrolling } from '../../ui/useScrolling';
 import { BotAvatar } from '../BotAvatar';
+import { reactBot } from '../botReactions';
 import { useBotStatus } from '../botStatus';
 import { modelNameOf, nameOf } from '../botView';
 import { attempt } from './act';
@@ -444,6 +445,7 @@ function EntryView({
             react: {
               current: message.reaction,
               onReact: (reaction) => {
+                if (reaction) reactBot(BOT_ID, { kind: reaction === '👎' ? 'wince' : 'hop' });
                 void attempt(bot.reactToMessage({ messageId: id, reaction }));
               },
             },

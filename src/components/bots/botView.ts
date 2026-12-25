@@ -10,7 +10,7 @@ import { shortModelName } from '../ModelIcon';
 import { ACCENTS, type Accent } from './accents';
 import { harnessOf, shareReached } from './accounts';
 import { CURATED_LOOKS } from './chat/curatedLooks';
-import { isOpen } from './chat/thread';
+import { holdsTurn, isOpen, type Doing } from './chat/thread';
 
 /** `profile.appearance` is a free string; the bot's look and the chat's accent are kept in it as JSON. */
 export function appearanceOf(look: BotLook, accent: Accent): string {
@@ -43,11 +43,30 @@ export function hasMet({ profile }: BotSnapshot): boolean {
   return profile.appearance !== undefined;
 }
 
-export function moodOf(snapshot: BotSnapshot): BotMood {
+/** The face it makes while it is at something. Writing to you, it looks down at its words. */
+const AT_IT: Record<Doing, BotMood> = {
+  thinking: 'thinking',
+  searching: 'scouting',
+  working: 'working',
+  typing: 'working',
+};
+
+export const GLAD_MS = 60_000;
+
+/** Until when the job it finished last keeps it smiling. */
+export function gladUntil({ activity }: BotSnapshot): number {
+  const finished = activity.filter(({ status }) => status === 'verified');
+  return Math.max(0, ...finished.map(({ changedAt }) => changedAt + GLAD_MS));
+}
+
+export function moodOf(snapshot: BotSnapshot, doing: Doing | null, now = Date.now()): BotMood {
   const { paused, decisions, home, activity } = snapshot;
   if (paused || !hasMet(snapshot)) return 'asleep';
-  if (decisions.some(isOpen)) return 'needs_you';
+  // A question can stay open for days, so what it is at right now shows over it.
+  if (doing) return AT_IT[doing];
+  if (decisions.some((decision) => isOpen(decision) || holdsTurn(decision))) return 'needs_you';
   if (home.busy) return 'thinking';
+  if (now < gladUntil(snapshot)) return 'done';
   if (shareReached(snapshot)) return 'stuck';
   // Its agents are on it, or an account has to free up: either way it waits.
   if (activity.some(({ status }) => status === 'running' || status === 'waiting')) return 'waiting';

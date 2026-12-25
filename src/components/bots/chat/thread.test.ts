@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {
   ArtifactRecord,
+  BotDecisionView,
   BotHomeMessage,
   BotHomeSettings,
   TranscriptEvent,
@@ -118,6 +119,24 @@ test('it thinks only over what you said, not after its own words or in a turn of
     });
   assert.equal(thinks(['ask']), 'thinking');
   assert.equal(thinks(), null);
+});
+
+test('only a step of its own that waits for your yes holds it up, not a question', () => {
+  const doing = (patch: Partial<BotDecisionView>) =>
+    doingOf({
+      snapshot: makeSnapshot({
+        home: { ...makeSnapshot().home, busy: true, answering: ['ask'] },
+        decisions: [makeDecision({ commitmentId: undefined, ...patch })],
+      }),
+      homeLive: [],
+    });
+  const step = { kind: 'native-permission', target: 'git push' } as const;
+  assert.equal(
+    doing({ subject: { kind: 'user-choice', question: 'When?', options: [] } }),
+    'thinking',
+  );
+  assert.equal(doing({ subject: step }), null);
+  assert.equal(doing({ subject: step, state: 'deferred' }), null, 'after "Later" too');
 });
 
 test('a message carries what it answers and what came along, and reads back apart from them', () => {

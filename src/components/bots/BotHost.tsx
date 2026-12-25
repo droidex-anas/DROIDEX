@@ -15,9 +15,11 @@ import { markdownToPlainText } from '../../lib/markdownText';
 import { accountUsage, type AccountUsage } from './accounts';
 import { isBotChatOpen, onBotChatOpen } from './botChatOpen';
 import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
-import { hasMet, lookOf, moodOf, nameOf } from './botView';
+import { reactBot } from './botReactions';
+import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
+import { BOT_ID } from './chat/botUi';
 import { sameLook } from './chat/curatedLooks';
-import { isOpen } from './chat/thread';
+import { doingOf, isOpen, STEADY_MS, type Doing } from './chat/thread';
 import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
 const READ_KEY = 'droidex-bot-read-up-to';
@@ -80,8 +82,12 @@ function markRead(at: number) {
 function followStatus(): () => void {
   let quota: BotSnapshot['quota'] | undefined;
   let usage: AccountUsage[] = [];
+  let seen = bot.getState();
+  let doing = doingOf(seen);
+  let later: number | undefined;
+  let cheered = 0;
   const publish = () => {
-    const { snapshot, homeMessages } = bot.getState();
+    const { snapshot, homeMessages } = seen;
     if (!snapshot) return;
     if (snapshot.quota !== quota) {
       quota = snapshot.quota;
@@ -93,25 +99,47 @@ function followStatus(): () => void {
     if (isBotChatOpen() && isAppInForeground() && latest > read) markRead(latest);
     const previous = readBotStatus();
     const look = lookOf(snapshot);
+    const mood = moodOf(snapshot, doing);
+    window.clearTimeout(later);
+    if (mood === 'done') {
+      const until = gladUntil(snapshot);
+      if (previous.on && until > cheered) reactBot(BOT_ID, { kind: 'hop' });
+      cheered = until;
+      later = window.setTimeout(publish, until - Date.now());
+    }
     publishBotStatus({
       on: true,
       met: hasMet(snapshot),
       name: nameOf(snapshot),
       // The same face keeps its identity, so nothing that draws it starts over.
       look: sameLook(look, previous.look) ? previous.look : look,
-      mood: moodOf(snapshot),
+      mood,
       unread: isBotChatOpen() ? 0 : its.filter(({ at }) => at > read).length,
       usage,
       share: snapshot.delegation.quotaShare,
     });
   };
   publish();
-  let seen = bot.getState();
+  let wanted = doing;
+  let settle: number | undefined;
+  const follow = (next: Doing | null) => {
+    // The rows of one step stream by, and must not start its wait over.
+    if (next === wanted) return;
+    wanted = next;
+    window.clearTimeout(settle);
+    const show = () => {
+      doing = next;
+      publish();
+    };
+    if (doing && next && next !== 'typing') settle = window.setTimeout(show, STEADY_MS);
+    else show();
+  };
   const stops = [
     bot.subscribe(() => {
       const { snapshot, homeMessages } = seen;
       seen = bot.getState();
-      // Its live rows stream by while it works, and change none of this.
+      follow(doingOf(seen));
+      // Its live rows change nothing else of this.
       if (seen.snapshot !== snapshot || seen.homeMessages !== homeMessages) publish();
     }),
     onBotChatOpen(publish),
@@ -122,6 +150,8 @@ function followStatus(): () => void {
       stop();
     });
     window.removeEventListener('focus', publish);
+    window.clearTimeout(later);
+    window.clearTimeout(settle);
   };
 }
 

@@ -12,6 +12,7 @@ import {
   type BotSnapshot,
   type ProviderKind,
   type SessionSummary,
+  type TranscriptEvent,
 } from '@droidex/protocol';
 import { appearanceOf } from '../components/bots/botView';
 import { CURATED_LOOKS } from '../components/bots/chat/curatedLooks';
@@ -292,14 +293,31 @@ function changeMessage(id: string, changes: { delivery?: BotReceiptState; reacti
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** Reads it, thinks, and texts back, at the pace of the real one. */
+/** What it is at right now, as the sidecar streams it. */
+function live(row: Pick<TranscriptEvent, 'kind' | 'toolName' | 'toolArgs' | 'text'>) {
+  const event = { id: 'live', appSessionId: HOME, sourceSessionId: HOME, role: 'primary', ts: 0 };
+  publish({ homeLive: [{ ...event, ...row } as TranscriptEvent] });
+}
+
+const STEPS = [
+  { kind: 'tool_call', toolName: 'Grep', toolArgs: { pattern: 'refresh' } },
+  { kind: 'tool_call', toolName: 'Edit' },
+  { kind: 'text', text: 'This is the kit' },
+] as const;
+
+/** Reads it, thinks, looks something up, works and texts back, slow enough to see each. */
 async function answer(id: string) {
   await pause(500);
   const sent = state.homeMessages.find((message) => message.id === id);
   if (sent?.kind !== 'user' || sent.delivery === 'cancelled') return;
   changeMessage(id, { delivery: 'delivered' });
   void change({ home: { ...snapshotNow().home, busy: true, answering: [id], queued: [] } });
-  await pause(1800);
+  await pause(2600);
+  for (const step of STEPS) {
+    if (!snapshotNow().home.busy) return;
+    live(step);
+    await pause(3200);
+  }
   if (!snapshotNow().home.busy) return;
   const text = 'This is the kit, so nobody is behind me. In the app I’d be on it.';
   publish({
@@ -311,7 +329,18 @@ async function answer(id: string) {
   void rest();
 }
 
-const rest = () => change({ home: { ...snapshotNow().home, busy: false, answering: undefined } });
+function rest() {
+  publish({ homeLive: [] });
+  return change({ home: { ...snapshotNow().home, busy: false, answering: undefined } });
+}
+
+/** Your answer was all the job still needed. */
+async function finishJob() {
+  await pause(1500);
+  const over = { status: 'verified', preview: 'Done and checked.', changedAt: Date.now() } as const;
+  publish({ activityDetails: { [LOGIN_JOB.commitmentId]: { ...LOGIN_DETAIL, ...over } } });
+  void change({ activity: [{ ...LOGIN_JOB, ...over }] });
+}
 
 function settled(decision: BotDecisionView, choice: BotDecisionChoice): BotDecisionView {
   if (choice.kind === 'later') return { ...decision, state: 'deferred' };
@@ -354,6 +383,7 @@ const sample: Partial<BotClient> = {
   settleDecision: ({ choice }) => {
     const decision = settled(QUESTION, choice);
     void change({ decisions: decision.awaitsUser ? [decision] : [] });
+    if (!decision.awaitsUser) void finishJob();
     return Promise.resolve({ ok: true, seq: 0, decision });
   },
   updateProfile: ({ changes }) => {

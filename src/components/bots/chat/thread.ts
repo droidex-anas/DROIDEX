@@ -106,6 +106,13 @@ function isForYou(row: TranscriptEvent): boolean {
 
 const LOOKS_UP = new Set<ToolCat>(['read', 'search', 'web']);
 
+/** A step of its own that needs your yes stops it until you answer, after "Later" too. A question does not. */
+export const holdsTurn = ({ subject, commitmentId }: BotDecisionView) =>
+  subject.kind === 'native-permission' && !commitmentId;
+
+/** Steps can follow each other in a blink, so what shows it at one changes only for a step that lasts. */
+export const STEADY_MS = 800;
+
 /**
  * What it is at in the turn under way. A step shows until the next one, so what
  * happens between two of them never does.
@@ -117,9 +124,7 @@ export function doingOf({
   if (!snapshot?.home.busy) return null;
   const row = homeLive.findLast((one) => one.kind === 'tool_call' || isForYou(one));
   if (row && row.kind !== 'tool_call') return 'typing';
-  // Its own request holds the turn until you answer.
-  if (snapshot.decisions.some((decision) => !decision.commitmentId && isOpen(decision)))
-    return null;
+  if (snapshot.decisions.some(holdsTurn)) return null;
   // It thinks over what you said. After words of its own the turn may just be ending.
   if (!row) return snapshot.home.answering ? 'thinking' : null;
   const { cat } = toolMeta(row.toolName, row.toolArgs);

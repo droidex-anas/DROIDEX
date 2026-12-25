@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Search } from '@droidex/icons';
 import { SPRING, TRANSITION } from '../../../lib/motion';
 import { BubbleShell } from './BotBubble';
-import type { Doing } from './thread';
+import { STEADY_MS, type Doing } from './thread';
 
 export const DOING_LABEL: Record<Doing, string> = {
   thinking: 'Thinking',
@@ -46,12 +46,7 @@ export function DoingBubble({ doing, first }: { doing: Doing; first: boolean }) 
   );
 }
 
-const STEADY_MS = 800;
-
-/**
- * Steps can follow each other in a blink, so a mark changes only for one that
- * lasts. Its words show at once, and what came before them does not come back.
- */
+/** A mark changes only for a step that lasts. Its words show at once, and what came before them does not come back. */
 function useSteady(doing: Doing): Doing {
   const [steady, setSteady] = useState(doing);
   if (doing === 'typing' && steady !== doing) setSteady(doing);
