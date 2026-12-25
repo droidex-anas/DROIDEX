@@ -15,7 +15,6 @@ export type FilePresentationKind =
   | 'package'
   | 'config'
   | 'env'
-  | 'image'
   /** Drawn by its FileMark, which knows more kinds than this. */
   | 'other';
 
@@ -110,18 +109,7 @@ const EXTENSIONS: Readonly<Record<string, FilePresentation>> = {
   conf: { kind: 'config', language: 'ini' },
   config: { kind: 'config' },
   xml: { kind: 'config', language: 'markup' },
-  svg: { kind: 'image', language: 'markup' },
-  png: { kind: 'image' },
-  jpg: { kind: 'image' },
-  jpeg: { kind: 'image' },
-  gif: { kind: 'image' },
-  webp: { kind: 'image' },
-  avif: { kind: 'image' },
-  ico: { kind: 'image' },
-  bmp: { kind: 'image' },
-  tif: { kind: 'image' },
-  tiff: { kind: 'image' },
-  heic: { kind: 'image' },
+  svg: { kind: 'other', language: 'markup' },
   csv: { kind: 'other', language: 'csv' },
   tsv: { kind: 'other', language: 'csv' },
 };

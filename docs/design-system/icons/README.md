@@ -41,7 +41,7 @@ Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of
 
 ## Files and folders
 
-A file wears the published mark of its language or tool, so a TypeScript file reads as TypeScript before the name is read. The marks are solid shapes in `languages.tsx`, each in one tone. Any other file wears its format mark: the top of a sheet over the letters of its format (`PDF`, `XLS`, `ZIP`), drawn by `FileMark`. The letters stand under the open sheet, never inside it. A picture, a video and a sound keep their glyph, and a file whose name gives no short format is a plain `File`.
+A file wears the published mark of its language or tool, so a TypeScript file reads as TypeScript before the name is read. The marks are solid shapes in `languages.tsx`, each in one tone. Any other file wears its format mark: the top of a sheet over the letters of its format (`PDF`, `XLS`, `ZIP`), drawn by `FileMark`. The letters stand under the open sheet, never inside it. A video and a sound keep their glyph, a picture has its letters too (`PNG`, `JPG`), and a file whose name gives no short format is a plain `File`.
 
 | Kind | Icon |
 | --- | --- |
@@ -52,15 +52,15 @@ A file wears the published mark of its language or tool, so a TypeScript file re
 | Markdown | `Markdown` |
 | Dockerfile, `.env` | `Docker`, `Dotenv` |
 | Configuration | `SlidersHorizontal` |
-| Picture, video, sound | `Picture`, `Video`, `Music` |
-| PDF, document, sheet, deck, archive, any other format | `FileMark` |
+| Video, sound | `Video`, `Music` |
+| Picture, PDF, document, sheet, deck, archive, any other format | `FileMark` |
 | No format in the name | `File` |
 
 Documents sit on the sheet: a page with one corner cut and no fold line. `FileDiff`, `FileSearch` and `Files` are drawn on it too.
 
 Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft tone so that folders stand apart from files in a tree. Use the separate `FolderPlus` action for Add workspace. Its plus sits in the open corner. Keep the existing tree and workspace glyphs unchanged.
 
-Use `StickyNote` for notes and files without a thumbnail. Keep real previews when available. Use `ImageOff` for an image that failed to load, `Picture` for one image and `Pictures` for a group.
+Use `StickyNote` for notes and files without a thumbnail. Keep real previews when available. `Picture`, a photo print, means images as a kind, and `Pictures` a group of them. An image that is gone or failed to load is `MissingPicture`, a blank print, with words beside it: never a crossed-out icon.
 
 ## Not drawn
 

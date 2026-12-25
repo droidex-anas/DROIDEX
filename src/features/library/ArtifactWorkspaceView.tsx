@@ -15,11 +15,11 @@ import {
   ExternalLink,
   GitBranch,
   GitPullRequest,
-  ImageOff,
   Pin,
   PinOff,
   Trash,
 } from '@droidex/icons';
+import { MissingPicture } from '../../components/files/MissingPicture';
 import type {
   ArtifactContentResponse,
   ArtifactRecord,
@@ -650,7 +650,7 @@ function ImageFullStage({
   if (!imageUrl || failed) {
     return (
       <div className="flex h-96 flex-col items-center justify-center gap-2 text-muted">
-        <ImageOff className="size-10" aria-hidden="true" />
+        <MissingPicture className="size-16" />
         <span className="text-body">Image preview unavailable</span>
       </div>
     );

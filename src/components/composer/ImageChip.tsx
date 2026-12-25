@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Tooltip } from '../ui/Tooltip';
-import { ImageOff, Maximize } from '@droidex/icons';
+import { Maximize } from '@droidex/icons';
+import { MissingPicture } from '../files/MissingPicture';
 import { ChipRemoveButton } from './ChipRemoveButton';
 
 /**
@@ -47,12 +48,15 @@ export function ImageChip({
         >
           {failed ? (
             <span
-              className={`flex h-full w-full flex-col items-center justify-center gap-1 px-2 ${
+              className={`flex h-full w-full flex-col items-center justify-center gap-1.5 px-2 ${
                 hasError ? 'text-danger' : 'text-muted'
               }`}
             >
-              <ImageOff className="size-icon-lg shrink-0" />
-              <span className="max-w-full truncate text-caption">{label}</span>
+              <MissingPicture className="size-14" />
+              <span className="flex max-w-full flex-col text-caption">
+                <span className={`truncate ${hasError ? '' : 'text-primary'}`}>{label}</span>
+                {!hasError && <span>No longer available</span>}
+              </span>
             </span>
           ) : (
             <img

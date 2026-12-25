@@ -142,6 +142,7 @@ const FORMAT_LETTERS: Record<string, string> = {
   markdown: 'MD',
   yaml: 'YML',
   jsonl: 'JSON',
+  jpeg: 'JPG',
 };
 
 /** The letters a file's mark carries, or '' when its name says no short format. */

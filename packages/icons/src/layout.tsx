@@ -313,9 +313,8 @@ export const Type = createIcon(
 export const Picture = createIcon(
   'picture',
   <>
-    <rect x="3" y="4" width="18" height="16" rx="4.5" />
-    <circle cx="8.5" cy="9.5" r="1.55" fill="currentColor" stroke="none" />
-    <path d="m4.5 18.5 8-7.5q2.5-2.25 5 0l3.5 3.5" />
+    <rect x="4" y="3" width="16" height="18" rx="3.5" />
+    <path d="M4.25 15.5h15.5" />
   </>,
 );
 
@@ -591,9 +590,8 @@ export const Pictures = createIcon(
   'pictures',
   <>
     <g transform="rotate(-8 9.5 14)">
-      <rect x="3" y="8" width="13.5" height="12.5" rx="3.5" />
-      <circle cx="7" cy="12" r="1.2" fill="currentColor" stroke="none" />
-      <path d="m4 19 5-4.5q1.75-1.5 3.5 0l3.5 3.25" />
+      <rect x="3.5" y="7" width="12.5" height="14" rx="3" />
+      <path d="M3.75 16.75h12" />
     </g>
     <path d="M8 5q.8-2.5 4-2l6 .8q3.5.5 3 4l-.75 5.5q-.25 1.8-1.25 2.5" />
   </>,

@@ -4,7 +4,8 @@
 // bytes, which older versions may name.
 
 import { useRef, useState } from 'react';
-import { ImageOff, StickyNote, Pencil } from '@droidex/icons';
+import { StickyNote, Pencil } from '@droidex/icons';
+import { MissingPicture } from '../../../components/files/MissingPicture';
 import { cn } from '../../../components/ui/cn';
 import { DropCue } from '../../tabs/TileDropTarget';
 import type { DocumentAsset, OwnedAsset } from '@droidex/protocol';
@@ -176,7 +177,7 @@ export function AssetPicture({ image, className }: { image: KitImage; className?
   if (image.status === 'missing')
     return (
       <span className="flex size-full flex-col items-center justify-center gap-1.5 p-3 text-center text-caption text-muted">
-        <ImageOff aria-hidden className="size-icon-md" />
+        <MissingPicture className="size-control-md" />
         Not in DROIDEX
       </span>
     );

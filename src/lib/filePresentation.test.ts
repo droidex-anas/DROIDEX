@@ -17,7 +17,7 @@ test('resolveFilePresentation maps extensions, special names, and paths to a kin
     ['scripts/release.sh', { kind: 'shell', language: 'bash' }],
     // Compound filenames use the final extension.
     ['archive.spec.ts', { kind: 'typescript', language: 'typescript' }],
-    ['photo.backup.PNG', { kind: 'image' }],
+    ['photo.backup.PNG', { kind: 'other' }],
     ['release.tar.gz', { kind: 'other' }],
     // Special filenames take precedence over their extensions.
     ['package.json', { kind: 'package', language: 'json' }],
@@ -32,7 +32,7 @@ test('resolveFilePresentation maps extensions, special names, and paths to a kin
     ['.gitignore', { kind: 'config' }],
     ['Makefile', { kind: 'config' }],
     // Formats that FileMark draws, known or not.
-    ['design.svg', { kind: 'image', language: 'markup' }],
+    ['design.svg', { kind: 'other', language: 'markup' }],
     ['report.PDF', { kind: 'other' }],
     ['brief.docx', { kind: 'other' }],
     ['budget.xlsx', { kind: 'other' }],

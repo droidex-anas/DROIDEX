@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { CircleCheckFilled, Copy, Crop, Download, ImageOff, Minus, Plus } from '@droidex/icons';
+import { CircleCheckFilled, Copy, Crop, Download, Minus, Plus } from '@droidex/icons';
+import { MissingPicture } from '../files/MissingPicture';
 import { wrapTabFocus } from '../../lib/focusTrap';
 import type { CropRect } from '../../lib/images';
 import { pushEscapeLayer } from '../ui/escapeStack';
@@ -139,7 +140,7 @@ export function ImageLightboxContent({
               e.stopPropagation();
             }}
           >
-            <ImageOff className="size-icon-md" />
+            <MissingPicture className="size-14" />
             <span className="max-w-full truncate text-label text-secondary">{label}</span>
             <span className="text-body text-balance">Image is no longer available</span>
           </div>

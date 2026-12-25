@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { ImageOff } from '@droidex/icons';
+import { MissingPicture } from '../files/MissingPicture';
 import { setRecent } from '../../lib/recentValues';
 import { imageSrc, imageThumbSrc, pathBaseName } from '../../lib/localImage';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
@@ -64,7 +64,7 @@ export function TranscriptImage({
         title={title ?? reference}
         className="my-1 inline-flex max-w-full items-center gap-2 rounded-md bg-elevated/50 px-2 py-1 text-label text-muted"
       >
-        <ImageOff className="size-icon-sm shrink-0" />
+        <MissingPicture className="size-icon-md" />
         <span className="truncate">{label}</span>
       </span>
     );

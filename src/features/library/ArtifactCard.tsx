@@ -3,7 +3,6 @@ import {
   ChatPlus,
   GitBranch,
   GitPullRequest,
-  ImageOff,
   StickyNote,
   DesignCanvasFilled,
   Pin,
@@ -15,6 +14,7 @@ import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { artifactByline } from './artifactByline';
 import { FileMark } from '../../components/files/FileMark';
+import { MissingPicture } from '../../components/files/MissingPicture';
 import { SheetThumbnail } from '../../components/files/SheetThumbnail';
 import { artifactFilename } from './artifactFilename';
 import { LibraryFileThumb } from './LibraryFileThumb';
@@ -307,7 +307,11 @@ function ImageThumbnail({
   if (!imageUrl || failed) {
     return (
       <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-elevated/45 text-muted">
-        {failed ? <ImageOff className="size-icon-lg" /> : <StickyNote className="size-icon-lg" />}
+        {failed ? (
+          <MissingPicture className="size-control-md" />
+        ) : (
+          <StickyNote className="size-icon-lg" />
+        )}
         <span className="text-caption">{ext.replace(/^\./, '') || 'image'}</span>
       </div>
     );

@@ -10,7 +10,6 @@ import {
   Json,
   Markdown,
   Npm,
-  Picture,
   Python,
   ReactMark,
   Rust,
@@ -46,7 +45,6 @@ const LANGUAGES: Partial<Record<FilePresentationKind, [IconComponent, string]>> 
   package: [Npm, 'text-danger'],
   env: [Dotenv, 'text-warning'],
   config: [SlidersHorizontal, 'text-muted'],
-  image: [Picture, 'text-accent'],
 };
 
 export function FileTypeIcon({

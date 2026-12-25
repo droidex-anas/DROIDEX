@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ImageOff } from '@droidex/icons';
+import { MissingPicture } from '../files/MissingPicture';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { prefersReducedMotion } from '../../lib/motion';
 import { openFiles } from '../../lib/openedFiles';
@@ -205,7 +205,7 @@ function MissingImage({ label, size }: { label: string; size: StripSize }) {
       title={`${label} is no longer available`}
       className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-text/5 px-2 text-muted ${SQUARE_TILE[size]}`}
     >
-      <ImageOff className="size-icon-md shrink-0" />
+      <MissingPicture className="size-control-md" />
       <span className="max-w-full truncate text-caption">{label}</span>
     </span>
   );

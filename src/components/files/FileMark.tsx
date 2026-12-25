@@ -12,9 +12,14 @@ const TONE: Partial<Record<FileKind, string>> = {
 
 // These say what they are without letters.
 const GLYPH: Partial<Record<FileKind, IconComponent>> = {
-  image: Picture,
   video: Video,
   audio: Music,
+};
+
+// What a name without a short format leaves.
+const UNNAMED: Partial<Record<FileKind, IconComponent>> = {
+  image: Picture,
+  file: File,
 };
 
 /**
@@ -34,7 +39,7 @@ export function FileMark({
   const { kind } = fileKindInfo(name);
   const label = fileMarkLabel(name);
   const classes = cn('shrink-0', TONE[kind] ?? 'text-muted', large && 'size-control-md', className);
-  const Glyph = GLYPH[kind] ?? (label ? null : kind === 'file' ? File : FileText);
+  const Glyph = GLYPH[kind] ?? (label ? null : (UNNAMED[kind] ?? FileText));
   if (Glyph) return <Glyph className={classes} {...rest} />;
   return (
     <svg
