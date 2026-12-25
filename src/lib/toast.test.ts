@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { closeToast, dismissToast, pushToast, setStandingToast, subscribeToasts } from './toast';
+import {
+  closeToast,
+  dismissChatCards,
+  dismissToast,
+  pushChatCard,
+  pushToast,
+  setStandingToast,
+  subscribeToasts,
+} from './toast';
 
 test('subscribers see pushes and targeted dismissals until they unsubscribe', () => {
   const snapshots: { id: number; message: string; variant: string; ttl: number }[][] = [];
@@ -59,4 +67,25 @@ test('a standing toast changes in place, and stays closed until its state change
   assert.deepEqual(shown, []);
   assert.equal(closed, 1);
   unsubscribe();
+});
+
+test('more news from a chat changes its card in place, and a card that waits for you stays', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let cards: { id: number; body?: string }[] = [];
+  t.after(
+    subscribeToasts((toasts) => {
+      cards = toasts.flatMap(({ id, chat }) => (chat ? [{ id, body: chat.body }] : []));
+    }),
+  );
+  const news = { appSessionId: 'c1', from: { provider: 'droid' }, open: () => {} } as const;
+
+  pushChatCard('Chat', { ...news, body: 'On it.' });
+  const [{ id }] = cards;
+  pushChatCard('Chat', { ...news, body: 'Merge it?', status: 'input' });
+  assert.deepEqual(cards, [{ id, body: 'Merge it?' }]);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(cards, [{ id, body: 'Merge it?' }]);
+
+  dismissChatCards(({ appSessionId }) => appSessionId === 'c1');
+  assert.deepEqual(cards, []);
 });

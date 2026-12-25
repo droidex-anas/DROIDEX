@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
+/** Names the bot's chat among the app's own, on a card or a notification about it. */
+export const BOT_CHAT = 'droidex-bot';
+
 // Whether the bot's chat fills the main pane. Kept apart from the chat itself
 // so the shell can read it without loading the chat.
 let chatOpen = false;

@@ -1,9 +1,18 @@
-const { Notification } = require('electron');
+const { nativeImage, Notification } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { getAppIconMode, resolveAppIconFile } = require('./appIcon.cjs');
 const { showDesktopNotification } = require('./notifications.cjs');
 const { isRemoteSender } = require('./remoteDesktop.cjs');
+
+const MAX_PICTURE_CHARS = 1024 * 1024;
+
+function pictureFrom(dataUrl) {
+  if (typeof dataUrl !== 'string' || dataUrl.length > MAX_PICTURE_CHARS) return null;
+  if (!dataUrl.startsWith('data:image/png;base64,')) return null;
+  const picture = nativeImage.createFromDataURL(dataUrl);
+  return picture.isEmpty() ? null : picture;
+}
 
 function registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivation }) {
   // OS finish/status banners. silent=false plays the system notification sound.
@@ -28,7 +37,7 @@ function registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivat
       title,
       body,
       silent,
-      ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
+      icon: pictureFrom(payload.picture) ?? (fs.existsSync(iconPath) ? iconPath : undefined),
       // Queue first so focus/show handlers can re-send if this IPC is dropped.
       onActivate: () => notificationActivation.queueNotificationSessionOpen(appSessionId),
     });

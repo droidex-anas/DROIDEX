@@ -4,22 +4,17 @@ import { bot, useBot } from '../../features/bot/bot';
 import { BotClientError } from '../../features/bot/client';
 import { useStoreSelector } from '../../hooks/useStore';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
-import { notify } from '../../lib/desktop';
-import {
-  isAppInForeground,
-  loadFinishNotificationSettings,
-  notificationSnippet,
-} from '../../lib/finishNotifications';
+import { isAppInForeground } from '../../lib/finishNotifications';
 import { getLocalStorage } from '../../lib/localStorage';
-import { markdownToPlainText } from '../../lib/markdownText';
 import { accountUsage, type AccountUsage } from './accounts';
 import { isBotChatOpen, onBotChatOpen } from './botChatOpen';
+import { BotNewsTeller } from './BotNewsTeller';
 import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
 import { reactBot } from './botReactions';
 import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
 import { BOT_ID } from './chat/botUi';
 import { sameLook } from './chat/curatedLooks';
-import { doingOf, isOpen, STEADY_MS, type Doing } from './chat/thread';
+import { doingOf, STEADY_MS, type Doing } from './chat/thread';
 import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
 const READ_KEY = 'droidex-bot-read-up-to';
@@ -35,13 +30,18 @@ export default function BotHost({ welcome }: { welcome: boolean }) {
   const { on } = useBotStatus();
   useFindBot();
   useEffect(followStatus, []);
-  useEffect(tellWhenAway, []);
   useEffect(keepUsageFresh, []);
   // Its chat is at hand before you first press its row.
   useEffect(() => {
     if (on) preloadLazySurface('botChat');
   }, [on]);
-  return on && welcome ? <BotWelcomeLayer /> : null;
+  if (!on) return null;
+  return (
+    <>
+      <BotNewsTeller />
+      {welcome && <BotWelcomeLayer />}
+    </>
+  );
 }
 
 /** Without Bot turned on, the sidecar says so and nothing of it shows. */
@@ -111,6 +111,7 @@ function followStatus(): () => void {
       on: true,
       met: hasMet(snapshot),
       name: nameOf(snapshot),
+      chat: snapshot.home.activeAppSessionId,
       // The same face keeps its identity, so nothing that draws it starts over.
       look: sameLook(look, previous.look) ? previous.look : look,
       mood,
@@ -171,33 +172,4 @@ function keepUsageFresh(): () => void {
     clearInterval(timer);
     window.removeEventListener('focus', again);
   };
-}
-
-/** Its texts and requests as notifications, by the same settings as finished chats. */
-function tellWhenAway(): () => void {
-  let heard = bot.getState();
-  return bot.subscribe(() => {
-    const before = heard;
-    heard = bot.getState();
-    if (!heard.snapshot || !before.snapshot || !before.homeLoaded) return;
-    const said = heard.homeMessages.at(-1);
-    const texted =
-      said?.kind === 'bot' && !before.homeMessages.some(({ id }) => id === said.id)
-        ? said.text
-        : null;
-    const known = before.snapshot.decisions;
-    const asks = heard.snapshot.decisions.some(
-      (decision) => isOpen(decision) && !known.some(({ id }) => id === decision.id),
-    );
-    if (texted === null && !asks) return;
-    const settings = loadFinishNotificationSettings();
-    if (!settings.enabled || isAppInForeground()) return;
-    notify(
-      nameOf(heard.snapshot),
-      texted === null
-        ? 'It needs your answer before it goes on.'
-        : notificationSnippet(markdownToPlainText(texted)),
-      { silent: !settings.playSound },
-    ).catch(() => undefined);
-  });
 }

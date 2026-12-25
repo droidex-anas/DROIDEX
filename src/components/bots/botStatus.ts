@@ -13,6 +13,8 @@ export interface BotStatus {
   /** You have been through the welcome. */
   met: boolean;
   name: string;
+  /** The chat behind its own, which names its page in the browser. */
+  chat: string | undefined;
   look: BotLook;
   mood: BotMood;
   /** What it texted you since you last had its chat open. */
@@ -26,6 +28,7 @@ let status: BotStatus = {
   on: false,
   met: false,
   name: 'Bot',
+  chat: undefined,
   look: CURATED_LOOKS[0],
   mood: 'asleep',
   unread: 0,

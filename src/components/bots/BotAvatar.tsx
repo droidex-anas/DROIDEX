@@ -55,6 +55,8 @@ export interface BotAvatarProps {
   interactive?: boolean;
   /** Eyes follow the pointer when it comes near. */
   followPointer?: boolean;
+  /** Gets its drawing once every picture in it shows. */
+  onDrawn?: (drawing: SVGSVGElement) => unknown;
 }
 
 /** Kept while nothing about it changes: a chat holds one for every run of texts. */
@@ -68,6 +70,7 @@ export const BotAvatar = memo(function BotAvatar({
   badge = true,
   interactive = false,
   followPointer = true,
+  onDrawn,
 }: BotAvatarProps) {
   const id = useId();
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -83,6 +86,11 @@ export const BotAvatar = memo(function BotAvatar({
   const art = plushArt(look, size);
   // The last body that could be drawn whole stays on until the next one can.
   const [shown, setShown] = useState<PlushArt | null>(null);
+  const drawingRef = useRef<SVGSVGElement>(null);
+  const isDrawn = shown?.id === art.id;
+  useEffect(() => {
+    if (isDrawn && drawingRef.current) onDrawn?.(drawingRef.current);
+  }, [isDrawn, onDrawn]);
   const bodies = shown && shown.id !== art.id ? [shown, art] : [art];
   const beads = beadScale(size);
   const detailed = size >= DETAIL_SIZE;
@@ -104,7 +112,7 @@ export const BotAvatar = memo(function BotAvatar({
       data-paused={visible ? undefined : true}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+      <svg ref={drawingRef} viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
         <defs>
           <FacePaints id={id} scale={beads} />
         </defs>
