@@ -9,7 +9,7 @@ import type { SessionSummary, SuggestedTask } from '@droidex/protocol';
 import { HistoryIndexDatabase } from '../../historyIndexDatabase.js';
 import { sqliteFts5UnavailableSkipReason } from '../../historySearchSchema.js';
 import { openTasks, settledTasks, type TaskEvidence } from './reconcileTasks.js';
-import { IdeaReader } from './IdeaReader.js';
+import { IdeaReader, type IdeaReaderHost } from './IdeaReader.js';
 import { SuggestedTasks } from './SuggestedTasks.js';
 import type { TypedPromptsOf } from './typedMessages.js';
 
@@ -156,17 +156,8 @@ test('an idea is noted once, waits a day, and goes when it is passed over', asyn
     `<idea message="${String(message)}"><title>${title}</title><said>${said}</said><since>none</since><state>${state}</state></idea>`;
   const reader = new IdeaReader(
     {
+      ...readerHost(chats, history),
       settings: () => ({ taskSearch }),
-      asks: () => ({ provider: 'claude' }),
-      wants: () => true,
-      history: () => history,
-      whenHistoryKnown: async () => undefined,
-      liveSessionFile: () => undefined,
-      chats: () => chats,
-      organization: () => undefined,
-      isOwnChat: () => true,
-      isAutomationRun: () => Promise.resolve(false),
-      pullRequests: () => [],
       ask: (_provider, { prompt }) => {
         asked.push(prompt);
         if (prompt.includes('<message')) {
@@ -220,6 +211,65 @@ test('an idea is noted once, waits a day, and goes when it is passed over', asyn
     tasks.started(chats[1].appSessionId, 'And the footer');
   }
   assert.deepEqual(shown(), []);
+});
+
+test('a prompt an agent still works on is left for the next pass', async (t) => {
+  const home = homeFor(t);
+  const now = Date.now();
+  const chats = [
+    writeChat(home, 'shop', 'Rename the pier page.', { at: now - 2 * DAY }),
+    writeChat(home, 'shop', 'Look at the footer.', { at: now - 3_000 }),
+    writeChat(home, 'shop', 'Fix the cart. Maybe add coupons.', { at: now - 2_000 }),
+    writeChat(home, 'shop', 'Check the shipping page.', { at: now - 1_000 }),
+  ];
+  const { tasks, history, close } = await openSuggestions(home, 'index', chats);
+  t.after(close);
+  // The first has run for so long that it holds nothing back.
+  const working = [chats[0].appSessionId, chats[2].appSessionId];
+  const read: string[][] = [];
+  const reader = new IdeaReader(
+    {
+      ...readerHost(chats, history),
+      settings: () => ({ taskSearch: 'daily' }),
+      isChatWorking: (id) => working.includes(id),
+      ask: (_provider, { prompt }) => {
+        // Its turn ends while the pass runs, and nothing else happens there later.
+        t.mock.timers.tick(1_000);
+        chats[2].updatedAt = Date.now();
+        t.mock.timers.tick(1_000);
+        read.push([...prompt.matchAll(/^User: (.*)$/gm)].map(([, text]) => text));
+        return Promise.resolve({ text: 'NONE', tokens: 1 });
+      },
+    },
+    tasks,
+  );
+  t.after(() => {
+    reader.close();
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: now + 1_000 });
+  await reader.look();
+  assert.deepEqual(read, [['Rename the pier page.', 'Look at the footer.']]);
+
+  t.mock.timers.tick(DAY);
+  await reader.look();
+  assert.deepEqual(read[1], ['Fix the cart. Maybe add coupons.', 'Check the shipping page.']);
+});
+
+const readerHost = (
+  chats: SessionSummary[],
+  history: ReturnType<IdeaReaderHost['history']>,
+): Omit<IdeaReaderHost, 'settings' | 'ask'> => ({
+  asks: () => ({ provider: 'claude' }),
+  wants: () => true,
+  history: () => history,
+  whenHistoryKnown: async () => undefined,
+  liveSessionFile: () => undefined,
+  chats: () => chats,
+  organization: () => undefined,
+  isOwnChat: () => true,
+  isChatWorking: () => false,
+  isAutomationRun: () => Promise.resolve(false),
+  pullRequests: () => [],
 });
 
 /** A home folder of the test's own, where the index finds only the chats written there. */

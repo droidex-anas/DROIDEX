@@ -11,7 +11,7 @@ import { HABIT_INSTRUCTIONS, habitPrompt, habitsIn } from './habitQuestion.js';
 
 export interface HabitLearnerHost extends Omit<
   IdeaReaderHost,
-  'settings' | 'wants' | 'pullRequests' | 'asks' | 'isAutomationRun'
+  'settings' | 'wants' | 'pullRequests' | 'asks' | 'isChatWorking' | 'isAutomationRun'
 > {
   /** The model the user picked, or a small one, of this chat's harness if there is a chat. */
   asks: (chat: SessionSummary | undefined) => AskedModel | undefined;

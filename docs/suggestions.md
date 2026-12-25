@@ -99,7 +99,7 @@ Only chats DROIDEX ran for the user name tasks for the ledger. Project workers, 
 
 ### Forgotten ideas
 
-Off until the user picks Daily or Weekly in Settings, because it spends tokens while nobody is looking. `IdeaReader.ts` checks every ten minutes whether a repository is due: its last pass is a day or a week old, and there is something new to read or an idea that has waited. A pass that fails is not tried again before the next one is due. It works beside agents, because some people always have one running. What was read is not read twice.
+Off until the user picks Daily or Weekly in Settings, because it spends tokens while nobody is looking. `IdeaReader.ts` checks every ten minutes whether a repository is due: its last pass is a day or a week old, and there is something new to read or an idea that has waited. A pass that fails is not tried again before the next one is due. It works beside agents, because some people always have one running. It stops at the first prompt an agent is still working on, because the reply may yet do what the prompt mentions, and reads on from there next time. A turn that has run for a day no longer holds it up. What was read is not read twice.
 
 A pass asks two kinds of question (`ideaQuestions.ts`), both without tools:
 

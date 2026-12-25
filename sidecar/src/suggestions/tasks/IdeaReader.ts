@@ -43,6 +43,8 @@ export interface IdeaReaderHost
   settings: () => Pick<SuggestionSettings, 'taskSearch'>;
   /** The model the user chose, or a small one that is signed in. */
   asks: () => AskedModel | undefined;
+  /** Its turn or a subagent of it still runs, so its last reply is not whole yet. */
+  isChatWorking: (appSessionId: string) => boolean;
   /** Nobody typed what a schedule sends. */
   isAutomationRun: (appSessionId: string) => Promise<boolean>;
   ask: (
@@ -102,6 +104,8 @@ export class IdeaReader {
     if (taskSearch === 'off' || !model || this.running) return;
     const workspace = this.nextDue(PERIOD[taskSearch]);
     if (!workspace) return;
+    // What a chat does from here on is for the next pass.
+    const startedAt = Date.now();
     const running = (this.running = new AbortController());
     const signal = AbortSignal.any([running.signal, AbortSignal.timeout(TAKES_AT_MOST)]);
     let tokens = 0;
@@ -118,13 +122,13 @@ export class IdeaReader {
     };
     try {
       await this.host.whenHistoryKnown();
-      await this.findIdeas(workspace, ask, signal);
+      await this.findIdeas(workspace, startedAt, ask, signal);
       await this.writeUp(workspace, ask);
-      this.tasks.saveIdeaReading(workspace, { finishedAt: Date.now() });
+      this.tasks.saveIdeaReading(workspace, { lookedAt: startedAt });
     } catch (error) {
       if (running.signal.aborted) return;
       // Not paid for again before the next one is due.
-      this.tasks.saveIdeaReading(workspace, { finishedAt: Date.now() });
+      this.tasks.saveIdeaReading(workspace, { lookedAt: startedAt });
       console.error(`Could not read for ideas: ${errMsg(error)}`);
     } finally {
       this.running = undefined;
@@ -136,10 +140,10 @@ export class IdeaReader {
     const now = Date.now();
     const chats = ownChats(this.host, now - LOOK_BACK);
     return [...new Set(chats.map((chat) => workspaceOf(chat.cwd)))].find((workspace) => {
-      const { finishedAt } = this.tasks.ideaReading(workspace);
-      if (now - finishedAt < period || !this.host.wants(workspace) || !existsSync(workspace))
+      const { lookedAt } = this.tasks.ideaReading(workspace);
+      if (now - lookedAt < period || !this.host.wants(workspace) || !existsSync(workspace))
         return false;
-      const since = finishedAt || now - READS_BACK;
+      const since = lookedAt || now - READS_BACK;
       return (
         chats.some((chat) => chat.updatedAt > since && workspaceOf(chat.cwd) === workspace) ||
         this.waiting(workspace).length > 0
@@ -158,10 +162,11 @@ export class IdeaReader {
   /** Notes the ideas in what was typed since last time. */
   private async findIdeas(
     workspace: string,
+    startedAt: number,
     ask: (instructions: string, prompt: string) => Promise<string>,
     signal: AbortSignal,
   ): Promise<void> {
-    const since = Math.max(this.tasks.ideaReading(workspace).readTo, Date.now() - READS_BACK);
+    const since = Math.max(this.tasks.ideaReading(workspace).readTo, startedAt - READS_BACK);
     const chats: SessionSummary[] = [];
     for (const chat of ownChats(this.host, since))
       if (
@@ -169,6 +174,9 @@ export class IdeaReader {
         !(await this.host.isAutomationRun(chat.appSessionId))
       )
         chats.push(chat);
+    const working = new Set(
+      chats.map(({ appSessionId }) => appSessionId).filter((id) => this.host.isChatWorking(id)),
+    );
     const briefed = this.tasks.chatsOpenedWithBrief();
     const wanted = chats.map(({ appSessionId }) => ({
       appSessionId,
@@ -177,7 +185,7 @@ export class IdeaReader {
     }));
     const typed = (await typedIn(this.host, chats, wanted, signal)) ?? [];
     signal.throwIfAborted();
-    for (const messages of inReadings(typed)) {
+    for (const messages of inReadings(untilUnfinished(typed, working, startedAt))) {
       const askedAt = Date.now();
       const known = this.tasks.standing(workspace);
       const answer = await ask(
@@ -262,6 +270,24 @@ export class IdeaReader {
       else this.tasks.settle(workspace, [idea.key], askedAt);
     }
   }
+}
+
+/**
+ * Up to the first prompt an agent still works on, whose reply may yet do what it
+ * mentions. The rest is read next time. A turn that has run for a day holds
+ * nothing back, or a chat that never rests would stop the reading for good.
+ */
+function untilUnfinished(
+  messages: readonly TypedMessage[],
+  working: ReadonlySet<string>,
+  startedAt: number,
+): TypedMessage[] {
+  const lastTyped = new Map<string, number>();
+  for (const { appSessionId, ts } of messages)
+    if (working.has(appSessionId) && ts < startedAt) lastTyped.set(appSessionId, ts);
+  const unfinished = [...lastTyped.values()].filter((ts) => ts > startedAt - DAY);
+  const end = Math.min(startedAt, ...unfinished);
+  return messages.filter(({ ts }) => ts < end);
 }
 
 /** Cut where one question is full, oldest first. */
