@@ -300,8 +300,10 @@ async function resolveViewerLogin(dir, runGh) {
     return cachedViewer.login;
   const user = await runGh(dir, ['api', 'user', '--jq', '.login']);
   const login = user.code === 0 ? String(user.stdout || '').trim() || null : null;
-  if (login && runGh === gh) cachedViewer = { login, at: Date.now() };
-  return login;
+  if (runGh !== gh) return login;
+  if (login) cachedViewer = { login, at: Date.now() };
+  // One failed poll does not forget who is signed in.
+  return login ?? cachedViewer?.login ?? null;
 }
 
 async function listPrs(dir, { state = 'open', limit = 50 } = {}, runGh = gh) {

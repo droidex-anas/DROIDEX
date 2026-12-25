@@ -411,7 +411,6 @@ function hex(color, opacity) {
   return `#${channel(color.r)}${channel(color.g)}${channel(color.b)}${alpha < 1 ? channel(alpha) : ''}`;
 }
 
-/** The response's bytes, or null once they pass the canvas's image limit. */
 // Each key's file, in order. A key with no address (an empty vector renders
 // nothing) or with a huge file is left out.
 async function* downloads(request, keys, urls, signal) {
@@ -427,6 +426,7 @@ async function* downloads(request, keys, urls, signal) {
   }
 }
 
+/** The response's bytes, or null once they pass the canvas's image limit. */
 async function download(request, url, signal) {
   const response = await call(request, url, { signal });
   if (!response.ok || !response.body) throw unreachable();
