@@ -18,7 +18,7 @@ import type { ProviderSession } from '../providers/session.js';
 import type { TypedTurn } from '../PrimaryTurnState.js';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
-import { EVENTS_READ, exchangesIn, type Exchange } from './exchanges.js';
+import { EVENTS_READ, exchangesIn, lastExchangeIn } from './exchanges.js';
 import { predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
@@ -34,6 +34,9 @@ interface OpenChat {
 
 type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
 
+// Someone looking through old chats is not about to go on with them.
+const READ_BACK_MS = 3 * 24 * 60 * 60 * 1_000;
+
 export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
   Omit<LearningPassHost, 'mayRead'> &
   Pick<IdeaReaderHost, 'isAutomationRun'> & {
@@ -41,8 +44,8 @@ export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
     isReady: (provider: AnsweringProvider) => boolean;
     /** The newest events of a chat's transcript, oldest first. */
     transcriptTail: (appSessionId: string, limit: number) => Promise<TranscriptEvent[]>;
-    /** The user has this chat, and its composer, in front of them. */
-    isInFront: (appSessionId: string) => boolean;
+    /** The chats the user has, with their composers, in front of them. */
+    inFront: () => readonly string[];
   };
 
 /** Everything DROIDEX takes from the user's chats to suggest or remember, and the switches for it. */
@@ -51,7 +54,8 @@ export class Suggestions {
   // Chats whose composer already holds something.
   private readonly drafting = new Set<string>();
   private readonly predictions = new PromptPredictions({
-    isInFront: (appSessionId) => this.host.isInFront(appSessionId),
+    inFront: () => this.host.inFront().filter((appSessionId) => !this.drafting.has(appSessionId)),
+    readBack: (appSessionId) => this.readBack(appSessionId),
     publish: (appSessionId, prediction) => {
       this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
     },
@@ -92,10 +96,11 @@ export class Suggestions {
         this.predictions.drop(command.appSessionId);
         return;
       case 'suggestions.drafting':
-        if (command.drafting) {
-          this.drafting.add(command.appSessionId);
-          this.predictions.drop(command.appSessionId);
-        } else this.drafting.delete(command.appSessionId);
+        if (command.drafting) this.drafting.add(command.appSessionId);
+        else {
+          this.drafting.delete(command.appSessionId);
+          this.predictions.inFrontChanged();
+        }
         return;
       case 'suggestions.configure': {
         const { tasks, taskSearch, taskSearchModel, ...predictions } = command.change;
@@ -112,7 +117,7 @@ export class Suggestions {
         if (Object.keys(predictions).length === 0) return;
         const saved = this.settings.change(predictions);
         // Those on their way or still to come would ask the model that was just switched off.
-        this.predictions.dropAll();
+        this.predictions.startOver();
         this.announce();
         await saved;
         return;
@@ -121,7 +126,7 @@ export class Suggestions {
         const workspace = workspaceOf(command.cwd);
         const others = this.settings.current.leftOut.filter((other) => other !== workspace);
         this.learning.interrupt();
-        this.predictions.dropAll();
+        this.predictions.startOver();
         await this.changeAndForget({ leftOut: command.leftOut ? [...others, workspace] : others });
         return;
       }
@@ -178,6 +183,8 @@ export class Suggestions {
       } else this.learning.chatSettled();
     }
     if (event.type === 'pr_watch.updated') this.tasks.pullRequestsChanged();
+    // Automatic had no harness to ask before this.
+    if (event.type === 'provider.status') this.inFrontChanged();
   }
 
   /** The user's prompt is on its way, and the turn may take a while to start. */
@@ -198,8 +205,8 @@ export class Suggestions {
     isAnswered: boolean,
     turn: AnsweredTurn | undefined,
   ): void {
-    const guess = isAnswered ? this.guessFor(summary, turn) : undefined;
-    if (guess) void this.predictions.turnAnswered(summary.appSessionId, guess);
+    if (isAnswered)
+      void this.predictions.turnAnswered(summary.appSessionId, this.guessFor(summary, turn));
     this.tasks.turnEnded(summary, session.providerSessionId);
   }
 
@@ -217,7 +224,11 @@ export class Suggestions {
 
   /** The user came to a chat or left one. */
   inFrontChanged(): void {
-    this.predictions.inFrontChanged();
+    const arrive = () => {
+      this.predictions.inFrontChanged();
+    };
+    // Without a history the replies of this run still get theirs.
+    void this.host.whenHistoryKnown().then(arrive, arrive);
   }
 
   /** The one the user chose, or else a small one: of this harness if it has one, or of another that is signed in. */
@@ -229,26 +240,41 @@ export class Suggestions {
     return provider && { provider };
   }
 
-  private guessFor(chat: SessionSummary, turn: AnsweredTurn | undefined): Guess | undefined {
-    // A Project works through its own chats, and who is typing knows what to say.
+  /** A reply from before the app started, or before a setting changed. */
+  private readBack(appSessionId: string): Guess | undefined {
+    const chat = this.host.chat(appSessionId);
+    if (!chat || chat.streaming || chat.phase === 'failed') return undefined;
+    return Date.now() - chat.updatedAt < READ_BACK_MS ? this.guessFor(chat) : undefined;
+  }
+
+  /** Without a turn the user typed, the chat itself says what they asked for last. */
+  private guessFor(chat: SessionSummary, turn?: AnsweredTurn): Guess | undefined {
+    // A Project works through its own chats.
     if (!this.settings.current.predictions || chat.projectTools) return undefined;
-    if (this.drafting.has(chat.appSessionId)) return undefined;
+    if (!turn?.prompt && !this.host.isOwnChat(chat)) return undefined;
     const model = this.modelFor(this.settings.current.predictionModel, chat.provider);
     // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
     const workspace = workspaceOf(chat.cwd);
-    if (!model || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspace)) return undefined;
-    const prompt = userPromptDisplay(turn.prompt).text;
-    const reply = turn.reportReply;
-    // The model may belong to another company than the chat's own.
-    if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
+    if (!model || this.isLeftOut(workspace)) return undefined;
     const { provider, modelId, effort } = model;
     return async (signal) => {
       try {
+        // A typed turn can do without what came earlier when the transcript cannot be read.
+        const events = await this.host
+          .transcriptTail(chat.appSessionId, EVENTS_READ)
+          .catch(() => []);
+        const last = turn?.prompt
+          ? { prompt: userPromptDisplay(turn.prompt).text, reply: turn.reportReply }
+          : lastExchangeIn(events);
+        // The model may belong to another company than the chat's own.
+        if (!last?.reply || mayHoldSecret(last.prompt) || mayHoldSecret(last.reply))
+          return undefined;
+        if (!turn?.prompt && (await this.host.isAutomationRun(chat.appSessionId))) return undefined;
         const question = {
           cwd: provider === chat.provider ? workspace : tmpdir(),
           modelId,
           effort,
-          ...predictionQuestion(provider, { prompt, reply }, await this.earlierIn(chat)),
+          ...predictionQuestion(provider, last, exchangesIn(events).slice(0, -1)),
         };
         return predictionIn((await this.host.ask(provider, question, signal)).text);
       } catch (error) {
@@ -259,12 +285,6 @@ export class Suggestions {
         return { outcome: 'failed', ...(isKnown && { reason: failure.summary }) };
       }
     };
-  }
-
-  /** The chat before its last exchange. A guess can do without when its transcript cannot be read. */
-  private async earlierIn({ appSessionId }: SessionSummary): Promise<Exchange[]> {
-    const events = await this.host.transcriptTail(appSessionId, EVENTS_READ).catch(() => []);
-    return exchangesIn(events).slice(0, -1);
   }
 
   /** A repository inside a skipped folder is skipped with it. */

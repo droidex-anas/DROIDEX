@@ -6,7 +6,7 @@ const SCROLLBAR_LINGER_MS = 800;
 // Marks `element` with `data-scrolling` while it moves, which reveals its
 // scrollbar thumb (index.css). The attribute is written straight to the
 // element: a scroll must never re-render what it is scrolling.
-export function trackScrolling(element: HTMLElement): () => void {
+function trackScrolling(element: HTMLElement): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active = false;
   const onScroll = () => {
