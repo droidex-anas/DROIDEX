@@ -460,6 +460,8 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     at,
     text: z.string(),
     delivery: z.enum(BOT_RECEIPT_STATES),
+    /** When Bot took it in. */
+    readAt: at.optional(),
     /** Bot's reaction to it. */
     reaction: reactionSchema.optional(),
   }),

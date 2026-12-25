@@ -43,7 +43,9 @@ export function markDelivery(
   delivery: BotReceiptState,
 ): void {
   for (const message of draft.conversation) {
-    if (message.kind === 'user' && messageIds.has(message.id)) message.delivery = delivery;
+    if (message.kind !== 'user' || !messageIds.has(message.id)) continue;
+    message.delivery = delivery;
+    if (delivery === 'delivered') message.readAt = Date.now();
   }
 }
 

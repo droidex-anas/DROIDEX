@@ -118,6 +118,8 @@ test('Home streams become whole messages in the conversation, which survives a r
       : [],
   );
   assert.deepEqual(deliveries, ['queued', 'delivered']);
+  const sent = messages.find((message) => message.kind === 'user' && message.text !== 'Hello');
+  assert.ok(sent?.kind === 'user' && sent.readAt !== undefined && sent.readAt >= sent.at);
 
   const reopened = await h.open();
   assert.deepEqual(new BotRuntime(reopened, h.host).homeMessages().messages, messages);
