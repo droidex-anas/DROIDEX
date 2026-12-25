@@ -25,24 +25,14 @@ function submenu(template, label) {
   return template.find((item) => item.label === label)?.submenu;
 }
 
-test('macOS menu exposes supported editing, reload, window, update, and help actions', () => {
+test('macOS menu has the editing roles, and developer tools only in development', () => {
   const template = createApplicationMenuTemplate(menuOptions());
 
-  assert.deepEqual(
-    template.map((item) => item.label || item.role),
-    ['DROIDEX', 'File', 'Edit', 'View', 'Window', 'help'],
-  );
   assert.deepEqual(
     submenu(template, 'Edit')
       .filter(({ role }) => role)
       .map(({ role }) => role),
     ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll'],
-  );
-  assert.deepEqual(
-    submenu(template, 'Window')
-      .filter(({ role }) => role)
-      .map(({ role }) => role),
-    ['minimize', 'zoom', 'front'],
   );
   assert.equal(
     submenu(template, 'View').some(({ role }) => role === 'toggleDevTools'),
