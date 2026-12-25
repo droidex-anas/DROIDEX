@@ -33,10 +33,12 @@ import {
 import { activeTabDraft, loadTabStrip } from '../features/tabs/tabStorage';
 import {
   activeProduct,
+  chatsOnScreen,
   fillsTab,
   isChatInView,
   newDraft,
   reduceTabStrip,
+  selectedChats,
   withoutChats,
   withoutOtherTabsShowing,
   type ProductMode,
@@ -162,7 +164,7 @@ import {
   withInactiveTranscriptTileVisits,
   type SessionsAction,
 } from './storeSessions';
-import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
+import { closeLiveChat, withChatsSeen, withTilesSeen } from './storeSessionNavigation';
 import { withoutKey } from '../lib/records';
 import { reduceSessionChildren } from './storeSessionChildren';
 import { reduceStoreActionBatch } from './storeActionBatch';
@@ -271,6 +273,8 @@ export interface AppState {
   // its updatedAt (latest model activity) is newer than this. Internal only:
   // surfaced as a bold row in the sidebar, never shown as a timestamp.
   sessionLastSeen: Record<string, number>;
+  // The Bot's chat covers the open chats, so what reaches them is not seen.
+  chatsCovered: boolean;
   // The chat opened with replies its reader had not seen. Its transcript marks
   // where the new replies start until the reader leaves the chat or writes in it.
   unreadMark: UnreadMark | null;
@@ -646,6 +650,7 @@ export type Action =
   // UI
   | { type: 'SET_ACTIVE_SESSION'; id: string | null }
   | { type: 'MARK_ALL_SESSIONS_READ'; seenAt: number }
+  | { type: 'CHATS_COVERED'; covered: boolean; at: number }
   | UtilityPanelsAction
   | { type: 'SET_UTILITY_PANE_EXPANDED'; appSessionId: string | null }
   | { type: 'SET_CANVAS_ATTACHMENT'; appSessionId: string; canvasId: string | null }
@@ -766,6 +771,7 @@ export const initialState: AppState = {
   listConfirmedSessionIds: sessionSnapshot?.listConfirmedSessionIds ?? null,
   activeAppSessionId: persistedUiState.activeAppSessionId ?? null,
   sessionLastSeen: loadSessionLastSeen(),
+  chatsCovered: false,
   unreadMark: null,
   chatMetadata: loadChatMetadata(),
   transcripts: sessionSnapshot?.transcript
@@ -1074,6 +1080,7 @@ type InlineReducerAction = ActionOf<
   | 'CONTEXT_UPDATED'
   | 'SESSION_ERROR'
   | 'MARK_ALL_SESSIONS_READ'
+  | 'CHATS_COVERED'
   | 'SET_CANVAS_ATTACHMENT'
   | 'CANVAS_CHAT_SETTLED'
   | 'SESSION_TRANSCRIPT'
@@ -1548,6 +1555,13 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
         : state;
     case 'MARK_ALL_SESSIONS_READ':
       return reduceMarkAllSessionsRead(state, action);
+    case 'CHATS_COVERED':
+      // The open chats were read until now, and those in sight are read again.
+      return withChatsSeen(
+        { ...state, chatsCovered: action.covered },
+        action.covered ? selectedChats(state) : chatsOnScreen(state),
+        action.at,
+      );
     case 'SET_CANVAS_ATTACHMENT':
       return reduceSetCanvasAttachment(state, action);
     case 'CANVAS_CHAT_SETTLED':
