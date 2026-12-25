@@ -47,6 +47,7 @@ import { sessionResumeId } from '../features/providers/providerIdentity';
 import { formatChord } from '../lib/shortcuts';
 import { WINDOW_CONTROLS_END_PX } from '../lib/windowChrome';
 import { SidebarFooter } from './SidebarFooter';
+import { closeBotChat, useBotChatOpen } from './bots/botChatOpen';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
 import { activeGrid } from '../features/tabs/tabStrip';
@@ -138,9 +139,10 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
     };
   }, [documentVisible]);
 
-  const activity = useSidebarActivity(state, now);
+  // The Bot's chat covers the active one, which then is not the one in front.
+  const activeId = useBotChatOpen() ? null : state.activeAppSessionId;
+  const activity = useSidebarActivity({ ...state, activeAppSessionId: activeId }, now);
   const { preferences, view, statusFor, sectionFor, reasonFor, inScope, changesFor } = activity;
-  const activeId = state.activeAppSessionId;
   const lastSeen = state.sessionLastSeen;
   const chatMetadata = state.chatMetadata;
   const isUnread = useCallback(
@@ -245,6 +247,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
     (appSessionId: string) => {
       dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
       dispatch({ type: 'SELECT_CHILD', selection: null });
+      closeBotChat();
       // Opening a session from the unread-only view drops the filter: the
       // opened session is no longer unread, so keeping it would make the row
       // vanish from under the user.
@@ -271,6 +274,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
   const handleOpenInTab = useCallback(
     (appSessionId: string) => {
       dispatch({ type: 'OPEN_TAB', page: { kind: 'chat', appSessionId } });
+      closeBotChat();
       if (unreadOnly) setUnreadOnly(false);
     },
     [dispatch, unreadOnly],
@@ -335,7 +339,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
         key={m.appSessionId}
         session={m}
         title={chatDisplayTitle(m, chatMetadata[m.appSessionId])}
-        active={state.activeAppSessionId === m.appSessionId}
+        active={activeId === m.appSessionId}
         unread={isUnread(m)}
         running={sessionIsLive(m)}
         agentsWorking={Boolean(state.agentsWorkingByParent[m.appSessionId])}
