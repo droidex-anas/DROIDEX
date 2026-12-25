@@ -24,6 +24,7 @@ import {
 import { Row } from './ui/Row';
 import { Menu } from './ui/Menu';
 import { CountBadge } from './ui/Badge';
+import { closeBotChat, useBotChatOpen } from './bots/botChatOpen';
 import { SidebarNavEditor } from './SidebarNavEditor';
 
 // The names the editor lists; the outside-agent row names the agent waiting.
@@ -62,6 +63,7 @@ export function SidebarNavigation() {
     }),
     (a, b) => a.name === b.name && a.waiting === b.waiting,
   );
+  const botOpen = useBotChatOpen();
   const [layout, setLayout] = useState(loadNavLayout);
   const [editing, setEditing] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -85,6 +87,7 @@ export function SidebarNavigation() {
   const show = (page: ViewPage, navigation: Action, newTab: boolean) => {
     if (newTab) dispatch({ type: 'OPEN_TAB', page });
     dispatch(navigation);
+    closeBotChat();
   };
   const open: Record<NavItem, (newTab: boolean) => void> = {
     'pull-requests': (newTab) => {
@@ -128,7 +131,7 @@ export function SidebarNavigation() {
   return (
     <div ref={rowsRef}>
       {shown.map((item) => {
-        const active = state.mainView === item;
+        const active = !botOpen && state.mainView === item;
         return (
           <Row
             key={item}
@@ -153,7 +156,7 @@ export function SidebarNavigation() {
         aria-expanded={moreOpen}
         // A hidden agent still waiting is not lost behind More.
         trailing={tucked.includes('outside-secrets') ? waitingBadge : undefined}
-        active={tucked.some((item) => state.mainView === item)}
+        active={!botOpen && tucked.some((item) => state.mainView === item)}
         onClick={() => {
           if (editing) setEditing(false);
           else setMoreOpen(!moreOpen);

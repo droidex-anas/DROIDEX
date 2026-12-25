@@ -85,6 +85,7 @@ function reduceSessionUpdated(
   // The active chat is never unread; a tile beside it is read as it changes.
   const seenInTile =
     inView &&
+    !state.chatsCovered &&
     m.appSessionId !== state.activeAppSessionId &&
     m.updatedAt > (state.sessionLastSeen[m.appSessionId] ?? 0);
   const next = {
@@ -257,8 +258,18 @@ function unreadMarkOnOpen(
 ): UnreadMark | null {
   if (!session) return null;
   const lastSeenAt = state.sessionLastSeen[session.appSessionId];
-  if (!sessionIsUnread(session, state.activeAppSessionId, lastSeenAt)) return null;
+  const inFront = state.chatsCovered ? null : state.activeAppSessionId;
+  if (!sessionIsUnread(session, inFront, lastSeenAt)) return null;
   return { appSessionId: session.appSessionId, lastSeenAt, openedAt };
+}
+
+// Responses received while a chat was open count as read once it is left, unless
+// the Bot's chat covered them.
+function seenOnLeaving(state: AppState, now: number): AppState['sessionLastSeen'] {
+  const left = state.activeAppSessionId;
+  return left && Object.hasOwn(state.sessions, left) && !state.chatsCovered
+    ? { ...state.sessionLastSeen, [left]: now }
+    : { ...state.sessionLastSeen };
 }
 
 function reduceSetActiveSession(
@@ -266,14 +277,9 @@ function reduceSetActiveSession(
   action: Extract<SessionsAction, { type: 'SET_ACTIVE_SESSION' }>,
 ): AppState {
   const sessionsById: Partial<AppState['sessions']> = state.sessions;
-  // Stamp "seen now" on both the session being left (so responses received
-  // while it was open count as read) and the one being opened (clears its
-  // unread state immediately).
   const now = Date.now();
-  const sessionLastSeen = { ...state.sessionLastSeen };
-  if (state.activeAppSessionId && sessionsById[state.activeAppSessionId]) {
-    sessionLastSeen[state.activeAppSessionId] = now;
-  }
+  const sessionLastSeen = seenOnLeaving(state, now);
+  // Opening a chat clears its unread state immediately.
   if (action.id) sessionLastSeen[action.id] = now;
   const tabStrip = action.id ? showChat(state, action.id) : showNewChat(state, null);
   let next = invalidateSelectedChildOpening(releaseInactiveSelectedChild(state));
@@ -288,7 +294,7 @@ function reduceSetActiveSession(
     // Coming back to the same chat from Projects or Automations is a new
     // visit: what was new last time has been read.
     unreadMark:
-      action.id === state.activeAppSessionId && state.mainView === 'session'
+      action.id === state.activeAppSessionId && state.mainView === 'session' && !state.chatsCovered
         ? state.unreadMark
         : unreadMarkOnOpen(state, action.id ? sessionsById[action.id] : undefined, now),
     draftChat: null,
@@ -340,18 +346,12 @@ function reduceStartChat(
   action: Extract<SessionsAction, { type: 'START_CHAT' }>,
   reducer: (state: AppState, action: Action) => AppState,
 ): AppState {
-  const sessionsById: Partial<AppState['sessions']> = state.sessions;
   // Design previews run in the laptop's own window, so a Remote browser
   // starts a chat wherever a design would start.
   if (action.canvas && isRemoteClient()) {
     return reducer(state, { type: 'START_CHAT', ...newDraft(state, 'chat') });
   }
-  // Stamp the session being left so model output produced while it was
-  // open doesn't surface as an unread badge after starting a new chat.
-  const sessionLastSeen = { ...state.sessionLastSeen };
-  if (state.activeAppSessionId && sessionsById[state.activeAppSessionId]) {
-    sessionLastSeen[state.activeAppSessionId] = Date.now();
-  }
+  const sessionLastSeen = seenOnLeaving(state, Date.now());
   const next = invalidateSelectedChildOpening(state);
   const draftChat = {
     cwd: action.cwd,

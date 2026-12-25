@@ -18,6 +18,7 @@ import {
   HOVER_SLOT,
   hoverInset,
 } from '../../components/SidebarSessionRow';
+import { closeBotChat, useBotChatOpen } from '../../components/bots/botChatOpen';
 import { SidebarSectionHeading } from '../../components/SidebarSectionHeading';
 import { Expand } from '../../components/SidebarWorkspaceList';
 import { CountBadge } from '../../components/ui/Badge';
@@ -120,6 +121,7 @@ export function SidebarProjects() {
   const [lastRows] = useState(lastSidebarProjectRows);
   const expected = loaded || error ? 0 : lastRows;
   const state = useStoreSelector(selectSidebarState, shallowEqual);
+  const activeProjectId = useBotChatOpen() ? null : state.activeProjectId;
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [menu, setMenu] = useState<RowMenu | null>(null);
@@ -150,6 +152,7 @@ export function SidebarProjects() {
     if (event.button !== 0 && !newTab) return;
     if (newTab) dispatch({ type: 'OPEN_TAB', page: { kind: 'project', projectId } });
     dispatch({ type: 'OPEN_PROJECT', projectId });
+    closeBotChat();
   };
 
   const toggleMenu = (projectId: string, anchor: HTMLElement, anchorPoint?: AnchorPoint) => {
@@ -202,7 +205,7 @@ export function SidebarProjects() {
         <Row
           data-testid="sidebar-project"
           data-project-id={project.id}
-          aria-current={state.activeProjectId === project.id ? 'page' : undefined}
+          aria-current={activeProjectId === project.id ? 'page' : undefined}
           // Needing the user outranks working, as on a chat's row.
           icon={
             waiting > 0 ? (
@@ -251,7 +254,7 @@ export function SidebarProjects() {
               )}
             </span>
           }
-          active={state.activeProjectId === project.id}
+          active={activeProjectId === project.id}
           onClick={click}
           onAuxClick={click}
           onContextMenu={(event) => {
