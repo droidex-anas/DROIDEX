@@ -16,9 +16,13 @@ export function PageWindow({ chat, snapshot }: { chat: string; snapshot: BotSnap
   const field = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const isClosed = browser === undefined;
+  const isYours = browser?.userControl === true;
+  const wasYours = useRef(false);
+  // Closed any sooner, the chat would say for a moment that you still have it.
   useEffect(() => {
-    if (isClosed) closePageWindow();
-  }, [isClosed]);
+    if (isYours) wasYours.current = true;
+    else if (isClosed || wasYours.current) closePageWindow();
+  }, [isYours, isClosed]);
   if (!browser) return null;
   const { browserSessionId, url, viewport, viewportMode, canGoBack = false } = browser;
   const open = () => {

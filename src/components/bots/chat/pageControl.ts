@@ -27,7 +27,7 @@ export function closePageWindow(): void {
   setBotUi({ pageWindow: null });
 }
 
+/** Its window closes by itself once the page is back with the agent. */
 export function handBackPage(chat: string): void {
   setBrowserControl(chat, false);
-  closePageWindow();
 }
