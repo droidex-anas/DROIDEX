@@ -36,7 +36,7 @@ A model the user picks in Settings predicts in every chat instead, whichever har
 
 OpenCode 1 is not offered, because it cannot delete the session. Devin is not either. Its agent always has its tools and starts to use them, and adds about 22,000 tokens of its own to a question. Its one agent without tools, the summarizer, ignores the model it is given.
 
-An empty composer after a reply is often the right answer: after small talk, or a reply that asks what only the user knows, the model is told to say nothing.
+An empty composer after a reply is often the right answer: after small talk, or a reply that asks what only the user knows, the model is told to say nothing. A guess that broke looks the same there, so Settings has one line under the prediction model that says when the last guess was asked for and how it ended: shown, nothing to suggest, too long an answer, no answer within 30 seconds, dropped because the chat went on or a setting changed, or failed. A signed-out harness, a usage limit, a plan that ran out and a crash are named. For any other failure the line only says that it failed, and the harness's own words are in the sidecar's log, because the line must hold nothing of the chat. It is kept in memory only.
 
 Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. MiniMax once claimed on the user's behalf that something was tested, when Droid's agent instructions came along with the question. Droid is now asked with DROIDEX's instruction in their place.
 

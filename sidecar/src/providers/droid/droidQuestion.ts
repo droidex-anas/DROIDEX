@@ -3,7 +3,10 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { factoryReasoningEffort, type FactoryRuntime } from '../../DroidRuntime.js';
 import { mergeModelCatalog } from '../../modelCatalog.js';
+import { extractNotification } from '../../normalize.js';
 import type { ProviderAnswer, ProviderQuestion } from '../session.js';
+import { UsageLimitError } from '../usageLimit.js';
+import { droidSessionNotice } from './droidErrors.js';
 
 const SETTINGS = { hooks: { hooksDisabled: true }, cloudSessionSync: false };
 const LIGHT_EFFORTS = ['none', 'off', 'minimal', 'low'] as const;
@@ -24,6 +27,12 @@ export async function askDroid(
     modelId,
     question: { instructions, settingsPath },
   });
+  // Droid can say that a limit refused the turn only here, and end it as answered.
+  let refusal: UsageLimitError | undefined;
+  const stopNotes = session.onNotification((note) => {
+    const notice = droidSessionNotice(extractNotification(note));
+    if (notice?.kind === 'usage_limit') refusal = new UsageLimitError(notice.detail);
+  });
   try {
     // A session with a name is not sent to a model to be named.
     await session.renameSession({ title: 'Question' });
@@ -43,8 +52,9 @@ export async function askDroid(
       abortSignal: signal,
     })) {
       if (event.type === 'assistant_text_delta') text += event.text;
-      if (event.type === 'error') throw new Error(event.message);
+      if (event.type === 'error') throw refusal ?? new Error(event.message);
       if (event.type !== 'result') continue;
+      if (refusal) throw refusal;
       const used = event.tokenUsage;
       return {
         text,
@@ -56,6 +66,7 @@ export async function askDroid(
     signal.throwIfAborted();
     throw new Error('Droid did not answer.');
   } finally {
+    stopNotes();
     await session.close().finally(() => forgetSessionsIn(cwd));
   }
 }

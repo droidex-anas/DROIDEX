@@ -29,6 +29,17 @@ export interface PredictionModel {
   effort?: ReasoningEffort;
 }
 
+/** How a guess at the next prompt ended. `dropped` is one the chat or a setting overtook. */
+export const GUESS_OUTCOMES = ['shown', 'nothing', 'tooLong', 'late', 'dropped', 'failed'] as const;
+
+/** What Settings says of the latest guess. Never a word of the chat, nor of the guess. */
+export interface LastGuess {
+  askedAt: number;
+  outcome: (typeof GUESS_OUTCOMES)[number];
+  /** Why it failed, in plain words, when that is known. */
+  reason?: string;
+}
+
 /** Why a task counts as open: put off, an unfinished plan, a promise, something in its way, or broken. */
 export type SuggestedTaskKind = 'deferred' | 'plan' | 'promise' | 'blocker' | 'broken';
 
@@ -99,6 +110,8 @@ export type SuggestionsEvent =
       /** What the user is likely to send next. Null takes back what the chat shows. */
       prediction: string | null;
     }
+  /** Sent as each guess ends and to a window that connects. Kept in memory only. */
+  | { type: 'suggestions.lastGuess'; lastGuess: LastGuess }
   /** At most three, best first. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }
   | { type: 'suggestions.hidden'; tasks: HiddenTask[] };

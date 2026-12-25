@@ -85,6 +85,7 @@ import type {
   SessionQuestion,
   NeedsYouItem,
   HiddenTask,
+  LastGuess,
   SuggestionSettings,
   SuggestionsEvent,
   ModelInfo,
@@ -241,6 +242,8 @@ export interface AppState {
   needsYou: NeedsYouItem[];
   // Null until the sidecar, which owns them, has sent them.
   suggestionSettings: SuggestionSettings | null;
+  /** Null until the sidecar has asked for one since it started. */
+  lastGuess: LastGuess | null;
   /** Work the chats of a folder's repository left open. */
   suggestedTasks: FoundTasks;
   hiddenTasks: HiddenTask[];
@@ -748,6 +751,7 @@ export const initialState: AppState = {
   prWatches: {},
   needsYou: [],
   suggestionSettings: null,
+  lastGuess: null,
   suggestedTasks: loadFoundTasks(),
   hiddenTasks: [],
   promptPredictions: {},
@@ -1216,6 +1220,7 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
     return {
       ...state,
       promptPredictions: {},
+      lastGuess: null,
       connection: action.status,
       connectionError: action.message,
     };
@@ -1506,6 +1511,8 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
     }
     case 'suggestions.hidden':
       return { ...state, hiddenTasks: action.tasks };
+    case 'suggestions.lastGuess':
+      return { ...state, lastGuess: action.lastGuess };
     case 'suggestions.prediction':
       return {
         ...state,

@@ -1,3 +1,5 @@
+import type { LastGuess } from '@droidex/protocol';
+
 // Arrowing down the sidebar passes over chats the user is not opening.
 const ARRIVED_AFTER_MS = 300;
 // A guess later than this meets someone who is already typing.
@@ -5,13 +7,18 @@ const LONGEST_WAIT_MS = 30_000;
 // Longer than one line of the composer is not a guess at a prompt.
 const LONGEST_TEXT = 120;
 
-export type Guess = (signal: AbortSignal) => Promise<string | undefined>;
+/** One that failed says why, if it knows. */
+type FailedGuess = Pick<LastGuess, 'reason'> & { outcome: 'failed' };
+
+export type Guess = (signal: AbortSignal) => Promise<string | FailedGuess | undefined>;
 
 export interface PromptPredictionsDependencies {
   /** The user has this chat in front of them. */
   isInFront: (appSessionId: string) => boolean;
   /** Null takes back what the chat shows. */
   publish: (appSessionId: string, prediction: string | null) => void;
+  /** Every guess that was asked for ends once. */
+  ended: (guess: LastGuess) => void;
 }
 
 interface AnsweredTurn {
@@ -53,15 +60,25 @@ export class PromptPredictions {
     const turn = this.turns.get(appSessionId);
     if (turn?.progress !== 'unseen' || !this.dependencies.isInFront(appSessionId)) return;
     turn.progress = 'asked';
+    const askedAt = Date.now();
     const signal = AbortSignal.any([turn.stale.signal, AbortSignal.timeout(LONGEST_WAIT_MS)]);
-    const text = (await turn.ask(signal))?.trim();
-    if (turn.stale.signal.aborted) return;
-    if (!text || text.length > LONGEST_TEXT || signal.aborted) {
-      this.turns.delete(appSessionId);
-      return;
+    const answer = await turn.ask(signal);
+    const isStale = turn.stale.signal.aborted;
+    if (isStale) this.dependencies.ended({ askedAt, outcome: 'dropped' });
+    else if (signal.aborted) this.dependencies.ended({ askedAt, outcome: 'late' });
+    else if (typeof answer === 'object') this.dependencies.ended({ askedAt, ...answer });
+    else {
+      const text = answer?.trim();
+      if (text && text.length <= LONGEST_TEXT) {
+        turn.shown = text;
+        this.dependencies.publish(appSessionId, text);
+        this.dependencies.ended({ askedAt, outcome: 'shown' });
+        return;
+      }
+      this.dependencies.ended({ askedAt, outcome: text ? 'tooLong' : 'nothing' });
     }
-    turn.shown = text;
-    this.dependencies.publish(appSessionId, text);
+    // The chat may be on a newer turn by now.
+    if (!isStale) this.turns.delete(appSessionId);
   }
 
   /** A window that connects makes every window forget what it showed. */

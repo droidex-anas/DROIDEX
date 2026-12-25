@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import type { LastGuess } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
+import { formatTurnBreakTime } from '../../components/transcript/messageTime';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -56,7 +58,15 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Prediction model"
-          description="It is sent the last few prompts and replies, and stays quiet when only you know what comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every other chat goes to whichever of the two you are signed in to, so to Anthropic or OpenAI. High reasoning makes a guess slower."
+          description={
+            <>
+              It is sent the last few prompts and replies, and stays quiet when only you know what
+              comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every
+              other chat goes to whichever of the two you are signed in to, so to Anthropic or
+              OpenAI. High reasoning makes a guess slower.
+              {settings?.predictions && <LastGuessLine />}
+            </>
+          }
         >
           <SuggestionModelPicker
             label="Prediction model"
@@ -124,6 +134,26 @@ export function SuggestionsSettings() {
       </Card>
     </>
   );
+}
+
+const GUESS_ENDS: Record<LastGuess['outcome'], string> = {
+  shown: 'Shown in the chat',
+  nothing: 'Nothing to suggest',
+  tooLong: 'The answer was too long to show',
+  late: 'No answer within 30 seconds',
+  dropped: 'Dropped before it was ready',
+  failed: 'Failed',
+};
+
+/** Tells a guess that had nothing to say from one that broke, which look the same in a chat. */
+function LastGuessLine() {
+  const last = useStoreSelector((state) => state.lastGuess);
+  let line = 'No guess since DROIDEX started.';
+  if (last) {
+    const end = GUESS_ENDS[last.outcome] + (last.reason ? `: ${last.reason}` : '');
+    line = `Last guess: ${formatTurnBreakTime(last.askedAt, Date.now())}. ${end}.`;
+  }
+  return <span className="mt-1 block">{line}</span>;
 }
 
 function SkippedRepositories() {

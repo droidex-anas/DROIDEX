@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import {
   SMALL_MODEL_PROVIDERS,
   type AnsweringProvider,
+  type LastGuess,
   type PredictionModel,
   type ProviderKind,
   type ServerEvent,
@@ -12,6 +13,7 @@ import {
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import { pathWithin } from '../filesystemPaths.js';
+import { classifyHarnessFailure } from '../projects/harnessFailures.js';
 import type { ProviderSession } from '../providers/session.js';
 import type { TypedTurn } from '../PrimaryTurnState.js';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
@@ -53,7 +55,14 @@ export class Suggestions {
     publish: (appSessionId, prediction) => {
       this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
     },
+    ended: (guess) => {
+      // Two chats' guesses may end in the other order.
+      if (this.lastGuess && this.lastGuess.askedAt > guess.askedAt) return;
+      this.lastGuess = guess;
+      this.host.emit({ type: 'suggestions.lastGuess', lastGuess: guess });
+    },
   });
+  private lastGuess?: LastGuess;
 
   private readonly tasks: SuggestedTasks;
   private readonly learning: LearningPass;
@@ -152,6 +161,8 @@ export class Suggestions {
   /** Said to every window, after it was told that the app is connected. */
   connected(): void {
     this.predictions.showAgain();
+    if (this.lastGuess)
+      this.host.emit({ type: 'suggestions.lastGuess', lastGuess: this.lastGuess });
   }
 
   private announce(): void {
@@ -242,7 +253,10 @@ export class Suggestions {
         return predictionIn((await this.host.ask(provider, question, signal)).text);
       } catch (error) {
         if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
-        return undefined;
+        // The harness's own words stay in the log: Settings must not show any of the chat.
+        const failure = classifyHarnessFailure({ harness: provider, error });
+        const isKnown = failure && failure.kind !== 'unknown';
+        return { outcome: 'failed', ...(isKnown && { reason: failure.summary }) };
       }
     };
   }

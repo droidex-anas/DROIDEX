@@ -17,7 +17,7 @@ import {
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import { ANSWERING_PROVIDERS } from '../providers.js';
-import { TASK_SEARCHES } from '../suggestions.js';
+import { GUESS_OUTCOMES, TASK_SEARCHES } from '../suggestions.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -906,6 +906,13 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
     prediction: z.string().nullable(),
+  }),
+  'suggestions.lastGuess': z.object({
+    lastGuess: z.object({
+      askedAt: z.number(),
+      outcome: z.enum(GUESS_OUTCOMES),
+      reason: z.string().optional(),
+    }),
   }),
   'suggestions.tasks': z.object({
     cwd: z.string(),
