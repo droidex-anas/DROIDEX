@@ -36,8 +36,7 @@ const FEWEST_NEW = 10;
 /**
  * Learns what the user tends to ask for after a reply, and how they write, so
  * that guesses come closer. Each time it starts over from what they typed last,
- * so a habit they gave up fades. It works at most once a day and only while no
- * agent does.
+ * so a habit they gave up fades. It works at most once a day.
  */
 export class HabitLearner {
   private readonly timer: NodeJS.Timeout;
@@ -107,7 +106,7 @@ export class HabitLearner {
   }
 
   async look(): Promise<void> {
-    if (!this.host.isOn() || this.running || this.host.isAgentWorking()) return;
+    if (!this.host.isOn() || this.running) return;
     const { typed, lookedAt, question, readTo } = this.file.current;
     const learnedTo = question === this.question ? readTo : 0;
     const isNew = ({ ts }: { ts: number }) => ts > learnedTo;
@@ -123,7 +122,6 @@ export class HabitLearner {
         chats.filter((chat) => staysWithItsCompany(chat, model)),
         signal,
       );
-      if (this.host.isAgentWorking()) return;
       signal.throwIfAborted();
       this.save({ lookedAt: Date.now() });
       if (moments.filter(isNew).length < FEWEST_NEW) return;

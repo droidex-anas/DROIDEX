@@ -119,7 +119,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Find forgotten ideas"
-          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up, or more with high reasoning. The first one goes back two weeks."
+          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up, or more with high reasoning. The first one goes back two weeks."
         >
           <SegmentedControl
             size="md"

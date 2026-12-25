@@ -143,6 +143,7 @@ test('an idea is noted once, waits a day, and goes when it is passed over', asyn
     }),
     writeChat(home, 'shop', 'Also thinking about gift cards.', { at: Date.now() - 60_000 }),
     writeChat(home, 'shop', 'I want a vault. The password is hunter22.', { at: Date.now() - 1 }),
+    writeChat(home, 'shop', 'A wish list would be nice.', { at: Date.now() - 3 * DAY }),
   ];
   const { tasks, shown, read, history, close } = await openSuggestions(home, 'index', chats);
   t.after(close);
@@ -151,7 +152,6 @@ test('an idea is noted once, waits a day, and goes when it is passed over', asyn
 
   const asked: string[] = [];
   let taskSearch: 'off' | 'daily' = 'off';
-  let isWorking = true;
   const idea = (message: number, title: string, said: string, state = 'open') =>
     `<idea message="${String(message)}"><title>${title}</title><said>${said}</said><since>none</since><state>${state}</state></idea>`;
   const reader = new IdeaReader(
@@ -165,20 +165,25 @@ test('an idea is noted once, waits a day, and goes when it is passed over', asyn
       chats: () => chats,
       organization: () => undefined,
       isOwnChat: () => true,
-      isAgentWorking: () => isWorking,
       isAutomationRun: () => Promise.resolve(false),
       pullRequests: () => [],
       ask: (_provider, { prompt }) => {
         asked.push(prompt);
-        const text = prompt.includes('<message')
-          ? [
-              idea(1, 'Redo the checkout', 'Maybe we should redo the checkout some day.'),
-              idea(2, 'Add gift cards', 'thinking about gift cards'),
-              idea(2, 'Sell the shop', 'I want to sell the shop'),
-              idea(1, 'Fix the cart', 'Fix the cart.', 'done'),
-              '<settled>Quote names in the CSV</settled>',
-            ].join('\n')
-          : '<task idea="1">I want to redo the checkout.</task>';
+        if (prompt.includes('<message')) {
+          const found = [
+            idea(1, 'Add a wish list', 'A wish list would be nice.'),
+            idea(2, 'Redo the checkout', 'Maybe we should redo the checkout some day.'),
+            idea(3, 'Add gift cards', 'thinking about gift cards'),
+            idea(3, 'Sell the shop', 'I want to sell the shop'),
+            idea(2, 'Fix the cart', 'Fix the cart.', 'done'),
+            '<settled>Quote names in the CSV</settled>',
+          ];
+          return Promise.resolve({ text: found.join('\n'), tokens: 1 });
+        }
+        // An agent takes this one back while the model writes it up.
+        tasks.withdraw(chats[0].appSessionId, 'Add a wish list');
+        const text =
+          '<task idea="1">I want a wish list.</task><task idea="2">I want to redo the checkout.</task>';
         return Promise.resolve({ text, tokens: 1 });
       },
     },
@@ -188,10 +193,8 @@ test('an idea is noted once, waits a day, and goes when it is passed over', asyn
     reader.close();
   });
   await reader.look();
-  taskSearch = 'daily';
-  await reader.look();
   assert.deepEqual(asked, []);
-  isWorking = false;
+  taskSearch = 'daily';
   await reader.look();
   await reader.look();
   assert.equal(asked.length, 2);

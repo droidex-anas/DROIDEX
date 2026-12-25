@@ -43,7 +43,6 @@ export interface IdeaReaderHost
   settings: () => Pick<SuggestionSettings, 'taskSearch'>;
   /** The model the user chose, or a small one that is signed in. */
   asks: () => AskedModel | undefined;
-  isAgentWorking: () => boolean;
   /** Nobody typed what a schedule sends. */
   isAutomationRun: (appSessionId: string) => Promise<boolean>;
   ask: (
@@ -72,8 +71,7 @@ const MOST_COMMITS = 12;
  * Reads what the user typed in a repository's chats, once a day or week if they
  * turn it on, for ideas they mentioned and never went back to. An idea is noted
  * first. Once it has waited a day it is held against the repository and written
- * up as a prompt. The model gets text and no tools, and the reader works only
- * while no agent does.
+ * up as a prompt. The model gets text and no tools, so it can read while agents work.
  */
 export class IdeaReader {
   private readonly timer: NodeJS.Timeout;
@@ -101,7 +99,7 @@ export class IdeaReader {
   async look(): Promise<void> {
     const { taskSearch } = this.host.settings();
     const model = this.host.asks();
-    if (taskSearch === 'off' || !model || this.running || this.host.isAgentWorking()) return;
+    if (taskSearch === 'off' || !model || this.running) return;
     const workspace = this.nextDue(PERIOD[taskSearch]);
     if (!workspace) return;
     const running = (this.running = new AbortController());
@@ -120,10 +118,9 @@ export class IdeaReader {
     };
     try {
       await this.host.whenHistoryKnown();
-      const isDone =
-        (await this.findIdeas(workspace, ask, signal)) && (await this.writeUp(workspace, ask));
-      // Otherwise an agent started, and the rest is read once it is done.
-      if (isDone) this.tasks.saveIdeaReading(workspace, { finishedAt: Date.now() });
+      await this.findIdeas(workspace, ask, signal);
+      await this.writeUp(workspace, ask);
+      this.tasks.saveIdeaReading(workspace, { finishedAt: Date.now() });
     } catch (error) {
       if (running.signal.aborted) return;
       // Not paid for again before the next one is due.
@@ -158,12 +155,12 @@ export class IdeaReader {
     return isUsedThere ? workspace : tmpdir();
   }
 
-  /** Notes the ideas in what was typed since last time. False when an agent started meanwhile. */
+  /** Notes the ideas in what was typed since last time. */
   private async findIdeas(
     workspace: string,
     ask: (instructions: string, prompt: string) => Promise<string>,
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const since = Math.max(this.tasks.ideaReading(workspace).readTo, Date.now() - READS_BACK);
     const chats: SessionSummary[] = [];
     for (const chat of ownChats(this.host, since))
@@ -181,7 +178,6 @@ export class IdeaReader {
     const typed = (await typedIn(this.host, chats, wanted, signal)) ?? [];
     signal.throwIfAborted();
     for (const messages of inReadings(typed)) {
-      if (this.host.isAgentWorking()) return false;
       const askedAt = Date.now();
       const known = this.tasks.standing(workspace);
       const answer = await ask(
@@ -204,7 +200,6 @@ export class IdeaReader {
       const last = messages[messages.length - 1];
       this.tasks.saveIdeaReading(workspace, { readTo: last.ts + 1 });
     }
-    return true;
   }
 
   /** Ideas that have waited long enough, the longest first. */
@@ -221,14 +216,13 @@ export class IdeaReader {
       .slice(0, Math.max(room, 0));
   }
 
-  /** Writes a prompt for the ideas that waited. False when an agent started meanwhile. */
+  /** Writes a prompt for the ideas that waited. */
   private async writeUp(
     workspace: string,
     ask: (instructions: string, prompt: string) => Promise<string>,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const ideas = this.waiting(workspace);
-    if (ideas.length === 0) return true;
-    if (this.host.isAgentWorking()) return false;
+    if (ideas.length === 0) return;
     const askedAt = Date.now();
     const commits = (await recentCommits(workspace, askedAt - LOOK_BACK)).filter(
       ({ text }) => !mayHoldSecret(text),
@@ -259,13 +253,14 @@ export class IdeaReader {
       WRITE_INSTRUCTIONS,
       writePrompt(material, pullRequests, commits.slice(0, MOST_COMMITS)),
     );
+    // Meanwhile an agent may have written one up or taken it back, or the user hidden it.
+    const stillWaiting = new Set(this.waiting(workspace).map(({ key }) => key));
     for (const [place, brief] of writtenIn(answer)) {
       const idea = ideas[place] as WrittenTask | undefined;
-      if (!idea) continue;
+      if (!idea || !stillWaiting.has(idea.key)) continue;
       if (brief) this.tasks.writeUp(workspace, idea, brief);
       else this.tasks.settle(workspace, [idea.key], askedAt);
     }
-    return true;
   }
 }
 
