@@ -48,10 +48,6 @@ function harness(children, extras = {}) {
     },
     ...('onUnexpectedExit' in extras ? { onUnexpectedExit: extras.onUnexpectedExit } : {}),
     ...('readFactoryApiKey' in extras ? { readFactoryApiKey: extras.readFactoryApiKey } : {}),
-    ...('maxRestarts' in extras ? { maxRestarts: extras.maxRestarts } : {}),
-    ...('restartWindowMs' in extras ? { restartWindowMs: extras.restartWindowMs } : {}),
-    ...('restartBackoffMs' in extras ? { restartBackoffMs: extras.restartBackoffMs } : {}),
-    ...('maxRestartBackoffMs' in extras ? { maxRestartBackoffMs: extras.maxRestartBackoffMs } : {}),
   });
   return {
     supervisor,
@@ -421,7 +417,7 @@ test('an unexpected exit reports a crash and bridge-info waits for one supervise
 
 test('restart storms stay bounded and land in recovery-required', async () => {
   const kids = Array.from({ length: 8 }, () => fakeChild());
-  const { supervisor, calls, flushScheduled } = harness([...kids], { maxRestarts: 5 });
+  const { supervisor, calls, flushScheduled } = harness([...kids]);
   kids[0].stdout.write('SIDECAR_READY 43001\n');
   await supervisor.start();
 
@@ -511,7 +507,7 @@ test('spawn error then a late exit restarts exactly once', async () => {
 
 test('repeated spawn failures exhaust the rolling window without looping', async () => {
   const kids = Array.from({ length: 8 }, () => fakeChild());
-  const { supervisor, calls, flushScheduled, scheduled } = harness([...kids], { maxRestarts: 5 });
+  const { supervisor, calls, flushScheduled, scheduled } = harness([...kids]);
   const started = supervisor.start();
   kids[0].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }));
   await assert.rejects(started, /failed to start/);
