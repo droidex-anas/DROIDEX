@@ -93,7 +93,7 @@ Preserve unrelated user changes, never run destructive Git operations on a
 dirty checkout without explicit permission, and do not infer authorization for
 pushes, PRs, merges, or releases. Never commit or print secrets.
 
-Locally, run `npm run test:changed`: it runs the tests your changes reach, at
+Locally, run `npm test`: it runs the tests your changes reach, at
 low priority, and only one test run is active per machine, so expect to wait
 your turn. Leave the full suites, the build, and repository-wide lint to CI,
 which runs them on every pull request into `main` or an integration branch. To
