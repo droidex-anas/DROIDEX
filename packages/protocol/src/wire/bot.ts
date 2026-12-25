@@ -436,6 +436,17 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       owner: chat.optional(),
     }),
   ),
+  /** The user's own chats and Projects Bot follows for it now. Bot picks and drops them by itself. */
+  chats: z
+    .array(
+      z.object({
+        /** Its appSessionId, or the Project's id. */
+        chat,
+        /** The user handed it to Bot, which allows its ordinary steps for them. */
+        handled: z.literal(true).optional(),
+      }),
+    )
+    .optional(),
   decisions: z.array(botDecisionViewSchema),
 });
 

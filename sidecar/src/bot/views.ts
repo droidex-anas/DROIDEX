@@ -112,6 +112,9 @@ export function activityDetail(
   isWorking: (chat: string) => boolean = () => true,
 ): BotActivityDetail {
   const { commitmentId } = item;
+  const chats = bot.chatWatches
+    .filter((watch) => watch.commitmentId === commitmentId)
+    .map(({ chat, handled }) => ({ chat, ...(handled && { handled }) }));
   return {
     ...activityRow(bot, item),
     goal: item.goal,
@@ -140,6 +143,7 @@ export function activityDetail(
       ];
     }),
     pullRequests: pullRequests(bot, commitmentId),
+    ...(chats.length > 0 && { chats }),
     decisions: openDecisions(bot, commitmentId).map((decision) =>
       decisionView(decision, bot.policyRevision),
     ),

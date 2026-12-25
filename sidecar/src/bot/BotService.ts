@@ -90,6 +90,8 @@ import {
   isOpenCommitment,
   isPaused,
   newBotRecord,
+  newChatWatch,
+  type BotChatWatch,
   type BotCommitment,
   type BotChildLaunch,
   type BotDecision,
@@ -505,6 +507,30 @@ function findCommitment(bot: BotRecord, id: string): BotCommitment {
   return item;
 }
 
+/** What Bot sets for a commitment, if it names one, needs that to be open. */
+function requireOpen(bot: BotRecord, commitmentId: string | undefined): void {
+  if (commitmentId && !isOpenCommitment(findCommitment(bot, commitmentId)))
+    throw new BotMutationError('refused', `${commitmentId} is no longer open.`);
+}
+
+/** The watch on a chat or Project for this commitment, or for none. One Bot had for none moves to the commitment. */
+function chatWatchFor(draft: BotRecord, chat: string, commitmentId?: string): BotChatWatch {
+  const watches = draft.chatWatches.filter((watch) => watch.chat === chat);
+  const known =
+    watches.find((watch) => watch.commitmentId === commitmentId) ??
+    watches.find((watch) => !watch.commitmentId && !watch.handled);
+  const watch = known ?? newChatWatch(chat);
+  if (!known) draft.chatWatches.push(watch);
+  if (commitmentId) watch.commitmentId = commitmentId;
+  return watch;
+}
+
+/** The watch waits from now on for what comes next. */
+function renewChatWatch(watch: BotChatWatch): void {
+  watch.since = Date.now();
+  delete watch.heard;
+}
+
 /** The commitment a user's control acts on, still open and as they last saw it. */
 function findControllable(bot: BotRecord, id: string, revision: number): BotCommitment {
   const item = findCommitment(bot, id);
@@ -700,6 +726,16 @@ interface BotProjections {
   projectFiles: (bot: Readonly<BotRecord>) => BotFileRow[];
   /** Customize as this delegation leaves it; undefined until the harnesses were read once. */
   projectHarnesses: (delegation: BotRecord['delegation']) => BotHarnessView | undefined;
+}
+
+export interface ChatWatchReason {
+  reason: string;
+  commitmentId?: string;
+}
+
+export interface ChatHandover {
+  handled: boolean;
+  commitmentId?: string;
 }
 
 /** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
@@ -2023,41 +2059,54 @@ export class BotService {
   ): Promise<void> {
     await this.mutate((draft) => {
       requireCurrent?.();
-      const { commitmentId } = watch;
-      if (commitmentId && !isOpenCommitment(findCommitment(draft, commitmentId)))
-        throw new BotMutationError('refused', `${commitmentId} is no longer open.`);
+      requireOpen(draft, watch.commitmentId);
       removeReminders(draft, ({ watchId }) => watchId === watch.watchId);
       draft.watches.push(structuredClone(watch));
     });
   }
 
-  /** Bot is to hear at once of a chat or Project, for the latest reason it gave. */
-  async watchChat(chat: string, reason: string, requireCurrent?: () => void): Promise<string> {
+  /** Bot is to hear at once of a chat or Project, for the latest reason it gave, and for a commitment until that ends. */
+  async watchChat(
+    chat: string,
+    { reason, commitmentId }: ChatWatchReason,
+    requireCurrent?: () => void,
+  ): Promise<string> {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
-      const since = Date.now();
-      const known = draft.chatWatches.find((watch) => watch.chat === chat);
-      if (known) {
-        Object.assign(known, { reason, since });
-        return known.watchId;
-      }
-      const watchId = `w_${randomUUID().slice(0, 12)}`;
-      draft.chatWatches.push({ watchId, chat, reason, since });
-      return watchId;
+      requireOpen(draft, commitmentId);
+      const watch = chatWatchFor(draft, chat, commitmentId);
+      watch.reason = reason;
+      renewChatWatch(watch);
+      return watch.watchId;
     });
     return value;
   }
 
-  /** The user hands a chat of theirs to Bot, or takes it back; false when it already was so. */
-  async handleChat(chat: string, handled: boolean, requireCurrent: () => void): Promise<boolean> {
-    const { value } = await this.mutate((draft) => {
-      requireCurrent();
-      if (draft.handledChats.includes(chat) === handled) return false;
-      const others = draft.handledChats.filter((id) => id !== chat);
-      draft.handledChats = handled ? [...others, chat] : others;
-      return true;
+  /** Bot did something in a chat or Project and waits for what comes of it, by the watches it has or a new one. */
+  async followChat(chat: string, reason: string): Promise<void> {
+    await this.mutate((draft) => {
+      const watches = draft.chatWatches.filter((watch) => watch.chat === chat);
+      if (watches.length === 0) draft.chatWatches.push(newChatWatch(chat, reason));
+      watches.forEach(renewChatWatch);
     });
-    return value;
+  }
+
+  /** The user hands a chat of theirs to Bot, for one commitment if it names that, or takes it back. */
+  async handleChat(
+    chat: string,
+    { handled, commitmentId }: ChatHandover,
+    requireCurrent: () => void,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      requireCurrent();
+      if (handled) requireOpen(draft, commitmentId);
+      // What an earlier handover was for ends here, though Bot goes on following the chat for a commitment.
+      draft.chatWatches = draft.chatWatches.filter(
+        (watch) => watch.chat !== chat || !watch.handled || watch.commitmentId,
+      );
+      for (const watch of draft.chatWatches) if (watch.chat === chat) delete watch.handled;
+      if (handled) chatWatchFor(draft, chat, commitmentId).handled = true;
+    });
   }
 
   /** Whether Home hears of every chat of the user's, or only of those Bot watches. */
@@ -2069,18 +2118,26 @@ export class BotService {
     });
   }
 
-  /** How chats and Projects of the user's stood at `readAt`. A watch on a chat ends with it. */
+  /** How chats and Projects of the user's stood at `readAt`. A watch on a chat ends with it, unless it is to stay. */
   async tellChatNews(news: readonly ChatNewsLine[], readAt: number): Promise<void> {
     await this.mutate((draft) => {
       const at = Date.now();
+      const tell = (chat: string, text: string, commitmentId?: string) => {
+        const key = commitmentId ? `chat:${chat}:${commitmentId}` : `chat:${chat}`;
+        const item = { id: randomUUID(), source: 'chat', key, text, at } as const;
+        queueForHome(draft, { ...item, ...(commitmentId && { commitmentId }) }, at);
+      };
       for (const { chat, line, isProject, hasAgents } of news) {
-        const watch = draft.chatWatches.find((item) => item.chat === chat);
-        // One set since then waits for what comes next.
-        if (watch && !isProject && !hasAgents && watch.since <= readAt)
-          draft.chatWatches = draft.chatWatches.filter((item) => item !== watch);
-        const text = watch ? `${line} You watch it: ${watch.reason}` : line;
-        const item = { id: randomUUID(), source: 'chat', key: `chat:${chat}`, text, at } as const;
-        queueForHome(draft, item, at);
+        const watches = draft.chatWatches.filter((watch) => watch.chat === chat);
+        if (watches.length === 0) tell(chat, line);
+        for (const watch of watches) {
+          const { commitmentId, handled, reason } = watch;
+          tell(chat, `${line} You watch it: ${reason}`, commitmentId);
+          // One set since then waits for what comes next.
+          if (hasAgents || watch.since > readAt) continue;
+          if (isProject || commitmentId || handled) watch.heard = readAt;
+          else draft.chatWatches = draft.chatWatches.filter((item) => item !== watch);
+        }
       }
     });
   }

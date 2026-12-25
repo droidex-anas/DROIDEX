@@ -111,6 +111,24 @@ test('a failed rename publishes nothing, preserves the prior snapshot and leaves
   assert.equal((await new BotStore(directory).load())?.profile.name, 'Committed');
 });
 
+test('a store from the first builds that handled chats still loads, with those chats', async (t) => {
+  const directory = await history(t);
+  const { path } = new BotStore(directory);
+  await BotService.open(directory, () => undefined);
+  const saved = JSON.parse(await readFile(path, 'utf8')) as { bot: Record<string, unknown> };
+  const watch = { watchId: 'w_1', chat: 'p', reason: 'You started it.', since: 1 };
+  Object.assign(saved.bot, { chatWatches: [watch], handledChats: ['a'] });
+  await writeFile(path, JSON.stringify(saved));
+  const { chatWatches = [] } = (await new BotStore(directory).load()) ?? {};
+  assert.deepEqual(
+    chatWatches.map(({ chat, handled }) => [chat, handled]),
+    [
+      ['p', undefined],
+      ['a', true],
+    ],
+  );
+});
+
 test('reopening ignores interrupted temp writes and preserves unsupported or malformed documents', async (t) => {
   const directory = await history(t);
   const { path } = new BotStore(directory);

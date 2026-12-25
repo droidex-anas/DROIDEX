@@ -2,9 +2,9 @@ import { isAutomationMutationTool, splitNamespacedTool } from '../automations/pe
 import { gatePrompts } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { botStepRunsUnreviewed } from './botMcpServer.js';
-import type { BotService } from './BotService.js';
+import type { BotService, ChatHandover } from './BotService.js';
 import { HOME_AUTONOMY } from './botRoles.js';
-import { botName } from './botStore.js';
+import { botName, isPaused, type BotRecord } from './botStore.js';
 import type { HomeToolContext } from './botTools.js';
 import { allowBotStep, botGate } from './childSteps.js';
 import type { BotInteractionPort } from './decisions.js';
@@ -24,17 +24,39 @@ const NOT_THEIRS =
  * the gates hold, a plan and the use of an app stay on the card in the chat.
  */
 export class UserApprovals {
+  /** The chats where Bot allows steps now. */
+  private allowing: ReadonlySet<string>;
+
   constructor(
     private readonly service: BotService,
     private readonly interactions: BotInteractionPort,
-  ) {}
+  ) {
+    this.allowing = service.peek(allowingChats);
+  }
+
+  /**
+   * Called after every store commit. A handover can end with its commitment, and
+   * a pause holds it, so wherever the change came from, the chat says whether Bot
+   * allows its steps, and what waits there goes on once it does.
+   */
+  committed(): void {
+    const before = this.allowing;
+    this.allowing = this.service.peek(allowingChats);
+    for (const chat of before)
+      if (!this.allowing.has(chat)) this.note(chat, 'no longer allows steps here.');
+    for (const chat of this.allowing) {
+      if (before.has(chat)) continue;
+      this.note(chat, 'now allows ordinary steps here.');
+      this.allowWaiting(chat).catch((error: unknown) => {
+        console.error(`Bot could not allow what waits in ${chat}`, error);
+      });
+    }
+  }
 
   /** Whether a step in a chat that the user handed to Bot runs without them. */
   allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
-    const isHandled = this.service.peek(
-      ({ paused, handledChats }) => !paused && handledChats.includes(chat),
-    );
-    const own = isHandled ? this.interactions.userChat(chat) : undefined;
+    const isAllowing = this.service.peek(allowingChats).has(chat);
+    const own = isAllowing ? this.interactions.userChat(chat) : undefined;
     // While it plans, whatever it asks to do is the user's to weigh.
     if (!own || own.isPlanning || approval.request.app) return false;
     if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw)) return true;
@@ -77,12 +99,14 @@ export class UserApprovals {
     return true;
   }
 
-  /** The user hands a chat to Bot, or takes it back. What waits there and is ordinary goes on at once. */
-  async hand(chat: string, handled: boolean, requireCurrent: () => void): Promise<void> {
+  /** The user hands a chat to Bot, or takes it back. */
+  async hand(chat: string, handover: ChatHandover, requireCurrent: () => void): Promise<void> {
     // One that is closed by now can still be taken back.
-    if (handled) this.folderOf(chat);
-    if (!(await this.service.handleChat(chat, handled, requireCurrent))) return;
-    this.note(chat, handled ? 'now allows ordinary steps here.' : 'no longer allows steps here.');
+    if (handover.handled) this.folderOf(chat);
+    await this.service.handleChat(chat, handover, requireCurrent);
+  }
+
+  private async allowWaiting(chat: string): Promise<void> {
     for (const approval of this.interactions.pendingApprovals(chat))
       if (this.allowStep(chat, approval))
         await this.interactions.respondToApproval(chat, approval.request.requestId, 'proceed_once');
@@ -97,6 +121,14 @@ export class UserApprovals {
   private note(chat: string, did: string): void {
     this.interactions.note(chat, `${this.service.peek(botName)} ${did}`);
   }
+}
+
+/** The chats the user handed to Bot, less those for a commitment that is paused. Paused itself, it allows nothing. */
+function allowingChats(bot: Readonly<BotRecord>): ReadonlySet<string> {
+  const allowing = bot.chatWatches.filter(
+    ({ handled, commitmentId }) => handled && !isPaused(bot, commitmentId),
+  );
+  return new Set(allowing.map(({ chat }) => chat));
 }
 
 /**
@@ -149,14 +181,18 @@ export async function sessionApproval(
 /** Home tool: `session_handover`. */
 export async function sessionHandover(
   { userApprovals, service, turn }: HomeToolContext,
-  { sessionId, handled }: { sessionId: string; handled: boolean },
+  { sessionId, ...handover }: ChatHandover & { sessionId: string },
   requireTurn: () => void,
 ) {
   requireTurn();
   if (!userApprovals) throw new Error('Chats cannot be handed over here.');
-  if (handled) requireUser(turn);
-  await userApprovals.hand(sessionId, handled, requireTurn);
-  return { handled: service.peek(({ handledChats }) => [...handledChats]) };
+  if (handover.handled) requireUser(turn);
+  await userApprovals.hand(sessionId, handover, requireTurn);
+  return {
+    handled: service.peek(({ chatWatches }) =>
+      chatWatches.filter((watch) => watch.handled).map(({ chat }) => chat),
+    ),
+  };
 }
 
 function requireUser(turn: HomeToolContext['turn']): void {

@@ -5,7 +5,12 @@ import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
 import type { BotHomeHost } from './BotRuntime.js';
-import { UserStopError, type BotService } from './BotService.js';
+import {
+  UserStopError,
+  type BotService,
+  type ChatHandover,
+  type ChatWatchReason,
+} from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { ChatNews } from './chatNews.js';
 import { FolderGrantError } from './childFolder.js';
@@ -61,10 +66,9 @@ export interface HomeToolContext extends EvidenceSources {
     | undefined;
 }
 
-interface ChatWatchInput {
+interface ChatWatchInput extends ChatWatchReason {
   kind: 'chat';
   chat?: string;
-  reason: string;
 }
 
 interface CriterionInput {
@@ -157,7 +161,7 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     session_handover: (input, requireRuntime) =>
       sessionHandover(
         context,
-        input as { sessionId: string; handled: boolean },
+        input as unknown as ChatHandover & { sessionId: string },
         itemTurn(context, requireRuntime),
       ),
     ...projectToolHandlers(context, (requireRuntime) => itemTurn(context, requireRuntime)),
@@ -259,9 +263,9 @@ async function setWatchTool(context: HomeToolContext, input: WatchSetInput | Cha
   if (!context.watches || !turn) throw new Error('Set a watch from an active Home turn.');
   const requireTurn = itemTurn(context);
   if (input.kind !== 'chat') return context.watches.setWatch(input, turn.deliveryId, requireTurn);
-  const { kind, chat, reason } = input;
+  const { kind, chat, ...watch } = input;
   if (!context.news || !chat) throw new Error('Pass chat, the id of the chat or Project.');
-  return { watchId: await context.news.watch(chat, reason, requireTurn), kind, chat };
+  return { watchId: await context.news.watch(chat, watch, requireTurn), kind, chat };
 }
 
 async function cancelWatchTool(context: HomeToolContext, input: { watchId: string }) {
