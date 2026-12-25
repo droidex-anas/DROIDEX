@@ -29,10 +29,12 @@ test('habits come only from what the user typed where it may be read', async (t)
     chat('skipped', 'claude', '/skipped'),
     chat('codex', 'codex', '/repo'),
   ];
-  const said: TypedMessage[] = Array.from({ length: 12 }, (_, place) => ({
+  // As few as it learns from, the last two in the same words right after each other.
+  const words = Array.from({ length: 10 }, (_, place) => `typed ${String(Math.min(place, 8))}`);
+  const said: TypedMessage[] = words.map((text, place) => ({
     appSessionId: 'mine',
-    prompt: promptHash(`typed ${String(place)}`),
-    text: `typed ${String(place)}`,
+    prompt: promptHash(text),
+    text,
     before: 'Shall I commit?',
     ts: Date.now() + place,
   }));
@@ -72,12 +74,11 @@ test('habits come only from what the user typed where it may be read', async (t)
   t.after(() => {
     learner.close();
   });
-  for (const { appSessionId } of chats)
-    for (const { text } of said.slice(0, 12)) learner.typed(appSessionId, text);
+  for (const { appSessionId } of chats) for (const text of words) learner.typed(appSessionId, text);
 
   await learner.look();
   assert.deepEqual(read, ['mine']);
-  assert.match(asked[0].prompt, /typed 11/);
+  assert.match(asked[0].prompt, /typed 8/);
   assert.doesNotMatch(asked[0].prompt, /a guess|an old copy/);
   assert.deepEqual(learner.habits, [line]);
 

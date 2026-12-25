@@ -179,18 +179,19 @@ export class HabitLearner {
       };
     });
     const messages = (await typedIn(this.host, chats, wanted, signal)) ?? [];
-    // One message each: the same words may come again, from a guess.
-    const arrived = new Set(
-      typed.map((sent) =>
-        messages.find(
-          ({ appSessionId, prompt, ts }) =>
-            appSessionId === sent.appSessionId &&
-            prompt === sent.prompt &&
-            ts > sent.ts - MINUTE &&
-            ts < sent.ts + ARRIVES_WITHIN,
-        ),
-      ),
-    );
+    // One message each: the same words may come again, typed or from a guess.
+    const arrived = new Set<TypedMessage>();
+    for (const sent of typed) {
+      const message = messages.find(
+        (other) =>
+          !arrived.has(other) &&
+          other.appSessionId === sent.appSessionId &&
+          other.prompt === sent.prompt &&
+          other.ts > sent.ts - MINUTE &&
+          other.ts < sent.ts + ARRIVES_WITHIN,
+      );
+      if (message) arrived.add(message);
+    }
     return messages
       .filter((message) => message.before && arrived.has(message))
       .slice(-MOST_MOMENTS);
