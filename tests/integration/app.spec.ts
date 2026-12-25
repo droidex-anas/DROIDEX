@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { ServerEvent, SessionSummary } from '@droidex/protocol';
+import type { ServerEvent, SessionSummary, SuggestionSettings } from '@droidex/protocol';
 
 const appUrl = process.env.DROIDEX_TEST_URL || '/';
 
@@ -370,10 +370,12 @@ test('an announcement waits for a pause, leads to its setting and never comes ba
     page.evaluate(() => {
       Object.assign(navigator.userActivation, { isActive: false });
     });
-  const settings = {
+  const settings: SuggestionSettings = {
     predictions: false,
     predictionModel: null,
     tasks: true,
+    taskSearch: 'off',
+    taskSearchModel: null,
     leftOut: [],
     tasksForgottenAt: 0,
   };
