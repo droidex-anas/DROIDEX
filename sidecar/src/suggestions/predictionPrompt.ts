@@ -1,13 +1,13 @@
 import type { AnsweringProvider } from '@droidex/protocol';
 import type { ProviderQuestion } from '../providers/session.js';
-import type { Exchange } from './exchanges.js';
+import type { Conversation } from './exchanges.js';
 
 /** Enough of a long prompt, and of the end of a reply, to know what comes next. */
 const PROMPT_READ = 1_000;
 const REPLY_READ = 2_000;
 /** Of the exchanges before it, enough to know what the user is working through. */
 const EARLIER_READ = 300;
-const EARLIER_EXCHANGES = 4;
+export const EARLIER_EXCHANGES = 4;
 
 // Asks for an order to the agent rather than for "the user's message". Small
 // models asked for a message also answer questions only the user can, and make
@@ -28,13 +28,17 @@ const CLAUDE_REMINDER =
 const HABITS_RULE =
   'What this user tends to ask for, and how they write. This only helps to choose between steps and to word the message. When the reply reports one change and a habit says what they ask for then, that is the next step. When it says that the work as a whole is complete, committed, merged or live, nothing is left to do, whatever the habits. Leave out a habit that this reply gives no reason for. A habit never answers a question that only the user can answer.';
 
+// Only Bot has this. Its jobs go on by themselves, so what it said last names
+// neither all of them nor how far they are. replay/botReplies.ts scores it.
+const WORK_RULE =
+  'The jobs the agent has in hand for this user, and those it finished lately. This only helps to choose a step that fits the reply and to call a job by its name. A job that is under way goes on by itself, so never tell the agent to start it or to carry on with it. A job never answers a question that only the user can answer.';
+
 /** Habits are learned anew when it changes. */
 export const PREDICTION_WORDING = INSTRUCTIONS + HABITS_RULE;
 
 export function predictionQuestion(
   provider: AnsweringProvider,
-  { prompt, reply }: Exchange,
-  earlier: readonly Exchange[],
+  { last: { prompt, reply }, earlier, work = [] }: Conversation,
   habits: readonly string[],
 ): Pick<ProviderQuestion, 'instructions' | 'prompt'> {
   const before = earlier
@@ -45,9 +49,10 @@ export function predictionQuestion(
     );
   const known =
     habits.length > 0 ? `<habits>\n${HABITS_RULE}\n${habits.join('\n')}\n</habits>\n` : '';
+  const jobs = work.length > 0 ? `<work>\n${WORK_RULE}\n${work.join('\n')}\n</work>\n` : '';
   return {
     instructions: INSTRUCTIONS,
-    prompt: `${known}${before.length > 0 ? `<earlier>\n${before.join('')}</earlier>\n` : ''}<user>\n${prompt.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply.slice(-REPLY_READ)}\n</reply>${provider === 'claude' ? CLAUDE_REMINDER : ''}`,
+    prompt: `${known}${jobs}${before.length > 0 ? `<earlier>\n${before.join('')}</earlier>\n` : ''}<user>\n${prompt.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply.slice(-REPLY_READ)}\n</reply>${provider === 'claude' ? CLAUDE_REMINDER : ''}`,
   };
 }
 

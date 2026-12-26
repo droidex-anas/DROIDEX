@@ -1,6 +1,8 @@
 export interface RemoteProfile {
   displayName: string;
   username: string;
+  /** A small square picture as a data URL (`isProfilePhoto`). Without one the pixel avatar stands in. */
+  photo?: string;
 }
 export type TrustDays = 0 | 1 | 7 | 30;
 export interface RemoteDevice {
@@ -33,6 +35,8 @@ export interface RemoteState extends RemoteSettings {
   temporaryDevices: RemoteDevice[];
   pending: RemotePending[];
   pairingUrl?: string;
+  /** The relay registered the username to this laptop's key. */
+  usernameClaimed: boolean;
   authenticatorReady: boolean;
 }
 export interface RemoteSetup {

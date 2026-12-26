@@ -14,6 +14,8 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { ProjectTranscript } from '../../components/transcript/projectTranscript';
 import { ToolActionsContext, type ToolActions } from '../../components/transcript/toolActions';
 import { viewRowLeadPx } from '../tabs/tabStrip';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { Tabs, type Segment } from '../../components/ui/SegmentedControl';
 import { useProjects } from './client';
 import { readProjectPlan } from './projectCommands';
 import { LeadChat } from './LeadChat';
@@ -70,8 +72,15 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
   );
 }
 
+type ProjectPhonePane = 'lead' | 'tasks';
+const PROJECT_PHONE_PANEL_ID = 'project-phone-pane';
+const projectPhoneTabId = (pane: ProjectPhonePane) => `project-phone-tab-${pane}`;
+
 function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: number }) {
   const viewRef = useRef<HTMLDivElement>(null);
+  const { phone } = useViewportLayout();
+  // One pane at a time on a phone; keyed on the project, a switch starts at the lead.
+  const [phonePane, setPhonePane] = useState<ProjectPhonePane>('lead');
   const [panelOpen, setPanelOpen] = useState(true);
   const [views, setViews] = useState<PanelView[]>([]);
   const [panelWidth, setPanelWidth] = useState(storedPanelWidth);
@@ -117,6 +126,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const open = (view: PanelView) => {
     setViews((stack) => pushView(stack, view));
     setPanelOpen(true);
+    if (phone) setPhonePane('tasks');
   };
   const openWorker = (workerId: string) => {
     open({ kind: 'worker', workerId });
@@ -126,27 +136,155 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     const [first] = entries;
     if (first.kind === 'waiting' && !first.item.taskId) {
       answers.reveal(first.key);
+      if (phone) setPhonePane('lead');
       return;
     }
     setViews([]);
     setPanelOpen(true);
+    if (phone) setPhonePane('tasks');
     setNeedsYouAsked((count) => count + 1);
   };
   // Stable, so the lead's updates keep their rows while the chat streams.
-  const openArtifact = useCallback(({ id }: ArtifactRecord) => {
-    setViews((stack) => pushView(stack, { kind: 'artifact', artifactId: id }));
-    setPanelOpen(true);
-  }, []);
+  const openArtifact = useCallback(
+    ({ id }: ArtifactRecord) => {
+      setViews((stack) => pushView(stack, { kind: 'artifact', artifactId: id }));
+      setPanelOpen(true);
+      if (phone) setPhonePane('tasks');
+    },
+    [phone],
+  );
   // A handoff the lead read opens beside its chat, as one opened from its task does.
   const toolActions = useMemo<ToolActions>(
     () => ({
       openHandoff: ({ task, path }) => {
         setViews((stack) => pushView(stack, { kind: 'handoff', taskId: task, path }));
         setPanelOpen(true);
+        if (phone) setPhonePane('tasks');
       },
     }),
-    [],
+    [phone],
   );
+
+  const headerControls = (
+    <>
+      {!archived && waiting > 0 && (
+        <Tooltip label="Needs you">
+          <Button
+            variant="ghost"
+            size="md"
+            icon={Bell}
+            className="text-warning"
+            aria-label={`Needs you: ${String(waiting)}`}
+            onClick={showNeedsYou}
+          >
+            {waiting}
+          </Button>
+        </Tooltip>
+      )}
+      {autoFixed && (
+        <Tooltip label={`Auto-fix watches the pull request of ${autoFixed.title}`}>
+          <Chip
+            icon={GitPullRequest}
+            aria-label={
+              phone ? `Auto-fix watches the pull request of ${autoFixed.title}` : undefined
+            }
+            onClick={() => {
+              openWorker(autoFixed.id);
+            }}
+          >
+            {phone ? null : 'Auto-fix on'}
+          </Chip>
+        </Tooltip>
+      )}
+      <ProjectMenu project={project} />
+    </>
+  );
+  const leadChat = (
+    <ToolActionsContext.Provider value={toolActions}>
+      <LeadChat
+        project={project}
+        artifacts={artifacts}
+        waitingRef={waitingRef}
+        onOpenWorker={openWorker}
+        onOpenArtifact={openArtifact}
+      />
+    </ToolActionsContext.Provider>
+  );
+  const tasksPanel = (
+    <ProjectPanel
+      project={project}
+      plan={plan}
+      artifacts={artifacts}
+      views={views}
+      width={shownWidth}
+      minWidth={minWidth}
+      maxWidth={maxWidth}
+      headingRef={headingRef}
+      needsYouRef={needsYouRef}
+      doneOpen={doneOpen}
+      onDoneOpen={setDoneOpen}
+      onOpen={open}
+      onBack={() => {
+        setViews((stack) => stack.slice(0, -1));
+      }}
+      onClose={() => {
+        focusNext.current = 'show';
+        setPanelOpen(false);
+      }}
+      onResize={setPanelWidth}
+      onResizeEnd={(width) => {
+        getLocalStorage()?.setItem(PANEL_WIDTH_KEY, String(width));
+      }}
+    />
+  );
+
+  // A phone shows one of the two panes at a time under a segmented switch, as
+  // Mission Control does; the project's name is the top bar's title there.
+  if (phone) {
+    const panes: Segment<ProjectPhonePane>[] = [
+      { value: 'lead', label: 'Lead' },
+      {
+        value: 'tasks',
+        label: 'Tasks',
+        ...(waiting > 0
+          ? { trailing: <span className="tabular-nums text-warning">{waiting}</span> }
+          : {}),
+      },
+    ];
+    return (
+      <WaitingAnswersContext.Provider value={answers}>
+        <div
+          ref={viewRef}
+          data-testid="project-view"
+          className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="flex shrink-0 items-center gap-1 px-2 pb-1">
+            <div className="min-w-0 flex-1">
+              <Tabs
+                label="Project view"
+                options={panes}
+                value={phonePane}
+                onChange={setPhonePane}
+                size="md"
+                fill
+                tabId={projectPhoneTabId}
+                panelId={PROJECT_PHONE_PANEL_ID}
+              />
+            </div>
+            {headerControls}
+          </div>
+          <div
+            id={PROJECT_PHONE_PANEL_ID}
+            role="tabpanel"
+            aria-labelledby={projectPhoneTabId(phonePane)}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          >
+            {phonePane === 'lead' ? leadChat : tasksPanel}
+          </div>
+        </div>
+      </WaitingAnswersContext.Provider>
+    );
+  }
 
   return (
     <WaitingAnswersContext.Provider value={answers}>
@@ -165,33 +303,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             <h1 className="min-w-0 truncate text-body-strong text-primary">{project.name}</h1>
             {archived && <Badge>Archived</Badge>}
             <span className="flex-1" />
-            {!archived && waiting > 0 && (
-              <Tooltip label="Needs you">
-                <Button
-                  variant="ghost"
-                  size="md"
-                  icon={Bell}
-                  className="text-warning"
-                  aria-label={`Needs you: ${String(waiting)}`}
-                  onClick={showNeedsYou}
-                >
-                  {waiting}
-                </Button>
-              </Tooltip>
-            )}
-            {autoFixed && (
-              <Tooltip label={`Auto-fix watches the pull request of ${autoFixed.title}`}>
-                <Chip
-                  icon={GitPullRequest}
-                  onClick={() => {
-                    openWorker(autoFixed.id);
-                  }}
-                >
-                  Auto-fix on
-                </Chip>
-              </Tooltip>
-            )}
-            <ProjectMenu project={project} />
+            {headerControls}
             {!panelOpen && (
               <Tooltip label="Show tasks">
                 <Button
@@ -206,43 +318,9 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
               </Tooltip>
             )}
           </header>
-          <ToolActionsContext.Provider value={toolActions}>
-            <LeadChat
-              project={project}
-              artifacts={artifacts}
-              waitingRef={waitingRef}
-              onOpenWorker={openWorker}
-              onOpenArtifact={openArtifact}
-            />
-          </ToolActionsContext.Provider>
+          {leadChat}
         </div>
-        {panelOpen && (
-          <ProjectPanel
-            project={project}
-            plan={plan}
-            artifacts={artifacts}
-            views={views}
-            width={shownWidth}
-            minWidth={minWidth}
-            maxWidth={maxWidth}
-            headingRef={headingRef}
-            needsYouRef={needsYouRef}
-            doneOpen={doneOpen}
-            onDoneOpen={setDoneOpen}
-            onOpen={open}
-            onBack={() => {
-              setViews((stack) => stack.slice(0, -1));
-            }}
-            onClose={() => {
-              focusNext.current = 'show';
-              setPanelOpen(false);
-            }}
-            onResize={setPanelWidth}
-            onResizeEnd={(width) => {
-              getLocalStorage()?.setItem(PANEL_WIDTH_KEY, String(width));
-            }}
-          />
-        )}
+        {panelOpen && tasksPanel}
       </div>
     </WaitingAnswersContext.Provider>
   );

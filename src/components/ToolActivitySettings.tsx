@@ -176,6 +176,7 @@ export function ToolActivitySettings() {
         </div>
       </div>
       <SettingRow
+        switchControl
         label="Inline code diffs"
         description="Expand file edits directly in the transcript."
       >

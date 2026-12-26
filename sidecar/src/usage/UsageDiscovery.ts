@@ -1,6 +1,6 @@
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { nonEmptyEnv } from '../droidexPaths.js';
 import type { UsageParserName } from './types.js';
@@ -15,6 +15,14 @@ export interface UsageSourceFile extends UsageSourceRoot {
 }
 
 export type UsageDiscoveryItem = UsageSourceFile | 'entry' | 'unavailable';
+
+export function isCompressedCodexRollout(parserName: UsageParserName, path: string): boolean {
+  return parserName === 'codex' && /^rollout-.*\.jsonl\.zst$/.test(basename(path));
+}
+
+export function isUsageFile(parserName: UsageParserName, path: string): boolean {
+  return path.endsWith('.jsonl') || isCompressedCodexRollout(parserName, path);
+}
 
 export function defaultUsageRoots(): UsageSourceRoot[] {
   const home = homedir();
@@ -68,7 +76,7 @@ async function* walkDirectory(
       } else if (entry.isDirectory()) {
         yield 'entry';
         yield* walkDirectory(parserName, rootPath, path);
-      } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+      } else if (entry.isFile() && isUsageFile(parserName, entry.name)) {
         yield { parserName, rootPath, path };
       } else {
         yield 'entry';

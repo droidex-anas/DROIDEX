@@ -1,10 +1,11 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createKeepAwake } = require('./keepAwake.cjs');
 
 function createRemoteAccess(options) {
   let hostPromise = null;
-  let blocker = null;
+  const keepAwake = createKeepAwake(options.powerSaveBlocker);
   let enabled = false;
   let writes = Promise.resolve();
   const filename = path.join(options.app.getPath('userData'), 'remote-access.bin');
@@ -43,15 +44,6 @@ function createRemoteAccess(options) {
     return run;
   }
 
-  function keepAwake(enabled) {
-    if (enabled && blocker === null)
-      blocker = options.powerSaveBlocker.start('prevent-app-suspension');
-    if (!enabled && blocker !== null) {
-      options.powerSaveBlocker.stop(blocker);
-      blocker = null;
-    }
-  }
-
   function host() {
     hostPromise ??= import(pathToFileURL(options.hostModule).href).then((module) =>
       module.createRemoteHost({
@@ -84,7 +76,8 @@ function createRemoteAccess(options) {
       'remote-revoke': async (id) => (await host()).revoke(id),
       'remote-reset': async () => (await host()).reset(),
       'profile-public-get': async () => (await host()).getPublishedProfile(),
-      'profile-public-publish': async (payload) => (await host()).publishPublicProfile(payload),
+      'profile-public-publish': async (value) =>
+        (await host()).publishPublicProfile(value?.currentPayload, value?.payload),
       'profile-public-revoke': async (payload) => (await host()).revokePublicProfile(payload),
       'remote-qr': qrDataUrl,
     };
@@ -94,8 +87,8 @@ function createRemoteAccess(options) {
   return {
     registerIpc,
     isEnabled: () => enabled,
-    notifyDevices() {
-      if (enabled) void host().then((remoteHost) => remoteHost.notifyDevices());
+    notifyDevices(appSessionId) {
+      if (enabled) void host().then((remoteHost) => remoteHost.notifyDevices(appSessionId));
     },
     reconnect() {
       if (enabled) void host().then((remoteHost) => remoteHost.reconnect());

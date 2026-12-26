@@ -55,7 +55,8 @@ export function AutomationProposalCard({
   const models = useStoreSelector((state) => state.models);
   const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
   const [confirming, setConfirming] = useState(false);
-  const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
+  const [confirmBypassIntent, setConfirmBypassIntent] = useState<'select' | 'submit' | null>(null);
+  const [acknowledgedBypassKey, setAcknowledgedBypassKey] = useState<string | null>(null);
   // Local edits stay on the card until confirm; the server proposal only
   // changes through confirmAutomationProposal, so there is one write path.
   const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
@@ -65,6 +66,8 @@ export function AutomationProposalCard({
     () => findProposalForCall(snapshot.proposals, call, fallback, proposalId),
     [call, fallback, proposalId, snapshot.proposals],
   );
+  const proposalKey = proposal?.id ?? call.id;
+  const bypassAcknowledged = acknowledgedBypassKey === proposalKey;
   const draft = proposal?.draft ?? fallback;
   const workingDraft = overrides ?? draft;
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
@@ -138,7 +141,7 @@ export function AutomationProposalCard({
     updateDraft({ timezone, schedule: result.schedule });
   };
 
-  const confirm = async () => {
+  const runConfirm = async () => {
     if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
     setConfirming(true);
     try {
@@ -150,6 +153,15 @@ export function AutomationProposalCard({
     } finally {
       setConfirming(false);
     }
+  };
+
+  const confirm = async () => {
+    if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
+    if (workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
+      setConfirmBypassIntent('submit');
+      return;
+    }
+    await runConfirm();
   };
 
   const confirmDisabled =
@@ -212,7 +224,18 @@ export function AutomationProposalCard({
                   : (workingDraft.modelId ?? 'No model')
               }
             />
-            <ViewRow label="Autonomy" value={AUTONOMY_LABELS[workingDraft.autonomy]} />
+            <ViewRow
+              label="Autonomy"
+              value={
+                <span
+                  className={
+                    workingDraft.autonomy === 'bypass' ? 'font-medium text-danger' : undefined
+                  }
+                >
+                  {AUTONOMY_LABELS[workingDraft.autonomy]}
+                </span>
+              }
+            />
             <ViewRow
               label="Workspace"
               value={
@@ -282,22 +305,29 @@ export function AutomationProposalCard({
                 ariaLabel="Automation autonomy"
                 onChange={(value) => {
                   if (value === 'bypass' && workingDraft.autonomy !== 'bypass') {
-                    setConfirmBypassOpen(true);
+                    setConfirmBypassIntent('select');
                     return;
                   }
+                  if (value !== 'bypass') setAcknowledgedBypassKey(null);
                   updateDraft({ autonomy: value });
                 }}
                 options={AUTOMATION_AUTONOMY_OPTIONS}
               />
-              {confirmBypassOpen && (
+              {confirmBypassIntent !== null && (
                 <BypassConfirmDialog
                   scope="automation"
                   onCancel={() => {
-                    setConfirmBypassOpen(false);
+                    setConfirmBypassIntent(null);
                   }}
                   onConfirm={() => {
-                    setConfirmBypassOpen(false);
-                    updateDraft({ autonomy: 'bypass' });
+                    const intent = confirmBypassIntent;
+                    setConfirmBypassIntent(null);
+                    setAcknowledgedBypassKey(proposalKey);
+                    if (intent === 'submit') {
+                      void runConfirm();
+                    } else {
+                      updateDraft({ autonomy: 'bypass' });
+                    }
                   }}
                 />
               )}

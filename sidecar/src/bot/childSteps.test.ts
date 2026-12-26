@@ -5,19 +5,19 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { git } from '../gitWorktrees.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { allowBotStep } from './childSteps.js';
+import { allowedMerges } from './childSteps.js';
 
 const levels = ['off', 'low', 'medium', 'high'] as const;
 const branch = 'thread/bot-1';
 
 /** The levels at which the step of the chat whose files are `own` runs without waiting. */
-function allowedAt(own: Parameters<typeof allowBotStep>[1], kind: 'exec' | 'edit', raw: object) {
+function allowedAt(own: Parameters<typeof allowedMerges>[1], kind: 'exec' | 'edit', raw: object) {
   const request = { appSessionId: 'chat', requestId: 'r1', title: '', detail: '' };
   const approval: ProviderApprovalRequest = {
     request: { ...request, kind, canAlwaysAllow: false, raw: { cwd: own.cwd, ...raw } },
     confirmationType: kind,
   };
-  return levels.filter((autonomy) => allowBotStep(approval, own, autonomy));
+  return levels.filter((autonomy) => allowedMerges(approval, own, autonomy)?.length === 0);
 }
 
 test("Home's folder is its own, and what lies beside it is not", (t) => {
@@ -58,6 +58,7 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     `git push --force-with-lease origin ${branch}`,
     `{ git fetch; git push --force origin HEAD:${branch} 2>&1 | tail -3; } > push.log`,
     'git reset --hard origin/main',
+    `git push origin --delete ${branch}`,
     `git commit -m "$(cat <<'EOF'\nDon't merge by hand\n\nnpm publish\ngh pr merge 42\nEOF\n)"`,
     `rm -rf ${dir}/evidence /tmp/droidex-check && git status`,
     'gh pr create --fill && gh pr comment --body done',
@@ -79,6 +80,8 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     'npm publish',
     'git push origin HEAD:main',
     'git push --force origin HEAD:feature',
+    `git push origin --delete ${branch} feature`,
+    'git push origin :feature',
     'git -C /tmp/elsewhere reset --hard',
     'gh api graphql -f query="mutation { mergePullRequest }"',
   ])

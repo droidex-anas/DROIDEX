@@ -1,4 +1,9 @@
-import type { BotCommitment, BotRecord, BotTimelineEvent } from './botStore.js';
+import {
+  isOpenCommitment,
+  type BotCommitment,
+  type BotRecord,
+  type BotTimelineEvent,
+} from './botStore.js';
 
 /** The newest events a commitment keeps, and how much of any one of them. */
 const TIMELINE_EVENTS = 200;
@@ -31,7 +36,8 @@ export function showEvent(draft: BotRecord, event: BotTimelineEvent, preview: st
   const isPast = draft.timeline.some((other) => chat && other.chat === chat && other.at > at);
   addEvent(draft, event);
   const item = draft.commitments.find((other) => other.commitmentId === commitmentId);
-  if (!item || isPast) return;
+  // How it ended stays its last word, also when its agents are stopped afterwards.
+  if (!item || isPast || !isOpenCommitment(item)) return;
   item.preview = preview;
   item.changedAt = Math.max(item.changedAt, at);
 }

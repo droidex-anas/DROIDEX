@@ -442,7 +442,9 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   h.runtime.createQueue.push(moved);
   assert.equal(await tap(item.id, moveTo), 'ok');
   await moved.waitForPrompts(1);
-  assert.equal(lead.prompts.length, leadPrompts);
+  // Only the moved worker's own turn, which ends without a report, may have woken it since.
+  for (const prompt of lead.prompts.slice(leadPrompts))
+    assert.match(prompt, /without calling report/);
   assert.ok(
     moved.prompts[0].startsWith(
       'You are continuing T1 from another agent. Read HANDOFF.md, then run git status and the done-when check before you change anything.',

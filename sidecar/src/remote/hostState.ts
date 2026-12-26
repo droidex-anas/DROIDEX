@@ -1,11 +1,17 @@
 import { z } from 'zod';
-import { HANDLE_PATTERN, publicKey, type Identity } from '../../../packages/remote/src/index.js';
+import {
+  HANDLE_PATTERN,
+  isProfilePhoto,
+  publicKey,
+  type Identity,
+} from '../../../packages/remote/src/index.js';
 import type { RemoteDevice, RemoteSettings } from '../../../packages/remote/src/desktop.js';
 export const settingsSchema = z
   .object({
     profile: z.object({
       displayName: z.string().trim().max(80),
       username: z.union([z.literal(''), z.string().regex(HANDLE_PATTERN)]),
+      photo: z.string().refine(isProfilePhoto, 'Choose a smaller picture').optional(),
     }),
     enabled: z.boolean(),
     relayUrl: z.string().max(500),

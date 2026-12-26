@@ -171,15 +171,19 @@ export const markdownStyles = EditorView.theme({
 const composerField = EditorView.theme({
   // The foot is room under the draft for the + and the send, outside the
   // scroller so a long draft never runs under them; every part eases, so the
-  // first send closes the field up.
+  // first send closes the field up. A phone caps the draft at five lines.
   '&': {
     fontSize: 'var(--font-size-prose)',
     minHeight: 'var(--composer-min-height)',
-    maxHeight: '200px',
+    maxHeight: 'var(--composer-max-height, 200px)',
     paddingBottom: 'var(--composer-foot)',
     transition: `min-height ${FIELD_EASE}, padding ${FIELD_EASE}`,
   },
-  '.cm-scroller': { lineHeight: 'var(--line-height-prose)', overflow: 'auto' },
+  '.cm-scroller': {
+    lineHeight: 'var(--line-height-prose)',
+    overflow: 'auto',
+    maskImage: 'var(--composer-scroll-mask, none)',
+  },
   '.cm-content': {
     padding:
       'var(--composer-pad) var(--composer-trail) var(--composer-pad) calc(var(--composer-lead) + var(--composer-indent, 0px))',

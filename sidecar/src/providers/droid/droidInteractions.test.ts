@@ -16,6 +16,7 @@ import {
   permissionInput,
   specApprovalInput,
 } from '../../testing/sessionInteractionsSupport.js';
+import { botToolSet } from '../../bot/botMcpServer.js';
 import { droidInteractionHandlers } from './droidInteractions.js';
 
 test('Droid edits-only approves a pure edit batch and asks for commands or mixed batches', async () => {
@@ -57,6 +58,35 @@ test('Droid edits-only approves a pure edit batch and asks for commands or mixed
     ToolConfirmationOutcome.Cancel,
   );
   assert.equal(asked, 2);
+});
+
+test("Droid's question about a command leaves out Bot's own tool in the same step", async () => {
+  const harness = createInteractionsHarness();
+  harness.addLiveSession('home').summary.botTools = botToolSet('home');
+  const interactions = harness.interactions.interactionsFor({ id: 'home' });
+  const { permissionHandler } = droidInteractionHandlers({ id: 'home' }, interactions);
+  const command = permissionInput('exec-1');
+  const message: RequestPermissionRequestParams['toolUses'][number] = {
+    toolUse: ToolUseBlockSchema.parse({
+      type: 'tool_use',
+      id: 'message-1',
+      name: 'droidex-bot___chat_message',
+      input: { chat: 'child', text: 'Go on.' },
+    }),
+    confirmationType: ToolConfirmationType.McpTool,
+    details: {
+      type: ToolConfirmationType.McpTool,
+      toolName: 'chat_message',
+      serverName: 'droidex-bot',
+      impactLevel: 'high',
+    },
+  };
+  const both = { ...command, toolUses: [message, ...command.toolUses] };
+  const answer = permissionHandler(both);
+  const { kind, title, requestId } = latestApprovalRequest(harness.emitted);
+  assert.deepEqual([kind, title], ['exec', 'Run command']);
+  await harness.interactions.respondToApproval('home', requestId, 'proceed_once');
+  assert.equal(await answer, ToolConfirmationOutcome.ProceedOnce);
 });
 
 function canvasWriteUse(toolUseId: string): RequestPermissionRequestParams['toolUses'][number] {
@@ -293,4 +323,41 @@ test('Droid bypass auto-approves tools while keeping plan, mission, and policy g
     ToolConfirmationOutcome.Cancel,
   );
   assert.equal(asked, 3);
+});
+
+test('an interrupting Bot writer cancels an unreviewed Droid step even under bypass', async () => {
+  const harness = createInteractionsHarness();
+  const writer = harness.addLiveSession('writer');
+  writer.summary.autonomy = 'bypass';
+  writer.summary.botTools = botToolSet('writer');
+  writer.turn = {
+    typedTurn: { identity: Symbol(), prompt: '', reportReply: '' },
+    interrupting: true,
+  };
+  const webSearch: RequestPermissionRequestParams & { sessionId: string } = {
+    sessionId: 'test-session',
+    toolUses: [
+      {
+        toolUse: ToolUseBlockSchema.parse({
+          type: 'tool_use',
+          id: 'search-1',
+          name: 'WebSearch',
+          input: { query: 'status' },
+        }),
+        confirmationType: ToolConfirmationType.Execute,
+        details: {
+          type: ToolConfirmationType.Execute,
+          command: 'WebSearch: status',
+          fullCommand: 'WebSearch: status',
+        },
+      },
+    ],
+    options: [],
+  };
+  const { permissionHandler } = droidInteractionHandlers(
+    { id: 'writer', autonomy: 'bypass' },
+    harness.interactions.interactionsFor({ id: 'writer' }),
+  );
+  assert.equal(await permissionHandler(webSearch), ToolConfirmationOutcome.Cancel);
+  assert.equal(approvalRequests(harness.emitted).length, 0);
 });

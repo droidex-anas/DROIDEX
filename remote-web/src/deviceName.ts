@@ -66,7 +66,7 @@ function named(browser: string, device: string, os?: string): string {
   return os ? `${browser} on ${device} (${os})` : `${browser} on ${device}`;
 }
 
-export function describeDevice(signals: DeviceSignals): string {
+function describeDevice(signals: DeviceSignals): string {
   const { userAgent } = signals;
   const browser = browserName(userAgent);
   const isIPad =

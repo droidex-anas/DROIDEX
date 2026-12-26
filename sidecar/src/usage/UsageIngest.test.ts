@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { zstdCompressSync } from 'node:zlib';
 
 import { UsageDatabase } from './UsageDatabase.js';
 import { createUsageIngest, type UsageIngest } from './UsageIngest.js';
@@ -111,6 +112,64 @@ test('moving a Codex session into the archive keeps fallback event identity stab
   await rename(activePath, archivedPath);
   assert.equal((await harness.ingest.reconcile()).insertedEvents, 0);
   assert.equal(harness.database.snapshot().totals.events, 1);
+});
+
+test('compressed Codex rollouts match plain totals and only add unseen events after rotation', async (t) => {
+  const plain = await createHarness(t, 'codex');
+  const compressed = await createHarness(t, 'codex');
+  const rotated = await createHarness(t, 'codex');
+  const plainName = 'rollout-2026-10-14.jsonl';
+  const compressedName = `${plainName}.zst`;
+  const header = codexHeader();
+  const prefix = header + codexLine(1);
+  const contents = prefix + codexLine(2);
+  const archive = zstdCompressSync(contents);
+  await writeFile(join(plain.sourceRoot, plainName), contents);
+  await writeFile(join(compressed.sourceRoot, compressedName), archive);
+  await writeFile(join(compressed.sourceRoot, 'ignored.jsonl.zst'), Buffer.from('invalid'));
+  const rotatingFile = join(rotated.sourceRoot, plainName);
+  await writeFile(rotatingFile, prefix);
+
+  assert.equal((await plain.ingest.reconcile()).insertedEvents, 2);
+  assert.equal((await compressed.ingest.reconcile()).insertedEvents, 2);
+  assert.equal((await rotated.ingest.reconcile()).insertedEvents, 1);
+  await rm(rotatingFile);
+  await writeFile(join(rotated.sourceRoot, compressedName), archive);
+  assert.equal((await rotated.ingest.reconcile()).insertedEvents, 1);
+  const totals = plain.database.snapshot().totals;
+  assert.equal(totals.inputTokens, 200);
+  assert.equal(totals.outputTokens, 80);
+  assert.deepEqual(compressed.database.snapshot().totals, totals);
+  assert.deepEqual(rotated.database.snapshot().totals, totals);
+  assert.equal((await compressed.ingest.reconcile()).processedFiles, 0);
+  assert.equal((await rotated.ingest.reconcile()).processedFiles, 0);
+});
+
+test('a large compressed rollout resumes by record count after restart', async (t) => {
+  const harness = await createHarness(t, 'codex');
+  const padding = 'x'.repeat(600_000);
+  const contents =
+    codexHeader() +
+    Array.from({ length: 8 }, (_, index) => codexLine(index + 1, padding)).join('') +
+    'x'.repeat(2 * 1024 * 1024) +
+    '\n' +
+    codexLine(9);
+  await writeFile(join(harness.sourceRoot, 'rollout-large.jsonl.zst'), zstdCompressSync(contents));
+
+  const first = await harness.ingest.reconcile();
+  assert.equal(first.insertedEvents, 6);
+  assert.equal(first.deferredFiles, 1);
+  await harness.ingest.close();
+  harness.database.close();
+  harness.database = openDatabase(harness.databasePath);
+  harness.ingest = createIngest(harness.database, harness.sourceRoot, 'codex');
+
+  const resumed = await harness.ingest.start();
+  assert.equal(resumed.insertedEvents, 3);
+  assert.equal(resumed.oversizedRecords, 1);
+  assert.equal(harness.database.snapshot().totals.inputTokens, 900);
+  assert.equal(harness.database.snapshot().totals.outputTokens, 360);
+  assert.equal((await harness.ingest.reconcile()).processedFiles, 0);
 });
 
 test('does not reprocess a complete JSONL file whose size and mtime are unchanged', async (t) => {
@@ -273,7 +332,46 @@ test('Claude keeps final usage once across streamed blocks, fork copies and rest
   assert.deepEqual(harness.database.snapshot().totals, snapshot.totals);
 });
 
-async function createHarness(t: TestContext): Promise<Harness> {
+test('Claude replaces a larger partial with terminal usage and ignores a partial replay after restart', async (t) => {
+  const harness = await createHarness(t);
+  const path = join(harness.sourceRoot, 'terminal.jsonl');
+  const partial = JSON.parse(claudeLine('terminal'));
+  partial.message.usage = { input_tokens: 223_806, output_tokens: 0 };
+  await writeFile(path, `${JSON.stringify(partial)}\n`);
+  await harness.ingest.reconcile();
+  const terminal = structuredClone(partial);
+  terminal.message.stop_reason = 'tool_use';
+  terminal.message.usage = {
+    input_tokens: 313,
+    output_tokens: 83,
+    cache_read_input_tokens: 210_176,
+  };
+  await appendFile(path, `${JSON.stringify(terminal)}\n`);
+  await harness.ingest.reconcile();
+  const finalized = harness.database.snapshot().totals;
+  assert.equal(finalized.events, 1);
+  assert.equal(finalized.inputTokens, 210_489);
+  assert.equal(finalized.outputTokens, 83);
+  assert.equal(finalized.cacheReadTokens, 210_176);
+
+  await harness.ingest.close();
+  harness.database.close();
+  harness.database = openDatabase(harness.databasePath);
+  harness.ingest = createIngest(harness.database, harness.sourceRoot);
+  await appendFile(path, `${JSON.stringify(partial)}\n`);
+  await harness.ingest.reconcile();
+  assert.deepEqual(harness.database.snapshot().totals, finalized);
+
+  terminal.message.usage.output_tokens = 80;
+  await appendFile(path, `${JSON.stringify(terminal)}\n`);
+  await harness.ingest.reconcile();
+  assert.equal(harness.database.snapshot().totals.outputTokens, 80);
+});
+
+async function createHarness(
+  t: TestContext,
+  parserName: 'claude-code' | 'codex' = 'claude-code',
+): Promise<Harness> {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-usage-ingest-'));
   const sourceRoot = join(directory, 'source');
   const databasePath = join(directory, 'usage.sqlite');
@@ -284,7 +382,7 @@ async function createHarness(t: TestContext): Promise<Harness> {
     sourceRoot,
     databasePath,
     database,
-    ingest: createIngest(database, sourceRoot),
+    ingest: createIngest(database, sourceRoot, parserName),
   };
   t.after(async () => {
     await harness.ingest.close();
@@ -302,11 +400,46 @@ function openDatabase(databasePath: string): UsageDatabase {
   });
 }
 
-function createIngest(database: UsageDatabase, sourceRoot: string): UsageIngest {
+function createIngest(
+  database: UsageDatabase,
+  sourceRoot: string,
+  parserName: 'claude-code' | 'codex' = 'claude-code',
+): UsageIngest {
   return createUsageIngest({
     database,
-    roots: [{ parserName: 'claude-code', path: sourceRoot }],
+    roots: [{ parserName, path: sourceRoot }],
   });
+}
+
+function codexHeader(): string {
+  return (
+    JSON.stringify({
+      type: 'session_meta',
+      timestamp: '2026-10-14T10:00:00.000Z',
+      payload: { id: 'codex-rollout', model: 'gpt-fixture' },
+    }) + '\n'
+  );
+}
+
+function codexLine(index: number, padding?: string): string {
+  return (
+    JSON.stringify({
+      type: 'event_msg',
+      timestamp: Date.UTC(2026, 9, 14, 10, index),
+      payload: {
+        type: 'token_count',
+        padding,
+        info: {
+          total_token_usage: {
+            input_tokens: 100 * index,
+            output_tokens: 40 * index,
+            cached_input_tokens: 20 * index,
+            reasoning_output_tokens: 10 * index,
+          },
+        },
+      },
+    }) + '\n'
+  );
 }
 
 function claudeLine(id: string, content?: string): string {
