@@ -33,6 +33,7 @@ const LOGIN_JOB: BotActivityRow = {
   title: 'Fix the login that drops people out',
   sourceMessageId: 'm1',
   status: 'running',
+  working: true,
   preview: 'Two agents on it. The fix is written and tests are running.',
   criteria: [
     {
