@@ -1,6 +1,15 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Picture, CircleCheckFilled, Copy, Crop, Download, Minus, Plus } from '@droidex/icons';
+import {
+  Picture,
+  CircleCheckFilled,
+  Copy,
+  Crop,
+  Download,
+  Minus,
+  PanelRight,
+  Plus,
+} from '@droidex/icons';
 import { wrapTabFocus } from '../../lib/focusTrap';
 import type { CropRect } from '../../lib/images';
 import { pushEscapeLayer } from '../ui/escapeStack';
@@ -31,6 +40,8 @@ export interface ImageLightboxProps {
   onCrop?: (rect: CropRect) => Promise<void>;
   // Set when the image is one of several opened together.
   pages?: ViewerPages;
+  // Set when it can go on in the side panel, given the picture as it stands.
+  onOpenBeside?: (picture: HTMLImageElement) => void;
 }
 
 export function ImageLightboxContent({
@@ -40,6 +51,7 @@ export function ImageLightboxContent({
   onClose,
   onCrop,
   pages,
+  onOpenBeside,
 }: ImageLightboxProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -244,6 +256,20 @@ export function ImageLightboxContent({
               >
                 <Download className="size-icon-md" />
               </ViewerToolbarButton>
+              {onOpenBeside && (
+                <>
+                  <ViewerToolbarDivider />
+                  <ViewerToolbarButton
+                    label="Open in side panel"
+                    onClick={() => {
+                      if (imageRef.current) onOpenBeside(imageRef.current);
+                    }}
+                  >
+                    <PanelRight className="size-icon-md" />
+                    <span className="pr-1">Side panel</span>
+                  </ViewerToolbarButton>
+                </>
+              )}
             </>
           )}
         </ViewerToolbar>

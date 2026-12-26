@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CircleCheckFilled, Copy, Download } from '@droidex/icons';
 import { claimOpeningFocus } from '../../lib/openedFiles';
 import { useCopyImage } from '../media/copyImage';
@@ -6,6 +6,7 @@ import { downloadImage } from '../media/downloadImage';
 import { useImageZoom, zoomForKey } from '../media/useImageZoom';
 import { usePreloadedNeighbours, type ViewerPages } from '../media/viewerChrome';
 import { FloatingBar } from '../ui/FloatingBar';
+import { landPicture } from './pictureFlight';
 import { PreviewProblem } from './PreviewStatus';
 import { StageAction, StagePager, StageZoom } from './stageControls';
 import './imageStage.css';
@@ -48,6 +49,11 @@ export function ImageStage({
   const several = pages !== undefined && pages.srcs.length > 1;
 
   usePreloadedNeighbours(pages);
+
+  // Before paint, so a picture moved here from the full view is never seen twice.
+  useLayoutEffect(() => {
+    if (opening !== undefined && imageRef.current) void landPicture(imageRef.current, opening);
+  }, [opening]);
 
   // Arrows to step, + and − to zoom.
   useEffect(() => {

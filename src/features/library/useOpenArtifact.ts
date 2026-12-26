@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { ArtifactRecord } from '@droidex/protocol';
 import { sidePanelSession } from '../../components/files/sidePanelSession';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
-import { isLatestOpening, nextOpening, type FilesToOpen } from '../../lib/openedFiles';
+import { isLatestOpening, nextOpening, openFiles, type FilesToOpen } from '../../lib/openedFiles';
 import { toast } from '../../lib/toast';
 import { artifactFilename } from './artifactFilename';
 import { readLibraryArtifact } from './libraryClient';
@@ -10,8 +10,9 @@ import { openArtifact, type OpenedArtifact } from './openedArtifact';
 import { useLibraryObjectUrl } from './useLibrary';
 
 /**
- * Opens an artifact from a chat: a doc, a picture or a file in a tab beside it,
- * and one with a surface of its own (a table, a design, a change) at full size.
+ * Opens an artifact from a chat: a doc or a file in a tab beside it, and a
+ * picture or one with a surface of its own (a table, a design, a change) at full
+ * size over the page.
  */
 export function useOpenArtifact(): (opened: OpenedArtifact) => void {
   const dispatch = useStoreDispatch();
@@ -40,12 +41,7 @@ export function useOpenArtifact(): (opened: OpenedArtifact) => void {
       const url = artifact.kind === 'image' ? objectUrl(artifact.id) : null;
       if (url) {
         const image = { reference: artifact.title, src: url, label: artifact.title };
-        dispatch({
-          type: 'OPEN_UTILITY_TOOL',
-          tool: 'file',
-          appSessionId,
-          opened: { kind: 'images', images: [image], index: 0, opening },
-        });
+        openFiles({ kind: 'images', images: [image], index: 0 });
         return;
       }
       if (artifact.kind !== 'file') {
