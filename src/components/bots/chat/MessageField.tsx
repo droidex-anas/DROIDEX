@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, type ReactNode, type RefObject } fro
 import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
 import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
+import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
 import { toast } from '../../../lib/toast';
 import { commitOwnedAttachments } from '../../composer/commitOwnedAttachments';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
@@ -34,6 +35,7 @@ export function MessageField({
   above,
   field,
   onReady,
+  onOpenPaste,
   onSend,
 }: {
   draftId: string;
@@ -46,6 +48,8 @@ export function MessageField({
   field: RefObject<ComposerHandle | null>;
   /** The field has loaded and can take the focus. */
   onReady?: () => void;
+  /** Opens something you pasted, where there is a better place than its own dialog. */
+  onOpenPaste?: (paste: ComposerDraftPastedText) => void;
   /** Whether it went. What didn't go comes back into the field. */
   onSend: (said: Said) => Promise<boolean>;
 }) {
@@ -97,7 +101,13 @@ export function MessageField({
       className="bot-field bg-elevated p-1.5"
     >
       {above}
-      <DraftFiles draftId={draftId} pasted={pasted} files={files} library={library} />
+      <DraftFiles
+        draftId={draftId}
+        pasted={pasted}
+        files={files}
+        library={library}
+        onOpenPaste={onOpenPaste}
+      />
       <div className="flex items-end gap-1">
         {!wordsAlone && <AddToMessage draftId={draftId} frame={frame} field={field} />}
         <div className="min-h-control-md min-w-0 flex-1">

@@ -12,7 +12,7 @@ import { isTextEntry } from '../../ui/openingFocus';
 import { reactBot } from '../botReactions';
 import { nameOf } from '../botView';
 import { attempt, settle } from './act';
-import { BOT_ID, cancelReply, setBotUi, useBotUi } from './botUi';
+import { BOT_ID, cancelReply, read, setBotUi, useBotUi } from './botUi';
 import { CHAT_DRAFT, isBlank, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
 import { useHoldsPage } from './pageControl';
@@ -93,7 +93,7 @@ export function BotComposer({
       layoutDependency={besidePanel}
       transition={SPRING.panel}
       data-keyboard-motion="avoid"
-      className="bot-measure shrink-0 pb-4"
+      className="bot-measure relative z-20 col-start-1 row-start-2 pb-4"
     >
       {isHeld(snapshot) || holdsPage ? (
         <Held snapshot={snapshot} holdsPage={holdsPage} />
@@ -114,6 +114,9 @@ export function BotComposer({
         field={field}
         onReady={() => {
           setReady(true);
+        }}
+        onOpenPaste={({ id, text }) => {
+          read({ text, pasteId: id });
         }}
         onSend={send}
       />

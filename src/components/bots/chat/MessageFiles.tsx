@@ -1,5 +1,6 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
 import { ARTIFACT_KIND_META } from '../../../features/library/libraryFormat';
 import type { ParsedLibraryArtifactRef } from '../../../features/library/libraryArtifactTags';
 import { useLibraryObjectUrl } from '../../../features/library/useLibrary';
@@ -14,6 +15,7 @@ import { ImageAttachmentChip } from '../../media/ImageAttachmentChip';
 import { ImageStrip } from '../../media/ImageStrip';
 import { TranscriptImage } from '../../media/TranscriptImage';
 import { whyNot } from './act';
+import { read } from './botUi';
 import { openFromLibrary } from './openFromLibrary';
 import { removeFile, removeFromLibrary, removePaste, unpackPaste, type Said } from './draft';
 import type { readMessage } from './thread';
@@ -24,7 +26,11 @@ export function DraftFiles({
   pasted,
   files,
   library,
-}: { draftId: string } & Omit<Said, 'text'>) {
+  onOpenPaste,
+}: { draftId: string; onOpenPaste?: (paste: ComposerDraftPastedText) => void } & Omit<
+  Said,
+  'text'
+>) {
   if (pasted.length + files.length + library.length === 0) return null;
   return (
     <div className="flex max-h-64 flex-wrap gap-3 overflow-y-auto p-2.5">
@@ -33,6 +39,12 @@ export function DraftFiles({
           <Added key={paste.id}>
             <PastedTextChip
               text={paste.text}
+              onOpen={
+                onOpenPaste &&
+                (() => {
+                  onOpenPaste(paste);
+                })
+              }
               onMoveToPrompt={() => {
                 unpackPaste(draftId, paste);
               }}
@@ -155,7 +167,13 @@ export function SentFiles({
       {pasted.length + files.length + library.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2 py-1">
           {pasted.map((text, index) => (
-            <PastedTextChip key={index} text={text} />
+            <PastedTextChip
+              key={index}
+              text={text}
+              onOpen={() => {
+                read({ text });
+              }}
+            />
           ))}
           {library.map((item) => (
             <LibraryCard key={item.id} item={item} />

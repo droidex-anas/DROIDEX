@@ -127,19 +127,29 @@ export function BubbleRow({
         {children}
         <TapbackBadge reaction={reaction} from={from} />
       </div>
-      <BubbleActions
-        tools={tools}
-        from={from}
-        bubbleRef={bubbleRef}
-        picking={picking}
-        onPicking={setPicking}
-      />
-      <time
-        dateTime={new Date(at).toISOString()}
-        className="bot-time shrink-0 select-none px-1 text-caption tabular-nums text-muted opacity-0 transition-opacity duration-quick ease-out group-hover:opacity-100"
-      >
-        {formatTime(at)}
-      </time>
+      <div className="flex shrink-0 items-center self-stretch">
+        {/* Beside a text taller than the chat, they stay where you can see them. */}
+        <div
+          className={cn(
+            'sticky bottom-6 top-36 flex items-center gap-1',
+            from === 'you' && 'flex-row-reverse',
+          )}
+        >
+          <BubbleActions
+            tools={tools}
+            from={from}
+            bubbleRef={bubbleRef}
+            picking={picking}
+            onPicking={setPicking}
+          />
+          <time
+            dateTime={new Date(at).toISOString()}
+            className="bot-time shrink-0 select-none px-1 text-caption tabular-nums text-muted opacity-0 transition-opacity duration-quick ease-out group-hover:opacity-100"
+          >
+            {formatTime(at)}
+          </time>
+        </div>
+      </div>
     </div>
   );
 }

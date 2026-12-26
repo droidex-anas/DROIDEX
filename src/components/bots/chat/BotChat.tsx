@@ -18,13 +18,14 @@ import { BotLinks } from './BotLinks';
 import { BotPanel } from './BotPanel';
 import { BotThread } from './BotThread';
 import { useWelcomeCover } from '../botChatOpen';
-import { closePanel, useBotUi, type PanelPage } from './botUi';
+import { closePanel, closeReading, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
 import { CHAT_DRAFT, useAddFiles } from './draft';
 import { useOpenPage } from './LivePage';
 import { closePageWindow } from './pageControl';
 import { PageWindow } from './PageWindow';
+import { ReadingSheet } from './ReadingSheet';
 import { doingOf } from './doing';
 import { threadEntries } from './thread';
 import BotWelcome from '../welcome/BotWelcome';
@@ -106,8 +107,14 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
     [messages, jobs, decisions, settled, page, doing],
   );
 
-  // Left from under it, such as by a notification, the window does not wait for your return.
-  useEffect(() => closePageWindow, []);
+  // Left from under them, such as by a notification, neither waits for your return.
+  useEffect(
+    () => () => {
+      closePageWindow();
+      closeReading();
+    },
+    [],
+  );
 
   const drop = useComposerFileDrop(useAddFiles(CHAT_DRAFT));
   const root = useRef<HTMLDivElement>(null);
@@ -135,7 +142,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
           {...drop}
           inert={!met}
           onPointerDown={onChatPress}
-          className="bot-pane relative flex min-w-0 flex-1 flex-col"
+          className="bot-pane relative min-w-0 flex-1"
         >
           <BotTopRow covered={narrow && panelOpen} />
           {/* The chat runs up under the bot's face and fades out before the window's edge. */}
@@ -148,6 +155,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
           {met && <BotFace talking={doing === 'typing'} />}
           <BotLinks chat={snapshot.home.activeAppSessionId}>
             <BotThread snapshot={snapshot} entries={entries} besidePanel={panel.open} />
+            <ReadingSheet />
           </BotLinks>
           <BotComposer snapshot={snapshot} entries={entries} met={met} besidePanel={panel.open} />
         </div>

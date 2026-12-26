@@ -15,12 +15,13 @@ import { modelNameOf, nameOf } from '../botView';
 import { attempt } from './act';
 import { BotTextBubble, BubbleRow, TextBubble } from './BotBubble';
 import type { BubbleTools } from './BubbleActions';
-import { BOT_ID, setBotUi } from './botUi';
+import { BOT_ID, closeReading, read, setBotUi, useBotUi, type Reading } from './botUi';
 import { dayName, formatTime } from './chatTime';
 import { DecisionItem } from './DecisionItem';
 import { JobCard } from './JobCard';
 import { SentFiles } from './MessageFiles';
 import { LivePage } from './LivePage';
+import { opensToRead } from './reading';
 import { NotDelivered, Receipt } from './Receipt';
 import {
   readMessage,
@@ -103,6 +104,7 @@ export function BotThread({
   const loaded = useBot((state) => state.homeLoaded);
   const { met } = useBotStatus();
   const loadOlder = useOlder(scrollRef);
+  const { reading } = useBotUi();
 
   const runs = toRuns(entries);
   const lastYou = entries.findLast((entry) => entry.kind === 'yours');
@@ -115,7 +117,9 @@ export function BotThread({
   // Sending always brings you back down to your message, as in Messages.
   const sentAt = lastYou && lastYou.at >= openedAt ? lastYou.at : undefined;
   useLayoutEffect(() => {
-    if (sentAt !== undefined) pinned.current = true;
+    if (sentAt === undefined) return;
+    pinned.current = true;
+    closeReading();
   }, [sentAt]);
 
   // The pin holds through every change of size: a message unfolding at the end, a
@@ -162,7 +166,7 @@ export function BotThread({
   };
 
   return (
-    <div className="relative min-h-0 flex-1">
+    <div inert={reading !== null} className="relative col-start-1 row-start-1 min-h-0">
       {/* Its scroll is no movement, so nothing in it glides when older messages come in above. */}
       <motion.div
         layoutScroll
@@ -420,7 +424,7 @@ function EntryView({
             at={at}
             from="you"
             reaction={message.reaction}
-            tools={toolsForYours(id, snapshot)}
+            tools={{ ...toolsForYours(id, snapshot), onOpen: openerOf({ text, message }) }}
           >
             <div className="flex min-w-0 flex-col items-end gap-1">
               <SentFiles pasted={pasted} files={files} library={library} />
@@ -451,6 +455,7 @@ function EntryView({
             onReply: () => {
               setBotUi({ replyTo: id });
             },
+            onOpen: openerOf({ text: message.text, message }),
             react: {
               current: message.reaction,
               onReact: (reaction) => {
@@ -465,6 +470,13 @@ function EntryView({
       );
     }
   }
+}
+
+function openerOf(reading: Reading): (() => void) | undefined {
+  if (!opensToRead(reading.text)) return undefined;
+  return () => {
+    read(reading);
+  };
 }
 
 function toolsForYours(id: string, { home }: BotSnapshot): BubbleTools {

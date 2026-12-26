@@ -534,8 +534,8 @@
   --md-block-gap: 0.5rem;
   color: inherit;
 }
-/* A web link in a bubble is underlined at rest, as faintly as the bot's tags (BotTag.tsx). */
-.bot-prose a:not(:hover) .underline {
+/* A web link in a text is underlined at rest, as faintly as the bot's tags (BotTag.tsx). */
+:is(.bot-prose, .bot-sheet) a:not(:hover) .underline {
   text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
 }
 
@@ -606,13 +606,39 @@
 /* The chat fits its own pane, not the window: the sidebar and the side panel
    both change how much room it really has. */
 .bot-pane {
-  container: bot-pane / inline-size;
+  container: bot-pane / size;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 }
-.bot-measure {
+.bot-measure,
+.bot-sheet {
+  --bot-gutter: 1rem;
+
   width: 100%;
   max-width: 44rem;
   margin-inline: auto;
-  padding-inline: 1rem;
+}
+.bot-measure,
+.bot-gutter {
+  padding-inline: var(--bot-gutter);
+}
+/* A text opened to read. The sheet stands on the pane's bottom edge, behind
+   the field, and shares its rows, so the text always ends above the field. */
+.bot-sheet-place,
+.bot-sheet {
+  display: grid;
+  grid-row: 1 / 3;
+  grid-column: 1;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bot-sheet-place {
+  position: relative;
+  z-index: 10;
+}
+.bot-sheet {
+  position: relative;
+  border-radius: theme('borderRadius.xl') theme('borderRadius.xl') 0 0;
 }
 /* A reaction makes itself room above its bubble. */
 .bot-row {
@@ -629,8 +655,9 @@
   display: none;
 }
 @container bot-pane (min-width: 36rem) {
-  .bot-measure {
-    padding-inline: 2rem;
+  .bot-measure,
+  .bot-sheet {
+    --bot-gutter: 2rem;
   }
   .bot-bubble {
     max-width: 74%;
@@ -640,7 +667,8 @@
   }
 }
 @container bot-pane (min-width: 68rem) {
-  .bot-measure {
+  .bot-measure,
+  .bot-sheet {
     max-width: 52rem;
   }
   .bot-work {
