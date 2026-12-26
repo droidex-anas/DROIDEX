@@ -273,9 +273,6 @@ export async function codexBotSignedIn(): Promise<boolean> {
   }
 }
 
-// The gate comes first: an unsupported CLI is reported as such, not as
-// whatever its account call happens to say about a protocol this build does
-// not speak.
 function requireCodexExecutable(): string {
   const executable = resolveCodexPath();
   if (!executable) throw new Error(INSTALL_HINT);
