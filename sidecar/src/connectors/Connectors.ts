@@ -338,7 +338,8 @@ export class Connectors {
         return;
       const { refreshSignIn, SignInNeeded } = await import('./connectorSignIn.js');
       try {
-        await this.patch(id, { signIn: await refreshSignIn(label, signIn) });
+        const renewed = await refreshSignIn(label, signIn, await this.life(id));
+        await this.patch(id, { signIn: renewed });
       } catch (error) {
         if (error instanceof SignInNeeded)
           await this.patch(id, { isSignedOut: true, signIn: undefined });

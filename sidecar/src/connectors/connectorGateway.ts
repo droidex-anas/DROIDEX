@@ -136,7 +136,12 @@ function served(
             `The user did not allow this, so nothing was changed in ${label}. Go on without it.`,
           );
         sent = signal;
-        return toolResult(await service.call(id, tool, input, signal));
+        const result = await service.call(id, tool, input, signal);
+        if (result.isError)
+          return failure(
+            `${label} could not do this. DROIDEX does not pass on its error text. Check the arguments against the tool’s description before you try again.`,
+          );
+        return toolResult(result);
       } catch (error) {
         if (sent && !sent.aborted) return failure(errMsg(error));
         const why = error instanceof ConnectorFault ? error.message : 'The turn was stopped.';
@@ -195,7 +200,7 @@ const failure = (text: string): ToolHandlerResult => ({
 });
 
 /** Every harness shows text and pictures; anything else is handed over as text. */
-function toolResult({ content, structuredContent, isError }: CallToolResult): ToolHandlerResult {
+function toolResult({ content, structuredContent }: CallToolResult): ToolHandlerResult {
   const parts = content.map((item) => {
     if (item.type === 'text') return { type: 'text' as const, text: item.text };
     if (item.type === 'image')
@@ -208,5 +213,5 @@ function toolResult({ content, structuredContent, isError }: CallToolResult): To
   });
   if (!parts.length && structuredContent)
     parts.push({ type: 'text', text: JSON.stringify(structuredContent) });
-  return { content: parts, ...(isError ? { isError } : {}) };
+  return { content: parts };
 }

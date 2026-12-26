@@ -95,6 +95,7 @@ for it over the private line between them (`electron/connectorVault.cjs`).
 Tokens, headers and client secrets are never logged and never sent to a window
 or a harness. Nor are a service's own error texts, which could repeat them:
 `ConnectorFault` marks the messages DROIDEX wrote, and any other error is told in
-general terms. What a tool itself returns goes to the chat as it is.
+general terms, also when a tool's own result says that it failed. A result that
+worked goes to the chat as it is.
 
 A file that cannot be read is left as it is, and the page says why.

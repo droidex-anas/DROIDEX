@@ -51,7 +51,13 @@ export const secureFetch = (input: string | URL, init?: RequestInit): Promise<Re
 };
 
 const signInFetch = (input: string | URL, init?: RequestInit) =>
-  secureFetch(input, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  secureFetch(input, {
+    ...init,
+    signal: AbortSignal.any([
+      AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ...(init?.signal ? [init.signal] : []),
+    ]),
+  });
 
 const withExpiry = (tokens: OAuthTokens): Pick<ConnectorSignIn, 'tokens' | 'expiresAt'> => ({
   tokens,
@@ -154,19 +160,23 @@ export async function signInWithBrowser(
 export async function refreshSignIn(
   label: string,
   signIn: ConnectorSignIn,
+  /** Ends with the connection, whose access must not be used after it. */
+  life: AbortSignal,
 ): Promise<ConnectorSignIn> {
   const { client, tokens, discovery } = signIn;
   if (!client || !tokens?.refresh_token || !discovery) throw new SignInNeeded(label);
+  life.throwIfAborted();
   try {
     const next = await refreshAuthorization(discovery.authorizationServerUrl, {
       metadata: discovery.authorizationServerMetadata,
       clientInformation: client,
       refreshToken: tokens.refresh_token,
       resource: discovery.resourceMetadata?.resource,
-      fetchFn: signInFetch,
+      fetchFn: (input, init) => signInFetch(input, { ...init, signal: life }),
     });
     return { ...signIn, ...withExpiry(next) };
   } catch (error) {
+    life.throwIfAborted();
     const isRefused =
       error instanceof InvalidGrantError ||
       error instanceof InvalidClientError ||

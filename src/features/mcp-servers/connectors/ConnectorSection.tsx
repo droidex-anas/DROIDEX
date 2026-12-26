@@ -90,9 +90,10 @@ export function ConnectorSection({
       return (
         <McpServerRow
           key={name}
-          server={problems[name] ? { ...server, error: problems[name] } : server}
+          server={server}
           servers={servers}
           actions={actions}
+          problem={problems[name]}
         />
       );
     return notConnected;

@@ -69,10 +69,13 @@ export function McpServerRow({
   server,
   servers,
   actions,
+  problem,
 }: {
   server: McpServerInfo;
   servers: readonly McpServerInfo[];
   actions: McpServerActions;
+  /** Why the last thing the user asked of it failed. It shows without opening the row. */
+  problem?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const label = serverLabel(server);
@@ -130,6 +133,11 @@ export function McpServerRow({
           actions={actions}
         />
       </div>
+      {problem && (
+        <p role="alert" className="text-pretty pb-3 pl-11 pr-4 text-caption text-warning">
+          {problem}
+        </p>
+      )}
       <Collapse open={isOpen}>
         <Details server={server} servers={servers} actions={actions} />
       </Collapse>

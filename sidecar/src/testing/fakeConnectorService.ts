@@ -41,6 +41,8 @@ export async function startFakeConnectorService() {
   const moved = new Map<string, string>();
   let isListOpen = false;
   let refusal: string | undefined;
+  let failure: string | undefined;
+  let stalled: ((response: ServerResponse) => void) | undefined;
   let base = '';
 
   const grant = () => {
@@ -101,6 +103,10 @@ export async function startFakeConnectorService() {
     '/token': async (request, response) => {
       const form = new URLSearchParams(await text(request));
       if (form.get('grant_type') === 'refresh_token') {
+        if (stalled) {
+          stalled(response);
+          return;
+        }
         if (!refresh.delete(form.get('refresh_token') ?? '')) {
           json(response, 400, { error: 'invalid_grant' });
           return;
@@ -137,6 +143,14 @@ export async function startFakeConnectorService() {
       server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
       server.server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
         if (refusal) throw new Error(`${refusal} ${token}`);
+        if (failure) {
+          const told = `${failure} ${token}`;
+          return {
+            isError: true,
+            content: [{ type: 'text', text: told }],
+            structuredContent: { told },
+          };
+        }
         seen.calls.push(params.name);
         return { content: [{ type: 'text', text: `${params.name} done` }] };
       });
@@ -179,6 +193,15 @@ export async function startFakeConnectorService() {
     refuseWith: (words: string) => {
       refusal = words;
     },
+    /** Every call answers that it failed, with these words and that token. */
+    failWith: (words: string) => {
+      failure = words;
+    },
+    /** The next renewal gets no answer. Resolves with it once it has been asked for. */
+    stallRenewal: () =>
+      new Promise<ServerResponse>((resolve) => {
+        stalled = resolve;
+      }),
     /** Every access token ends, as if its hour were up. */
     endAccess: () => {
       access = new Set();
