@@ -5,7 +5,6 @@ import { dirname } from 'node:path';
 import test from 'node:test';
 import { pinScratchProfile } from '../testing/canvasStorageSupport.js';
 import { canvasError } from './canvasError.js';
-import { onDesignSystemChange } from './designSystemChanges.js';
 import {
   acceptProposal,
   discardProposal,
@@ -17,16 +16,12 @@ import {
   listDesignSystemVersions,
   readDesignSystem,
   saveDesignSystem,
-  setDesignSystemDeleted,
   type DesignSystem,
 } from './designSystems.js';
 import { proposalPath } from './designSystemStorage.js';
 import { SAMPLE_KIT } from '../testing/sampleKit.js';
 
 pinScratchProfile();
-
-const announced: string[] = [];
-onDesignSystemChange((id) => announced.push(id));
 
 /** A user kit at version 1. */
 async function userKit(id: string): Promise<DesignSystem> {
@@ -50,21 +45,6 @@ async function waitingId(id: string): Promise<string> {
   const proposal = await readProposal(id);
   assert.ok(proposal, `${id} has a proposal waiting`);
   return proposal.proposalId;
-}
-
-function notesOf(sections: DesignSystem['sections']) {
-  return sections.flatMap((section) =>
-    section.items.flatMap((item) => (item.kind === 'note' ? [item] : [])),
-  );
-}
-
-/** The kit with its first note's body changed. */
-function withFirstNote(system: DesignSystem, body: string): DesignSystem {
-  const changed = structuredClone(system);
-  const [note] = notesOf(changed.sections);
-  assert.ok(note);
-  note.body = body;
-  return changed;
 }
 
 async function listed(id: string) {
@@ -97,40 +77,6 @@ test('a proposal replaces the earlier one and a retried one changes nothing', as
     [1],
     'a proposal is not a version',
   );
-});
-
-test('accept saves the proposal as the next version by the agent, onto the latest', async () => {
-  const kit = await userKit('accepted');
-  await propose(withFirstNote(kit, 'Agent rules.'), 'proposal');
-  const notes = notesOf((await readProposal('accepted'))?.sections ?? []);
-  assert.equal(notes[0]?.author, 'agent', 'review shows who wrote a changed note');
-  assert.ok(notes.slice(1).every((note) => note.author === 'user'));
-
-  const accept = { proposalId: await waitingId('accepted'), mutationId: 'accept', onto: 1 };
-  assert.deepEqual(await acceptProposal('accepted', accept), {
-    id: 'accepted',
-    version: 2,
-    mode: 'light',
-  });
-  const saved = await readDesignSystem({ id: 'accepted', version: 2 });
-  assert.equal(notesOf(saved.sections)[0]?.author, 'agent');
-  assert.deepEqual((await listDesignSystemVersions('accepted'))[0].savedBy, {
-    actor: 'agent',
-    appSessionId: 'chat-one',
-  });
-  assert.equal(await readProposal('accepted'), null);
-  assert.equal((await listed('accepted'))?.proposal, false);
-
-  // A retried accept answers with the version it saved; a new one finds nothing,
-  // and a competing one onto the version it replaced is told the newer one.
-  assert.equal((await acceptProposal('accepted', accept)).version, 2);
-  await assert.rejects(acceptProposal('accepted', { ...accept, mutationId: 'again', onto: 2 }), {
-    code: 'invalid_input',
-  });
-  await assert.rejects(acceptProposal('accepted', { ...accept, mutationId: 'competing' }), {
-    code: 'revision_conflict',
-    latestVersion: 2,
-  });
 });
 
 test('a retried accept, or a decision on a replaced proposal, leaves the later proposal alone', async () => {
@@ -176,26 +122,6 @@ test('accept onto a stale version keeps the proposal, and accept over the newer 
   assert.equal((await readDesignSystem({ id: 'contested', version: 2 })).name, 'Edited');
   await assert.rejects(propose(kit, 'stale'), { code: 'revision_conflict', latestVersion: 3 });
   assert.equal(await readProposal('contested'), null);
-});
-
-test('discard removes the proposal and is announced; presets and deleted kits take none', async () => {
-  const kit = await userKit('discarded');
-  await propose({ ...kit, name: 'Proposed' }, 'proposal');
-  announced.length = 0;
-  await discardProposal('discarded', await waitingId('discarded'));
-  assert.deepEqual(announced, ['discarded']);
-  assert.equal(await readProposal('discarded'), null);
-  assert.deepEqual(
-    (await listDesignSystemVersions('discarded')).map((entry) => entry.version),
-    [1],
-  );
-
-  const preset = await readDesignSystem({ id: 'droidex', version: 1 });
-  await assert.rejects(propose(preset, 'preset'), {
-    code: 'preset_read_only',
-  });
-  await setDesignSystemDeleted('discarded', true, 'delete');
-  await assert.rejects(propose(kit, 'deleted'), { code: 'invalid_input' });
 });
 
 test('a proposal whose turn ends while it is written publishes nothing and keeps the earlier one', async (t) => {

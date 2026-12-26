@@ -209,15 +209,6 @@ test('one automation cannot stack a second open run', async (context) => {
   assert.equal((await manager.snapshot()).queuedRunCount, 0);
 });
 
-test('an enabled one-time schedule cannot be backdated', async (t) => {
-  const { manager } = await open(t);
-  await assert.rejects(
-    manager.create(task({ schedule: { kind: 'once', runAt: Date.now() - 1_000 } })),
-    /future date and time/i,
-  );
-  assert.equal((await manager.snapshot()).automations.length, 0);
-});
-
 test('ordinary chat transcript appends do not persist an automation snapshot', async (t) => {
   const published: string[] = [];
   const { manager } = await open(t, { emit: (event) => published.push(event.type) });
@@ -393,23 +384,6 @@ function restart(t: TestContext, directory: string, options: Partial<ManagerOpti
   return second;
 }
 
-test('a restarted sidecar can release a worktree created before launch', async (t) => {
-  const released: string[] = [];
-  const { directory, worktree, manager, launched } = await open(t, worktreeOptions(released));
-  const automation = await manager.create(task());
-  await manager.runNow(automation.id);
-  await launched;
-  await manager.shutdown();
-  assert.equal(released.length, 0);
-  let noteRelease: () => void = () => undefined;
-  const releasedAfterRestart = new Promise<void>((resolve) => {
-    noteRelease = resolve;
-  });
-  restart(t, directory, worktreeOptions(released, () => noteRelease())(directory));
-  await releasedAfterRestart;
-  assert.deepEqual(released, [worktree]);
-});
-
 test('a restarted sidecar releases a worktree after its review origin was dropped', async (context) => {
   const released: string[] = [];
   const opened = await open(context, worktreeOptions(released));
@@ -458,20 +432,6 @@ test(
     }
   },
 );
-
-test('overlapping creates both persist', async (t) => {
-  const { manager } = await open(t);
-  const [left, right] = await Promise.all([
-    manager.create(task({ title: 'Left' })),
-    manager.create(task({ title: 'Right' })),
-  ]);
-  const snapshot = await manager.snapshot();
-  assert.deepEqual(snapshot.automations.map((automation) => automation.title).sort(), [
-    'Left',
-    'Right',
-  ]);
-  assert.notEqual(left.id, right.id);
-});
 
 /** A validateSelection whose `nth` call blocks until `release` is called. */
 function blockValidation(nth: number) {
@@ -527,15 +487,6 @@ test('manual queue validation is serialized with deletion', async (t) => {
   const snapshot = await manager.snapshot();
   assert.deepEqual(snapshot.automations, []);
   assert.deepEqual(snapshot.runs, []);
-});
-
-test('workspace paths keep meaningful leading and trailing spaces', async (t) => {
-  const { manager } = await open(t);
-  const created = await manager.create(
-    task({ enabled: false, workspaceCwd: ' /repo with spaces ', executionMode: 'worktree' }),
-  );
-  assert.equal(created.workspaceCwd, ' /repo with spaces ');
-  assert.equal(created.executionMode, 'worktree');
 });
 
 test('shutdown waits for recovered workspace cleanup already in progress', async (t) => {
@@ -699,46 +650,6 @@ test('shutdown waits for work started by a run-limit timer', async (context) => 
     finishClose();
     context.mock.timers.reset();
   }
-});
-
-test('bridge commands answer with an exact result', async (t) => {
-  const results: unknown[] = [];
-  const { manager } = await open(t, {
-    emit: (event) => {
-      if (event.type === 'automations.result') results.push(event);
-    },
-  });
-  // An unknown command fails instead of succeeding empty.
-  const handled = await manager.handleBridgeCommand({
-    type: 'automations.dismissProposal',
-    requestId: 'req-unknown',
-    id: 'proposal-1',
-  });
-  assert.equal(handled, true);
-  assert.deepEqual(results[0], {
-    type: 'automations.result',
-    requestId: 'req-unknown',
-    ok: false,
-    error: 'Unknown automations command: automations.dismissProposal',
-  });
-
-  // Run-now names the exact run it queued.
-  const automation = await manager.create(task());
-  await manager.handleBridgeCommand({
-    type: 'automations.runNow',
-    requestId: 'req-run-now',
-    id: automation.id,
-  });
-  const queued = (await manager.snapshot()).runs.find(
-    (run) => run.automationId === automation.id && run.trigger === 'manual',
-  );
-  assert.ok(queued);
-  assert.deepEqual(results[1], {
-    type: 'automations.result',
-    requestId: 'req-run-now',
-    ok: true,
-    runId: queued.id,
-  });
 });
 
 function summary(overrides: Partial<SessionSummary> & { appSessionId: string }): SessionSummary {

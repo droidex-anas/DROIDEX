@@ -28,7 +28,7 @@ const LABEL_INSET = 8;
 // word sliding in from the old one's position.
 const LABEL_SWAP_MS = 90;
 
-export function AppUpdateButtonView({
+function AppUpdateButtonView({
   latest,
   downloading,
   onStart,

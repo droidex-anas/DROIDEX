@@ -69,13 +69,13 @@ export function resumedCompactionTokenLimit(
 // which presents as "compaction never happens and the session is stuck".
 const COMPACTION_WINDOW_FRACTION = 0.8;
 
-export function compactionTriggerCeiling(maxContextTokens?: number): number | undefined {
+function compactionTriggerCeiling(maxContextTokens?: number): number | undefined {
   const max = normalizeCompactionTokenLimit(maxContextTokens);
   // Floor at 1: a trigger of 0 is not a valid compactionTokenLimit.
   return max === undefined ? undefined : Math.max(1, Math.floor(max * COMPACTION_WINDOW_FRACTION));
 }
 
-export function daemonDefaultCompactionTokenLimit(maxContextTokens?: number): number {
+function daemonDefaultCompactionTokenLimit(maxContextTokens?: number): number {
   return Math.min(normalizeCompactionTokenLimit(maxContextTokens) ?? 250_000, 250_000);
 }
 

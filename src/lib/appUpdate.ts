@@ -146,18 +146,11 @@ export async function checkForAppUpdateAutomatically(
   }
 }
 
-export function startAutomaticAppUpdateChecks(
-  check: () => void,
-  schedule: (callback: () => void, intervalMs: number) => number = (callback, intervalMs) =>
-    window.setInterval(callback, intervalMs),
-  cancel: (handle: number) => void = (handle) => {
-    window.clearInterval(handle);
-  },
-): () => void {
+export function startAutomaticAppUpdateChecks(check: () => void): () => void {
   check();
-  const handle = schedule(check, APP_UPDATE_CHECK_INTERVAL_MS);
+  const handle = window.setInterval(check, APP_UPDATE_CHECK_INTERVAL_MS);
   return () => {
-    cancel(handle);
+    window.clearInterval(handle);
   };
 }
 

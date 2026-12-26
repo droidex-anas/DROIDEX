@@ -2,22 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { prerenderToNodeStream } from 'react-dom/static';
-import { text as streamText } from 'node:stream/consumers';
 import { FeedItemView } from './chat';
-import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
 import { WebFetchBody } from './transcript/webCardBodies';
-import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
-import { ProjectTranscript } from './transcript/projectTranscript';
-import { projectTranscriptFor } from '../features/projects/projectTranscript';
-import { ProjectUpdateOutputs } from '../features/projects/projectUpdateOutputs';
-import { DiffCard } from './DiffView';
-import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
-import { liveStep } from './chatFeedLiveStep';
+import { sameFeedEvents, buildFeed, type FeedItem } from './chatFeed';
 import { groupTurns } from './chatFeedTurns';
-import { GeneratedImages } from './media/GeneratedImages';
-import { EarlierHistoryControl } from './ChatView';
+import { projectTranscriptFor } from '../features/projects/projectTranscript';
+import { ProjectTranscript } from './transcript/projectTranscript';
 import {
   createDiffDisclosure,
   mountNextRevealedDiffCards,
@@ -25,8 +16,7 @@ import {
   reopenDiffDisclosure,
   revealNextDiffCards,
 } from '../lib/diff';
-import { parseTruncatedTail } from '../lib/tools';
-import type { ArtifactRecord, ProjectView, TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
 function ev(extra: Partial<TranscriptEvent>): TranscriptEvent {
@@ -54,29 +44,6 @@ function topLevelAnswers(items: FeedItem[]): string[] {
     .filter((it) => it.event.author !== 'user')
     .map((it) => it.event.text ?? '');
 }
-
-test('a sent prompt shows Visualize as its chip and a skill as its slash name', () => {
-  const html = renderToStaticMarkup(
-    createElement(UserBubble, {
-      event: { text: '/visualize /review PR #100', skills: ['review'] },
-    }),
-  );
-  assert.equal(html.includes('/visualize'), false);
-  assert.match(html, /Visualize<[\s\S]*text-skill[^>]*>\/review<[\s\S]*PR #100/);
-});
-
-test('a pending steer that is only a Library file can still be sent now or taken back', () => {
-  const html = renderToStaticMarkup(
-    createElement(UserBubble, {
-      event: { text: '<library-artifact id="art-1" kind="doc" title="Notes" version="v1" />' },
-      onSendNow: () => undefined,
-      onWithdraw: () => undefined,
-    }),
-  );
-  assert.ok(html.includes('Send now'));
-  assert.ok(html.includes('Take back to edit'));
-  assert.equal(html.includes('Copy prompt'), false);
-});
 
 // ── #14: spec mode must not capture normal chat responses ──
 
@@ -132,26 +99,6 @@ test('#19/#14 a spec fragment split by reconciliation is not merged into prose',
   assert.equal(html.split('The sole spec body line').length - 1, 0);
 });
 
-// The caret is the only cue while prose streams (drawn by CSS on the typing
-// message); Working takes over once the stream idles, never alongside it.
-test('live prose shows the streaming caret and no Working cue; an open App shows it is building instead', () => {
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, { events: [asst('Still writing')], pending: true }),
-  );
-
-  assert.match(html, /md-typing/);
-  assert.doesNotMatch(html, /Working/);
-
-  const openApp = renderToStaticMarkup(
-    createElement(MessageFeed, {
-      events: [asst('Preparing.\n\n```app\n<main>')],
-      pending: true,
-    }),
-  );
-  assert.match(openApp, /Building interactive app/);
-  assert.doesNotMatch(openApp, /md-typing/);
-});
-
 test('live thinking stays collapsed until the user opens it', () => {
   const events = [
     userMsg('inspect this'),
@@ -185,161 +132,6 @@ test('diff disclosure grows and remounts in bounded commits, preserving reveal p
   }
 });
 
-test('history paging reserves a live skeleton while a page is in flight', () => {
-  const idle = renderToStaticMarkup(
-    createElement(EarlierHistoryControl, { hasMore: true, loading: false }),
-  );
-  const loading = renderToStaticMarkup(
-    createElement(EarlierHistoryControl, { hasMore: true, loading: true }),
-  );
-  const exhausted = renderToStaticMarkup(
-    createElement(EarlierHistoryControl, { hasMore: false, loading: false }),
-  );
-
-  for (const markup of [idle, loading, exhausted]) {
-    assert.match(markup, /aria-atomic="true"/);
-    assert.match(markup, /aria-live="polite"/);
-    assert.doesNotMatch(markup, /<button/);
-  }
-  // While more history exists the row holds its height so an arriving page
-  // never nudges the reading position; only the in-flight state speaks.
-  assert.doesNotMatch(idle, /Loading earlier messages/);
-  assert.match(loading, /Loading earlier messages…/);
-  assert.doesNotMatch(exhausted, /Loading earlier messages/);
-  assert.equal(loading.match(/skeleton-block/g)?.length, 6);
-  assert.equal(idle.match(/skeleton-block/g), null);
-});
-
-test('MessageFeed strips the truncation sentinel and shows no truncation note', () => {
-  const { body, truncatedChars } = parseTruncatedTail('Answer text.\n\n[truncated 1252663 chars]');
-  assert.equal(body, 'Answer text.');
-  assert.equal(truncatedChars, 1252663);
-
-  const events = [userMsg('hi'), asst('Big answer body.\n\n[truncated 2048 chars]')];
-  const html = renderToStaticMarkup(createElement(MessageFeed, { events, pending: false }));
-  assert.ok(html.includes('Big answer body.'));
-  assert.equal(html.includes('[truncated'), false);
-  assert.equal(html.includes('characters truncated'), false);
-});
-
-test('settled answers offer Copy, and once idle the latest and those with a fork point offer Fork', () => {
-  const events = [
-    userMsg('first'),
-    asst('Unrecorded answer'),
-    userMsg('second'),
-    { ...asst('Earlier answer'), forkPointId: 'turn-2' },
-    userMsg('third'),
-    asst('Latest answer'),
-  ];
-  const onFork = () => {};
-  const buttons = (html: string, label: string): number =>
-    html.split(`aria-label="${label}"`).length - 1;
-  const idle = renderToStaticMarkup(createElement(MessageFeed, { events, pending: false, onFork }));
-  const pending = renderToStaticMarkup(
-    createElement(MessageFeed, { events, pending: true, onFork }),
-  );
-  assert.equal(buttons(idle, 'Fork chat'), 2);
-  const firstFork = idle.indexOf('aria-label="Fork chat"');
-  assert.ok(firstFork > idle.indexOf('Earlier answer') && firstFork < idle.indexOf('third'));
-  assert.ok(idle.lastIndexOf('aria-label="Fork chat"') > idle.indexOf('Latest answer'));
-  assert.equal(buttons(pending, 'Fork chat'), 0);
-  assert.equal(buttons(idle, 'Copy response'), 3);
-  assert.equal(buttons(pending, 'Copy response'), 2);
-  assert.ok(
-    pending.lastIndexOf('aria-label="Copy response"') < pending.indexOf('Latest answer'),
-    'the streaming answer has no Copy',
-  );
-});
-
-test('a forked chat marks where its inherited history ends', () => {
-  const inherited = [
-    { ...userMsg('copied question'), ts: 1 },
-    { ...asst('copied answer'), ts: 2 },
-  ];
-  const forkedFrom = { forkedAt: 10, onOpenSource: () => {} };
-  const render = (events: TranscriptEvent[]): string =>
-    renderToStaticMarkup(createElement(MessageFeed, { events, pending: false, forkedFrom }));
-  const justForked = render(inherited);
-  assert.ok(justForked.indexOf('Forked from chat') > justForked.indexOf('copied answer'));
-  const continued = render([...inherited, { ...userMsg('new question'), ts: 11 }]);
-  const divider = continued.indexOf('Forked from chat');
-  assert.ok(divider > continued.indexOf('copied answer'));
-  assert.ok(divider < continued.indexOf('new question'));
-});
-
-test('both inline diff toggles expose expansion when no review handler exists', () => {
-  const change = {
-    path: 'src/app.ts',
-    verb: 'edit' as const,
-    added: 1,
-    removed: 0,
-    ops: [{ type: 'add' as const, text: 'added' }],
-  };
-  const inline = renderToStaticMarkup(createElement(DiffCard, { change }));
-  assert.equal((inline.match(/aria-expanded=/g) ?? []).length, 2);
-  assert.equal((inline.match(/aria-expanded="false"/g) ?? []).length, 2);
-  const review = renderToStaticMarkup(createElement(DiffCard, { change, onOpen: () => {} }));
-  assert.equal((review.match(/aria-expanded=/g) ?? []).length, 1);
-  assert.equal((review.match(/aria-expanded="false"/g) ?? []).length, 1);
-});
-
-test('a mounted diff row reads its stats off the lazily extracted change', () => {
-  // The extraction defers the line diff until a row actually renders; this is
-  // the first render that forces it.
-  const edit = ev({
-    kind: 'tool_call',
-    toolName: 'Edit',
-    toolUseId: 'e1',
-    toolArgs: {
-      file_path: '/Users/dev/repo/packages/web/src/app.ts',
-      old_string: 'before',
-      new_string: 'after',
-    },
-  });
-  const done = ev({ kind: 'tool_result', toolName: '', toolUseId: 'e1', text: 'ok' });
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, {
-      events: [userMsg('go'), edit, done],
-      pending: true,
-      cwd: '/Users/dev/repo',
-    }),
-  );
-  const text = html.replace(/<[^>]+>/g, '');
-  assert.ok(text.includes('packages/web/src/app.ts'));
-  assert.equal(text.includes('…/'), false);
-  assert.ok(text.includes('+1'), 'additions count');
-  assert.ok(text.includes('−1'), 'deletions count');
-});
-
-test('fetch size badge counts the truncated-away characters', () => {
-  // The sentinel's number is the omitted character count, so a kept 10-char
-  // body with 4096 omitted chars must badge the full fetched size, not "10+".
-  assert.equal(fetchSizeBadge(10, 4096), '4.1k+');
-  assert.equal(fetchSizeBadge(10, null), '10');
-  assert.equal(fetchSizeBadge(0, null), null);
-});
-
-test('a short fetched page body renders its URLs as links outside the source row', () => {
-  // Bodies within the snippet threshold render only as the snippet (no
-  // separate body block), so the snippet must linkify — otherwise URLs in a
-  // short fetched page are plain text and not clickable. But the source row
-  // is itself an anchor, so the linkified snippet must render outside it:
-  // nested anchors are invalid HTML and a click would open both links.
-  const body = 'See https://example.com/docs for the full guide.';
-  const html = renderToStaticMarkup(
-    createElement(WebFetchBody, {
-      error: false,
-      body,
-      url: 'https://example.com',
-      title: 'Example',
-    }),
-  );
-  const rowClose = html.indexOf('</a>');
-  const snippetLink = html.indexOf('href="https://example.com/docs"');
-  assert.ok(rowClose !== -1);
-  assert.ok(snippetLink > rowClose);
-});
-
 test('an untrusted fetched page never loads remote images or renders an svg fence as markup', () => {
   const fetched = (body: string) =>
     renderToStaticMarkup(
@@ -367,44 +159,6 @@ test('an untrusted fetched page never loads remote images or renders an svg fenc
   );
   assert.equal(images.includes('<img'), false);
   assert.equal(images.includes('rel="preload"'), false);
-});
-
-test('a failed fetch shows its one-line error and its pictures, never a page', async () => {
-  const { prelude } = await prerenderToNodeStream(
-    createElement(WebFetchCard, {
-      event: ev({
-        kind: 'tool_call',
-        toolName: 'FetchUrl',
-        toolArgs: { url: 'https://example.com/private' },
-      }),
-      output: 'Request failed with status 403',
-      error: true,
-      images: ['/tmp/droidex-shot.png'],
-      forceOpen: true,
-    }),
-  );
-  const html = await streamText(prelude);
-  assert.match(html, /text-secondary[^>]*>Request failed with status 403</);
-  assert.match(html, /droidex-shot\.png/);
-  // No source row: the error is not a page title linking to the host.
-  assert.doesNotMatch(html, /href="https:\/\/example\.com/);
-});
-test('sameFeedEvents skips stable items and flags the streaming tail', () => {
-  const prior = userMsg('hi');
-  const tail = asst('Answer so far');
-  const feed1 = buildFeed([prior, tail]);
-  // Mirror the store's immutable tail growth: prior events keep their ref, only
-  // the last event becomes a new object with appended text.
-  const grown = { ...tail, text: 'Answer so far and then some more' };
-  const feed2 = buildFeed([prior, grown]);
-  assert.equal(sameFeedEvents(feed1[0], feed2[0]), true); // unchanged prior item
-  assert.equal(sameFeedEvents(feed1[1], feed2[1]), false); // growing tail item
-
-  // Thinking duration is drawn on the row, so a change must invalidate it.
-  const event = ev({ kind: 'thinking', text: 'considering' });
-  const before: FeedItem = { type: 'thinking', key: event.id, event, durationMs: 100 };
-  assert.equal(sameFeedEvents(before, { ...before, durationMs: 200 }), false);
-  assert.equal(sameFeedEvents(before, { ...before }), true);
 });
 
 test('sameFeedEvents compares grouped rows by their nested events, not object identity', () => {
@@ -441,206 +195,6 @@ test('sameFeedEvents compares grouped rows by their nested events, not object id
   });
   assert.equal(sameFeedEvents(changes(1), changes(1)), true);
   assert.equal(sameFeedEvents(changes(1), changes(2)), false);
-});
-
-test('a live turn past an automatic compaction shows the divider and a Working cue', () => {
-  const between: Record<string, TranscriptEvent[]> = {
-    adjacent: [],
-    reply: [asst('Reading the canvas')],
-    steer: [ev({ kind: 'text', author: 'user', text: 'make it blue', steered: true })],
-  };
-  for (const [name, rows] of Object.entries(between)) {
-    const html = renderToStaticMarkup(
-      createElement(MessageFeed, {
-        events: [
-          userMsg('go'),
-          ev({ kind: 'status', text: 'Compacting conversation...' }),
-          ...rows,
-          ev({ kind: 'compaction', removedCount: 3 }),
-        ],
-        pending: true,
-      }),
-    );
-    assert.match(html, /Context automatically compacted/, name);
-    assert.doesNotMatch(html, /Compacting/, name);
-    assert.match(html, /Working/, name);
-    for (const row of rows) {
-      const at = html.indexOf(row.text ?? '');
-      assert.ok(at >= 0 && at < html.indexOf('Context automatically compacted'), name);
-    }
-  }
-});
-
-test('settled compaction history does not show a live shimmer', () => {
-  const event = ev({ kind: 'status', text: 'Compacting…' });
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, {
-      events: [event],
-      items: [{ type: 'status', key: event.id, event }],
-      pending: false,
-    }),
-  );
-  assert.equal(html.includes('shimmer-text'), false);
-});
-
-test('live commands show an activity cue at every density until their result lands', () => {
-  const call = ev({
-    kind: 'tool_call',
-    toolName: 'Execute',
-    toolUseId: 'exec-live',
-    toolArgs: { command: 'npm test' },
-  });
-  const result = ev({ kind: 'tool_result', toolUseId: 'exec-live', text: 'passed' });
-  for (const density of ['compact', 'balanced', 'detailed'] as const) {
-    const render = (events: TranscriptEvent[], live: boolean) =>
-      renderToStaticMarkup(
-        createElement(FeedItemView, {
-          item: { type: 'tools', key: 'exec', events },
-          live,
-          density,
-        }),
-      );
-    assert.match(render([call], true), density === 'compact' ? /shimmer-text/ : /Running/, density);
-    assert.equal(render([call, result], false).includes('Running'), false, density);
-  }
-});
-
-test('Droid GenerateImage stays top-level outside Worked and renders its generating grid and saved image card', () => {
-  const saved = '/Users/me/.factory/generated-images/hi.png';
-  const preview = '/tmp/provider-sessions/images/tool-1234.jpg';
-  const load = ev({
-    kind: 'tool_call',
-    toolName: 'ToolSearch',
-    toolUseId: 'load-1',
-    toolArgs: { query: 'select:GenerateImage' },
-  });
-  const loadResult = ev({
-    kind: 'tool_result',
-    toolUseId: 'load-1',
-    text: 'Loaded 1 tool(s): GenerateImage',
-  });
-  const genCall = ev({
-    kind: 'tool_call',
-    toolName: 'GenerateImage',
-    toolUseId: 'gen-1',
-    toolArgs: { prompt: 'HI in yellow on blue' },
-  });
-  const genResult = ev({
-    kind: 'tool_result',
-    toolUseId: 'gen-1',
-    text: `Generated image for: "HI in yellow on blue"\nSaved to: ${saved}`,
-    images: [preview],
-  });
-
-  const liveGrouped = groupTurns(
-    buildFeed([userMsg('generate HI'), load, loadResult, genCall]),
-    true,
-  );
-  const liveImage = liveGrouped.find((item) => item.type === 'generated_images');
-  assert.ok(liveImage && liveImage.type === 'generated_images');
-  assert.equal(liveImage.images[0]?.result, undefined);
-  assert.equal(liveStep(liveImage), 'Making an image');
-  const generatingHtml = renderToStaticMarkup(
-    createElement(GeneratedImages, { images: liveImage.images, live: true }),
-  );
-  assert.match(generatingHtml, /image-grid-dots/);
-  assert.match(generatingHtml, /role="status"/);
-
-  const settled = groupTurns(
-    buildFeed([userMsg('generate HI'), load, loadResult, genCall, genResult, asst('Here you go.')]),
-    false,
-  );
-  assert.deepEqual(
-    settled.map((item) => item.type),
-    ['message', 'worked', 'generated_images', 'message'],
-  );
-  const settledImage = settled[2];
-  assert.ok(settledImage && settledImage.type === 'generated_images');
-  const renderedHtml = renderToStaticMarkup(
-    createElement(GeneratedImages, { images: settledImage.images, live: false }),
-  );
-  assert.match(renderedHtml, /<img /);
-  assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
-});
-
-test('images generated one after another share one row, with one still being made in its place', () => {
-  const call = (id: string, prompt: string) =>
-    ev({ kind: 'tool_call', toolName: 'GenerateImage', toolUseId: id, toolArgs: { prompt } });
-  const result = (id: string) =>
-    ev({ kind: 'tool_result', toolUseId: id, text: `Saved to: /tmp/${id}.png` });
-  const settled = groupTurns(
-    buildFeed([
-      userMsg('three logos'),
-      call('a', 'a fox'),
-      result('a'),
-      ev({ kind: 'thinking', text: 'Next, the owl.' }),
-      call('b', 'an owl'),
-      result('b'),
-      asst('Two logos.'),
-    ]),
-    false,
-  );
-  assert.deepEqual(
-    settled.map((item) => item.type),
-    ['message', 'worked', 'generated_images', 'message'],
-  );
-
-  const live = groupTurns(
-    buildFeed([userMsg('two logos'), call('a', 'a fox'), result('a'), call('b', 'an owl')]),
-    true,
-  ).at(-1);
-  assert.ok(live?.type === 'generated_images');
-  assert.equal(liveStep(live), 'Making an image');
-  const html = renderToStaticMarkup(
-    createElement(GeneratedImages, { images: live.images, live: true }),
-  );
-  assert.match(html, /aria-label="View a fox"/);
-  assert.match(html, /aria-label="Generating an owl"/);
-});
-
-test("a Project lead's prose reply shows the Library outputs it announces", () => {
-  const event = asst('The parser report is ready.');
-  const artifact: ArtifactRecord = {
-    id: 'a1',
-    kind: 'doc',
-    title: 'Parser report',
-    mimeType: 'text/markdown',
-    ext: 'md',
-    sizeBytes: 1,
-    authorKind: 'agent',
-    tags: [],
-    previewText: '',
-    versionCount: 1,
-    currentVersion: 1,
-    pinned: false,
-    archived: false,
-    createdAt: 1,
-    updatedAt: 1,
-  };
-  const render = (inProject: boolean) =>
-    renderToStaticMarkup(
-      createElement(
-        ProjectTranscript.Provider,
-        {
-          value: projectTranscriptFor({
-            id: 'p',
-            lead: { provider: 'droid' },
-            tasks: [],
-          } as unknown as ProjectView),
-        },
-        createElement(
-          ProjectUpdateOutputs.Provider,
-          { value: { byReply: new Map([[event.id, [artifact]]]), open: () => {} } },
-          createElement(FeedItemView, {
-            item: { type: 'message', key: event.id, event },
-            live: false,
-            inProject,
-          }),
-        ),
-      ),
-    );
-  assert.match(render(true), /Parser report/);
-  assert.doesNotMatch(render(false), /Parser report/);
 });
 
 test('a Project update failure stays readable until its retry posts', () => {

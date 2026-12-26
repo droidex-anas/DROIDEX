@@ -123,10 +123,4 @@ function installApplicationMenu(options) {
   options.Menu.setApplicationMenu(options.Menu.buildFromTemplate(template));
 }
 
-module.exports = {
-  HELP_URL,
-  LATEST_RELEASE_URL,
-  PRIVACY_SECURITY_PANE,
-  createApplicationMenuTemplate,
-  installApplicationMenu,
-};
+module.exports = { installApplicationMenu };

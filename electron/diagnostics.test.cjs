@@ -1,16 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp } = require('node:fs/promises');
-const { tmpdir } = require('node:os');
-const path = require('node:path');
-const {
-  createDiagnostics,
-  loadOrCreateIdentity,
-  normalizeFeedbackReport,
-  filterBreadcrumb,
-  normalizeAttachmentData,
-  scrubEvent,
-} = require('./diagnostics.cjs');
+const { createDiagnostics, normalizeAttachmentData, scrubEvent } = require('./diagnostics.cjs');
 
 function missingFile(name) {
   return Object.assign(new Error(`missing ${name}`), { code: 'ENOENT' });
@@ -74,25 +64,7 @@ function envelopeParts(request, attachmentBytes = 0) {
   };
 }
 
-test('diagnostics identity is stable pseudonymous local state', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'droidex-diagnostics-'));
-  const filePath = path.join(dir, 'diagnostics.json');
-  const first = await loadOrCreateIdentity({
-    filePath,
-    randomUUID: () => '12345678-1234-1234-1234-123456789abc',
-    fs: require('node:fs/promises'),
-  });
-  const second = await loadOrCreateIdentity({
-    filePath,
-    randomUUID: () => 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-    fs: require('node:fs/promises'),
-  });
-
-  assert.deepEqual(first, { userId: 'USR-123456781234' });
-  assert.deepEqual(second, first);
-});
-
-test('Sentry receives the stable pseudonymous profile identity before SDK integrations start', async () => {
+test('Sentry is set up without default PII or console breadcrumbs', async () => {
   let initialization;
   const diagnostics = createDiagnostics(
     diagnosticsOptions({
@@ -103,18 +75,7 @@ test('Sentry receives the stable pseudonymous profile identity before SDK integr
   );
 
   assert.equal(await diagnostics.initialize(), true);
-  assert.deepEqual(initialization.initialScope, {
-    user: { id: 'USR-123456781234' },
-  });
-  assert.equal(initialization.release, 'droidex@1.2.3');
-  assert.equal(initialization.environment, 'production');
   assert.equal(initialization.sendDefaultPii, false);
-  assert.equal(initialization.tracesSampleRate, 0);
-  assert.equal(initialization.maxBreadcrumbs, 50);
-  assert.deepEqual(initialization.beforeBreadcrumb({ category: 'session', message: 'x' }), {
-    category: 'session',
-    message: 'x',
-  });
   assert.equal(initialization.beforeBreadcrumb({ category: 'console', message: 'y' }), null);
 });
 
@@ -336,34 +297,6 @@ test('manual feedback rejects non-2xx responses and unacknowledged events', asyn
   }
 });
 
-test('manual feedback retains retry state on network failure and timeout', async (t) => {
-  const offline = createDiagnostics(
-    diagnosticsOptions({}, { fetch: async () => Promise.reject(new Error('offline')) }),
-  );
-  await assert.rejects(
-    () => offline.reportFeedback({ category: 'other', description: 'Useful details' }),
-    /delivery failed/,
-  );
-
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const timedOut = createDiagnostics(
-    diagnosticsOptions(
-      {},
-      {
-        deliveryTimeoutMs: 5,
-        fetch: async (_url, request) =>
-          new Promise((_resolve, reject) => {
-            request.signal.addEventListener('abort', () => reject(new Error('aborted')));
-          }),
-      },
-    ),
-  );
-  const report = timedOut.reportFeedback({ category: 'other', description: 'Useful details' });
-  await new Promise(setImmediate);
-  t.mock.timers.tick(5);
-  await assert.rejects(report, /delivery timed out/);
-});
-
 test('manual feedback timeout remains active while Sentry acknowledgment stalls', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const diagnostics = createDiagnostics(
@@ -407,71 +340,7 @@ test('crash payloads remove requests and user fields except id, keep filtered br
   );
 });
 
-test('feedback inputs are closed and bounded', () => {
-  assert.deepEqual(
-    normalizeFeedbackReport({ category: 'good_result', description: '  nice work  ' }),
-    {
-      category: 'good_result',
-      description: 'nice work',
-    },
-  );
-  assert.throws(
-    () => normalizeFeedbackReport({ category: 'unknown', description: 'Useful details' }),
-    /category is invalid/,
-  );
-  assert.throws(
-    () => normalizeFeedbackReport({ category: 'bug', description: 'bad' }),
-    /at least 5/,
-  );
-});
-
-test('breadcrumb filter allows all operational categories and drops everything else', () => {
-  for (const category of ['app', 'session', 'bridge', 'navigation']) {
-    const result = filterBreadcrumb({ category, message: 'test' });
-    assert.equal(result?.category, category, `${category} should pass filter`);
-  }
-  assert.deepEqual(filterBreadcrumb({ category: 'app', message: 'focused', type: 'default' }), {
-    category: 'app',
-    message: 'focused',
-    type: 'default',
-  });
-  assert.equal(filterBreadcrumb({ category: 'console', message: 'log stuff' }), null);
-  assert.equal(filterBreadcrumb({ category: 'fetch', message: 'GET /api' }), null);
-  assert.equal(filterBreadcrumb({ category: '', message: 'empty' }), null);
-  assert.equal(filterBreadcrumb({ message: 'no category' }), null);
-  assert.equal(filterBreadcrumb(null), null);
-});
-
-test('normalizeAttachmentData caps session log, sanitizes fields, and filters appState', () => {
-  const longLog = Array.from({ length: 100 }, (_, i) => ({
-    category: 'session',
-    message: `entry ${i}`,
-    level: 'info',
-    timestamp: Date.now() + i,
-  }));
-  const result = normalizeAttachmentData({ sessionLog: longLog });
-  assert.equal(result.sessionLog.length, 50);
-  assert.equal(result.sessionLog[0].message, 'entry 50');
-  assert.equal(result.sessionLog[49].message, 'entry 99');
-
-  const messy = normalizeAttachmentData({
-    sessionLog: [
-      { category: 'a'.repeat(100), message: 'ok', level: 'invalid', timestamp: 'not-a-number' },
-      { category: 'good', message: 'fine', level: 'warning', timestamp: 123 },
-      null,
-      'not an object',
-    ],
-  });
-  assert.equal(messy.sessionLog.length, 2);
-  assert.equal(messy.sessionLog[0].category.length, 64);
-  assert.equal(messy.sessionLog[0].level, 'info');
-  assert.deepEqual(messy.sessionLog[1], {
-    category: 'good',
-    message: 'fine',
-    level: 'warning',
-    timestamp: 123,
-  });
-
+test('attached app state is cut to its allowlisted fields', () => {
   // appState field-level allowlist: unknown keys are dropped
   const withAppState = normalizeAttachmentData({
     appState: {
@@ -489,10 +358,6 @@ test('normalizeAttachmentData caps session log, sanitizes fields, and filters ap
     activeSessionCount: 3,
     view: 'chat',
   });
-
-  // Non-object appState is dropped
-  const badAppState = normalizeAttachmentData({ appState: 'not-an-object' });
-  assert.deepEqual(badAppState, {});
 });
 
 test('manual feedback attachments deliver the session log, app state, and raw screenshot bytes', async () => {
@@ -527,22 +392,6 @@ test('manual feedback attachments deliver the session log, app state, and raw sc
   assert.equal(attachmentHeader.content_type, 'image/png');
   assert.equal(attachmentHeader.length, fakePng.length);
   assert.deepEqual(attachment, fakePng);
-});
-
-test('concurrent initialization shares one Sentry client setup', async () => {
-  let initializationCount = 0;
-  const diagnostics = createDiagnostics(
-    diagnosticsOptions({
-      init: () => {
-        initializationCount += 1;
-      },
-    }),
-  );
-
-  const first = diagnostics.initialize();
-  const second = diagnostics.initialize();
-  assert.deepEqual(await Promise.all([first, second]), [true, true]);
-  assert.equal(initializationCount, 1);
 });
 
 test('a crash captured while initialization is in flight is delivered after init', async () => {

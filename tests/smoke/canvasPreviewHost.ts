@@ -4,11 +4,9 @@
 // it mounts is the one a board mounts.
 
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
-import { createRequire } from 'node:module';
-import path from 'node:path';
 import assert from 'node:assert/strict';
 import { CompilerWorker, type CompiledDesign } from '../../sidecar/src/canvas/compiler';
-import type { DesignSystemRef, SourceFiles } from '@droidex/protocol';
+import type { SourceFiles } from '@droidex/protocol';
 
 import {
   PREVIEW_POLL_SCRIPT,
@@ -28,10 +26,7 @@ export interface MountedGuest {
 }
 
 /** The production artifact for one design, compiled by the real compiler. */
-export async function compileDesign(
-  files: SourceFiles,
-  designSystem: DesignSystemRef = { id: 'droidex', version: 1, mode: 'dark' },
-): Promise<CompiledDesign> {
+export async function compileDesign(files: SourceFiles): Promise<CompiledDesign> {
   const compiler = new CompilerWorker();
   try {
     return await compiler.compile(
@@ -40,7 +35,7 @@ export async function compileDesign(
         revisionId: 'rev_smoke',
         generation: 1,
         files,
-        designSystem,
+        designSystem: { id: 'droidex', version: 1, mode: 'dark' },
       },
       new AbortController().signal,
     );
@@ -90,64 +85,6 @@ export async function mountPreviewGuest(page: Page): Promise<number> {
     15_000,
   );
   return guestId;
-}
-
-/** One saved revision a probe preview mounts, which is also its capture key. */
-export interface PreviewProbeIds {
-  canvasId: string;
-  designId: string;
-  revisionId: string;
-}
-
-/**
- * Mounts the real renderer component beneath a board zoom, including its
- * capture registry, and exposes `window.__canvasPreviewProbe` for those ids.
- */
-export async function mountZoomedPreview(
-  page: Page,
-  html: string,
-  ids: PreviewProbeIds = { canvasId: 'cv_zoom', designId: 'dsg_zoom', revisionId: 'rev_zoom' },
-): Promise<void> {
-  const fromSidecar = createRequire(path.resolve('sidecar/package.json'));
-  const bundler = fromSidecar('esbuild') as {
-    build(options: Record<string, unknown>): Promise<{ outputFiles: { text: string }[] }>;
-  };
-  const bundled = await bundler.build({
-    stdin: {
-      contents: `
-import { createElement } from 'react';
-import { createRoot } from 'react-dom/client';
-import { PreviewGuestFrame } from '../../src/features/canvas/DesignPreview';
-import { captureCanvasImage } from '../../src/features/canvas/captureCanvasImage';
-import { frameTile, LIBRARY_THUMBNAIL_WIDTH_PX } from '../../src/features/canvas/frameTile';
-const container = document.createElement('div');
-container.id = 'canvas-zoom-probe';
-container.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:720px;transform:scale(0.5);transform-origin:top left;z-index:99999';
-document.body.append(container);
-const ids = ${JSON.stringify(ids)};
-const ref = { designId: ids.designId, revisionId: ids.revisionId };
-createRoot(container).render(createElement(PreviewGuestFrame, {
-  canvasId: ids.canvasId, designId: ids.designId, revisionId: ids.revisionId,
-  showingRevisionId: null, html: ${JSON.stringify(html)}, diagnostics: [],
-  reportPreview: () => undefined,
-}));
-Object.assign(window, { __canvasPreviewProbe: {
-  capture: () => captureCanvasImage(ids.canvasId, ref, new AbortController().signal),
-  libraryThumbnail: () => frameTile(ids.canvasId, ref, LIBRARY_THUMBNAIL_WIDTH_PX),
-} });
-`,
-      resolveDir: path.resolve('tests/smoke'),
-      sourcefile: 'canvasZoomProbe.tsx',
-      loader: 'tsx',
-    },
-    bundle: true,
-    write: false,
-    format: 'iife',
-    platform: 'browser',
-    jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"production"' },
-  });
-  await page.evaluate(`(() => { ${bundled.outputFiles[0].text} })()`);
 }
 
 /** What main can prove about one attached guest, read through its own handle. */

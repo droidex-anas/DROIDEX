@@ -40,7 +40,7 @@ function LazyWebBody({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function fetchSizeBadge(chars: number, truncatedChars: number | null): string | null {
+function fetchSizeBadge(chars: number, truncatedChars: number | null): string | null {
   // The sentinel counts the omitted characters, so include them: the badge
   // reflects the full fetched page size, not just the kept prefix.
   if (truncatedChars != null) return `${formatCharCount(chars + truncatedChars)}+`;

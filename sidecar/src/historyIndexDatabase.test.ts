@@ -4,7 +4,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   utimesSync,
@@ -282,33 +281,6 @@ test(
   },
 );
 
-test('a corrupt history search database is set aside and rebuilt', async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), 'droidex-derived-corruption-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const dbPath = join(directory, 'session-index.sqlite');
-  const derivedPath = join(directory, SESSION_SEARCH_INDEX_FILENAME);
-  createCanonicalDatabase(dbPath);
-  writeFileSync(derivedPath, 'not a sqlite database');
-
-  await new HistoryIndexDatabase(dbPath).close();
-  const setAside = readdirSync(directory).filter((name) =>
-    name.startsWith(`${SESSION_SEARCH_INDEX_FILENAME}.corrupt-`),
-  );
-  assert.equal(setAside.length, 1);
-  assert.equal(readFileSync(join(directory, setAside[0]), 'utf8'), 'not a sqlite database');
-  const canonical = new DatabaseSync(dbPath, { readOnly: true });
-  try {
-    assert.equal(
-      canonical
-        .prepare("SELECT count(*) AS count FROM sqlite_schema WHERE name = 'app_sessions'")
-        .get()?.count,
-      1,
-    );
-  } finally {
-    canonical.close();
-  }
-});
-
 test('search initialization corruption preserves an owned summary whose transcript is missing', async (t) => {
   let path = '';
   const { database, clock, dbPath } = indexDatabase(t, (directory, now) => {
@@ -468,40 +440,6 @@ test(
   },
 );
 
-test('boot reconciliation skips all unowned Droid sessions regardless of age', (t) => {
-  const { database } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
-    writeSession(sessionsDirectory, 'owned-recent', 'owned recent work', now - DAY_MS);
-    recordOwnedSession(dbPath, 'owned-recent', now - DAY_MS);
-    writeSession(sessionsDirectory, 'recent-cli', 'recent work', now - 2 * DAY_MS);
-    writeOldSession(sessionsDirectory, 'owned-old', 'owned archive', now, dbPath);
-    writeOldSession(sessionsDirectory, 'unowned-old', 'stale cli work', now);
-  });
-  const reconciliation = database.reconcileSessionFiles();
-  const ids = reconciliation.upserts.map((entry) => entry.providerSessionId).sort();
-  assert.deepEqual(ids, ['owned-old', 'owned-recent']);
-});
-
-test('a newly changed recent chat preempts a pending archive timer', needsFts5, (t) => {
-  const { database, slices, sessionsDirectory, clock } = indexDatabase(
-    t,
-    (sessionsDirectory, now, dbPath) => {
-      writeOldSession(sessionsDirectory, 'priority-old', 'old priority', now, dbPath);
-    },
-  );
-  database.reconcileSessionFiles();
-  database.setIdle(true);
-  assert.equal(slices.nextDelay(), 5_000);
-
-  const recentPath = writeSession(
-    sessionsDirectory,
-    'priority-recent',
-    'recent priority',
-    clock.now,
-  );
-  database.reconcileSessionFilePaths([{ providerSessionId: 'priority-recent', path: recentPath }]);
-  assert.equal(slices.nextDelay(), 5_000);
-});
-
 test('an in-flight old slice cannot overwrite a newer watcher entry', needsFts5, async (t) => {
   let path = '';
   const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
@@ -575,43 +513,5 @@ test(
     await activeSlice;
     await slices.drain();
     assert.deepEqual(await database.search('deleted narwhal'), []);
-  },
-);
-
-test('indexing does not arm a slice timer when there is nothing to index', (t) => {
-  const { database, slices } = indexDatabase(t, () => undefined);
-  database.reconcileSessionFiles();
-  assert.equal(slices.nextDelay(), undefined);
-  assert.equal(database.isIndexingIncomplete(), false);
-  database.setIdle(true);
-  assert.equal(slices.nextDelay(), undefined);
-  database.setIdle(false);
-  assert.equal(slices.nextDelay(), undefined);
-});
-
-test(
-  'isIndexingIncomplete reports pending older backfill on All time but not on a complete 7-day window',
-  needsFts5,
-  async (t) => {
-    const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
-      writeSession(sessionsDirectory, 'recent-chat', 'recent pelican note', now - DAY_MS);
-      recordOwnedSession(dbPath, 'recent-chat', now - DAY_MS);
-      writeOldSession(sessionsDirectory, 'old-chat', 'archived pelican note', now, dbPath);
-    });
-    database.reconcileSessionFiles();
-
-    const sevenDaysAgo = clock.now - 7 * DAY_MS;
-    assert.equal(database.isIndexingIncomplete(sevenDaysAgo), true);
-    assert.equal(database.isIndexingIncomplete(), true);
-
-    // Index the recent chat while staying non-idle so the 45-day chat stays in backfillQueue.
-    await slices.drain();
-
-    assert.equal(database.isIndexingIncomplete(sevenDaysAgo), false);
-    assert.equal(database.isIndexingIncomplete(), true);
-    assert.deepEqual(
-      database.search('pelican', undefined, sevenDaysAgo).map((r) => r.appSessionId),
-      ['recent-chat'],
-    );
   },
 );

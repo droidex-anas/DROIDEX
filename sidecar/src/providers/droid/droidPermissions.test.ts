@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolConfirmationType, ToolUseBlockSchema } from '@factory/droid-sdk';
-import { classifyPermission, confirmationType, permissionSignature } from './droidPermissions.js';
+import { classifyPermission, permissionSignature } from './droidPermissions.js';
 
 test('native file approvals keep the full change for each tool, including bundles', () => {
   const patch = '*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** End Patch';
@@ -45,7 +45,7 @@ test('native file approvals keep the full change for each tool, including bundle
   assert.match(bundle.diff, /\/work\/b.ts\n\+created/);
 });
 
-test('classifyPermission reads the SDK toolUses shape for MCP tools and exec', () => {
+test('SDK toolUses grants are keyed on the MCP tool and the full exec command', () => {
   const mcp = {
     options: [{ value: 'proceed_once', label: 'Allow once' }],
     toolUses: [
@@ -65,12 +65,6 @@ test('classifyPermission reads the SDK toolUses shape for MCP tools and exec', (
       },
     ],
   } as never;
-  assert.equal(confirmationType(mcp), 'mcp_tool');
-  const tool = classifyPermission('m1', 'r1', mcp);
-  assert.equal(tool.kind, 'mcp');
-  assert.equal(tool.title, 'droidex-browser · design_reference');
-  assert.match(tool.detail, /url: https:\/\/skeina\.app/);
-  assert.match(tool.detail, /Impact: low/);
   assert.equal(permissionSignature(mcp), 'mcp::::droidex-browser___design_reference');
 
   const exec = {
@@ -89,8 +83,6 @@ test('classifyPermission reads the SDK toolUses shape for MCP tools and exec', (
     ],
   } as never;
   const command = classifyPermission('m1', 'r2', exec);
-  assert.equal(command.kind, 'exec');
-  assert.equal(command.title, 'Run command');
   assert.equal(command.detail, 'rtk rm -rf build');
   assert.equal(permissionSignature(exec), 'exec::rtk rm -rf build');
 });

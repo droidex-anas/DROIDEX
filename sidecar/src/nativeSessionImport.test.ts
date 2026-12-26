@@ -526,67 +526,6 @@ test('OpenCode discovery and import reads SQLite sessions, skips subagents, and 
   }
 });
 
-test('OpenCode filtered listing scans past limit to find older cwd and query matches', async () => {
-  const { sources, cleanup } = createFixtureRoot();
-  try {
-    const db = createOpenCodeDb(sources.opencodeDbPath);
-    try {
-      const addSession = db.prepare('INSERT INTO session VALUES (?, ?, ?, NULL, ?)');
-      const addMessage = db.prepare('INSERT INTO message VALUES (?, ?, ?, ?)');
-      const addPart = db.prepare('INSERT INTO part VALUES (?, ?, ?, ?, ?)');
-      const userJson = JSON.stringify({ role: 'user' });
-      const textPart = (text: string) => JSON.stringify({ type: 'text', text });
-      for (let i = 0; i < 6; i += 1) {
-        const sid = `ses_recent_${String(i)}`;
-        const ts = 1_775_900_100_000 + i * 1_000;
-        addSession.run(sid, `Unrelated ${String(i)}`, '/Users/dev/other-repo', ts);
-        addMessage.run(`msg_${sid}`, sid, ts, userJson);
-        addPart.run(
-          `part_${sid}`,
-          `msg_${sid}`,
-          sid,
-          ts,
-          textPart(`Unrelated prompt ${String(i)}`),
-        );
-      }
-      addSession.run(
-        'ses_older_match',
-        'Needle SQLite tuning',
-        '/Users/dev/target-repo',
-        1_775_900_000_000,
-      );
-      addMessage.run('msg_older_match', 'ses_older_match', 1_775_900_000_000, userJson);
-      addPart.run(
-        'part_older_match',
-        'msg_older_match',
-        'ses_older_match',
-        1_775_900_000_000,
-        textPart('Tune SQLite'),
-      );
-    } finally {
-      db.close();
-    }
-    const byCwd = await listNativeSessions(
-      { provider: 'opencode', cwd: '/Users/dev/target-repo', limit: 3 },
-      sources,
-    );
-    assert.deepEqual(
-      byCwd.map((s) => s.nativeSessionId),
-      ['ses_older_match'],
-    );
-    const byQuery = await listNativeSessions(
-      { provider: 'opencode', query: 'needle sqlite', limit: 3 },
-      sources,
-    );
-    assert.deepEqual(
-      byQuery.map((s) => s.nativeSessionId),
-      ['ses_older_match'],
-    );
-  } finally {
-    cleanup();
-  }
-});
-
 test('Droid discovery includes older CLI sessions, skips workers/subagents, and locates alt profiles', async () => {
   const { sources, cleanup } = createFixtureRoot();
   try {

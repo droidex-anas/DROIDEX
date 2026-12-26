@@ -14,7 +14,6 @@ import {
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface UsageWorkerClientOptions {
-  workerFactory?: () => Worker;
   workerData?: UsageWorkerData;
   workerUrl?: URL;
   timeoutMs?: number;
@@ -38,9 +37,7 @@ export class UsageWorkerClient {
       throw new Error('Usage worker timeout must be a positive integer.');
     }
     const workerOptions: WorkerOptions = { workerData: options.workerData, execArgv: [] };
-    this.createWorker =
-      options.workerFactory ??
-      (() => new Worker(options.workerUrl ?? defaultWorkerUrl(), workerOptions));
+    this.createWorker = () => new Worker(options.workerUrl ?? defaultWorkerUrl(), workerOptions);
   }
 
   async snapshot(): Promise<UsageWorkerSnapshot> {

@@ -61,13 +61,6 @@ function createExitHarness() {
   };
 }
 
-test('daemon inactivity cleanup closes an idle session without surfacing an error', async () => {
-  const h = createExitHarness();
-  h.exit('Session cleaned up after inactivity', true);
-  assert.equal(await h.session.closed, undefined);
-  assert.equal(h.session.isClosed, true);
-});
-
 test('a turn interrupted by daemon inactivity cleanup still fails while closed resolves cleanly', async () => {
   const h = createExitHarness();
   const collected: NormalizedEvent[] = [];

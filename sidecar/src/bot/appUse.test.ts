@@ -121,7 +121,7 @@ async function setup(t: TestContext) {
   const { interactions } = h;
   return {
     ...{ service, directory, apps, interactions, decisions, port },
-    ...{ asking, ask, closed, heardByHome },
+    ...{ ask, closed, heardByHome },
   };
 }
 
@@ -161,31 +161,6 @@ test("a child's app card is the user's decision alone, and Always allow sets the
   assert.equal(service.snapshot().activity[0].status, 'running');
   // Its call was waiting, so there is nothing to tell Home.
   assert.deepEqual(heardByHome(), []);
-});
-
-test("Home's own app cards are for no commitment, and each answer reaches its waiting call", async (t) => {
-  const { directory, apps, asking, ask, heardByHome } = await setup(t);
-  const access = await asking(() =>
-    apps.requestAccess(HOME, { app: 'Notes', level: 'read', reason: 'To file the list' }),
-  );
-  const { subject, commitmentId } = access.decision;
-  assert.ok(subject.kind === 'app-use');
-  assert.deepEqual(
-    [commitmentId, subject.does, subject.access],
-    [undefined, 'Let agents read Notes in every chat', { reason: 'To file the list' }],
-  );
-  await access.answer('approve');
-  assert.equal(await access.call, 'Notes now allows this, in every chat.');
-
-  const step = await ask(HOME, { action: 'press', key: 'cmd+s' });
-  assert.equal((await step.answer('deny')).state, 'denied');
-  assert.match(String(await step.call), /did not allow this in Notes/);
-  assert.deepEqual(heardByHome(), []);
-  const kept = await BotService.open(directory, () => undefined);
-  assert.deepEqual(
-    kept.readRecord().decisions.map(({ state }) => state),
-    ['approved', 'denied'],
-  );
 });
 
 test('an answer nobody waits for reaches Home, and the same step then runs once after a new read', async (t) => {

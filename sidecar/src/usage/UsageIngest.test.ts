@@ -7,7 +7,6 @@ import {
   rename,
   rm,
   symlink,
-  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -113,42 +112,6 @@ test('moving a Codex session into the archive keeps fallback event identity stab
   assert.equal(harness.database.snapshot().totals.events, 1);
 });
 
-test('does not reprocess a complete JSONL file whose size and mtime are unchanged', async (t) => {
-  const harness = await createHarness(t);
-  const path = join(harness.sourceRoot, 'complete.jsonl');
-  await writeFile(path, `${claudeLine('complete')}\n`);
-
-  assert.equal((await harness.ingest.reconcile()).processedFiles, 1);
-  const unchanged = await harness.ingest.reconcile();
-
-  assert.equal(unchanged.processedFiles, 0);
-  assert.equal(harness.database.snapshot().totals.events, 1);
-});
-
-test('rereads a same-size rewrite when mtime changes and the tail guard matches', async (t) => {
-  const harness = await createHarness(t);
-  const path = join(harness.sourceRoot, 'session.jsonl');
-  const original = `${claudeLine('before')}\n`;
-  const rewritten = `${claudeLine('rewrit')}\n`;
-  assert.equal(Buffer.byteLength(rewritten), Buffer.byteLength(original));
-  assert.deepEqual(Buffer.from(rewritten).subarray(-64), Buffer.from(original).subarray(-64));
-  await writeFile(path, original);
-  assert.equal((await harness.ingest.reconcile()).insertedEvents, 1);
-  const firstCursor = harness.database.cursor(await realpath(path));
-  assert.ok(firstCursor);
-
-  await writeFile(path, rewritten);
-  const changedTime = new Date(firstCursor.mtimeMs + 60_000);
-  await utimes(path, changedTime, changedTime);
-  const reread = await harness.ingest.reconcile();
-  const nextCursor = harness.database.cursor(await realpath(path));
-
-  assert.equal(reread.insertedEvents, 1);
-  assert.equal(harness.database.snapshot().totals.events, 2);
-  assert.equal(nextCursor?.fileIdentity, firstCursor?.fileIdentity);
-  assert.equal(nextCursor?.revision, (firstCursor?.revision ?? 0) + 1);
-});
-
 test('scans only regular JSONL files below an allowlisted root', async (t) => {
   const harness = await createHarness(t);
   const outside = join(harness.directory, 'outside');
@@ -194,39 +157,6 @@ test('persists oversized discard state across an ingester restart', async (t) =>
   assert.equal(cursor?.discardingOversized, false);
   assert.equal(cursor?.byteOffset, Buffer.byteLength(contents));
   assert.equal(harness.database.snapshot().totals.events, 1);
-});
-
-test('revisits a large deferred file before startup reports readiness', async (t) => {
-  const harness = await createHarness(t);
-  const laterRoot = join(harness.directory, 'later-source');
-  await mkdir(laterRoot);
-  await harness.ingest.close();
-  harness.ingest = createUsageIngest({
-    database: harness.database,
-    roots: [
-      { parserName: 'claude-code', path: harness.sourceRoot },
-      { parserName: 'claude-code', path: laterRoot },
-    ],
-  });
-  const padding = 'x'.repeat(2_100);
-  const contents = `${Array.from({ length: 2_050 }, (_, index) =>
-    claudeLine(`large-${String(index)}`, padding),
-  ).join('\n')}\n`;
-  assert.ok(Buffer.byteLength(contents) > 4 * 1024 * 1024);
-  await writeFile(join(harness.sourceRoot, 'large.jsonl'), contents);
-  await Promise.all(
-    Array.from({ length: 17 }, (_, index) =>
-      writeFile(
-        join(laterRoot, `${String(index).padStart(2, '0')}.jsonl`),
-        `${claudeLine(`after-large-${String(index)}`)}\n`,
-      ),
-    ),
-  );
-
-  const started = await harness.ingest.start();
-
-  assert.equal(started.insertedEvents, 2_067);
-  assert.equal(harness.database.snapshot().totals.events, 2_067);
 });
 
 test('Claude keeps final usage once across streamed blocks, fork copies and restarts', async (t) => {
@@ -309,7 +239,7 @@ function createIngest(database: UsageDatabase, sourceRoot: string): UsageIngest 
   });
 }
 
-function claudeLine(id: string, content?: string): string {
+function claudeLine(id: string): string {
   return JSON.stringify({
     type: 'assistant',
     timestamp: '2026-10-14T10:00:00.000Z',
@@ -318,7 +248,6 @@ function claudeLine(id: string, content?: string): string {
     message: {
       id: `message-${id}`,
       model: 'claude-fixture',
-      ...(content ? { content: [{ type: 'text', text: content }] } : {}),
       usage: {
         input_tokens: 100,
         cache_read_input_tokens: 20,

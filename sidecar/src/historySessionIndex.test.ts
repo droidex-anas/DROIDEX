@@ -18,8 +18,6 @@ const {
   SESSION_SEARCH_INDEX_FILENAME,
   createHistorySessionFileCache,
   invalidateSessionIndex,
-  loadSessionHistory,
-  loadSessionTranscriptWindow,
   resolveSessionChain,
 } = await import('./history.js');
 
@@ -56,7 +54,7 @@ function nextId(prefix: string): string {
   return `${prefix}-${seq}`;
 }
 
-function writeSession(id: string, text?: string): string {
+function writeSession(id: string): string {
   const dir = join(home, '.factory', 'sessions');
   mkdirSync(dir, { recursive: true });
   const lines = [
@@ -67,16 +65,6 @@ function writeSession(id: string, text?: string): string {
       settings: { interactionMode: 'auto' },
     }),
   ];
-  if (text !== undefined) {
-    lines.push(
-      JSON.stringify({
-        type: 'message',
-        id: `m-${id}`,
-        timestamp: new Date().toISOString(),
-        message: { role: 'user', content: [{ type: 'text', text }] },
-      }),
-    );
-  }
   const path = join(dir, `${id}.jsonl`);
   writeFileSync(path, `${lines.join('\n')}\n`);
   return path;
@@ -99,78 +87,6 @@ test('session launch settings resolve the exact provider-scoped model and reason
       modelId: 'custom:glm-5.2',
       reasoningEffort: 'max',
     });
-  } finally {
-    index.close();
-  }
-});
-
-test('a worker reconciliation delta seeds provider paths without a main-thread tree scan', async () => {
-  invalidateSessionIndex();
-  const directory = mkdtempSync(join(tmpdir(), 'droid-history-index-delta-'));
-  const id = nextId('worker-delta');
-  const path = join(directory, `${id}.jsonl`);
-  writeFileSync(
-    path,
-    `${[
-      {
-        type: 'session_start',
-        cwd: '',
-        sessionTitle: `Chat ${id}`,
-        settings: { interactionMode: 'auto' },
-      },
-      {
-        type: 'message',
-        id: `m-${id}`,
-        timestamp: new Date().toISOString(),
-        message: { role: 'user', content: [{ type: 'text', text: 'outside tree' }] },
-      },
-    ]
-      .map((line) => JSON.stringify(line))
-      .join('\n')}\n`,
-  );
-  const index = new HistoryIndex();
-  try {
-    index.applySessionFileReconciliation({
-      previousRevision: 0,
-      revision: 1,
-      changed: 1,
-      upserts: [
-        {
-          providerSessionId: id,
-          path,
-          birthtimeMs: 1,
-          mtimeMs: 1,
-          sizeBytes: 1,
-          settingsMtimeMs: null,
-          summary: null,
-        },
-      ],
-      removedProviderSessionIds: [],
-    });
-
-    assert.equal((await loadSessionTranscriptWindow(id, [id])).events[0]?.text, 'outside tree');
-  } finally {
-    index.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('resolveSessionChain sees new files only after a worker reconciliation delta', () => {
-  invalidateSessionIndex();
-  const index = new HistoryIndex();
-  try {
-    const first = nextId('idx-first');
-    const firstPath = writeSession(first);
-    reconcileHistoryIndex(index, [{ providerSessionId: first, path: firstPath }]);
-    assert.deepEqual(resolveSessionChain(first, first), [first]);
-
-    const later = nextId('idx-later');
-    const laterPath = writeSession(later);
-    // On disk but not yet published, it resolves to nothing.
-    assert.deepEqual(resolveSessionChain(later, later), []);
-    reconcileHistoryIndex(index, [{ providerSessionId: later, path: laterPath }]);
-    assert.deepEqual(resolveSessionChain(later, later), [later]);
-    assert.deepEqual(resolveSessionChain(first, first), [first]);
   } finally {
     index.close();
   }
@@ -207,79 +123,6 @@ test('resolveSessionChain reads each committed chain rewrite through the live in
       }),
     ]);
     assert.deepEqual(resolveSessionChain(appId, extended), [...segments, extended]);
-  } finally {
-    index.close();
-  }
-});
-
-test('invalidating the path mirror never triggers a synchronous tree rescan', () => {
-  invalidateSessionIndex();
-  const first = nextId('list-first');
-  const firstPath = writeSession(first);
-  const index = new HistoryIndex();
-  try {
-    reconcileHistoryIndex(index, [{ providerSessionId: first, path: firstPath }]);
-    assert.deepEqual(resolveSessionChain(first, first), [first]);
-    invalidateSessionIndex();
-    assert.deepEqual(resolveSessionChain(first, first), []);
-  } finally {
-    index.close();
-  }
-});
-
-test('a worker reconciliation delta removes a deleted path from the memo', async () => {
-  invalidateSessionIndex();
-  const id = nextId('memo-removed');
-  writeSession(id, 'about to be removed');
-  persistTestSummaries([sessionSummary({ appSessionId: id, title: '' })]);
-  const index = new HistoryIndex();
-  try {
-    // Populate the file cache so a later deletion is detected as a change...
-    reconcileHistoryIndex(index);
-    // ...then build the lifetime session index memo with the file present.
-    assert.deepEqual(resolveSessionChain(id, id), [id]);
-
-    // Remove the file and reconcile: the cache detects the deletion and the
-    // memo must drop the now-stale id -> path so a transcript load resolves
-    // nothing instead of following a path that no longer exists.
-    rmSync(join(home, '.factory', 'sessions', `${id}.jsonl`));
-    assert.equal(reconcileHistoryIndex(index), 1, 'the deleted file is reconciled away');
-    const window = await loadSessionTranscriptWindow(id, [id]);
-    assert.equal(window.events.length, 0, 'a removed session resolves no transcript');
-  } finally {
-    index.close();
-  }
-});
-
-test('targeted reconciliation invalidates history enumeration for creation and deletion', () => {
-  invalidateSessionIndex();
-  loadSessionHistory();
-  const id = nextId('targeted-memo');
-  const path = writeSession(id, 'external session');
-  const index = new HistoryIndex();
-  try {
-    assert.equal(
-      reconcileHistoryIndex(index, [{ providerSessionId: id, path }]),
-      1,
-      'the new file enters the cache',
-    );
-    assert.equal(
-      loadSessionHistory().some((row) => row.providerSessionId === id),
-      true,
-      'targeted creation refreshes history enumeration',
-    );
-
-    rmSync(path);
-    assert.equal(
-      reconcileHistoryIndex(index, [{ providerSessionId: id, path }]),
-      1,
-      'the removed file leaves the cache',
-    );
-    assert.equal(
-      loadSessionHistory().some((row) => row.providerSessionId === id),
-      false,
-      'targeted deletion refreshes history enumeration',
-    );
   } finally {
     index.close();
   }

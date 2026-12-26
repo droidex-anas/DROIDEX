@@ -260,7 +260,7 @@ export function modeTokens(modes: ReturnType<typeof kitModes>): string {
  * data, written into every export, so the one plugin, tailwindcss-animate, is
  * added where Tailwind runs (`tailwindConfig` and the export's build script).
  */
-export const CANVAS_TAILWIND_OPTIONS = {
+const CANVAS_TAILWIND_OPTIONS = {
   darkMode: ['selector', "[data-mode='dark']"],
   theme: {},
 } satisfies Pick<Config, 'darkMode' | 'theme'>;

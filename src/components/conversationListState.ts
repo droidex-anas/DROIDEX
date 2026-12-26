@@ -48,8 +48,8 @@ interface ConversationSizeSnapshot {
   sizes: Map<string, number>;
 }
 const conversationSizeSnapshots = new Map<string, ConversationSizeSnapshot>();
-let scrollMarginByElement = new WeakMap<HTMLElement, number>();
-let scrollBottomPaddingByElement = new WeakMap<HTMLElement, number>();
+const scrollMarginByElement = new WeakMap<HTMLElement, number>();
+const scrollBottomPaddingByElement = new WeakMap<HTMLElement, number>();
 
 export function readConversationRowSizes(
   conversationKey: string | null | undefined,
@@ -83,12 +83,6 @@ export function rememberConversationRowSizes(
     { width: width > 0 ? width : (existing?.width ?? 0), sizes },
     MAX_CACHED_CONVERSATION_SIZES,
   );
-}
-
-export function clearConversationRowSizeCache(): void {
-  conversationSizeSnapshots.clear();
-  scrollMarginByElement = new WeakMap();
-  scrollBottomPaddingByElement = new WeakMap();
 }
 
 export function rememberScrollMarginPx(scroll: HTMLElement, marginPx: number): void {

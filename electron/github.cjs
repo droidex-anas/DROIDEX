@@ -470,8 +470,6 @@ module.exports = {
   install,
   cancelSetup: githubSetup.cancelSetup,
   isGithubDeviceUrl: githubSetup.isGithubDeviceUrl,
-  resolveBrewExecutable: githubSetup.resolveBrewExecutable,
-  resolveGhExecutable,
   // Shared with the conversation module, which runs its own gh queries.
   gh,
   parseJson,

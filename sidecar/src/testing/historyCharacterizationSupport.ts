@@ -262,7 +262,6 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
   // Counters stay out of the recorded-call log so strict call-sequence
   // assertions are unaffected by the boot reconcile. Tests may set a nonzero
   // sessionFileCacheSize to characterize a previously populated cache.
-  fullReconcileCalls = 0;
   readonly targetedReconcileCalls: SessionFileChange[][] = [];
   sessionFileCacheSize = 0;
   // When set, the next full reconcile throws it once, so tests can exercise
@@ -271,7 +270,6 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
   failNextTargetedReconcile: Error | null = null;
 
   reconcileSessionFiles(): Promise<number> {
-    this.fullReconcileCalls += 1;
     const failure = this.failNextReconcile;
     this.failNextReconcile = null;
     if (failure) return Promise.reject(failure);

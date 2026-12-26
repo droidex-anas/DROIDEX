@@ -32,7 +32,7 @@ import {
 export const designSystem = { id: 'auto', version: 1, mode: 'light' } as const;
 export const APP = 'app-1';
 export const PAGE = 'page-1';
-export const EDITABLE =
+const EDITABLE =
   'export default function Hey(){return <h1 style={{color:"var(--ds-fg)"}}>Hey</h1>}';
 export const HEY = 'export default function Hey(){return <h1>Hey</h1>}';
 /** The chats these suites act as; any other identity reads as a closed chat. */

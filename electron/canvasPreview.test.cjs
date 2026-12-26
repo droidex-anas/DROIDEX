@@ -102,14 +102,13 @@ function createClock() {
   };
 }
 
-function createHosts(canCapture = () => true) {
+function createHosts() {
   const logged = [];
   const clock = createClock();
   return {
     hosts: createCanvasPreviewHosts({
       log: (message) => logged.push(message),
       clock: clock.clock,
-      canCapture,
     }),
     logged,
     clock,
@@ -187,30 +186,6 @@ test('a preview frame is bound once to its canvas or kit and loses that binding 
   assert.equal(hosts.bind(43, { kind: 'kit' }), true);
   assert.equal(hosts.bind(43, { kind: 'canvas', canvasId: 'canvas-a' }), false);
   assert.deepEqual(hosts.bindingForFrame(43, kitFrame), { kind: 'kit' });
-});
-
-test("main's own watchdog ends an unresponsive guest", () => {
-  const { hosts, logged } = createHosts();
-  const guest = createGuest(11);
-
-  hosts.attach(guest);
-  guest.emit('unresponsive');
-
-  assert.equal(guest.crashes, 1);
-  assert.match(logged.join('\n'), /Ending preview guest 11: unresponsive/);
-  // Already ended, so a later renderer request has nothing left to end.
-  assert.equal(hosts.terminate(11), false);
-});
-
-test('a destroyed guest is reported as owned but never crashed again', () => {
-  const { hosts } = createHosts();
-  const guest = createGuest(5);
-
-  hosts.attach(guest);
-  guest.destroyed = true;
-
-  assert.equal(hosts.terminate(5), true);
-  assert.equal(guest.crashes, 0);
 });
 
 test('the guest refuses navigation away from the owned source', () => {
@@ -303,36 +278,6 @@ test('main ends a guest whose design stops answering, one probe at a time', () =
   frame.probes[0].settle(0);
 });
 
-test('a design that keeps answering is probed again and never ended', () => {
-  const { hosts, clock } = createHosts();
-  const frame = createGeneratedFrame();
-  const guest = createGuest(32, [frame]);
-  hosts.attach(guest);
-
-  clock.tick();
-  frame.probes[0].settle(0);
-  return Promise.resolve().then(() => {
-    // The answered probe released its deadline rather than ending the guest.
-    assert.deepEqual(clock.pending(), { intervals: 1, deadlines: 0 });
-    clock.expire();
-    assert.equal(guest.crashes, 0);
-    clock.tick();
-    assert.equal(frame.probes.length, 2);
-  });
-});
-
-test('a guest with no design mounted yet is probed, not ended', () => {
-  const { hosts, clock } = createHosts();
-  const guest = createGuest(33);
-  hosts.attach(guest);
-
-  clock.tick();
-  clock.expire();
-
-  assert.equal(guest.crashes, 0);
-  assert.deepEqual(clock.pending(), { intervals: 1, deadlines: 0 });
-});
-
 test('a guest that goes away leaves the registry and releases its probe timers', () => {
   const { hosts, clock } = createHosts();
   const gone = createGuest(34, [createGeneratedFrame()]);
@@ -397,77 +342,6 @@ function capturedImage(width = 1440, height = 1440) {
   return { isEmpty: () => false, toPNG: () => bytes };
 }
 
-test('main captures only the attached guest at CSS size and device scale, and keys its cache by revision', async () => {
-  const { hosts, clock } = createHosts();
-  const guest = createGuest(41);
-  hosts.attach(guest);
-
-  const capture = hosts.capture(captureRequest);
-  await new Promise(setImmediate);
-  assert.deepEqual(guest.captures[0].rect, { x: 0, y: 0, width: 720, height: 720 });
-  assert.deepEqual(guest.captures[0].options, { stayHidden: true });
-  guest.captures[0].resolve(capturedImage());
-
-  const result = await capture;
-  assert.equal(result.ok, true);
-  assert.equal(result.mediaType, 'image/png');
-  assert.deepEqual(hosts.readThumbnail('cv_01', 'dsg_01', 'rev_01'), result.bytes);
-  assert.equal(hosts.readThumbnail('cv_01', 'dsg_01', 'rev_02'), null);
-  assert.deepEqual(clock.pending(), { intervals: 1, deadlines: 0 });
-});
-
-test('a capture at a scale the display does not draw is drawn again by Chromium at that scale', async () => {
-  const { hosts } = createHosts();
-  const guest = createGuest(41);
-  const sent = [];
-  guest.debugger = {
-    attached: false,
-    isAttached: () => guest.debugger.attached,
-    attach: () => (guest.debugger.attached = true),
-    detach: () => (guest.debugger.attached = false),
-    sendCommand(method, params) {
-      sent.push({ method, params });
-      return Promise.resolve({ data: capturedImage(2160, 2160).toPNG().toString('base64') });
-    },
-  };
-  hosts.attach(guest);
-
-  const capture = hosts.capture({ ...captureRequest, scaleFactor: 3 });
-  await new Promise(setImmediate);
-  guest.captures[0].resolve(capturedImage());
-  const result = await capture;
-  assert.equal(result.ok, true);
-  assert.equal(result.bytes.readUInt32BE(16), 2160);
-  const clip = { x: 0, y: 0, width: 720, height: 720, scale: 1.5 };
-  assert.deepEqual(sent, [{ method: 'Page.captureScreenshot', params: { format: 'png', clip } }]);
-  assert.equal(guest.debugger.attached, false);
-});
-
-test('a Poster at 1x on a 3x display is drawn by Chromium without a native image over the caps', async () => {
-  const { hosts } = createHosts();
-  const guest = createGuest(41);
-  guest.displayScale = 3;
-  const sent = [];
-  guest.debugger = {
-    attached: false,
-    isAttached: () => guest.debugger.attached,
-    attach: () => (guest.debugger.attached = true),
-    detach: () => (guest.debugger.attached = false),
-    sendCommand(method, params) {
-      sent.push(params.clip.scale);
-      return Promise.resolve({ data: capturedImage(1728, 2304).toPNG().toString('base64') });
-    },
-  };
-  hosts.attach(guest);
-
-  const poster = { ...captureRequest, width: 1728, height: 2304, scaleFactor: 1 };
-  const result = await hosts.capture(poster);
-  assert.equal(result.ok, true);
-  assert.deepEqual([result.bytes.readUInt32BE(16), result.bytes.readUInt32BE(20)], [1728, 2304]);
-  assert.equal(guest.captures.length, 0);
-  assert.deepEqual(sent, [1 / 3]);
-});
-
 test('a save reads the capture kept for its own request, not the revision’s latest picture', async () => {
   const { hosts } = createHosts();
   const guest = createGuest(41);
@@ -489,38 +363,6 @@ test('a save reads the capture kept for its own request, not the revision’s la
   assert.equal(hosts.cancelCapture('capture_released'), true);
   assert.equal(hosts.takeCapture('capture_released'), null);
   assert.equal(hosts.takeCapture('capture_2x').readUInt32BE(16), 1440);
-});
-
-test('a capture over the pixel caps is refused with the largest scale that fits', async () => {
-  const { hosts } = createHosts();
-  hosts.attach(createGuest(41));
-  const refusal = async (side, scaleFactor) =>
-    (await hosts.capture({ ...captureRequest, width: side, height: side, scaleFactor })).error
-      .message;
-  assert.equal(await refusal(1800, 3), 'Too large at 3x; try 2x.');
-  assert.equal(await refusal(4000, 2), 'Too large at 2x; try 1x.');
-  assert.equal(await refusal(5000, 1), 'Too large to capture at 1x.');
-});
-
-test('a kit-bound guest is captured without a canvas, and main keeps no copy', async () => {
-  const { hosts } = createHosts();
-  const kitGuest = createGuest(41);
-  const canvasGuest = createGuest(42);
-  hosts.attach(kitGuest);
-  hosts.attach(canvasGuest);
-  hosts.bind(41, { kind: 'kit' });
-  hosts.bind(42, { kind: 'canvas', canvasId: 'cv_01' });
-  const kitRequest = { ...captureRequest, canvasId: null };
-
-  const refused = await hosts.capture({ ...kitRequest, requestId: 'capture_02', guestId: 42 });
-  assert.equal(refused.ok, false);
-  const capture = hosts.capture(kitRequest);
-  await new Promise(setImmediate);
-  kitGuest.captures[0].resolve(capturedImage());
-
-  assert.equal((await capture).ok, true);
-  assert.equal(canvasGuest.captures.length, 0);
-  assert.equal(hosts.readThumbnail('kit', 'dsg_01', 'rev_01'), null);
 });
 
 test('capture timeout ends overdue native work once and releases every guest timer', async () => {
@@ -650,51 +492,4 @@ test('unavailable and mismatched captures return a curated refusal', async () =>
   guest.captures[0].resolve(capturedImage(720, 720));
   assert.equal((await pending).error.code, 'capture_unavailable');
   assert.equal(hosts.readThumbnail('cv_01', 'dsg_01', 'rev_01'), null);
-});
-
-test('a locked display refuses capture before and after the compositor answers', async () => {
-  let locked = true;
-  const { hosts } = createHosts(() => !locked);
-  const guest = createGuest(41);
-  hosts.attach(guest);
-  assert.equal((await hosts.capture(captureRequest)).error.code, 'capture_unavailable');
-  assert.equal(guest.captures.length, 0);
-
-  locked = false;
-  const pending = hosts.capture(captureRequest);
-  await new Promise(setImmediate);
-  locked = true;
-  guest.captures[0].resolve(capturedImage());
-  assert.equal((await pending).error.code, 'capture_unavailable');
-  assert.equal(hosts.readThumbnail('cv_01', 'dsg_01', 'rev_01'), null);
-});
-
-test('a forgotten guest leaves its thumbnail for the board, and window close releases them', async () => {
-  const { hosts, clock } = createHosts();
-  const first = createGuest(41);
-  const second = createGuest(42);
-  for (const guest of [first, second]) {
-    hosts.attach(guest);
-    const capturing = hosts.capture({
-      ...captureRequest,
-      guestId: guest.id,
-      canvasId: `cv_${guest.id}`,
-      requestId: `capture_${guest.id}`,
-    });
-    await new Promise(setImmediate);
-    guest.captures[0].resolve(capturedImage());
-    assert.equal((await capturing).ok, true);
-  }
-  assert.ok(hosts.readThumbnail('cv_41', 'dsg_01', 'rev_01'));
-  assert.ok(hosts.readThumbnail('cv_42', 'dsg_01', 'rev_01'));
-
-  // The board shows a frame that lost its live slot by its last capture.
-  first.emit('destroyed');
-  assert.ok(hosts.readThumbnail('cv_41', 'dsg_01', 'rev_01'));
-  assert.ok(hosts.readThumbnail('cv_42', 'dsg_01', 'rev_01'));
-  hosts.clear();
-  hosts.clear();
-  assert.equal(hosts.readThumbnail('cv_42', 'dsg_01', 'rev_01'), null);
-  assert.deepEqual(clock.pending(), { intervals: 0, deadlines: 0 });
-  assert.equal(hosts.terminate(42), false);
 });

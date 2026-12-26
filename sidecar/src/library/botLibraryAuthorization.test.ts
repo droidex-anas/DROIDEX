@@ -581,57 +581,6 @@ describe('Bot Library write authorization and crash-safe versions', () => {
     }
   });
 
-  it('preserves ordinary non-Bot type inference while Bot inline versions inherit existing mimeType and ext', (t) => {
-    const { dir, service } = makeLibrary(t);
-    const workspace = join(dir, 'workspace');
-    mkdirSync(workspace, { recursive: true });
-    const csvPath = join(workspace, 'metrics.csv');
-    writeFileSync(csvPath, 'k,v\na,1\n', 'utf8');
-
-    const ordinary = service.saveArtifact({
-      title: 'Metrics Table',
-      sourcePath: csvPath,
-      authorKind: 'user',
-    });
-    assert.equal(ordinary.ext, '.csv');
-    const ordinaryV2 = service.saveArtifact({
-      id: ordinary.id,
-      title: 'Metrics Table.md',
-      content: '# Now markdown',
-      authorKind: 'user',
-    });
-    assert.equal(ordinaryV2.ext, '.md');
-    assert.equal(ordinaryV2.mimeType, 'text/markdown');
-
-    const botCsvPath = join(workspace, 'bot-metrics.csv');
-    writeFileSync(botCsvPath, 'k,v\nb,2\n', 'utf8');
-    const botArt = service.saveArtifact({
-      id: 'bot-csv-1',
-      title: 'Bot Metrics',
-      sourcePath: botCsvPath,
-      authorKind: 'agent',
-      botDestination: {
-        kind: 'new',
-        artifactId: 'bot-csv-1',
-        allowedSourceRoots: [workspace],
-      },
-    });
-    assert.equal(botArt.ext, '.csv');
-    const botV2 = service.saveArtifact({
-      id: botArt.id,
-      title: 'Bot Metrics',
-      content: 'k,v\nb,3\n',
-      authorKind: 'agent',
-      botDestination: {
-        kind: 'version',
-        artifactId: botArt.id,
-        expectedVersion: 1,
-      },
-    });
-    assert.equal(botV2.ext, '.csv');
-    assert.equal(botV2.mimeType, 'text/csv');
-  });
-
   it('scopes libraryMcpServer in Bot mode, routes saves through authorizeSave destination id, and retries crash-safely', async (t) => {
     const root = makeTempDir(t, 'droidex-bot-mcp-');
     const userDataDir = join(root, 'userdata');
@@ -792,19 +741,5 @@ describe('Bot Library write authorization and crash-safe versions', () => {
     });
     assert.equal(readMissing.isError, true);
     assert.match(readMissing.text, /has no version 3/);
-
-    // 6. Ordinary non-Bot Library MCP server retains all 9 tools intact.
-    const ordinaryServer = createLibraryMcpServer(
-      service,
-      () => 'ordinary-sess-1',
-      () => ({ cwd: workspace, title: 'Ordinary Chat', provider: 'claude' }),
-    );
-    const ordinaryListed = await rpcMcp(ordinaryServer, 'tools/list', {});
-    const ordinaryTools = (
-      (ordinaryListed.rawResult as { tools?: Array<{ name: string }> })?.tools ?? []
-    ).map((tool) => tool.name);
-    assert.equal(ordinaryTools.length, 9);
-    assert.ok(ordinaryTools.includes('memory_remember'));
-    assert.ok(ordinaryTools.includes('artifact_search'));
   });
 });

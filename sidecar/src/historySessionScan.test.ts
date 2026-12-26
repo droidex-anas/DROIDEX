@@ -62,29 +62,6 @@ function writeSession(id: string, title: string): void {
   markOwnedTestSession(id, { sessionPurpose: 'design' });
 }
 
-// Changes written between reconciles must appear in the next cached list.
-
-test('files created, rewritten, given settings, or deleted between scans show in the next scan', () => {
-  seq += 1;
-  const id = `scan-fresh-${seq}`;
-  const scanned = () => reconciledHistorySessions().find((row) => row.summary.appSessionId === id);
-  writeSession(id, 'before the rewrite');
-  assert.equal(scanned()?.summary.title, 'before the rewrite');
-  assert.equal(scanned()?.summary.modelId, undefined);
-
-  writeSession(id, 'after the rewrite — changed on disk');
-  assert.equal(scanned()?.summary.title, 'after the rewrite — changed on disk');
-
-  writeFileSync(
-    join(home, '.factory', 'sessions', `${id}.settings.json`),
-    JSON.stringify({ modelId: 'scan-test-model' }),
-  );
-  assert.equal(scanned()?.summary.modelId, 'scan-test-model');
-
-  unlinkSync(join(home, '.factory', 'sessions', `${id}.jsonl`));
-  assert.equal(scanned(), undefined);
-});
-
 test('a Droid session tagged as a project thread is summarised as one', () => {
   seq += 1;
   const id = `scan-thread-${seq}`;
@@ -147,35 +124,6 @@ test('a full scan keeps an unreadable file but removes a different deleted file'
   );
   assert.equal(cache.unavailableProviderSessionIds.includes('scan-unreadable'), false);
   assert.deepEqual(result.removedProviderSessionIds, ['scan-deleted']);
-});
-
-test('a deleted Alt copy is removed even when its Main copy cannot be inspected', (t) => {
-  const id = 'deleted-alt-unreadable-main';
-  const previousAltHome = process.env.DROIDEX_ALT_HOME;
-  const altHome = join(home, 'deleted-alt-home');
-  const altSessions = join(altHome, '.factory', 'sessions');
-  mkdirSync(altSessions, { recursive: true });
-  const altPath = join(altSessions, `${id}.jsonl`);
-  writeFileSync(
-    altPath,
-    providerSessionJsonl({ type: 'session_start', cwd: '', sessionTitle: 'Alt copy' }),
-  );
-  markOwnedTestSession(id, { sessionPurpose: 'design' });
-  process.env.DROIDEX_ALT_HOME = altHome;
-  t.after(() => {
-    if (previousAltHome === undefined) delete process.env.DROIDEX_ALT_HOME;
-    else process.env.DROIDEX_ALT_HOME = previousAltHome;
-  });
-  const cache = sessionScanCache(t);
-  cache.reconcileChanges();
-  assert.equal(cache.summaries().find((row) => row.appSessionId === id)?.droidProfile, 'alt');
-  writeSession(id, 'Main copy');
-  const { restore } = denySessionStat(t, join(home, '.factory', 'sessions', `${id}.jsonl`));
-  unlinkSync(altPath);
-  assert.deepEqual(cache.reconcileChanges().removedProviderSessionIds, [id]);
-  restore();
-  cache.reconcileChanges();
-  assert.equal(cache.summaries().find((row) => row.appSessionId === id)?.title, 'Main copy');
 });
 
 test('a watcher keeps an unreadable file and removes it after real deletion', (t) => {

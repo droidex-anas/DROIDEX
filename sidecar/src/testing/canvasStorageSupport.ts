@@ -296,7 +296,7 @@ const LEDGER_FILLER_SCOPE_ID = 'scope-filler';
  * loader's own schema, so a test builds a history the workspace accepts rather
  * than a hand-made object.
  */
-export function ledgerAtCapacity(
+function ledgerAtCapacity(
   canvasId: string,
   appSessionId: string,
   design: PersistedDesign,

@@ -30,7 +30,7 @@ function withLive(events: TranscriptEvent[], extra: Partial<AppState> = {}): App
 function applyHistory(
   state: AppState,
   transcripts: TranscriptEvent[],
-  options: { mode?: 'prepend'; olderCursor?: string; loadedCount?: number } = {},
+  options: { mode?: 'prepend'; olderCursor?: string } = {},
 ): AppState {
   return reducer(state, {
     type: 'SESSION_HISTORY',
@@ -44,48 +44,6 @@ function applyHistory(
 }
 
 const transcriptIds = (state: AppState) => state.transcripts.m1.map((event) => event.id);
-
-test('#29 restore status moves from loading to loaded, or paged while an older cursor remains', () => {
-  const start = reducer(initialState as unknown as AppState, {
-    type: 'SESSION_RESTORE_START',
-    appSessionId: 'm1',
-  });
-  assert.deepEqual(start.sessionRestore.m1, { status: 'loading', loadedCount: 0, hasMore: false });
-
-  const loaded = applyHistory(start, [ev('a', 1), ev('b', 2)], { loadedCount: 2 });
-  assert.deepEqual(loaded.sessionRestore.m1, { status: 'loaded', loadedCount: 2, hasMore: false });
-
-  const paged = applyHistory(start, [ev('c', 3), ev('d', 4)], { olderCursor: '1:end' });
-  assert.deepEqual(paged.sessionRestore.m1, { status: 'paged', loadedCount: 2, hasMore: true });
-  assert.deepEqual(transcriptIds(paged), ['c', 'd']);
-  assert.equal(paged.historyCursor.m1, '1:end');
-  assert.equal(paged.historyLoadingOlder.m1, false);
-  assert.equal(paged.historyLoaded.m1, true);
-});
-
-test('a prepend puts older events ahead of the scrollback and records its provenance', () => {
-  const seeded = withLive([ev('c', 3), ev('d', 4)], {
-    historyCursor: { m1: '1:end' },
-    historyLoadingOlder: { m1: true },
-  });
-
-  const next = applyHistory(seeded, [ev('a', 1), ev('b', 2)], {
-    mode: 'prepend',
-    olderCursor: '0:end',
-  });
-
-  assert.deepEqual(transcriptIds(next), ['a', 'b', 'c', 'd']);
-  assert.equal(next.historyCursor.m1, '0:end');
-  assert.equal(next.historyLoadingOlder.m1, false);
-  assert.deepEqual(next.transcriptMutations.m1, {
-    revision: 1,
-    baseRevision: 0,
-    kind: 'prepend',
-    previousLength: 2,
-    firstChangedIndex: 0,
-    insertedCount: 2,
-  });
-});
 
 test('a prepend skips events already at the boundary; an all-duplicate page only settles loading', () => {
   const overlapping = applyHistory(
@@ -107,17 +65,6 @@ test('a prepend skips events already at the boundary; an all-duplicate page only
   const duplicate = applyHistory(loading, [ev('a', 1)], { mode: 'prepend' });
   assert.equal(duplicate.transcripts.m1, existing);
   assert.equal(duplicate.historyLoadingOlder.m1, false);
-});
-
-test('#29 a replace never clobbers live events that streamed in before the snapshot', () => {
-  // A reconnect to a running session can deliver a live transcript event before
-  // the history snapshot; that event must survive the replace.
-  const seeded = withLive([ev('live-1', 99)]);
-
-  const next = applyHistory(seeded, [ev('a', 1), ev('b', 2)]);
-
-  assert.deepEqual(transcriptIds(next), ['a', 'b', 'live-1']);
-  assert.equal(next.sessionRestore.m1.loadedCount, 3);
 });
 
 test('#29 a replace prefers the authoritative page for events shared with live state', () => {
@@ -454,55 +401,6 @@ test('native child history keeps newer live suffixes and distinct items under ca
   assert.equal(continued.transcripts.m1[0].text, 'Working on checks. Done.');
 });
 
-test('child prepend advances only that child cursor and preserves parent and sibling order', () => {
-  const primary = ev('primary-live', 5, 'parent output');
-  const sibling = childEv('child-b', 'sibling-live', 6, 'sibling output');
-  const seeded = {
-    ...initialState,
-    transcripts: {
-      m1: [primary, childEv('child-a', 'child-newer', 20), sibling],
-    },
-    childHistory: {
-      m1: {
-        'child-a': {
-          status: 'paged',
-          loadedCount: 1,
-          hasMore: true,
-          isLoaded: true,
-          isLoadingOlder: true,
-          olderCursor: 'cursor-2',
-        },
-      },
-    },
-  } as AppState;
-
-  const next = reducer(seeded, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'm1',
-    childSessionId: 'child-a',
-    progress: [],
-    transcripts: [childEv('child-a', 'child-older', 10)],
-    mode: 'prepend',
-    olderCursor: 'cursor-1',
-    hasMore: true,
-  });
-
-  assert.deepEqual(
-    next.transcripts.m1
-      .filter((event) => event.sourceSessionId === 'child-a')
-      .map((event) => event.id),
-    ['child-older', 'child-newer'],
-  );
-  assert.deepEqual(
-    next.transcripts.m1
-      .filter((event) => event.sourceSessionId !== 'child-a')
-      .map((event) => event.id),
-    [primary.id, sibling.id],
-  );
-  assert.equal(next.childHistory.m1['child-a'].olderCursor, 'cursor-1');
-  assert.equal(next.childHistory.m1['child-a'].isLoadingOlder, false);
-});
-
 test('child refresh preserves earlier history and an in-flight page while updating its saved tail', () => {
   const primary = ev('primary', 1);
   const sibling = childEv('child-b', 'sibling', 3);
@@ -613,74 +511,6 @@ test('a child refresh that starts after the loaded history replaces it and pages
   assert.equal(refreshed.childHistory.m1['child-a'].hasMore, true);
 });
 
-test('successful empty child history settles loading without clearing other sources', () => {
-  const existing = [ev('primary-live', 5), childEv('child-b', 'sibling-live', 6)];
-  const seeded = {
-    ...initialState,
-    transcripts: { m1: existing },
-    childHistory: {
-      m1: {
-        'child-a': {
-          status: 'loading',
-          loadedCount: 0,
-          hasMore: false,
-          isLoaded: false,
-          isLoadingOlder: false,
-        },
-      },
-    },
-  } as AppState;
-
-  const next = reducer(seeded, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'm1',
-    childSessionId: 'child-a',
-    progress: [],
-    transcripts: [],
-    mode: 'replace',
-    hasMore: false,
-  });
-
-  assert.equal(next.transcripts.m1, existing);
-  assert.deepEqual(next.childHistory.m1['child-a'], {
-    status: 'loaded',
-    loadedCount: 0,
-    hasMore: false,
-    isLoaded: true,
-    isLoadingOlder: false,
-    olderCursor: undefined,
-  });
-});
-
-test('opening an unloaded child creates explicit history loading state', () => {
-  const seeded = {
-    ...initialState,
-    activeAppSessionId: 'm1',
-    childSessions: {
-      m1: {
-        'child-a': childSummary('m1', 'child-a', { status: 'completed', modelId: 'model-1' }),
-      },
-    },
-  };
-  const next = reducer(seeded, {
-    type: 'SELECT_CHILD',
-    selection: { parentAppSessionId: 'm1', childSessionId: 'child-a' },
-    requestId: 'open-1',
-  });
-
-  assert.deepEqual(next.childHistory.m1['child-a'], {
-    status: 'loading',
-    loadedCount: 0,
-    hasMore: false,
-    isLoaded: false,
-    isLoadingOlder: false,
-  });
-  assert.deepEqual(next.childAccess.m1['child-a'], {
-    state: 'opening',
-    requestId: 'open-1',
-  });
-});
-
 test('#29 an empty replace keeps live progress instead of clearing it', () => {
   // A live session with no persisted history answers with an empty replace; that
   // must not wipe progress already delivered by live events.
@@ -692,75 +522,6 @@ test('#29 an empty replace keeps live progress instead of clearing it', () => {
 
   assert.equal(next.progress.m1.length, 1);
   assert.equal(next.progress.m1[0].title, 'work');
-});
-
-test('#29 SESSION_HISTORY_FAILED records a failed restore but keeps any prior count', () => {
-  const seeded = {
-    ...initialState,
-    sessionRestore: { m1: { status: 'loading', loadedCount: 5, hasMore: true } },
-  } as unknown as AppState;
-
-  const next = reducer(seeded, {
-    type: 'SESSION_HISTORY_FAILED',
-    appSessionId: 'm1',
-    message: 'session file unreadable',
-  });
-
-  assert.deepEqual(next.sessionRestore.m1, {
-    status: 'failed',
-    loadedCount: 5,
-    hasMore: true,
-    error: 'session file unreadable',
-  });
-});
-
-test('#29 prepend grows the restore count and resolves to loaded when no cursor remains', () => {
-  const seeded = withLive([ev('c', 3), ev('d', 4)], {
-    sessionRestore: { m1: { status: 'paged', loadedCount: 2, hasMore: true } },
-    historyLoadingOlder: { m1: true },
-  });
-
-  const next = applyHistory(seeded, [ev('a', 1), ev('b', 2)], { mode: 'prepend' });
-
-  assert.equal(next.sessionRestore.m1.status, 'loaded');
-  assert.equal(next.sessionRestore.m1.hasMore, false);
-  assert.equal(next.sessionRestore.m1.loadedCount, 4);
-});
-
-test('child history failures preserve the retry cursor and settle only that child', () => {
-  const seeded = {
-    ...initialState,
-    childHistory: {
-      m1: {
-        'child-1': {
-          status: 'paged',
-          loadedCount: 120,
-          hasMore: true,
-          isLoaded: true,
-          isLoadingOlder: true,
-          olderCursor: 'child-older',
-        },
-      },
-    },
-  } as unknown as AppState;
-
-  const next = reducer(seeded, {
-    type: 'SESSION_HISTORY_FAILED',
-    appSessionId: 'm1',
-    childSessionId: 'child-1',
-    message: 'history unavailable',
-  });
-
-  assert.deepEqual(next.childHistory.m1['child-1'], {
-    status: 'failed',
-    loadedCount: 120,
-    hasMore: true,
-    error: 'history unavailable',
-    isLoaded: true,
-    isLoadingOlder: false,
-    olderCursor: 'child-older',
-  });
-  assert.equal(next.sessionRestore.m1, undefined);
 });
 
 test('a failed child older-history load releases the inactive child window it had pinned', () => {

@@ -196,7 +196,7 @@ export class CodexToolBridge {
  * tuple keeps its length through minItems and maxItems, so its entries become
  * one item schema; the bridge still parses every call against the full zod schema.
  */
-export function withoutTupleItems<T>(schema: T): T {
+function withoutTupleItems<T>(schema: T): T {
   if (Array.isArray(schema)) return schema.map(withoutTupleItems) as T;
   if (!schema || typeof schema !== 'object') return schema;
   const node: Record<string, unknown> = Object.fromEntries(

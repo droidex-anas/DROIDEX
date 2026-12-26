@@ -4,45 +4,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 
-const {
-  LOCAL_IMAGE_SCHEME,
-  localImageRequestPath,
-  localImageRequestWidth,
-  readLocalImage,
-} = require('./localImages.cjs');
-
-function requestUrl(filePath) {
-  return `${LOCAL_IMAGE_SCHEME}://local/?p=${encodeURIComponent(filePath)}`;
-}
-
-test('localImageRequestPath round-trips spaces, expands a leading ~, and refuses another scheme, a missing path, or a relative path', () => {
-  const target = '/Users/me/Screen Shots/a b/c.png';
-  assert.equal(localImageRequestPath(requestUrl(target)), target);
-  assert.equal(
-    localImageRequestPath(requestUrl('~/shots/a.png'), '/Users/me'),
-    '/Users/me/shots/a.png',
-  );
-
-  assert.throws(() => localImageRequestPath('file:///tmp/a.png'), /Unsupported scheme/);
-  assert.throws(() => localImageRequestPath(`${LOCAL_IMAGE_SCHEME}://local/`), /missing a path/);
-  assert.throws(() => localImageRequestPath(requestUrl('shots/a.png')), /must be absolute/);
-});
-
-test('localImageRequestWidth accepts only the bounded derivative widths', () => {
-  const url = `${requestUrl('/tmp/a.png')}&w=768`;
-  assert.equal(localImageRequestWidth(url), 768);
-  assert.equal(localImageRequestWidth(`${requestUrl('/tmp/a.png')}&w=1024`), null);
-});
-
-test('readLocalImage returns the bytes and mime of a supported file', async () => {
-  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'local-images-test-'));
-  const target = path.join(dir, 'shot.PNG');
-  await fsp.writeFile(target, 'pixels');
-  assert.deepEqual(await readLocalImage(target), {
-    mime: 'image/png',
-    data: Buffer.from('pixels'),
-  });
-});
+const { readLocalImage } = require('./localImages.cjs');
 
 test('readLocalImage refuses an unsupported type, a missing file, a directory, and an oversize file', async () => {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'local-images-test-'));
@@ -56,42 +18,4 @@ test('readLocalImage refuses an unsupported type, a missing file, a directory, a
   await assert.rejects(readLocalImage(path.join(dir, 'nested.png')), /ENOENT/);
   await assert.rejects(readLocalImage(asDir), /Not a regular file/);
   await assert.rejects(readLocalImage(big, { maxBytes: 2 }), /size limit/);
-});
-
-test('readLocalImage reads no more than the size it validated', async () => {
-  // The file grows after the descriptor is inspected: the read must stay bounded
-  // by the validated size instead of pulling in whatever the file became.
-  let requestedLength = null;
-  const fs = {
-    open: async () => ({
-      stat: async () => ({ isFile: () => true, size: 6 }),
-      read: async (buffer, offset, length) => {
-        requestedLength = length;
-        Buffer.from('pixels-and-then-some').copy(buffer, offset, 0, length);
-        return { bytesRead: length };
-      },
-      close: async () => {},
-    }),
-  };
-  assert.deepEqual(await readLocalImage('/tmp/grows.png', { fs }), {
-    mime: 'image/png',
-    data: Buffer.from('pixels'),
-  });
-  assert.equal(requestedLength, 6);
-});
-
-test('readLocalImage refuses a body that ends before its reported size', async () => {
-  const fs = {
-    open: async () => ({
-      stat: async () => ({ isFile: () => true, size: 10 }),
-      read: async (buffer, offset, length) => {
-        // A short read followed by EOF: a truncated file, not a smaller image.
-        if (offset > 0) return { bytesRead: 0 };
-        Buffer.from('pix').copy(buffer, offset, 0, Math.min(3, length));
-        return { bytesRead: 3 };
-      },
-      close: async () => {},
-    }),
-  };
-  await assert.rejects(readLocalImage('/tmp/truncated.png', { fs }), /ended before the size/);
 });

@@ -1,8 +1,7 @@
 # Agent context evaluation harness
 
 `preregistered.json` is the immutable evaluation protocol recorded before any
-replicate launched. The probe tests are held out of every evaluation branch and
-are copied into result worktrees only after agents finish.
+replicate launched; `results.json` records the finished replicates.
 
 ## Local runner kit
 
@@ -19,20 +18,3 @@ Expected result branches:
 - `integration/agent-context-eval-full-1` through `-3`
 - `integration/agent-context-eval-domain-1` through `-3`
 - `integration/agent-context-eval-minimal-1` through `-3`
-
-After an agent pushes its result branch, run probes from the repository root:
-
-```sh
-evals/agent-context/run-probes.sh eval/agent-context-full integration/agent-context-eval-full-1 /tmp/agent-context-grade/full-1
-evals/agent-context/run-probes.sh eval/agent-context-domain integration/agent-context-eval-domain-1 /tmp/agent-context-grade/domain-1
-evals/agent-context/run-probes.sh eval/agent-context-minimal integration/agent-context-eval-minimal-1 /tmp/agent-context-grade/minimal-1
-```
-
-Substitute the matching condition base and replicate number. `probe-result.json`
-is the automated correctness artifact; `solution.diff` and `diffstat.txt` are
-inputs to blinded judging. Strip condition/result branch names, commit SHAs,
-agent names, and self-reports before judging. Score with the rubric and prune
-rule in `preregistered.json`.
-
-This evaluation is not a product test suite. Do not wire these probes into the
-normal test commands while replicates are running.

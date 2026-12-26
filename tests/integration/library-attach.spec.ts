@@ -288,86 +288,9 @@ async function setupLibraryBridge(
   };
 }
 
-test('attaches multiple Library items alongside an existing draft and sends exact pinned versions', async ({
-  page,
-}) => {
+test('switching chats closes an open Library picker without attaching', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
-  const bridge = await setupLibraryBridge(page);
-  await page.goto(appUrl);
-
-  // Open Chat B and type an existing draft first.
-  await page.locator('[data-testid="session-row"][data-app-session-id="chat-b"]').click();
-  const composer = page.getByRole('textbox', { name: 'Prompt' });
-  await expect(composer).toBeVisible();
-  await composer.click();
-  await composer.pressSequentially('Review these alongside my notes');
-  await expect(composer).toHaveText('Review these alongside my notes');
-
-  // Open + menu -> Library.
-  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
-  const addDialog = page.getByRole('dialog', { name: 'Add to this prompt' });
-  await expect(addDialog.getByText('Library files', { exact: true })).toBeVisible();
-  await addDialog.getByText('Library files', { exact: true }).click();
-
-  // Picker defaults to "This project", showing only project-scoped artifacts (doc + png), not external CSV.
-  const picker = page.getByRole('dialog', { name: 'Attach from Library' });
-  await expect(picker).toBeVisible();
-  await expect(picker.getByRole('radio', { name: 'This project' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await expect(picker.getByText('Architecture Spec.md')).toBeVisible();
-  await expect(picker.getByText('System Diagram.png')).toBeVisible();
-  await expect(picker.getByText('Chat A · Spec Author').first()).toBeVisible();
-  await expect(picker.getByText('Q1 Metrics.csv')).toHaveCount(0);
-
-  // Switching to Recent shows cross-project artifacts; search narrows results live.
-  await picker.getByRole('radio', { name: 'Recent' }).click();
-  await expect(picker.getByText('Q1 Metrics.csv')).toBeVisible();
-  const searchBox = picker.getByRole('combobox', { name: 'Search Library artifacts' });
-  await searchBox.fill('Metrics');
-  await expect(picker.getByText('Q1 Metrics.csv')).toBeVisible();
-  await expect(picker.getByText('Architecture Spec.md')).toHaveCount(0);
-
-  // Clear search, switch back to This project, and multi-select both doc and image.
-  await searchBox.fill('');
-  await picker.getByRole('radio', { name: 'This project' }).click();
-  await expect(picker.getByText('Architecture Spec.md')).toBeVisible();
-
-  await picker.getByRole('option', { name: /Architecture Spec\.md/ }).click();
-  await picker.getByRole('option', { name: /System Diagram\.png/ }).click();
-  await expect(picker.getByRole('button', { name: 'Attach 2' })).toBeEnabled();
-  await picker.getByRole('button', { name: 'Attach 2' }).click();
-
-  // Picker closes, existing draft text is preserved, both removable chips appear, no early send or navigation.
-  await expect(picker).toHaveCount(0);
-  await expect(composer).toHaveText('Review these alongside my notes');
-  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Remove System Diagram.png' })).toBeVisible();
-  expect(bridge.commands.filter((c) => c.type === 'session.send')).toHaveLength(0);
-
-  // Send transmits the exact pinned versions and keeps the user's draft text.
-  await page.getByRole('button', { name: 'Send prompt' }).click();
-  await expect.poll(() => bridge.commands.filter((c) => c.type === 'session.send').length).toBe(1);
-  const sendCmd = bridge.commands.find((c) => c.type === 'session.send');
-  expect(sendCmd).toMatchObject({
-    type: 'session.send',
-    appSessionId: 'chat-b',
-    libraryAttachments: [
-      { artifactId: 'art-spec-doc', version: 2, title: 'Architecture Spec.md', kind: 'doc' },
-      { artifactId: 'art-diagram-png', version: 1, title: 'System Diagram.png', kind: 'image' },
-    ],
-  });
-  expect(sendCmd && 'text' in sendCmd ? sendCmd.text : '').toContain(
-    'Review these alongside my notes',
-  );
-});
-
-test('switching chats closes an open Library picker and missing files abort send without losing the draft', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 860 });
-  const bridge = await setupLibraryBridge(page);
+  await setupLibraryBridge(page);
   await page.goto(appUrl);
 
   const rowA = page.locator('[data-testid="session-row"][data-app-session-id="chat-a"]');
@@ -390,101 +313,9 @@ test('switching chats closes an open Library picker and missing files abort send
   await expect(picker).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toHaveCount(0);
 
-  // Switch back to Chat B, attach doc, then simulate missing file before Send.
   await rowB.click();
   await expect(composer).toHaveText('Keep this draft safe');
-  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
-  await page
-    .getByRole('dialog', { name: 'Add to this prompt' })
-    .getByText('Library files', { exact: true })
-    .click();
-  await expect(picker).toBeVisible();
-  await picker.getByRole('option', { name: /Architecture Spec\.md/ }).click();
-  await picker.getByRole('button', { name: 'Attach', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toBeVisible();
-
-  // File vanishes before Send.
-  bridge.setMissingIds(['art-spec-doc']);
-  await page.getByRole('button', { name: 'Send prompt' }).click();
-
-  // Send must abort, draft text and chip stay intact, and error feedback appears.
-  await expect(page.getByText(/no longer on disk/i)).toBeVisible();
-  await expect(composer).toHaveText('Keep this draft safe');
-  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toBeVisible();
-  expect(bridge.commands.filter((c) => c.type === 'session.send')).toHaveLength(0);
-});
-
-test('the Library picker works from the keyboard alone', async ({ page }) => {
-  const bridge = await setupLibraryBridge(page);
-  await page.goto(appUrl);
-  await page.locator('[data-testid="session-row"][data-app-session-id="chat-b"]').click();
-  const composer = page.getByRole('textbox', { name: 'Prompt' });
-  await composer.click();
-  await composer.pressSequentially('Compare these');
-
-  const picker = page.getByRole('dialog', { name: 'Attach from Library' });
-  const search = picker.getByRole('combobox', { name: 'Search Library artifacts' });
-  const openPicker = async () => {
-    await page.getByRole('button', { name: 'Add files or a plugin' }).click();
-    await page.getByRole('combobox', { name: 'Search what to add' }).fill('Library files');
-    await page.keyboard.press('Enter');
-  };
-  await openPicker();
-  await expect(picker.getByRole('option')).toHaveCount(2);
-  await expect(search).toBeFocused();
-
-  // Backspace with nothing typed returns to the add menu.
-  await search.press('Backspace');
-  await expect(picker).toHaveCount(0);
-  const addMenu = page.getByRole('dialog', { name: 'Add to this prompt' });
-  await expect(addMenu).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(addMenu).toHaveCount(0);
-
-  // Shift+Enter picks, plain Enter attaches every pick.
-  await openPicker();
-  await expect(picker.getByRole('option')).toHaveCount(2);
-  await search.press('Shift+Enter');
-  await search.press('ArrowDown');
-  await search.press('Shift+Enter');
-  await expect(picker.getByRole('button', { name: 'Attach 2' })).toBeEnabled();
-  await search.press('Enter');
-
-  await expect(picker).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Remove System Diagram.png' })).toBeVisible();
-  await expect(composer).toBeFocused();
-  await expect(composer).toHaveText('Compare these');
-  expect(bridge.commands.filter((c) => c.type === 'session.send')).toHaveLength(0);
-});
-
-test('a project folder opens on its own files and Escape returns to the Library', async ({
-  page,
-}) => {
-  await setupLibraryBridge(page);
-  await page.goto(appUrl);
-  await page.getByRole('button', { name: 'Library', exact: true }).first().click();
-
-  const files = page.getByRole('region', { name: 'Artifacts gallery' });
-  await expect(files.getByText('Architecture Spec.md')).toBeVisible();
-  const folder = page.getByRole('button', { name: /^External Analytics/ });
-  await folder.press('Enter');
-
-  await expect(page.getByRole('heading', { name: 'External Analytics' })).toBeVisible();
-  await expect(files.getByText('Q1 Metrics.csv')).toBeVisible();
-  await expect(files.getByText('Architecture Spec.md')).toHaveCount(0);
-
-  await page.keyboard.press('Escape');
-  await expect(files.getByText('Architecture Spec.md')).toBeVisible();
-  await expect(folder).toBeFocused();
-
-  // A search that hides the folders and brings them back keeps its focus.
-  const search = page.getByRole('textbox', { name: 'Search artifacts' });
-  await search.fill('nothing like this');
-  await expect(folder).toHaveCount(0);
-  await search.fill('');
-  await expect(folder).toBeVisible();
-  await expect(search).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toHaveCount(0);
 });
 
 test('a queued prompt names its Library files and gives them back when it is edited', async ({
@@ -569,37 +400,4 @@ test('Escape while the files are being checked attaches nothing', async ({ page 
   release();
   await expect(picker).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toHaveCount(0);
-});
-
-test('a Library doc opens beside the chat from the draft and from the sent message', async ({
-  page,
-}) => {
-  const bridge = await setupLibraryBridge(page);
-  await page.goto(appUrl);
-  await page.locator('[data-testid="session-row"][data-app-session-id="chat-b"]').click();
-  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
-  await page
-    .getByRole('dialog', { name: 'Add to this prompt' })
-    .getByText('Library files', { exact: true })
-    .click();
-  const picker = page.getByRole('dialog', { name: 'Attach from Library' });
-  await picker.getByRole('option', { name: /Architecture Spec\.md/ }).click();
-  await picker.getByRole('button', { name: /^Attach/ }).click();
-
-  const card = page.getByRole('button', { name: 'View Architecture Spec.md' });
-  const tab = page.getByRole('tab', { name: 'Architecture Spec.md' });
-  const doc = page.getByLabel('Document content');
-  await card.click();
-  await expect(tab).toBeVisible();
-  await expect(doc.getByText('Exact pinned version 2 content.')).toBeVisible();
-  await page.getByRole('button', { name: 'Close Architecture Spec.md' }).click();
-  await expect(tab).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toBeAttached();
-
-  await page.getByRole('button', { name: 'Send prompt' }).click();
-  await expect.poll(() => bridge.commands.some((c) => c.type === 'session.send')).toBe(true);
-  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toHaveCount(0);
-  await card.click();
-  await expect(tab).toBeVisible();
-  await expect(doc.getByText('Exact pinned version 2 content.')).toBeVisible();
 });

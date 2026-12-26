@@ -37,10 +37,6 @@ export class AutoCompactionWatchdogs<Key> {
     this.timers.set(id, timer);
   }
 
-  isArmed(key: Key): boolean {
-    return this.timers.has(this.keyOf(key));
-  }
-
   clear(key: Key): void {
     const id = this.keyOf(key);
     const timer = this.timers.get(id);

@@ -31,21 +31,6 @@ async function rescuing(t: TestContext) {
   return { id, service };
 }
 
-test('rescue needs input rejects prose alone and sends an explicit question', async (t) => {
-  const { id, service } = await rescuing(t);
-  const rescue = toolCaller(
-    createProjectMcpServer({ projectId: id, role: 'rescue', taskId: 'T1' }, service, {
-      current: () => ({ appSessionId: 'rescue-1', harness: 'droid' }),
-      transcript: async () => [],
-      finished: () => undefined,
-    }),
-  );
-  const input = { status: 'needs input', message: 'I finished the build.' };
-  await rescue('report', input, /needs a question/);
-  await rescue('report', { ...input, question: 'Deploy now?' });
-  assert.match(service.leadRecord(id).inbox.at(-1)?.text ?? '', /needs: Deploy now\?$/);
-});
-
 test('read_transcript pages the stopped worker in order, with long outputs cut, for the current rescue only', async (t) => {
   const { id, service } = await rescuing(t);
   const transcript = [

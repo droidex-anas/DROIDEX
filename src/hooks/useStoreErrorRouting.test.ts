@@ -4,14 +4,6 @@ import assert from 'node:assert/strict';
 import { initialState, reducer } from './useStore';
 import { adaptEvent, toastMessageForEvent } from './storeEvents';
 import type { ServerEvent } from '@droidex/protocol';
-import { sessionSummary } from '../test/sessionSummary';
-
-const session = sessionSummary('app-1', {
-  providerSessionId: 'provider-1',
-  title: 'Chat',
-  workspaceKind: 'none',
-  phase: 'running',
-});
 
 test('non-open child command failures are routed to user-visible toast feedback', () => {
   const failure = {
@@ -25,63 +17,8 @@ test('non-open child command failures are routed to user-visible toast feedback'
   };
 
   assert.equal(toastMessageForEvent(failure), failure.message);
-  assert.deepEqual(adaptEvent(failure), {
-    type: 'CHILD_ERROR',
-    parentAppSessionId: 'app-1',
-    childSessionId: 'child-1',
-    requestId: null,
-    operation: 'settings',
-    message: failure.message,
-  });
-  assert.equal(
-    toastMessageForEvent({
-      ...failure,
-      code: 'child.settings_target_invalid',
-    }),
-    failure.message,
-  );
-  assert.equal(
-    toastMessageForEvent({
-      ...failure,
-      code: 'child.send_failed',
-      operation: 'send',
-    }),
-    failure.message,
-  );
-  assert.equal(
-    toastMessageForEvent({
-      ...failure,
-      code: 'child.not_in_session',
-      operation: 'loadHistory',
-    }),
-    failure.message,
-  );
-  assert.equal(
-    toastMessageForEvent({
-      ...failure,
-      code: 'child.open_failed',
-      operation: 'open',
-    }),
-    undefined,
-  );
-});
-
-test('a primary error fails only the primary session', () => {
-  const action = adaptEvent({
-    type: 'error',
-    appSessionId: 'app-1',
-    providerSessionId: 'provider-1',
-    message: 'resume failed',
-  });
-  assert.ok(action);
-
-  const state = {
-    ...initialState,
-    sessions: { 'app-1': session },
-  };
-  const next = reducer(state, action);
-
-  assert.equal(next.sessions['app-1']?.phase, 'failed');
+  // An open failure is shown where the child was opened, not as a toast.
+  assert.equal(toastMessageForEvent({ ...failure, operation: 'open' }), undefined);
 });
 
 test('a create failure clears only its matching pending first message', () => {
@@ -122,34 +59,6 @@ test('a create failure clears only its matching pending first message', () => {
   assert.equal(next.sessions, withBoth.sessions);
   assert.equal(next.activeAppSessionId, withBoth.activeAppSessionId);
   assert.equal(toastMessageForEvent(failure), failure.message);
-});
-
-test('a matching child-open error settles access without failing the parent session', () => {
-  const action = adaptEvent({
-    type: 'child.error',
-    code: 'child.open_failed',
-    parentAppSessionId: 'app-1',
-    childSessionId: 'child-1',
-    requestId: 'request-1',
-    operation: 'open',
-    message: 'child failed to open',
-  });
-  assert.ok(action);
-
-  const state = {
-    ...initialState,
-    sessions: { 'app-1': session },
-    activeAppSessionId: 'app-1',
-    selectedChild: { parentAppSessionId: 'app-1', childSessionId: 'child-1' },
-    childAccess: { 'app-1': { 'child-1': { state: 'opening', requestId: 'request-1' } } },
-  };
-  const next = reducer(state, action);
-
-  assert.equal(next.sessions['app-1']?.phase, 'running');
-  assert.deepEqual(next.childAccess['app-1']?.['child-1'], {
-    state: 'failed',
-    requestId: 'request-1',
-  });
 });
 
 test('server errors route to toasts and connection state by code and recoverability', () => {

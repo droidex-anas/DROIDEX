@@ -1,6 +1,6 @@
 import { comparablePath } from '../../../lib/pathComparison';
 
-export const BACKLOG_LIMIT = 200;
+const BACKLOG_LIMIT = 200;
 export const BACKLOG_ID_MAX = 200;
 
 export function prBacklogId(pr: { cwd: string; number: number; url?: string }): string {

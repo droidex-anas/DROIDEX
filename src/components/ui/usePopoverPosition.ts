@@ -18,7 +18,7 @@ const WINDOW_EDGE_PX = 8;
 // Preferred side, flip when it does not fit, slide along the anchor to stay
 // inside the window, and publish the room left so the layer scrolls inside
 // instead of being clipped (read by the `floating-layer` class).
-export function popoverMiddleware(offsetPx: number, flips = true): Middleware[] {
+function popoverMiddleware(offsetPx: number, flips = true): Middleware[] {
   return [
     offset(offsetPx),
     ...(flips ? [flip({ padding: WINDOW_EDGE_PX })] : []),

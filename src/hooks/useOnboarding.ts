@@ -49,7 +49,7 @@ export function publishOnboardingState(state: OnboardingState): void {
   for (const listener of onboardingStateListeners) listener(state);
 }
 
-export function subscribeOnboardingState(listener: (state: OnboardingState) => void): () => void {
+function subscribeOnboardingState(listener: (state: OnboardingState) => void): () => void {
   onboardingStateListeners.add(listener);
   if (publishedOnboardingState) listener(publishedOnboardingState);
   return () => {
@@ -62,16 +62,12 @@ export function subscribeOnboardingState(listener: (state: OnboardingState) => v
 // the session list and history traffic that paints the app. The onboarding
 // wizard needs the report immediately, so first run skips the deferral.
 // Returns a cancel function for unmount or coalescing a later schedule.
-export function scheduleEnvDetect(
-  defer: boolean,
-  detect: () => void = detectEnv,
-  scheduleIdle: (callback: () => void) => () => void = scheduleOnIdle,
-): () => void {
+function scheduleEnvDetect(defer: boolean): () => void {
   if (!defer) {
-    detect();
+    detectEnv();
     return () => undefined;
   }
-  return scheduleIdle(detect);
+  return scheduleOnIdle(detectEnv);
 }
 
 function scheduleOnIdle(callback: () => void): () => void {

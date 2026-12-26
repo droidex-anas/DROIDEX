@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
 import type {
-  Autonomy,
   ChildSessionSummary,
   ServerEvent,
   SessionRole,
@@ -66,12 +65,10 @@ export async function openChildForParent(
     providerSessionId: string;
     role: Exclude<SessionRole, 'primary'>;
     modelId: string;
-    initAutonomy?: Autonomy;
   },
 ): Promise<FakeFactorySession> {
   const child = new FakeFactorySession(input.providerSessionId, {}, h.calls);
   child.setInitModel(input.modelId);
-  if (input.initAutonomy !== undefined) child.setInitAutonomy(input.initAutonomy);
   h.history.seedChildSessions([
     {
       parentAppSessionId,

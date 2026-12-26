@@ -31,7 +31,7 @@ export { extractCompactionNotification, extractNotification } from './normalizeN
 let seq = 0;
 const nextId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
 
-export interface NormalizedProgressEntry extends ProgressEntry {
+interface NormalizedProgressEntry extends ProgressEntry {
   workerProviderSessionId?: string;
   spawnId?: string;
 }
@@ -42,7 +42,7 @@ function progressMessage(entry: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
-export function mapProgress(entries: ProgressLogEntry[]): NormalizedProgressEntry[] {
+function mapProgress(entries: ProgressLogEntry[]): NormalizedProgressEntry[] {
   return entries.map((e) => {
     const any = e as Record<string, unknown>;
     const workerProviderSessionId =

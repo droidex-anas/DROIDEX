@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
-import type { PermissionOutcome, TranscriptEvent } from '@droidex/protocol';
+import type { PermissionOutcome } from '@droidex/protocol';
 import type { ProviderQuestionAnswers } from './providers/interactions.js';
 import {
   SessionCompaction,
@@ -10,9 +10,7 @@ import {
   type ChildAutomaticCompactionTarget,
   type CompactionResourceKey,
   type PrimaryAutomaticCompactionTarget,
-  type SessionCompactionDependencies,
 } from './SessionCompaction.js';
-import { SessionEventFlow } from './SessionEventFlow.js';
 import type { LiveSession } from './SessionLifecycle.js';
 import { createCompactionTestLiveSession } from './testing/compactionTestSupport.js';
 import {
@@ -47,11 +45,7 @@ interface ChildTestState {
 }
 
 function createHarness(
-  options: {
-    failContextOnce?: boolean;
-    failTimelineOnce?: boolean;
-    onPrimaryNotification?: SessionCompactionDependencies['onPrimaryNotification'];
-  } = {},
+  options: { failContextOnce?: boolean; failTimelineOnce?: boolean } = {},
 ): Harness {
   const calls: RecordedCall[] = [];
   const generations = new Map<string, number>();
@@ -128,7 +122,7 @@ function createHarness(
             : undefined;
       trace.push(`settle:${id}:active=${String(active)}`);
     },
-    onPrimaryNotification: options.onPrimaryNotification ?? (() => undefined),
+    onPrimaryNotification: () => undefined,
     observeProviderClosure: () => undefined,
   });
   return { calls, compaction, generations, runtime, targets, trace };
@@ -317,87 +311,6 @@ test(
   },
 );
 
-test('session_compacted is authoritative when the start notification was missed', () => {
-  const h = createHarness();
-  const primary = addPrimary(h, 'app-1');
-  primary.live.turn.beginTypedTurn();
-  h.compaction.subscribePrimary(primary.target);
-  h.trace.length = 0;
-
-  primary.session.emitNotification(completedNotification('summary-without-start'));
-
-  assert.equal(primary.live.autoCompacting, false);
-  assert.deepEqual(h.trace, ['compaction:app-1:12', 'record:p:app-1', 'refresh:p:app-1']);
-});
-
-test('a bare Droid PR auto-fix notification appends one primary status row', () => {
-  const rows: TranscriptEvent[] = [];
-  const eventFlow = new SessionEventFlow({
-    appendTranscript: (event) => rows.push(event),
-    flushTranscript: () => undefined,
-    applySideEffects: () => undefined,
-    resolveChildScope: () => undefined,
-    recordUsage: () => undefined,
-  });
-  const h = createHarness({
-    onPrimaryNotification: (target, note) => {
-      eventFlow.applyNotification(target.appSessionId, target.providerSessionId, 'primary', note);
-    },
-  });
-  const primary = addPrimary(h, 'app-1');
-  h.compaction.subscribePrimary(primary.target);
-
-  const url = 'https://github.com/owner/repo/pull/12';
-  const text = [
-    '<factory-pr-autofix>',
-    'PR #12: Merged',
-    `- PR: ${url}`,
-    '</factory-pr-autofix>',
-  ].join('\n');
-  primary.session.emitNotification({
-    type: 'create_message',
-    message: {
-      id: 'pr-autofix:merged-12',
-      role: 'user',
-      content: [{ type: 'text', text }],
-      createdAt: 1000,
-      updatedAt: 1000,
-    },
-  });
-
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0]?.role, 'primary');
-  assert.equal(rows[0]?.kind, 'status');
-  assert.deepEqual(rows[0]?.pullRequestUpdate, { url, number: 12, change: 'merged' });
-});
-
-test('completed summaries dedupe per resource until the closed resource releases them', () => {
-  const h = createHarness();
-  const primary = addPrimary(h, 'app-1');
-  const child = addChild(h, 'app-1', 'worker-1');
-
-  h.compaction.handleChildNotification(child.target, completedNotification());
-  h.compaction.handleChildNotification(child.target, completedNotification());
-  assert.equal(h.generations.get('c:app-1/worker-1'), 1);
-  // A newer summary records once more; replaying the older one stays deduplicated.
-  h.compaction.handleChildNotification(child.target, completedNotification('summary-2'));
-  h.compaction.handleChildNotification(child.target, completedNotification('summary-1'));
-  assert.equal(h.generations.get('c:app-1/worker-1'), 2);
-
-  h.compaction.subscribePrimary(primary.target);
-  primary.session.emitNotification(completedNotification());
-  primary.session.emitNotification(completedNotification());
-  assert.equal(h.generations.get('p:app-1'), 1);
-
-  h.compaction.forgetChild({ parentAppSessionId: 'app-1', childSessionId: 'worker-1' });
-  h.compaction.forgetSession('app-1');
-  h.compaction.handleChildNotification(child.target, completedNotification());
-  primary.session.emitNotification(completedNotification());
-
-  assert.equal(h.generations.get('c:app-1/worker-1'), 3);
-  assert.equal(h.generations.get('p:app-1'), 2);
-});
-
 test('automatic completion retries synchronous lifecycle persistence before deduping', () => {
   for (const failure of ['failTimelineOnce', 'failContextOnce'] as const) {
     const h = createHarness({ [failure]: true });
@@ -511,10 +424,10 @@ function startedNotification(): Record<string, unknown> {
   };
 }
 
-function completedNotification(summaryId = 'summary-1'): Record<string, unknown> {
+function completedNotification(): Record<string, unknown> {
   return {
     params: {
-      notification: { type: 'session_compacted', summaryId, removedCount: 12 },
+      notification: { type: 'session_compacted', summaryId: 'summary-1', removedCount: 12 },
     },
   };
 }

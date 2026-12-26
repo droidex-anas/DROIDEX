@@ -549,6 +549,4 @@ module.exports = {
   defaultShell,
   buildPtyEnv,
   MAX_REPLAY_BYTES,
-  MAX_COLS,
-  MAX_ROWS,
 };

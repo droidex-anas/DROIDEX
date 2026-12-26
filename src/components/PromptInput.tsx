@@ -281,7 +281,7 @@ function isDesignComposer(state: AppState, appSessionId: string | null): boolean
   return activeProduct(state) === 'design' && appSessionId === state.activeAppSessionId;
 }
 
-export function shouldStopTurnStarting({
+function shouldStopTurnStarting({
   isLive,
   startingTargetKey,
   visibleTargetKey,

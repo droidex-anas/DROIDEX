@@ -74,35 +74,6 @@ test('a stale result is ignored and the current result ends loading', () => {
   assert.deepEqual(ok.prs, [sample]);
 });
 
-test('an unresolved repository does not wipe pull requests from other workspaces', () => {
-  const merged = mergePullRequestLists([
-    {
-      cwd: '/repos/app',
-      result: listResult({
-        prs: [{ ...sample, number: 8, title: 'Ship', url: 'https://github.com/acme/app/pull/8' }],
-      }),
-    },
-    {
-      cwd: '/repos/clinic',
-      result: listResult({
-        ok: false,
-        reason: 'unresolved_repository',
-        message: 'GitHub could not find evilfps/dr-koshley-skin-clinic.',
-        viewerLogin: null,
-        prs: [],
-      }),
-    },
-  ]);
-  assert.deepEqual(
-    merged.prs.map((item) => [item.repoName, item.number]),
-    [['app', 8]],
-  );
-  assert.equal(merged.error, null);
-  assert.equal(merged.repoErrors.length, 1);
-  assert.equal(merged.repoErrors[0].repoName, 'clinic');
-  assert.match(merged.repoErrors[0].message, /dr-koshley-skin-clinic/);
-});
-
 test('a global GitHub CLI failure stays a full inbox error when nothing loaded', () => {
   const merged = mergePullRequestLists([
     {

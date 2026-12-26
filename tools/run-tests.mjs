@@ -10,7 +10,7 @@
 // recompiled the same modules hundreds of times and took most of the run, so
 // the files are bundled once, with shared chunks, and Node runs the result.
 import { spawn } from 'node:child_process';
-import { globSync, realpathSync, rmSync } from 'node:fs';
+import { globSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { constants, getPriority, setPriority } from 'node:os';
@@ -42,11 +42,10 @@ const MAX_RELATED = 40;
 // Canvas test files with real design/kit builds (>= 1 s per test measured on
 // main 393bf2bc). Skipped by --changed unless the change touches Canvas, its
 // kits, or its compiler; CI runs them on every pull request.
-export const SLOW_CANVAS_TESTS = new Set([
+const SLOW_CANVAS_TESTS = new Set([
   'sidecar/src/canvas/canvasExport.test.ts',
   'sidecar/src/canvas/compiler.test.ts',
   'sidecar/src/canvas/designSystemLibrary.test.ts',
-  'sidecar/src/canvas/projectLibraryExport.test.ts',
   'sidecar/src/canvas/canvasMcpAppTools.test.ts',
   'sidecar/src/canvas/canvasElementEdit.test.ts',
   'sidecar/src/canvas/kitPreviews.test.ts',
@@ -54,19 +53,16 @@ export const SLOW_CANVAS_TESTS = new Set([
   'sidecar/src/canvas/designSystemCommands.test.ts',
   'sidecar/src/canvas/canvasMcpDesignSystemSave.test.ts',
   'sidecar/src/canvas/designSystemAdherence.test.ts',
-  'sidecar/src/canvas/kitTailwindTheme.test.ts',
   'sidecar/src/canvas/canvasMcpFrameTools.test.ts',
   'sidecar/src/canvas/designSystems.test.ts',
-  'sidecar/src/canvas/figmaJsx.test.ts',
   'sidecar/src/canvas/designSystemApp.test.ts',
-  'sidecar/src/canvas/svgJsx.test.ts',
   'sidecar/src/canvas/kitAssets.test.ts',
 ]);
 
 const CANVAS_PATH =
   /^(?:sidecar\/src\/canvas\/|sidecar\/src\/testing\/(?:canvas|sampleKit|shadcnLibrary)|src\/features\/canvas\/|src\/hooks\/useCanvas|electron\/canvas|tools\/(?:export-kit|extract-shadcn-catalog|stage-canvas-runtime|verifyCanvasRuntime|canvas-compiler-probe)\b|packages\/protocol\/src\/(?:wire\/)?(?:canvas|design-system|element-edits|frame-layout|annotations|catalog|figma|library))/;
 
-export function selectChangedTests(changed, related) {
+function selectChangedTests(changed, related) {
   const touchesCanvas = changed.some((file) => CANVAS_PATH.test(file));
   const skippedSlow = touchesCanvas
     ? 0
@@ -256,16 +252,4 @@ async function main() {
   }
 }
 
-function isMainModule() {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return resolve(entry) === fileURLToPath(import.meta.url);
-  }
-}
-
-if (isMainModule()) {
-  await main();
-}
+await main();

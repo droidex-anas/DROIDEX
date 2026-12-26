@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { childStateFromRecord, type ParentChildSessions } from './ChildSessionState.js';
-import { beginOpenAttempt, cancelOpenAttempts, openChildHistory } from './childRuntimeOpen.js';
+import { beginOpenAttempt, cancelOpenAttempts } from './childRuntimeOpen.js';
 
 function child() {
   return childStateFromRecord({
@@ -50,29 +50,4 @@ test('cancelOpenAttempts cancels every in-flight open and closes provisionals', 
   assert.equal(closed, 1);
   await cancelOpenAttempts(parent);
   assert.equal(closed, 1);
-});
-
-test('openChildHistory reports unavailable when no transcript exists', () => {
-  const errors: string[] = [];
-  openChildHistory(
-    {
-      parentAppSessionId: 'parent',
-      childSessionId: 'child',
-      role: 'worker',
-      status: 'completed',
-      modelId: 'model-default',
-      transcriptAvailable: false,
-      updatedAt: 1,
-    },
-    'open',
-    'req-1',
-    {
-      emitError: (_identity, _op, _id, code) => {
-        errors.push(code);
-      },
-      emit: () => undefined,
-      loadChildHistory: async () => undefined,
-    },
-  );
-  assert.deepEqual(errors, ['child.runtime_unavailable']);
 });

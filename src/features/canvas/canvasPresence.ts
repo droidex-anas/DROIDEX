@@ -102,7 +102,7 @@ export interface LandedWrite {
 /** The latest write that landed on each frame this turn, by design id. */
 export type LandedWrites = ReadonlyMap<string, LandedWrite>;
 
-export const NO_LANDED_WRITES: LandedWrites = new Map();
+const NO_LANDED_WRITES: LandedWrites = new Map();
 
 /**
  * Reads the same turn as `canvasPresence`: each completed write's result names

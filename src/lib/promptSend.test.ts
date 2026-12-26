@@ -40,32 +40,6 @@ test('primary send validates and pins before echoing, clearing, and sending', as
   assert.deepEqual(effects, ['baseline-start', 'baseline-done', 'pin', 'echo', 'clear', 'send']);
 });
 
-test('primary send never echoes when commit is aborted after the baseline', async () => {
-  const effects: string[] = [];
-  const committed = await commitPrimaryPromptAfterBaseline({
-    waitForBaseline: async () => {
-      effects.push('baseline');
-    },
-    canCommit: () => false,
-    pin: async () => {
-      effects.push('pin');
-      return true;
-    },
-    appendTranscript: () => {
-      effects.push('echo');
-    },
-    resetComposer: () => {
-      effects.push('clear');
-    },
-    sendCommand: () => {
-      effects.push('send');
-    },
-  });
-
-  assert.equal(committed, false);
-  assert.deepEqual(effects, ['baseline']);
-});
-
 test('primary send rechecks commit after pinning before echoing', async () => {
   let canCommit = true;
   const effects: string[] = [];

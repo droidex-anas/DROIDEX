@@ -227,7 +227,7 @@ interface ComposerInsetClock {
   clearTimeout(handle: number): void;
 }
 
-export class ComposerInsetRedraws {
+class ComposerInsetRedraws {
   private active = false;
   private frame: number | null = null;
   private timer: number | null = null;

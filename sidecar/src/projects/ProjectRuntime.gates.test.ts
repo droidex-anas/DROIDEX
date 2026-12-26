@@ -268,27 +268,27 @@ test('a gate approves one exact command before any card or wake and never an ent
   assert.equal(await ask('after-cancel', 'vercel --prod'), 'proceed_once');
 });
 
-for (const [mismatch, approved, command] of [
-  ['quoted spaces', 'vercel "two  spaces"', 'vercel "two spaces"'],
-  ['cwd', 'vercel --prod', 'vercel --prod'],
-  ['trailing space', 'vercel --prod ', 'vercel --prod'],
-  ['leading space', 'vercel --prod', ' vercel --prod'],
-]) {
-  test(`changing ${mismatch} cannot spend the approved command`, async (t) => {
-    const { requestGate, ask, flush, record, answer, worktree } = await gateWorker(t);
+test('changing the cwd or any space cannot spend the approved command', async (t) => {
+  const { requestGate, ask, flush, record, answer, worktree } = await gateWorker(t);
+  for (const [mismatch, approved, command] of [
+    ['quoted spaces', 'vercel "two  spaces"', 'vercel "two spaces"'],
+    ['cwd', 'vercel --prod', 'vercel --prod'],
+    ['trailing space', 'vercel --prod ', 'vercel --prod'],
+    ['leading space', 'vercel --prod', ' vercel --prod'],
+  ]) {
     await requestGate('Approve', approved);
     const cwd = mismatch === 'cwd' ? join(worktree, 'sub') : worktree;
-    const pending = ask('different', command, { command, cwd });
+    const pending = ask(`different ${mismatch}`, command, { command, cwd });
     await flush();
-    assert.equal(record().waiting[0]?.kind, 'gate');
+    assert.equal(record().waiting[0]?.kind, 'gate', mismatch);
     await answer('Deny');
     assert.equal(await pending, 'refuse');
     assert.equal(
-      await ask('same', approved, { command: approved, cwd: `${worktree}/.` }),
+      await ask(`same ${mismatch}`, approved, { command: approved, cwd: `${worktree}/.` }),
       'proceed_once',
     );
-  });
-}
+  }
+});
 
 test('only shells bound to the session worktree can spend a grant without a cwd', async (t) => {
   const { h, requestGate, ask, record, appSessionId, flush, answer, worktree } =
@@ -333,10 +333,7 @@ test('implicit pushes use the checkout selected by the prompt or git -C', async 
     await answer('Deny');
     assert.equal(await pending, 'refuse');
   }
-});
-
-test('an implicit push uses the branch now checked out in the worker worktree', async (t) => {
-  const { ask, flush, record, answer, worktree } = await gateWorker(t);
+  // Without a cwd, the branch now checked out in the worker's worktree decides.
   await git(worktree, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   const pending = ask('push', 'git push');
   await flush();

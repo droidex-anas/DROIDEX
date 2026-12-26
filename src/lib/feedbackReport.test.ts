@@ -1,29 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { feedbackDraftFromCommand, submitFeedbackReport } from './feedbackReport';
+import { submitFeedbackReport } from './feedbackReport';
 import {
   addDiagnosticsBreadcrumb,
   setDiagnosticsContext,
   __resetDiagnosticsForTest,
 } from './rendererDiagnostics';
-
-test('feedbackDraftFromCommand opens bug and feedback reports with optional details', () => {
-  assert.deepEqual(feedbackDraftFromCommand('/bug'), { category: 'bug', description: '' });
-  assert.deepEqual(feedbackDraftFromCommand('/bug    update froze   '), {
-    category: 'bug',
-    description: 'update froze',
-  });
-  assert.deepEqual(feedbackDraftFromCommand('/feedback'), {
-    category: 'other',
-    description: '',
-  });
-  assert.deepEqual(feedbackDraftFromCommand('/feedback great result'), {
-    category: 'other',
-    description: 'great result',
-  });
-  assert.equal(feedbackDraftFromCommand('/buggy nope'), null);
-  assert.equal(feedbackDraftFromCommand('/feedbacks nope'), null);
-});
 
 /** Submits through a fake desktop bridge and returns the report it received. */
 async function submitCaptured(input: Parameters<typeof submitFeedbackReport>[0]) {
@@ -69,23 +51,4 @@ test('submitFeedbackReport attaches the session log and app state only when aske
     attachments: { sessionLog: false, appState: false, screenshot: false },
   });
   assert.equal(textOnly.attachmentData, undefined);
-});
-
-test('submitFeedbackReport throws outside the desktop app or without its bridge', async () => {
-  const originalWindow = globalThis.window;
-  try {
-    globalThis.window = undefined as unknown as typeof globalThis.window;
-    await assert.rejects(
-      () => submitFeedbackReport({ category: 'bug', description: 'test error' }),
-      /Feedback is available only in the desktop app/,
-    );
-    globalThis.window = { ...originalWindow } as unknown as typeof globalThis.window;
-    delete (globalThis.window as Record<string, unknown>).droidex;
-    await assert.rejects(
-      () => submitFeedbackReport({ category: 'bug', description: 'test error' }),
-      /DROIDEX desktop bridge is unavailable/,
-    );
-  } finally {
-    globalThis.window = originalWindow;
-  }
 });

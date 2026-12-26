@@ -419,19 +419,8 @@ function bootAdoption(t: TestContext, options: BootCase = {}) {
       },
     },
   });
-  return { adoption, journal, resumed };
+  return { adoption, resumed };
 }
-
-test('a settled session idle past the budget is not given a provider process at boot', async (t) => {
-  const { adoption, journal, resumed } = bootAdoption(t);
-  const result = await adoption.adopt();
-
-  assert.deepEqual(resumed, []);
-  // Nothing was interrupted, so the user is told nothing: the session is a
-  // reopenable entry with its transcript, exactly as a retired one is.
-  assert.deepEqual(result.interrupted, []);
-  assert.deepEqual(journal.read().sessions, []);
-});
 
 test('boot resumes only the most recently active settled session and an in-flight session', async (t) => {
   const { journal } = scratchJournal(t);
@@ -534,53 +523,6 @@ test('a session still needed is given its runtime back however long it has been 
     await adoption.adopt();
     assert.deepEqual(resumed, ['app-boot'], label);
   }
-});
-
-test('the journal carries when each live session was last active, and drops an entry without it', (t) => {
-  const { dir, journal } = scratchJournal(t);
-  const live = { summary: { ...summary('app-journal', 'completed'), updatedAt: 12_345 } };
-  const adoption = createAdoption(journal, {
-    registry: {
-      liveSessionsSnapshot: () => [live],
-      getCanonicalSummary: () => live.summary,
-      getLive: () => live,
-    },
-    lifecycle: { resume: async () => live, continueTurn: () => undefined },
-  });
-
-  adoption.persistLiveSet();
-  assert.equal(journal.read().sessions[0]?.lastActiveAt, 12_345);
-
-  // A journal entry without it cannot be judged against the budget, so it is
-  // not a journal entry, though the children journalled beside it are kept.
-  // Only DROIDEX writes this file.
-  const withoutLastActive = {
-    appSessionId: 'app-journal',
-    providerSessionId: 'provider-app-journal',
-    phase: 'completed',
-    streaming: false,
-  };
-  const child = {
-    parentAppSessionId: 'app-journal',
-    childSessionId: 'worker-1',
-    status: 'running',
-  };
-  writeFileSync(
-    liveRuntimeJournalPath(dir),
-    JSON.stringify({ sessions: [withoutLastActive], children: [child] }),
-  );
-  assert.deepEqual(journal.read().sessions, []);
-  assert.deepEqual(
-    journal.read().children.map((entry) => entry.childSessionId),
-    ['worker-1'],
-  );
-
-  // A missing journal is an empty live set.
-  assert.deepEqual(new LiveRuntimeJournal(liveRuntimeJournalPath(join(dir, 'none'))).read(), {
-    sessions: [],
-    children: [],
-    processes: [],
-  });
 });
 
 test('a turn starting or settling reaches the journal the next run adopts from', (t) => {

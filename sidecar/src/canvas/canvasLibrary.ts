@@ -168,7 +168,7 @@ export async function readRevisionCopy(
  * revision's and its frame's, never the caller's word. A thumbnail is the
  * caller's picture of that revision; a retry's thumbnail never replaces one.
  */
-export async function saveLibraryItem(
+async function saveLibraryItem(
   request: ItemRequest,
   thumbnail: Buffer | null,
   readSource: () => Promise<FrameCopy>,

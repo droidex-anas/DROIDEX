@@ -25,7 +25,7 @@ function readStoredWidth(): number {
 }
 
 /** The widest the chat column may grow in a row of `rowWidth`, the board taking the rest. */
-export function chatColumnMax(rowWidth: number): number {
+function chatColumnMax(rowWidth: number): number {
   if (rowWidth <= 0) return DESIGN_CHAT_COLUMN_MAX;
   return Math.max(
     DESIGN_CHAT_COLUMN_MIN,

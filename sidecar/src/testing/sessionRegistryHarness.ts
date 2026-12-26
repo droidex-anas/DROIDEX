@@ -118,7 +118,7 @@ export function summary(
   });
 }
 
-export function copySummary(value: Readonly<SessionSummary>): SessionSummary {
+function copySummary(value: Readonly<SessionSummary>): SessionSummary {
   return {
     ...value,
     ...(value.compactedFromProviderSessionIds
@@ -139,18 +139,5 @@ function copyFeature(feature: BridgeFeature): BridgeFeature {
     expectedBehavior: [...feature.expectedBehavior],
     verificationSteps: [...feature.verificationSteps],
     ...(feature.fulfills ? { fulfills: [...feature.fulfills] } : {}),
-  };
-}
-
-export function feature(id: string): BridgeFeature {
-  return {
-    id,
-    description: 'Keep nested summary state isolated',
-    status: 'pending',
-    skillName: 'registry',
-    preconditions: ['source-precondition'],
-    expectedBehavior: ['source-behavior'],
-    verificationSteps: ['source-verification'],
-    fulfills: ['source-requirement'],
   };
 }

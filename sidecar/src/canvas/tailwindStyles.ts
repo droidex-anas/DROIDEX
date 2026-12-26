@@ -3,8 +3,7 @@
 // so a kit token is written in the arbitrary-value form kits use
 // (`p-[var(--ds-space-4)]`), and a raw value as the stock class whose value
 // equals it (`p-4` for 16px) or, without one or where the kit's theme gives
-// that key its own value, not as a class at all. tailwindStyles.test.ts
-// compiles every class this module can write with Tailwind itself.
+// that key its own value, not as a class at all.
 
 import { isNamedColor } from './cssColors.js';
 import { classRules, type KitTheme, type ThemeNamespace } from './kitTailwindTheme.js';

@@ -462,4 +462,4 @@ function unreachable() {
   );
 }
 
-module.exports = { parseFigmaLink, readFigmaFrame, FigmaImportError };
+module.exports = { readFigmaFrame, FigmaImportError };

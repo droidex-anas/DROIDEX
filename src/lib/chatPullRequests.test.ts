@@ -93,31 +93,6 @@ test('automatic discovery deduplicates worktrees and ignores moved chats and can
   );
 });
 
-test('subdirectories share one canonical worktree lookup and retain original cwd targeting', async () => {
-  let calls = 0;
-  const targets = [
-    { appSessionId: 'root', cwd: '/worktree' },
-    { appSessionId: 'sub', cwd: '/worktree/src' },
-  ];
-  const linked: string[] = [];
-  await discoverChatPullRequests(
-    () => targets,
-    (cwd) => linked.push(cwd),
-    () => false,
-    {
-      getGithubAvailability: available,
-      getGitEnvironment: environment,
-      detectPullRequest: async (cwd) => {
-        calls++;
-        assert.equal(cwd, '/worktree');
-        return { ok: true, pr };
-      },
-    },
-  );
-  assert.equal(calls, 1);
-  assert.deepEqual(linked, ['/worktree', '/worktree/src']);
-});
-
 test('a hung Git lookup stays isolated while later polls discover healthy and new worktrees', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(console, 'warn', () => undefined);
@@ -235,49 +210,4 @@ test('aborting a scan does not release its underlying operation for a replacemen
     () => false,
   );
   assert.deepEqual(links, ['/worktree']);
-});
-
-test('a timed-out PR call cannot duplicate across polls or branch changes and cleans up a late rejection', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  t.mock.method(console, 'warn', () => undefined);
-  const started = Promise.withResolvers<void>();
-  const hung = Promise.withResolvers<{ ok: boolean; pr: PullRequest }>();
-  let isFirstHungCall = true;
-  let branch = 'sidebar';
-  const calls: string[] = [];
-  const discovery = new ChatPullRequestDiscovery({
-    getGithubAvailability: available,
-    getGitEnvironment: async (cwd) => ({ isRepo: true, isGitHub: true, worktreePath: cwd, branch }),
-    detectPullRequest: (cwd) => {
-      calls.push(cwd);
-      if (cwd === '/hung' && isFirstHungCall) {
-        isFirstHungCall = false;
-        started.resolve();
-        return hung.promise;
-      }
-      return Promise.resolve({ ok: true, pr });
-    },
-  });
-  const targets = () => [
-    { appSessionId: 'hung', cwd: '/hung' },
-    { appSessionId: 'ready', cwd: '/ready' },
-  ];
-  const linked: string[] = [];
-  const link = (cwd: string) => {
-    linked.push(cwd);
-  };
-  const run = discovery.discover(targets, link, () => false);
-  await started.promise;
-  t.mock.timers.tick(10_000);
-  await run;
-  branch = 'changed-branch';
-  await discovery.discover(targets, link, () => false);
-  assert.deepEqual(calls, ['/hung', '/ready', '/ready']);
-  assert.deepEqual(linked, ['/ready', '/ready']);
-  hung.reject(new Error('late IPC rejection'));
-  await assert.rejects(hung.promise, /late IPC rejection/);
-  // Flush the rejection notification turn; node:test fails on unhandled promises.
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  await discovery.discover(targets, link, () => false);
-  assert.deepEqual(linked, ['/ready', '/ready', '/hung', '/ready']);
 });

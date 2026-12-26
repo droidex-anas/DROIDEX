@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { watch } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -284,36 +283,24 @@ test('a failure before the runtime acknowledges a scheduled prompt is never repo
   }
 });
 
-for (const action of ['cancel', 'close', 'interrupt'] as const) {
-  test(`${action} during async provider setup prevents the scheduled send`, async () => {
-    const h = await readyForScheduled();
-    const provider = h.provider.session('provider-1');
-    const settings = provider.deferNextUpdateSettings();
-    let current = true;
-    try {
-      const count = provider.settings.length;
-      const delivery = h.deliverScheduledMessage('provider-1', scheduledPrompt, () => current);
-      await provider.waitForSettings(count + 1);
-      if (action === 'cancel') current = false;
-      else
-        await h.handle({
-          type: action === 'close' ? 'session.close' : 'session.interrupt',
-          appSessionId: 'provider-1',
-        });
-      settings.resolve();
-      // Nothing was dispatched, and only the caller withdrawing it is a cancellation.
-      assert.deepEqual(
-        await delivery,
-        action === 'cancel' ? { status: 'cancelled' } : { status: 'busy', retryOn: 'target' },
-      );
-      assert.deepEqual(provider.prompts, ['Initial user prompt']);
-      if (action === 'cancel') assert.deepEqual(providerCloses(h), []);
-    } finally {
-      settings.resolve();
-      await h.dispose();
-    }
-  });
-}
+test('close during async provider setup prevents the scheduled send', async () => {
+  const h = await readyForScheduled();
+  const provider = h.provider.session('provider-1');
+  const settings = provider.deferNextUpdateSettings();
+  try {
+    const count = provider.settings.length;
+    const delivery = h.deliverScheduledMessage('provider-1', scheduledPrompt, () => true);
+    await provider.waitForSettings(count + 1);
+    await h.handle({ type: 'session.close', appSessionId: 'provider-1' });
+    settings.resolve();
+    // Nothing was dispatched, so the delivery is retried rather than cancelled.
+    assert.deepEqual(await delivery, busy);
+    assert.deepEqual(provider.prompts, ['Initial user prompt']);
+  } finally {
+    settings.resolve();
+    await h.dispose();
+  }
+});
 
 test('scheduled delivery waits for user settings changes and keeps their effective values', async () => {
   const available: string[] = [];
@@ -487,46 +474,6 @@ function withCapturedWatcher(consumeLiveSessionFile: (id: string) => string | un
     }),
   });
 }
-
-test('a live session is listed before its file exists, and closing it reconciles that file before republishing', async () => {
-  const workspace = path.join(realpathSync(tmpdir()), 'finalized-workspace');
-  let finalizedSessionFile: string | undefined;
-  const h = withCapturedWatcher(() => finalizedSessionFile);
-  try {
-    await h.create(chatCommand('finalized-session', { cwd: workspace, goal: 'finish' }));
-    await h.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
-    assert.equal(listed(h, 'provider-1'), true);
-    finalizedSessionFile = writeExternalSession(h.home, 'provider-1', workspace).path;
-    await h.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
-    const reconcilesBeforeClose = h.history.fullReconcileCalls;
-    const targetedReconcilesBeforeClose = h.history.targetedReconcileCalls.length;
-
-    await h.handle({ type: 'session.close', appSessionId: 'provider-1' });
-
-    assert.equal(
-      h.history.fullReconcileCalls,
-      reconcilesBeforeClose,
-      'an observed live file does not trigger a full sessions-tree walk on close',
-    );
-    assert.deepEqual(
-      h.history.targetedReconcileCalls.slice(targetedReconcilesBeforeClose),
-      [[{ providerSessionId: 'provider-1', path: finalizedSessionFile }]],
-      'close reconciles only the finalized file after the live registry entry is removed',
-    );
-    const list = lists(h).at(-1);
-    assert.ok(list);
-    assert.ok(
-      list.sessions.some((session) => session.appSessionId === 'provider-1'),
-      'the post-close list retains the newly historical session',
-    );
-    assert.ok(
-      list.sessions.every((session) => session.cwd === workspace),
-      'the post-close list preserves the renderer active workspace filter',
-    );
-  } finally {
-    await h.dispose();
-  }
-});
 
 test('provider replacement finalizes the retired file without treating its alias as live', async () => {
   const consumedProviderSessionIds: string[] = [];

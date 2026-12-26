@@ -90,7 +90,7 @@ export function useToolMarkCatalog(cwd: string | undefined): void {
   }, [cwd]);
 }
 
-export function toolSourceMark(source: string | undefined): LinkPresentation | null {
+function toolSourceMark(source: string | undefined): LinkPresentation | null {
   if (!source) return null;
   const memoised = marks.get(source);
   if (memoised !== undefined) return memoised;

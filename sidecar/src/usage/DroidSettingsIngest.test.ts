@@ -1,19 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { DroidSettingsIngest, droidSettingsRoots } from './DroidSettingsIngest.js';
-import { readDroidSettingsDirectoryPage } from './DroidSettingsDirectory.js';
+import { DroidSettingsIngest } from './DroidSettingsIngest.js';
 import { ingestDroidSettingsFile } from './DroidSettingsFile.js';
 import { UsageDatabase } from './UsageDatabase.js';
-
-test('uses the Factory sessions directory by default', () => {
-  assert.deepEqual(droidSettingsRoots('/tmp/droid-home'), [
-    resolve('/tmp/droid-home/.factory/sessions'),
-  ]);
-});
 
 test('drains initial discovery, persists deltas, and rotates known files without hot looping', async (t) => {
   const fixture = await ledgerFixture(t);
@@ -291,27 +284,6 @@ test('advances past unstable files and backs retries off', async (t) => {
   now = 1_000;
   assert.equal((await ingest.reconcile()).insertedEvents, 1);
   assert.equal(fixture.database.snapshot().lifetimeTokens, 6);
-});
-
-test('streams past large unrelated directories without an entry-count stall', async (t) => {
-  const fixture = await ledgerFixture(t);
-  for (let start = 0; start < 8_200; start += 200) {
-    await Promise.all(
-      Array.from({ length: 200 }, (_, offset) =>
-        writeFile(join(fixture.root, `noise-${String(start + offset).padStart(5, '0')}`), ''),
-      ),
-    );
-  }
-  await writeSettings(join(fixture.root, 'z.settings.json'), usage(1, 1, 0, 0, 0));
-  const page = await readDroidSettingsDirectoryPage(
-    await realpath(fixture.root),
-    '',
-    null,
-    1,
-    null,
-  );
-  assert.deepEqual(page?.files, ['z.settings.json']);
-  assert.equal(page?.moreFiles, false);
 });
 
 async function ledgerFixture(t: TestContext) {

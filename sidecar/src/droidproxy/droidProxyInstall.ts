@@ -38,12 +38,12 @@ export type DroidProxyInstallResult =
 
 // First token of the release's sha256 file (`<hash>  <filename>`), validated
 // as hex so a proxy error page never passes as a checksum.
-export function parseSha256File(text: string): string | undefined {
+function parseSha256File(text: string): string | undefined {
   const token = text.trim().split(/\s+/)[0];
   return token && /^[0-9a-f]{64}$/i.test(token) ? token.toLowerCase() : undefined;
 }
 
-export async function sha256FileHex(path: string): Promise<string> {
+async function sha256FileHex(path: string): Promise<string> {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(path)) {
     hash.update(chunk as Uint8Array);
@@ -58,7 +58,7 @@ function contentLength(response: Response): number | undefined {
   return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-export async function downloadFile(
+async function downloadFile(
   url: string,
   destPath: string,
   onProgress: (receivedBytes: number, totalBytes: number | undefined) => void,

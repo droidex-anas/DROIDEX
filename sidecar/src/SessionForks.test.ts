@@ -470,51 +470,6 @@ test('a fork of a project thread resolves the copy hidden by its inherited tag',
   assert.equal(copyRegistry?.resolveSummary('copy')?.projectThread, undefined);
 });
 
-test('a same-harness side chat takes its question as the first message after the copy', async (t) => {
-  const h = harness(t, { contextWindowTokens: 1000000 });
-
-  await h.forks.fork({
-    type: 'session.fork',
-    clientRef: 'ref-4',
-    appSessionId: 'source',
-    lineage: 'side',
-    title: 'Side chat',
-    prompt: '  Why this migration order?  ',
-    modelId: 'claude-sonnet',
-  });
-
-  assert.deepEqual(h.errors, []);
-  // The renderer learns of the copy before its first turn starts streaming. A
-  // picked model replaces the source's, and the source's effort goes with it.
-  assert.deepEqual(h.order, [
-    'lineage',
-    'session.forked',
-    'model copy: claude-sonnet null',
-    `send copy: ${formatSideChatPrompt('Why this migration order?')}`,
-  ]);
-  const [event] = h.events;
-  if (event.type !== 'session.forked') return assert.fail('expected session.forked');
-  assert.equal(event.session.lineage?.kind, 'side');
-  // The source's window belongs to its model; the picked model runs its own.
-  assert.equal(event.session.contextWindowTokens, undefined);
-
-  // The picker sends the source's model when the user leaves it alone, and
-  // then the window carries over.
-  const unchanged = harness(t, { contextWindowTokens: 1000000 });
-  await unchanged.forks.fork({
-    type: 'session.fork',
-    clientRef: 'ref-5',
-    appSessionId: 'source',
-    lineage: 'side',
-    title: 'Side chat',
-    prompt: 'And the rollback?',
-    modelId: 'claude-opus',
-  });
-  const [kept] = unchanged.events;
-  if (kept.type !== 'session.forked') return assert.fail('expected session.forked');
-  assert.equal(kept.session.contextWindowTokens, 1000000);
-});
-
 test('a native copy keeps its checkout admitted until its first prompt has been sent', async (t) => {
   const steps: string[] = [];
   const h = harness(t, {

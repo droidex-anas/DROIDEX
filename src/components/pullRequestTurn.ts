@@ -58,7 +58,7 @@ export function usePullRequestTurns(
  * number. A push is to the chat's own PR, unless Auto-fix started the turn for
  * another.
  */
-export function pullRequestTurns(
+function pullRequestTurns(
   events: readonly TranscriptEvent[],
   urls: readonly string[],
   own: string | undefined,

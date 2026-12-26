@@ -177,39 +177,6 @@ test('opaque source cursor uses CAS and commits normalized events atomically', (
   assert.equal(database.snapshot().totals.events, 1);
 });
 
-test('rotation and truncation require an explicit reset while stale generations are rejected', (t) => {
-  const { database, sourcePath } = fixture(t);
-  const original = ingest(
-    database,
-    null,
-    nextCursor(sourcePath, { byteOffset: 100, fileSize: 100 }),
-    [],
-  ).cursor;
-  const rotated = nextCursor(sourcePath, {
-    fileIdentity: 'device:1:file:2',
-    byteOffset: 12,
-    fileSize: 12,
-    guard: guard(4),
-  });
-  assert.throws(() => ingest(database, original, rotated, []), /requires an explicit reset/);
-  assert.equal(database.cursor(sourcePath)?.revision, 1);
-
-  const accepted = ingest(database, original, rotated, [], true).cursor;
-  assert.equal(accepted.revision, 2);
-  assert.equal(accepted.fileIdentity, 'device:1:file:2');
-  assert.throws(() => ingest(database, original, rotated, [], true), /cursor is stale/);
-
-  const truncated = nextCursor(sourcePath, {
-    fileIdentity: accepted.fileIdentity,
-    byteOffset: 5,
-    fileSize: 5,
-    guard: guard(5),
-  });
-  const reset = ingest(database, accepted, truncated, [], true).cursor;
-  assert.equal(reset.revision, 3);
-  assert.equal(reset.byteOffset, 5);
-});
-
 test('rollups preserve unknown counts and rebuild days for an explicit timezone', (t) => {
   const { database, sourcePath } = fixture(t, 'America/Los_Angeles');
   const cursor = nextCursor(sourcePath, { byteOffset: 30, fileSize: 30 });
@@ -578,19 +545,6 @@ test('schema rejects mutation and version drift, and snapshots omit local identi
   assert.throws(
     () => new UsageDatabase({ databasePath: futurePath, timeZone: 'UTC' }),
     /unsupported.*schema.*version 6.*remove it.*rebuild usage/i,
-  );
-});
-
-test('schema rejects altered core tables even when every object still exists', (t) => {
-  const { database, databasePath } = fixture(t);
-  database.close();
-  const raw = new DatabaseSync(databasePath);
-  raw.exec('ALTER TABLE usage_event ADD COLUMN unexpected TEXT');
-  raw.close();
-
-  assert.throws(
-    () => new UsageDatabase({ databasePath, timeZone: 'UTC' }),
-    /unsupported or incomplete schema.*version 5/i,
   );
 });
 

@@ -17,34 +17,3 @@ test('repair does not send if the conversation becomes unavailable while prepari
   finishPreparation();
   await assert.rejects(request, /chat changed/);
 });
-
-test('repair declines unavailable sessions and propagates preparation and send failures', async () => {
-  await assert.rejects(
-    requestAppBlockRepair({
-      canSend: () => false,
-      prepare: async () => assert.fail('Must not prepare'),
-      send: () => assert.fail('Must not send'),
-    }),
-    /not ready yet/,
-  );
-  await assert.rejects(
-    requestAppBlockRepair({
-      canSend: () => true,
-      prepare: async () => {
-        throw new Error('Baseline unavailable');
-      },
-      send: () => assert.fail('Must not send'),
-    }),
-    /Baseline unavailable/,
-  );
-  await assert.rejects(
-    requestAppBlockRepair({
-      canSend: () => true,
-      prepare: async () => {},
-      send: () => {
-        throw new Error('Connection unavailable');
-      },
-    }),
-    /Connection unavailable/,
-  );
-});

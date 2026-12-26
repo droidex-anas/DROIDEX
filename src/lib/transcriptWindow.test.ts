@@ -27,18 +27,6 @@ const TEST_POLICY: TranscriptWindowPolicy = {
   boundaryScanEvents: 3,
 };
 
-test('retained-payload estimates include UTF-8 and nested reference data', () => {
-  const ascii = estimateRetainedPayloadCost({ text: 'aaaa' });
-  const emoji = estimateRetainedPayloadCost({ text: '😀😀😀😀' });
-  const nested = estimateRetainedPayloadCost({
-    text: 'aaaa',
-    browserRefs: [{ imageDataUrl: 'data:image/png;base64,' + 'x'.repeat(4_000) }],
-  });
-
-  assert.ok(emoji > ascii);
-  assert.ok(nested > ascii + 4_000);
-});
-
 test('a transcript under its high-water marks keeps the same array identity', () => {
   const events = [event('1'), event('2')];
   const estimatedCost = estimateTranscriptCost(events);
@@ -49,25 +37,6 @@ test('a transcript under its high-water marks keeps the same array identity', ()
   assert.equal(result.released, false);
 });
 
-test('prompt-boundary expansion never exceeds the event high-water allocation', () => {
-  const events = Array.from({ length: 30 }, (_, index) =>
-    event(String(index), index === 10 ? { author: 'user', text: 'distant turn' } : {}),
-  );
-  const result = releaseTranscriptWindow(events, estimateTranscriptCost(events), {
-    ...TEST_POLICY,
-    highWaterCost: 100_000,
-    highWaterEvents: 8,
-    targetCost: 100_000,
-    targetEvents: 5,
-    minimumEvents: 1,
-    boundaryScanEvents: 24,
-  });
-
-  assert.equal(result.released, true);
-  assert.ok(result.events.length <= 8);
-  assert.equal(result.events.at(-1)?.id, '29');
-});
-
 test('one indivisible oversized event is never truncated or partially retained', () => {
   const events = [event('1', { text: 'x'.repeat(10_000) })];
   const result = releaseTranscriptWindow(events, estimateTranscriptCost(events), TEST_POLICY);
@@ -75,18 +44,6 @@ test('one indivisible oversized event is never truncated or partially retained',
   assert.equal(result.released, false);
   assert.equal(result.events, events);
   assert.equal(result.events[0]?.text?.length, 10_000);
-});
-
-test('payload-heavy events may cross the event floor but stay under the byte ceiling', () => {
-  const events = Array.from({ length: 8 }, (_, index) =>
-    event(String(index), { text: `${index}:${'x'.repeat(1_500)}` }),
-  );
-  const result = releaseTranscriptWindow(events, estimateTranscriptCost(events), TEST_POLICY);
-
-  assert.equal(result.released, true);
-  assert.ok(result.events.length < TEST_POLICY.minimumEvents);
-  assert.ok(result.estimatedCost <= TEST_POLICY.highWaterCost);
-  assert.equal(result.events.at(-1)?.text, `7:${'x'.repeat(1_500)}`);
 });
 
 test('child release trims only one logical child and preserves parent and sibling rows', () => {

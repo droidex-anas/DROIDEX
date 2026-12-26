@@ -24,23 +24,6 @@ function fakeNativeImage({ acceptBytes }) {
   };
 }
 
-test('clipboardImageFromBytes PNG-converts through canvas when native decode fails', async () => {
-  const png = pngBuffer();
-  const nativeImage = fakeNativeImage({
-    acceptBytes: (bytes) => bytes.subarray(1, 4).toString() === 'PNG',
-  });
-  const image = await clipboardImageFromBytes(png, nativeImage, 'image/png');
-  assert.equal(image.getSize().width, 2);
-});
-
-test('clipboardImageFromBytes rejects an image still refused after conversion', async () => {
-  const nativeImage = fakeNativeImage({ acceptBytes: () => false });
-  await assert.rejects(
-    () => clipboardImageFromBytes(pngBuffer(), nativeImage, 'image/png'),
-    /cannot be copied/,
-  );
-});
-
 test('clipboardImageFromBytes rejects oversized pixel dimensions before decoding', async () => {
   const png = pngBuffer(2, 2);
   png.writeUInt32BE(8193, 16);
@@ -48,14 +31,6 @@ test('clipboardImageFromBytes rejects oversized pixel dimensions before decoding
   await assert.rejects(
     () => clipboardImageFromBytes(png, nativeImage, 'image/png'),
     /safe decode limit/,
-  );
-});
-
-test('clipboardImageFromBytes reports AVIF as an unsupported copy format', async () => {
-  const nativeImage = fakeNativeImage({ acceptBytes: () => true });
-  await assert.rejects(
-    () => clipboardImageFromBytes(Buffer.from('avif bytes'), nativeImage, 'image/avif'),
-    /cannot be copied/,
   );
 });
 

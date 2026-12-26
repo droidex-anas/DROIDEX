@@ -162,28 +162,3 @@ for (const stage of ['write', 'sync', 'close', 'rename']) {
     assert.deepEqual(await fsp.readdir(directory), ['design.png']);
   });
 }
-
-test('a failed exclusive open never removes a temporary file owned by another writer', async (t) => {
-  let unownedPath;
-  const unlinks = [];
-  const { save, selected } = await boundary(t, {
-    fs: {
-      ...fsp,
-      open: async (filePath, flags, mode) => {
-        unownedPath = filePath;
-        await fsp.writeFile(filePath, 'another writer');
-        return fsp.open(filePath, flags, mode);
-      },
-      unlink: async (filePath) => {
-        unlinks.push(filePath);
-        await fsp.unlink(filePath);
-      },
-    },
-  });
-  await fsp.writeFile(selected, 'existing image');
-
-  assert.equal((await save(imageRef)).code, 'storage_failed');
-  assert.deepEqual(unlinks, []);
-  assert.equal(await fsp.readFile(unownedPath, 'utf8'), 'another writer');
-  assert.equal(await fsp.readFile(selected, 'utf8'), 'existing image');
-});

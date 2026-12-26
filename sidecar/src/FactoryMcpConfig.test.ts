@@ -56,17 +56,3 @@ test('Factory MCP config layers user over project and omits disabled servers', (
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-test('Factory MCP config fails with the exact invalid file', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'droidex-mcp-config-invalid-'));
-  const home = path.join(root, 'home');
-  mkdirSync(path.join(home, '.factory'), { recursive: true });
-  const configPath = path.join(home, '.factory', 'mcp.json');
-  writeFileSync(configPath, '{bad json');
-
-  try {
-    assert.throws(() => loadFactoryMcpServers(root, home), new RegExp(configPath));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});

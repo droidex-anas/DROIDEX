@@ -607,7 +607,7 @@ function turnStartIndex(items: FeedItem[], includeSettingsStatus: boolean): numb
   return 0;
 }
 
-export function liveTurnStart(items: FeedItem[]): number {
+function liveTurnStart(items: FeedItem[]): number {
   return turnStartIndex(items, true);
 }
 

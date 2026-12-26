@@ -64,7 +64,7 @@ function updateViewportAnchorGeometry(
   };
 }
 
-export function rowIntersectsViewport({
+function rowIntersectsViewport({
   viewportTop,
   viewportBottom,
   rowTop,
@@ -246,7 +246,7 @@ export function viewportAnchorAfterScroll({
   return captureViewportAnchor(element, false, layout);
 }
 
-export function shouldCaptureViewportAnchorAfterScroll(options: {
+function shouldCaptureViewportAnchorAfterScroll(options: {
   isPinned: boolean;
   isLoadingOlder: boolean;
   isRestoringViewport: boolean;

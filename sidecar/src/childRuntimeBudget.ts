@@ -4,14 +4,14 @@ import type {
   ParentChildSessions,
 } from './ChildSessionState.js';
 
-export type ChildRuntimeAdmission = 'admit' | 'queue' | 'reject';
+type ChildRuntimeAdmission = 'admit' | 'queue' | 'reject';
 
 export interface ChildRuntimeBudget {
   maxLive: number;
   maxQueued: number;
 }
 
-export interface ChildRuntimeOccupancy {
+interface ChildRuntimeOccupancy {
   live: number;
   reserved: number;
   queued: number;
@@ -35,7 +35,7 @@ export function childRuntimeLimits(d: {
   };
 }
 
-export function childRuntimeAdmission(
+function childRuntimeAdmission(
   budget: ChildRuntimeBudget,
   occupancy: ChildRuntimeOccupancy,
 ): ChildRuntimeAdmission {

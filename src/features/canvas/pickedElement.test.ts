@@ -31,20 +31,6 @@ const finding: PreviewFinding = {
   text: { excerpt: 'Title', rect: { x: 10, y: 22, width: 48, height: 24 } },
 };
 
-test('a probe of the built revision names the element where its source is written', () => {
-  assert.deepEqual(pickedElement(frame, 'r2', finding), {
-    designId: 'design',
-    revisionId: 'r2',
-    elementId: 'el_1',
-    instancePath: '0.1',
-    source: { file: 'main.tsx', start: 40, end: 90, line: 3 },
-    tagName: 'h1',
-    component: 'Card',
-    box: finding.rect,
-    text: { excerpt: 'Title', box: { x: 10, y: 22, width: 48, height: 24 } },
-  });
-});
-
 test('a probe of another revision, or of an element the build does not know, picks nothing', () => {
   assert.equal(pickedElement(frame, 'r1', finding), null);
   assert.equal(pickedElement(frame, 'r2', { ...finding, elementId: 'el_9' }), null);

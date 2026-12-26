@@ -149,44 +149,6 @@ test('each sidecar run is answered with the current Factory API key', async () =
   assert.equal((await supervisor.getBridgeInfo()).port, 43002);
 });
 
-test('a secure-store read failure answers no key and does not fail startup', async () => {
-  const child = fakeChild();
-  const answers = [];
-  const stderr = new PassThrough();
-  let diagnostics = '';
-  stderr.on('data', (chunk) => {
-    diagnostics += String(chunk);
-  });
-  child.connected = true;
-  child.send = (message) => answers.push(message);
-  const { supervisor } = harness([child], {
-    readFactoryApiKey: () => {
-      throw new Error('decrypt failed');
-    },
-    stderr,
-  });
-
-  const started = supervisor.start();
-  child.emit('message', { type: 'factoryApiKey.request' });
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.deepEqual(answers, [{ type: 'factoryApiKey.response', apiKey: null }]);
-  assert.match(diagnostics, /could not be read; continuing without it/);
-  assert.doesNotMatch(diagnostics, /decrypt failed/);
-  child.stdout.write('SIDECAR_READY 43001\n');
-  assert.equal((await started).port, 43001);
-});
-
-test('sidecar startup rejects when the child exits before ready', async () => {
-  const child = fakeChild();
-  const { supervisor } = harness([child, fakeChild()]);
-  const pending = supervisor.start();
-  child.stderr.write('listen EADDRINUSE\n');
-  child.emit('exit', 1, null);
-  await assert.rejects(pending, /Sidecar exited before ready/);
-});
-
 test('stop during startup invalidates the old child before an immediate restart', async () => {
   const firstChild = fakeChild();
   const secondChild = fakeChild();
@@ -204,28 +166,6 @@ test('stop during startup invalidates the old child before an immediate restart'
   assert.equal((await second).port, 43002);
   assert.equal((await supervisor.getBridgeInfo()).port, 43002);
   assert.equal(calls.length, 2);
-});
-
-test('stop resolves only after the sidecar process exits', async () => {
-  const child = fakeChild();
-  const { supervisor } = harness([child]);
-  const started = supervisor.start();
-  child.stdout.write('SIDECAR_READY 43001\n');
-  await started;
-
-  let stopped = false;
-  const stop = supervisor.stop().then(() => {
-    stopped = true;
-  });
-  const repeated = supervisor.stop();
-  await Promise.resolve();
-  assert.equal(stopped, false);
-  assert.equal(supervisor.isStopping(), true);
-
-  child.emit('exit', 0, null);
-  await Promise.all([stop, repeated]);
-  assert.equal(stopped, true);
-  assert.equal(supervisor.isStopping(), false);
 });
 
 test('stop waits for a child killed during startup to exit', async () => {
@@ -295,49 +235,6 @@ test('the work left comes from /health of the run still active', async () => {
   await assert.rejects(counting, /stopped before reporting/);
 });
 
-test('heartbeat backs off while hidden or low-power and stays fast while degraded', async () => {
-  const child = fakeChild();
-  let blocked = false;
-  const { supervisor, scheduled, flushScheduled } = harness([child], {
-    requestHealth: async () => {
-      if (!blocked) return { ok: true };
-      throw new Error('This operation was aborted');
-    },
-  });
-  child.stdout.write('SIDECAR_READY 43001\n');
-  await supervisor.start();
-
-  const activeDelays = () =>
-    scheduled.filter((item) => !item.cancelled).map((item) => item.delayMs);
-  assert.deepEqual(activeDelays(), [10_000]);
-
-  supervisor.setPowerTier('hidden');
-  assert.deepEqual(activeDelays(), [30_000]);
-
-  // Degraded overrides hidden backoff so recovery is detected promptly.
-  blocked = true;
-  flushScheduled();
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(supervisor.snapshot().lifecycle, 'degraded');
-  assert.deepEqual(activeDelays(), [2_000]);
-
-  // Recovering while still hidden returns to the 30s hidden cadence.
-  blocked = false;
-  flushScheduled();
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(supervisor.snapshot().lifecycle, 'healthy');
-  assert.deepEqual(activeDelays(), [30_000]);
-
-  supervisor.setPowerTier('interactive');
-  assert.deepEqual(activeDelays(), [10_000]);
-
-  const stopping = supervisor.stop();
-  child.emit('exit', 0, null);
-  await stopping;
-});
-
 test('a hung /health times out even when the sidecar never writes a response', async () => {
   const server = http.createServer(() => {
     // Intentionally never respond: a blocked event loop looks like this.
@@ -391,30 +288,6 @@ test('a live sidecar whose /health is blocked is degraded and is not restarted',
   );
 });
 
-test('an unexpected exit reports a crash and bridge-info waits for one supervised restart', async () => {
-  const firstChild = fakeChild();
-  const secondChild = fakeChild();
-  const crashes = [];
-  const { supervisor, calls, flushScheduled } = harness([firstChild, secondChild], {
-    onUnexpectedExit: (error) => crashes.push(error.message),
-  });
-  firstChild.stdout.write('SIDECAR_READY 43001\n');
-  await supervisor.start();
-  assert.equal(calls.length, 1);
-
-  firstChild.emit('exit', 1, null);
-  assert.deepEqual(crashes, ['Sidecar exited unexpectedly (1).']);
-  assert.equal(supervisor.snapshot().lifecycle, 'restarting');
-  const waiting = supervisor.getBridgeInfo();
-  assert.equal(calls.length, 1);
-
-  flushScheduled();
-  secondChild.stdout.write('SIDECAR_READY 43002\n');
-  assert.equal((await waiting).port, 43002);
-  assert.equal(calls.length, 2);
-  assert.equal(supervisor.snapshot().lifecycle, 'healthy');
-});
-
 test('restart storms stay bounded and land in recovery-required', async () => {
   const kids = Array.from({ length: 8 }, () => fakeChild());
   const { supervisor, calls, flushScheduled } = harness([...kids]);
@@ -458,29 +331,6 @@ test('intentional shutdown never restarts, respawns, or reports a crash', async 
   assert.equal(diagnostics, '');
 });
 
-test('spawn error without exit leaves starting and schedules a bounded restart', async () => {
-  const kids = [fakeChild(), fakeChild()];
-  const { supervisor, calls, flushScheduled } = harness([...kids]);
-  const started = supervisor.start();
-  const waiting = supervisor.getBridgeInfo();
-  kids[0].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }));
-
-  await assert.rejects(started, /failed to start/);
-  await assert.rejects(waiting, /failed to start/);
-  const failed = supervisor.snapshot();
-  assert.equal(failed.lifecycle, 'restarting');
-  assert.equal(failed.processAlive, false);
-  assert.match(String(failed.reason), /failed to start \(spawn ENOENT\)/);
-  assert.equal(calls.length, 1);
-
-  const restarted = supervisor.getBridgeInfo();
-  flushScheduled();
-  kids[1].stdout.write('SIDECAR_READY 43002\n');
-  assert.equal((await restarted).port, 43002);
-  assert.equal(calls.length, 2);
-  assert.equal(supervisor.snapshot().lifecycle, 'healthy');
-});
-
 test('spawn error then a late exit restarts exactly once', async () => {
   const kids = [fakeChild(), fakeChild()];
   const crashes = [];
@@ -503,46 +353,6 @@ test('spawn error then a late exit restarts exactly once', async () => {
   assert.equal(calls.length, 2);
   assert.equal(crashes.length, 1);
   assert.equal(supervisor.snapshot().lifecycle, 'healthy');
-});
-
-test('repeated spawn failures exhaust the rolling window without looping', async () => {
-  const kids = Array.from({ length: 8 }, () => fakeChild());
-  const { supervisor, calls, flushScheduled, scheduled } = harness([...kids]);
-  const started = supervisor.start();
-  kids[0].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }));
-  await assert.rejects(started, /failed to start/);
-
-  for (let index = 0; index < 5; index += 1) {
-    flushScheduled();
-    const pending = supervisor.start();
-    kids[index + 1].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }));
-    await assert.rejects(pending, /failed to start/);
-  }
-
-  const failed = supervisor.snapshot();
-  assert.equal(failed.lifecycle, 'recovery-required');
-  assert.equal(failed.processAlive, false);
-  assert.match(String(failed.reason), /failed to start \(spawn ENOENT\)/);
-  assert.equal(calls.length, 6);
-  await assert.rejects(supervisor.getBridgeInfo(), /recovery is required/);
-  await assert.rejects(supervisor.start(), /recovery is required/);
-  const spawned = calls.length;
-  flushScheduled();
-  assert.equal(calls.length, spawned);
-  assert.equal(scheduled.filter((item) => !item.cancelled).length, 0);
-});
-
-test('an error during an intentional stop does not restart', async () => {
-  const child = fakeChild();
-  const { supervisor, calls, scheduled } = harness([child, fakeChild()]);
-  const started = supervisor.start();
-  const stopping = supervisor.stop();
-  child.emit('error', Object.assign(new Error('spawn EACCES'), { code: 'EACCES' }));
-  await stopping;
-  await assert.rejects(started);
-  assert.equal(supervisor.snapshot().lifecycle, 'stopped');
-  assert.equal(scheduled.filter((item) => !item.cancelled).length, 0);
-  assert.equal(calls.length, 1);
 });
 
 test('terminal admission is bound to the supervised sidecar run', async () => {

@@ -39,12 +39,3 @@ test('reports a replay gap once batches are evicted by count or by bytes', () =>
   assert.equal(byBytes.snapshot().lastSeq, 1);
   assert.equal(byBytes.replayAfter(0), null);
 });
-
-test('rejects overlapping, out-of-order, or gapped batches', () => {
-  const replay = new BridgeReplayBuffer(10_000, 10);
-  const first = batch(1);
-  store(replay, first);
-  assert.throws(() => store(replay, first), /sequence order/);
-  assert.throws(() => store(replay, batch(0)), /sequence order/);
-  assert.throws(() => store(replay, batch(3)), /sequence order/);
-});

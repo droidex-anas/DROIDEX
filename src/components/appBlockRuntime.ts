@@ -148,7 +148,7 @@ export function currentAppBlockTheme(): AppBlockTheme {
   };
 }
 
-export function normalizeAppBlockHeight(value: number): number {
+function normalizeAppBlockHeight(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_APP_HEIGHT;
   return Math.min(MAX_APP_HEIGHT, Math.max(MIN_APP_HEIGHT, Math.ceil(value)));
 }

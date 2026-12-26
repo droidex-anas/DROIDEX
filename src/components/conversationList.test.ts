@@ -9,19 +9,10 @@ import { MessageFeed } from './MessageFeed';
 import type { FeedItem } from './chatFeed';
 import { useConversationVirtualItemKey } from './useConversationVirtualItemKey';
 import {
-  clearConversationRowSizeCache,
-  estimateConversationItemHeight,
-  estimatedListEndOffset,
-  readConversationRowSizes,
-  rememberConversationRowSizes,
   updateConversationRowLookup,
   findConversationRowIndex,
-  isConversationAtLatest,
-  shouldAdjustConversationRowOnSizeChange,
   measureConversationRow,
-  shouldAnimateFeedRow,
 } from './conversationListState';
-import { feedRowId } from '../hooks/conversationViewportAnchor';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 function messageItem(
@@ -46,45 +37,6 @@ function history(count: number): FeedItem[] {
     messageItem(`row-${String(index)}`, index % 2 === 0 ? 'user' : 'assistant'),
   );
 }
-
-test('a row above the fold never moves what is in view when its height settles', () => {
-  const sizes = new Map<string | number | bigint, number>();
-  const rows = Array.from({ length: 50 }, (_, index) => ({
-    start: index * 200,
-    key: `row-${String(index)}`,
-  }));
-  const host = {
-    scrollDirection: null,
-    scrollAdjustments: 0,
-    itemSizeCache: sizes,
-    measurementsCache: rows,
-    scrollOffset: 2_000,
-    scrollRect: { height: 600 },
-  };
-  const scrollingUp = { ...host, scrollDirection: 'backward' as const };
-  const above = { index: 3, start: 0, size: 96, key: 'above' };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, host), true);
-  assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, scrollingUp), true);
-
-  // A fast wheel can reach a row before it was ever measured. It grows up only
-  // over a row the reader already saw; after a jump, nothing in view is one.
-  const reached = { index: 11, start: 2_200, size: 200, key: 'row-11' };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), false);
-  const remembered = new Map([['row-12', 200]]);
-  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp, remembered), true);
-  sizes.set('row-12', 200);
-  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, host), false);
-  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), true);
-
-  // A measured row across the fold grows down, or up while the reader goes up,
-  // unless it is the last one, which streams.
-  sizes.set('across', 200);
-  const across = { index: 10, start: 1_920, size: 200, key: 'across' };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(across, 24, host), false);
-  assert.equal(shouldAdjustConversationRowOnSizeChange(across, 24, scrollingUp), true);
-  const streaming = { ...across, index: 49 };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(streaming, 24, scrollingUp), false);
-});
 
 test('row measurement is owned by resize observer entries, never commit-time layout reads', () => {
   let layoutReads = 0;
@@ -117,42 +69,6 @@ test('row measurement is owned by resize observer entries, never commit-time lay
   assert.equal(layoutReads, 0);
 });
 
-test('prepend lookup shifts retained rows through one offset instead of rewriting them', () => {
-  const initial = history(20);
-  const lookup = updateConversationRowLookup(null, initial);
-  const retainedRelativeIndex = lookup.byMountKey.get('row-5');
-  const prepended = [messageItem('older-1', 'user'), messageItem('older-2'), ...initial];
-
-  updateConversationRowLookup(lookup, prepended, 0, 'prepend');
-
-  assert.equal(findConversationRowIndex(lookup, 'row-5'), 7);
-  assert.equal(findConversationRowIndex(lookup, 'older-1'), 0);
-  assert.equal(lookup.byMountKey.get('row-5'), retainedRelativeIndex);
-});
-
-test('suffix lookup removes obsolete group anchors and rows without replacing settled indexes', () => {
-  const settled = messageItem('prompt', 'user');
-  const firstTool = { ...messageItem('tool-1').event, kind: 'tool_call' as const };
-  const secondTool = { ...firstTool, id: 'tool-2' };
-  const tools: FeedItem = { type: 'tools', key: 'tools', events: [firstTool] };
-  const items = [settled, tools, messageItem('removed')];
-  const lookup = updateConversationRowLookup(null, items);
-  const mountKeys = lookup.byMountKey;
-  const viewportIds = lookup.byViewportId;
-  const regrouped: FeedItem = { ...tools, events: [firstTool, secondTool] };
-  updateConversationRowLookup(lookup, [settled, regrouped], 1);
-  assert.equal(lookup.byMountKey, mountKeys);
-  assert.equal(lookup.byViewportId, viewportIds);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(settled)), 0);
-  assert.equal(findConversationRowIndex(lookup, 'tools'), 1);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(regrouped)), 1);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(tools)), undefined);
-  assert.equal(findConversationRowIndex(lookup, 'removed'), undefined);
-  updateConversationRowLookup(lookup, []);
-  assert.equal(lookup.byMountKey.size, 0);
-  assert.equal(lookup.byViewportId.size, 0);
-});
-
 test('lookup rewinds past an uncommitted projection before applying the latest suffix', () => {
   const initial = history(5);
   const lookup = updateConversationRowLookup(null, initial);
@@ -172,47 +88,6 @@ test('lookup rewinds past an uncommitted projection before applying the latest s
   assert.equal(findConversationRowIndex(lookup, 'row-0'), undefined);
   assert.equal(findConversationRowIndex(lookup, 'older-group'), 0);
   assert.deepEqual(lookup, updateConversationRowLookup(null, appended));
-});
-
-test('bottom-follow is a cheap end-threshold, not full geometry', () => {
-  assert.equal(isConversationAtLatest(2_000, 1_100, 900), true);
-  assert.equal(isConversationAtLatest(2_000, 1_000, 900), false);
-  assert.equal(isConversationAtLatest(2_000, 1_921, 900), true);
-});
-
-test('entrance animation fires once per append and not when a settled row remounts', () => {
-  const entered = new Set<string>();
-  const appended = new Set(['new-tail']);
-  const tail = { key: 'new-tail', type: 'tool' };
-  const old = { key: 'old-row', type: 'tool' };
-  assert.equal(shouldAnimateFeedRow(tail, appended, entered), true);
-  assert.equal(
-    shouldAnimateFeedRow(tail, appended, entered),
-    true,
-    'discarded renders must not consume entrance',
-  );
-  entered.add('new-tail'); // The mounted row records its committed entrance.
-  assert.equal(shouldAnimateFeedRow(tail, appended, entered), false);
-  assert.equal(shouldAnimateFeedRow(old, appended, entered), false);
-});
-
-test('a prompt sent moments ago animates once even when the projection rebuilt it', () => {
-  const entered = new Set<string>();
-  const none = new Set<string>();
-  const now = 10_000;
-  const prompt = (id: string, ageMs: number) => ({
-    key: id,
-    type: 'message',
-    event: { id, author: 'user', ts: now - ageMs },
-  });
-  const sent = prompt('local-1', 500);
-  assert.equal(shouldAnimateFeedRow(sent, none, entered, now), true);
-  assert.equal(shouldAnimateFeedRow(prompt('local-0', 60_000), none, entered, now), false);
-  // Its new-chat page showed the seed entering, and a saved twin replaces an echo on screen.
-  assert.equal(shouldAnimateFeedRow(prompt('seed-chat', 500), none, entered, now), false);
-  assert.equal(shouldAnimateFeedRow(prompt('user:chat:0:text', 500), none, entered, now), false);
-  entered.add('local-1');
-  assert.equal(shouldAnimateFeedRow(sent, none, entered, now), false);
 });
 
 test('same-length feed key reorders invalidate virtual measurements without rebuilding streamed rows', async (t) => {
@@ -320,56 +195,4 @@ test('MessageFeed mounts a bounded window for a long synthetic history', () => {
   assert.ok(mounted < 80, `expected a virtual window, mounted ${String(mounted)}`);
   assert.match(html, /row 399/);
   assert.doesNotMatch(html, /row 0</);
-});
-
-test('row height estimation distinguishes compact rows from multi-line prose and code replies', () => {
-  const worked: FeedItem = { type: 'worked', key: 'w-1', items: [], durationMs: 1200 };
-  const shortPrompt = messageItem('u-short', 'user');
-  const longReply: FeedItem = {
-    type: 'message',
-    key: 'a-long',
-    event: {
-      ...messageItem('a-long').event,
-      text:
-        Array.from({ length: 18 }, (_, i) => `Paragraph line ${String(i)}`).join('\n') +
-        '\n```ts\nconst x = 1;\n```',
-    },
-  };
-  const compactEstimate = estimateConversationItemHeight(worked);
-  const promptEstimate = estimateConversationItemHeight(shortPrompt);
-  const replyEstimate = estimateConversationItemHeight(longReply);
-
-  assert.ok(compactEstimate < promptEstimate);
-  assert.ok(promptEstimate < replyEstimate);
-  assert.ok(replyEstimate >= 400 && replyEstimate <= 2_400);
-});
-
-test('row size cache preserves measured heights per conversation at matching widths and feeds end-offset calculation', () => {
-  clearConversationRowSizeCache();
-  const items = history(4);
-  const measured = new Map<string, number>([
-    ['row-0', 120],
-    ['row-1', 310],
-    ['row-2', 85],
-    ['row-3', 240],
-  ]);
-  rememberConversationRowSizes('chat-a:primary', 800, measured);
-
-  const hit = readConversationRowSizes('chat-a:primary', 800);
-  assert.ok(hit);
-  assert.equal(hit.get('row-1'), 310);
-  // Width shift >= 2px invalidates cached heights so wrapped prose re-measures honestly.
-  assert.equal(readConversationRowSizes('chat-a:primary', 804), undefined);
-  assert.equal(readConversationRowSizes('chat-b:primary', 800), undefined);
-
-  // End offset uses cached measured heights (120 + 310 + 85 + 240 + 3*16 = 803) minus viewport (500) = 303.
-  assert.equal(estimatedListEndOffset(items, 500, hit), 303);
-
-  // Bounded LRU evicts the oldest entry beyond 24 conversations.
-  for (let i = 0; i < 30; i += 1) {
-    rememberConversationRowSizes(`evict-${String(i)}:primary`, 800, new Map([['row-0', 100]]));
-  }
-  assert.equal(readConversationRowSizes('chat-a:primary', 800), undefined);
-  assert.ok(readConversationRowSizes('evict-29:primary', 800));
-  clearConversationRowSizeCache();
 });

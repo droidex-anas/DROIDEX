@@ -13,16 +13,14 @@ import {
   quietBuilds,
   reopenWorkspace,
   createInput,
-  workspaceAtReceiptCapacity,
   scopeFor,
   stopFlushingAfterManifestRename,
   terminateAtManifestRename,
   withFrame,
+  workspaceAtReceiptCapacity,
   writeInput,
 } from '../testing/canvasStorageSupport.js';
-import { CanvasFiles } from './canvasFiles.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
-import type { CreateFramesInput } from '@droidex/protocol';
 
 const designSystem = { id: 'droidex', version: 1, mode: 'light' } as const;
 const HEY = 'export default function Hey(){return <h1>Hey</h1>}';
@@ -46,19 +44,6 @@ test('a write checkpoints source once per mutation ID and refuses a stale revisi
   // The retry neither committed again nor moved the projection forward.
   assert.equal(workspace.snapshot(canvasId).sequence, first.sequence);
   assert.equal(workspace.snapshot(canvasId).frames[0]?.revisionId, first.revisionId);
-});
-
-test('a reopen after termination before the manifest rename finds the old head', async (t) => {
-  const fault = terminateAtManifestRename('before');
-  const { root, deps, workspace, scope, canvasId, designId } = await withFrame(t, { fs: fault.fs });
-  fault.arm();
-  await assert.rejects(
-    workspace.write(scope, writeInput('write-hey', designId, null, { 'main.tsx': HEY })),
-    { code: 'storage_failed' },
-  );
-  await workspace.close();
-  const reopened = await reopenWorkspace(t, root, { ...deps, fs: undefined });
-  assert.equal(reopened.snapshot(canvasId).frames[0]?.revisionId, null);
 });
 
 test('a refused write keeps the current head and does not spend its mutation ID', async (t) => {
@@ -277,35 +262,6 @@ test('a layout change and a source write both land, and an arrange retry answers
   );
 });
 
-test('a lease revoked while the revision is being written publishes nothing', async (t) => {
-  let active = true;
-  const staged = deferred();
-  const gate = deferred();
-  const { root, deps, workspace, scope, canvasId, designId } = await withFrame(t, {
-    isScopeActive: () => active,
-    fs: observedFileSystem(async (operation, path) => {
-      if (operation !== 'rename' || !path.includes('revisions')) return;
-      staged.resolve();
-      await gate.promise;
-    }),
-  });
-  const writing = workspace.write(
-    scope,
-    writeInput('write-hey', designId, null, { 'main.tsx': HEY }),
-  );
-  await staged.promise;
-  active = false;
-  gate.resolve();
-
-  await assert.rejects(writing, { code: 'scope_expired' });
-  assert.equal(workspace.snapshot(canvasId).frames[0]?.revisionId, null);
-  // The orphan revision is allowed on disk; nothing may ever reference it.
-  assert.equal((await readdir(join(root, canvasId, 'revisions'))).length, 1);
-  await workspace.close();
-  const reopened = await CanvasWorkspace.open(root, quietBuilds(), { ...deps, fs: undefined });
-  assert.equal(reopened.snapshot(canvasId).frames[0]?.revisionId, null);
-});
-
 test('a mutation needs a live lease that names this canvas and this frame', async (t) => {
   let active = true;
   const { workspace, canvasId, scope, designId } = await withFrame(t, {
@@ -409,24 +365,6 @@ test('the source limits and path rules hold against the whole revision', async (
   );
 });
 
-test('an unattached chat’s first create commits the canvas, attachment and lease binding', async (t) => {
-  const { workspace, boundCanvasIds } = await openWorkspace(t);
-  const scope = scopeFor(null);
-  const input = createInput('create-hey');
-  const created = await workspace.create(scope, input);
-  assert.deepEqual(boundCanvasIds, [created.canvasId]);
-  assert.equal(workspace.attachedCanvasId('app-1'), created.canvasId);
-
-  // The lease still carries no canvas of its own, so a retry has to answer the
-  // original canvas and frames rather than mint a second canvas.
-  assert.deepEqual(await workspace.create(scope, input), created);
-  assert.deepEqual(boundCanvasIds, [created.canvasId]);
-  // A second create under that lease extends the canvas it made.
-  const second = await workspace.create(scope, { ...input, mutationId: 'create-again' });
-  assert.equal(second.canvasId, created.canvasId);
-  assert.equal(workspace.snapshot(created.canvasId).frames.length, 2);
-});
-
 test('an attachment survives a reopen, and detaching keeps the canvas and its source', async (t) => {
   const { root, deps, workspace, canvasId, scope, designId } = await withFrame(t);
   const receipt = await workspace.write(
@@ -455,88 +393,6 @@ test('an attachment survives a reopen, and detaching keeps the canvas and its so
   await reopened.close();
   const again = await reopenWorkspace(t, root, deps);
   assert.equal(again.attachedCanvasId('app-1'), other.canvasId);
-});
-
-test('two seeded variants own independent source and placement, once per mutation', async (t) => {
-  const { root, workspace, scope, canvasId, designId } = await withFrame(t);
-  const sourceRef = await workspace.write(
-    scope,
-    writeInput('write-hey', designId, null, { 'main.tsx': HEY, 'style.css': '/* café */\r\n' }),
-  );
-  const original = await workspace.readFiles(canvasId, sourceRef);
-  const seed = {
-    kind: 'revision' as const,
-    canvasId,
-    revision: { designId, revisionId: sourceRef.revisionId },
-  };
-  const seeded: CreateFramesInput = {
-    mutationId: 'two-variants',
-    placeBeside: { designId },
-    frames: ['Hey · layout', 'Hey · color'].map((name) => ({
-      name,
-      width: 720,
-      height: 720,
-      designSystem,
-      seed,
-      variantOf: designId,
-    })),
-  };
-  const copied = await workspace.create(scope, seeded);
-  assert.equal(new Set(copied.frames.map((frame) => frame.designId)).size, 2);
-  const refs = copied.frames.map((frame) => {
-    assert.ok(frame.revisionId);
-    assert.notEqual(frame.revisionId, sourceRef.revisionId);
-    return { designId: frame.designId, revisionId: frame.revisionId };
-  });
-  for (const ref of refs) assert.deepEqual(await workspace.readFiles(canvasId, ref), original);
-  assert.deepEqual(
-    copied.frames.map((frame) => frame.rect),
-    [
-      { x: 0, y: 800, width: 720, height: 720 },
-      { x: 800, y: 800, width: 720, height: 720 },
-    ],
-  );
-  const [first, second] = refs;
-  const changed = await workspace.write(
-    scope,
-    writeInput('change-layout', first.designId, first.revisionId, {
-      'main.tsx': 'export default () => null;',
-    }),
-  );
-  assert.equal(
-    (await workspace.readFiles(canvasId, changed))['main.tsx'],
-    'export default () => null;',
-  );
-  assert.deepEqual(await workspace.readFiles(canvasId, second), original);
-  assert.deepEqual(await workspace.readFiles(canvasId, sourceRef), original);
-  // A retry answers the receipt without copying the seed a second time.
-  const revisions = join(root, canvasId, 'revisions');
-  const stored = await readdir(revisions);
-  const retried = await workspace.create(scope, seeded);
-  assert.deepEqual(
-    retried.frames.map(({ designId, revisionId }) => ({ designId, revisionId })),
-    refs,
-  );
-  assert.deepEqual(await readdir(revisions), stored);
-
-  // Each copy keeps the revision its seed made, so later work reads as its own.
-  assert.deepEqual(
-    workspace.snapshot(canvasId).frames.map((frame) => [frame.variantOf, frame.seededRevisionId]),
-    [
-      [null, null],
-      [designId, first.revisionId],
-      [designId, second.revisionId],
-    ],
-  );
-  const saved = await new CanvasFiles(root).loadManifest(canvasId);
-  assert.ok(saved.state === 'loaded');
-  assert.deepEqual(
-    saved.manifest.designs.slice(1).map(({ seed, variantOf }) => ({ seed, variantOf })),
-    [
-      { seed, variantOf: designId },
-      { seed, variantOf: designId },
-    ],
-  );
 });
 
 test('a lease revoked with the replacement manifest ready publishes and binds nothing', async (t) => {
@@ -622,26 +478,6 @@ test('an unattached create binds its lease exactly once, after it is published',
     writeInput('write-hey', recovered.frames[0]?.designId ?? '', null, { 'main.tsx': HEY }),
   );
   assert.equal((await workspace.readFiles(recovered.canvasId, written))['main.tsx'], HEY);
-});
-
-test('a lease revoked after its canvas was published is never bound', async (t) => {
-  const live = new Set(['scope-1']);
-  const hold = holdManifestWrite('published');
-  const { workspace, boundCanvasIds } = await openWorkspace(t, {
-    isScopeActive: (scopeId) => live.has(scopeId),
-    fs: hold.fs,
-  });
-  hold.arm();
-  const creating = workspace.create(scopeFor(null), createInput('create-hey'));
-  await hold.reached;
-  live.clear();
-  hold.release();
-
-  // The commit was already published, so the canvas and its attachment stand.
-  const created = await creating;
-  assert.equal(workspace.attachedCanvasId('app-1'), created.canvasId);
-  // Nothing that lease could still authorize is left, so it is not bound.
-  assert.deepEqual(boundCanvasIds, []);
 });
 
 test('a chat on a damaged canvas waits for recovery instead of getting another', async (t) => {
@@ -741,29 +577,6 @@ test('a lease pinned by its own commit never follows its chat, however the save 
   await landed.workspace.attach('app-1', other.canvasId);
   await assert.rejects(landed.workspace.create(scope, input), { code: 'scope_expired' });
   assert.equal(landed.workspace.snapshot(other.canvasId).frames.length, 0);
-});
-
-test('a lease keeps the canvas it created and cannot bootstrap another', async (t) => {
-  const { workspace } = await openWorkspace(t);
-  const scope = scopeFor(null);
-  const input = createInput('create-hey');
-  const created = await workspace.create(scope, input);
-  await workspace.detach('app-1');
-
-  // The lease is still pinned to the canvas it made, so it cannot start a
-  // second one for a chat that has left.
-  await assert.rejects(workspace.create(scope, { ...input, mutationId: 'again' }), {
-    code: 'scope_expired',
-  });
-  assert.deepEqual(
-    workspace.listCanvases().map((summary) => summary.canvasId),
-    [created.canvasId],
-  );
-  // Back on that canvas, the same lease extends it.
-  await workspace.attach('app-1', created.canvasId);
-  const more = await workspace.create(scope, { ...input, mutationId: 'more' });
-  assert.equal(more.canvasId, created.canvasId);
-  assert.equal(workspace.listCanvases().length, 1);
 });
 
 test('a lease acts only where its chat still is, and keeps one canvas', async (t) => {

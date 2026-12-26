@@ -426,9 +426,6 @@ async function deliverFeedbackEvent(event, options) {
 
 module.exports = {
   createDiagnostics,
-  filterBreadcrumb,
-  loadOrCreateIdentity,
   normalizeAttachmentData,
-  normalizeFeedbackReport,
   scrubEvent,
 };

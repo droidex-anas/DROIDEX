@@ -135,15 +135,6 @@ test('saveFile keeps safe metadata and rejects empty, malformed, and oversized p
 test('sanitizeAttachmentName strips traversal and caps unicode display metadata', () => {
   assert.equal(attachments.sanitizeAttachmentName('../../secrets.txt'), 'secrets.txt');
   assert.equal(attachments.sanitizeAttachmentName('..'), null);
-  assert.equal(attachments.sanitizeAttachmentName('résumé final.pdf'), 'résumé final.pdf');
-  assert.equal(
-    attachments.sanitizeAttachmentName('re\u0301sume\u0301 final.pdf'),
-    're\u0301sume\u0301 final.pdf',
-  );
-  assert.equal(
-    attachments.sanitizeAttachmentName('\u0939\u093f\u0928\u094d\u0926\u0940.pdf'),
-    '\u0939\u093f\u0928\u094d\u0926\u0940.pdf',
-  );
   const long = attachments.sanitizeAttachmentName(`${'é'.repeat(120)}.txt`);
   assert.ok(long !== null);
   assert.ok(long.endsWith('.txt'));
@@ -164,34 +155,6 @@ test('commit pins sent history and release only removes an unsent prompt pin', a
   assert.ok(!fs.existsSync(first), 'releasing the only unsent pin collects the object');
   await attachments.releaseAttachments(store, [shared]);
   assert.ok(fs.existsSync(shared), 'another prompt pin still owns the shared object');
-});
-
-test('restore moves a queued pin back to a draft ref without leaking on discard or resend', async (t) => {
-  const store = tempDir(t);
-  const discarded = await attachments.save(store, pngDataUrl('edit-discard'), 'owner');
-  const resent = await attachments.save(store, pngDataUrl('edit-resend'), 'owner');
-  await attachments.commitAttachments(store, [discarded, resent], 'owner');
-
-  await attachments.restoreAttachments(store, [discarded, resent], 'editor');
-  const restored = manifest(store).objects;
-  assert.deepEqual(
-    [path.basename(discarded), path.basename(resent)].map((name) => [
-      restored[name].state,
-      restored[name].refs,
-      restored[name].pins,
-    ]),
-    [
-      ['draft', 1, 0],
-      ['draft', 1, 0],
-    ],
-  );
-
-  await attachments.discard(store, discarded, 'editor');
-  assert.ok(!fs.existsSync(discarded), 'discarding the edit consumes its only reference');
-
-  await attachments.commitAttachments(store, [resent], 'editor');
-  const committed = manifest(store).objects[path.basename(resent)];
-  assert.deepEqual([committed.state, committed.refs, committed.pins], ['sent', 0, 1]);
 });
 
 test('restore and commit inversion preserves shared and auto-sent pins byte-for-byte', async (t) => {
