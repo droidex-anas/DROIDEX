@@ -26,6 +26,7 @@ export const AUTOMATION_AUTONOMY_OPTIONS = AUTONOMY_LEVELS.map((level) => ({
   value: level,
   label: AUTONOMY_LABELS[level],
   detail: AUTONOMY_DESCRIPTIONS[level],
+  danger: level === 'bypass',
 }));
 
 export const AUTOMATION_SETUP_PROMPT = `Let's set up a DROIDEX automation together. Ask me what task should run, which workspace it should use, whether code-changing work needs an isolated worktree, the timezone, and exactly when it should run. The current chat's model, reasoning, and autonomy should be inherited unless I explicitly choose different ones.

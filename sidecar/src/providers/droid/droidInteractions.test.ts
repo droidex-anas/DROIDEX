@@ -14,6 +14,7 @@ import {
   createInteractionsHarness,
   latestApprovalRequest,
   permissionInput,
+  specApprovalInput,
 } from '../../testing/sessionInteractionsSupport.js';
 import { droidInteractionHandlers } from './droidInteractions.js';
 
@@ -237,4 +238,59 @@ test('a Droid script uses its nested calls for edits-only approval', async () =>
   const emptyRequest = latestApprovalRequest(harness.emitted);
   await harness.interactions.respondToApproval('worker', emptyRequest.requestId, 'refuse');
   assert.equal(await empty, ToolConfirmationOutcome.Cancel);
+});
+
+test('Droid bypass auto-approves tools while keeping plan, mission, and policy gates', async () => {
+  let asked = 0;
+  let requireReview = false;
+  const ref = { id: 'app-bypass', autonomy: 'bypass' as const };
+  const { permissionHandler } = droidInteractionHandlers(ref, {
+    requestApproval: async () => {
+      asked += 1;
+      return 'cancel';
+    },
+    requestQuestion: async () => ({ cancelled: true, answers: [] }),
+    requiresApprovalReview: () => requireReview,
+    isActive: () => true,
+    cancelPending: () => undefined,
+  });
+
+  // Commands and foreign MCP tools proceed without prompting under bypass.
+  assert.equal(
+    await permissionHandler(permissionInput('exec-bypass')),
+    ToolConfirmationOutcome.ProceedOnce,
+  );
+  assert.equal(
+    await permissionHandler({
+      sessionId: 'test-session',
+      toolUses: [foreignMcpUse('mcp-bypass')],
+      options: [],
+    }),
+    ToolConfirmationOutcome.ProceedOnce,
+  );
+  assert.equal(asked, 0);
+
+  // Plan and mission review confirmations still ask even under bypass.
+  assert.equal(
+    await permissionHandler(specApprovalInput('spec-1')),
+    ToolConfirmationOutcome.Cancel,
+  );
+  assert.equal(asked, 1);
+
+  // Owned DROIDEX MCP tools still flow through shared policy review under bypass.
+  const ownedMcp: RequestPermissionRequestParams & { sessionId: string } = {
+    sessionId: 'test-session',
+    toolUses: [canvasWriteUse('owned-mcp-1')],
+    options: [],
+  };
+  assert.equal(await permissionHandler(ownedMcp), ToolConfirmationOutcome.Cancel);
+  assert.equal(asked, 2);
+
+  // DROIDEX policy gates (e.g. Auto-fix, Bot, Project worker) still hold steps under bypass.
+  requireReview = true;
+  assert.equal(
+    await permissionHandler(permissionInput('exec-gated')),
+    ToolConfirmationOutcome.Cancel,
+  );
+  assert.equal(asked, 3);
 });

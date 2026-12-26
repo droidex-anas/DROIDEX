@@ -96,7 +96,7 @@ export class AutomationCatalog {
       if (storeHasRunSession(this.options.store(), sourceAppSessionId)) {
         throw new Error('Unattended automation runs cannot create DROIDEX automations.');
       }
-      if (!context || (!byBot && context.autonomy !== 'high')) {
+      if (!context || (!byBot && context.autonomy !== 'high' && context.autonomy !== 'bypass')) {
         throw new Error(
           'Direct automation creation requires High autonomy. Use automation_propose so the user can review and confirm the DROIDEX card.',
         );

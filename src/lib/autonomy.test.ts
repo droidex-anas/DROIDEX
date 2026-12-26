@@ -13,8 +13,8 @@ import {
 } from './autonomy';
 import { withLocalStorageMap } from '../test/localStorage';
 
-test('normalizeAutonomy accepts only the four canonical levels', () => {
-  assert.deepEqual(AUTONOMY_LEVELS, ['off', 'low', 'medium', 'high']);
+test('normalizeAutonomy accepts only the five canonical levels', () => {
+  assert.deepEqual(AUTONOMY_LEVELS, ['off', 'low', 'medium', 'high', 'bypass']);
   for (const level of AUTONOMY_LEVELS) assert.equal(normalizeAutonomy(level), level);
   assert.equal(normalizeAutonomy('MAX'), undefined);
   assert.equal(normalizeAutonomy(''), undefined);
@@ -37,7 +37,8 @@ test('a corrupt persisted value falls back to the first-run default', () => {
   });
 });
 
-test('only high autonomy allows a mission to start', () => {
+test('only high and bypass autonomy allow a mission to start', () => {
+  assert.equal(missionStartAllowed('bypass'), true);
   assert.equal(missionStartAllowed('high'), true);
   assert.equal(missionStartAllowed('medium'), false);
   assert.equal(missionStartAllowed('low'), false);
@@ -57,14 +58,14 @@ test('permission semantics reset the saved default once and new installs start s
 
 test('a mode names its consequence only where the harness qualifies it', () => {
   for (const level of AUTONOMY_LEVELS) assert.ok(autonomyConsequence('codex', level));
-  // Claude only qualifies Auto, and Droid only Full access.
+  // Claude only qualifies Auto, and Droid qualifies Full access and Bypass permissions.
   assert.deepEqual(
     AUTONOMY_LEVELS.filter((level) => autonomyConsequence('claude', level)),
     ['medium'],
   );
   assert.deepEqual(
     AUTONOMY_LEVELS.filter((level) => autonomyConsequence('droid', level)),
-    ['high'],
+    ['high', 'bypass'],
   );
   for (const level of ['off', 'low'] as const)
     assert.match(autonomyConsequence('devin', level) ?? '', /no mode that asks before edits/);
@@ -78,4 +79,5 @@ test('a mode names its consequence only where the harness qualifies it', () => {
     /commands and other actions still ask/,
   );
   assert.match(autonomyConsequence('opencode', 'high') ?? '', /mode switches still ask/);
+  assert.match(autonomyConsequence('opencode', 'bypass') ?? '', /other tool calls/);
 });

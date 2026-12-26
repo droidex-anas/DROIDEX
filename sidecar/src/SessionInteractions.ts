@@ -404,7 +404,7 @@ export class SessionInteractions {
         ? this.projectGate?.(appSessionId, approval) === 'none'
         : !botRole &&
           liveSession.turn?.typedTurn?.autoFix &&
-          providerSession.autonomy === 'high' &&
+          (providerSession.autonomy === 'high' || providerSession.autonomy === 'bypass') &&
           approval.confirmationType !== COMPUTER_USE_CONFIRMATION;
     if (runs)
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';

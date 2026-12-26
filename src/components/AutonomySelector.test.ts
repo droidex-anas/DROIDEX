@@ -28,3 +28,22 @@ test('the pill shows the confirmed level and its meaning, and a pending change b
   assert.ok(pending.includes('aria-busy="true"'));
   assert.ok(pending.includes('Updating autonomy…'));
 });
+
+test('full access uses warning tone and bypass permissions uses danger tone, with no confirm dialog at rest', () => {
+  const cases = [
+    { value: 'high', tone: 'text-warning' },
+    { value: 'bypass', tone: 'text-danger' },
+  ] as const;
+  for (const { value, tone } of cases) {
+    const html = renderToStaticMarkup(
+      createElement(AutonomySelector, {
+        scope: 'session',
+        value,
+        onSelect: () => undefined,
+      }),
+    );
+    assert.ok(html.includes(AUTONOMY_LABELS[value]));
+    assert.ok(html.includes(tone));
+    assert.ok(!html.includes('role="alertdialog"'));
+  }
+});

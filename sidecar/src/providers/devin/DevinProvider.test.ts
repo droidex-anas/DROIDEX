@@ -307,6 +307,8 @@ test('Devin resumes without replaying load history and applies live mode and mod
   assert.equal(session.autonomy, 'low');
   await raised;
   assert.equal(session.autonomy, 'high');
+  await session.setAutonomy('bypass');
+  assert.equal(session.autonomy, 'bypass');
   await session.setInteractionMode('spec');
   const lowered = session.setAutonomy('medium');
   assert.equal(session.autonomy, 'medium');
@@ -321,7 +323,7 @@ test('Devin resumes without replaying load history and applies live mode and mod
   );
   assert.deepEqual(
     settings.map((request) => request.params?.value),
-    ['accept-edits', 'accept-edits', 'swe-high', 'bypass', 'plan', 'plan', 'smart'],
+    ['accept-edits', 'accept-edits', 'swe-high', 'bypass', 'bypass', 'plan', 'plan', 'smart'],
   );
 });
 

@@ -1153,11 +1153,11 @@ export default function PromptInput({
     appDefault: state.defaultAutonomy,
   });
   // The Design composer keeps only the autonomy control of a chat that is
-  // not at High yet, so the user can still raise it.
+  // not at High or Bypass yet, so the user can still raise it.
+  const activeAutonomy = state.pendingAutonomy?.autonomy ?? activeSession?.autonomy;
   const showsAutonomy =
     !designComposer ||
-    (activeSession !== null &&
-      (state.pendingAutonomy?.autonomy ?? activeSession.autonomy) !== 'high');
+    (activeSession !== null && activeAutonomy !== 'high' && activeAutonomy !== 'bypass');
   const [missionAutonomyGateOpen, setMissionAutonomyGateOpen] = useState(false);
   // The gate's premise is gone once the draft is at High (e.g. raised through
   // the selector while the gate is showing).
@@ -2055,6 +2055,7 @@ export default function PromptInput({
     if (activeSession) {
       return (
         <AutonomySelector
+          key={activeSession.appSessionId}
           placement={`${pickerSide}-start`}
           scope="session"
           provider={activeSession.provider}
@@ -2079,6 +2080,7 @@ export default function PromptInput({
     }
     return (
       <AutonomySelector
+        key="draft"
         placement={`${pickerSide}-start`}
         scope="draft"
         provider={composerProvider}

@@ -254,6 +254,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'low',
     'medium',
     'high',
+    'bypass',
+    'bypass permissions',
     'default autonomy',
   ]),
   e('Configuration', 'Side chats open in', [

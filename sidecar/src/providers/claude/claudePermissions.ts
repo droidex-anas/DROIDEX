@@ -16,7 +16,7 @@ import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcp
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 
 export function claudePermissionMode(autonomy: Autonomy): PermissionMode {
-  if (autonomy === 'high') return 'bypassPermissions';
+  if (autonomy === 'high' || autonomy === 'bypass') return 'bypassPermissions';
   if (autonomy === 'medium') return 'auto';
   if (autonomy === 'low') return 'acceptEdits';
   return 'default';
@@ -106,6 +106,7 @@ export function claudeCanUseTool(
       !isPlanning() &&
       !interactions.requiresApprovalReview?.(kind, { toolName, input }) &&
       (level === 'high' ||
+        level === 'bypass' ||
         (level === 'low' && !options.matchedAskRule && (kind === 'edit' || kind === 'create')))
     );
   };

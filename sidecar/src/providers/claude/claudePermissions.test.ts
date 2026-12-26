@@ -121,13 +121,11 @@ test('Claude Full access asks for Project worker PR comments, including during A
   assert.match(JSON.stringify(await hook('gh pr merge 2')), /"permissionDecision":"deny"/);
 });
 
-test('Claude maps product permission modes to distinct CLI modes', () => {
+test('Claude maps product permission modes to CLI modes, including bypass', () => {
+  const levels: Autonomy[] = ['off', 'low', 'medium', 'high', 'bypass'];
   assert.deepEqual(
-    ['off', 'low', 'medium', 'high'].map((level) => {
-      assert.ok(level === 'off' || level === 'low' || level === 'medium' || level === 'high');
-      return claudePermissionMode(level);
-    }),
-    ['default', 'acceptEdits', 'auto', 'bypassPermissions'],
+    levels.map((level) => claudePermissionMode(level)),
+    ['default', 'acceptEdits', 'auto', 'bypassPermissions', 'bypassPermissions'],
   );
 });
 

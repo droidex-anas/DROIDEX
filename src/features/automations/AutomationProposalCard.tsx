@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { AUTONOMY_LABELS } from '../../lib/autonomy';
 import { toast } from '../../lib/toast';
+import { BypassConfirmDialog } from '../../components/AutonomySelector';
 import { Button } from '../../components/ui/Button';
 import type { TranscriptEvent, AutomationSchedule } from '@droidex/protocol';
 import {
@@ -54,6 +55,7 @@ export function AutomationProposalCard({
   const models = useStoreSelector((state) => state.models);
   const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
   const [confirming, setConfirming] = useState(false);
+  const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
   // Local edits stay on the card until confirm; the server proposal only
   // changes through confirmAutomationProposal, so there is one write path.
   const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
@@ -279,10 +281,26 @@ export function AutomationProposalCard({
                 value={workingDraft.autonomy}
                 ariaLabel="Automation autonomy"
                 onChange={(value) => {
+                  if (value === 'bypass' && workingDraft.autonomy !== 'bypass') {
+                    setConfirmBypassOpen(true);
+                    return;
+                  }
                   updateDraft({ autonomy: value });
                 }}
                 options={AUTOMATION_AUTONOMY_OPTIONS}
               />
+              {confirmBypassOpen && (
+                <BypassConfirmDialog
+                  scope="automation"
+                  onCancel={() => {
+                    setConfirmBypassOpen(false);
+                  }}
+                  onConfirm={() => {
+                    setConfirmBypassOpen(false);
+                    updateDraft({ autonomy: 'bypass' });
+                  }}
+                />
+              )}
             </EditorRow>
             <EditorRow label="Workspace">
               <SelectMenu

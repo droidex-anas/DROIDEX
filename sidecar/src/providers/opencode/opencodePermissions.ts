@@ -65,7 +65,8 @@ export async function openCodePermission(
       return file?.type === 'delete' || file?.action === 'delete';
     });
   const allows = (autonomy: Autonomy) =>
-    acpAutonomyAllows(kind, autonomy) && (!patchDeletes || autonomy === 'high');
+    acpAutonomyAllows(kind, autonomy) &&
+    (!patchDeletes || autonomy === 'high' || autonomy === 'bypass');
   const display =
     mcpTool && args
       ? sessionsToolDisplay(
@@ -85,8 +86,12 @@ export async function openCodePermission(
     detail: display?.detail ?? JSON.stringify(input ?? request.toolCall.title ?? ''),
     signature: acpPermissionSignature('opencode', toolName, request.toolCall),
     ...(mcpTool ? { mcpTools: [permissionTarget(mcpTool, input)] } : {}),
+    // Owned DROIDEX MCP tools stay on the shared policy path so automation_delete,
+    // unattended-run limits, cross-session guards, and Spec gates still apply.
     autoApprove:
-      allows(control.autonomy) && !interactions.requiresApprovalReview?.(kind, request.toolCall),
+      !mcpTool &&
+      allows(control.autonomy) &&
+      !interactions.requiresApprovalReview?.(kind, request.toolCall),
     interactions,
     signal,
   });

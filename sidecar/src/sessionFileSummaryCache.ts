@@ -9,6 +9,7 @@ import {
   botSessionMetadataValid,
 } from '@droidex/protocol';
 
+import { AUTONOMY_LEVELS } from './providers/sessionAutonomy.js';
 import { objectValue, stringValue } from './values.js';
 
 interface PersistedSessionFileSummary {
@@ -97,7 +98,7 @@ function hasRequiredSummaryFields(summary: Record<string, unknown>): boolean {
     oneOf(sessionPurpose, SESSION_PURPOSES) &&
     oneOf(interactionMode, ['auto', 'spec', 'agi']) &&
     oneOf(role, ['primary', 'user']) &&
-    oneOf(autonomy, ['off', 'low', 'medium', 'high']) &&
+    oneOf(autonomy, AUTONOMY_LEVELS) &&
     oneOf(phase, [
       'intake',
       'planning',

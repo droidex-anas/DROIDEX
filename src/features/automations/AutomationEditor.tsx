@@ -1,6 +1,7 @@
 import { WindowBar } from '../../components/ui/WindowBar';
 import { X, ChatText } from '@droidex/icons';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { BypassConfirmDialog } from '../../components/AutonomySelector';
 import { ChipRow } from '../../components/composer/ChipRow';
 import ComposerQuotes from '../../components/composer/ComposerQuotes';
 import { FileCard } from '../../components/composer/FileCard';
@@ -56,6 +57,7 @@ export function AutomationEditor({
   onClose,
 }: AutomationEditorProps) {
   const { draft, pastedTexts } = editor;
+  const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
   const pastes = pastedTexts.filter((pasted) => !pasted.quoted);
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
     draft.schedule,
@@ -246,10 +248,26 @@ export function AutomationEditor({
                     value={draft.autonomy}
                     ariaLabel="Automation autonomy"
                     onChange={(value) => {
+                      if (value === 'bypass' && draft.autonomy !== 'bypass') {
+                        setConfirmBypassOpen(true);
+                        return;
+                      }
                       update('autonomy', value);
                     }}
                     options={AUTOMATION_AUTONOMY_OPTIONS}
                   />
+                  {confirmBypassOpen && (
+                    <BypassConfirmDialog
+                      scope="automation"
+                      onCancel={() => {
+                        setConfirmBypassOpen(false);
+                      }}
+                      onConfirm={() => {
+                        setConfirmBypassOpen(false);
+                        update('autonomy', 'bypass');
+                      }}
+                    />
+                  )}
                 </EditorRow>
                 <EditorRow label="Workspace">
                   <SelectMenu

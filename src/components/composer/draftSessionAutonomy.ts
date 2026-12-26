@@ -10,7 +10,7 @@ export function draftSessionAutonomy({
   override: Autonomy | null;
   appDefault: Autonomy;
 }): Autonomy {
-  // Design iteration should not stop for permission.
-  if (design) return 'high';
+  // Design iteration should not stop for permission; keep bypass if already chosen.
+  if (design) return (override ?? appDefault) === 'bypass' ? 'bypass' : 'high';
   return override ?? appDefault;
 }

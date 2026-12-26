@@ -1406,7 +1406,7 @@ export function mapInteractionMode(mode: SessionInteractionMode): DroidInteracti
 
 export function mapAutonomy(autonomy: Autonomy): AutonomyLevel {
   if (autonomy === 'off' || autonomy === 'low') return AutonomyLevel.Off;
-  if (autonomy === 'high') return AutonomyLevel.High;
+  if (autonomy === 'high' || autonomy === 'bypass') return AutonomyLevel.High;
   return AutonomyLevel.Medium;
 }
 

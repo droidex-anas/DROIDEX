@@ -33,7 +33,7 @@ review and modify without reconstructing your reasoning.
   backend identity and never a renderer key.
 - `session` is the universal runtime concept; `mission` is AGI Mission Control
   behavior only. `auto`, `spec`, and `agi` are interaction modes; `off`, `low`,
-  `medium`, and `high` are independent autonomy levels.
+  `medium`, `high`, and `bypass` are independent autonomy levels.
 - Workers and validators are parent-owned child sessions, not top-level
   navigation sessions. Change cross-process protocol definitions and all
   consumers in the same commit.

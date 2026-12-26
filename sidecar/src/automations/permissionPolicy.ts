@@ -1,4 +1,4 @@
-export type AutomationPermissionAutonomy = 'off' | 'low' | 'medium' | 'high';
+export type AutomationPermissionAutonomy = 'off' | 'low' | 'medium' | 'high' | 'bypass';
 
 /** The single MCP server name DROIDEX registers for automation tools. */
 export const AUTOMATION_MCP_SERVER_NAME = 'droidex-automations';
@@ -60,7 +60,7 @@ export function shouldAutoApproveAutomationTool(
   if (!tool) return false;
   if (ALWAYS_SAFE.has(tool)) return true;
   if (unattended) return false;
-  return autonomy === 'high' && HIGH_AUTONOMY_SAFE.has(tool);
+  return (autonomy === 'high' || autonomy === 'bypass') && HIGH_AUTONOMY_SAFE.has(tool);
 }
 
 export function isAutomationMutationTool(serverName: string, toolName: string): boolean {

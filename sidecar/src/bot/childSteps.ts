@@ -53,7 +53,7 @@ export function allowBotStep(
 ): boolean {
   if (autonomy === 'off' || watchesCi(approval)) return false;
   if (botGate(approval, own) !== 'none') return false;
-  if (autonomy === 'high') return true;
+  if (autonomy === 'high' || autonomy === 'bypass') return true;
   const folders = ownFolders(own).map(canonicalPath);
   return gatePrompts(approval).every(({ toolKind, filePaths = [], cwd }) => {
     if (toolKind !== 'edit' && toolKind !== 'delete') return autonomy === 'medium';
