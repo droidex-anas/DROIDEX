@@ -11,14 +11,18 @@ import { boardHistory, canvasClient as canvas, frameRemovals } from '../canvasCl
 import { canvasMessage } from '../client';
 import type { PreviewRuns } from '../previewRuns';
 import type { PreviewRun } from '../previewRuntime';
-import type { CanvasFrame, CatalogListing, DesignSystemRef, PropPick } from '@droidex/protocol';
+import {
+  CANVAS_LIMITS,
+  type CanvasFrame,
+  type CatalogListing,
+  type DesignSystemRef,
+  type PropPick,
+} from '@droidex/protocol';
 
 /** The size a new frame starts at, before its preview says how much its entry needs. */
 const FIRST_SIZE = { width: 720, height: 560 };
 /** The room around the entry, on each side, once the frame is sized to it. */
 const MARGIN_PX = 32;
-// The sidecar's CANVAS_LIMITS.maxFrameNameLength.
-const MAX_NAME_LENGTH = 120;
 /** A frame builds its first revision before drawing it, which takes seconds. */
 const DRAWN_DEADLINE_MS = 20_000;
 
@@ -43,7 +47,7 @@ export function addHint(add: BoardAdd, entry: string | undefined): string {
 function addedFrameName(entry: string, picks: readonly PropPick[]): string {
   const name =
     picks.length === 0 ? entry : `${entry} (${picks.map((pick) => pick.value).join(', ')})`;
-  return name.slice(0, MAX_NAME_LENGTH);
+  return name.slice(0, CANVAS_LIMITS.maxFrameNameLength);
 }
 
 export function useAddToBoard({

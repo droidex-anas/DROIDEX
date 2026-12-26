@@ -5,7 +5,7 @@
 import { elementName } from './elementPins';
 import type { PickedElement } from './pickedElement';
 import {
-  MAX_FRAME_NAME_LENGTH,
+  CANVAS_LIMITS,
   type CanvasFrame,
   type CreateFramesInput,
   type DesignSystemRef,
@@ -97,7 +97,7 @@ const VARIANT_SUFFIX = / \(Variant (\d+)\)$/;
 
 function variantName(sourceName: string, number: number): string {
   const suffix = ` (Variant ${String(number)})`;
-  return sourceName.slice(0, MAX_FRAME_NAME_LENGTH - suffix.length).trimEnd() + suffix;
+  return sourceName.slice(0, CANVAS_LIMITS.maxFrameNameLength - suffix.length).trimEnd() + suffix;
 }
 
 /** A frame name and its " (Variant N)" suffix, which a shortened label keeps whole. */
