@@ -7,7 +7,6 @@ import type { DroidProfile, Autonomy } from '@droidex/protocol';
 import { normalizeAutonomy } from '../../values.js';
 import type { FactoryRuntime, FactorySession } from '../../DroidRuntime.js';
 import { sessionFilePath } from '../../history.js';
-import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import type { StoredMessageLine } from '../../sessionTranscriptParser.js';
 import {
   asksFirst,
@@ -24,6 +23,7 @@ import {
 import { inQuestionFolder } from '../questionFolder.js';
 import { askDroid } from './droidQuestion.js';
 import { droidInteractionHandlers } from './droidInteractions.js';
+import { limitToRole } from './droidRoleTools.js';
 import { readFactoryUsage } from './factoryUsage.js';
 import { DroidProviderSession, droidSessionOf } from './DroidProviderSession.js';
 import { requireAltDroidModel } from './droidModels.js';
@@ -117,8 +117,7 @@ export class DroidProvider implements Provider {
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
       if (botEnv) await containDroidBotSession(session, botTools);
-      else if (projectRole === 'lead' || projectRole === 'rescue')
-        await removeBuiltInTools(session, projectRole);
+      else await limitToRole(session, projectRole);
       ref.id = appSessionId ?? session.sessionId;
       if (title?.trim()) {
         await session.renameSession({ title: title.trim() }).catch(() => undefined);
@@ -170,16 +169,10 @@ export class DroidProvider implements Provider {
     const session = await this.runtime.loadSession(providerSessionId, {
       cwd,
       mcpServers,
-      ...(() => {
-        const trimmedAppend = sessionAppend;
-        const combined = [
-          sessionPurpose === 'design' ? DESIGN_SESSION_GUIDANCE : undefined,
-          trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
-        ]
-          .filter(Boolean)
-          .join('\n\n');
-        return combined ? { systemPromptAppend: combined } : {};
-      })(),
+      // Passed when empty too, so a chat whose tools are all off loses its old tool guide.
+      systemPromptAppend: [sessionPurpose === 'design' && DESIGN_SESSION_GUIDANCE, sessionAppend]
+        .filter(Boolean)
+        .join('\n\n'),
       droidProfile,
       extraEnv,
       ...(botEnv && { fencedFolder: cwd }),
@@ -202,8 +195,7 @@ export class DroidProvider implements Provider {
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
       if (botEnv) await containDroidBotSession(session, botTools);
-      else if (projectRole === 'lead' || projectRole === 'rescue')
-        await removeBuiltInTools(session, projectRole);
+      else await limitToRole(session, projectRole);
       return providerSession;
     } catch (error) {
       await (providerSession?.close() ?? session.close());
@@ -322,23 +314,4 @@ function droidSessionAppend(systemPromptAppend?: string, outputsDir?: string): s
   ]
     .filter(Boolean)
     .join('\n\n');
-}
-
-// A Project lead works only through its Project tools, and a rescue agent
-// keeps only the built-in tools that read. The built-in set differs by Droid
-// version and model, so it is read from the session. ToolSearch cannot be
-// disabled; with nothing else left it finds nothing.
-//
-// The Project tools are also kept by name: on a slow resume Droid has listed
-// them without source `mcp`, and disabling them leaves the lead with only
-// ToolSearch.
-async function removeBuiltInTools(session: FactorySession, role: 'lead' | 'rescue'): Promise<void> {
-  const tools = await session.listTools();
-  const kept = (tool: (typeof tools)[number]) =>
-    tool.source === 'mcp' ||
-    tool.id.startsWith(`${PROJECT_MCP_SERVER_NAME}__`) ||
-    (role === 'rescue' && tool.category === 'read');
-  await session.updateSettings({
-    disabledToolIds: tools.filter((tool) => !kept(tool)).map((tool) => tool.id),
-  });
 }

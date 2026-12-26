@@ -43,6 +43,7 @@ import { droidexUserDataDir } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
 import { hasCanvas, hasLibrary, withoutSwitchedOff } from './chatMcpServers.js';
 import { mcpSwitches } from './mcpSwitches.js';
+import { launchGuidance, toolGuide } from './toolGuide.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import { isCurrentBotToolSet } from './bot/botMcpServer.js';
 
@@ -86,6 +87,7 @@ import {
 import type {
   DelegatedTurnEnd,
   Provider,
+  ProviderOpenInput,
   ProviderSession,
   SteerOutcome,
 } from './providers/session.js';
@@ -157,7 +159,7 @@ export interface StartedLocalMcpResources {
 }
 
 function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
-  const systemPromptAppend = parts.filter(Boolean).join('\n\n');
+  const systemPromptAppend = launchGuidance(...parts);
   return systemPromptAppend ? { systemPromptAppend } : {};
 }
 
@@ -266,6 +268,8 @@ export interface LiveSession {
   mcpServers: LocalMcpResource[];
   // Running MCP handles reused when compaction swaps the provider session.
   mcpConfigs: McpServerConfig[];
+  /** What its harness was told when it opened, which a compaction's replacement needs again. */
+  readonly told?: Pick<ProviderOpenInput, 'appDesignSystem' | 'systemPromptAppend'>;
   todoDisabled?: boolean;
   compacting?: boolean; // Manual-compaction overlap guard; auto-compaction is separate.
   unsubscribe?: () => void; // Primary provider notification subscription, replaced on swap.
@@ -664,7 +668,7 @@ export class SessionLifecycle {
       appDesignSystem: input.appDesignSystem,
       projectRole: mcp.projectRole,
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
-      ...withGuidance(launchContext?.systemPromptAppend, mcp.guidance),
+      ...withGuidance(launchContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
       extraEnv: input.extraEnv,
       ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       interactionMode: input.interactionMode,
@@ -834,19 +838,18 @@ export class SessionLifecycle {
               provider: launch.kind,
               cwd: appCwd || runtimeCwd,
             });
-      const providerSession = await launch.provider.create(
-        this.buildProviderCreateOptions({
-          ...launch,
-          command,
-          requestedAppSessionId,
-          ref,
-          runtimeCwd,
-          appDesignSystem,
-          launchContext,
-          mcp,
-          extraEnv: workerPorts?.extraEnv ?? launchContext?.extraEnv,
-        }),
-      );
+      const openInput = this.buildProviderCreateOptions({
+        ...launch,
+        command,
+        requestedAppSessionId,
+        ref,
+        runtimeCwd,
+        appDesignSystem,
+        launchContext,
+        mcp,
+        extraEnv: workerPorts?.extraEnv ?? launchContext?.extraEnv,
+      });
+      const providerSession = await launch.provider.create(openInput);
       pendingSession = providerSession;
       const droid = droidSessionOf(providerSession);
       this.requireOpenAdmission();
@@ -877,7 +880,14 @@ export class SessionLifecycle {
       // No first prompt is on its way, so `intake` would hold every delivery back for good.
       if (opensIdle) summary.phase = 'paused';
       ref.id = appSessionId;
-      const liveSession = createLiveSession(summary, providerSession, droid, mcp, workerPorts);
+      const liveSession = createLiveSession(
+        summary,
+        providerSession,
+        droid,
+        mcp,
+        openInput,
+        workerPorts,
+      );
       pendingLiveSession = liveSession;
       const admission = new SessionCreateAdmission(() =>
         this.isLiveRuntimeCurrent(liveSession, providerSession),
@@ -1198,7 +1208,7 @@ export class SessionLifecycle {
       // A resumed Bot session keeps its launch role's scope.
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       appDesignSystem: input.appDesignSystem,
-      ...withGuidance(restoredContext?.systemPromptAppend, mcp.guidance),
+      ...withGuidance(restoredContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),
@@ -1382,20 +1392,18 @@ export class SessionLifecycle {
               provider: kind,
               cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
             });
-      const providerSession = await d.provider(kind).resume(
-        providerSessionId,
-        this.buildProviderResumeOptions({
-          appSessionId,
-          historical,
-          kind,
-          ref,
-          runtimeCwd,
-          appDesignSystem,
-          restoredContext,
-          mcp,
-          extraEnv: workerPorts?.extraEnv ?? restoredContext?.extraEnv,
-        }),
-      );
+      const openInput = this.buildProviderResumeOptions({
+        appSessionId,
+        historical,
+        kind,
+        ref,
+        runtimeCwd,
+        appDesignSystem,
+        restoredContext,
+        mcp,
+        extraEnv: workerPorts?.extraEnv ?? restoredContext?.extraEnv,
+      });
+      const providerSession = await d.provider(kind).resume(providerSessionId, openInput);
       pendingSession = providerSession;
       requireCurrentResume();
       const session = droidSessionOf(providerSession);
@@ -1420,6 +1428,7 @@ export class SessionLifecycle {
         providerSession,
         session,
         mcp,
+        openInput,
         workerPorts,
       );
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
@@ -3432,6 +3441,7 @@ function createLiveSession(
   session: ProviderSession,
   droid: FactorySession | undefined,
   mcp: StartedLocalMcpResources,
+  { appDesignSystem, systemPromptAppend }: NonNullable<LiveSession['told']>,
   workerPorts?: WorkerPortUse,
 ): LiveSession {
   return {
@@ -3444,6 +3454,7 @@ function createLiveSession(
     turn: new PrimaryTurnState(),
     mcpServers: mcp.servers,
     mcpConfigs: mcp.configs,
+    told: { appDesignSystem, systemPromptAppend },
     ...(mcp.mcpChange === undefined ? {} : { mcpChange: mcp.mcpChange }),
     autoCompacting: false,
   };

@@ -37,6 +37,7 @@ export class ClaudeEventMapper {
   // Unpinned sessions learn their model from the main conversation.
   private observedModelId?: string;
   private reportedFastModeUnavailable = false;
+  private failedMcpServers?: string;
   // The uuid of the prompt that opened the turn: where a fork of it cuts.
   private turnId?: string;
   private lastRateLimit?: SDKRateLimitInfo;
@@ -128,6 +129,16 @@ export class ClaudeEventMapper {
     }
   }
 
+  // Each turn opens with the servers' standing. The first is always reported, so
+  // a chat that opens again drops the failures its previous run left on it.
+  private mcpServers(servers: readonly { name: string; status: string }[]): NormalizedEvent[] {
+    const failed = servers.filter(({ status }) => status === 'failed').map(({ name }) => name);
+    const key = failed.join('\n');
+    if (key === this.failedMcpServers) return [];
+    this.failedMcpServers = key;
+    return [{ failedMcpServers: failed }];
+  }
+
   private system(message: Extract<SDKMessage, { type: 'system' }>): NormalizedEvent[] {
     // A local slash command answers through this frame instead of the model loop.
     if (message.subtype === 'local_command_output')
@@ -135,6 +146,7 @@ export class ClaudeEventMapper {
         ...this.settleUnfinishedCalls(),
         ...(message.content ? [{ transcript: this.answerText(message.content, null) }] : []),
       ];
+    if (message.subtype === 'init') return this.mcpServers(message.mcp_servers);
     const fallback = sessionModelFallback(message);
     if (fallback) {
       const to = claudeCatalogModelId(fallback.to, this.models);

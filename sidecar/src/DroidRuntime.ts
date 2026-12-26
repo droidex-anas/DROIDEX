@@ -54,6 +54,7 @@ import type {
 } from '@droidex/protocol';
 import { droidHome } from './droidProfiles.js';
 import { droidMcpOffSettings } from './providers/droid/droidMcpOff.js';
+import { mergeGuidance } from './toolGuide.js';
 import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
@@ -1007,7 +1008,7 @@ export class DroidRuntime implements FactoryRuntime {
     let isFirstHandle = false;
     try {
       isFirstHandle = await host.prepareLoad(sessionId, entry, () => {
-        if (handlers.systemPromptAppend && !host.hasInteractiveHandle(sessionId)) {
+        if (handlers.systemPromptAppend !== undefined && !host.hasInteractiveHandle(sessionId)) {
           ensurePersistedSystemPromptAppend(host.home, sessionId, handlers.systemPromptAppend);
         }
       });
@@ -1622,9 +1623,11 @@ function findProfileSessionFile(sessionsRoot: string, sessionId: string): string
 }
 
 function mergeSystemPromptAppend(existing: unknown, append: string): unknown {
-  if (existing === undefined) return { type: 'preset', preset: 'droid', append };
+  if (existing === undefined)
+    return append ? { type: 'preset', preset: 'droid', append } : undefined;
   if (typeof existing === 'string') {
-    return existing.includes(append) ? undefined : `${existing}\n\n${append}`;
+    const merged = mergeGuidance(existing, append);
+    return merged === existing ? undefined : merged;
   }
   if (
     existing &&
@@ -1637,9 +1640,8 @@ function mergeSystemPromptAppend(existing: unknown, append: string): unknown {
     'append' in existing &&
     typeof existing.append === 'string'
   ) {
-    return existing.append.includes(append)
-      ? undefined
-      : { ...existing, append: `${existing.append}\n\n${append}` };
+    const merged = mergeGuidance(existing.append, append);
+    return merged === existing.append ? undefined : { ...existing, append: merged };
   }
   return undefined;
 }
