@@ -17,6 +17,7 @@ import type {
   NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
+  ProviderKind,
   ProviderMention,
   ResponseFormat,
   ChatOrganizationChange,
@@ -141,6 +142,21 @@ export const switchMcpServers = (
   cwd?: string,
 ) => {
   bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
+};
+/** Every skill the harnesses can load, where `listSkills` is a composer's own harness. */
+export const listEverySkill = (requestId: string, cwd?: string) => {
+  bridge.send({ type: 'mcp.list', requestId, skills: true, ...(cwd ? { cwd } : {}) });
+};
+export const switchSkill = (
+  requestId: string,
+  change: { skillName: string; harnesses: ProviderKind[]; enabled: boolean },
+  cwd?: string,
+) => {
+  bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
+};
+/** Copies the skill in this folder to the one every harness can share. */
+export const shareSkill = (requestId: string, skillPath: string, cwd?: string) => {
+  bridge.send({ type: 'mcp.add', requestId, skillPath, ...(cwd ? { cwd } : {}) });
 };
 export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
   bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });
