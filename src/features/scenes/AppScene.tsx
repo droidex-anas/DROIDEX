@@ -19,7 +19,7 @@ import { Film } from '../../components/ui/Film';
 import { Row } from '../../components/ui/Row';
 import { SPRING, TRANSITION } from '../../lib/motion';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
-import { SceneScale, SceneWindow } from './Devices';
+import { SceneMenuBar, SceneScale, SceneWindow } from './Devices';
 
 type Beat = 'write' | 'sent' | 'read' | 'edit' | 'test' | 'answer' | 'other';
 
@@ -38,7 +38,7 @@ const SCENE = { width: 640, height: 600 };
 const WINDOW = { left: 56, top: 72, width: 720, height: 660 };
 /** What the window's bleed leaves to draw in, sidebar aside. */
 const PANE = { width: 384 };
-const COMPOSER_TOP = 404;
+const COMPOSER_TOP = 393;
 
 const PROMPT = 'The CSV export drops the last row. Find out why and fix it.';
 const TOOLS = [
@@ -70,6 +70,7 @@ export function AppFilm() {
         return (
           <AppWindow
             heading="Chats"
+            title={beat === 'write' ? undefined : CHATS[0].title}
             sidebar={CHATS.map(({ agent, title, until }, index) => {
               const waits = index === 0 && beat === 'write';
               return (
@@ -208,29 +209,39 @@ export function NewChatScene({
 
 function AppWindow({
   heading,
+  title,
   sidebar,
   children,
 }: {
   heading: string;
+  /** The open chat's name, once it has one. */
+  title?: string;
   sidebar: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <SceneScale {...SCENE} max={2}>
-      <SceneWindow className="absolute" style={WINDOW}>
-        <div className="flex h-full">
-          <div className="flex w-48 shrink-0 flex-col bg-surface px-2 pt-2">
-            <BrandMark size={12} className="mx-3 mb-4 text-primary" />
-            <Row icon={<SquarePen />} label="New chat" onClick={noop} />
-            <p className="px-3 pb-1 pt-4 text-label text-muted">{heading}</p>
-            {sidebar}
-          </div>
-          <div className="relative px-6 pt-4" style={PANE}>
+    <>
+      <SceneMenuBar />
+      <SceneScale {...SCENE} max={2}>
+        <SceneWindow
+          className="absolute"
+          style={WINDOW}
+          title={title}
+          sidebar={
+            <>
+              <BrandMark size={12} className="mx-3 mb-4 text-primary" />
+              <Row icon={<SquarePen />} label="New chat" onClick={noop} />
+              <p className="px-3 pb-1 pt-4 text-label text-muted">{heading}</p>
+              {sidebar}
+            </>
+          }
+        >
+          <div className="relative h-full px-6 pt-1" style={PANE}>
             {children}
           </div>
-        </div>
-      </SceneWindow>
-    </SceneScale>
+        </SceneWindow>
+      </SceneScale>
+    </>
   );
 }
 

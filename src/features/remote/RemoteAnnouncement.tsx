@@ -10,7 +10,6 @@ export default function RemoteAnnouncement({ onClose }: { onClose: () => void })
       name="Remote"
       title="Your laptop, from your phone"
       lead="Pair once, then read, answer and start work from any browser. Everything is end-to-end encrypted."
-      sky="teal"
       art={<RemoteFilm />}
       action={
         <Button

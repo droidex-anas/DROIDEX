@@ -57,7 +57,7 @@ Text colours use `text-primary` rather than `text-text`; the colour itself is al
 - **Diffs** use the `diff-*` tokens (the default "soft" style): `diff-add-fg` / `diff-add-bg` / `diff-add-gutter`, the same for `diff-del-*`, and `diff-hunk-*` for hunk headers.
 - **Updates** use `update` with an `on-update` label (white, 6.0:1) in both themes. Outside design work, it is the one solid blue fill in the UI.
 - **Design selection** uses `selection` with an `on-selection` label: a selected frame's outline and size badge on the board, and the Beta tag on the Design switch. Selection written as text, such as a selected frame's name, is `selection-label`. [components/Board.md](components/Board.md) specifies the board's chrome.
-- **Brand colours** `brand-ink`, `brand-paper`, `brand-orange` belong to the mark, the app icon, and marketing surfaces. Don't use them for app chrome or state.
+- **Brand colours** `brand-ink`, `brand-paper`, `brand-orange` belong to the mark, the app icon, marketing surfaces, and the sky behind [announcement](components/Announcement.md) and setup pictures. Don't use them for app chrome or state.
 
 Muted and status text are tuned in code against `active`, the surface they read worst on: light `text-muted` #5f5c59, light `success` #1b6943, light `warning` #884f0d, light `danger` #ab2f28, dark `danger` #d97e76. Each keeps its hue and reaches 4.5:1 on `active`.
 

@@ -1,6 +1,5 @@
-import { useRef, type CSSProperties, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { X } from '@droidex/icons';
-import type { PresenceColor } from '../../lib/themeTokens';
 import { Button } from './Button';
 import { Dialog, DialogTitle } from './Dialog';
 import './announcement.css';
@@ -15,8 +14,6 @@ interface AnnouncementProps {
   action: ReactNode;
   /** The thing itself, over the sky. It is a picture: the words say the same. */
   art: ReactNode;
-  /** The colour of the sky behind it. */
-  sky: PresenceColor;
   onClose: () => void;
 }
 
@@ -24,16 +21,13 @@ interface AnnouncementProps {
  * Shows something new in DROIDEX: the thing itself on top, a few words under it.
  * `Announcements` decides when, and sees to it that it comes only once.
  */
-export function Announcement({ name, title, lead, action, art, sky, onClose }: AnnouncementProps) {
+export function Announcement({ name, title, lead, action, art, onClose }: AnnouncementProps) {
   const wordsRef = useRef<HTMLDivElement>(null);
   return (
     // It opens by itself, so the focus goes to its words and no stray key presses a button.
     <Dialog size="form" onClose={onClose} initialFocusRef={wordsRef}>
       <div className="no-scrollbar relative -m-6 min-h-0 overflow-y-auto rounded-lg">
-        <div
-          className="announcement-sky relative overflow-hidden"
-          style={{ '--sky': `var(--presence-${sky})` } as CSSProperties}
-        >
+        <div className="announcement-sky relative overflow-hidden">
           <div className="absolute inset-0">{art}</div>
         </div>
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-6">

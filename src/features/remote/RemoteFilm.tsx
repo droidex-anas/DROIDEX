@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { Film } from '../../components/ui/Film';
 import { SPRING, TRANSITION } from '../../lib/motion';
-import { ScenePhone, SceneScale, SceneWindow } from '../scenes/Devices';
+import { SceneKeyboard, ScenePhone, SceneScale, SceneWindow } from '../scenes/Devices';
 
 type Beat = 'scan' | 'code' | 'allow' | 'pressed' | 'open' | 'ask' | 'done';
 
@@ -27,11 +27,14 @@ const SCENE = {
 };
 type Shape = keyof typeof SCENE;
 const WINDOW = { left: 28, top: 28, width: 428, height: 340 };
-const PHONE = { right: 28, top: 52, width: 172, height: 372 };
+const PHONE_WIDTH = 178;
+const PHONE = { right: 24, top: 52 };
 /** The part of the laptop's window the phone leaves in view. */
 const IN_VIEW = { width: 272 };
 
 const CODE = ['4', '1', '7', '0', '9', '2'];
+/** When each digit is typed, in seconds into its beat. */
+const typedAt = (index: number) => 0.6 + index * 0.2;
 const EARLIER = 'The export writes every row again. All 42 tests pass.';
 const REQUEST = 'Ship it.';
 const ANSWER = 'Merged. The release is building.';
@@ -59,7 +62,7 @@ export function RemoteFilm({ shape = 'wide' }: { shape?: Shape }) {
 /** The phone on its own, once the request is answered. */
 export function RemotePhone({ className }: { className?: string }) {
   return (
-    <ScenePhone className={className} style={{ width: PHONE.width, height: PHONE.height }}>
+    <ScenePhone width={PHONE_WIDTH} className={className}>
       <PhoneChat beat="done" composerTop={SCENE.tall.composer} />
     </ScenePhone>
   );
@@ -88,7 +91,7 @@ function Scene({ beat, composerTop }: { beat: Beat; composerTop: number }) {
           </AnimatePresence>
         </div>
       </SceneWindow>
-      <ScenePhone className="absolute" style={PHONE}>
+      <ScenePhone width={PHONE_WIDTH} className="absolute" style={PHONE}>
         <AnimatePresence initial={false}>
           <motion.div key={phone.key} {...SWAP} className="absolute inset-0">
             {phone.view}
@@ -213,9 +216,9 @@ export function Camera() {
 
 function CodeScreen() {
   return (
-    <div className="flex h-full flex-col items-center px-3 pt-16 text-center">
+    <div className="flex h-full flex-col items-center px-3 pt-12 text-center">
       <BrandMark size={9} className="text-primary" />
-      <p className="mt-6 text-body-strong text-primary">Enter your code</p>
+      <p className="mt-4 text-body-strong text-primary">Enter your code</p>
       <p className="mt-1 text-caption text-muted">From your authenticator</p>
       <div className="mt-4 flex gap-1">
         {CODE.map((digit, index) => (
@@ -226,13 +229,14 @@ function CodeScreen() {
             <motion.span
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ ...TRANSITION.quick, delay: 0.6 + index * 0.17 }}
+              transition={{ ...TRANSITION.quick, delay: typedAt(index) }}
             >
               {digit}
             </motion.span>
           </span>
         ))}
       </div>
+      <SceneKeyboard presses={CODE.map((key, index) => ({ key, at: typedAt(index) }))} />
     </div>
   );
 }

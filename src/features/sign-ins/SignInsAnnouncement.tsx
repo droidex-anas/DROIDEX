@@ -10,7 +10,6 @@ export default function SignInsAnnouncement({ onClose }: { onClose: () => void }
       name="Passwords & keys"
       title="Agents can use your logins, when you say so"
       lead="Import your sign-ins from Chrome or save a password. Agents ask before they use a saved one, and never get to see it."
-      sky="green"
       art={<SignInsFilm />}
       action={
         <Button

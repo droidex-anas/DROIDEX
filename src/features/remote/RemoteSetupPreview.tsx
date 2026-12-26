@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import type { RemoteProfile } from '../../../packages/remote/src/desktop';
 import { CopyButton, QrTile } from '../../components/RemotePairing';
@@ -192,7 +192,7 @@ export function PhonePreview() {
       inert
       aria-hidden="true"
       className="announcement-sky relative flex flex-1 justify-center overflow-hidden"
-      style={{ '--sky': 'var(--presence-teal)', aspectRatio: 'auto' } as CSSProperties}
+      style={{ aspectRatio: 'auto' }}
     >
       <RemotePhone className="mt-8 shrink-0" />
     </div>

@@ -1,5 +1,5 @@
 import { MotionConfig, motion } from 'framer-motion';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Lock } from '@droidex/icons';
 import { BrandMark } from '../../src/components/BrandMark';
 import { Button, type ButtonProps } from '../../src/components/ui/Button';
@@ -12,8 +12,6 @@ import '../../src/components/ui/announcement.css';
 import { EASE_OUT } from '../../src/lib/motion';
 import { currentDeviceName } from './deviceName';
 import './gates.css';
-
-const SKY = { '--sky': 'var(--presence-teal)' } as CSSProperties;
 
 /** The brand lockup at the top of every Remote and public profile screen. */
 export function GateHeader({ label, children }: { label: string; children?: ReactNode }) {
@@ -70,10 +68,7 @@ export function GateLayout({
         <div className="remote-gate-frame">
           <GateHeader label={label}>{action}</GateHeader>
           {scene && (
-            <div
-              className="remote-gate-stage announcement-sky relative overflow-hidden rounded-lg"
-              style={SKY}
-            >
+            <div className="remote-gate-stage announcement-sky relative overflow-hidden rounded-lg">
               <RemoteScene kind={scene} handle={handle ?? ''} device={device} />
             </div>
           )}

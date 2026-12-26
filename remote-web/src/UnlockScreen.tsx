@@ -1,8 +1,8 @@
 import { useState } from 'react';
+import { ClipboardPaste } from '@droidex/icons';
 import { CODE_LENGTH, CodeField } from '../../src/components/ui/CodeField';
 import { useViewportLayout } from '../../src/hooks/useViewportLayout';
-import { CodeKeypad } from './CodeKeypad';
-import { GateScreen } from './GateLayout';
+import { GateButton, GateScreen } from './GateLayout';
 import type { ConnectionStatus } from './remoteConnection';
 
 /** Asks for a fresh authenticator code before this browser may request the laptop's approval. */
@@ -45,10 +45,27 @@ export function UnlockScreen({
     setPasteHint('');
     if (error) setError('');
   };
+  // Called from the tap itself: browsers read the clipboard only in a gesture.
+  const paste = () => {
+    navigator.clipboard.readText().then(
+      (text) => {
+        const digits = text.replace(/\D/g, '');
+        if (digits.length !== CODE_LENGTH) {
+          setPasteHint('There’s no 6-digit code on the clipboard.');
+          return;
+        }
+        change(digits);
+        unlock(digits);
+      },
+      () => {
+        setPasteHint('Your browser kept the clipboard private. Type the code instead.');
+      },
+    );
+  };
 
   let line = expired
     ? 'It’s been a while. Enter a fresh code from your authenticator app.'
-    : 'Type the 6 digits from your authenticator app.';
+    : 'Paste or type the 6 digits from your authenticator app.';
   if (submitting) line = 'Checking your code…';
   if (pasteHint) line = pasteHint;
   if (error) line = error;
@@ -73,18 +90,19 @@ export function UnlockScreen({
         onComplete={unlock}
         busy={submitting}
         invalid={error !== ''}
-        keypad={touch}
       />
       {touch && (
-        <CodeKeypad
-          value={code}
-          busy={submitting}
-          onChange={(value) => {
-            change(value);
-            if (value.length === CODE_LENGTH) unlock(value);
+        <GateButton
+          icon={ClipboardPaste}
+          disabled={submitting}
+          // Keeps the focus, and with it the keyboard, in the code.
+          onMouseDown={(event) => {
+            event.preventDefault();
           }}
-          onPasteProblem={setPasteHint}
-        />
+          onClick={paste}
+        >
+          Paste code
+        </GateButton>
       )}
     </GateScreen>
   );

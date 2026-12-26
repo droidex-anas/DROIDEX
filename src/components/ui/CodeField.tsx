@@ -18,7 +18,6 @@ export function CodeField({
   busy,
   invalid,
   size = 'md',
-  keypad = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -29,16 +28,14 @@ export function CodeField({
   invalid: boolean;
   /** `lg` is for a screen that asks for nothing else. */
   size?: 'md' | 'lg';
-  /** The screen draws its own keypad, so the field waits for a tap instead of raising the keyboard. */
-  keypad?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
   const activeIndex = Math.min(value.length, CODE_LENGTH - 1);
 
   useEffect(() => {
-    if (invalid && !keypad) inputRef.current?.focus();
-  }, [invalid, keypad]);
+    if (invalid) inputRef.current?.focus();
+  }, [invalid]);
 
   return (
     <motion.div
@@ -54,7 +51,7 @@ export function CodeField({
         // Read-only rather than disabled keeps focus, so a rejected code can be retyped at once.
         readOnly={busy}
         aria-busy={busy || undefined}
-        autoFocus={!keypad}
+        autoFocus
         inputMode="numeric"
         autoComplete="one-time-code"
         pattern="[0-9]*"
@@ -78,7 +75,7 @@ export function CodeField({
       >
         {Array.from({ length: CODE_LENGTH }, (_, index) => {
           const digit = value[index] ?? '';
-          const active = (focused || keypad) && !busy && index === activeIndex;
+          const active = focused && !busy && index === activeIndex;
           const rest = invalid ? 'bg-danger-soft' : 'bg-field';
           return (
             <span

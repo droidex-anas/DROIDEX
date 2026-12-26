@@ -57,7 +57,7 @@ function PairScene() {
           <PairCard />
         </div>
       </SceneWindow>
-      <ScenePhone className="absolute" style={{ inset: '52px 28px 20px 300px' }}>
+      <ScenePhone width={178} className="absolute" style={{ right: 24, top: 36 }}>
         <Camera />
       </ScenePhone>
     </>
@@ -66,7 +66,7 @@ function PairScene() {
 
 function Authenticator({ handle }: { handle: string }) {
   return (
-    <ScenePhone className="absolute" style={{ inset: '36px 134px -236px' }}>
+    <ScenePhone width={232} className="absolute" style={{ left: 134, top: 36 }}>
       <div className="flex flex-col items-center px-4 pt-20 text-center">
         <BrandMark size={16} className="text-primary" />
         {handle && <p className="mt-2 w-full truncate text-body text-muted">@{handle}</p>}
@@ -91,7 +91,7 @@ function TimeLeft() {
         strokeDasharray="68 100"
         strokeLinecap="round"
         transform="rotate(-90 10 10)"
-        className="stroke-presence-teal"
+        className="stroke-presence-amber"
       />
     </svg>
   );
