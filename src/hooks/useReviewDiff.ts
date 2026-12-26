@@ -15,7 +15,6 @@ export interface ReviewFileVersion {
 
 export interface ReviewDiffState {
   files: DiffFile[];
-  base: string | null;
   loadingList: boolean;
   signature: string;
   fileVersions: ReadonlyMap<string, ReviewFileVersion>;
@@ -33,7 +32,6 @@ export function useReviewDiff(
   { appSessionId, since }: DiffBasis = {},
 ): ReviewDiffState {
   const [files, setFiles] = useState<DiffFile[]>([]);
-  const [base, setBase] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
   const [fileVersions, setFileVersions] = useState<ReadonlyMap<string, ReviewFileVersion>>(
     new Map(),
@@ -60,7 +58,6 @@ export function useReviewDiff(
       inFlight.current = false;
       loadedKey.current = null;
       setFiles([]);
-      setBase(null);
       setFileVersions(new Map());
       setLoadingList(false);
       return;
@@ -103,7 +100,6 @@ export function useReviewDiff(
             ]),
           ),
         );
-        setBase(res.base);
         loadedKey.current = key;
         inFlight.current = false;
         if (isFirstLoad) setLoadingList(false);
@@ -148,7 +144,6 @@ export function useReviewDiff(
 
   return {
     files,
-    base,
     loadingList: loadingList || !listSettled,
     signature,
     fileVersions,
