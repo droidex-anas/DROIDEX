@@ -271,17 +271,9 @@ function classifyStoredSession(
       missionId: missionControlId,
     };
   }
-  if (mode === 'spec') {
-    return {
-      sessionPurpose: 'chat',
-      interactionMode: 'spec',
-      role: 'primary',
-      missionId: undefined,
-    };
-  }
   return {
     sessionPurpose: 'chat',
-    interactionMode: mode === 'agi' ? 'agi' : 'auto',
+    interactionMode: mode === 'spec' || mode === 'agi' ? mode : 'auto',
     role: 'primary',
     missionId: undefined,
   };
