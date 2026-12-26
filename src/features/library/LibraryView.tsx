@@ -11,7 +11,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { toast } from '../../lib/toast';
 import { deleteLibraryArtifact, readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
 import { useStoreApi } from '../../hooks/useStore';
-import { removeUnusedDoc } from './removeUnusedDoc';
+import { removeUnusedArtifact } from './removeUnusedArtifact';
 import { useLibrary } from './useLibrary';
 import { useMemoryActions } from './useMemoryActions';
 import { ArtifactsSection } from './ArtifactsSection';
@@ -92,7 +92,7 @@ export function LibraryView({
   const { getState } = useStoreApi();
   useEffect(() => {
     if (!openArtifactId) return;
-    return () => void removeUnusedDoc(openArtifactId, getState);
+    return () => void removeUnusedArtifact(openArtifactId, getState);
   }, [openArtifactId, getState]);
 
   const snapshotArtifact = useMemo(
