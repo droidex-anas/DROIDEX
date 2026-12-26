@@ -2,21 +2,15 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { watch, type FSWatcher } from 'node:fs';
 import { isRecord } from '@droidex/protocol';
 
-import { DroidSettingsIngest, type DroidSettingsReconcileResult } from './DroidSettingsIngest.js';
-import {
-  OpenCodeIngest,
-  openCodeDataRoots,
-  type OpenCodeReconcileResult,
-} from './OpenCodeIngest.js';
+import type { RemoteUsageSync, UsageSyncState } from '../../../packages/remote/src/usage.js';
+import { DroidSettingsIngest } from './DroidSettingsIngest.js';
+import { OpenCodeIngest, openCodeDataRoots } from './OpenCodeIngest.js';
 import { UsageDatabase } from './UsageDatabase.js';
-import { UsageIngest, type UsageReconcileResult, type UsageSourceRoot } from './UsageIngest.js';
+import { UsageIngest, type UsageSourceRoot } from './UsageIngest.js';
 import {
   serializeUsageWorkerError,
-  type UsageSyncState,
-  type UsageSyncStatus,
   type UsageWorkerData,
   type UsageWorkerEnvelope,
-  type UsageWorkerReconcileResult,
   type UsageWorkerResponse,
 } from './UsageWorkerProtocol.js';
 
@@ -30,7 +24,7 @@ const database = new UsageDatabase({
   databasePath: data.databasePath,
   ...(data.timeZone ? { timeZone: data.timeZone } : {}),
 });
-const sourceState: UsageSyncStatus['sources'] = {
+const sourceState: RemoteUsageSync['sources'] = {
   jsonl: 'indexing',
   openCode: 'indexing',
   droid: 'indexing',
@@ -39,16 +33,7 @@ let closed = false;
 let jsonlReady = false;
 let jsonlBackground: Promise<void> | null = null;
 let jsonlRetryTimer: NodeJS.Timeout | null = null;
-let openCodeBackground: Promise<void> | null = null;
-let openCodeInFlight: Promise<OpenCodeReconcileResult> | null = null;
-let openCodeTimer: NodeJS.Timeout | null = null;
-let openCodeWakeTimer: NodeJS.Timeout | null = null;
-let openCodeWakeGeneration = 0;
 const openCodeWatchers = new Map<string, FSWatcher>();
-let droidBackground: Promise<void> | null = null;
-let droidInFlight: Promise<DroidSettingsReconcileResult> | null = null;
-let droidTimer: NodeJS.Timeout | null = null;
-let droidWakeGeneration = 0;
 
 const ingest = new UsageIngest({
   database,
@@ -68,13 +53,21 @@ const openCode = new OpenCodeIngest({
 const droid = new DroidSettingsIngest({
   store: database,
   ...(data.droidSettingsRoots ? { roots: data.droidSettingsRoots } : {}),
-  onDirty: wakeDroid,
+  onDirty: () => {
+    droidDrain.wake(0);
+  },
 });
+const openCodeDrain = sourceDrain('openCode', async () => {
+  ensureOpenCodeWatchers();
+  const { backlog, unavailableSources } = await openCode.reconcile();
+  return { backlog, retrySoon: unavailableSources > 0 };
+});
+const droidDrain = sourceDrain('droid', () => droid.reconcile());
 let tail = Promise.resolve();
 
 startJsonl();
-startOpenCodeDrain();
-startDroidDrain();
+openCodeDrain.start();
+droidDrain.start();
 
 parentPort.on('message', (envelope: UsageWorkerEnvelope) => {
   tail = tail.then(
@@ -95,10 +88,6 @@ async function handle(envelope: UsageWorkerEnvelope): Promise<void> {
       reply(replyPort, { ok: true, value: { closed: true } });
       return;
     }
-    if (request.type === 'reconcile') {
-      reply(replyPort, { ok: true, value: await reconcileOnce() });
-      return;
-    }
     if (request.type === 'record-droidex-sessions') {
       reply(replyPort, { ok: true, value: database.recordDroidexSessions(request.ids) });
       return;
@@ -110,27 +99,6 @@ async function handle(envelope: UsageWorkerEnvelope): Promise<void> {
   } catch (error) {
     reply(replyPort, serializeUsageWorkerError(error));
   }
-}
-
-async function reconcileOnce(): Promise<UsageWorkerReconcileResult> {
-  const results = await Promise.allSettled([
-    reconcileJsonl(),
-    reconcileOpenCode(),
-    reconcileDroid(),
-  ] as const);
-  const [jsonl, openCodeResult, droidResult] = results;
-  if (
-    jsonl.status === 'rejected' ||
-    openCodeResult.status === 'rejected' ||
-    droidResult.status === 'rejected'
-  ) {
-    throw new Error('One or more usage sources failed to reconcile.');
-  }
-  return {
-    jsonl: jsonl.value,
-    openCode: openCodeResult.value,
-    droidSettings: droidResult.value,
-  };
 }
 
 function startJsonl(): void {
@@ -154,65 +122,85 @@ function startJsonl(): void {
   jsonlBackground = operation;
 }
 
-async function reconcileJsonl(): Promise<UsageReconcileResult> {
-  try {
-    const result = await ingest.reconcile();
-    if (jsonlReady) sourceState.jsonl = 'ready';
-    else {
-      sourceState.jsonl = 'indexing';
-      startJsonl();
-    }
-    return result;
-  } catch (error) {
-    sourceFailed('jsonl');
-    scheduleJsonlRetry();
-    throw error;
-  }
-}
-
 function scheduleJsonlRetry(): void {
   if (closed || jsonlRetryTimer) return;
   jsonlRetryTimer = setTimeout(() => {
     jsonlRetryTimer = null;
-    if (jsonlReady) void reconcileJsonl().catch(() => undefined);
+    if (jsonlReady) retryJsonl();
     else startJsonl();
   }, RETRY_DELAY_MS);
   jsonlRetryTimer.unref();
 }
 
-function startOpenCodeDrain(): void {
-  if (closed || openCodeBackground) return;
-  if (openCodeWakeTimer) clearTimeout(openCodeWakeTimer);
-  openCodeWakeTimer = null;
-  clearOpenCodeTimer();
-  const operation = drainOpenCode().finally(() => {
-    if (openCodeBackground === operation) openCodeBackground = null;
+function retryJsonl(): void {
+  void ingest.reconcile().catch(() => {
+    sourceFailed('jsonl');
+    scheduleJsonlRetry();
   });
-  openCodeBackground = operation;
 }
 
-async function drainOpenCode(): Promise<void> {
-  ensureOpenCodeWatchers();
-  try {
-    let result: OpenCodeReconcileResult;
-    let more: boolean;
-    do {
-      const wakeAtStart = openCodeWakeGeneration;
-      result = await openCodePass();
-      more = result.backlog || wakeAtStart !== openCodeWakeGeneration;
-      if (more && !closed) {
-        sourceState.openCode = 'indexing';
-        await yieldToEventLoop();
-      }
-    } while (more && !closed);
-    if (!closed) {
-      sourceState.openCode = 'ready';
-      scheduleOpenCode(IDLE_RECONCILE_DELAY_MS);
-    }
-  } catch {
-    sourceFailed('openCode');
-    scheduleOpenCode(RETRY_DELAY_MS);
+/** Reconciles one source until its backlog is gone, then again when it changes or time passes. */
+function sourceDrain(
+  source: 'openCode' | 'droid',
+  reconcile: () => Promise<{ backlog: boolean; retrySoon?: boolean }>,
+) {
+  let running: Promise<void> | null = null;
+  let timer: NodeJS.Timeout | undefined;
+  let wakeScheduled = false;
+  let wakes = 0;
+
+  function start(): void {
+    if (closed || running) return;
+    clearTimeout(timer);
+    wakeScheduled = false;
+    running = drain().finally(() => {
+      running = null;
+    });
   }
+
+  async function drain(): Promise<void> {
+    try {
+      let more: boolean;
+      let retrySoon: boolean | undefined;
+      do {
+        const wakesAtStart = wakes;
+        const pass = await reconcile();
+        retrySoon = pass.retrySoon;
+        more = pass.backlog || wakes !== wakesAtStart;
+        if (more && !closed) {
+          sourceState[source] = 'indexing';
+          await yieldToEventLoop();
+        }
+      } while (more && !closed);
+      if (closed) return;
+      sourceState[source] = 'ready';
+      schedule(retrySoon ? RETRY_DELAY_MS : IDLE_RECONCILE_DELAY_MS);
+    } catch {
+      sourceFailed(source);
+      schedule(RETRY_DELAY_MS);
+    }
+  }
+
+  function schedule(delayMs: number): void {
+    if (closed) return;
+    clearTimeout(timer);
+    timer = setTimeout(start, delayMs);
+    timer.unref();
+  }
+
+  return {
+    start,
+    wake(delayMs: number): void {
+      wakes += 1;
+      if (running || wakeScheduled) return;
+      wakeScheduled = true;
+      schedule(delayMs);
+    },
+    async close(): Promise<void> {
+      clearTimeout(timer);
+      await running;
+    },
+  };
 }
 
 function ensureOpenCodeWatchers(): void {
@@ -221,14 +209,7 @@ function ensureOpenCodeWatchers(): void {
     try {
       const watcher = watch(root, (_event, filename) => {
         if (filename && !/\.db(?:-wal|-shm)?$/.test(filename)) return;
-        openCodeWakeGeneration += 1;
-        if (openCodeBackground || openCodeWakeTimer) return;
-        clearOpenCodeTimer();
-        openCodeWakeTimer = setTimeout(() => {
-          openCodeWakeTimer = null;
-          startOpenCodeDrain();
-        }, 250);
-        openCodeWakeTimer.unref();
+        openCodeDrain.wake(250);
       });
       watcher.unref();
       watcher.on('error', () => {
@@ -242,131 +223,13 @@ function ensureOpenCodeWatchers(): void {
   }
 }
 
-async function reconcileOpenCode(): Promise<OpenCodeReconcileResult> {
-  try {
-    const result = await openCodePass();
-    if (result.backlog) {
-      sourceState.openCode = 'indexing';
-      startOpenCodeDrain();
-    } else {
-      sourceState.openCode = 'ready';
-      scheduleOpenCode(IDLE_RECONCILE_DELAY_MS);
-    }
-    return result;
-  } catch (error) {
-    sourceFailed('openCode');
-    scheduleOpenCode(RETRY_DELAY_MS);
-    throw error;
-  }
-}
-
-function openCodePass(): Promise<OpenCodeReconcileResult> {
-  if (closed) return Promise.reject(new Error('Usage worker is closed.'));
-  if (openCodeInFlight) return openCodeInFlight;
-  clearOpenCodeTimer();
-  const operation = openCode.reconcile().finally(() => {
-    if (openCodeInFlight === operation) openCodeInFlight = null;
-  });
-  openCodeInFlight = operation;
-  return operation;
-}
-
-function scheduleOpenCode(delayMs: number): void {
-  if (closed || openCodeTimer) return;
-  openCodeTimer = setTimeout(() => {
-    openCodeTimer = null;
-    startOpenCodeDrain();
-  }, delayMs);
-  openCodeTimer.unref();
-}
-
-function startDroidDrain(): void {
-  if (closed || droidBackground) return;
-  clearDroidTimer();
-  const operation = drainDroid().finally(() => {
-    if (droidBackground === operation) droidBackground = null;
-  });
-  droidBackground = operation;
-}
-
-async function drainDroid(): Promise<void> {
-  try {
-    let result: DroidSettingsReconcileResult;
-    let more: boolean;
-    do {
-      const wakeAtStart = droidWakeGeneration;
-      result = await droidPass();
-      more = result.backlog || droidWasWoken(wakeAtStart);
-      if (more && !closed) {
-        sourceState.droid = 'indexing';
-        await yieldToEventLoop();
-      }
-    } while (more && !closed);
-    if (!closed) {
-      sourceState.droid = 'ready';
-      scheduleDroid(IDLE_RECONCILE_DELAY_MS);
-    }
-  } catch {
-    sourceFailed('droid');
-    scheduleDroid(RETRY_DELAY_MS);
-  }
-}
-
-function wakeDroid(): void {
-  if (closed) return;
-  droidWakeGeneration += 1;
-  startDroidDrain();
-}
-
-function droidWasWoken(generation: number): boolean {
-  return generation !== droidWakeGeneration;
-}
-
-async function reconcileDroid(): Promise<DroidSettingsReconcileResult> {
-  try {
-    const result = await droidPass();
-    if (result.backlog) {
-      sourceState.droid = 'indexing';
-      startDroidDrain();
-    } else {
-      sourceState.droid = 'ready';
-      scheduleDroid(IDLE_RECONCILE_DELAY_MS);
-    }
-    return result;
-  } catch (error) {
-    sourceFailed('droid');
-    scheduleDroid(RETRY_DELAY_MS);
-    throw error;
-  }
-}
-
-function droidPass(): Promise<DroidSettingsReconcileResult> {
-  if (closed) return Promise.reject(new Error('Usage worker is closed.'));
-  if (droidInFlight) return droidInFlight;
-  clearDroidTimer();
-  const operation = droid.reconcile().finally(() => {
-    if (droidInFlight === operation) droidInFlight = null;
-  });
-  droidInFlight = operation;
-  return operation;
-}
-
-function scheduleDroid(delayMs: number): void {
-  if (closed || droidTimer) return;
-  droidTimer = setTimeout(() => {
-    droidTimer = null;
-    startDroidDrain();
-  }, delayMs);
-  droidTimer.unref();
-}
-
-function sourceFailed(source: keyof UsageSyncStatus['sources']): void {
+function sourceFailed(source: keyof RemoteUsageSync['sources']): void {
   if (closed) return;
   sourceState[source] = 'error';
   console.error(`Usage ${source} reconciliation failed.`);
 }
 
-function syncStatus(): UsageSyncStatus {
+function syncStatus(): RemoteUsageSync {
   const sources = { ...sourceState };
   return {
     status: overallStatus(Object.values(sources)),
@@ -383,19 +246,13 @@ async function close(): Promise<void> {
   if (closed) return;
   closed = true;
   clearJsonlTimer();
-  clearOpenCodeTimer();
-  if (openCodeWakeTimer) clearTimeout(openCodeWakeTimer);
-  openCodeWakeTimer = null;
-  clearDroidTimer();
   for (const watcher of openCodeWatchers.values()) watcher.close();
   openCodeWatchers.clear();
   await Promise.allSettled([
     ingest.close(),
     jsonlBackground,
-    openCodeBackground,
-    openCodeInFlight,
-    droidBackground,
-    droidInFlight,
+    openCodeDrain.close(),
+    droidDrain.close(),
   ]);
   droid.close();
   database.close();
@@ -405,18 +262,6 @@ function clearJsonlTimer(): void {
   if (!jsonlRetryTimer) return;
   clearTimeout(jsonlRetryTimer);
   jsonlRetryTimer = null;
-}
-
-function clearOpenCodeTimer(): void {
-  if (!openCodeTimer) return;
-  clearTimeout(openCodeTimer);
-  openCodeTimer = null;
-}
-
-function clearDroidTimer(): void {
-  if (!droidTimer) return;
-  clearTimeout(droidTimer);
-  droidTimer = null;
 }
 
 function yieldToEventLoop(): Promise<void> {

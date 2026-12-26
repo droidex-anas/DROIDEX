@@ -3,7 +3,6 @@ import { MessageChannel, Worker, type MessagePort, type WorkerOptions } from 'no
 import {
   type UsageWorkerData,
   type UsageWorkerEnvelope,
-  type UsageWorkerReconcileResult,
   type UsageWorkerRequest,
   type UsageWorkerResponse,
   type UsageWorkerSnapshot,
@@ -46,10 +45,6 @@ export class UsageWorkerClient {
 
   async snapshot(): Promise<UsageWorkerSnapshot> {
     return await this.call<UsageWorkerSnapshot>({ type: 'snapshot' });
-  }
-
-  async reconcile(): Promise<UsageWorkerReconcileResult> {
-    return await this.call<UsageWorkerReconcileResult>({ type: 'reconcile' });
   }
 
   async recordDroidexSessions(ids: readonly string[]): Promise<{ insertedSessions: number }> {
