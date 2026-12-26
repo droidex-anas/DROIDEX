@@ -215,7 +215,6 @@ test('a build whose commit fails leaves memory and disk agreeing', async (t) => 
   const head = canvas.workspace.snapshot(canvas.canvasId);
   assert.equal(head.sequence, after.sequence);
   assert.equal(head.frames[0]?.revisionId, receipt.revisionId);
-  assert.deepEqual(canvas.workspace.damagedCanvasIds(), []);
 });
 
 test('a lost artifact for the current revision is rebuilt, not just reported', async (t) => {

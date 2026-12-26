@@ -79,7 +79,7 @@ test('history pages committed revisions newest first with safe authors and pinne
   };
   canvas.scopes.register(agent);
   const second = await canvas.write('two', first.revisionId, { 'main.tsx': 'two' }, [], agent);
-  await workspace.arrange(scope, {
+  await workspace.frameEdits.arrange(scope, {
     mutationId: 'move',
     frames: [
       { designId, expectedLayoutVersion: 0, rect: { x: 100, y: 0, width: 720, height: 720 } },
@@ -344,7 +344,7 @@ test('a removed design refuses history and switching until Undo brings its histo
   const canvas = await harness(t);
   const { workspace, scope, canvasId, designId } = canvas;
   const revision = await canvas.write('one', null, { 'main.tsx': 'one' });
-  const { undoId } = await workspace.removeFrames(scope, 'remove', [designId]);
+  const { undoId } = await workspace.frameEdits.removeFrames(scope, 'remove', [designId]);
   const input = {
     mutationId: 'switch',
     designId,
@@ -356,7 +356,7 @@ test('a removed design refuses history and switching until Undo brings its histo
   });
   await assert.rejects(workspace.switchRevision(scope, input), { code: 'not_found' });
   assert.deepEqual(await readdir(join(canvas.root, canvasId, 'revisions')), [revision.revisionId]);
-  await workspace.undoRemoval(scope, 'undo', undoId);
+  await workspace.frameEdits.undoRemoval(scope, 'undo', undoId);
   assert.deepEqual(
     (await workspace.history.listRevisions(canvasId, designId, { limit: 50 })).map(
       (entry) => entry.revisionId,
