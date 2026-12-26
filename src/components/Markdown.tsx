@@ -39,6 +39,7 @@ import { TranscriptImage } from './media/TranscriptImage';
 import { ImageStrip, type StripPicture } from './media/ImageStrip';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
 import { localImageFilePath } from '../lib/localImage';
+import { headingSlug } from '../lib/markdownHeadings';
 import {
   markdownFileLinkPath,
   markdownImageReference,
@@ -51,15 +52,6 @@ import {
   useProseWorkspaceRoot,
 } from './transcript/ProseFileLink';
 import { cachedMarkdownOutputTree, type MarkdownOutputVariant } from '../lib/markdownOutputCache';
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/[\s_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
 
 function reactText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
@@ -81,8 +73,6 @@ const isSvgLang = (className?: string) => hasLanguage(className, 'svg');
 const isMermaidLang = (className?: string) => hasLanguage(className, 'mermaid');
 const isAppLang = (className?: string) => hasLanguage(className, 'app');
 
-// The GitHub Markdown parser marks task-list nodes with these classes; reading them off the
-// hast element keeps the presentation driven by the parsed markdown.
 // "lines 42-46" for a citation that carries `:42-46` or `#L42-L46`.
 function fileLinkLines(href: string): string | null {
   const match = /(?::|#L)(\d+)(?:-L?(\d+))?(?::\d+)?$/.exec(href);
@@ -117,6 +107,8 @@ function withoutLeadingSeparator(children: ReactNode): ReactNode {
   return [first, (second as string).replace(/^\s*(?::|[–—-](?=\s))\s*/, ''), ...rest];
 }
 
+// The GitHub Markdown parser marks task-list nodes with these classes; reading them off the
+// hast element keeps the presentation driven by the parsed markdown.
 function hastClassNames(node: { properties?: { className?: unknown } } | undefined): string[] {
   const names = node?.properties?.className;
   if (Array.isArray(names)) return names.map(String);
@@ -273,12 +265,6 @@ function MarkdownAnchor({
   if (linkedImage) return <>{children}</>;
   const appLink = destination === undefined ? null : parseAppLink(destination);
   if (appLink) return AppLinkTag ? <AppLinkTag link={appLink}>{children}</AppLinkTag> : children;
-  // The site's mark leads the link so a list of sources can be scanned by
-  // where they point. A bare URL that names its own page — a pull request,
-  // an issue — shows that name instead, with its page in the hover card; a
-  // link the author titled keeps their title. Links read by colour and
-  // underline on hover; a bare URL may break anywhere, so it starts beside
-  // its mark instead of leaving the mark alone on the line above.
   if (localFilePath && onOpenReviewFile && href !== undefined) {
     const lines = fileLinkLines(href);
     return (
@@ -297,6 +283,12 @@ function MarkdownAnchor({
       </a>
     );
   }
+  // The site's mark leads the link so a list of sources can be scanned by
+  // where they point. A bare URL that names its own page (a pull request,
+  // an issue) shows that name instead, with its page in the hover card; a
+  // link the author titled keeps their title. Links read by colour and
+  // underline on hover; a bare URL may break anywhere, so it starts beside
+  // its mark instead of leaving the mark alone on the line above.
   const link = href === undefined ? null : describeLink(href);
   const textIsUrl = href !== undefined && linkTextIsUrl(reactText(children), href);
   const named = textIsUrl && link?.label != null;
@@ -365,60 +357,37 @@ function createMarkdownComponents(specMode: boolean): Components {
     'pr-ref': PullRequestRef,
     // Headings read as structure, not as bold text: the type ladder from
     // docs/design-system/rules.md with air above each level.
-    h1: ({ children }) => {
-      const id = slugify(reactText(children));
-      return specMode ? (
-        <h1 id={id} className="text-heading text-primary mt-10 first:mt-0 mb-4 scroll-mt-8">
-          {children}
-        </h1>
-      ) : (
-        <h1 id={id} className="text-heading text-primary mt-6 first:mt-0 mb-2 scroll-mt-8">
-          {children}
-        </h1>
-      );
-    },
-    h2: ({ children }) => {
-      const id = slugify(reactText(children));
-      return specMode ? (
-        <h2
-          id={id}
-          className="text-prose font-semibold text-primary mt-7 first:mt-0 mb-2.5 scroll-mt-8"
-        >
-          {children}
-        </h2>
-      ) : (
-        <h2
-          id={id}
-          className="text-prose font-semibold text-primary mt-5 first:mt-0 mb-1.5 scroll-mt-8"
-        >
-          {children}
-        </h2>
-      );
-    },
-    h3: ({ children }) => {
-      const id = slugify(reactText(children));
-      return specMode ? (
-        <h3
-          id={id}
-          className="text-prose font-semibold text-secondary mt-5 first:mt-0 mb-2 scroll-mt-8"
-        >
-          {children}
-        </h3>
-      ) : (
-        <h3
-          id={id}
-          className="text-prose font-semibold text-secondary mt-4 first:mt-0 mb-1 scroll-mt-8"
-        >
-          {children}
-        </h3>
-      );
-    },
-    h4: ({ children }) =>
-      specMode ? (
-        <h4 className="text-prose font-medium text-secondary mt-4 first:mt-0 mb-1.5">{children}</h4>
-      ) : (
-        <h4 className="text-prose font-medium text-secondary mt-3.5 first:mt-0 mb-1">{children}</h4>
-      ),
+    h1: ({ children }) => (
+      <h1
+        id={headingSlug(reactText(children))}
+        className={`text-heading text-primary first:mt-0 scroll-mt-8 ${specMode ? 'mt-10 mb-4' : 'mt-6 mb-2'}`}
+      >
+        {children}
+      </h1>
+    ),
+    h2: ({ children }) => (
+      <h2
+        id={headingSlug(reactText(children))}
+        className={`text-prose font-semibold text-primary first:mt-0 scroll-mt-8 ${specMode ? 'mt-7 mb-2.5' : 'mt-5 mb-1.5'}`}
+      >
+        {children}
+      </h2>
+    ),
+    h3: ({ children }) => (
+      <h3
+        id={headingSlug(reactText(children))}
+        className={`text-prose font-semibold text-secondary first:mt-0 scroll-mt-8 ${specMode ? 'mt-5 mb-2' : 'mt-4 mb-1'}`}
+      >
+        {children}
+      </h3>
+    ),
+    h4: ({ children }) => (
+      <h4
+        className={`text-prose font-medium text-secondary first:mt-0 ${specMode ? 'mt-4 mb-1.5' : 'mt-3.5 mb-1'}`}
+      >
+        {children}
+      </h4>
+    ),
     h5: ({ children }) => (
       <h5 className="text-prose font-medium text-secondary mt-3 first:mt-0 mb-1">{children}</h5>
     ),
@@ -625,18 +594,18 @@ function MarkdownImpl({
   buildingAppBlocks?: boolean;
   cutOffAppBlocks?: boolean;
 }) {
-  const fenceOptions = markdownFenceOptions(children, {
-    allowGeneratedContent,
-    buildingAppBlocks,
-    cutOffAppBlocks,
-  });
-  const variant = { specMode, breaks: authored, allowImages };
-  const output = cachedMarkdownOutputTree(children, variant, () =>
-    renderMarkdownOutput(children, variant),
-  );
+  const flags = { allowGeneratedContent, buildingAppBlocks, cutOffAppBlocks };
   const tree = (
     <div className={markdownShellClass(specMode)}>
-      <FenceOptionsContext.Provider value={fenceOptions}>{output}</FenceOptionsContext.Provider>
+      <MarkdownTree
+        specMode={specMode}
+        fenceOptions={markdownFenceOptions(children, flags)}
+        allowImages={allowImages}
+        breaks={authored}
+        cacheOutput
+      >
+        {children}
+      </MarkdownTree>
     </div>
   );
   // Text the user typed names files they already have in front of them, so a

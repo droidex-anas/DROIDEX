@@ -12,13 +12,6 @@ interface DocViewPreferences {
   width: DocPageWidth;
 }
 
-export interface MarkdownHeadingItem {
-  line: number;
-  level: 1 | 2 | 3;
-  text: string;
-  slug: string;
-}
-
 const STORAGE_KEY = 'droidex:doc-view-prefs';
 
 const DEFAULT_PREFS: DocViewPreferences = {
@@ -139,37 +132,4 @@ export function useDocPreferences() {
       updatePrefs({ fontStyle });
     },
   };
-}
-
-function slugifyHeading(text: string): string {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/[\s_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-export function extractMarkdownHeadings(markdown: string): MarkdownHeadingItem[] {
-  const result: MarkdownHeadingItem[] = [];
-  const lines = markdown.split('\n');
-  let inFence = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^\s*(`{3,}|~{3,})/.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    const match = /^(#{1,3})\s+(.+?)\s*#*$/.exec(line);
-    if (!match) continue;
-    const text = match[2];
-    result.push({
-      line: i + 1,
-      level: match[1].length as 1 | 2 | 3,
-      text,
-      slug: slugifyHeading(text),
-    });
-  }
-  return result;
 }
