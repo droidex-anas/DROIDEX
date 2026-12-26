@@ -31,6 +31,7 @@ import {
   effectiveConfig,
   executionRuleFiles,
   outsideServersOff,
+  skillsOff,
   type AppServerClient,
   type CodexConfig,
 } from './appServer.js';
@@ -371,6 +372,7 @@ export class CodexSession implements ProviderSession {
     // Given again on resume too: Codex applies config overrides per load.
     const threadConfig = {
       ...outsideServersOff(config, contained, this.cwd).config,
+      ...skillsOff(this.cwd),
       ...(botRole ? BOT_THREAD_CONFIG : {}),
     };
     const settings = {

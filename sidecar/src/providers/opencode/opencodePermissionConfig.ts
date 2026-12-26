@@ -3,6 +3,7 @@ import { BOT_AGENT_SERVERS, BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.j
 import { childEnv } from '../../childEnv.js';
 import { openCodeServers } from './opencodeMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
+import { skillSwitches } from '../../skills/skillSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
 type Effect = 'allow' | 'ask' | 'deny';
@@ -106,9 +107,12 @@ function v1Permissions(rules: Rule[], inherited: unknown) {
     execute: 'deny',
   };
   for (const { action, resource, effect } of rules) {
-    if (action === 'read') {
-      const read = permissions.read;
-      permissions.read = { ...(isJsonObject(read) ? read : {}), [resource]: effect };
+    if (action === 'read' || action === 'skill') {
+      const known = permissions[action];
+      permissions[action] = {
+        ...(isJsonObject(known) ? known : { '*': known ?? fallback }),
+        [resource]: effect,
+      };
     } else permissions[action] = effect;
   }
   return permissions;
@@ -157,7 +161,11 @@ export function openCodeEnvironment(
 
   const config = mergeJson(existingContent ?? {}, SESSION_CONFIG);
   config.default_agent = 'build';
-  const rules = policies[policy];
+  // OpenCode leaves a skill it may not load out of the list the model gets.
+  const skillsOff = skillSwitches
+    .offFor('opencode', cwd)
+    .map((name) => rule('skill', 'deny', name));
+  const rules = [...policies[policy], ...skillsOff];
   const v1 = /^[01]\.\d+\.\d+/.test(version ?? '');
   const mcp = config.mcp;
   config.mcp =

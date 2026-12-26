@@ -30,6 +30,7 @@ import {
 } from '../../processes/subprocessPriority.js';
 import { claudeServers } from './claudeMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
+import { skillSwitches } from '../../skills/skillSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import {
@@ -49,6 +50,7 @@ export function sessionOptions(
   getAutonomy: () => Autonomy,
 ): Options {
   const effort = claudeEffort(input.reasoningEffort);
+  const skillsOff = skillSwitches.offFor('claude', input.cwd);
   const guidance = sessionGuidance(
     input.sessionPurpose,
     input.appDesignSystem,
@@ -67,6 +69,9 @@ export function sessionOptions(
       ultracode: input.ultracode ?? false,
       fastMode: input.fastMode ?? false,
       deniedMcpServers: deniedServers(input.mcpServers, input.cwd),
+      ...(skillsOff.length
+        ? { skillOverrides: Object.fromEntries(skillsOff.map((name) => [name, 'off' as const])) }
+        : {}),
     },
     ...(input.resumeId && !input.resumeUnsaved
       ? { resume: input.resumeId }

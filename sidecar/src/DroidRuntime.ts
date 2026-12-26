@@ -53,7 +53,7 @@ import type {
   SessionInteractionMode,
 } from '@droidex/protocol';
 import { droidHome } from './droidProfiles.js';
-import { droidMcpOffSettings } from './providers/droid/droidMcpOff.js';
+import { droidOffSettings } from './providers/droid/droidOff.js';
 import { mergeGuidance } from './toolGuide.js';
 import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
@@ -1024,7 +1024,7 @@ export class DroidRuntime implements FactoryRuntime {
       const init = (await host.controller.loadSession({
         sessionId,
         ...(handlers.mcpServers?.length ? { mcpServers: handlers.mcpServers } : {}),
-        ...droidMcpOff(handlers),
+        ...droidOff(handlers),
         sessionSource: {
           platform: SessionPlatform.Api,
           delegationSessionId: sessionId,
@@ -1390,7 +1390,7 @@ export function createInitializeSessionParams(
   if (options.mcpServers?.length) params.mcpServers = options.mcpServers;
   const missionSettings = missionSettingsFor(options);
   if (missionSettings) params.missionSettings = missionSettings;
-  Object.assign(params, droidMcpOff(options));
+  Object.assign(params, droidOff(options));
   if (options.question) {
     params.systemPrompt = options.question.instructions;
     params.runtimeSettingsPath = options.question.settingsPath;
@@ -1405,9 +1405,9 @@ export function createInitializeSessionParams(
 // Only a chat answers permission requests. The session the settings page lists
 // servers through does not, and it must see the ones that are off. A Bot
 // session's own Factory home has none of the user's servers.
-function droidMcpOff(options: RuntimeHandlers): { runtimeSettingsPath?: string } {
+function droidOff(options: RuntimeHandlers): { runtimeSettingsPath?: string } {
   if (!options.permissionHandler || options.fencedFolder) return {};
-  const runtimeSettingsPath = droidMcpOffSettings(options.cwd);
+  const runtimeSettingsPath = droidOffSettings(options.cwd);
   return runtimeSettingsPath ? { runtimeSettingsPath } : {};
 }
 
