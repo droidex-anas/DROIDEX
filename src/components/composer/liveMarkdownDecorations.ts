@@ -72,7 +72,8 @@ class DecorationBuilder {
   ) {}
 
   private onCaretLine(pos: number): boolean {
-    return this.doc.lineAt(pos).number === this.doc.lineAt(this.caret).number;
+    const { from, to } = this.doc.lineAt(pos);
+    return this.caret >= from && this.caret <= to;
   }
 
   mark(from: number, to: number, className: string, attributes?: Record<string, string>) {
@@ -195,9 +196,10 @@ function decorateLink(builder: DecorationBuilder, syntax: SyntaxNodeLike) {
 }
 
 // Which markers are folded depends on where the caret is, so a selection change
-// can change the decorations and the view plugin watches this value.
+// can change the decorations and the view plugin watches this value. Text that
+// is only read has no caret to show markers for, so it stays folded throughout.
 export function caretOf(state: EditorState): number {
-  return state.selection.main.head;
+  return state.readOnly ? -1 : state.selection.main.head;
 }
 
 export function buildMarkdownDecorations(state: EditorState): MarkdownDecorations {

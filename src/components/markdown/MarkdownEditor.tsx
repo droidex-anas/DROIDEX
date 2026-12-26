@@ -20,7 +20,7 @@ import {
   type Extension,
   type Range,
 } from '@codemirror/state';
-import { insertNewline } from '@codemirror/commands';
+import { insertNewline, selectAll } from '@codemirror/commands';
 import {
   Decoration,
   type DecorationSet,
@@ -307,6 +307,26 @@ function dispatchFormat(view: EditorView, action: DraftFormatAction): boolean {
   return true;
 }
 
+// Text that is only read still takes the focus, or its keys and Select All go
+// to the whole window.
+function accessOf(readOnly: boolean, disabled: boolean): Extension {
+  if (!readOnly && !disabled) return [];
+  return [
+    EditorState.readOnly.of(true),
+    EditorView.editable.of(false),
+    // The Markdown keys, such as Enter in a list, do not look at readOnly.
+    EditorState.transactionFilter.of((tr) =>
+      tr.docChanged && !tr.annotation(newerCopy) ? [] : tr,
+    ),
+    disabled
+      ? []
+      : [
+          EditorView.contentAttributes.of({ tabindex: '0', 'aria-readonly': 'true' }),
+          keymap.of([{ key: 'Mod-a', run: selectAll }]),
+        ],
+  ];
+}
+
 interface ToolbarItem {
   action: DraftFormatAction;
   icon: IconComponent;
@@ -438,10 +458,7 @@ export function MarkdownEditor({
           EditorView.lineWrapping,
           placeholderComp.current.of(cmPlaceholder(placeholder)),
           labelComp.current.of(EditorView.contentAttributes.of({ 'aria-label': label })),
-          readOnlyComp.current.of([
-            EditorState.readOnly.of(effectiveReadOnly),
-            EditorView.editable.of(!effectiveReadOnly),
-          ]),
+          readOnlyComp.current.of(accessOf(readOnly, disabled)),
           EditorView.contentAttributes.of({ 'aria-multiline': 'true', spellcheck: 'true' }),
           keymap.of([
             {
@@ -535,12 +552,9 @@ export function MarkdownEditor({
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: readOnlyComp.current.reconfigure([
-        EditorState.readOnly.of(effectiveReadOnly),
-        EditorView.editable.of(!effectiveReadOnly),
-      ]),
+      effects: readOnlyComp.current.reconfigure(accessOf(readOnly, disabled)),
     });
-  }, [effectiveReadOnly]);
+  }, [readOnly, disabled]);
 
   useEffect(() => {
     viewRef.current?.dispatch({

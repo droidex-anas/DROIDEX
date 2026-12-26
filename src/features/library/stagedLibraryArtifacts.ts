@@ -33,6 +33,7 @@ export function toLibraryAttachmentRefs(
 const NONE: readonly StagedLibraryArtifact[] = [];
 let byTarget: Readonly<Record<string, readonly StagedLibraryArtifact[] | undefined>> = {};
 let pendingForNextDraft: StagedLibraryArtifact[] = [];
+const everStaged = new Set<string>();
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -76,7 +77,13 @@ export function useStagedLibraryArtifacts(
   );
 }
 
-function withPinnedVersion(item: StagedLibraryArtifact): StagedLibraryArtifact {
+/** Whether an artifact was attached to a prompt since the app started, sent or not. */
+export function hasBeenStaged(artifactId: string): boolean {
+  return everStaged.has(artifactId);
+}
+
+function pinForStaging(item: StagedLibraryArtifact): StagedLibraryArtifact {
+  everStaged.add(item.artifact.id);
   return item.version !== undefined ? item : { ...item, version: item.artifact.currentVersion };
 }
 
@@ -93,7 +100,7 @@ export function stageLibraryArtifacts(
   if (items.length === 0) return;
   byTarget = {
     ...byTarget,
-    [targetKey]: mergeUnique(byTarget[targetKey] ?? NONE, items.map(withPinnedVersion)),
+    [targetKey]: mergeUnique(byTarget[targetKey] ?? NONE, items.map(pinForStaging)),
   };
   notify();
 }
@@ -124,7 +131,7 @@ export function refreshStagedLibraryArtifact(item: StagedLibraryArtifact): void 
 
 /** Queues an artifact for the next draft composer that activates (e.g. after START_CHAT). */
 export function stageLibraryArtifactForNextDraft(item: StagedLibraryArtifact): void {
-  pendingForNextDraft = [...mergeUnique(pendingForNextDraft, [withPinnedVersion(item)])];
+  pendingForNextDraft = [...mergeUnique(pendingForNextDraft, [pinForStaging(item)])];
   notify();
 }
 

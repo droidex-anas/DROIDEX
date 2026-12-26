@@ -674,6 +674,12 @@ function AppShell() {
         });
         return;
       }
+      if (tool === 'document' && sourceAppSessionId) {
+        void import('./features/library/openNewDoc').then(({ openNewDoc }) =>
+          openNewDoc(dispatch, sourceAppSessionId, workingDirectory),
+        );
+        return;
+      }
       dispatch({
         type: 'OPEN_UTILITY_TOOL',
         tool,
@@ -922,6 +928,11 @@ function AppShell() {
           }
           if (isExpandableTool(tab.tool)) setExpandedPaneAppSessionId(null);
           dispatch({ type: 'CLOSE_UTILITY_TAB', tabId: tab.id });
+          const { artifactId } = tab;
+          if (tab.tool === 'document' && artifactId)
+            void import('./features/library/removeUnusedArtifact').then(
+              ({ removeUnusedArtifact }) => removeUnusedArtifact(artifactId, store.getState),
+            );
         }}
         onClosePane={closeUtilityPane}
         renderTab={(tab) => {

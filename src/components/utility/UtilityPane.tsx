@@ -74,7 +74,7 @@ export function UtilityPane({
   const openSingletons = new Set(panel.tabs.map((tab) => tab.tool));
   const offeredTools = pickerTools(host);
   const availableTools = offeredTools.filter(
-    (tool) => tool === 'terminal' || !openSingletons.has(tool),
+    (tool) => tool === 'terminal' || tool === 'document' || !openSingletons.has(tool),
   );
   // An empty phone sheet is the tool list itself: a title instead of tabs,
   // and no add button offering the same tools again.
@@ -144,23 +144,20 @@ export function UtilityPane({
                 ))}
               </div>
 
-              {/* A phone's two tools can both be open already, leaving nothing to add. */}
-              {availableTools.length > 0 && (
-                <Tooltip label="Open another tool" placement="bottom">
-                  <Button
-                    ref={addRef}
-                    variant="ghost"
-                    size="md"
-                    icon={Plus}
-                    aria-label="Open another tool"
-                    aria-expanded={menuOpen}
-                    className="touch-target"
-                    onClick={() => {
-                      setMenuOpen((open) => !open);
-                    }}
-                  />
-                </Tooltip>
-              )}
+              <Tooltip label="Open another tool" placement="bottom">
+                <Button
+                  ref={addRef}
+                  variant="ghost"
+                  size="md"
+                  icon={Plus}
+                  aria-label="Open another tool"
+                  aria-expanded={menuOpen}
+                  className="touch-target"
+                  onClick={() => {
+                    setMenuOpen((open) => !open);
+                  }}
+                />
+              </Tooltip>
               <div className="min-w-0 flex-1" />
             </>
           ))

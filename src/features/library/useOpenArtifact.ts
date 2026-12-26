@@ -5,6 +5,7 @@ import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { isLatestOpening, nextOpening, type FilesToOpen } from '../../lib/openedFiles';
 import { toast } from '../../lib/toast';
 import { artifactFilename } from './artifactFilename';
+import { openDocTab } from './docTab';
 import { readLibraryArtifact } from './libraryClient';
 import { openArtifact, type OpenedArtifact } from './openedArtifact';
 import { useLibraryObjectUrl } from './useLibrary';
@@ -27,14 +28,7 @@ export function useOpenArtifact(): (opened: OpenedArtifact) => void {
         return;
       }
       if (artifact.kind === 'doc') {
-        dispatch({
-          type: 'OPEN_UTILITY_TOOL',
-          tool: 'document',
-          appSessionId,
-          tabId: `document:${artifact.id}`,
-          artifactId: artifact.id,
-          label: artifact.title,
-        });
+        dispatch(openDocTab(appSessionId, artifact));
         return;
       }
       const url = artifact.kind === 'image' ? objectUrl(artifact.id) : null;
