@@ -84,6 +84,14 @@ export class SuggestedTaskStore {
     }
   }
 
+  /** Every one that something was found or written in. */
+  workspaces(): string[] {
+    return this.db
+      .prepare('SELECT workspace FROM open_tasks UNION SELECT workspace FROM written_tasks')
+      .all()
+      .map(({ workspace }) => String(workspace));
+  }
+
   openTasks(workspace: string): OpenTask[] {
     const row = this.db.prepare('SELECT tasks FROM open_tasks WHERE workspace = ?').get(workspace);
     return row ? (JSON.parse(String(row.tasks)) as OpenTask[]) : [];

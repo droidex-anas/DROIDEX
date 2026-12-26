@@ -23,7 +23,7 @@ type SubjectOf<K extends BotDecisionView['subject']['kind']> = Extract<
 type Gate = NonNullable<BotDecisionView['gate']>;
 
 const GATE_TITLE: Record<Gate, string> = {
-  'merge-to-main': 'Merge to main',
+  'merge-to-main': 'Merge into the default branch',
   deploy: 'Deploy',
   delete: 'Delete',
   spend: 'Spend',

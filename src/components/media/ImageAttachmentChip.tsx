@@ -29,7 +29,7 @@ export function ImageAttachmentChip({ path, onRemove }: { path: string; onRemove
       corner={
         src &&
         !onRemove && (
-          <span className="absolute right-1.5 top-1.5 opacity-0 transition-opacity duration-150 ease-out group-focus-within/chip:opacity-100 group-hover/chip:opacity-100">
+          <span className="absolute right-1.5 top-1.5 can-hover:opacity-0 transition-opacity duration-150 ease-out group-focus-within/chip:opacity-100 group-hover/chip:opacity-100">
             <CopyImageButton src={src} label={label} />
           </span>
         )

@@ -239,6 +239,11 @@ export function openDocSession(key: string, source: DocSource, copy: DocCopy): D
   return session;
 }
 
+/** The session `key` has now, if it is open or still holds unsaved text. */
+export function docSessionOf(key: string): DocSession | undefined {
+  return sessions.get(key);
+}
+
 export function useDocState(session: DocSession): DocState {
   return useSyncExternalStore(session.subscribe, session.getState);
 }

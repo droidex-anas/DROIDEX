@@ -24,5 +24,5 @@ export function outsideName(caller: Pick<OutsideCaller, 'name'>): string {
 }
 
 export function noChatAccess(caller: Pick<OutsideCaller, 'name'>): string {
-  return `The user hasn't let ${caller.name} use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.`;
+  return `The user hasn't let ${caller.name} use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.`;
 }

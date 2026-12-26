@@ -38,6 +38,7 @@ function facts(
     hasLiveVoice: false,
     hasAppQuestion: false,
     hasOpenQuestion: false,
+    isHeld: false,
     ...patch,
   };
 }
@@ -188,6 +189,25 @@ test('only one settled off-screen runtime stays warm, longest idle released firs
   } finally {
     h.owner.stop();
   }
+});
+
+test('a session reopened for a message is not closed again before its turn begins', async () => {
+  const h = ownerHarness();
+  h.add('newest', 4_000);
+  h.add('reopened', 1_000);
+  h.show();
+  let arrive = (): void => undefined;
+  const delivered = h.owner.holding(
+    'reopened',
+    () => new Promise<void>((resolve) => (arrive = resolve)),
+  );
+  await h.owner.sweep();
+  assert.deepEqual(h.retired, []);
+  arrive();
+  await delivered;
+  await h.owner.sweep();
+  assert.deepEqual(h.retired, ['reopened']);
+  h.owner.stop();
 });
 
 test('an over-cap set of cooling-down runtimes waits for retry even past the idle budget', async (t) => {

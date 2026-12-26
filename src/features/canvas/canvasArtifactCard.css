@@ -18,7 +18,12 @@
   transition: background 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.canvas-artifact:hover:not(:disabled) {
+/* On a phone the card opens nothing (no canvas there), so it is a div. */
+div.canvas-artifact {
+  cursor: default;
+}
+
+button.canvas-artifact:hover:not(:disabled) {
   background: var(--active);
 }
 

@@ -48,7 +48,7 @@ function Mark({ mood }: { mood: Exclude<BotMood, 'idle' | 'asleep'> }) {
     case 'done':
       return <Check className="size-icon-sm text-success" aria-hidden="true" />;
     case 'needs_you':
-      return <i className="bg-warning" />;
+      return <i className="bg-asking" />;
     case 'stuck':
       return <i className="text-warning" />;
     case 'waiting':

@@ -24,7 +24,7 @@ type StripSize = keyof typeof TILE_HEIGHT;
  * a tool returned, as one row of thumbnails of the same height. A row longer
  * than the chat scrolls sideways instead of stacking the pictures down the
  * transcript. The row is one tab stop with the arrow keys moving along it, and
- * any thumbnail, or the count on the corner, opens all of them beside the chat.
+ * any thumbnail, or the count on the corner, opens all of them over the page.
  */
 export function ImageStrip({
   images,

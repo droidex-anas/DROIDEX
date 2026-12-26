@@ -12,10 +12,10 @@ import { BotNewsTeller } from './BotNewsTeller';
 import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
 import { reactBot } from './botReactions';
 import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
-import { BOT_ID, readBotUi, setBotUi } from './chat/botUi';
+import { BOT_ID, readBotUi, setBotUi, type BotUi } from './chat/botUi';
 import { sameLook } from './chat/curatedLooks';
-import { rememberBot } from './lastKnown';
-import { doingOf, isOnPage, STEADY_MS, type Doing } from './chat/doing';
+import { rememberBot, rememberUsage } from './lastKnown';
+import { appSteps, doingOf, isOnPage, STEADY_MS, type Doing } from './chat/doing';
 import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
 const READ_KEY = 'droidex-bot-read-up-to';
@@ -28,9 +28,10 @@ const FIRST_USAGE_AGE_MS = 60_000;
  * and tells you what it said when you are away.
  */
 export default function BotHost({ welcome }: { welcome: boolean }) {
-  const { loaded, met, name, look } = useBotStatus();
+  const { loaded, met, name, look, usage } = useBotStatus();
   useLoadBot();
   useEffect(rememberBot, [met, name, look]);
+  useEffect(rememberUsage, [loaded, usage]);
   useEffect(followStatus, []);
   useEffect(keepUsageFresh, []);
   // Its chat is at hand before you first press its row.
@@ -88,6 +89,27 @@ function followPage(state: BotClientState) {
     if (browsing?.live) setBotUi({ browsing: { ...browsing, live: false } });
   } else if (!browsing?.live && isOnPage(state))
     setBotUi({ browsing: { since: Date.now(), live: true } });
+}
+
+/** Keeps the steps it took in apps this turn: words of its own clear the live rows before them. */
+function followApp({ snapshot, homeLive }: BotClientState) {
+  const { inApp } = readBotUi();
+  if (!snapshot?.home.busy) {
+    if (inApp?.live) setBotUi({ inApp: { ...inApp, live: false } });
+    return;
+  }
+  const latest = appSteps(homeLive);
+  const {
+    since,
+    steps,
+  }: Omit<NonNullable<BotUi['inApp']>, 'live'> = inApp?.live
+    ? inApp
+    : { since: Date.now(), steps: [] };
+  // Most changes are to its words, which leave these rows as they were.
+  if (latest.every((step) => steps.includes(step))) return;
+  const renewed = new Set(latest.map(({ id }) => id));
+  const earlier = steps.filter(({ id }) => !renewed.has(id));
+  setBotUi({ inApp: { since, live: true, steps: [...earlier, ...latest] } });
 }
 
 function followStatus(): () => void {
@@ -152,6 +174,7 @@ function followStatus(): () => void {
       seen = bot.getState();
       follow(doingOf(seen));
       followPage(seen);
+      followApp(seen);
       // Its live rows change nothing else of this.
       if (seen.snapshot !== snapshot || seen.homeMessages !== homeMessages) publish();
     }),
@@ -173,7 +196,7 @@ function keepUsageFresh(): () => void {
   let readAt = Date.now();
   let age = FIRST_USAGE_AGE_MS;
   const again = () => {
-    if (!readBotStatus().met || document.hidden || Date.now() - readAt < age) return;
+    if (!readBotStatus().loaded || document.hidden || Date.now() - readAt < age) return;
     readAt = Date.now();
     age = USAGE_AGE_MS;
     bot.refresh().catch(() => undefined);

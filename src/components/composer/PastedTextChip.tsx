@@ -16,11 +16,14 @@ export function PastedTextChip({
   text,
   onChange,
   onMoveToPrompt,
+  onOpen,
   onRemove,
 }: {
   text: string;
   onChange?: (text: string) => void;
   onMoveToPrompt?: () => void;
+  /** Opens it somewhere of your own instead of its dialog. */
+  onOpen?: () => void;
   onRemove?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -40,6 +43,10 @@ export function PastedTextChip({
           type="button"
           aria-label={`Open pasted text: ${opening}`}
           onClick={() => {
+            if (onOpen) {
+              onOpen();
+              return;
+            }
             startTransition(() => {
               setOpen(true);
             });

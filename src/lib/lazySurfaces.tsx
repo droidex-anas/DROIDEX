@@ -54,6 +54,7 @@ export const LAZY_SURFACE_LOADERS = {
     mod.prewarmLibrarySnapshot();
     return { default: mod.LibraryRoute };
   },
+  profile: named(() => import('../features/profile/ProfilePage'), 'ProfilePage'),
   botChat: () => import('../components/bots/chat/BotChat'),
   review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),
   rightPanel: () => import('../components/RightPanel'),
@@ -103,6 +104,7 @@ export const LazyFilePane = lazy(LAZY_SURFACE_LOADERS.file);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectRoute = lazy(LAZY_SURFACE_LOADERS.project);
 export const LazyLibraryRoute = lazy(LAZY_SURFACE_LOADERS.library);
+export const LazyProfilePage = lazy(LAZY_SURFACE_LOADERS.profile);
 export const LazyBotChat = lazy(LAZY_SURFACE_LOADERS.botChat);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
 const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
@@ -114,6 +116,9 @@ const CommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
 const LazyImportSessionPalette = lazy(LAZY_SURFACE_LOADERS.importSession);
 const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyBrowserFocusWorkspace = lazy(LAZY_SURFACE_LOADERS.browser);
+export const LazyBrowserHost = lazy(
+  named(() => import('../components/browser/BrowserHost'), 'BrowserHost'),
+);
 export const LazyTerminalWorkspace = lazy(LAZY_SURFACE_LOADERS.terminal);
 export const LazyFilesWorkspace = lazy(LAZY_SURFACE_LOADERS.files);
 export const LazyAgentsWorkspace = lazy(LAZY_SURFACE_LOADERS.agents);
@@ -129,9 +134,16 @@ export const LazyBackgroundWorkspace = lazy(LAZY_SURFACE_LOADERS.background);
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);
 export const LazySideChatWindow = lazy(LAZY_SURFACE_LOADERS.sideChatWindow);
 
-export function RightPanelLazySurface({ onError }: { onError: () => void }) {
+export function RightPanelLazySurface({
+  onError,
+  inSheet = false,
+}: {
+  onError: () => void;
+  /** Loads into a phone's Context sheet rather than the floating card. */
+  inSheet?: boolean;
+}) {
   return (
-    <LazyBoundary onError={onError} loading={<ContextPanelSkeleton />}>
+    <LazyBoundary onError={onError} loading={<ContextPanelSkeleton inSheet={inSheet} />}>
       <LazyRightPanel />
     </LazyBoundary>
   );

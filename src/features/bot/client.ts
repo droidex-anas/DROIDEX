@@ -703,8 +703,13 @@ export class BotClient {
     }
   }
 
-  async sendHomeMessage(text: string): Promise<BotCommandOutcome<{ messageId: string }>> {
-    const reply = await this.sendCommand('bot.home.send', { text }, 'bot.home.queued');
+  /** With a suggested task, Bot reads its brief along with your words. */
+  async sendHomeMessage(
+    text: string,
+    task?: CommandInput<'bot.home.send'>['task'],
+  ): Promise<BotCommandOutcome<{ messageId: string }>> {
+    const input = { text, ...(task && { task }) };
+    const reply = await this.sendCommand('bot.home.send', input, 'bot.home.queued');
     if (reply.type === 'bot.result') return toFailureOutcome(reply);
     return { ok: true, messageId: reply.messageId };
   }

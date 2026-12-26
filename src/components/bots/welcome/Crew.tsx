@@ -21,7 +21,7 @@ import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
 import { allow, firstToThink, harnessOf, signedIn, whyNotThinking } from '../accounts';
 import { BOT_AGENTS, HOME_AGENTS, type HomeAgent } from '../kit/botAgents';
-import { sideOf, spotAround, spotAway, spotThinking, type Spot } from './crewSpots';
+import { sideOf, spotAround, spotAway, spotListed, spotThinking, type Spot } from './crewSpots';
 import type { WelcomeStep } from './steps';
 import { statusWord } from './team';
 import type { WelcomeLayout } from './welcomeLayout';
@@ -39,11 +39,6 @@ const WELCOME_LINE: Record<ProviderKind, string> = {
   opencode: 'OpenCode’s in. Come on over.',
   devin: 'Devin’s in. Nice to have you.',
 };
-
-const towards = (index: number): BotReaction => ({
-  kind: 'glance',
-  direction: sideOf(index) < 0 ? 'left' : 'right',
-});
 
 const canThink = (agent: ProviderKind): agent is HomeAgent =>
   HOME_AGENTS.some((other) => other === agent);
@@ -104,8 +99,16 @@ export function Crew({
     if (gathering) bot.refresh().catch(() => undefined);
   }, [gathering, ready]);
 
+  const { phone } = layout;
+  const towards = (index: number): BotReaction => {
+    if (phone) return { kind: 'glance', direction: 'down' };
+    return { kind: 'glance', direction: sideOf(index) < 0 ? 'left' : 'right' };
+  };
+  // A phone lists the ones there is something to decide about, and nobody else.
+  const agents = phone && thinking ? BOT_AGENTS.filter(canThink) : BOT_AGENTS;
   const chosen = BOT_AGENTS.findIndex((agent) => agent === thinksWith);
   const spot = (index: number): Spot => {
+    if (layout.phone) return spotListed(!gathering || index < arrived);
     switch (step) {
       case 'meet':
         return spotAround(index, false, layout.reach);
@@ -143,8 +146,9 @@ export function Crew({
       onKeyDown={onArrows}
       className="bot-welcome-crew"
       data-choosing={gathering || thinking || undefined}
+      data-step={step}
     >
-      {BOT_AGENTS.map((agent, index) => {
+      {agents.map((agent, index) => {
         const { scale, ...place } = spot(index);
         const accounts = signedIn(customize, agent);
         const canJoin = accounts.length > 0;
@@ -215,7 +219,7 @@ export function Crew({
             transition={WALK}
           >
             {/* The label makes the whole figure press the control inside it. */}
-            <label className="relative flex flex-col items-center">
+            <label className="bot-welcome-agent relative flex flex-col items-center">
               <motion.span
                 aria-hidden="true"
                 initial={false}
@@ -230,7 +234,7 @@ export function Crew({
                   data-chosen={(thinking && agent === thinksWith) || undefined}
                   className="bot-welcome-tile origin-bottom"
                 >
-                  <ModelIcon provider={PROVIDER_MARKS[agent]} size={30} />
+                  <ModelIcon provider={PROVIDER_MARKS[agent]} size={phone ? 20 : 30} />
                 </motion.span>
               </motion.span>
               <AnimatePresence initial={false} mode="popLayout">
@@ -240,7 +244,7 @@ export function Crew({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1, transition: { duration: 0.2 } }}
                     exit={{ opacity: 0, transition: { duration: 0.09 } }}
-                    className="flex flex-col items-center"
+                    className="bot-welcome-details flex flex-col items-center"
                   >
                     {details}
                   </motion.span>
@@ -292,6 +296,7 @@ function Joining({
         {command && (
           <Button
             size="sm"
+            className="touch-target"
             aria-label={`Set up ${name}`}
             onClick={() => {
               void copyCommand(command);

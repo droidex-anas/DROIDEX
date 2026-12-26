@@ -13,21 +13,46 @@ import {
 } from '@droidex/icons';
 import type { UtilityTool } from '../../lib/utilityPanel';
 
-export interface UtilityToolOption {
+interface UtilityToolOption {
   label: string;
   // Left out where no icon says it clearly: the word alone names the tool.
   icon?: IconComponent;
   shortcut?: string;
+  /** One line under the label in the phone's tool list; picker tools only. */
+  description?: string;
 }
 
-// What the picker offers: the four tools a session always has.
-export const PICKER_TOOLS: UtilityTool[] = ['review', 'terminal', 'browser', 'files'];
-
 export const UTILITY_TOOL_OPTIONS: Record<UtilityTool, UtilityToolOption> = {
-  review: { label: 'Review', icon: Changes, shortcut: '⌘⇧R' },
-  terminal: { label: 'Terminal', icon: SquareTerminal, shortcut: '⌃`' },
-  browser: { label: 'Browser', icon: Browser, shortcut: '⌘⇧B' },
-  files: { label: 'Files', icon: Files, shortcut: '⌘⇧E' },
+  review: {
+    label: 'Review',
+    icon: Changes,
+    shortcut: '⌘⇧R',
+    description: 'See what changed in the workspace',
+  },
+  terminal: {
+    label: 'Terminal',
+    icon: SquareTerminal,
+    shortcut: '⌃`',
+    description: 'Run commands in the workspace',
+  },
+  browser: {
+    label: 'Browser',
+    icon: Browser,
+    shortcut: '⌘⇧B',
+    description: 'Preview a page beside the chat',
+  },
+  files: {
+    label: 'Files',
+    icon: Files,
+    shortcut: '⌘⇧E',
+    description: 'Browse and read the workspace files',
+  },
+  // A blank one from the picker; a doc in a chat opens its own tab.
+  document: {
+    label: 'New doc',
+    icon: FileText,
+    description: 'Write a page and keep it in the Library',
+  },
   // Opened from an agent row.
   agents: { label: 'Subagents' },
   // Opened by an artifact card's Open or the design entry point: Canvas belongs
@@ -38,11 +63,32 @@ export const UTILITY_TOOL_OPTIONS: Record<UtilityTool, UtilityToolOption> = {
   background: { label: 'Background', icon: Background },
   // Opened by `/side`, `/btw`, or a chat's own side-chat action.
   side: { label: 'Side chat', icon: SideChat },
-  // Opened from a pull request link: the pane shows one PR, so it only exists
-  // once a link names one.
+  // Opened from a pull request link: the pane shows the one PR it names.
   'pull-request': { label: 'Pull request', icon: GitPullRequest },
-  // Opened from a doc in a chat, which it shows beside it.
-  document: { label: 'Doc', icon: FileText },
-  // Opened from an attachment or a picture in a chat, which it shows beside it.
+  // Opened from an attachment or a picture in a chat.
   file: { label: 'File', icon: File },
 };
+
+/** What the picker offers in every chat. The other tools open from what they show. */
+const PICKER_TOOLS: UtilityTool[] = ['review', 'terminal', 'browser', 'files', 'document'];
+
+/** Where the pane runs: a phone-width layout, and a Remote client rather than the laptop. */
+interface ToolHost {
+  phone: boolean;
+  remote: boolean;
+}
+
+// A phone has no terminal and no Canvas, by product decision, and neither a
+// phone nor a Remote browser has the laptop window's native webview.
+const NOT_ON_PHONE: ReadonlySet<UtilityTool> = new Set(['terminal', 'browser', 'canvas']);
+
+/** Whether the tool can open, or show an open tab, on this host. */
+export function toolAvailable(tool: UtilityTool, host: ToolHost): boolean {
+  if (host.phone && NOT_ON_PHONE.has(tool)) return false;
+  return !(host.remote && tool === 'browser');
+}
+
+/** The tools the picker offers on this host. */
+export function pickerTools(host: ToolHost): UtilityTool[] {
+  return PICKER_TOOLS.filter((tool) => toolAvailable(tool, host));
+}

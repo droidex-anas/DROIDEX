@@ -7,25 +7,40 @@ import { ImageLightbox } from '../media/ImageLightbox';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { AttachedFileBody, revealAttachedFile, useAttachedFile } from './AttachedFile';
+import { liftPicture } from './pictureFlight';
 import { ViewerHeader } from './ViewerHeader';
 
-/** An opened file or pictures over the page, for where there is no side panel to show them in. */
-export function FileViewer({ opened, onClose }: { opened: OpenedFiles; onClose: () => void }) {
+type OpenedImages = Extract<OpenedFiles, { kind: 'images' }>;
+
+/** Pictures at full size over the page, or a file where there is no side panel to show it in. */
+export function FileViewer({
+  opened,
+  onClose,
+  onOpenBeside,
+}: {
+  opened: OpenedFiles;
+  onClose: () => void;
+  /** Set where a side panel can take the pictures, at the one on screen. */
+  onOpenBeside?: (opened: OpenedImages) => void;
+}) {
   return opened.kind === 'file' ? (
     <FileDialog path={opened.path} name={opened.name} onClose={onClose} />
   ) : (
-    <PictureDialog opened={opened} onClose={onClose} />
+    <PictureDialog opened={opened} onClose={onClose} onOpenBeside={onOpenBeside} />
   );
 }
 
 function PictureDialog({
-  opened: { images, index: openedAt },
+  opened,
   onClose,
+  onOpenBeside,
 }: {
-  opened: Extract<OpenedFiles, { kind: 'images' }>;
+  opened: OpenedImages;
   onClose: () => void;
+  onOpenBeside?: (opened: OpenedImages) => void;
 }) {
-  const [index, setIndex] = useState(openedAt);
+  const { images, opening } = opened;
+  const [index, setIndex] = useState(opened.index);
   const label = useOpenedImageName(images[index]);
   return (
     <ImageLightbox
@@ -37,6 +52,13 @@ function PictureDialog({
           : undefined
       }
       onClose={onClose}
+      onOpenBeside={
+        onOpenBeside &&
+        ((picture) => {
+          liftPicture(picture, opening);
+          onOpenBeside({ ...opened, index });
+        })
+      }
     />
   );
 }

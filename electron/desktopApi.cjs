@@ -101,7 +101,8 @@ function createDesktopApi({ invoke, on }) {
     revokeRemoteDevice: (id) => invoke('remote-revoke', id),
     resetRemotePairing: () => invoke('remote-reset'),
     getPublishedProfile: () => invoke('profile-public-get'),
-    publishPublicProfile: (payload) => invoke('profile-public-publish', payload),
+    publishPublicProfile: (currentPayload, payload) =>
+      invoke('profile-public-publish', { currentPayload, payload }),
     revokePublicProfile: (payload) => invoke('profile-public-revoke', payload),
     remoteQr: (text) => invoke('remote-qr', text),
     onRemoteState: (handler) => on('remote-state-changed', handler),
@@ -154,6 +155,7 @@ function createDesktopApi({ invoke, on }) {
     onNativeBrowserDesignEvent: (handler) => on('native-browser-design-event', handler),
     onNativeBrowserLoaded: (handler) => on('native-browser-loaded', handler),
     onNativeBrowserLoadFailed: (handler) => on('native-browser-load-failed', handler),
+    onNativeBrowserPasskeyRefused: (handler) => on('native-browser-passkey-refused', handler),
     onNativeBrowserWorking: (handler) => on('native-browser-working', handler),
     onNativeBrowserAgentPoint: (handler) => on('native-browser-agent-point', handler),
     onNativeBrowserAgentTouch: (handler) => on('native-browser-agent-touch', handler),

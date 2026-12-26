@@ -90,10 +90,10 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return {
         type: 'bot.home.queued',
         requestId,
-        messageId: await runtime.send(command.text, requestId),
+        messageId: await runtime.send(command.text, requestId, command.task),
       };
     case 'bot.home.withdraw':
-      return committed(service.withdrawHomeMessage(command.messageId));
+      return committed(runtime.withdraw(command.messageId));
     case 'bot.home.stop':
       return committed(runtime.stopHome(requestId));
     case 'bot.home.react':

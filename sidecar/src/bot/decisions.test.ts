@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { parseSessionLineEvents } from '../sessionTranscriptParser.js';
-import { createInteractionsHarness } from '../testing/sessionInteractionsSupport.js';
 import { answeredByOf } from './answeredBy.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
@@ -13,12 +11,15 @@ import { homeToolHandlers } from './botTools.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { messageChild } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
-import { BotDecisions, type BotInteractionPort } from './decisions.js';
-import { chat, child, noMerge, seeded } from './decisionsTestSupport.js';
+import { BotDecisions } from './decisions.js';
+import { chat, child, interactions, noMerge, seeded, shell } from './decisionsTestSupport.js';
+import { UserApprovals } from './userApprovals.js';
 import { fakeHost } from './watchesTestSupport.js';
 
 /** The settings side of a host whose child keeps the ones it started on. */
 const unchanged = {
+  steer: () => Promise.resolve('declined' as const),
+  stopCount: () => 0,
   isLive: () => true,
   summary: () => undefined,
   updateSettings: () => Promise.resolve(true),
@@ -35,105 +36,7 @@ function takes(run: () => Promise<void>): BotHomeHost['deliver'] {
   };
 }
 
-const shell = (requestId: string, command: string, cwd = child.workspace.cwd) =>
-  ({
-    request: {
-      appSessionId: chat,
-      requestId,
-      kind: 'exec',
-      title: 'Run',
-      detail: command,
-      raw: { command, cwd },
-      canAlwaysAllow: false,
-    },
-    confirmationType: 'exec',
-  }) satisfies ProviderApprovalRequest;
-
-/** The child's live requests, as SessionInteractions holds them for one run. */
-function interactions() {
-  const approvals = new Map<string, ProviderApprovalRequest>();
-  const questions = new Set<string>();
-  const responses: string[] = [];
-  const answeredWith: string[] = [];
-  let failing = false;
-  const port: BotInteractionPort = {
-    pendingApprovals: () => [...approvals.values()],
-    respondToApproval: (_chat, requestId, outcome) => {
-      responses.push(`${requestId}:${outcome}`);
-      if (failing) return Promise.reject(new Error('The provider dropped the connection.'));
-      return Promise.resolve(approvals.delete(requestId));
-    },
-    isQuestionPending: (_chat, requestId) => questions.has(requestId),
-    answerQuestion: (_chat, requestId, _answers, deliveryId, isCurrent) => {
-      responses.push(`${requestId}:answered`);
-      answeredWith.push(deliveryId);
-      return Promise.resolve(isCurrent() && questions.delete(requestId));
-    },
-    userChat: () => undefined,
-    note: () => undefined,
-    appQuestion: () => undefined,
-    followUser: () => undefined,
-  };
-  const fail = () => {
-    failing = true;
-  };
-  return { approvals, questions, responses, answeredWith, port, fail };
-}
-
 const merge = 'gh pr merge 7 --squash';
-
-test("Home's gated step is the user's card, which lets it run once and ends with the turn that asked", async (t) => {
-  const { service } = await seeded(t);
-  const home = '22222222-2222-4222-8222-222222222222';
-  const login = { provider: 'claude' as const };
-  await service.startHomeSegment(
-    { appSessionId: home, login, botTools: botToolSet('home'), startedAt: 1 },
-    { login, modelId: 'opus' },
-  );
-  await service.placeHome('/bot-home/scout');
-  let recorded = Promise.resolve();
-  const h = createInteractionsHarness({
-    requestOpened: (id, requestId) => {
-      recorded = decisions.approvalRequested(id, requestId);
-    },
-    requestClosed: (id, requestId) => {
-      recorded = decisions.requestClosed(id, requestId);
-    },
-  });
-  h.addLiveSession(home).summary.botTools = botToolSet('home');
-  const decisions = new BotDecisions(
-    service,
-    {
-      ...interactions().port,
-      pendingApprovals: (id) => h.interactions.pendingApprovals(id),
-      respondToApproval: (...answer) => h.interactions.respondToApproval(...answer),
-    },
-    1,
-    noMerge,
-  );
-  h.interactions.allowBotStep = (...asked) => decisions.allowStep(...asked);
-  const { requestApproval } = h.interactions.interactionsFor({ id: home });
-  const run = (id: string, command: string) =>
-    requestApproval(shell(id, command, '/bot-home/scout'));
-
-  assert.equal(await run('r1', 'npm install && npm test'), 'proceed_once');
-  assert.deepEqual(service.snapshot().decisions, []);
-
-  const publishing = run('r2', 'npm publish');
-  await recorded;
-  const [card] = service.snapshot().decisions;
-  assert.deepEqual([card.gate, card.commitmentId], ['deploy', undefined]);
-  await decisions.settle(card.id, card.revision, { kind: 'approve' }, 'e1');
-  assert.equal(await publishing, 'proceed_once');
-
-  const again = run('r3', 'npm publish');
-  await recorded;
-  assert.equal(service.snapshot().decisions.length, 1);
-  h.interactions.cancelPending(home);
-  assert.equal(await again, 'cancel');
-  await recorded;
-  assert.deepEqual(service.snapshot().decisions, []);
-});
 
 test('an approval whose request died with its run lets the exact command run once, and a Stop expires the next grant', async (t) => {
   const { directory, service } = await seeded(t);
@@ -236,7 +139,7 @@ test('a choice that may have reached its callback is never granted again; one th
   assert.equal(again.readRecord().seq, after.seq);
 });
 
-test('a child that waits for CI is refused, and Home hears why it asks for anything else', async (t) => {
+test('a child that waits for CI is refused, and Home hears why it asks for what only the user allows', async (t) => {
   const { service } = await seeded(t);
   const live = interactions();
   const decisions = new BotDecisions(service, live.port, 1, noMerge);
@@ -249,16 +152,16 @@ test('a child that waits for CI is refused, and Home hears why it asks for anyth
   assert.deepEqual(live.responses, ['r1:refuse']);
   assert.deepEqual(service.snapshot().decisions, []);
 
-  await ask('r2', 'git push --force origin HEAD:feature', 'Rewrite the branch');
-  await ask('r3', 'curl https://example.com', 'Read the API docs');
-  const [force, unsorted] = service.snapshot().decisions;
+  await ask('r2', 'curl https://example.com', 'Read the API docs');
+  await ask('r3', 'git push --force origin HEAD:feature', 'Rewrite the branch');
+  assert.deepEqual(live.responses, ['r1:refuse', 'r2:proceed_once']);
+  const [force, ...others] = service.snapshot().decisions;
   assert.equal(force.gate, 'merge-to-main');
-  assert.equal(unsorted.gate, undefined);
-  assert.equal(
-    unsorted.subject.kind === 'native-permission' && unsorted.subject.reason,
-    'Read the API docs',
+  assert.deepEqual(others, []);
+  assert.match(
+    service.readRecord().inbox[0].text,
+    /push --force[^,]*, because: Rewrite the branch/,
   );
-  assert.match(service.readRecord().inbox[1].text, /curl[^,]*, because: Read the API docs/);
 });
 
 test("Bot leaves ordinary chats' requests alone and cancels a child's once the user revokes its workspace", async (t) => {
@@ -544,12 +447,14 @@ test('a report the interrupted turn sends on its way out does not answer the mes
   const call = childTools(service);
 
   let running = true;
+  // The runtime says it stopped the turn a moment before the chat is free.
+  let settling = 1;
   let old: Record<string, string> | undefined;
   let fresh: Record<string, string> | undefined;
   const host = {
     ...unchanged,
     deliver: (...delivery: Parameters<BotHomeHost['deliver']>) =>
-      running
+      running || settling-- > 0
         ? Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const })
         : takes(async () => {
             fresh = await call('report', report);
@@ -561,7 +466,7 @@ test('a report the interrupted turn sends on its way out does not answer the mes
     },
   };
   const context = { service, host, requireCurrent: () => undefined };
-  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', when: 'now' });
 
   assert.ok(old && fresh);
   assert.notEqual(fresh.reportId, old.reportId);
@@ -593,6 +498,40 @@ test('a new level holds from the next step of a child at work, and lets through 
   const record = service.readRecord();
   assert.equal(record.decisions[0]?.state, 'expired');
   assert.deepEqual(record.inbox, []);
+});
+
+test('Home answers what a child asks beyond its level, unless the user set that level', async (t) => {
+  for (const limited of ['never', 'before', 'after'] as const) {
+    const { service } = await seeded(t, (intents) => {
+      for (const intent of intents) intent.child = { ...child, autonomy: 'low' };
+    });
+    const limit = () =>
+      service.updateChildSettings(chat, (saved) => {
+        saved.autonomyLimit = 'low';
+      });
+    if (limited === 'before') await limit();
+    const live = interactions();
+    live.approvals.set('r1', shell('r1', 'npm test'));
+    const decisions = new BotDecisions(service, live.port, 1, noMerge);
+    await decisions.approvalRequested(chat, 'r1');
+    if (limited === 'after') await limit();
+    const isUsers = limited !== 'never';
+    assert.equal(service.snapshot().decisions.length, isUsers ? 1 : 0);
+    assert.equal(service.snapshot().activity[0].status, isUsers ? 'needs-user' : 'running');
+    // A background turn may answer, since the child is Bot's own.
+    const { session_approval } = homeToolHandlers({
+      service,
+      userApprovals: new UserApprovals(service, live.port),
+      requireCurrent: () => undefined,
+      turn: () => ({ deliveryId: 'turn-1', memoryRevision: 0 }),
+    });
+    const answer = session_approval({ sessionId: chat, requestId: 'r1', answer: 'allow' });
+    if (isUsers) await assert.rejects(answer, /Only the user can allow this one/);
+    else await answer;
+    assert.deepEqual(live.responses, isUsers ? [] : ['r1:proceed_once']);
+    await decisions.requestClosed(chat, 'r1');
+    assert.equal(service.readRecord().decisions[0]?.state, isUsers ? 'stale' : 'expired');
+  }
 });
 
 test('an answer waits for the turn the child asked in to end', async (t) => {
@@ -628,6 +567,7 @@ test('a message sent now leaves a fix alone that began while its account was che
   const host = {
     ...unchanged,
     deliver: () => Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const }),
+    steer: () => Promise.resolve('taken' as const),
     reconcile: () => Promise.resolve('unknown' as const),
     interrupt: () => {
       interrupts += 1;
@@ -635,9 +575,9 @@ test('a message sent now leaves a fix alone that began while its account was che
     },
   };
   const context = { service, host, requireCurrent: () => undefined };
-  const sent = await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+  const sent = await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', when: 'now' });
 
-  assert.equal(sent.state, 'not-delivered');
+  assert.equal(sent.state, 'delivered');
   assert.equal(interrupts, 0);
 });
 
@@ -680,7 +620,7 @@ test('a report the interrupted turn sends does not stand in for its replacement 
     },
   };
   const context = { service, host, requireCurrent: () => undefined };
-  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', when: 'now' });
 
   // The replacement turn never reported, so a restart still owes Home a notice for it.
   assert.match(
@@ -701,7 +641,7 @@ test('a report sent while a refused message is settled answers the earlier brief
   };
   const host = {
     ...unchanged,
-    deliver: () => Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const }),
+    deliver: () => Promise.resolve({ status: 'unavailable' as const, error: 'It is gone.' }),
     reconcile: () => Promise.resolve('unknown' as const),
     interrupt: () => Promise.resolve(),
   };
@@ -710,7 +650,7 @@ test('a report sent while a refused message is settled answers the earlier brief
 
   assert.ok(during);
   const reported = service.readRecord().intents.find(({ result }) => result === during?.reportId);
-  assert.deepEqual(reported?.destination, { answers: 'launch' });
+  assert.deepEqual(reported?.destination, { answers: 'launch', done: true });
   assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
 });
 

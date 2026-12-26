@@ -13,7 +13,39 @@ import {
   approvalRequests,
   createInteractionsHarness,
   latestApprovalRequest,
+  permissionInput,
 } from '../../testing/sessionInteractionsSupport.js';
+import { botToolSet } from '../../bot/botMcpServer.js';
+import { droidInteractionHandlers } from './droidInteractions.js';
+
+test("Droid's question about a command leaves out Bot's own tool in the same step", async () => {
+  const harness = createInteractionsHarness();
+  harness.addLiveSession('home').summary.botTools = botToolSet('home');
+  const interactions = harness.interactions.interactionsFor({ id: 'home' });
+  const { permissionHandler } = droidInteractionHandlers({ id: 'home' }, interactions);
+  const command = permissionInput('exec-1');
+  const message: RequestPermissionRequestParams['toolUses'][number] = {
+    toolUse: ToolUseBlockSchema.parse({
+      type: 'tool_use',
+      id: 'message-1',
+      name: 'droidex-bot___chat_message',
+      input: { chat: 'child', text: 'Go on.' },
+    }),
+    confirmationType: ToolConfirmationType.McpTool,
+    details: {
+      type: ToolConfirmationType.McpTool,
+      toolName: 'chat_message',
+      serverName: 'droidex-bot',
+      impactLevel: 'high',
+    },
+  };
+  const both = { ...command, toolUses: [message, ...command.toolUses] };
+  const answer = permissionHandler(both);
+  const { kind, title, requestId } = latestApprovalRequest(harness.emitted);
+  assert.deepEqual([kind, title], ['exec', 'Run command']);
+  await harness.interactions.respondToApproval('home', requestId, 'proceed_once');
+  assert.equal(await answer, ToolConfirmationOutcome.ProceedOnce);
+});
 
 function canvasWriteUse(toolUseId: string): RequestPermissionRequestParams['toolUses'][number] {
   return {

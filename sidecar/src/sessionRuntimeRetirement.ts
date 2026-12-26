@@ -34,6 +34,8 @@ export interface SessionRetirementFacts {
   /** A Bot chat's question about a Mac app, which nobody can answer once the runtime is gone. */
   hasAppQuestion: boolean;
   hasOpenQuestion: boolean;
+  /** A message is on its way into it, and its turn has not begun. */
+  isHeld: boolean;
 }
 
 type RetirementCandidate =
@@ -53,6 +55,7 @@ function hasActiveWork(facts: SessionRetirementFacts): boolean {
     facts.compacting ||
     facts.interrupting ||
     facts.closing ||
+    facts.isHeld ||
     facts.queuedSends > 0
   );
 }
@@ -116,6 +119,7 @@ export function adoptedSessionFacts(identity: {
     hasLiveVoice: false,
     hasAppQuestion: false,
     hasOpenQuestion: false,
+    isHeld: false,
   };
 }
 
@@ -221,6 +225,8 @@ export class SessionRuntimeRetirement {
   });
   private readonly leftScreenAt = new Map<string, number>();
   private readonly releaseRetryAt = new Map<string, number>();
+  /** How many messages are on their way into each session. */
+  private readonly holds = new Map<string, number>();
   private wasHidden = false;
   private stopped = false;
   private sweeping: Promise<void> | null = null;
@@ -251,6 +257,22 @@ export class SessionRuntimeRetirement {
     }
     for (const id of onScreen) {
       if (!this.wasHidden || !previouslyOnScreen?.has(id)) this.leftScreenAt.set(id, now);
+    }
+  }
+
+  /**
+   * Keeps a session's runtime open while `deliver` puts a message into it. One reopened for that
+   * is the longest idle of all until its turn begins, so the next sweep would close it first.
+   */
+  async holding<T>(appSessionId: string, deliver: () => Promise<T>): Promise<T> {
+    this.holds.set(appSessionId, (this.holds.get(appSessionId) ?? 0) + 1);
+    try {
+      return await deliver();
+    } finally {
+      const left = (this.holds.get(appSessionId) ?? 1) - 1;
+      if (left > 0) this.holds.set(appSessionId, left);
+      else this.holds.delete(appSessionId);
+      this.arm();
     }
   }
 
@@ -441,6 +463,7 @@ export class SessionRuntimeRetirement {
       hasLiveVoice: d.hasLiveVoice(appSessionId),
       hasAppQuestion: d.hasAppQuestion(appSessionId),
       hasOpenQuestion: d.hasOpenQuestion(appSessionId),
+      isHeld: this.holds.has(appSessionId),
     };
   }
 

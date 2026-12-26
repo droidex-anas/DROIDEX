@@ -230,7 +230,7 @@ test('an outside start reads the access the user gives it when it launches, and 
   gate.resolve();
   await assert.rejects(revoked, {
     message:
-      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
   });
   assert.deepEqual(launched, []);
 
@@ -392,7 +392,7 @@ test('an outside start whose access is taken away while its worktree is cut remo
     chats.start(outside, { ...task, harness: 'codex', folder: repository, worktree: 'listing' }),
     {
       message:
-        "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+        "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
     },
   );
   assert.deepEqual(launched, []);

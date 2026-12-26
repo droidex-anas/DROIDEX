@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { BotService } from './BotService.js';
-import { homeToolHandlers } from './botTools.js';
+import { homeToolHandlers, type HomeToolContext } from './botTools.js';
+import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
 const criterion = { text: 'Required checks pass at the fix head', evidence: 'ci' as const };
 const save = { title: 'Fix the auth test', goal: 'Auth test passes', scope: 'auth only' };
@@ -13,8 +14,7 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
   const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-tools-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const service = await BotService.open(directory, () => undefined);
-  const home: { turn?: { deliveryId: string; sourceMessageId?: string; memoryRevision: number } } =
-    {};
+  const home: { turn?: ReturnType<HomeToolContext['turn']> } = {};
   const tools = homeToolHandlers({
     service,
     requireCurrent: () => undefined,
@@ -46,7 +46,10 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
   const blocked = await itemSave({ ...save, id, expectedRevision: 1, criteria: [added] });
   const [decision] = service.readRecord().decisions;
   assert.ok(decision);
-  assert.equal(decision.subject.kind, 'user-choice');
+  assert.ok(decision.subject.kind === 'user-choice');
+  const { question } = decision.subject;
+  assert.match(question, /No longer checked: Required checks pass at the fix head/);
+  assert.match(question, /Checked from now on: A review is saved to the Library/);
   assert.deepEqual(blocked, {
     id,
     revision: 2,
@@ -59,4 +62,26 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
   const criteria = service.readRecord().commitments[0]?.criteria;
   assert.equal(criteria?.[0]?.id, saved.criteria[0]?.id);
   assert.equal(criteria?.[1]?.addedAfterDispatch, true);
+});
+
+test('what the user says changes a started commitment at once, and ends the card that asked for it', async (t) => {
+  const { service, reserveChild } = await setupWatchHarness(t);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  let messageIds: string[] = [];
+  const { item_save: itemSave } = homeToolHandlers({
+    service,
+    requireCurrent: () => undefined,
+    turn: () => ({ deliveryId: 'turn', messageIds, memoryRevision: 0 }),
+  });
+  const item = () => service.readRecord().commitments[0];
+  const change = { id: 'c_1', ...save, criteria: [criterion] };
+  const { revision } = item();
+  await assert.rejects(itemSave(change), new RegExp(`expectedRevision ${String(revision)} `));
+  await itemSave({ ...change, expectedRevision: revision });
+  assert.equal(item().status, 'needs-user');
+
+  messageIds = ['message-2'];
+  await itemSave({ ...change, expectedRevision: item().revision });
+  assert.deepEqual([item().goal, item().status], [save.goal, 'running']);
+  assert.deepEqual(service.snapshot().decisions, []);
 });

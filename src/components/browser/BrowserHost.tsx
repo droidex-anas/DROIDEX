@@ -31,6 +31,7 @@ import {
   onNativeBrowserLoadFailed,
   onNativeBrowserLoaded,
   onNativeBrowserWorking,
+  keepBrowserProfiles,
 } from '../../lib/nativeBrowser';
 
 type Placement = 'shown' | 'working' | 'asleep';
@@ -58,6 +59,13 @@ export function BrowserHost() {
       bySession.set(browser.browserSessionId, browser.viewport);
     return bySession;
   }, [browsers]);
+
+  useEffect(() => {
+    const pages = Object.values(browsersRef.current).map((browser) => browser.browserSessionId);
+    keepBrowserProfiles(pages).catch((error: unknown) => {
+      console.error('Keeping pages on their profiles failed:', error);
+    });
+  }, []);
 
   // Marks picked in a browser go when it closes. Marks a queued prompt brings
   // back to the composer after that stay: they are its own snapshots.

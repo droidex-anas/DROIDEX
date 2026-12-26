@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
+import { useViewportLayout } from '../../../hooks/useViewportLayout';
 
 /** The stage the welcome is drawn for; a larger one enlarges everything alike. */
 const DRAWN_FOR = { width: 1280, height: 800 };
@@ -22,9 +23,33 @@ const FOOTROOM = 0.075;
 const SCENE = 200;
 const ACTION = 36;
 
-export interface WelcomeLayout {
-  /** The bot's square, in px: centred across the window, `top` down from its top edge. */
-  face: { size: number; top: number };
+/** A phone's title, two lines of it with room for the name field, over two lines of what the bot says. */
+const PHONE_WORDS = 148;
+const PHONE_FACE = { least: 88, most: 128 };
+const PHONE_GAP = 12;
+/** The least width that holds the bot and the scene side by side on a phone turned over. */
+const PHONE_BESIDE = 480;
+
+interface Face {
+  size: number;
+  /** Down from the window's top edge, in px. */
+  top: number;
+  /** Where its middle is, as a share of the window's width. */
+  across: number;
+}
+
+/** The scene fills what the bot leaves, and scrolls, over the button at the bottom. */
+export interface PhoneLayout {
+  phone: true;
+  face: Face;
+  sceneTop: number;
+  /** The scene stands beside the bot instead of under it. */
+  beside: boolean;
+}
+
+export interface StageLayout {
+  phone: false;
+  face: Face;
   /** How much larger than drawn everything but the face is. The rest is in drawn px. */
   scale: number;
   titleTop: number;
@@ -37,12 +62,14 @@ export interface WelcomeLayout {
   actionTop: number;
 }
 
+export type WelcomeLayout = PhoneLayout | StageLayout;
+
 /**
  * Where everything in the welcome stands on a stage this large. Nothing here
  * depends on the step, so the bot, the words and the button never move between
  * them. The intro film ends with the bot idle, on `--bg`, in `face`.
  */
-function welcomeLayout(width: number, height: number): WelcomeLayout {
+function stageLayout(width: number, height: number): StageLayout {
   const fit = Math.min(width / DRAWN_FOR.width, height / DRAWN_FOR.height);
   const scale = Math.min(MAX_SCALE, Math.max(1, fit));
   const drawnHeight = height / scale;
@@ -58,7 +85,8 @@ function welcomeLayout(width: number, height: number): WelcomeLayout {
   const faceTop = titleTop + overFace;
   const sceneTop = Math.round(faceTop + size + gap.scene);
   return {
-    face: { size: Math.round(size * scale), top: Math.round(faceTop * scale) },
+    phone: false,
+    face: { size: Math.round(size * scale), top: Math.round(faceTop * scale), across: 0.5 },
     scale,
     titleTop,
     speechTop: titleTop + TITLE + gap.title,
@@ -69,8 +97,26 @@ function welcomeLayout(width: number, height: number): WelcomeLayout {
   };
 }
 
+/** As on the larger stage, only the words and the scene change from step to step. */
+function phoneLayout(width: number, height: number): PhoneLayout {
+  const beside = width >= PHONE_BESIDE && width > height;
+  const overHead = TITLE_BAR + PHONE_WORDS + SPEECH_TAIL;
+  const room = beside
+    ? (height - overHead - PHONE_GAP) / (1 + HEADROOM)
+    : PHONE_FACE.least + (height - 600) * 0.3;
+  const size = Math.round(Math.min(PHONE_FACE.most, Math.max(PHONE_FACE.least, room)));
+  const top = Math.round(overHead + size * HEADROOM);
+  return {
+    phone: true,
+    face: { size, top, across: beside ? 0.25 : 0.5 },
+    sceneTop: beside ? TITLE_BAR : top + size + PHONE_GAP,
+    beside,
+  };
+}
+
 /** For the welcome on `stage`, or over the whole window. */
 export function useWelcomeLayout(stage?: RefObject<HTMLElement | null>): WelcomeLayout {
+  const { phone } = useViewportLayout();
   const [size, setSize] = useState(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -78,8 +124,13 @@ export function useWelcomeLayout(stage?: RefObject<HTMLElement | null>): Welcome
   useLayoutEffect(() => {
     const element = stage?.current ?? document.documentElement;
     const measure = () => {
-      const { clientWidth: width, clientHeight: height } = element;
-      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+      const { clientWidth: width, clientHeight } = element;
+      setSize((was) => {
+        // A keyboard covers the stage from below; the bot keeps its size and place.
+        const height =
+          phone && was.width === width ? Math.max(was.height, clientHeight) : clientHeight;
+        return was.width === width && was.height === height ? was : { width, height };
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -87,6 +138,6 @@ export function useWelcomeLayout(stage?: RefObject<HTMLElement | null>): Welcome
     return () => {
       observer.disconnect();
     };
-  }, [stage]);
-  return welcomeLayout(size.width, size.height);
+  }, [stage, phone]);
+  return (phone ? phoneLayout : stageLayout)(size.width, size.height);
 }

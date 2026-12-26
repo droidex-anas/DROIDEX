@@ -72,6 +72,7 @@ import {
 import type { ShortcutAction, ShortcutBindings } from '../lib/shortcuts';
 import type { DesignModes } from './designModeState';
 import type {
+  BotSuggestedTask,
   AgentProcess,
   Autonomy,
   ContextWindowTokens,
@@ -244,6 +245,8 @@ export interface AppState {
   habits: string[];
   /** Work the chats of a folder's repository left open. */
   suggestedTasks: FoundTasks;
+  /** The best of every repository, for Bot's panel. */
+  botTasks: readonly BotSuggestedTask[];
   hiddenTasks: HiddenTask[];
   // The next prompt guessed for a chat, by app session id.
   promptPredictions: Partial<Record<string, string>>;
@@ -658,6 +661,8 @@ export type Action =
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | { type: 'OPEN_LIBRARY' }
+  | { type: 'OPEN_PROFILE' }
+  | { type: 'CLOSE_PROFILE' }
   | { type: 'CLOSE_LIBRARY' }
   | PrInboxAction
   | PrReviewAction
@@ -720,11 +725,12 @@ const restoresNewChat =
 
 /** A Settings destination outside the normal navigation flow. */
 export type SettingsRequest =
-  | { tab: 'Remote'; step: 'claim-username' }
+  | { tab: 'Remote'; start?: boolean }
   | { tab: 'Worktrees' }
   | { tab: 'MCP servers' }
   | { tab: 'Suggestions' }
-  | { tab: 'Computer use' };
+  | { tab: 'Computer use' }
+  | { tab: 'Passwords & keys' };
 
 export interface AutomationEditorRequest {
   automationId: string;
@@ -745,6 +751,7 @@ export const initialState: AppState = {
   lastGuess: null,
   habits: [],
   suggestedTasks: loadFoundTasks(),
+  botTasks: [],
   hiddenTasks: [],
   promptPredictions: {},
   pullRequestUpdates: {},
@@ -1067,6 +1074,8 @@ type InlineReducerAction = ActionOf<
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
+  | 'OPEN_PROFILE'
+  | 'CLOSE_PROFILE'
   | 'CLOSE_LIBRARY'
   | 'AUTOMATION_EDITOR_REQUEST_HANDLED'
   | 'DROP_CHAT'
@@ -1461,6 +1470,8 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
         suggestedTasks: { forgottenAt, byFolder: { ...byFolder, [action.cwd]: action.tasks } },
       };
     }
+    case 'suggestions.botTasks':
+      return { ...state, botTasks: action.tasks };
     case 'suggestions.hidden':
       return { ...state, hiddenTasks: action.tasks };
     case 'suggestions.lastGuess':
@@ -1720,6 +1731,16 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
       };
     case 'CLOSE_LIBRARY':
       return state.mainView === 'library' ? { ...state, mainView: 'session' } : state;
+    case 'OPEN_PROFILE':
+      return {
+        ...state,
+        mainView: 'profile',
+        automationEditorRequest: null,
+        rightPanelOpen: false,
+        tabStrip: showView(state, { kind: 'profile' }),
+      };
+    case 'CLOSE_PROFILE':
+      return state.mainView === 'profile' ? { ...state, mainView: 'session' } : state;
 
     case 'AUTOMATION_EDITOR_REQUEST_HANDLED':
       return state.automationEditorRequest?.requestId === action.requestId

@@ -15,15 +15,14 @@ import { isOpenCommitment, type BotChildLaunch, type BotCommitment } from './bot
 import type { ChatNews } from './chatNews.js';
 import { FolderGrantError } from './childFolder.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
-import { startDesign, type DesignInput } from './designTool.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
 import { updateChildSettings, type ChildSettingsInput } from './childSettings.js';
 import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
-import { ALLOW_FOLDER, ALLOW_REPLACEMENT } from './commitments.js';
-import { decisionIdFor, type BotDecisions } from './decisions.js';
+import { ALLOW_ANY_FOLDER, ALLOW_FOLDER, ALLOW_REPLACEMENT } from './commitments.js';
+import { awaitsUser, decisionIdFor, decisionsOf, type BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
-import { askToMerge, type MergeInput } from './prMerge.js';
+import { mergeOrAsk, type MergeInput } from './prMerge.js';
 import { projectToolHandlers } from './projectTools.js';
 import {
   sessionApproval,
@@ -31,6 +30,7 @@ import {
   type SessionApprovalInput,
   type UserApprovals,
 } from './userApprovals.js';
+import { startDesign, startSession, type DesignInput, type SessionInput } from './userChats.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
@@ -43,7 +43,7 @@ export interface HomeToolContext extends EvidenceSources {
   /** Where chat_message delivers and chat_read looks, and the decisions an answer must never settle. */
   host?: ChildMessageContext['host'] &
     ChildStatusHost &
-    Pick<BotHomeHost, 'projects' | 'leadSaid' | 'startDesign'>;
+    Pick<BotHomeHost, 'projects' | 'leadSaid' | 'startUserChat'>;
   decisions?: BotDecisions;
   userApprovals?: UserApprovals;
   watches?: BotWatches;
@@ -164,6 +164,8 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         itemTurn(context, requireRuntime),
       ),
     ...projectToolHandlers(context, (requireRuntime) => itemTurn(context, requireRuntime)),
+    session_start: (input, requireRuntime) =>
+      startSession(context, input as unknown as SessionInput, itemTurn(context, requireRuntime)),
     design_start: (input, requireRuntime) =>
       startDesign(context, input as unknown as DesignInput, itemTurn(context, requireRuntime)),
     react: (input) => react(context, input as { emoji: string }),
@@ -250,10 +252,7 @@ async function mergeTool(
   const turn = readTurn();
   if (!watches || !turn) throw new Error('Ask to merge from an active Home turn.');
   requireOpen(service, input.commitmentId);
-  return {
-    decisionId: await askToMerge(service, watches, input, turn.deliveryId, requireTurn),
-    next: 'The card is up. What came of it arrives as an update.',
-  };
+  return mergeOrAsk({ service, watches }, input, turn.deliveryId, requireTurn);
 }
 
 async function setWatchTool(context: HomeToolContext, input: WatchSetInput | ChatWatchInput) {
@@ -436,7 +435,7 @@ async function askForFolder(
       subject: {
         kind: 'user-choice',
         question: `May Bot work in ${folder}?`,
-        options: ['Keep Bot out', ALLOW_FOLDER],
+        options: ['Keep Bot out', ALLOW_FOLDER, ALLOW_ANY_FOLDER],
       },
     },
     requireCurrent,
@@ -462,10 +461,23 @@ async function changeChildSettings(
 }
 
 async function stopChild(context: HomeToolContext, chat: unknown) {
-  const { requireCurrent, children } = context;
+  const { requireCurrent, children, service } = context;
   requireCurrent();
   if (!children) throw new Error('Child controls are unavailable.');
   if (typeof chat !== 'string') throw new Error('Choose an owned child from chat_list.');
+  const card = service.peek((bot) =>
+    decisionsOf(bot, chat).find(
+      ({ subject, command, forHome, putOff, callbackGone }) =>
+        subject.kind === 'native-permission' &&
+        command !== undefined &&
+        !forHome &&
+        (putOff === true || !callbackGone),
+    ),
+  );
+  if (card)
+    throw new Error(
+      `${card.id} still waits for the user, and only this child can run that step after their yes. ${card.putOff ? '' : 'Put the step off with session_approval and deny, and have the child do the rest. '}Leave it at rest once it is done, which costs nothing, or take a card that was put off back with close_question first if nobody needs it any more.`,
+    );
   return children.stop(chat, requireCurrent);
 }
 
@@ -546,16 +558,19 @@ async function saveItem(
       },
       requireCurrent,
     );
-    return savedResult(service, commitmentId);
+    return { ...savedResult(service, commitmentId), next: SET_UP };
   }
 
   const id = input.id;
   const current = service.peek(({ commitments }) =>
     commitments.find((item) => item.commitmentId === id),
   );
-  if (!current) throw new Error(`There is no commitment ${id}; item_list shows yours.`);
+  if (!current)
+    throw new Error(
+      `There is no commitment ${id}. Leave out id to make a new one, and take the id of one you have from item_list.`,
+    );
   if (input.expectedRevision === undefined) {
-    throw new Error(`Pass expectedRevision from item_list to revise ${id}.`);
+    throw new Error(`Pass expectedRevision ${String(current.revision)} to revise ${id}.`);
   }
   if (!isOpenCommitment(current)) {
     throw new Error(`${id} is ${current.status}; save a new commitment for new work.`);
@@ -563,19 +578,22 @@ async function saveItem(
   if (current.revision !== input.expectedRevision)
     throw new Error('The commitment changed; read item_list before revising it.');
   const { criteria, removed } = reviseCriteria(current, input.criteria);
+  // What the user just said may change it. In any other turn the change is theirs to approve.
   if (
+    !context.turn()?.messageIds?.length &&
     current.criteriaFrozenAt !== undefined &&
     (removed.length || goal !== current.goal || scope !== current.scope)
   ) {
-    const describeCriterion = ({ text, evidence, target }: CriterionInput) =>
-      [text, evidence, target?.pr, target?.prState].filter(Boolean).join(' | ');
+    const added = criteria.filter((criterion) => !current.criteria.includes(criterion));
     const question = [
-      'Work already started. Should Bot keep the original commitment or apply this proposed change?',
-      ...removed.map((criterion) => `Original criterion: ${describeCriterion(criterion)}`),
-      `Proposed title: ${title}`,
-      `Proposed outcome: ${goal}`,
-      `Proposed scope: ${scope}`,
-      ...input.criteria.map((criterion) => `Proposed criterion: ${describeCriterion(criterion)}`),
+      `Work on "${current.title}" has started. May Bot change it?`,
+      [
+        ...(title === current.title ? [] : [`New title: ${title}`]),
+        ...(goal === current.goal ? [] : [`New goal: ${goal}`]),
+        ...(scope === current.scope ? [] : [`New scope: ${scope}`]),
+        ...(removed.length ? [`No longer checked: ${criteriaList(removed)}`] : []),
+        ...(added.length ? [`Checked from now on: ${criteriaList(added)}`] : []),
+      ].join('; '),
     ].join('\n');
     if (question.length > 4_000)
       throw new Error('Shorten the proposed change so the user can review it in full.');
@@ -639,8 +657,35 @@ async function saveItem(
     },
     requireCurrent,
   );
+  await withdrawChangeCards(service, id);
   return savedResult(service, id);
 }
+
+function criteriaList(criteria: readonly CriterionInput[]): string {
+  return criteria
+    .map(({ text, evidence, target }) => {
+      const proof = [evidence, target?.pr, target?.prState].filter(Boolean).join(', ');
+      return `${text} (${proof})`;
+    })
+    .join(', ');
+}
+
+/** A card about a change compares it with the commitment as it was, so it ends with the next revision. */
+async function withdrawChangeCards(service: BotService, id: string): Promise<void> {
+  const cards = service.peek((bot) =>
+    bot.decisions.filter(
+      (decision) =>
+        decision.commitmentId === id &&
+        decision.criteriaChange &&
+        awaitsUser(decision, bot.policyRevision),
+    ),
+  );
+  for (const card of cards) await service.withdrawDecision(card.id);
+}
+
+/** Said when Home is about to choose how to split the work, since a model that queues it all loses hours to one stuck agent. */
+const SET_UP =
+  'Set the whole of it up in this turn. If it has several parts, start all of them now, side by side, that can be made without what another part makes. An order to land in is no reason to wait: each makes its part on its own branch, and one last child, lined up after them, lands them in that order. Leave a step that needs the user’s yes, such as a push to the default branch, out of their briefs and to that last child too.';
 
 function savedResult(service: BotService, commitmentId: string) {
   const saved = service.peek((bot) =>

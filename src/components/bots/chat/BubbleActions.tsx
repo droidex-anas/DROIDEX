@@ -1,6 +1,6 @@
 import { lazy, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CornerDownLeft, SmilePlus, Undo } from '@droidex/icons';
+import { CornerDownLeft, Maximize, SmilePlus, Undo } from '@droidex/icons';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
 import { LazyBoundary } from '../../ui/LazyBoundary';
@@ -28,12 +28,15 @@ export interface BubbleTools {
   /** Your reaction now, and changing it; null takes it back. */
   react?: { current: string | undefined; onReact: (reaction: string | null) => void };
   onReply?: () => void;
+  /** Opens a text of some length to read. */
+  onOpen?: () => void;
   /** While it has not been read yet. */
   onUnsend?: () => void;
 }
 
 /**
- * React, Reply and Undo send, beside a bubble while you hover it, as in Dots.
+ * React, Reply, Open and Undo send, beside a bubble while you hover it, as in
+ * Dots, and always where nothing hovers.
  * React opens the Messages reaction bar over the bubble; double-clicking the
  * bubble does too. The bar's last button turns it into the whole emoji list.
  */
@@ -51,7 +54,7 @@ export function BubbleActions({
   onPicking: (open: boolean) => void;
 }) {
   const reactButton = useRef<HTMLButtonElement>(null);
-  const { react, onReply, onUnsend } = tools;
+  const { react, onReply, onOpen, onUnsend } = tools;
   // Each opening starts on the bar, and keeps what it showed while it fades out.
   const [opening, setOpening] = useState({ picking, every: false });
   if (opening.picking !== picking) setOpening({ picking, every: picking ? false : opening.every });
@@ -66,9 +69,9 @@ export function BubbleActions({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center opacity-0 transition-opacity duration-quick ease-out focus-within:opacity-100 group-hover:opacity-100',
+        'bot-actions flex shrink-0 items-center transition-opacity duration-quick ease-out group-hover:opacity-100 has-[:focus-visible]:opacity-100',
         from === 'you' && 'flex-row-reverse',
-        picking && 'opacity-100',
+        !picking && 'can-hover:opacity-0',
       )}
     >
       {react && (
@@ -80,6 +83,7 @@ export function BubbleActions({
             shape="round"
             icon={SmilePlus}
             aria-label="React"
+            className="touch-target"
             aria-haspopup="dialog"
             aria-expanded={picking}
             onClick={() => {
@@ -96,7 +100,21 @@ export function BubbleActions({
             shape="round"
             icon={CornerDownLeft}
             aria-label="Reply"
+            className="touch-target"
             onClick={onReply}
+          />
+        </Tooltip>
+      )}
+      {onOpen && (
+        <Tooltip label="Open">
+          <Button
+            variant="ghost"
+            size="sm"
+            shape="round"
+            icon={Maximize}
+            aria-label="Open"
+            className="touch-target"
+            onClick={onOpen}
           />
         </Tooltip>
       )}
@@ -108,6 +126,7 @@ export function BubbleActions({
             shape="round"
             icon={Undo}
             aria-label="Undo send"
+            className="touch-target"
             onClick={onUnsend}
           />
         </Tooltip>

@@ -34,7 +34,7 @@ test('a reminder that came due stays listed until Home has it', async (t) => {
   await h.runtime.setPaused(true, 'pause');
   const at = Date.now() - 1;
   await h.service.setTimeWatch({ ...reminder, watchId: 'w_once', at });
-  await h.service.fireDue(Date.now());
+  await h.service.fireDue(Date.now(), () => true);
   assert.deepEqual(
     h.service.snapshot().reminders.map(({ id }) => id),
     ['w_once'],

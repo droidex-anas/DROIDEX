@@ -5,14 +5,6 @@ import { parseDelimitedRows } from './libraryFormat';
 const DEFAULT_SHEET_ROWS = 28;
 const DEFAULT_SHEET_COLS = 10;
 
-export type CellAlign = 'left' | 'center' | 'right';
-
-export interface CellFormat {
-  bold?: boolean;
-  italic?: boolean;
-  align?: CellAlign;
-}
-
 export function columnIndexToLetter(index: number): string {
   let n = index;
   let result = '';

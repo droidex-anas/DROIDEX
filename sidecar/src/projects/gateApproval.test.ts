@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { PermissionKind } from '@droidex/protocol';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { blockedDuringAutoFix, classifyApproval, singleShellCommand } from './gateApproval.js';
+import {
+  approvalMerges,
+  blockedDuringAutoFix,
+  classifyApproval,
+  singleShellCommand,
+} from './gateApproval.js';
 
 function approval(kind: PermissionKind, raw: unknown, detail = ''): ProviderApprovalRequest {
   return {
@@ -309,4 +314,71 @@ test('OpenCode and Devin use ACP commands and locations, never opaque display JS
     assert.equal(gate(value), 'unreadable');
     assert.equal(singleShellCommand(value), undefined);
   }
+});
+
+const merges = (command: string, ownBranch?: string) =>
+  approvalMerges(approval('exec', { command }), {
+    worktree: '/work',
+    currentBranch: 'task',
+    ownBranch,
+    branchForDir: (dir) => (dir === '/live' ? 'main' : 'task'),
+  });
+
+test('a merge is noted with what gh finds its pull request by, whatever ungated steps stand beside it', () => {
+  for (const [command, ...expected] of [
+    ['npm test'],
+    ['gh pr merge 7 --squash', ['/work', '7']],
+    ['cd ../repo && gh pr merge 7 -s', ['/repo', '7']],
+    ['git push && gh pr merge --squash', ['/work']],
+    ['gh pr merge https://github.com/o/r/pull/7', ['/work', 'https://github.com/o/r/pull/7']],
+    ['gh pr merge -R o/r 7 --match-head-commit abc', ['/work', '7', 'o/r']],
+    ['gh pr merge task/7 -t "Fix: a && b" --body "--admin"', ['/work', 'task/7']],
+    ['until gh pr checks 7; do sleep 9; done; gh pr merge 7 2>&1 | tail -3', ['/work', '7']],
+    ['gh pr merge 7 && gh pr merge 8 || true', ['/work', '7'], ['/work', '8']],
+    ['gh pr merge 7 && git checkout main && git pull --ff-only', ['/work', '7']],
+    ["/bin/zsh -lc 'gh pr merge 7'", ['/work', '7']],
+    ['gh api -X PUT repos/o/r/pulls/7/merge -f sha=abc', ['/work', '7', 'o/r']],
+  ] as [string, ...string[][]][]) {
+    const noted = merges(command)?.map(({ cwd, pr, repo }) => [cwd, pr, repo].filter(Boolean));
+    assert.deepEqual(noted, expected, command);
+  }
+});
+
+test('a merge that deletes its branch too is noted with the only branch that may be', () => {
+  for (const command of ['gh pr merge 7 -sd', 'gh pr merge 7 --squash --delete-branch']) {
+    assert.deepEqual(merges(command, 'task'), [
+      { pr: '7', repo: undefined, cwd: '/work', head: 'task' },
+    ]);
+    assert.equal(merges(command), undefined);
+  }
+});
+
+test('a merge that a lookup beforehand cannot answer for waits for the user', () => {
+  for (const command of [
+    'gh pr merge 7 --admin',
+    'gh pr merge 7 --auto --squash',
+    'gh pr merge 7 --new-option',
+    'gh pr merge 7 8',
+    'gh pr merge $PR',
+    'gh pr merge $(gh pr view --json number -q .number)',
+    'for pr in 7 8; do gh pr merge $pr; done',
+    'echo 7 | xargs gh pr merge',
+    'GH_REPO=o/other gh pr merge 7',
+    'export GH_HOST=example.com; gh pr merge 7',
+    'pushd ../other && gh pr merge 7',
+    'gh repo set-default o/other && gh pr merge 7',
+    'gh pr edit 7 --base main && gh pr merge 7',
+    'gh pr create --fill && gh pr merge 7',
+    'git checkout main && gh pr merge',
+    '(git switch topic); gh pr merge',
+    'gh pr checkout 8 && gh pr merge',
+    'gh pr merge && gh pr merge',
+    'gh pr merge 7 && git push origin main',
+    'gh pr merge 7 && git -C /live merge task',
+    'gh pr merge 7; npm publish',
+    'gh api -X POST repos/o/r/merges -f base=main -f head=task',
+    'gh api -X PUT repos/{owner}/{repo}/pulls/7/merge',
+    "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+  ])
+    assert.equal(merges(command), undefined, command);
 });

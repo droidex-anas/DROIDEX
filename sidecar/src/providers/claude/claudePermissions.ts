@@ -49,16 +49,28 @@ const TOOL_KINDS: Record<string, PermissionKind> = {
   Write: 'create',
 };
 
+interface ToolCall {
+  toolName: string;
+  input: Record<string, unknown>;
+  /** Where a command starts: the agent's shell keeps its folder from one call to the next. */
+  cwd?: string;
+}
+
+/** The folder of each command by its tool-use ID, which only the hook is told. */
+export type CommandFolders = Map<string, string>;
+
 export function claudeAutoFixHook(
   interactions: ProviderInteractions,
+  folders?: CommandFolders,
 ): NonNullable<NonNullable<Options['hooks']>['PreToolUse']>[number] {
   return {
     hooks: [
       (event) => {
         if (event.hook_event_name !== 'PreToolUse') return Promise.resolve({});
-        const { tool_name: toolName, tool_input: input } = event;
+        const { tool_name: toolName, tool_input: input, cwd } = event;
         const kind = permissionKind(toolName);
-        const raw = { toolName, input };
+        if (kind === 'exec') folders?.set(event.tool_use_id, cwd);
+        const raw = { toolName, input, cwd };
         if (!interactions.isBlockedDuringAutoFix?.(kind, raw)) {
           // Full access otherwise skips canUseTool entirely.
           if (!interactions.requiresApprovalReview?.(kind, raw)) return Promise.resolve({});
@@ -94,45 +106,43 @@ export function claudeCanUseTool(
   interactions: ProviderInteractions,
   isPlanning: () => boolean,
   getAutonomy: () => Autonomy,
+  folders?: CommandFolders,
 ): CanUseTool {
-  const allowsAutomatically = (
-    toolName: string,
-    input: Record<string, unknown>,
-    options: CanUseToolOptions,
-  ): boolean => {
+  const allowsAutomatically = (call: ToolCall, options: CanUseToolOptions): boolean => {
     const level = getAutonomy();
-    const kind = permissionKind(toolName);
+    const kind = permissionKind(call.toolName);
     return (
       !isPlanning() &&
-      !interactions.requiresApprovalReview?.(kind, { toolName, input }) &&
+      !interactions.requiresApprovalReview?.(kind, call) &&
       (level === 'high' ||
         (level === 'low' && !options.matchedAskRule && (kind === 'edit' || kind === 'create')))
     );
   };
   const decide = (
-    toolName: string,
-    input: Record<string, unknown>,
+    call: ToolCall,
     options: CanUseToolOptions,
   ): Promise<PermissionResult | typeof AUTOMATIC_ALLOW> => {
+    const { toolName, input } = call;
     if (toolName === 'ExitPlanMode')
       return reviewPlan(appSessionId, input, options.signal, interactions, isPlanning());
     if (toolName === 'AskUserQuestion') return askUserQuestion(input, options.signal, interactions);
     // A callback can arrive while the live mode control request is in flight.
     // Auto classifier refusals and Spec still need their existing review path.
-    if (allowsAutomatically(toolName, input, options)) return Promise.resolve(AUTOMATIC_ALLOW);
-    return approveTool(appSessionId, toolName, input, options, interactions);
+    if (allowsAutomatically(call, options)) return Promise.resolve(AUTOMATIC_ALLOW);
+    return approveTool(appSessionId, call, options, interactions);
   };
   return async (toolName, input, options): Promise<PermissionResult> => {
+    const call = { toolName, input, cwd: folders?.get(options.toolUseID) };
     let decision = options.signal.aborted
       ? INTERRUPTED
-      : await Promise.race([decide(toolName, input, options), interrupted(options.signal)]);
+      : await Promise.race([decide(call, options), interrupted(options.signal)]);
     if (decision === AUTOMATIC_ALLOW) {
       // Revocation can cross the await even when no approval card was needed.
       if (options.signal.aborted) decision = INTERRUPTED;
-      else if (allowsAutomatically(toolName, input, options)) return { behavior: 'allow' };
+      else if (allowsAutomatically(call, options)) return { behavior: 'allow' };
       else
         decision = await Promise.race([
-          approveTool(appSessionId, toolName, input, options, interactions),
+          approveTool(appSessionId, call, options, interactions),
           interrupted(options.signal),
         ]);
     }
@@ -180,11 +190,11 @@ async function reviewPlan(
 
 async function approveTool(
   appSessionId: string,
-  toolName: string,
-  input: Record<string, unknown>,
+  call: ToolCall,
   options: CanUseToolOptions,
   interactions: ProviderInteractions,
 ): Promise<PermissionResult> {
+  const { toolName, input } = call;
   const kind = permissionKind(toolName);
   const mcp = kind === 'mcp' ? mcpTarget(toolName) : undefined;
   const signature = permissionSignature(kind, mcp, input);
@@ -201,7 +211,7 @@ async function approveTool(
       title:
         display?.title ?? options.title ?? options.description ?? options.displayName ?? toolName,
       detail: display?.detail ?? describeInput(input),
-      raw: { toolName, input },
+      raw: call,
     },
     confirmationType: CONFIRMATION_TYPES[kind],
     signal: options.signal,
@@ -212,7 +222,7 @@ async function approveTool(
     return { behavior: 'deny', message: 'The user stopped this tool.', interrupt: true };
   if (!outcome.startsWith('proceed'))
     return deny(
-      interactions.requiresApprovalReview?.(kind, { toolName, input })
+      interactions.requiresApprovalReview?.(kind, call)
         ? NOT_LET_RUN
         : 'The user declined this tool.',
     );
