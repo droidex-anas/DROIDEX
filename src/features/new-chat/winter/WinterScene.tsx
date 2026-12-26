@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { motion, useIsPresent, useReducedMotion } from 'framer-motion';
 import type { ProviderKind } from '@droidex/protocol';
 import { useStoreSelector } from '../../../hooks/useStore';
+import { useUserAway } from '../../../hooks/useUserAway';
 import { HARNESS_ART_COLORS } from '../../../lib/themeTokens';
 import { markPoints } from './markPoints';
 import { useSeasonTime, type WinterSeason } from './season';
@@ -25,8 +26,10 @@ export function WinterScene({
   const airRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<WinterStage | null>(null);
   const still = useReducedMotion() ?? false;
-  // A scene on its way out no longer plays.
-  const running = useIsPresent() && !paused;
+  const away = useUserAway();
+  // A scene on its way out no longer plays, and snow rests while nobody is there.
+  // New Year plays on, for whoever sits and watches the countdown.
+  const running = useIsPresent() && !paused && !(away && season === 'christmas');
   const bg = useStoreSelector((state) => state.theme.bg);
   const fg = useStoreSelector((state) => state.theme.fg);
   const hue = HARNESS_ART_COLORS[provider];
