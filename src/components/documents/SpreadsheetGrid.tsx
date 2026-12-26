@@ -52,6 +52,7 @@ export function SpreadsheetGrid({
   });
   const [copiedCell, setCopiedCell] = useState(false);
   const cellInputRef = useRef<HTMLInputElement>(null);
+  const valueBeforeEditRef = useRef('');
 
   const selected = controlledSelected ?? internalSelected;
   const setSelected = (
@@ -69,10 +70,6 @@ export function SpreadsheetGrid({
   const setEditing = (next: boolean) => {
     if (!readOnly) onEditingChange?.(next);
   };
-
-  useEscapeLayer(editing, () => {
-    setEditing(false);
-  });
 
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -105,6 +102,12 @@ export function SpreadsheetGrid({
   const safeCol = Math.min(selected.col, Math.max(0, colCount - 1));
   const activeValue = grid[safeRow]?.[safeCol] ?? '';
   const activeDisplay = displayGrid[safeRow]?.[safeCol] ?? '';
+
+  useEscapeLayer(editing, () => {
+    if (activeValue !== valueBeforeEditRef.current)
+      onCellChange?.(safeRow, safeCol, valueBeforeEditRef.current);
+    setEditing(false);
+  });
 
   useEffect(() => {
     if (editing) {
@@ -346,6 +349,9 @@ export function SpreadsheetGrid({
                           ref={cellInputRef}
                           type="text"
                           value={raw}
+                          onFocus={() => {
+                            valueBeforeEditRef.current = raw;
+                          }}
                           onChange={(event) => {
                             onCellChange?.(rowIndex, colIndex, event.target.value);
                           }}
