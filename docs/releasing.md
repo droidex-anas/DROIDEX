@@ -242,7 +242,7 @@ app to build. `.github/workflows/deploy-remote.yml` ships it:
 | What | When it deploys | By hand |
 | --- | --- | --- |
 | Browser client | A release was published, from the same commit | `npm run remote:deploy` |
-| Relay | A change to `relay/` or `packages/remote/` reached `main` | `npm run relay:deploy` |
+| Relay | A change to code the relay runs reached `main` | `npm run relay:deploy` |
 
 The client goes with releases rather than every merge because it must speak the
 bridge version of the laptops it connects to. To send an interface fix to phones

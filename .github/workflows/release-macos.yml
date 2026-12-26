@@ -67,7 +67,7 @@ jobs:
         run: |
           npm ci
           npm ci --prefix sidecar
-          npx playwright install chromium
+          npx playwright install --only-shell chromium
 
       # Linux runs the other release gates.
       - name: Run the test suites on macOS
