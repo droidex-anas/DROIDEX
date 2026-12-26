@@ -20,6 +20,7 @@ import { HeaderAndHarnessesPanel, PersonalReadLog } from './MemoryHeaderHarnesse
 import { UnifiedMemoryView } from './UnifiedMemoryView';
 import { MemoryEditorDialog } from './MemoryEditorDialog';
 import { MemoryImportDialog } from './MemoryImportDialog';
+import { reportFailure } from './reportFailure';
 import { BackButton } from '../../components/ui/BackButton';
 
 type LibraryTab = 'memory' | 'artifacts' | 'changes';
@@ -402,10 +403,10 @@ export function LibraryView({
               selectOpenArtifact(artifact.id, artifact);
             }}
             onTogglePin={(artifact) => {
-              void handleUpdateArtifact({ id: artifact.id, pinned: !artifact.pinned });
+              reportFailure(handleUpdateArtifact({ id: artifact.id, pinned: !artifact.pinned }));
             }}
             onDeleteArtifact={(artifact) => {
-              void handleDeleteArtifact(artifact.id);
+              reportFailure(handleDeleteArtifact(artifact.id));
             }}
             onAddToChat={(artifact) => {
               onAddArtifactToChat(artifact);

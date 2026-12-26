@@ -53,6 +53,7 @@ import {
 } from './libraryFormat';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { DocStudioView } from './DocStudioView';
+import { reportFailure } from './reportFailure';
 import { SheetStudioView } from './SheetStudioView';
 import { useLibraryObjectUrl } from './useLibrary';
 import { WorkbookPreview } from './WorkbookPreview';
@@ -361,7 +362,7 @@ function MediaArtifactView({
             <Menu.Item
               icon={artifact.pinned ? PinOff : Pin}
               onSelect={() => {
-                void onUpdate({ id: artifact.id, pinned: !artifact.pinned });
+                reportFailure(onUpdate({ id: artifact.id, pinned: !artifact.pinned }));
               }}
             >
               {artifact.pinned ? 'Unpin' : 'Pin to top'}
@@ -380,7 +381,7 @@ function MediaArtifactView({
             <Menu.Item
               icon={artifact.archived ? ArchiveRestore : Archive}
               onSelect={() => {
-                void onUpdate({ id: artifact.id, archived: !artifact.archived });
+                reportFailure(onUpdate({ id: artifact.id, archived: !artifact.archived }));
               }}
             >
               {artifact.archived ? 'Restore from archive' : 'Archive'}
@@ -415,7 +416,7 @@ function MediaArtifactView({
               variant="danger"
               size="sm"
               onClick={() => {
-                void onDelete(artifact.id).then(onBack);
+                reportFailure(onDelete(artifact.id).then(onBack));
               }}
             >
               Delete

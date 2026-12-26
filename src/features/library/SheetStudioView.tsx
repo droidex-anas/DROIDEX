@@ -42,6 +42,7 @@ import { SpreadsheetGrid } from '../../components/documents/SpreadsheetGrid';
 import { parseCsvToGrid, serializeGridToCsv, type CellAlign, type CellFormat } from './sheetEngine';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
+import { reportFailure } from './reportFailure';
 
 interface SheetStudioViewProps {
   artifact: ArtifactRecord;
@@ -416,7 +417,7 @@ export function SheetStudioView({
             <Menu.Item
               icon={artifact.pinned ? PinOff : Pin}
               onSelect={() => {
-                void onSave({ id: artifact.id, pinned: !artifact.pinned });
+                reportFailure(onSave({ id: artifact.id, pinned: !artifact.pinned }));
               }}
             >
               {artifact.pinned ? 'Unpin' : 'Pin to top'}
@@ -425,7 +426,7 @@ export function SheetStudioView({
             <Menu.Item
               icon={artifact.archived ? ArchiveRestore : Archive}
               onSelect={() => {
-                void onSave({ id: artifact.id, archived: !artifact.archived });
+                reportFailure(onSave({ id: artifact.id, archived: !artifact.archived }));
               }}
             >
               {artifact.archived ? 'Restore from archive' : 'Archive'}
@@ -498,7 +499,7 @@ export function SheetStudioView({
               variant="danger"
               size="sm"
               onClick={() => {
-                void onDelete(artifact.id).then(onBack);
+                reportFailure(onDelete(artifact.id).then(onBack));
               }}
             >
               Delete
