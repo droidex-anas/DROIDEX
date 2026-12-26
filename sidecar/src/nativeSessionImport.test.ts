@@ -328,6 +328,15 @@ test('Codex discovery skips boilerplate and import prefers complete response_ite
         },
         {
           type: 'response_item',
+          timestamp: '2026-04-10T10:00:02.500Z',
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: '[12] user: an earlier request' }],
+          },
+        },
+        {
+          type: 'response_item',
           timestamp: '2026-04-10T10:00:03.000Z',
           payload: {
             type: 'message',
