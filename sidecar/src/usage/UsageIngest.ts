@@ -222,7 +222,15 @@ export class UsageIngest {
             return;
           }
           if (!path.endsWith('.jsonl')) {
-            if (event === 'rename') this.scheduleReconcile(250, true);
+            // Only a folder can bring in transcripts that get no event of their own.
+            // Claude Code saves tool output as files here all day.
+            if (event === 'rename')
+              void lstat(path).then(
+                (entry) => {
+                  if (entry.isDirectory()) this.scheduleReconcile(250, true);
+                },
+                () => undefined,
+              );
             return;
           }
           const dirty = { ...root, rootPath: canonicalRoot, path };
