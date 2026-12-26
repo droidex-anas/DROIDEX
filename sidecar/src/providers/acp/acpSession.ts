@@ -32,7 +32,7 @@ import { AcpEvents, type AcpEventsConfig } from './acpEvents.js';
 import { consumeAcpForkSeed, readAcpForkSeed, type AcpProviderKind } from './acpForkSeed.js';
 import { startAcpMcp, type StartedAcpMcp } from './acpMcp.js';
 import { toolGuide } from '../../toolGuide.js';
-import { recordTold, untold } from './acpToldGuidance.js';
+import { forgetTold, recordTold, untold } from './acpToldGuidance.js';
 import { selectValues } from './acpModels.js';
 import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { acpPromptContent, type AcpPromptContext } from './acpPrompt.js';
@@ -398,7 +398,7 @@ export abstract class AcpSession implements ProviderSession {
     ) {
       this.pendingGuidance = this.wholeGuidance || undefined;
       // Should the chat close before its next turn, it is told when it opens again.
-      void recordTold(this.provider, this.providerSessionId, '');
+      void forgetTold(this.provider, this.providerSessionId);
     }
     if (update.sessionUpdate === 'config_option_update') this.configOptions = update.configOptions;
     if (update.sessionUpdate === 'available_commands_update') {

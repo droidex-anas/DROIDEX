@@ -5,7 +5,7 @@ import test from 'node:test';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { collect, fixture } from '../../testing/devinProviderFixture.js';
 import { launchGuidance, toolGuide, currentToolsNote } from '../../toolGuide.js';
-import { copyTold, recordTold, untold } from './acpToldGuidance.js';
+import { copyTold, forgetTold, recordTold, untold } from './acpToldGuidance.js';
 
 const guidanceFor = (...ownedMcpServerNames: string[]) =>
   launchGuidance(toolGuide({ ownedMcpServerNames })) ?? '';
@@ -21,6 +21,16 @@ test('a conversation, or a copy of it, is told only the paragraphs that changed'
       'Memory: one fact.',
     );
   }
+});
+
+test('after a compaction a chat hears its whole guide, or that its last server was switched off', async () => {
+  const tools = guidanceFor('droidex-browser');
+  await recordTold('devin', 'compacted', tools);
+  await forgetTold('devin', 'compacted');
+  assert.ok((await untold('devin', 'compacted', tools, '')).endsWith(tools));
+  assert.equal(await untold('devin', 'compacted', '', ''), currentToolsNote(false));
+  await recordTold('devin', 'compacted', '');
+  assert.equal(await untold('devin', 'compacted', '', ''), '');
 });
 
 test('a chat hears its tools once, again after a compaction, and when switches take some or all away', async (t) => {

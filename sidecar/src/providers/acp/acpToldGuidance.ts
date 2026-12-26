@@ -49,6 +49,13 @@ export async function recordTold(
   await writeTold(provider, sessionId, told.join('\n'));
 }
 
+/**
+ * After a compaction nothing is sure to be left of what a conversation was told.
+ * An empty record matches no list of tools, not even that there are none.
+ */
+export const forgetTold = (provider: AcpProviderKind, sessionId: string): Promise<void> =>
+  writeTold(provider, sessionId, '');
+
 /** A copied conversation holds all its source was told. */
 export async function copyTold(provider: AcpProviderKind, from: string, to: string): Promise<void> {
   const record = await readTold(provider, from);
