@@ -19,9 +19,10 @@ export function droidErrorDetails(message: string): {
 export type DroidSessionNotice =
   | { kind: 'model'; modelId: string; reasoningEffort?: ReasoningEffort }
   | { kind: 'core_fallback' }
-  | { kind: 'usage_limit'; detail: string };
+  | { kind: 'usage_limit'; detail: string }
+  | { kind: 'mcp'; failed: string[] };
 
-// What Droid says about the session's model and usage only through raw
+// What Droid says about the session's model, usage and MCP servers only through raw
 // notifications, which its stream() leaves out. Both usage notices are
 // translated user-only system messages that point at `/limits`, so they are
 // known by their shape: a refusal puts the server's own detail on a first line
@@ -35,6 +36,15 @@ export function droidSessionNotice(note: unknown): DroidSessionNotice | undefine
     if (typeof modelId !== 'string' || !modelId) return undefined;
     const reasoningEffort = reasoningValue(settings.reasoningEffort);
     return { kind: 'model', modelId, ...(reasoningEffort ? { reasoningEffort } : {}) };
+  }
+  if (notification?.type === 'mcp_status_changed') {
+    const servers = (Array.isArray(notification.servers) ? notification.servers : []).map(
+      objectValue,
+    );
+    // Until every server has settled the list is not the whole answer.
+    if (servers.some((server) => server?.status === 'connecting')) return undefined;
+    const failed = servers.filter((server) => server?.status === 'failed');
+    return { kind: 'mcp', failed: failed.map((server) => String(server?.name)) };
   }
   if (notification?.type !== 'create_message') return undefined;
   const message = objectValue(notification.message);

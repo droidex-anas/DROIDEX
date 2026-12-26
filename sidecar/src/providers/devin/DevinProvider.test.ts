@@ -75,7 +75,7 @@ test('Devin session info updates name the chat during and between turns', async 
     { sessionTitle: 'Devin generated title' },
   );
   await session.setModel({ modelId: 'swe-high' });
-  assert.deepEqual(background, [{ sessionTitle: 'Devin refined title' }]);
+  assert.deepEqual(background, [{ failedMcpServers: [] }, { sessionTitle: 'Devin refined title' }]);
 });
 
 test('Devin context-only and malformed counters preserve known spend across turns', async (t) => {

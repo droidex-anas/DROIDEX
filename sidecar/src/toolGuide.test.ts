@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
+import { launchGuidance, mergeGuidance, toolGuide } from './toolGuide.js';
+
+const guideFor = (...ownedMcpServerNames: string[]) => toolGuide({ ownedMcpServerNames }) ?? '';
+
+test('the tool guide names only the servers a chat was given and stays short with all of them', () => {
+  const ordinary = [...MCP_SERVER_DESCRIPTIONS.keys()].filter(
+    (name) => name !== 'droidex-project' && name !== 'droidex-bot',
+  );
+  const whole = guideFor(...ordinary);
+  assert.ok(Buffer.byteLength(whole) < 3_500, `${Buffer.byteLength(whole)} bytes`);
+  for (const name of ordinary) assert.ok(whole.includes(name), name);
+
+  const without = guideFor(...ordinary.filter((name) => name !== 'droidex-sessions'));
+  assert.doesNotMatch(without, /session_|check_limits|sidebar/);
+  assert.equal(toolGuide({}), undefined);
+});
+
+test('what an earlier launch told a stored chat gives way to the new, and the rest stays once', () => {
+  const role = 'You lead this Project.';
+  const told = (...parts: string[]) => [role, launchGuidance(...parts)].join('\n\n');
+  const before = told('Memory: two facts.', guideFor('droidex-browser', 'droidex-library'));
+  const after = told('Memory: one fact.', guideFor('droidex-browser'));
+  assert.equal(mergeGuidance(before, before), before);
+  assert.equal(mergeGuidance(before, after), after);
+  assert.equal(mergeGuidance(before, ''), role);
+});

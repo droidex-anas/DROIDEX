@@ -202,6 +202,27 @@ Typed and spoken turns share the thread and its tools. Codex restores the
 declarations on resume, but cannot add them to a thread started before this
 feature; that chat keeps working without in-app tools. Start a new Codex chat to use them.
 
+## What a chat is told about its tools
+
+Every chat reads one short guide, written by `toolGuide.ts` from the DROIDEX
+servers the chat was given. It names each server, what it is for, and a few rules
+for using them, such as starting a sidebar chat rather than a subagent. A server
+that is switched off is not in the guide.
+
+The guide is the same on every harness, and a harness needs no code of its own
+for it beyond passing `systemPromptAppend` to its model:
+
+- Claude Code and Codex get it with their instructions each time the chat opens.
+- Droid keeps it in the chat's saved prompt, where a new guide replaces the old one.
+- Devin and OpenCode have no system prompt to add to, so it goes in the
+  conversation once, and again only after its text changes or a compaction.
+
+Project chats have their `droidex-project` tools in view from the start. Other
+DROIDEX tools wait until the model looks them up.
+
+A server that does not start never stops an ordinary chat. The chat opens
+without it and the window names it in a "Didn't start" notice.
+
 ## Switching MCP servers off
 
 Settings > MCP servers reads Claude Code, Codex, OpenCode and Droid configuration

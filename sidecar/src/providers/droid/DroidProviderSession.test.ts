@@ -384,6 +384,25 @@ test('the chat follows a switch Droid makes onto Droid Core, or on a turn that f
   assert.deepEqual(switches(events), [{ from: 'glm-5-core', to: 'opus-5-5', cause: 'harness' }]);
 });
 
+test('a turn reports the MCP servers that failed once every server has settled', async () => {
+  const { cli, session } = droidOn('model');
+  const standing = (figma: string) =>
+    cli.notify({
+      type: 'mcp_status_changed',
+      servers: [
+        { name: 'figma', status: figma },
+        { name: 'linear', status: 'failed' },
+      ],
+    });
+  const reported = async () =>
+    (await turnEvents(session.stream('go'))).flatMap((event) => event.failedMcpServers ?? []);
+  standing('connecting');
+  assert.deepEqual(await reported(), []);
+  standing('failed');
+  assert.deepEqual(await reported(), ['figma', 'linear']);
+  assert.deepEqual(await reported(), []);
+});
+
 test('a translated limit notice fails the turn with its detail and adds no row', async () => {
   const { cli, session } = droidOn('opus-5-5');
   cli.turn = () => {

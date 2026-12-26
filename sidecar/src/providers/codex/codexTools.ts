@@ -5,7 +5,7 @@ import {
   permissionTarget,
   automationToolDisplayTitle,
 } from '../../automations/permissionPolicy.js';
-import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
+import { MCP_SERVER_DESCRIPTIONS } from '../../deferredTools.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
 import { toolInputFailure } from '../../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
@@ -23,7 +23,7 @@ interface CodexTool {
   name: string;
   description: string;
   inputSchema: ReturnType<typeof zodToJsonSchema>;
-  deferLoading: true;
+  deferLoading: boolean;
 }
 
 interface CodexNamespace {
@@ -58,9 +58,6 @@ function isChatTool(server: string, name: string) {
 
 export class CodexToolBridge {
   readonly declarations: CodexNamespace[];
-  /** Names the deferred namespaces up front; without it a chat outside a
-      project never looks them up and says DROIDEX gave it no tools. */
-  readonly instructions: string | undefined;
   private readonly tools = new Map<
     string,
     { serverName: string; tool: DroidTool; input: z.ZodObject<Record<string, z.ZodTypeAny>> }
@@ -92,7 +89,8 @@ export class CodexToolBridge {
           inputSchema: withoutTupleItems(
             zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
           ),
-          deferLoading: true as const,
+          // A Project session has no job without these, so they are always in view.
+          deferLoading: server.name !== PROJECT_MCP_SERVER_NAME,
         };
       });
       return {
@@ -103,7 +101,6 @@ export class CodexToolBridge {
         tools,
       };
     });
-    this.instructions = this.declarations.length ? toolGuidance(this.declarations) : undefined;
   }
 
   async call(id: JsonRpcId, params: unknown): Promise<ToolReply> {
