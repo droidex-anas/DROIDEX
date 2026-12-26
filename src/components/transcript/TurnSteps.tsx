@@ -99,10 +99,12 @@ export default memo(function TurnSteps({
     [appSessionId, showPlan],
   );
   const steps = useStoreSelector(selectSteps);
-  const stale = useStoreSelector((state) =>
-    planPredatesSteer(state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT),
+  const hidden = !live || steps.every((step) => step.status === 'completed');
+  // With no plan to stop at, the search would cross the whole turn on every streamed word.
+  const stale = useStoreSelector(
+    (state) => !hidden && planPredatesSteer(state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT),
   );
-  if (!live || steps.every((step) => step.status === 'completed')) return null;
+  if (hidden) return null;
   return (
     <section
       data-testid="turn-steps"
