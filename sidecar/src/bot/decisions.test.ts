@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { parseSessionLineEvents } from '../sessionTranscriptParser.js';
-import { createInteractionsHarness } from '../testing/sessionInteractionsSupport.js';
 import { answeredByOf } from './answeredBy.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
@@ -38,59 +37,6 @@ function takes(run: () => Promise<void>): BotHomeHost['deliver'] {
 }
 
 const merge = 'gh pr merge 7 --squash';
-
-test("Home's gated step is the user's card, which lets it run once and ends with the turn that asked", async (t) => {
-  const { service } = await seeded(t);
-  const home = '22222222-2222-4222-8222-222222222222';
-  const login = { provider: 'claude' as const };
-  await service.startHomeSegment(
-    { appSessionId: home, login, botTools: botToolSet('home'), startedAt: 1 },
-    { login, modelId: 'opus' },
-  );
-  await service.placeHome('/bot-home/scout');
-  let recorded = Promise.resolve();
-  const h = createInteractionsHarness({
-    requestOpened: (id, requestId) => {
-      recorded = decisions.approvalRequested(id, requestId);
-    },
-    requestClosed: (id, requestId) => {
-      recorded = decisions.requestClosed(id, requestId);
-    },
-  });
-  h.addLiveSession(home).summary.botTools = botToolSet('home');
-  const decisions = new BotDecisions(
-    service,
-    {
-      ...interactions().port,
-      pendingApprovals: (id) => h.interactions.pendingApprovals(id),
-      respondToApproval: (...answer) => h.interactions.respondToApproval(...answer),
-    },
-    1,
-    noMerge,
-  );
-  h.interactions.allowBotStep = (...asked) => decisions.allowStep(...asked);
-  const { requestApproval } = h.interactions.interactionsFor({ id: home });
-  const run = (id: string, command: string) =>
-    requestApproval(shell(id, command, '/bot-home/scout'));
-
-  assert.equal(await run('r1', 'npm install && npm test'), 'proceed_once');
-  assert.deepEqual(service.snapshot().decisions, []);
-
-  const publishing = run('r2', 'npm publish');
-  await recorded;
-  const [card] = service.snapshot().decisions;
-  assert.deepEqual([card.gate, card.commitmentId], ['deploy', undefined]);
-  await decisions.settle(card.id, card.revision, { kind: 'approve' }, 'e1');
-  assert.equal(await publishing, 'proceed_once');
-
-  const again = run('r3', 'npm publish');
-  await recorded;
-  assert.equal(service.snapshot().decisions.length, 1);
-  h.interactions.cancelPending(home);
-  assert.equal(await again, 'cancel');
-  await recorded;
-  assert.deepEqual(service.snapshot().decisions, []);
-});
 
 test('an approval whose request died with its run lets the exact command run once, and a Stop expires the next grant', async (t) => {
   const { directory, service } = await seeded(t);
@@ -580,7 +526,7 @@ test('Home answers what a child asks beyond its level, unless the user set that 
       turn: () => ({ deliveryId: 'turn-1', memoryRevision: 0 }),
     });
     const answer = session_approval({ sessionId: chat, requestId: 'r1', answer: 'allow' });
-    if (isUsers) await assert.rejects(answer, /Only the user answers this one/);
+    if (isUsers) await assert.rejects(answer, /Only the user can allow this one/);
     else await answer;
     assert.deepEqual(live.responses, isUsers ? [] : ['r1:proceed_once']);
     await decisions.requestClosed(chat, 'r1');

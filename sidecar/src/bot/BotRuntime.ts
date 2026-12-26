@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   PROVIDER_KINDS,
   type Autonomy,
@@ -82,7 +83,9 @@ import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { recoverChildMessages } from './childMessages.js';
+import { QuietChildren } from './childQuiet.js';
 import { RestingChildren } from './childRest.js';
+import { AwakeWhileWorking } from './keepAwake.js';
 import { followChildSettings, startedChild, updateChildSettings } from './childSettings.js';
 import { latestSteps } from './childStatus.js';
 import { childToolHandlers } from './childTools.js';
@@ -106,11 +109,11 @@ import {
   newHomeSegment,
   type HomeLoginStatus,
 } from './homeSwitch.js';
-import { designStarter, type StartDesign } from './designTool.js';
 import type { OpenProjects } from './projectTools.js';
 import { localTime, remindersAhead, type RemindersAhead } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { UserApprovals } from './userApprovals.js';
+import { userChatStarter, type StartUserChat } from './userChats.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
@@ -151,8 +154,8 @@ export interface BotHomeHost {
   projects: () => OpenProjects | undefined;
   /** What a Project's lead last told the user, as far as it can be read. */
   leadSaid: (appSessionId: string) => Promise<string>;
-  /** Opens a Design session of the user's own. */
-  startDesign: StartDesign;
+  /** Opens a chat or Design session of the user's own. */
+  startUserChat: StartUserChat;
   whenSessionsKnown: () => Promise<void>;
   catalog: () => Promise<readonly ProviderStatus[]>;
   /** Whether Bot chats can sign in to this ready harness, which may differ from the user's own chats. */
@@ -207,6 +210,8 @@ export interface BotHomeHost {
   interrupt: (appSessionId: string) => Promise<void>;
   /** How many Stops the chat has had, the user's and Bot's, which shows whether one landed meanwhile. */
   stopCount: (appSessionId: string) => number;
+  /** Keeps the computer from falling asleep on its own while it is on. */
+  keepAwake?: (isOn: boolean) => void;
   /** The guess in Bot's composer and the tasks in its panel. */
   suggestions?: Pick<Suggestions, 'botChanged' | 'tasks'>;
   deliver: (
@@ -233,6 +238,13 @@ export interface BotHomeHost {
   ) => Promise<DeliveryReconciliation>;
 }
 
+/** How long a harness may take over a Stop. One that hangs never answers, and closing its chat ends it. */
+const STOP_WAIT_MS = 10_000;
+
+function tookStop(stop: Promise<void>): Promise<boolean> {
+  return Promise.race([stop.then(() => true), delay(STOP_WAIT_MS, false, { ref: false })]);
+}
+
 export function sessionManagerHomeHost(
   manager: SessionManager,
   projects: () => OpenProjects | undefined,
@@ -254,7 +266,7 @@ export function sessionManagerHomeHost(
     news: chatNewsHost(manager, () => projects()?.projects, { isWorking, chatSaid, leadSaid }),
     projects,
     leadSaid: async (id) => (await leadSaid(id)).slice(-LAST_REPLY_CHARS),
-    startDesign: designStarter(manager, canvases),
+    startUserChat: userChatStarter(manager, canvases),
     whenSessionsKnown: () => manager.whenSessionsKnown(),
     catalog: () => botCatalog(manager),
     canRunHome: (provider) => {
@@ -318,13 +330,22 @@ export function sessionManagerHomeHost(
     summary: (id) => manager.sessionSummary(id),
     stop: async (id) => {
       try {
-        await manager.lifecycle.interrupt(id);
+        await tookStop(manager.lifecycle.interrupt(id));
       } finally {
         await manager.lifecycle.close(id);
       }
     },
-    interrupt: (id) => manager.lifecycle.interrupt(id),
+    interrupt: async (id) => {
+      const live = manager.registry.getLive(id);
+      const isSame = () => manager.registry.getLive(id) === live;
+      if (!(await tookStop(manager.lifecycle.interrupt(id))) && isSame())
+        await manager.lifecycle.close(id);
+    },
     stopCount: (id) => manager.lifecycle.stopCount(id),
+    // The desktop app holds it for as long as this process runs.
+    keepAwake: (isOn) => {
+      process.send?.({ type: 'bot.keepAwake', isOn });
+    },
     suggestions: manager.suggestions,
     deliver: (id, prompt, isCurrent, deliveryId, prepare) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId, prepare }),
@@ -579,6 +600,8 @@ export class BotRuntime {
   private readonly reply = new HomeReply();
   /** The chats whose page the user has taken. */
   private readonly takenPages = new Set<string>();
+  private readonly awake: AwakeWhileWorking;
+  private readonly quiet: QuietChildren;
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -591,6 +614,8 @@ export class BotRuntime {
     watchOptions?: BotWatchOptions,
   ) {
     this.resting = new RestingChildren(service, (chat) => host.isWorking(chat));
+    this.quiet = new QuietChildren(service, (chat) => host.isWorking(chat));
+    this.awake = new AwakeWhileWorking((isOn) => host.keepAwake?.(isOn));
     this.watches = new BotWatches(
       service,
       host,
@@ -674,6 +699,7 @@ export class BotRuntime {
       if (task) tasks?.hide(task.workspace, task.key);
     }
     this.wake();
+    if (isNew) await this.decisions?.freeHome();
     return messageId;
   }
 
@@ -862,6 +888,7 @@ export class BotRuntime {
   ): Promise<number> {
     const seq = await this.service.steerCommitment(commitmentId, revision, text, requestId);
     this.wake();
+    await this.decisions?.freeHome();
     return seq;
   }
 
@@ -934,9 +961,13 @@ export class BotRuntime {
     if (this.stopped) return;
     this.news.observe(event);
     this.observePage(event);
+    if (event.type === 'event.appended') this.quiet.heard(event.event.appSessionId);
+    if (event.type === 'session.child') this.quiet.heard(event.child.parentAppSessionId);
     if (event.type === 'session.closed') this.resting.atRest(event.appSessionId);
     if (event.type === 'session.updated' && !event.session.streaming)
       this.resting.atRest(event.session.appSessionId);
+    if (['session.closed', 'session.updated', 'session.child'].includes(event.type))
+      this.noteWorking();
     if (!decisions) return;
     const failed = (error: unknown) => {
       console.error('Bot could not route a child request', error);
@@ -1071,13 +1102,30 @@ export class BotRuntime {
     });
   }
 
+  private noteWorking(): void {
+    const { isWorking } = this.host;
+    this.awake.note(
+      this.service.peek(
+        ({ home, intents }) =>
+          (home.activeAppSessionId !== undefined && isWorking(home.activeAppSessionId)) ||
+          intents.some(
+            (intent) =>
+              intent.child && isActiveChildIntent(intent) && isWorking(intent.child.appSessionId),
+          ),
+      ),
+    );
+  }
+
   /** At shutdown: no timer fires and nothing more is delivered. */
   stop(): void {
     this.stopped = true;
     this.timer.stop();
     this.watches.stop();
     this.resting.stop();
+    this.awake.stop();
+    this.quiet.stop();
     this.news.stop();
+    this.decisions?.stop();
   }
 
   /** At shutdown, once Home's session closed: its last delivery has its receipt in the store. */

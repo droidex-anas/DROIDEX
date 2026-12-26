@@ -67,8 +67,8 @@ session is refused, and so is an agent Bot started.
 Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
 `session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
 and `check_limits`, for every sidebar chat whatever that chat's autonomy, and the
-secret tools. It starts agents with its own `chat_start`, so `session_start` is
-left out, and no call asks. Its secret cards show where those of agents outside
+secret tools, and no call asks. Its `session_start` is on its own server, with
+the accounts and folders the user gave it; its agents start with `chat_start`. Its secret cards show where those of agents outside
 DROIDEX do, under Bot's name, since no window lists Bot's own chat, and end
 with its turn when the user stops it; each `secret_run` names its folder. Bot
 can read, message, stop and mark the user's Design sessions too, which other

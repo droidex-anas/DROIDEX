@@ -77,8 +77,8 @@ export function createSessionsMcpServer(
 
 /**
  * What Bot itself gets of the user's chats: all of what they say, with the
- * sidebar and the Git worktrees to manage. It starts agents with its own
- * chat_start, which keeps to the accounts the user gave it.
+ * sidebar and the Git worktrees to manage. It starts chats with tools of its
+ * own, which keep to the accounts the user gave it.
  */
 export function createBotSessionsMcpServer(
   appSessionId: () => string,

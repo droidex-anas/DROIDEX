@@ -135,7 +135,7 @@ owner for that job.
 | `NeedsYou` | `sidecar/src/sidebar/needsYou.ts` | **Not used for Bot.** Parent-keyed, one live request per source, callbacks in memory. Bot keeps typed decisions (4.4) and settles live requests through `SessionInteractions`. |
 | `SidebarSessions.read` | `sidecar/src/sidebar/SidebarSessions.ts` | **Reuse** its status and tail folding for `chat_read`. Its filters change to `isOwnedSession`. |
 | `ChatOrganizationStore` | `sidecar/src/sidebar/chatOrganization.ts` | **Guarded.** Archive, delete and organize refuse a Bot-owned id. |
-| `session_*` tools | `sidecar/src/sidebar/sidebarMcpTools.ts`, `sidecar/src/sessionsMcpServer.ts` | **Reuse for Home**, without `session_start` (4.7). Not given to children. |
+| `session_*` tools | `sidecar/src/sidebar/sidebarMcpTools.ts`, `sidecar/src/sessionsMcpServer.ts` | **Reuse for Home**, with its own `session_start` (4.7, 4.14). Not given to children. |
 
 ### Library
 
@@ -313,8 +313,10 @@ that to the integration branch, so it never leaves its worktree: its brief names
 the user has open as not its own. When a command leaves `main` for another branch and goes
 on with `&&`, the gate judges the rest on that branch. `--delete-branch` runs only for its own branch. A comment
 or review on any other pull request speaks for the user, so it waits. `chat_start` with
-`continue` has a writer add to the branch or pull request in `from`: it still works in its
-own worktree on its own branch, and its guide says which branch to push to. A fork's
+`continue` has a writer add to the branch or pull request in `from`, and its guide says which
+branch to push to. When the writer before it on that branch has ended, it takes over that
+worktree with all it did not commit (`worktreeOf` in `childLaunch.ts`); otherwise it gets a
+worktree and branch of its own. A fork's
 branch, a closed pull request, the default branch and one GitHub protects are refused.
 `pr_reply` answers a review thread of its pull request and can resolve it.
 
@@ -441,15 +443,26 @@ interface Decision {
   `choice: 'later'` moves an item to `deferred` and out of the bundle notice.
 - **Stale and grants.** A native request whose callback died turns `stale`.
   It still waits on the user, until its child reports its work done. That report ends every
-  open request of the child, since a finished one needs no answer.
-  Home's own expires with its turn, and the user can approve it while Bot is paused, since
-  they still talk to Home then. Approving a child's issues a one-shot grant for that exact command, worktree,
-  binding and epoch, with an expiry. A grant is eligible only while the
+  open request of the child but those put off, since a finished one needs no answer.
+  Approving it issues a one-shot grant for that exact command, worktree,
+  binding and epoch, with an expiry. A child's grant is eligible only while the
   binding epoch, the commitment state (not stopped, cancelled or paused by
   the user) and the policy revision still match; it is checked again when
   `SessionInteractions` consumes it. Stop, cancel, revoke and a user pause
   bump the binding epoch, so every grant for that binding expires at once
   and stopped work stays stopped.
+- **Home's own steps** have no commitment and no epoch. While Bot is paused the
+  user can approve one that Home's turn waits on, since they still talk to Home then. Its card and its grant end when another chat
+  takes Home's place, and a grant also when the user stops Home.
+- **Put off** (`putOff`). No chat stands still for a user who is away. A step that only they can allow
+  holds its chat, Home or a child, for two minutes and is then put off. Home's own is put off at
+  once when the user chooses `later` or writes to Bot, and a child's when Home denies it with `session_approval`.
+  Of a child's, Home hears how to have it go on. The request is refused,
+  so the chat goes on, but the card stays, also after the child reports its work done, and a
+  yes becomes a grant that Home hears of. The same step asked again takes the place of its older card. Home can
+  take the card back with `close_question`, and cannot stop the child before that, which alone
+  can run the step. What is no command cannot become a grant, so its card closes instead, and
+  Home hears that. A policy edit withdraws the card like an open one.
 - **Using an app** (`app-use`, `appUse.ts`). `ComputerUse` owns what is allowed in
   each app and raises the card (`docs/architecture.md`, Computer use). For a Bot chat
   that card becomes the user's decision: a child's for its commitment, Home's own for
@@ -464,8 +477,8 @@ interface Decision {
   an unused yes is kept for 30 minutes. When no call waits as the user answers, Home
   gets one inbox item with what was asked, by whom, and yes or no, and has the call
   made again or goes on without it. When a call waits, nobody is told.
-- **Never through the model.** No Bot tool settles a gate, the use of an app or a permission
-  that waits for the user. A child's `forHome` step is Bot's to answer.
+- **Never through the model.** No Bot tool allows a gate, the use of an app or a permission
+  that waits for the user. Putting a step off runs nothing. A child's `forHome` step is Bot's to answer.
   `chat_message` text is never consent.
 - **Child questions.** The `ask` tool and native questions both go to Bot's
   inbox with the `requestId` and runtime. `chat_message { chat, questionId }`
@@ -545,7 +558,7 @@ unadmitted starts, waits and deliveries for their scope.
 | `route` (includes limits), `models` | `check_limits` |
 | `pr_status`, `pr_merge`, `watch_set`, `watch_cancel`, `watch_chats` | |
 | `project_read`, `project_start`, `project_send`, `project_update` (4.14) | A Project's tasks and workers, which its lead runs |
-| `design_start` (4.14) | The canvas tools, which the session's own agent has |
+| `session_start`, `design_start` (4.14) | The canvas tools, which the session's own agent has |
 | `ask_user` (typed human choices), `close_question` | |
 | `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
 | Library `artifact_read`, and scoped `artifact_save` for children | Bot copies; `source_list`, `source_read` (Home reads natively) |
@@ -558,8 +571,8 @@ Home also has servers the user's own chats have, for the user's side of DROIDEX
   secrets, Git worktrees to clean up, and `task_suggest` and `task_withdraw`
   (docs/session-tools.md). `session_approval` also answers for its own children. Bot reaches every sidebar
   chat, whatever that chat's autonomy, and its guide has it message or stop one only when the
-  user asks. It has no `session_start`, since `chat_start` keeps to the accounts the user
-  gave Bot. A secret's card opens in the app's own secret sheet, since Bot's chat is in no
+  user asks. `session_start` is one of Bot's own verbs, since it keeps to the accounts and
+  folders the user gave Bot. A secret's card opens in the app's own secret sheet, since Bot's chat is in no
   window, and Bot never gets the value.
 - `droidex-library`: the whole Library, with the memories the user's chats share in every
   folder and Project. Bot's own memory stays in 4.13.
@@ -569,7 +582,7 @@ Home also has servers the user's own chats have, for the user's side of DROIDEX
   user's own, in their list and on their default account, so the accounts and folders of 4.3 do
   not hold it.
 
-Twenty-eight Bot verbs. Children get `report`, `ask` and
+Twenty-nine Bot verbs. Children get `report`, `ask` and
 `request_gate`, readers `changes_read`, writers `pr_reply`, plus the scoped
 Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
@@ -646,7 +659,10 @@ running child never moves harness or login.
 **Several children, and later ones.** A commitment takes as many children as it has parts,
 and a retry of the same work finds the child it started. `chat_start` with `after` lines one
 up (`lineup.ts`, `BotRecord.lineup`): it starts by itself once each child it names reported
-done and nothing is on its way to them, with their reports in its brief. Two writers of one
+done and nothing is on its way to them, with their reports in its brief. It is refused
+without `needs`, what the child takes from those before it: a model takes an order to land
+in for an order to work in, and then one stuck child holds the whole job. Such parts are
+made side by side, and a last child lands them. Two writers of one
 folder or branch must come one after the other, and the first is stopped only once the next
 can start. A pause keeps the line as it is. When a child ahead is stopped before it was
 done, or the start fails, what came after it leaves the line and Home hears why.
@@ -858,7 +874,12 @@ user" settings block on the next delivered turn when the revision changed.
   start a child, on a harness the user lets it use, and its goal wakes the lead as Bot's
   words, not the user's. The lead follows them, but they approve nothing: a step that waits
   for the user's approval stays theirs, and Bot may answer the lead's questions.
-- **A Design session is started for the user, not kept as a child** (`B/designTool.ts`). It is
+- **A chat the user asks for is theirs, not a child** (`B/userChats.ts`). `session_start` opens
+  a normal chat in their sidebar and sends its first message, on any account they let Bot use,
+  its Droid Alt logins included, and without a folder unless one is named. It goes up to
+  `medium` by itself: at `high` it could take the steps that Bot's own agents wait for the
+  user with. Bot follows it like any chat and goes on with it through `session_send`.
+- **A Design session is started for the user too** (`B/userChats.ts`). It is
   a session like one they open: in their sidebar, with its canvas beside it, on a new canvas
   or one of theirs that Bot names. Its agent draws, not Bot, which has no canvas tools. Bot
   steers it with `session_send` and hears when it stops or asks. Harness and folder follow
@@ -894,6 +915,8 @@ sidecar/src/bot/prMerge.ts              merging a pull request, on the user's ca
 sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
 sidecar/src/bot/childRest.ts            a child at rest that still owes its report
+sidecar/src/bot/childQuiet.ts           a child at work that nothing comes from
+sidecar/src/bot/keepAwake.ts            when the computer must not fall asleep
 sidecar/src/bot/childSettings.ts        a child's model, effort and autonomy after launch
 sidecar/src/bot/decisions.ts            typed decisions, settlement, grants, question routing
 sidecar/src/bot/appUse.ts               questions about using an app: their words, who asks, late answers
@@ -944,7 +967,7 @@ interface BotRecord {
   intents: Intent[];                    // actionId, fingerprint, state (receipt vocabulary), destination, result
   inbox: InboxItem[];
   decisions: Decision[];
-  grants: Grant[];                      // exact, one-shot, expiring, bound to binding epoch and policy revision
+  grants: Grant[];                      // exact, one-shot, expiring, bound to policy revision, and a child's to its binding epoch
   watches: Watch[];
   admission: { admittedAt: Record<string, number[]> };  // per login, as long as a reading may miss them
 }
@@ -1094,7 +1117,7 @@ content hash differs from the one recorded.
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId? or seen? }] }`, first with no claims | `verified`, `ready` with the claims to send back, or `unverified` with what blocks, what is missing or stale, and the evidence there is (4.8) |
 | `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
-| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto', after? }`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }`, `{ chat, state: 'lined-up', stillWaitsFor }`, or a refusal with the fresh ranking |
+| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto', after?, needs? }`, `needs` with `after`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }`, `{ chat, state: 'lined-up', stillWaitsFor }`, or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, its newest steps and how each went, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, when?: 'next-step' or 'after-turn' or 'now' }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
@@ -1111,6 +1134,7 @@ content hash differs from the one recorded.
 | `project_start` | `{ name, goal, folder, lead: { harness, model? } }` | `{ projectId }`; the folder follows the rule for a child's (4.3), the harness what the user lets Bot use |
 | `project_send` | `{ projectId, text, waitingId? }` | `sent` to the lead, or `answered` when it settles a question or a failure; an approval is refused |
 | `project_update` | `{ projectId, name?, lead?, archived? }` | the Project in short |
+| `session_start` | `{ title, prompt, login, model?, effort?, folder?, autonomy?: up to 'medium' }` | `{ sessionId }` of a normal chat in the user's sidebar, without a folder when none is named |
 | `design_start` | `{ title, brief, harness, model?, effort?, canvas?, folder? }` | `{ sessionId }` of a Design session in the user's sidebar, on a new canvas or the one named |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
 | `close_question` | `{ decisionId }` of an open `ask_user` question or `pr_merge` card | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
@@ -1155,14 +1179,24 @@ comment does not.
 **Nothing stops unheard.** A child owes a word for each brief, message and fix it
 was handed. One that ends its turn without it, with none of its own agents still at
 work, gives Home one item, and so does one that DROIDEX quit under. `working` is
-progress, not the word it owes. An open commitment that no watch will wake Home for,
-and that waits on neither an item nor the user, gets one item after 15 minutes with
-no child at work, after an hour with a child or a followed chat that said nothing, and after
+progress, not the word it owes. An open commitment that nothing will wake Home for
+gets one item after 15 minutes with no child at work, also when it waits on the user, after an hour with a child or a followed chat that said nothing, and after
 three hours with a pull request on which nothing changed. Each further look at the same wait
 comes after twice as long, five at most, until there is some news of it. If a child still
-waits for Bot's answer, the item names that child instead. A child whose chat
+waits for Bot's answer, the item names that child instead. A time watch stands in for this only
+while no child is at work and no card is open, since Home may have set it for the next morning. A child whose chat
 goes quiet while it owes a word, as after a Stop in its own chat, is looked at two minutes
 later (`childRest.ts`).
+
+A child whose turn runs on while no step and no word comes from it for 15 minutes, as when a
+command hangs, reaches Home once (`childQuiet.ts`). Minutes the computer slept do not count.
+A message sent `now` and `chat_stop` wait 10 seconds for the harness to take the Stop, and
+then close the chat, which ends its process.
+
+Everything stands still while the computer sleeps. So the desktop app keeps it from falling
+asleep on its own while Home or a child works, and for half an hour after (`keepAwake.ts`,
+`electron/keepAwake.cjs`). The screen still turns off, and a closed lid still puts a laptop
+to sleep.
 
 **No child waits for CI.** DROIDEX watches a writer's pull request and wakes the
 writer, so a command that watches checks is refused without asking the user.

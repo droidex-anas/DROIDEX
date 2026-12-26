@@ -13,8 +13,8 @@ import { homeToolHandlers } from './botTools.js';
 import { BotRuntime } from './BotRuntime.js';
 import { DROID_CORE_POOL } from './BotService.js';
 import { BotStore } from './botStore.js';
-import type { ChildStartInput } from './childLaunch.js';
-import { fixture, launched, onlyLogins } from './childLaunchTestSupport.js';
+import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
+import { fixture, launched, noPrs, onlyLogins } from './childLaunchTestSupport.js';
 
 async function routingFixture(t: TestContext) {
   const f = await fixture(t);
@@ -440,6 +440,36 @@ test('a child cut short before its brief was sent is opened again under its id',
   f.host.reconcile = () => Promise.resolve('not-delivered');
   await f.recover();
   assert.deepEqual([...f.accepted.keys()], [f.reserved().appSessionId]);
+});
+
+test('a writer that replaces a stopped one goes on in its worktree, with what it did not commit', async (t) => {
+  const f = await fixture(t);
+  const origin = join(f.dir, 'origin.git');
+  await git(f.dir, ['clone', '--bare', f.dir, origin]);
+  await git(f.dir, ['remote', 'add', 'origin', origin]);
+  const launcher = new BotChildLauncher(f.service, f.host, () => undefined, {
+    ...noPrs,
+    isProtected: () => Promise.resolve(false),
+  });
+  const input: ChildStartInput = { ...f.input, kind: 'implement' };
+  const first = await launched(launcher.start(input, () => undefined));
+  const left = f.reserved().workspace;
+  await writeFile(join(left.cwd, 'half-done.md'), 'Half done.');
+  const next = { ...input, brief: 'Finish the notes.', from: left.branch, continue: true };
+
+  await assert.rejects(
+    launcher.start(next, () => undefined),
+    /already owns branch/,
+  );
+  await launcher.stop(first.chat, () => undefined);
+  const second = await launched(launcher.start(next, () => undefined));
+  assert.notEqual(second.chat, first.chat);
+  const child = f.service
+    .readRecord()
+    .intents.find((intent) => intent.child?.appSessionId === second.chat)?.child;
+  assert.deepEqual(child?.workspace, left);
+  assert.equal(await readFile(join(left.cwd, 'half-done.md'), 'utf8'), 'Half done.');
+  assert.match(f.accepted.get(second.chat) ?? '', /changes it did not commit/);
 });
 
 test('recovery refuses a worktree on a different branch', async (t) => {

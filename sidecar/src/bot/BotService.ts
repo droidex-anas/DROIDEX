@@ -38,10 +38,16 @@ import {
   asksKey,
   awaitsUser,
   closeQuestion,
+  decisionsOf,
+  endHomeSteps,
+  expireGrants,
+  holdsHome,
   decisionView,
   endRequest,
   expireDecision,
   finishSettlement,
+  putOff,
+  type PutOffBy,
   recoverDecisions,
   isHeldByUser,
   refreshBlockers,
@@ -77,6 +83,7 @@ import {
   rhythmNote,
 } from './reminders.js';
 import {
+  childQuiet,
   childStopped,
   noteStandstills,
   tellStandstills,
@@ -640,6 +647,19 @@ function writerBefore(bot: Readonly<BotRecord>, child: BotChildLaunch): BotInten
   return bot.intents.find((intent) => intent.child?.appSessionId === chat);
 }
 
+/** Ends the writer another one goes on from. A step it put off goes with it, since the files it was for change now. */
+function takeOver(draft: BotRecord, previous: BotIntent, now: number): void {
+  if (!previous.child) return;
+  const { appSessionId: chat, commitmentId, title } = previous.child;
+  const steps = decisionsOf(draft, chat).flatMap(({ putOff, command }) =>
+    putOff && command !== undefined ? [command] : [],
+  );
+  stopChild(draft, previous, now);
+  if (steps.length === 0) return;
+  const text = `Another child went on in the files of ${chat} (${title}), so what still waited for the user there was withdrawn: ${steps.join('; ')}. Have the child that is now last there ask for it at the end, if it is still wanted.`;
+  tellHome(draft, chat, text, now, commitmentId);
+}
+
 /** Two writers on the same files would overwrite each other's work. */
 function requireOwnFiles(bot: Readonly<BotRecord>, child: BotChildLaunch): void {
   const other = writerOnFilesOf(bot, child);
@@ -684,10 +704,9 @@ function settlementState(
   if (choice.kind === 'approve' || choice.kind === 'always') {
     if (decision.policyRevision !== draft.policyRevision)
       throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
-    // The user still talks to Home while Bot is paused, and a step of Home's own belongs to that.
-    const isHomeStep =
-      decision.subject.kind === 'native-permission' && decision.commitmentId === undefined;
-    if (!isHomeStep && isPaused(draft, decision.commitmentId))
+    // The user still talks to Home while Bot is paused, and the step its turn waits on belongs to
+    // that. Of a yes to one it put off, Home would only hear once Bot is resumed.
+    if (!holdsHome(decision) && isPaused(draft, decision.commitmentId))
       throw new BotMutationError('refused', 'This work is paused. Resume it, then approve.');
   }
   return choice.kind === 'later' ? 'deferred' : 'settling';
@@ -721,6 +740,7 @@ function queueUserMessage(draft: BotRecord, key: EffectKey, text: string, at: nu
 /** Makes `segment` Home. Until a turn reaches it, it holds none of the conversation. */
 function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
   const { home } = draft;
+  endHomeSteps(draft, Date.now());
   draft.segments.push(segment);
   draft.handoffTo = segment.appSessionId;
   home.activeAppSessionId = segment.appSessionId;
@@ -1173,7 +1193,7 @@ export class BotService {
         const outcome = consumeAdmission(draft, loginKey(login), reading);
         if (outcome !== 'admitted') return outcome;
       }
-      if (previous) stopChild(draft, previous, Date.now());
+      if (previous) takeOver(draft, previous, Date.now());
       const intent: BotIntent = { ...key, state: 'queued', child: structuredClone(child) };
       draft.intents.push(intent);
       // It has started, so it is in the line no more.
@@ -1282,7 +1302,7 @@ export class BotService {
         stopChild(draft, intent, now);
         const changed =
           'branch' in workspace
-            ? `What it pushed is on ${continues ?? workspace.branch}, which another child can continue. What it did not push is on ${workspace.branch} in ${workspace.cwd}.`
+            ? `Its work is on ${continues ?? workspace.branch}, which another child can continue, and what it did not push is in ${workspace.cwd}.`
             : `What it changed is in ${workspace.cwd}.`;
         const left = kind === 'implement' ? ` ${changed}` : '';
         const text = `DROIDEX was updated, so child ${chat} (${title}) was closed before it finished.${left}`;
@@ -1631,6 +1651,16 @@ export class BotService {
         createdAt: Date.now(),
         policyRevision: draft.policyRevision,
       };
+      // Asked again, the same step has one card, also when the child asked for it in words first.
+      if (command !== undefined && 'chat' in subject)
+        for (const older of decisionsOf(draft, subject.chat)) {
+          const asked = older.subject.kind === 'gate-request' && older.subject.command;
+          if (
+            (older.putOff && older.command === command) ||
+            (asked && `${command} `.includes(`${asked} `))
+          )
+            expireDecision(draft, older);
+        }
       draft.decisions.push(decision);
       if (notice) {
         const item: BotInboxItem = {
@@ -1742,6 +1772,17 @@ export class BotService {
       const decision = draft.decisions.find(({ id }) => id === decisionId);
       if (decision?.state !== 'open' && decision?.state !== 'deferred') return false;
       expireDecision(draft, decision);
+      refreshBlockers(draft, Date.now());
+      return true;
+    });
+    return value;
+  }
+
+  /** Lets a chat go on without the user's answer to its step (decisions.ts putOff). */
+  async putOff(decisionId: string, by: PutOffBy): Promise<boolean> {
+    const { value } = await this.mutate((draft) => {
+      const decision = draft.decisions.find(({ id }) => id === decisionId);
+      if (!decision || !putOff(draft, decision, by, Date.now())) return false;
       refreshBlockers(draft, Date.now());
       return true;
     });
@@ -2114,6 +2155,8 @@ export class BotService {
       const stopped = findIntent(draft, key);
       if (stopped) return stopped.result;
       draft.intents.push({ ...key, state: 'delivered', ...(turn && { result: turn }) });
+      const { activeAppSessionId: home } = draft.home;
+      if (home !== undefined) expireGrants(draft, Date.now(), home);
       return turn;
     });
     return typeof value === 'string' ? value : undefined;
@@ -2362,6 +2405,13 @@ export class BotService {
       return watch && change(draft, watch);
     });
     return value;
+  }
+
+  /** Nothing came from a child at work for this long. */
+  async childQuiet(chat: string, minutes: number): Promise<void> {
+    await this.mutate((draft) => {
+      childQuiet(draft, chat, minutes, Date.now());
+    });
   }
 
   /** A child stopped before it answered this delivery, which Home hears once. */

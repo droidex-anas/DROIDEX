@@ -73,6 +73,11 @@ export interface ChildStartInput {
   autonomy?: Autonomy;
   /** The children of the commitment that have to be done before it starts. */
   after?: string[];
+  /**
+   * What it takes from those. Asked for because a model takes an order to land in
+   * for an order to work in, and then one stuck child holds the whole job.
+   */
+  needs?: string;
 }
 
 type LaunchKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
@@ -118,13 +123,19 @@ function result(child: BotChildLaunch, delivery: BotIntent['state']) {
     branch: pushBranch(child),
     startsAt: child.base.name,
     delivery,
-    next: 'If later work in this commitment waits for this child, line it up now: chat_start with this chat in after.',
+    next: 'Now, in this turn, start every other part that can be made without what this child makes, each with its own chat_start. That they land after it, or in an order, is no reason to wait: they make their parts on their own branches meanwhile, and one last child, lined up after them all, lands them in that order.',
   };
 }
 
 /** What Home learns of a child that waits for its turn. */
 function linedUp({ chat, input }: BotLinedUpChild, stillWaitsFor: string[]) {
-  return { chat, role: childRole(input.kind), state: 'lined-up' as const, stillWaitsFor };
+  return {
+    chat,
+    role: childRole(input.kind),
+    state: 'lined-up' as const,
+    stillWaitsFor,
+    next: 'It stands still for as long as those do, whatever holds them. If it needs only their order and not what they make, call chat_start again now with the same inputs and without after, which starts it at once.',
+  };
 }
 
 /** The pull request the work is on, for a child whose findings or fixes have to name it. */
@@ -383,7 +394,10 @@ export class BotChildLauncher {
     return Object.fromEntries(logins);
   }
 
-  start({ after = [], ...request }: ChildStartInput, requireHome: () => void): Promise<Started> {
+  start(
+    { after = [], needs, ...request }: ChildStartInput,
+    requireHome: () => void,
+  ): Promise<Started> {
     if (!isAbsolute(request.workspace)) throw new Error('Name the folder by its full path.');
     // Granted, kept and compared by the one path the disk gives it.
     const input = { ...request, workspace: canonicalPath(request.workspace) };
@@ -435,6 +449,10 @@ export class BotChildLauncher {
       });
       if (ahead.length > 0) {
         const entry = waiting ?? { chat: appSessionId, input: { ...input, title }, after };
+        if (!waiting && !needs)
+          throw new Error(
+            'Nothing was lined up. Say in needs what this child takes from those in after and cannot start without. If that is only its turn to land, start it now without after, on a branch of its own, and line up one last child that lands them all in order.',
+          );
         if (!waiting) await this.service.lineUpChild(entry, requireAssignment);
         return linedUp(entry, ahead);
       }
@@ -573,7 +591,36 @@ export class BotChildLauncher {
       throw new Error(
         `${continues} is protected, so it takes changes only through a pull request. Start from it without continue.`,
       );
-    return { workspace: threadWorkspaceTarget(root, appSessionId, commit), base, continues };
+    const left = continues === undefined ? undefined : await this.worktreeOf(root, continues);
+    return {
+      workspace: left ?? threadWorkspaceTarget(root, appSessionId, commit),
+      base,
+      continues,
+    };
+  }
+
+  /** Where the last writer on `branch` worked, so that the next one goes on with what it did not commit. */
+  private async worktreeOf(root: string, branch: string) {
+    const last = this.service.peek(({ intents }) =>
+      intents.findLast(
+        ({ child }) =>
+          child?.kind === 'implement' &&
+          child.workspace.root === root &&
+          pushBranch(child) === branch,
+      ),
+    );
+    if (!last?.child || !('branch' in last.child.workspace)) return undefined;
+    const { appSessionId: chat, workspace } = last.child;
+    const isThere = await hasThreadWorkspace(workspace).catch((error: unknown) => {
+      throw new Error(
+        `${chat} left ${workspace.cwd} in a state nobody can go on in: ${errMsg(error)} What it did not commit is still there. Put that right, or leave continue out to start from ${branch} alone.`,
+        { cause: error },
+      );
+    });
+    if (!isThere) return undefined;
+    // One that Bot stopped may still be closing. One in use is refused or stopped when this child is reserved.
+    if (!isActiveChildIntent(last) && this.host.isLive(chat)) await this.host.stop(chat);
+    return workspace;
   }
 
   private async reserveRoute(

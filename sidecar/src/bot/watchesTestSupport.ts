@@ -102,7 +102,7 @@ export function startAutomations(t: TestContext): void {
 /** A DROIDEX in which the user has no chat or Project of their own. */
 export const noChatsOrProjects: Pick<
   BotHomeHost,
-  'news' | 'projects' | 'leadSaid' | 'startDesign'
+  'news' | 'projects' | 'leadSaid' | 'startUserChat'
 > = {
   news: {
     newsId: () => undefined,
@@ -113,7 +113,7 @@ export const noChatsOrProjects: Pick<
   },
   projects: () => undefined,
   leadSaid: () => Promise.resolve(''),
-  startDesign: () => Promise.reject(new Error('No canvases here.')),
+  startUserChat: () => Promise.reject(new Error('No chats of the user here.')),
 };
 
 /** Bot's host on a manager, with no Projects open. */

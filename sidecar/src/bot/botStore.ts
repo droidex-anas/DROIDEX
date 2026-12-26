@@ -48,6 +48,8 @@ const decisionSchema = botDecisionViewSchema
     bindingEpoch: counter.optional(),
     // Recovery uses the grant path when the native callback is gone, even after deferral.
     callbackGone: z.literal(true).optional(),
+    /** Its chat went on without this step, which the user can still allow later. */
+    putOff: z.literal(true).optional(),
     /** The user paused the work while this approval was still being applied, so it allows nothing. */
     voided: z.literal(true).optional(),
     /** Home decides this step of its child, which no gate holds, so the user is not asked. */
@@ -92,11 +94,12 @@ const commitmentSchema = botActivityRowSchema
     finish: finishReceiptSchema.optional(),
     /** The user message `sourceMessageId` names, kept because Home's own queue moves on. */
     source: z.object({ text: z.string(), at: counter }).strict().optional(),
-    /** Since when it waits, on a child's delivery, on pull requests as they were read, on chats of the user's, or on Home alone, and how often Home was told. */
+    /** Since when it waits, on a child's delivery, on the user's decisions, on pull requests as they were read, on chats of the user's, or on Home alone, and how often Home was told. */
     standstill: z
       .object({
         since: counter,
         delivery: z.string().optional(),
+        decisions: z.string().optional(),
         checks: z.string().optional(),
         chats: z.string().optional(),
         // Saved as `true` while Home was told only once.
@@ -271,15 +274,15 @@ export function chatProvider(
 }
 
 /**
- * One approved step a child may take once: this exact command, in its own
- * folder, while its binding epoch and the policy revision still match.
+ * One approved step a child or Home may take once: this exact command, in its own
+ * folder, while its binding epoch, which Home has none of, and the policy revision still match.
  * A Stop bumps the epoch and expires it with every other grant of that chat.
  */
 const grantSchema = z
   .object({
     decisionId: z.string().min(1),
     chat: z.string().min(1),
-    epoch: counter,
+    epoch: counter.optional(),
     policyRevision: counter,
     command: z.string().min(1),
     expiresAt: counter,

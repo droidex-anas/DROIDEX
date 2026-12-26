@@ -15,12 +15,11 @@ import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { ChatNews } from './chatNews.js';
 import { FolderGrantError } from './childFolder.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
-import { startDesign, type DesignInput } from './designTool.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
 import { updateChildSettings, type ChildSettingsInput } from './childSettings.js';
 import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
 import { ALLOW_ANY_FOLDER, ALLOW_FOLDER, ALLOW_REPLACEMENT } from './commitments.js';
-import { awaitsUser, decisionIdFor, type BotDecisions } from './decisions.js';
+import { awaitsUser, decisionIdFor, decisionsOf, type BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
 import { mergeOrAsk, type MergeInput } from './prMerge.js';
@@ -31,6 +30,7 @@ import {
   type SessionApprovalInput,
   type UserApprovals,
 } from './userApprovals.js';
+import { startDesign, startSession, type DesignInput, type SessionInput } from './userChats.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
@@ -43,7 +43,7 @@ export interface HomeToolContext extends EvidenceSources {
   /** Where chat_message delivers and chat_read looks, and the decisions an answer must never settle. */
   host?: ChildMessageContext['host'] &
     ChildStatusHost &
-    Pick<BotHomeHost, 'projects' | 'leadSaid' | 'startDesign'>;
+    Pick<BotHomeHost, 'projects' | 'leadSaid' | 'startUserChat'>;
   decisions?: BotDecisions;
   userApprovals?: UserApprovals;
   watches?: BotWatches;
@@ -165,6 +165,8 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         itemTurn(context, requireRuntime),
       ),
     ...projectToolHandlers(context, (requireRuntime) => itemTurn(context, requireRuntime)),
+    session_start: (input, requireRuntime) =>
+      startSession(context, input as unknown as SessionInput, itemTurn(context, requireRuntime)),
     design_start: (input, requireRuntime) =>
       startDesign(context, input as unknown as DesignInput, itemTurn(context, requireRuntime)),
     react: (input) => react(context, input as { emoji: string }),
@@ -460,10 +462,23 @@ async function changeChildSettings(
 }
 
 async function stopChild(context: HomeToolContext, chat: unknown) {
-  const { requireCurrent, children } = context;
+  const { requireCurrent, children, service } = context;
   requireCurrent();
   if (!children) throw new Error('Child controls are unavailable.');
   if (typeof chat !== 'string') throw new Error('Choose an owned child from chat_list.');
+  const card = service.peek((bot) =>
+    decisionsOf(bot, chat).find(
+      ({ subject, command, forHome, putOff, callbackGone }) =>
+        subject.kind === 'native-permission' &&
+        command !== undefined &&
+        !forHome &&
+        (putOff === true || !callbackGone),
+    ),
+  );
+  if (card)
+    throw new Error(
+      `${card.id} still waits for the user, and only this child can run that step after their yes. ${card.putOff ? '' : 'Put the step off with session_approval and deny, and have the child do the rest. '}Leave it at rest once it is done, which costs nothing, or take a card that was put off back with close_question first if nobody needs it any more.`,
+    );
   return children.stop(chat, requireCurrent);
 }
 
@@ -544,7 +559,7 @@ async function saveItem(
       },
       requireCurrent,
     );
-    return savedResult(service, commitmentId);
+    return { ...savedResult(service, commitmentId), next: SET_UP };
   }
 
   const id = input.id;
@@ -666,6 +681,10 @@ async function withdrawChangeCards(service: BotService, id: string): Promise<voi
   );
   for (const card of cards) await service.withdrawDecision(card.id);
 }
+
+/** Said when Home is about to choose how to split the work, since a model that queues it all loses hours to one stuck agent. */
+const SET_UP =
+  'Set the whole of it up in this turn. If it has several parts, start all of them now, side by side, that can be made without what another part makes. An order to land in is no reason to wait: each makes its part on its own branch, and one last child, lined up after them, lands them in that order. Leave a step that needs the user’s yes, such as a push to the default branch, out of their briefs and to that last child too.';
 
 function savedResult(service: BotService, commitmentId: string) {
   const saved = service.peek((bot) =>

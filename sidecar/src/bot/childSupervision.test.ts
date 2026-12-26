@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { QuietChildren } from './childQuiet.js';
 import { READER_CHAT, setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
 test('Home hears once of a child that stopped without a report, and reads what it left', async (t) => {
@@ -69,6 +70,36 @@ test('Home hears of a child whose turn was cut off, and not of one a message is 
   assert.equal(told().length, 1);
 });
 
+test('Home hears once of a child at work that nothing comes from', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const told = () => h.service.readRecord().inbox.filter(({ text }) => /no step and no/.test(text));
+  let isWorking = true;
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const quiet = new QuietChildren(h.service, () => isWorking);
+  t.after(() => {
+    quiet.stop();
+  });
+  const pass = async (minutes: number) => {
+    t.mock.timers.tick(minutes * 60_000);
+    await h.service.idle();
+  };
+
+  await pass(14);
+  quiet.heard(WRITER_CHAT);
+  await pass(14);
+  assert.equal(told().length, 0, 'it showed a step in between');
+  isWorking = false;
+  await pass(5);
+  isWorking = true;
+  await pass(14);
+  assert.equal(told().length, 0, 'its turn ended in between');
+  await pass(1);
+  await pass(30);
+  assert.equal(told().length, 1);
+  assert.match(told()[0].text, /chat_message and when now/);
+});
+
 test('a commitment that nothing moves comes back to Home, each time after a longer wait', async (t) => {
   const h = await setupWatchHarness(t);
   const standstill = () => h.service.readRecord().commitments[0]?.standstill;
@@ -106,6 +137,36 @@ test('a commitment that nothing moves comes back to Home, each time after a long
     /still working and has said nothing/,
   );
   assert.ok(standstill()?.told);
+});
+
+test('a card the user leaves unanswered brings Home back to move the rest', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.service.openDecision({
+    id: 'd_1',
+    commitmentId: 'c_1',
+    subject: { kind: 'user-choice', question: 'Which name?', options: ['A', 'B'] },
+  });
+  const told = () => h.service.readRecord().inbox.map(({ text }) => text);
+  const { since = 0 } = h.service.readRecord().commitments[0].standstill ?? {};
+  // A look that Home set for the morning is no reason to stand still until then.
+  const [watchId, reason, at] = ['w_1', 'See how it went.', since + 8 * 60 * 60_000];
+  await h.service.setTimeWatch({
+    kind: 'time',
+    createdAt: since,
+    watchId,
+    reason,
+    at,
+    commitmentId: 'c_1',
+    state: 'active',
+  });
+  await h.service.fireDue(since + 14 * 60_000, () => true);
+  assert.deepEqual(told(), []);
+  await h.service.fireDue(since + 16 * 60_000, () => true);
+  assert.match(told()[0], /not answered for 15 min[^]*Which name\?[^]*Go on without them/);
+
+  // One at work moves it, so it gets its hour first.
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  assert.ok(h.service.readRecord().commitments[0].standstill?.delivery);
 });
 
 test('a browser the user gives back or closes is told to Home once, as its own or a child’s', async (t) => {

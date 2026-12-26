@@ -82,18 +82,33 @@ async function requestApproval(
   params: RequestPermissionRequestParams,
   interactions: ProviderInteractions,
 ): Promise<PermissionOutcome> {
-  const signature = permissionSignature(params);
+  const asked = withoutUnasked(params, interactions);
+  const signature = permissionSignature(asked);
   return await interactions.requestApproval({
     request: classifyPermission(
       appSessionId,
       nextInteractionRequestId(),
-      params,
+      asked,
       interactions.sessionFolder?.(),
     ),
-    confirmationType: confirmationType(params),
+    confirmationType: confirmationType(asked),
     ...(signature ? { signature } : {}),
-    mcpTools: mcpPermissionTargets(params),
+    mcpTools: mcpPermissionTargets(asked),
   });
+}
+
+/** Droid asks once for all the calls of a step, which would judge a command by the tool called beside it. */
+function withoutUnasked(
+  params: RequestPermissionRequestParams,
+  interactions: ProviderInteractions,
+): RequestPermissionRequestParams {
+  const toolUses = params.toolUses.filter((use) => {
+    const targets = mcpPermissionTargets({ toolUses: [use] });
+    return (
+      targets.length === 0 || !targets.every((tool) => interactions.runsUnasked?.(tool) === true)
+    );
+  });
+  return toolUses.length > 0 ? { ...params, toolUses } : params;
 }
 
 function isEditToolUse(toolUse: Record<string, unknown>): boolean {

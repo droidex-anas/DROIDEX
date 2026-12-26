@@ -51,6 +51,7 @@ const { createPowerTier } = require('./powerTier.cjs');
 const { createRootAccessRegistry } = require('./filesPathSecurity.cjs');
 const localImages = require('./localImages.cjs');
 const favicons = require('./favicons.cjs');
+const { createKeepAwake } = require('./keepAwake.cjs');
 const { createLinkPreviews } = require('./linkPreviews.cjs');
 const canvasPreview = require('./canvasPreview.cjs');
 const { createCanvasPreviewHosts } = require('./canvasPreviewHosts.cjs');
@@ -179,6 +180,7 @@ const macPermissions = createMacPermissions({
   isSignedRelease: buildMetadata.isSignedRelease,
   logError: (message, error) => console.error('[permissions] %s:', message, error),
 });
+const keepAwakeForBot = createKeepAwake(powerSaveBlocker);
 const sidecarSupervisor = createSidecarSupervisor({
   initialEnvReady: loadLoginPath(),
   entryPath: sidecarEntry,
@@ -190,6 +192,10 @@ const sidecarSupervisor = createSidecarSupervisor({
   readFactoryApiKey: getApiKey,
   onUnexpectedExit: (error) => diagnostics.captureException(error, { process: 'sidecar' }),
   onMessage: (message, reply, runEnded) => {
+    if (message?.type === 'bot.keepAwake') {
+      keepAwakeForBot(message.isOn === true && !runEnded());
+      return;
+    }
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
@@ -198,6 +204,8 @@ const sidecarSupervisor = createSidecarSupervisor({
 const importCanvasImage = createCanvasImageImporter(nativeImage, sidecarSupervisor);
 const projectImageRequests = createProjectImageRequests(importCanvasImage, sidecarSupervisor);
 sidecarSupervisor.subscribe((status) => {
+  // Bot's work ends with its process, and the next one says when it starts again.
+  if (!status.processAlive) keepAwakeForBot(false);
   const mainWindow = getMainWindow();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('sidecar-status', status);

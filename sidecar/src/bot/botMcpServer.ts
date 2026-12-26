@@ -197,7 +197,7 @@ const HOME_TOOLS = [
         .boolean()
         .optional()
         .describe(
-          'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. Otherwise its work is a new branch.',
+          'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. After a writer that stopped, it goes on in the same worktree, with what was not committed. Otherwise its work is a new branch.',
         ),
       kind: childKind,
       depth: z.enum(BOT_DEPTHS),
@@ -218,7 +218,7 @@ const HOME_TOOLS = [
       autonomy: autonomySchema
         .optional()
         .describe(
-          'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks you before every command and off before every step, and each costs you a turn, so pass those only when the user wants it held that closely. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level.',
+          'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks you before every command and off before every step, and each costs you a turn, so pass those only when the user wants it held that closely. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level, so have such a step come last, with nothing behind it.',
         ),
       after: z
         .array(chat)
@@ -226,7 +226,12 @@ const HOME_TOOLS = [
         .max(20)
         .optional()
         .describe(
-          'Children of this commitment that have to be done first. It then starts by itself, with what they reported in its brief.',
+          'Children of this commitment whose work it needs. It starts by itself once they are done, with what they reported in its brief, and stands still while one of them is stuck. Parts that only land in an order are made at the same time, and a last child lands them in that order.',
+        ),
+      needs: text(500)
+        .optional()
+        .describe(
+          'With after: what this child takes from those and cannot start without, such as the prices in their file, their findings, their branches to merge, or the same folder outside Git. Its turn to land is no such thing.',
         ),
     },
   ),
@@ -359,7 +364,7 @@ const HOME_TOOLS = [
   ),
   declare(
     'session_approval',
-    "Read the steps a chat waits for approval of, whole, or answer one. What a child of yours asks you is yours to decide. In a chat of the user's own you answer for them, once they said so. What is onlyUser waits for their tap.",
+    "Read the steps a chat waits for approval of, whole, or answer one. What a child of yours asks you is yours to decide. In a chat of the user's own you answer for them, once they said so. Only the user can allow what is onlyUser. To deny that to your own child puts it off, unless it is about an app: the child goes on, and the card of a command stays for a yes later.",
     {
       sessionId: text(128).describe("Your child, or the user's chat from session_list."),
       requestId: text(200).optional().describe('The one you answer, as read here.'),
@@ -414,6 +419,28 @@ const HOME_TOOLS = [
     },
   ),
   declare(
+    'session_start',
+    'Open a normal chat for the user in their sidebar, on any account, model and effort, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead.',
+    {
+      title: text(120).describe('Its title in the sidebar.'),
+      prompt: text(8_192).describe('The first message, with all its agent has to know.'),
+      login: botLoginSchema,
+      model: text(200).optional().describe('A model id from models. Its default when left out.'),
+      effort: reasoningEffortSchema.optional(),
+      folder: text(4_096)
+        .optional()
+        .describe(
+          'The full path of the folder it works in, open in their sidebar. Leave it out for a chat without a folder.',
+        ),
+      autonomy: autonomySchema
+        .exclude(['high'])
+        .optional()
+        .describe(
+          'How far it goes without asking the user, medium when left out. Only they set high, in the chat.',
+        ),
+    },
+  ),
+  declare(
     'design_start',
     'Start a Design session for the user, where an agent designs on a canvas they see beside it: a screen, a page, a component, a logo. It is theirs, in their sidebar, to look at and go on with. Use it for any work whose result is a design rather than code.',
     {
@@ -463,7 +490,7 @@ const HOME_TOOLS = [
   }),
   declare(
     'close_question',
-    'Take back a question you put with ask_user or pr_merge, once the user answered it in the chat or it no longer matters. It is no evidence.',
+    'Take back a question you put with ask_user or pr_merge, or a step you put off, once the user answered it in the chat or it no longer matters. It is no evidence.',
     { decisionId: text(128) },
   ),
 ];

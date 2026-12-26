@@ -34,7 +34,13 @@ async function setup(t: TestContext) {
     turn: () => ({ deliveryId: 'turn', sourceMessageId: 'user-1', memoryRevision: 0 }),
   });
   const start = async (title: string, input: Partial<ChildStartInput> = {}) =>
-    (await tools.chat_start({ ...f.input, title, brief: title, ...input })) as {
+    (await tools.chat_start({
+      ...f.input,
+      title,
+      brief: title,
+      ...(input.after && { needs: 'What they made.' }),
+      ...input,
+    })) as {
       chat: string;
       state?: string;
       stillWaitsFor?: string[];
@@ -55,6 +61,8 @@ test('a commitment set up in one go runs its agents side by side, and the next o
   const h = await setup(t);
   const [first, second] = await Promise.all([h.start('Read the API'), h.start('Read the UI')]);
   assert.equal(h.accepted.size, 2);
+  const inOrder = { after: [first.chat], needs: undefined };
+  await assert.rejects(h.start('Draft the notes', inOrder), /start it now without after/);
   const third = await h.start('Draft the notes', { after: [first.chat, second.chat] });
   const last = await h.start('Proofread', { after: [third.chat] });
   assert.deepEqual([third.state, third.stillWaitsFor], ['lined-up', [first.chat, second.chat]]);

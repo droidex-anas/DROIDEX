@@ -253,10 +253,10 @@ A step that one of Bot's agents wants to take beyond its autonomy, and that is b
 `settleDecision({ decisionId, revision, choice })` needs the revision on screen, so the user never approves something that changed. It returns `{ ok: true, seq, decision }`.
 
 - `open`: waiting. `deferred`: the user chose later; still listed and still answerable.
-- `stale`: the live request is gone (a restart, a closed child). Approving it lets the child run that exact command once within 30 minutes.
+- `stale`: the live request is gone (a restart, a closed child), or the work went on without the answer, as every such step does after two minutes. It still waits for the user, so show it like `open`. Approving it lets that exact command run once within 30 minutes.
 - `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped, a higher autonomy let the step run by itself, or nothing is left that could take the answer to an app card. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
 
-**Bot's own step** (`native-permission` with no `commitmentId`). Bot itself wants to merge, deploy, spend, send something or delete outside its folder. Its turn waits for the answer, so the user's messages wait too: keep the card in view in the conversation. It has no 30 minutes of grace, and leaves the list as `expired` when the turn ends.
+**Bot's own step** (`native-permission` with no `commitmentId`). Bot itself wants to merge, deploy, spend, send something or delete outside its folder. Its turn waits for the answer for two minutes, so keep the card in view in the conversation. After that, or at once when the user picks `later` or sends Bot a message, the turn goes on and the card of a command stays as `stale` or `deferred`; any other step's card closes after the two minutes, and Bot asks again. So an `open` one holds the turn, and one that stayed does not. While Bot is paused a card that stayed cannot be approved, and `settleDecision` says why.
 
 **The folder question.** When a task needs a folder DROIDEX does not know, it arrives as an ordinary `user-choice`: "May Bot work in ...?", with "Keep Bot out", "Let Bot work there" and one that lets it work in any folder. Only the last two allow it, and words of the user's own do not. The folder then shows in Delegation, and the third turns on `delegation.anyFolder`. A folder the user named in their message asks nothing.
 
@@ -348,6 +348,7 @@ Written on 26 December 2026. Take a line out once it is built. The files are in 
 4. **The merge card's title** in `DecisionItem.tsx` says "Merge to main".
 5. **Any folder.** `CustomizeTab.tsx` needs the switch for `anyFolder`, shown once it is on.
 6. **Suggestions** (section 8): the switch in Settings, the guess in Bot's composer, the tasks in Bot's panel, and `task` in `client.ts sendHomeMessage`. The fixed lines in `suggestions.ts` would stand beside a real guess, so drop them where one shows. `suggestions.botTasks` needs its case in `src/hooks/storeEvents.ts adaptEvent`.
+7. **Bot's own card after two minutes** (section 4). `holdsTurn` in `doing.ts` takes every listed step of Bot's own for one that holds its turn, so once a card stays behind, "Working on it" never shows again until it is answered. Check `state === 'open'` there too.
 
 ## 10. Acceptance checklist
 
@@ -378,4 +379,6 @@ Written on 26 December 2026. Take a line out once it is built. The files are in 
 25. A job whose agents are done shows no Pause or Stop, and nothing on it moves.
 26. Ask for three agents, the third after the first two: it shows as lined up, then starts by itself.
 27. Give Bot a suggested task, then take the message back at once: the task is in the panel again.
-28. Everything works by keyboard, in light and dark, and status is carried by words as well as color.
+28. Leave a card of Bot's own alone for two minutes, or write to Bot while it shows: Bot goes on and answers, the card stays, and approving it later runs that one step.
+29. Ask Bot for a normal chat without a folder on another account: it appears under Chats in the sidebar with its first message sent, and opens like any other.
+30. Everything works by keyboard, in light and dark, and status is carried by words as well as color.
