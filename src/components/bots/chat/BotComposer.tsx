@@ -13,7 +13,7 @@ import { reactBot } from '../botReactions';
 import { nameOf } from '../botView';
 import { attempt, settle } from './act';
 import { BOT_ID, cancelReply, setBotUi, useBotUi } from './botUi';
-import { CHAT_DRAFT, useDraft, type Said } from './draft';
+import { CHAT_DRAFT, isBlank, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
 import { useHoldsPage } from './pageControl';
 import { MessageField } from './MessageField';
@@ -60,10 +60,7 @@ export function BotComposer({
     (panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat);
   const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
-  const suggestions =
-    met && draft.text === '' && draft.files.length + draft.library.length === 0 && !answering
-      ? suggestionsFor(snapshot, entries)
-      : [];
+  const suggestions = met && isBlank(draft) && !answering ? suggestionsFor(snapshot, entries) : [];
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
   // A touch screen raises its keyboard only for a tap, so there the field
@@ -77,13 +74,6 @@ export function BotComposer({
   useEffect(() => {
     if (replyTo) field.current?.focus();
   }, [replyTo]);
-
-  // The calendar starts a text here for you to finish.
-  useEffect(() => {
-    if (draft.started === 0) return;
-    field.current?.select(Infinity);
-    field.current?.focus();
-  }, [draft.started]);
 
   const send = async (said: Said) => {
     cancelReply();

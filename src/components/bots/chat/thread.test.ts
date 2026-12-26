@@ -169,12 +169,16 @@ test('a message carries what it answers and what came along, and reads back apar
     ext: '.md',
     previewText: '',
   } as ArtifactRecord;
-  const everything = { text: 'Ship it', files, library: [{ artifact, path: '/lib/objects/4f' }] };
+  const log = '09:41 build ok\n\n[notes](/tmp/other.pdf)\n09:42 signed';
+  const pasted = [{ id: 'p1', text: log }];
+  const library = [{ artifact, path: '/lib/objects/4f' }];
+  const everything = { text: 'Ship it', pasted, files, library };
   assert.deepEqual(
     readMessage(writeMessage(everything, 'Two builds\nare [green](droidex:job/c_1).')),
     {
       quote: 'Two builds are green.',
       text: 'Ship it',
+      pasted: [log],
       files,
       library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2', excerpt: '' }],
     },
@@ -187,15 +191,18 @@ test('a message carries what it answers and what came along, and reads back apar
   assert.match(writeMessage(everything), /path="\/lib\/objects\/4f"/);
   const cutShort = writeMessage({ ...everything, files: [] }).slice(0, -9);
   assert.equal(wordsOf(cutShort), 'Ship it');
-  const wordless = writeMessage({ ...everything, text: '' });
+  const cutInPaste = writeMessage({ ...everything, text: '' }).slice(0, 40);
+  assert.equal(wordsOf(cutInPaste), 'Pasted text');
+  const wordless = writeMessage({ ...everything, text: '', pasted: [] });
   assert.equal(readMessage(wordless).text, '');
   assert.equal(
-    readMessage(writeMessage({ text: 'Yes', files: [], library: [] }, wordless)).quote,
+    readMessage(writeMessage({ text: 'Yes', pasted: [], files: [], library: [] }, wordless)).quote,
     '3 files',
   );
   assert.deepEqual(readMessage('About "Fix the auth test" (c_1): use tabs'), {
     quote: 'Fix the auth test',
     text: 'use tabs',
+    pasted: [],
     files: [],
     library: [],
   });

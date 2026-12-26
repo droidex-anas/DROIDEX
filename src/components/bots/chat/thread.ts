@@ -9,6 +9,7 @@ import {
 import { composePrompt } from '../../../lib/composePrompt';
 import { isImagePath } from '../../../lib/localImage';
 import { markdownToPlainText } from '../../../lib/markdownText';
+import { splitPastedTexts, withPastedTexts } from '../../../lib/pastedText';
 import { userMessageAttachments } from '../../../lib/promptMentions';
 import { loginKey } from '../accounts';
 import { isOpen, type Doing } from './doing';
@@ -122,10 +123,11 @@ export function excerpt(message: string): string {
 
 /** What a message says; one without words says what it brought. */
 export function wordsOf(message: string): string {
-  const { text, files, library } = readMessage(message);
+  const { text, pasted, files, library } = readMessage(message);
   // A job's timeline keeps only the start of a long message, which may end inside a tag.
-  const words = text.replace(/\s*<library-artifact [^]*$/, '');
+  const words = text.replace(/\s*<(?:library-artifact |pasted-content)[^]*$/, '');
   if (words) return words;
+  if (pasted.length > 0 || text.startsWith('<pasted-content')) return 'Pasted text';
   if (files.length + library.length > 1) return `${String(files.length + library.length)} files`;
   if (library.length > 0) return library[0].title;
   return files.some(isImagePath) ? 'Photo' : 'File';
@@ -133,10 +135,13 @@ export function wordsOf(message: string): string {
 
 /**
  * Home's messages are text alone: a reply quotes what it answers first, and
- * what comes along goes last, library items as tags and then files by path.
+ * what comes along goes last: what you pasted, library items as tags and then
+ * files by path.
  */
-export function writeMessage({ text, files, library }: Said, quoted?: string): string {
-  const words = [text, ...library.map(libraryArtifactTag)].filter(Boolean).join('\n\n');
+export function writeMessage({ text, pasted, files, library }: Said, quoted?: string): string {
+  const words = [withPastedTexts(text, pasted), ...library.map(libraryArtifactTag)]
+    .filter(Boolean)
+    .join('\n\n');
   const said = composePrompt(words, [], [...files]);
   return quoted === undefined ? said : `> ${excerpt(quoted)}\n\n${said}`;
 }
@@ -148,16 +153,19 @@ const ABOUT_A_JOB = /^About "(.+?)" \(c_[\w-]+\): ([\s\S]+)$/;
 export function readMessage(message: string): {
   quote: string | null;
   text: string;
+  pasted: string[];
   files: string[];
   library: ParsedLibraryArtifactRef[];
 } {
   const [, quote, said] = QUOTED.exec(message) ?? ABOUT_A_JOB.exec(message) ?? [];
   const quoted = quote && said;
-  const { text, files } = userMessageAttachments(quoted ? said : message, undefined);
+  const { text: words, pastedTexts } = splitPastedTexts(quoted ? said : message);
+  const { text, files } = userMessageAttachments(words, undefined);
   const { artifacts, cleanText } = extractLibraryArtifactTags(text);
   return {
     quote: quoted ? markdownToPlainText(quote) : null,
     text: cleanText,
+    pasted: pastedTexts.map((paste) => paste.text),
     files,
     library: artifacts,
   };

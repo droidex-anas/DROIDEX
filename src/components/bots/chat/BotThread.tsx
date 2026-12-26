@@ -410,7 +410,8 @@ function EntryView({
     }
     case 'yours': {
       const { message, id, at } = entry;
-      const { quote, text, files, library } = readMessage(message.text);
+      const { quote, text, pasted, files, library } = readMessage(message.text);
+      const alone = pasted.length + files.length + library.length === 0;
       return (
         <>
           {quote && <Quote text={quote} />}
@@ -422,14 +423,8 @@ function EntryView({
             tools={toolsForYours(id, snapshot)}
           >
             <div className="flex min-w-0 flex-col items-end gap-1">
-              <SentFiles files={files} library={library} />
-              {text && (
-                <TextBubble
-                  {...placement}
-                  first={placement.first && files.length + library.length === 0}
-                  text={text}
-                />
-              )}
+              <SentFiles pasted={pasted} files={files} library={library} />
+              {text && <TextBubble {...placement} first={placement.first && alone} text={text} />}
             </div>
           </BubbleRow>
           {/* With a new text it is there at once, so the chat makes room for both in one move. */}
