@@ -151,21 +151,9 @@ function selectTabItems(state: AppState): TabItem[] {
 function equalTabItems(previous: TabItem[], next: TabItem[]): boolean {
   return (
     previous.length === next.length &&
-    previous.every((item, index) => {
-      const other = next[index];
-      return (
-        item.id === other.id &&
-        item.kind === other.kind &&
-        item.label === other.label &&
-        item.provider === other.provider &&
-        item.live === other.live &&
-        item.design === other.design &&
-        item.canvasId === other.canvasId &&
-        item.projectId === other.projectId &&
-        item.title === other.title &&
-        item.tileCount === other.tileCount
-      );
-    })
+    previous.every((item, index) =>
+      (Object.keys(item) as (keyof TabItem)[]).every((key) => item[key] === next[index][key]),
+    )
   );
 }
 
