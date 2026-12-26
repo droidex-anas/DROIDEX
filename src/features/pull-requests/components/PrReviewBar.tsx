@@ -1,6 +1,7 @@
 import { ArrowUp } from '@droidex/icons';
 
 import { Button } from '../../../components/ui/Button';
+import './pullRequest.css';
 
 // The review handoff bar: floats above the diff while the reader has notes,
 // and turns the whole set into a seeded Droid chat in one click. Clearing is

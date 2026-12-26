@@ -5,6 +5,7 @@ import { UsageSessionQueue } from './usageSessionQueue.js';
 
 class FakeUsageLedger {
   hasFailed = false;
+  started = true;
   failure: Error | null = null;
   readonly batches: string[][] = [];
 
@@ -63,4 +64,18 @@ test('a failed analytics write is logged without rejecting the flush caller', as
   usage.failure = null;
   await queue.queue(['later'], true);
   assert.deepEqual(usage.batches.at(-1), ['later']);
+});
+
+test('shutdown never boots an unstarted ledger to write the backlog', async () => {
+  const usage = new FakeUsageLedger();
+  usage.started = false;
+  const queue = new UsageSessionQueue(usage, () => undefined);
+
+  await queue.queue(['held']);
+  await queue.flushIfStarted();
+  assert.deepEqual(usage.batches, []);
+
+  usage.started = true;
+  await queue.flushIfStarted();
+  assert.deepEqual(usage.batches, [['held']]);
 });

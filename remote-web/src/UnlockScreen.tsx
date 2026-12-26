@@ -1,6 +1,7 @@
-import { useState, type ReactNode, type SyntheticEvent } from 'react';
-import { Button } from '../../src/components/ui/Button';
-import { CodeField } from './CodeField';
+import { useState } from 'react';
+import { CODE_LENGTH, CodeField } from '../../src/components/ui/CodeField';
+import { useViewportLayout } from '../../src/hooks/useViewportLayout';
+import { CodeKeypad } from './CodeKeypad';
 import { GateScreen } from './GateLayout';
 import type { ConnectionStatus } from './remoteConnection';
 
@@ -9,18 +10,17 @@ export function UnlockScreen({
   status,
   expired,
   authenticate,
-  children,
 }: {
   status: Extract<ConnectionStatus, { kind: 'code' }>;
   /** This browser was trusted before and its trust ran out. */
   expired: boolean;
   authenticate: (code: string) => Promise<void>;
-  /** Shown under the form, such as a way to forget this browser. */
-  children?: ReactNode;
 }) {
+  const { touch } = useViewportLayout();
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(status.feedback);
+  const [pasteHint, setPasteHint] = useState('');
   // A rejected code comes back as a new code status, not as a failed authenticate().
   const [attempt, setAttempt] = useState(status);
   if (attempt !== status) {
@@ -40,51 +40,52 @@ export function UnlockScreen({
       setError(reason instanceof Error ? reason.message : 'Unable to unlock. Try again.');
     });
   };
+  const change = (value: string) => {
+    setCode(value);
+    setPasteHint('');
+    if (error) setError('');
+  };
+
+  let line = expired
+    ? 'It’s been a while. Enter a fresh code from your authenticator app.'
+    : 'Type the 6 digits from your authenticator app.';
+  if (submitting) line = 'Checking your code…';
+  if (pasteHint) line = pasteHint;
+  if (error) line = error;
 
   return (
     <GateScreen
-      title={expired ? 'Welcome back' : 'Unlock this browser'}
+      title={expired ? 'Welcome back' : 'Enter your code'}
+      // A problem takes the instruction's place and its room, so nothing moves.
       line={
-        expired
-          ? 'This browser’s trust ran out. Enter the current code from your authenticator to ask your laptop again.'
-          : 'Enter the current 6-digit code from your authenticator app.'
+        <span
+          role={error ? 'alert' : 'status'}
+          className={`remote-code-line ${error ? 'text-danger' : ''}`}
+        >
+          {line}
+        </span>
       }
     >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event: SyntheticEvent<HTMLFormElement>) => {
-          event.preventDefault();
-          if (code.length === 6) unlock(code);
-        }}
-      >
-        <CodeField
+      <CodeField
+        size="lg"
+        value={code}
+        onChange={change}
+        onComplete={unlock}
+        busy={submitting}
+        invalid={error !== ''}
+        keypad={touch}
+      />
+      {touch && (
+        <CodeKeypad
           value={code}
-          onChange={(value) => {
-            setCode(value);
-            if (error) setError('');
-          }}
-          onComplete={unlock}
           busy={submitting}
-          invalid={error !== ''}
+          onChange={(value) => {
+            change(value);
+            if (value.length === CODE_LENGTH) unlock(value);
+          }}
+          onPasteProblem={setPasteHint}
         />
-        {error && (
-          <p role="alert" className="text-body text-danger">
-            {error}
-          </p>
-        )}
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          className="mt-1 w-full"
-          loading={submitting}
-          disabled={submitting || code.length !== 6}
-        >
-          Unlock
-        </Button>
-        <p className="text-caption text-muted">Next, approve this browser on your laptop.</p>
-      </form>
-      {children}
+      )}
     </GateScreen>
   );
 }

@@ -1,6 +1,6 @@
 // Where the agents stand, in drawn px from the middle of the scene's top edge.
 
-import type { WelcomeLayout } from './welcomeLayout';
+import type { StageLayout } from './welcomeLayout';
 
 /** On both sides: the nearest a step in front of the bot, the furthest a step behind. */
 const AROUND = [
@@ -39,7 +39,7 @@ export function spotAround(index: number, here: boolean, reach: number): Spot {
 export function spotThinking(
   index: number,
   chosen: number,
-  { feet, reach }: Pick<WelcomeLayout, 'feet' | 'reach'>,
+  { feet, reach }: Pick<StageLayout, 'feet' | 'reach'>,
 ): Spot {
   if (index >= IN_LINE.length) {
     const back = index - IN_LINE.length;
@@ -56,6 +56,11 @@ export function spotThinking(
     scale: index === chosen ? 1 : 0.75,
     opacity: 1,
   };
+}
+
+/** In a phone's list, where they come up one after another. */
+export function spotListed(here: boolean): Spot {
+  return { x: 0, y: here ? 0 : 8, scale: 1, opacity: here ? 1 : 0 };
 }
 
 export function spotAway(index: number, feet: number): Spot {

@@ -50,18 +50,18 @@ test('settings search ranks controls under their shipped tabs and jumps to the r
 });
 
 // A Remote browser hides laptop-only tabs; ranking them anyway made search
-// auto-open the hidden Profile tab instead of the visible match.
+// auto-open the hidden Secrets tab instead of the visible match.
 test('settings search ranks only the tabs that are shown', () => {
-  const remoteHidden = new Set<SettingsTab>(['Profile']);
+  const remoteHidden = new Set<SettingsTab>(['Secrets']);
 
-  assert.equal(bestTabForQuery('tokens'), 'Profile');
+  assert.equal(bestTabForQuery('tokens'), 'Secrets');
   assert.deepEqual(
     searchSettings('tokens', remoteHidden).map((hit) => hit.tab),
-    ['Secrets', 'General'],
+    ['General'],
   );
-  assert.equal(bestTabForQuery('tokens', remoteHidden), 'Secrets');
+  assert.equal(bestTabForQuery('tokens', remoteHidden), 'General');
 
-  assert.equal(bestTabForQuery('username'), 'Profile');
-  assert.deepEqual(searchSettings('username', remoteHidden), []);
-  assert.equal(bestTabForQuery('username', remoteHidden), null);
+  assert.equal(bestTabForQuery('keychain'), 'Secrets');
+  assert.deepEqual(searchSettings('keychain', remoteHidden), []);
+  assert.equal(bestTabForQuery('keychain', remoteHidden), null);
 });

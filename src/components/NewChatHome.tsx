@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ProductSwitch } from './composer/ProductSwitch';
 import type { NewChatStart } from './chatViewState';
 import { useStoreDispatch } from '../hooks/useStore';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { preloadLazySurface } from '../lib/chunkPreloader';
 import { LazyCanvasTabName, LazyDesignStart } from '../lib/lazySurfaces';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
@@ -135,6 +136,8 @@ export function NewChatStarters({
 }) {
   const dispatch = useStoreDispatch();
   const product = start.kind === 'design' ? 'design' : 'chat';
+  // Design is a desktop surface; a phone offers chat alone.
+  const { phone } = useViewportLayout();
   useEffect(() => {
     if (product === 'design') warmDesign();
   }, [product]);
@@ -144,14 +147,14 @@ export function NewChatStarters({
     // just above the middle of the page, where the eye expects it. Its scrollbar
     // gutters hang outside, so it keeps the composer's edges in a narrow tile.
     <div
-      className="scrollbar-gutter-both scroll-fade-y -mx-1.5 min-h-0 overflow-y-auto px-6"
+      className="new-chat-starters scrollbar-gutter-both scroll-fade-y -mx-1.5 min-h-0 overflow-y-auto px-6"
       style={{ flex: '1.25 1 0%' }}
     >
       <div
         className="droid-rise mx-auto flex w-full max-w-composer flex-col items-center gap-6 pb-10 pt-2 short:gap-2 short:pt-1"
         style={{ animationDelay: '160ms' }}
       >
-        {switchable && (
+        {switchable && !phone && (
           // Reaching for the switch starts Design's load before the press.
           <div onPointerEnter={warmDesign} onFocus={warmDesign}>
             <ProductSwitch

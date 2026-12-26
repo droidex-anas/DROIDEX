@@ -100,6 +100,22 @@ export const Laptop = createIcon(
   <path d="M4 16V7.5Q4 5 6.5 5h11Q20 5 20 7.5V16M2 16h20q0 4-4 4H6q-4 0-4-4Z" />,
 );
 
+export const Phone = createIcon(
+  'phone',
+  <>
+    <rect x="6.5" y="2.75" width="11" height="18.5" rx="3" />
+    <path d="M10.75 17.75h2.5" />
+  </>,
+);
+
+export const Tablet = createIcon(
+  'tablet',
+  <>
+    <rect x="4" y="2.75" width="16" height="18.5" rx="3" />
+    <path d="M10.5 17.75h3" />
+  </>,
+);
+
 export const Environment = createIcon(
   'environment',
   <>

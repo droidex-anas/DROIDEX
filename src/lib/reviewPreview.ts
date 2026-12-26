@@ -6,7 +6,7 @@ import {
   readFilePreview,
 } from './desktop';
 import type { FilePreviewPayload } from './desktopContract';
-import { previewErrorMessage } from './filePreview';
+import { ipcErrorMessage } from './ipcError';
 import { comparablePath, normalizePath } from './pathComparison';
 import {
   isWorkspaceFilePath,
@@ -84,7 +84,7 @@ export function createReviewPreviewRequest({
           if (request === generation) onResult({ preview, root: null });
         } catch (error) {
           if (request === generation) {
-            onResult({ error: previewError(path, previewErrorMessage(error)) });
+            onResult({ error: previewError(path, ipcErrorMessage(error)) });
           }
         }
         return;

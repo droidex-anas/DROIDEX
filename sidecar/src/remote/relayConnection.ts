@@ -7,6 +7,29 @@ import {
   type Identity,
 } from '../../../packages/remote/src/index.js';
 
+const RELAY_UNREACHABLE = 'Can’t reach the relay. Check your connection and try again.';
+
+// A relay that cannot be reached, times out or fails is told apart from one
+// that answered and refused, so the caller can say which to fix.
+async function relayPost(url: string, body?: unknown): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      ...(body === undefined
+        ? {}
+        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    throw new Error(RELAY_UNREACHABLE);
+  }
+  if (response.status >= 500) throw new Error(RELAY_UNREACHABLE);
+  if (response.status === 429) throw new Error('The relay is busy. Wait a moment and try again.');
+  return response;
+}
+
+/** Registers `identity` as the owner of `handle`. The relay refuses a handle another key owns. */
 export async function claimHandle(
   origin: string,
   handle: string,
@@ -15,38 +38,31 @@ export async function claimHandle(
   const base = new URL(origin);
   base.protocol = base.protocol === 'wss:' ? 'https:' : 'http:';
   base.pathname = `/v1/handles/${handle}`;
-  const response = await fetch(`${base.href}/challenge`, {
-    method: 'POST',
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error('Relay unavailable. Check its address and try again');
-  const value: unknown = await response.json();
-  if (!isRecord(value) || typeof value.challenge !== 'string')
-    throw new Error('Invalid relay challenge');
+  const response = await relayPost(`${base.href}/challenge`);
+  const value: unknown = response.ok ? await response.json().catch(() => null) : null;
+  if (!isRecord(value) || typeof value.challenge !== 'string') throw new Error(RELAY_UNREACHABLE);
   const signature = await signIdentity(identity.privateKey, claimProof(handle, value.challenge));
-  const result = await fetch(`${base.href}/claim`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ publicKey: identity.publicKey, challenge: value.challenge, signature }),
-    signal: AbortSignal.timeout(8000),
+  const result = await relayPost(`${base.href}/claim`, {
+    publicKey: identity.publicKey,
+    challenge: value.challenge,
+    signature,
   });
-  if (!result.ok)
-    throw new Error(
-      'This username is unavailable. Choose another before setting up your authenticator',
-    );
+  if (!result.ok) throw new Error(`@${handle} is taken. Try another.`);
 }
 
 // The relay answers a raw 'ping' itself; two missed answers mean the socket
 // died without a close, as it does when the laptop sleeps or changes network.
 const HEARTBEAT_MS = 30_000;
 const SILENCE_LIMIT_MS = 65_000;
+const FIRST_RETRY_MS = 250;
+const LAST_RETRY_MS = 15_000;
 
 export class RelayConnection {
   private socket: WebSocket | null = null;
   private running = false;
   private generation = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
-  private backoff = 1000;
+  private backoff = FIRST_RETRY_MS;
   constructor(
     private readonly credentials: () => { origin: string; handle: string; identity: Identity },
     private readonly handlers: {
@@ -134,7 +150,7 @@ export class RelayConnection {
             } else if (value.type === 'host-ready') {
               clearTimeout(readyTimeout);
               ready = true;
-              this.backoff = 1000;
+              this.backoff = FIRST_RETRY_MS;
               this.handlers.status('connected');
               heartbeat = setInterval(() => {
                 if (Date.now() - lastReceivedAt > SILENCE_LIMIT_MS) socket.terminate();
@@ -193,7 +209,7 @@ export class RelayConnection {
       this.backoff + Math.random() * 250,
     );
     this.retry.unref();
-    this.backoff = Math.min(this.backoff * 2, 30_000);
+    this.backoff = Math.min(this.backoff * 2, LAST_RETRY_MS);
   }
 }
 

@@ -5,18 +5,21 @@ and browser both connect outbound. The object forwards encrypted application
 frames directly; it never records their content or logs request bodies.
 Only the public handle owner key, opt-in signed public profile, and short-lived
 claim challenges use durable storage. Socket attachments contain routing IDs,
-roles, limits and receipt counts, never private messages, authenticator secrets
+roles and rate limits, never private messages, authenticator secrets
 or device private keys.
 
 ## Deploy
 
-Use an authenticated Cloudflare account and the current Wrangler CLI:
+A change to the relay merged into `main` deploys by itself; see
+[releasing](../docs/releasing.md#4-the-phone-app). To deploy your own checkout, sign in to
+Cloudflare (`npx wrangler login`), then:
 
 ```sh
-wrangler deploy --config relay/wrangler.jsonc
+npm run relay:deploy
 ```
 
-Set `WEB_ORIGIN` to the exact static client's HTTPS origin. Set the laptop's
+Set `WEB_ORIGIN` to the static client's exact HTTPS origin, or to several separated by
+commas. Set the laptop's
 relay URL to the resulting Worker origin and the web client's relay URL to the
 same origin. For local Wrangler development, override `WEB_ORIGIN` with the
 local web origin. Self-hosting means deploying this Worker and the static
@@ -65,8 +68,7 @@ Only a verified owner becomes the host. It receives `host-ready`, then
 `peer-open` and `peer-close` messages for browsers.
 
 The host sends `{type:"forward", peerId, payload}`; browsers omit `peerId`.
-The relay appends `deliveryId` to each forwarded envelope. Receivers immediately
-send `{type:"received", deliveryId}`. The host sends `authorize-peer` with
+The host sends `authorize-peer` with
 the browser's `peerId` only after device authentication completes. Unapproved
 connections expire after two minutes. The host sends `disconnect-peer` when
 revoking, denying or expiring a browser; the relay closes that browser immediately.
@@ -96,8 +98,8 @@ relay, not JavaScript replaced in the static web deployment.
 - At most eight owner-authenticated profile mutations per handle per minute.
 - At most 33 sockets per room; pairing sockets expire after two minutes.
 - At most 64 KiB per relay frame; encrypted plaintext is capped at 46 KB.
-- Browser: 120 frames and 256 KiB per second; host: 480 frames and 1 MiB per second.
-- At most 16 outstanding frames and 256 KiB awaiting receiver receipts per socket.
+- Browser: 20 frames and 64 KiB per second until approved, then 240 frames and 1 MiB. `relay-ready`
+  announces the limits, so a client paces itself. Host: 480 frames and 1 MiB per second.
 
 Slow or abusive sockets close immediately. There is no offline queue or
 ciphertext persistence. Claim and opt-in profile mutations write storage;

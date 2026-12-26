@@ -130,7 +130,19 @@ test('a selection too wide for the first line moves above it', async ({ page }) 
     .click();
   await expect.poll(indent).toBeGreaterThan(BASE_PADDING_PX + 40);
 
-  await page.setViewportSize({ width: 420, height: 900 });
+  // Phone widths give the composer the full window, so the column only narrows
+  // on the desktop layout: widen the sidebar as far as it goes and shrink the
+  // window to the narrowest desktop width, squeezing the composer's line until
+  // the selection no longer fits on it.
+  const handle = page.getByRole('separator', { name: 'Resize sidebar' });
+  const grip = await handle.boundingBox();
+  if (!grip) throw new Error('The resize handle has no box.');
+  const y = grip.y + grip.height / 2;
+  await page.mouse.move(grip.x + grip.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 400, y, { steps: 8 });
+  await page.mouse.up();
+  await page.setViewportSize({ width: 640, height: 900 });
   await expect.poll(indent).toBe(BASE_PADDING_PX);
   // Still staged, still visible, and still removable.
   await expect(page.getByRole('button', { name: 'Remove Visualize' })).toBeVisible();

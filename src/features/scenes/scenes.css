@@ -1,0 +1,41 @@
+/* Miniature product screens for announcements and first-run setup. A device
+   keeps its own corners, which the interface's radii do not cover. */
+.scene-window {
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent),
+    0 24px 60px -16px rgb(0 0 0 / 0.45);
+}
+.scene-light {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.scene-phone {
+  padding: 5px;
+  border-radius: 34px;
+  background: #050505;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.16),
+    0 28px 56px -16px rgb(0 0 0 / 0.6);
+}
+.scene-phone-screen {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 29px;
+  background: var(--bg);
+}
+.scene-island {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 1;
+  width: 44px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #050505;
+  transform: translateX(-50%);
+}

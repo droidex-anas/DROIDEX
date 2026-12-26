@@ -26,7 +26,7 @@ const VARIANT: Record<ButtonVariant, string> = {
   raised:
     'bg-raised-hover text-secondary enabled:hover:bg-raised-pressed enabled:hover:text-primary',
   ghost:
-    'text-muted enabled:hover:bg-raised-hover enabled:hover:text-secondary enabled:aria-pressed:text-primary enabled:aria-expanded:text-primary enabled:data-[selected]:text-primary enabled:aria-selected:bg-elevated enabled:aria-selected:text-primary',
+    'text-muted enabled:hover:bg-raised-hover enabled:hover:text-secondary enabled:active:bg-raised-hover enabled:active:text-secondary enabled:aria-pressed:text-primary enabled:aria-expanded:text-primary enabled:data-[selected]:text-primary enabled:aria-selected:bg-elevated enabled:aria-selected:text-primary',
   danger: 'bg-danger-soft text-danger enabled:hover:bg-danger enabled:hover:text-bg',
   success: 'bg-success-soft text-success enabled:hover:bg-success enabled:hover:text-bg',
 };
@@ -57,7 +57,7 @@ interface ButtonBaseProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 // Icon-only buttons have no visible label, so they must name themselves.
-type ButtonProps = ButtonBaseProps &
+export type ButtonProps = ButtonBaseProps &
   (
     | { children: ReactNode; icon?: IconComponent | ReactElement }
     | { children?: undefined; icon: IconComponent | ReactElement; 'aria-label': string }

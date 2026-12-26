@@ -16,6 +16,7 @@ export function SettingRow({
   label,
   description,
   highlighted = false,
+  switchControl = false,
   children,
 }: {
   /** What the row is about, such as an app's own icon. */
@@ -24,20 +25,26 @@ export function SettingRow({
   description?: React.ReactNode;
   /** The settings search found this row. */
   highlighted?: boolean;
+  /** The control is a `Switch`: it stays beside the text on a phone. */
+  switchControl?: boolean;
   children?: React.ReactNode;
 }) {
+  // On a phone only a switch is narrow enough to sit beside the text; every
+  // wider control drops under it, whatever the description's length.
   return (
     <div
       className={cn(
         'flex flex-wrap items-center justify-end gap-x-4 gap-y-3 px-4 py-3.5 transition-colors',
         highlighted && 'bg-elevated',
+        switchControl ? 'flex-nowrap' : 'phone:flex-col phone:items-stretch',
       )}
     >
       {/* The control drops under the text before it squeezes it into a thin column. */}
       <div
         className={cn(
           'flex min-w-0 flex-1 items-center gap-3',
-          description ? 'basis-48' : undefined,
+          Boolean(description) && 'basis-48',
+          !switchControl && 'phone:flex-none',
         )}
       >
         {icon}

@@ -1,6 +1,5 @@
 import { authenticatorUri, createTotpSecret } from '../../../packages/remote/src/index.js';
-import { importIdentity, privateKeySchema, validateUrls } from './hostState.js';
-import { claimHandle } from './relayConnection.js';
+import { privateKeySchema } from './hostState.js';
 import { createPushIdentity } from './push.js';
 import {
   fingerprint,
@@ -15,6 +14,7 @@ import type { Stored } from './hostState.js';
 
 type Authentication =
   | { kind: 'trusted'; device: RemoteDevice }
+  | { kind: 'returning'; id: string }
   | { kind: 'new'; id: string; key: JsonWebKey; name: string }
   | { kind: 'locked' };
 
@@ -23,6 +23,7 @@ export async function authenticateDevice(
   channel: SecureChannel,
   value: unknown,
   isActive: () => boolean,
+  isReturning: (id: string) => boolean = () => false,
 ): Promise<Authentication> {
   if (
     !isRecord(value) ||
@@ -41,8 +42,11 @@ export async function authenticateDevice(
   if (device) {
     device.lastSeenAt = Date.now();
     device.name = value.deviceName.trim() || device.name;
+    renewTrust(state, device);
     return { kind: 'trusted', device };
   }
+  // Its key already passed a code, which cannot be used twice.
+  if (isReturning(id)) return { kind: 'returning', id };
   if (
     state.lockedUntil > Date.now() ||
     typeof value.code !== 'string' ||
@@ -67,24 +71,27 @@ export async function authenticateDevice(
   return { kind: 'new', id, key, name: value.deviceName.trim() || 'Phone' };
 }
 
+/** Trust counts from a device's last visit, so one in regular use never needs a new code. */
+export function renewTrust(state: Stored, device: RemoteDevice): void {
+  const { trustDays } = state.settings;
+  if (trustDays > 0) device.expiresAt = Date.now() + trustDays * 86_400_000;
+}
+
+/** The laptop's identity key, made the first time a username is claimed. */
+export async function identityKey(state: Stored): Promise<JsonWebKey> {
+  if (state.privateKey) return state.privateKey;
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+    'verify',
+  ]);
+  return crypto.subtle.exportKey('jwk', keys.privateKey);
+}
+
 export async function setupAuthenticator(state: Stored, save: () => Promise<void>) {
   if (state.settings.enabled) throw new Error('Turn off remote access before setup');
-  if (!state.settings.profile.username) throw new Error('Choose a username first');
+  if (!state.usernameClaimed) throw new Error('Claim your username first');
   if (state.authenticatorReady)
     throw new Error('Authenticator already configured. Reset pairing to replace it');
-  if (!state.privateKey) {
-    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-      'sign',
-      'verify',
-    ]);
-    const privateKey = await crypto.subtle.exportKey('jwk', keys.privateKey);
-    state.privateKey = privateKey;
-  }
-  validateUrls(state.settings);
-  await save();
-  const identity = await importIdentity(state.privateKey);
-  await claimHandle(state.settings.relayUrl, state.settings.profile.username, identity);
-  state.usernameClaimed = true;
   if (!state.pushIdentity) {
     const generated = await createPushIdentity();
     state.pushIdentity = {
@@ -95,7 +102,6 @@ export async function setupAuthenticator(state: Stored, save: () => Promise<void
   state.secret ??= createTotpSecret();
   await save();
   return {
-    identity,
     secret: state.secret,
     uri: authenticatorUri(state.settings.profile.username, state.secret),
   };

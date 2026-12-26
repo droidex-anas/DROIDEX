@@ -1,18 +1,22 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
+import { canonicalModel } from './UsagePricing.js';
+import { nullableRowString } from './UsageRows.js';
 import { SUM_COLUMNS, type UsageStringTable } from './UsageSchema.js';
 import { dayKey } from './UsageSnapshot.js';
-import type { UsageEvent } from './types.js';
+import { isClaudeTerminalEvent, type UsageEvent } from './types.js';
 
-/** A streamed Claude message may repeat with its final, larger usage snapshot. */
+/** A streamed Claude message may repeat with finalized usage. */
 export class ClaudeUsageUpdates {
-  private readonly strings: UsageStringTable;
   private readonly find: StatementSync;
   private readonly update: StatementSync;
   private readonly updateDaily: StatementSync;
 
-  constructor(db: DatabaseSync, strings: UsageStringTable) {
-    this.strings = strings;
+  constructor(
+    db: DatabaseSync,
+    private readonly strings: UsageStringTable,
+    private readonly modelAliases: ReadonlyMap<string, string>,
+  ) {
     this.find = db.prepare(`
       SELECT e.*, s_mod.value AS model_name
       FROM usage_event e
@@ -21,7 +25,7 @@ export class ClaudeUsageUpdates {
     `);
     this.update = db.prepare(`UPDATE usage_event SET
       ${SUM_COLUMNS.map((column) => `${column} = ?`).join(',')},
-      cache_write_1h_tokens = ?, pricing_version = ? WHERE id = ?`);
+      cache_write_1h_tokens = ?, pricing_version = ?, claude_terminal = ? WHERE id = ?`);
     this.updateDaily = db.prepare(`UPDATE usage_daily SET ${SUM_COLUMNS.map(
       (column) =>
         `${column} = CASE WHEN ${column}_known_events + ? = 0 THEN NULL ELSE COALESCE(${column}, 0) + ? END,
@@ -36,7 +40,8 @@ export class ClaudeUsageUpdates {
     if (!previous) return;
     const tokens = (event.inputTokens ?? 0) + (event.outputTokens ?? 0);
     const previousTokens = Number(previous.input_tokens ?? 0) + Number(previous.output_tokens ?? 0);
-    if (tokens <= previousTokens) return;
+    const terminal = isClaudeTerminalEvent(event);
+    if (!terminal && (previous.claude_terminal === 1 || tokens <= previousTokens)) return;
     const values = [
       event.inputTokens,
       event.outputTokens,
@@ -51,6 +56,7 @@ export class ClaudeUsageUpdates {
       ...values,
       event.cacheWrite1hTokens ?? null,
       this.strings.internNullable(event.pricingVersion),
+      Number(terminal),
       Number(previous.id),
     );
     const deltas = SUM_COLUMNS.flatMap((column, index) => {
@@ -59,11 +65,12 @@ export class ClaudeUsageUpdates {
       const knownDelta = Number(after !== null) - Number(before !== null);
       return [knownDelta, (after ?? 0) - Number(before ?? 0), knownDelta];
     });
+    const model = nullableRowString(previous, 'model_name');
     this.updateDaily.run(
       ...deltas,
       dayKey(Number(previous.ts), timeZone),
       event.harnessId,
-      String(previous.model_name ?? ''),
+      model === null ? '' : canonicalModel(model, this.modelAliases),
     );
   }
 }

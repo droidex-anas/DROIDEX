@@ -1,12 +1,18 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { watch, type FSWatcher } from 'node:fs';
+import { readFileSync, watch, type FSWatcher } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
-import { DroidSettingsIngest, type DroidSettingsReconcileResult } from './DroidSettingsIngest.js';
+import {
+  DroidSettingsIngest,
+  droidSettingsRoots,
+  type DroidSettingsReconcileResult,
+} from './DroidSettingsIngest.js';
 import {
   OpenCodeIngest,
   openCodeDataRoots,
   type OpenCodeReconcileResult,
 } from './OpenCodeIngest.js';
+import { rest, restAfterPass } from './backgroundPace.js';
 import { UsageDatabase } from './UsageDatabase.js';
 import { UsageIngest, type UsageReconcileResult, type UsageSourceRoot } from './UsageIngest.js';
 import {
@@ -25,8 +31,10 @@ const data = validWorkerData(workerData);
 if (!parentPort || !data) throw new Error('Usage worker requires a parent port and database path.');
 const openCodeRoots = data.openCodeRoots ?? openCodeDataRoots();
 
+const droidRoots = data.droidSettingsRoots ?? droidSettingsRoots();
 const database = new UsageDatabase({
   databasePath: data.databasePath,
+  modelAliases: loadDroidModelAliases(droidRoots),
   ...(data.timeZone ? { timeZone: data.timeZone } : {}),
 });
 const sourceState: UsageSyncStatus['sources'] = {
@@ -66,7 +74,7 @@ const openCode = new OpenCodeIngest({
 });
 const droid = new DroidSettingsIngest({
   store: database,
-  ...(data.droidSettingsRoots ? { roots: data.droidSettingsRoots } : {}),
+  roots: droidRoots,
   onDirty: wakeDroid,
 });
 let tail = Promise.resolve();
@@ -197,11 +205,12 @@ async function drainOpenCode(): Promise<void> {
     let more: boolean;
     do {
       const wakeAtStart = openCodeWakeGeneration;
+      const passStartedAt = performance.now();
       result = await openCodePass();
       more = result.backlog || wakeAtStart !== openCodeWakeGeneration;
       if (more && !closed) {
         sourceState.openCode = 'indexing';
-        await yieldToEventLoop();
+        await rest(restAfterPass(passStartedAt));
       }
     } while (more && !closed);
     if (!closed) {
@@ -294,11 +303,12 @@ async function drainDroid(): Promise<void> {
     let more: boolean;
     do {
       const wakeAtStart = droidWakeGeneration;
+      const passStartedAt = performance.now();
       result = await droidPass();
-      more = result.backlog || droidWasWoken(wakeAtStart);
+      more = result.backlog || wakeAtStart !== droidWakeGeneration;
       if (more && !closed) {
         sourceState.droid = 'indexing';
-        await yieldToEventLoop();
+        await rest(restAfterPass(passStartedAt));
       }
     } while (more && !closed);
     if (!closed) {
@@ -315,10 +325,6 @@ function wakeDroid(): void {
   if (closed) return;
   droidWakeGeneration += 1;
   startDroidDrain();
-}
-
-function droidWasWoken(generation: number): boolean {
-  return generation !== droidWakeGeneration;
 }
 
 async function reconcileDroid(): Promise<DroidSettingsReconcileResult> {
@@ -418,16 +424,38 @@ function clearDroidTimer(): void {
   droidTimer = null;
 }
 
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
 function reply(port: UsageWorkerEnvelope['replyPort'], response: UsageWorkerResponse): void {
   try {
     port.postMessage(response);
   } finally {
     port.close();
   }
+}
+
+function loadDroidModelAliases(roots: readonly string[]): ReadonlyMap<string, string> {
+  const aliases = new Map<string, string>();
+  for (const root of roots) {
+    let settings: unknown;
+    try {
+      settings = JSON.parse(readFileSync(join(dirname(resolve(root)), 'settings.json'), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!isRecord(settings) || !Array.isArray(settings.customModels)) continue;
+    for (const model of settings.customModels) {
+      if (
+        isRecord(model) &&
+        typeof model.id === 'string' &&
+        model.id.length > 0 &&
+        typeof model.model === 'string' &&
+        model.model.length > 0 &&
+        !aliases.has(model.id)
+      ) {
+        aliases.set(model.id, model.model);
+      }
+    }
+  }
+  return aliases;
 }
 
 function validWorkerData(value: unknown): UsageWorkerData | null {

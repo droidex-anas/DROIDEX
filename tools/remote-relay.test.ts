@@ -16,7 +16,7 @@ class Socket implements RelaySocket {
   closedWith: number | undefined;
   attachment: unknown;
   constructor(id: string, openedAt = Date.now()) {
-    this.attachment = { id, handle: 'anas', host: false, authorized: false, challenge: `${id}-challenge`, openedAt, windowAt: Date.now(), messages: 0, bytes: 0, deliveryId: 0, outstanding: [] };
+    this.attachment = { id, handle: 'anas', host: false, authorized: false, challenge: `${id}-challenge`, openedAt, windowAt: Date.now(), messages: 0, bytes: 0 };
   }
   send(message: string): void { this.messages.push(message); }
   close(code?: number): void { this.closedWith = code; this.readyState = 3; }
@@ -130,7 +130,9 @@ test('socket attachments restore routing and authority without per-frame durable
   const delivered: unknown = JSON.parse(browser.messages.at(-1) ?? 'null');
   assert.ok(isRecord(delivered));
   assert.deepEqual(delivered.payload, payload);
-  await restored.webSocketMessage(browser, JSON.stringify({ type: 'received', deliveryId: delivered.deliveryId }));
+  // Laptops and pages from before the relay stopped counting still send receipts.
+  await restored.webSocketMessage(browser, JSON.stringify({ type: 'received', deliveryId: 1 }));
+  assert.equal(browser.readyState, 1);
   assert.equal(environment.writes(), writes);
   await restored.alarm();
   assert.equal(expired.closedWith, 1008);
@@ -140,7 +142,7 @@ test('socket attachments restore routing and authority without per-frame durable
   assert.equal(laptop.readyState, 1);
 });
 
-test('host survives oversized envelopes and an unacknowledged browser flood', async () => {
+test('host survives oversized envelopes and a flood from an unapproved browser', async () => {
   const laptop = new Socket('laptop');
   const oversized = new Socket('a'.repeat(36));
   const flood = new Socket('flood');
@@ -150,9 +152,10 @@ test('host survives oversized envelopes and an unacknowledged browser flood', as
   await room.webSocketMessage(oversized, JSON.stringify(frame));
   assert.equal(oversized.closedWith, 1009);
   assert.equal(laptop.readyState, 1);
-  for (let counter = 1; counter <= 17; counter++) {
+  for (let counter = 1; counter <= 21; counter++) {
     await room.webSocketMessage(flood, JSON.stringify({ type: 'forward', payload: { type: 'encrypted', counter, ciphertext: 'x'.repeat(1024) } }));
   }
-  assert.equal(flood.closedWith, 1013);
+  assert.equal(flood.closedWith, 1008);
+  assert.equal(laptop.messages.filter((message) => JSON.parse(message).type === 'forward').length, 20);
   assert.equal(laptop.readyState, 1);
 });

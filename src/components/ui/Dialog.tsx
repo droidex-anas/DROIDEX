@@ -13,11 +13,14 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { FOCUSABLE_SELECTOR, wrapTabFocus } from '../../lib/focusTrap';
+import { wrapTabFocus } from '../../lib/focusTrap';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { EASE_SMOOTH_OUT, prefersReducedMotion } from '../../lib/motion';
 import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
 import { FloatingLayerRoot } from './floatingLayerRoot';
+import { openingFocusTarget } from './openingFocus';
+import { LazySheet } from './LazySheet';
 
 type DialogSize = 'confirm' | 'form' | 'content' | 'expanded' | 'full';
 
@@ -35,28 +38,51 @@ const EXIT_MS = 120;
 
 const TitleIdContext = createContext<string | undefined>(undefined);
 
-// Motion owns the animation and drag handlers on the panel.
+// Motion owns the animation and drag handlers on the panel; <DialogTitle>
+// names it, so it takes no `title`.
 interface DialogProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
-  'role' | 'onAnimationStart' | 'onDrag' | 'onDragStart' | 'onDragEnd'
+  'title' | 'role' | 'onAnimationStart' | 'onDrag' | 'onDragStart' | 'onDragEnd'
 > {
   onClose: () => void;
   role?: 'dialog' | 'alertdialog';
   size?: DialogSize;
   /** False while work is in flight: Escape and a backdrop press then do nothing. */
   dismissible?: boolean;
-  /** Takes focus on open; otherwise the first enabled control does. */
+  /** Takes focus on open; otherwise the first enabled control does, or on
+   * touch the dialog itself. */
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Where it stands in the document, if not at its end. */
   container?: HTMLElement | null;
   children: ReactNode;
 }
 
-// A centred modal over a `bg` 60% backdrop. Mounting it opens it: focus moves
-// in, Tab stays inside, Escape closes through the shared stack, and focus goes
-// back to the opener on unmount, while the dialog fades out. Name it with a
-// <DialogTitle>.
-export function Dialog({
+// A centred modal over a `bg` 60% backdrop, or a bottom Sheet on a phone.
+// Mounting it opens it: focus moves in, Tab stays inside, Escape closes
+// through the shared stack, and focus goes back to the opener on unmount,
+// while the dialog fades out. Name it with a <DialogTitle>.
+export function Dialog({ size = 'confirm', ...props }: DialogProps) {
+  const { phone } = useViewportLayout();
+  // A sheet always spans the phone, so the centred panel's size does not apply.
+  return phone ? <DialogSheet {...props} /> : <CenteredDialog size={size} {...props} />;
+}
+
+function DialogSheet({
+  className,
+  children,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the sheet portals itself; kept off its DOM element
+  container,
+  ...rest
+}: Omit<DialogProps, 'size'>) {
+  const titleId = useId();
+  return (
+    <LazySheet open labelledBy={titleId} {...rest} className={cn('px-6 pb-6', className)}>
+      <TitleIdContext.Provider value={titleId}>{children}</TitleIdContext.Provider>
+    </LazySheet>
+  );
+}
+
+function CenteredDialog({
   onClose,
   role = 'dialog',
   size = 'confirm',
@@ -118,10 +144,7 @@ export function Dialog({
     const opener = document.activeElement;
     const panel = panelRef.current;
     if (panel) {
-      const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
-        (element) => element.tabIndex >= 0,
-      );
-      (initialFocus.current?.current ?? first ?? panel).focus({ preventScroll: true });
+      (initialFocus.current?.current ?? openingFocusTarget(panel)).focus({ preventScroll: true });
     }
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createIdentity, profileShareProof, signIdentity } from '../../../packages/remote/src';
+import {
+  createIdentity,
+  decodeProfilePayload,
+  isProfilePhoto,
+  MAX_PROFILE_PHOTO_CHARS,
+  profileShareProof,
+  signIdentity,
+} from '../../../packages/remote/src';
 import {
   createPublicProfileSnapshot,
   decodePublishedProfile,
@@ -11,6 +18,7 @@ import {
   type PublishedProfile,
   type PublicProfileSnapshot,
 } from './profileShare';
+import type { RemoteProfile } from '../../../packages/remote/src/desktop';
 
 const usage: ProfileUsageSnapshot = {
   sync: {
@@ -248,4 +256,41 @@ test('a full year of public activity stays inside the bounded published payload'
   const payload = encodeProfilePayload(snapshot);
   assert.ok(payload.length < 20 * 1024);
   assert.deepEqual((await verifyPublishedProfile(await publish(payload)))?.profile.days, days);
+});
+
+test('a profile photo never reaches the public snapshot or its payload', () => {
+  const photo = 'data:image/webp;base64,UklGRg==';
+  const owner: RemoteProfile = { displayName: 'Anas', username: 'anas', photo };
+  const snapshot = createPublicProfileSnapshot(owner, usage, 2);
+
+  assert.equal('photo' in snapshot, false);
+  assert.deepEqual(snapshot, profile);
+  assert.equal(
+    JSON.stringify(decodeProfilePayload(encodeProfilePayload(snapshot))).includes(photo),
+    false,
+  );
+});
+
+test('a profile photo is a small inline raster image and nothing else', () => {
+  assert.equal(isProfilePhoto('data:image/webp;base64,UklGRg=='), true);
+  assert.equal(isProfilePhoto('data:image/jpeg;base64,/9j/4AAQ'), true);
+  assert.equal(isProfilePhoto('data:image/png;base64,iVBORw0KGgo='), true);
+  for (const value of [
+    '',
+    'https://example.com/me.png',
+    'data:image/svg+xml;base64,PHN2Zz4=',
+    'data:image/gif;base64,R0lGOD==',
+    'data:image/png,iVBORw0KGgo',
+    'data:image/png;base64,iVBOR w0KGgo=',
+    'data:image/png;base64,iVBORw0KGgo=\n',
+    'data:text/html;base64,PGI+',
+  ]) {
+    assert.equal(isProfilePhoto(value), false, value);
+  }
+  const prefix = 'data:image/webp;base64,';
+  assert.equal(isProfilePhoto(prefix + 'A'.repeat(MAX_PROFILE_PHOTO_CHARS - prefix.length)), true);
+  assert.equal(
+    isProfilePhoto(prefix + 'A'.repeat(MAX_PROFILE_PHOTO_CHARS - prefix.length + 1)),
+    false,
+  );
 });

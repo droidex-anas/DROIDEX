@@ -16,13 +16,21 @@ npm run remote:typecheck
 VITE_REMOTE_RELAY_URL=wss://your-relay.workers.dev npm run remote:build
 ```
 
+`npm run remote:preview` is the way to use a work in progress on a real phone. It
+serves the production build, rebuilds it when a file changes, and prints how to
+give it an HTTPS address that stays the same, so the phone stays paired between
+runs. The dev server sends hundreds of separate modules, which is slow through a
+tunnel.
+
+`npm run remote:deploy` publishes the client. A release does it by itself; see
+[releasing](../docs/releasing.md#4-the-phone-app).
+
 Development runs on port 1421. A local relay can use `ws://127.0.0.1:<port>`.
 Production requires HTTPS for the client and WSS for the relay.
 
 ## Vercel or self-hosting
 
-The official client is deployed as the separate `droidex-remote` Vercel project. Run the
-Vercel CLI from the repository root with `--local-config remote-web/vercel.json`. The build
+The official client is deployed as the separate `droidex-remote` Vercel project. The build
 uses the production relay by default; set `VITE_REMOTE_RELAY_URL` only for another relay.
 The bundle owns the `/__droidex_remote/` namespace so its assets cannot collide with the
 marketing app that owns `droidex.vercel.app`.
@@ -53,28 +61,32 @@ code served by the web host has access to the decrypted browser view.
    Self-host Remote**.
 2. Set up the authenticator on the laptop and verify its current code to enable Remote.
    The laptop claims the username before displaying the authenticator QR.
-3. Scan **Connect your phone** with the phone camera, enter a fresh authenticator code,
+3. Scan the code under **Your link** with the phone camera, or open the link itself, enter a fresh authenticator code,
    and approve the browser on the laptop. The pairing URL fragment pins the laptop identity;
    a username alone cannot pair a new browser. The laptop chooses its trust expiry.
    Browser signing keys are non-extractable and persist in IndexedDB.
 4. Use DROIDEX as on the laptop. A trusted browser has the same control as the laptop
    window. Keep the laptop awake with its DROIDEX window open.
 
-On iPhone, use Share → Add to Home Screen to enable Web Push. After pairing a trusted
-device, select **Enable approval notifications**. Notifications contain generic text;
-opening one reconnects to the laptop before showing any request. Browser storage can be
+On iPhone, use Share → Add to Home Screen to enable Web Push. The Home Screen app has its
+own storage: paste the pairing link (Settings → Remote → **Copy pairing link** in Safari)
+into its welcome screen and approve it once. On a remembered device, turn on
+**Notifications**. They contain generic text; opening one reconnects to the laptop before
+showing anything, then opens the chat the laptop notified about. A remembered device can
+also approve other new devices. Browser storage can be
 cleared by the browser or the user; scan the laptop QR code again to recover.
 
-**Forget browser** deletes this browser's device key. To revoke remote access immediately,
+**Forget browser** deletes this browser's device key and the profile it remembered for the
+gate screens. To revoke remote access immediately,
 remove the device in DROIDEX or turn remote access off on the laptop.
 
 ## Shared profiles
 
-Settings → Profile publishes an opt-in
+The Profile page's **Share** publishes an opt-in
 `https://droidex.vercel.app/public/<username>` aggregate snapshot. Public
 profiles show normalized local token activity, DROIDEX session count, streaks, and
 harness/model rankings. They contain no prompts, source paths, raw session identifiers,
-workspace paths, device data, or cost data. Signed coverage flags distinguish unknown,
+workspace paths, device data, cost data, or the owner's profile photo. Signed coverage flags distinguish unknown,
 complete and measured-minimum token figures. The relay stores the signed public aggregate;
 the browser verifies the bounded v3 payload and username-owner signature before rendering.
 The owner can update or revoke the exact current snapshot. Revocation prevents future views

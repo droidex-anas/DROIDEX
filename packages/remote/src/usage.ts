@@ -1,13 +1,24 @@
-export interface UsageBreakdown {
+export interface UsageBreakdown<Sessions extends number | null = number> {
   id: string;
   name: string;
-  sessions: number;
+  sessions: Sessions;
   turns: number | null;
   events: number;
   tokens: number;
   tokensComplete: boolean;
   costMicrousd: number | null;
   costComplete: boolean;
+}
+
+export interface UsageRangeSummary {
+  tokens: number;
+  tokensComplete: boolean;
+  costMicrousd: number | null;
+  costComplete: boolean;
+  activeDays: number;
+  events: number;
+  harnesses: UsageBreakdown<number | null>[];
+  models: UsageBreakdown<number | null>[];
 }
 
 export interface UsageDay {
@@ -41,6 +52,7 @@ export interface RemoteUsageSnapshot {
   days: UsageDay[];
   harnesses: UsageBreakdown[];
   models: UsageBreakdown[];
+  ranges: Record<'7d' | '30d' | 'all', UsageRangeSummary>;
   mostUsedHarness: string | null;
   totals: {
     events: number;
@@ -79,8 +91,9 @@ export function remoteUsageSnapshot(value: unknown): RemoteUsageSnapshot {
   const longestStreak = integer(value.longestStreak);
   const trackingSince = integer(value.trackingSince);
   const days = activityDays(value.days);
-  const harnesses = breakdowns(value.harnesses, 32);
-  const models = breakdowns(value.models, 256);
+  const harnesses = breakdowns(value.harnesses, 32, requiredInteger);
+  const models = breakdowns(value.models, 256, requiredInteger);
+  const ranges = usageRanges(value.ranges);
   const totals = usageTotals(value.totals);
   const coverage = usageCoverage(value.coverage);
   const timeZone = boundedText(value.timeZone, 80);
@@ -96,6 +109,7 @@ export function remoteUsageSnapshot(value: unknown): RemoteUsageSnapshot {
     !days ||
     !harnesses ||
     !models ||
+    !ranges ||
     !totals ||
     !coverage ||
     !timeZone
@@ -117,6 +131,7 @@ export function remoteUsageSnapshot(value: unknown): RemoteUsageSnapshot {
     days,
     harnesses,
     models,
+    ranges,
     totals,
     coverage,
     timeZone,
@@ -153,14 +168,58 @@ function activityDays(value: unknown): UsageDay[] | null {
   return days;
 }
 
-function breakdowns(value: unknown, limit: number): UsageBreakdown[] | null {
+function usageRanges(value: unknown): RemoteUsageSnapshot['ranges'] | null {
+  if (!record(value)) return null;
+  const week = usageRange(value['7d']);
+  const month = usageRange(value['30d']);
+  const all = usageRange(value.all);
+  return week && month && all ? { '7d': week, '30d': month, all } : null;
+}
+
+function usageRange(value: unknown): UsageRangeSummary | null {
+  if (!record(value)) return null;
+  const tokens = integer(value.tokens);
+  const costMicrousd = nullableInteger(value.costMicrousd);
+  const activeDays = integer(value.activeDays);
+  const events = integer(value.events);
+  const harnesses = breakdowns(value.harnesses, 32, nullableInteger);
+  const models = breakdowns(value.models, 256, nullableInteger);
+  if (
+    tokens === null ||
+    costMicrousd === undefined ||
+    activeDays === null ||
+    events === null ||
+    activeDays > events ||
+    typeof value.tokensComplete !== 'boolean' ||
+    typeof value.costComplete !== 'boolean' ||
+    !harnesses ||
+    !models
+  )
+    return null;
+  return {
+    tokens,
+    tokensComplete: value.tokensComplete,
+    costMicrousd,
+    costComplete: value.costComplete,
+    activeDays,
+    events,
+    harnesses,
+    models,
+  };
+}
+
+function breakdowns<Sessions extends number | null>(
+  value: unknown,
+  limit: number,
+  readSessions: (value: unknown) => Sessions | undefined,
+): UsageBreakdown<Sessions>[] | null {
   if (!Array.isArray(value) || value.length > limit) return null;
-  const result: UsageBreakdown[] = [];
+  const result: UsageBreakdown<Sessions>[] = [];
   for (const row of value) {
     if (!record(row)) return null;
     const id = boundedText(row.id, 160);
     const name = boundedText(row.name, 160);
-    const sessions = integer(row.sessions);
+    const sessions = readSessions(row.sessions);
     const turns = nullableInteger(row.turns);
     const events = integer(row.events);
     const tokens = integer(row.tokens);
@@ -168,7 +227,7 @@ function breakdowns(value: unknown, limit: number): UsageBreakdown[] | null {
     if (
       !id ||
       !name ||
-      sessions === null ||
+      sessions === undefined ||
       turns === undefined ||
       events === null ||
       tokens === null ||
@@ -268,7 +327,11 @@ function integer(value: unknown): number | null {
 }
 
 function nullableInteger(value: unknown): number | null | undefined {
-  return value === null ? null : (integer(value) ?? undefined);
+  return value === null ? null : requiredInteger(value);
+}
+
+function requiredInteger(value: unknown): number | undefined {
+  return integer(value) ?? undefined;
 }
 
 function boundedText(value: unknown, limit: number): string | null {

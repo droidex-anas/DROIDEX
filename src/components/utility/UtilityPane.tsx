@@ -1,15 +1,18 @@
 import { Fragment, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
-import { PanelRight, Plus } from '@droidex/icons';
+import { PanelRight, Plus, X } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Tooltip } from '../ui/Tooltip';
+import { cn } from '../ui/cn';
 import type { UtilityPanelState, UtilityTab, UtilityTool } from '../../lib/utilityPanel';
 import { useStoreSelector } from '../../hooks/useStore';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { isRemoteClient } from '../../lib/desktop';
 import { mainRowLeadPx, revealActiveTab, scrollTabsSideways } from '../../features/tabs/tabStrip';
 import { PaneResizeHandle } from './PaneResizeHandle';
-import { UtilityToolGrid, UtilityToolMenu } from './UtilityToolPicker';
+import { UtilityToolGrid, UtilityToolList, UtilityToolMenu } from './UtilityToolPicker';
 import { UtilityTabChip } from './UtilityTabChip';
-import { UTILITY_TOOL_OPTIONS } from './utilityToolOptions';
+import { pickerTools, toolAvailable } from './utilityToolOptions';
 
 const LazyUtilityHome = lazy(async () => ({
   default: (await import('./UtilityHome')).UtilityHome,
@@ -50,6 +53,10 @@ export function UtilityPane({
   header?: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // On a phone the pane is the body of a tools sheet: nothing resizes, and it
+  // closes from its own × as well as the sheet's handle.
+  const { phone } = useViewportLayout();
+  const host = { phone, remote: isRemoteClient() };
   const addRef = useRef<HTMLButtonElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -59,19 +66,39 @@ export function UtilityPane({
   // the sidebar toggle may sit too. A tool with its own header keeps the chat
   // column to its left, which holds them.
   const rowLeadPx = useStoreSelector(mainRowLeadPx);
-  const leadPx = expanded && !header && rowLeadPx !== null ? rowLeadPx : undefined;
-  const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? null;
+  const leadPx = !phone && expanded && !header && rowLeadPx !== null ? rowLeadPx : undefined;
+  // A terminal or Canvas tab the store holds stays put for the desktop and is
+  // simply not shown on a phone; the next tab that can show takes its place.
+  const tabs = panel.tabs.filter((tab) => toolAvailable(tab.tool, host));
+  const activeTab = tabs.find((tab) => tab.id === panel.activeTabId) ?? tabs.at(0) ?? null;
   const openSingletons = new Set(panel.tabs.map((tab) => tab.tool));
-  const availableTools = UTILITY_TOOL_OPTIONS.map((option) => option.tool).filter(
+  const offeredTools = pickerTools(host);
+  const availableTools = offeredTools.filter(
     (tool) => tool === 'terminal' || !openSingletons.has(tool),
   );
+  // An empty phone sheet is the tool list itself: a title instead of tabs,
+  // and no add button offering the same tools again.
+  const phoneToolList = phone && tabs.length === 0;
+  const toolGrid = <UtilityToolGrid tools={availableTools} onSelect={onOpenTool} />;
+  let body: ReactNode;
+  if (activeTab) body = <Fragment key={activeTab.id}>{renderTab(activeTab)}</Fragment>;
+  else if (phone) body = <UtilityToolList tools={offeredTools} onSelect={onOpenTool} />;
+  else
+    body = (
+      <LazyBoundary error={<div className="p-4">{toolGrid}</div>}>
+        <LazyUtilityHome tools={availableTools} onOpenTool={onOpenTool} />
+      </LazyBoundary>
+    );
 
   return (
     <aside
       aria-label="Utility pane"
-      className="relative isolate flex h-full w-full min-w-0 flex-col overflow-hidden bg-sidebar"
+      className={cn(
+        'relative isolate flex h-full w-full min-w-0 flex-col overflow-hidden',
+        !phone && 'bg-sidebar',
+      )}
     >
-      {!expanded && (
+      {!expanded && !phone && (
         <PaneResizeHandle
           label="Resize utility pane"
           width={width}
@@ -83,59 +110,81 @@ export function UtilityPane({
       )}
 
       <header
-        data-electron-drag-region
-        className="window-strip flex items-center gap-1 px-2"
+        data-electron-drag-region={phone ? undefined : true}
+        className={cn(
+          'flex items-center gap-1',
+          phone ? 'h-11 shrink-0 px-3' : 'window-strip px-2',
+        )}
         style={leadPx === undefined ? undefined : { paddingLeft: leadPx }}
       >
-        {header ?? (
-          <>
-            <div
-              ref={tabsRef}
-              role="tablist"
-              aria-label="Open utility tools"
-              onWheel={scrollTabsSideways}
-              className="no-scrollbar scroll-fade-x flex min-w-0 items-center gap-1 overflow-x-auto"
-            >
-              {panel.tabs.map((tab) => (
-                <UtilityTabChip
-                  key={tab.id}
-                  tab={tab}
-                  active={tab.id === panel.activeTabId}
-                  onActivate={() => {
-                    onActivateTab(tab.id);
-                  }}
-                  onClose={() => {
-                    onCloseTab(tab);
-                  }}
-                />
-              ))}
-            </div>
+        {phoneToolList ? (
+          <h2 className="min-w-0 flex-1 truncate px-2 text-heading text-primary">Tools</h2>
+        ) : (
+          (header ?? (
+            <>
+              <div
+                ref={tabsRef}
+                role="tablist"
+                aria-label="Open utility tools"
+                onWheel={scrollTabsSideways}
+                className="no-scrollbar scroll-fade-x flex min-w-0 items-center gap-1 overflow-x-auto phone:-my-2 phone:gap-2 phone:py-2"
+              >
+                {tabs.map((tab) => (
+                  <UtilityTabChip
+                    key={tab.id}
+                    tab={tab}
+                    active={tab.id === activeTab?.id}
+                    onActivate={() => {
+                      onActivateTab(tab.id);
+                    }}
+                    onClose={() => {
+                      onCloseTab(tab);
+                    }}
+                  />
+                ))}
+              </div>
 
-            <Tooltip label="Open another tool" placement="bottom">
-              <Button
-                ref={addRef}
-                variant="ghost"
-                size="md"
-                icon={Plus}
-                aria-label="Open another tool"
-                aria-expanded={menuOpen}
-                onClick={() => {
-                  setMenuOpen((open) => !open);
-                }}
-              />
-            </Tooltip>
-            <div className="min-w-0 flex-1" />
-          </>
+              {/* A phone's two tools can both be open already, leaving nothing to add. */}
+              {availableTools.length > 0 && (
+                <Tooltip label="Open another tool" placement="bottom">
+                  <Button
+                    ref={addRef}
+                    variant="ghost"
+                    size="md"
+                    icon={Plus}
+                    aria-label="Open another tool"
+                    aria-expanded={menuOpen}
+                    className="touch-target"
+                    onClick={() => {
+                      setMenuOpen((open) => !open);
+                    }}
+                  />
+                </Tooltip>
+              )}
+              <div className="min-w-0 flex-1" />
+            </>
+          ))
         )}
-        <Tooltip label="Hide utility pane" placement="bottom">
+        {phone ? (
           <Button
             variant="ghost"
             size="md"
-            icon={PanelRight}
-            aria-label="Hide utility pane"
+            icon={X}
+            aria-label="Close tools"
             onClick={onClosePane}
+            className="touch-target"
           />
-        </Tooltip>
+        ) : (
+          <Tooltip label="Hide utility pane" placement="bottom">
+            <Button
+              variant="ghost"
+              size="md"
+              icon={PanelRight}
+              aria-label="Hide utility pane"
+              onClick={onClosePane}
+            />
+          </Tooltip>
+        )}
       </header>
 
       <UtilityToolMenu
@@ -149,19 +198,7 @@ export function UtilityPane({
       />
 
       <div role="tabpanel" className="min-h-0 flex-1 overflow-hidden">
-        {activeTab ? (
-          <Fragment key={activeTab.id}>{renderTab(activeTab)}</Fragment>
-        ) : (
-          <LazyBoundary
-            error={
-              <div className="p-4">
-                <UtilityToolGrid tools={availableTools} onSelect={onOpenTool} />
-              </div>
-            }
-          >
-            <LazyUtilityHome tools={availableTools} onOpenTool={onOpenTool} />
-          </LazyBoundary>
-        )}
+        {body}
       </div>
     </aside>
   );

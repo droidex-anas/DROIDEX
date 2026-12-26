@@ -105,17 +105,26 @@ function drawMark(ctx: CanvasRenderingContext2D, x: number, y: number, cell: num
 
 function drawAvatar(
   ctx: CanvasRenderingContext2D,
-  seed: string,
+  { seed, photo }: { seed: string; photo: HTMLImageElement | null },
   x: number,
   y: number,
   size: number,
 ) {
+  if (photo) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(photo, x, y, size, size);
+    ctx.restore();
+    return;
+  }
   const { grid, color } = pixelCreature(seed);
   ctx.fillStyle = mix(ELEVATED, color, 0.18);
   ctx.beginPath();
-  ctx.roundRect(x, y, size, size, size * 0.26);
+  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
   ctx.fill();
-  const padding = size * 0.2;
+  const padding = size * 0.26;
   const cell = (size - padding * 2) / CREATURE_CELLS;
   ctx.fillStyle = color;
   grid.forEach((row, r) => {
@@ -200,7 +209,10 @@ function drawHeatmap(
   ctx.textAlign = 'left';
 }
 
-function drawProfileCard(snapshot: PublicProfileSnapshot): HTMLCanvasElement {
+function drawProfileCard(
+  snapshot: PublicProfileSnapshot,
+  photo: HTMLImageElement | null,
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = CARD.width * CARD.scale;
   canvas.height = CARD.height * CARD.scale;
@@ -231,7 +243,7 @@ function drawProfileCard(snapshot: PublicProfileSnapshot): HTMLCanvasElement {
   ctx.textAlign = 'left';
 
   const avatarSize = 148;
-  drawAvatar(ctx, seed, PAD, 124, avatarSize);
+  drawAvatar(ctx, { seed, photo }, PAD, 124, avatarSize);
   const textX = PAD + avatarSize + 36;
   ctx.fillStyle = INK;
   ctx.font = `700 60px ${FONT}`;
@@ -240,7 +252,7 @@ function drawProfileCard(snapshot: PublicProfileSnapshot): HTMLCanvasElement {
   ctx.font = `400 26px ${FONT}`;
   ctx.fillText(`@${snapshot.username}`, textX, 232);
   if (snapshot.currentStreak > 0)
-    drawChip(ctx, `${days(snapshot.currentStreak)} streak`, textX, 248, color);
+    drawChip(ctx, `${String(snapshot.currentStreak)}-day streak`, textX, 248, color);
 
   const minimum = snapshot.tokensComplete ? '' : '≥';
   const tokenValue = snapshot.tokensReported
@@ -256,7 +268,7 @@ function drawProfileCard(snapshot: PublicProfileSnapshot): HTMLCanvasElement {
         ? 'Measured tokens (minimum)'
         : 'Lifetime tokens',
     ],
-    [integer.format(snapshot.sessions), 'DROIDEX sessions'],
+    [integer.format(snapshot.sessions), 'Chats in DROIDEX'],
     [peakValue, 'Peak day'],
     [days(snapshot.longestStreak), 'Longest streak'],
   ];
@@ -275,8 +287,22 @@ function drawProfileCard(snapshot: PublicProfileSnapshot): HTMLCanvasElement {
   return canvas;
 }
 
-export async function profileCardBlob(snapshot: PublicProfileSnapshot): Promise<Blob> {
-  const canvas = drawProfileCard(snapshot);
+async function loadPhoto(photo: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = photo;
+  await image.decode();
+  return image;
+}
+
+/**
+ * The card as a PNG. `photo` is for the owner's saved image only: the public
+ * page never carries a photo, so it draws the pixel avatar.
+ */
+export async function profileCardBlob(
+  snapshot: PublicProfileSnapshot,
+  photo?: string,
+): Promise<Blob> {
+  const canvas = drawProfileCard(snapshot, photo ? await loadPhoto(photo) : null);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
@@ -285,8 +311,11 @@ export async function profileCardBlob(snapshot: PublicProfileSnapshot): Promise<
   });
 }
 
-export async function downloadProfileCard(snapshot: PublicProfileSnapshot): Promise<void> {
-  const blob = await profileCardBlob(snapshot);
+export async function downloadProfileCard(
+  snapshot: PublicProfileSnapshot,
+  photo?: string,
+): Promise<void> {
+  const blob = await profileCardBlob(snapshot, photo);
   const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement('a');

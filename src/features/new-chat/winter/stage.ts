@@ -198,6 +198,8 @@ export class WinterStage {
 
   private repaint(): void {
     this.palette = winterPalette(this.look, mixHex(this.fromHue, this.look.hue, this.recolored));
+    // A scene not laid out yet is painted once it has a size.
+    if (this.world.width === 0) return;
     widen(this.world.changed, 0, this.world.width);
     this.paint();
     // The sky covers the page, so it takes a new colour once, not every frame.

@@ -675,6 +675,8 @@ export type Action =
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | { type: 'OPEN_LIBRARY' }
+  | { type: 'OPEN_PROFILE' }
+  | { type: 'CLOSE_PROFILE' }
   | { type: 'CLOSE_LIBRARY' }
   | PrInboxAction
   | PrReviewAction
@@ -737,7 +739,7 @@ const restoresNewChat =
 
 /** A Settings destination outside the normal navigation flow. */
 export type SettingsRequest =
-  | { tab: 'Remote'; step: 'claim-username' }
+  | { tab: 'Remote'; start?: boolean }
   | { tab: 'Worktrees' }
   | { tab: 'MCP servers' }
   | { tab: 'Suggestions' }
@@ -1102,6 +1104,8 @@ type InlineReducerAction = ActionOf<
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
+  | 'OPEN_PROFILE'
+  | 'CLOSE_PROFILE'
   | 'CLOSE_LIBRARY'
   | 'AUTOMATION_EDITOR_REQUEST_HANDLED'
   | 'DROP_CHAT'
@@ -1786,6 +1790,16 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
       };
     case 'CLOSE_LIBRARY':
       return state.mainView === 'library' ? { ...state, mainView: 'session' } : state;
+    case 'OPEN_PROFILE':
+      return {
+        ...state,
+        mainView: 'profile',
+        automationEditorRequest: null,
+        rightPanelOpen: false,
+        tabStrip: showView(state, { kind: 'profile' }),
+      };
+    case 'CLOSE_PROFILE':
+      return state.mainView === 'profile' ? { ...state, mainView: 'session' } : state;
 
     case 'AUTOMATION_EDITOR_REQUEST_HANDLED':
       return state.automationEditorRequest?.requestId === action.requestId

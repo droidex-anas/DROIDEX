@@ -44,7 +44,7 @@ test.describe('settings search in a Remote browser', () => {
     await asRemoteBrowser(page);
   });
 
-  test('opens the visible match instead of the laptop-only Profile tab', async ({ page }) => {
+  test('opens the visible match instead of the laptop-only Secrets tab', async ({ page }) => {
     await openSettingsAndSearch(page, 'tokens');
 
     await expect(page.getByText('1 match')).toBeVisible();
@@ -53,9 +53,9 @@ test.describe('settings search in a Remote browser', () => {
   });
 });
 
-test('settings search on the laptop still opens Profile for its own settings', async ({ page }) => {
+test('settings search on the laptop still opens Secrets for its own settings', async ({ page }) => {
   await openSettingsAndSearch(page, 'tokens');
 
-  await expect(page.getByText('3 matches')).toBeVisible();
-  await expect(openTab(page)).toHaveText('Profile');
+  await expect(page.getByText('2 matches')).toBeVisible();
+  await expect(openTab(page)).toHaveText('Secrets');
 });

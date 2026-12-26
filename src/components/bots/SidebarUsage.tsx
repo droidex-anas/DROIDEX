@@ -1,3 +1,4 @@
+import { Gauge } from '@droidex/icons';
 import { useRef, useState, type RefObject } from 'react';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { ModelIcon } from '../ModelIcon';
@@ -5,8 +6,11 @@ import { Popover } from '../ui/Popover';
 import { Tooltip } from '../ui/Tooltip';
 import type { AccountUsage } from './accounts';
 import { useBotStatus } from './botStatus';
+import { recallUsage } from './lastKnown';
 import { UsageList } from './UsageList';
 import { UsageRing } from './UsageRing';
+
+recallUsage();
 
 /** The account with the most room left, for each agent that shows what it used. */
 function roomiest(usage: AccountUsage[]): AccountUsage[] {
@@ -30,17 +34,16 @@ async function readAgain() {
 const CARD_MAX_PX = 340;
 
 /**
- * What is used of your plans, wherever you are in the app, once you have met
- * the bot, which reads it: a ring for each
- * agent at the end of the Settings line, and every account a press away.
+ * What is used of your plans, wherever you are in the app: a ring for each
+ * agent at the end of the profile line, and every account a press away. Its
+ * place never empties: it shows the last reading until the next, and a gauge
+ * before the first.
  */
 export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | null> }) {
-  const { met, name, usage, share } = useBotStatus();
+  const { loaded, met, name, usage, share } = useBotStatus();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const rings = roomiest(usage);
-  if (!met || rings.length === 0) return null;
-
   const spoken = rings.map(
     ({ provider, pools }) =>
       `${PROVIDER_LABELS[provider]} ${String(Math.round(pools[0].usedPercent ?? 0))}% used`,
@@ -51,7 +54,7 @@ export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | 
         <button
           ref={button}
           type="button"
-          aria-label={`Usage: ${spoken.join(', ')}`}
+          aria-label={spoken.length > 0 ? `Usage: ${spoken.join(', ')}` : 'Usage'}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => {
@@ -60,6 +63,7 @@ export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | 
           }}
           className="flex h-control-md shrink-0 items-center gap-2 rounded-md px-2 transition-colors duration-quick hover:bg-elevated aria-expanded:bg-elevated"
         >
+          {rings.length === 0 && <Gauge className="size-icon-md text-muted" aria-hidden="true" />}
           {rings.map(({ id, provider, pools: [plan] }) => (
             <UsageRing
               key={id}
@@ -86,13 +90,21 @@ export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | 
       >
         <p className="flex justify-between gap-3 px-2 pb-1 pt-1.5 text-label text-muted">
           Usage
-          {share < 100 && (
+          {met && share < 100 && (
             <span className="truncate">
               {name} stops at {share}%
             </span>
           )}
         </p>
-        <UsageList usage={usage} />
+        {usage.length > 0 ? (
+          <UsageList usage={usage} />
+        ) : (
+          <p className="px-2 pb-2 pt-1 text-body text-muted">
+            {loaded
+              ? 'No agent here reports a plan limit. Sign in to one to see how much of it is used.'
+              : 'Reading what is used of your plans…'}
+          </p>
+        )}
       </Popover>
     </>
   );

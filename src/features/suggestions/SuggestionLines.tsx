@@ -18,7 +18,7 @@ const FOLDER_PROMPTS = [
 ];
 const OPEN_PROMPTS = [
   'Plan a new app with me',
-  'Research a question and sum up what you find',
+  'Research a question for me',
   'Write a small script for a job I repeat',
 ];
 

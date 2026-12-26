@@ -281,6 +281,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={ChevronLeft}
               aria-label="Previous question"
               disabled={position === 1}
@@ -294,6 +295,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={ChevronRight}
               aria-label="Next question"
               disabled={position === count}
@@ -308,6 +310,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={folded ? ChevronUp : ChevronDown}
               aria-label="Question"
               aria-expanded={!folded}
@@ -320,6 +323,7 @@ export function QuestionCard({
             <Button
               variant="ghost"
               size="sm"
+              className="touch-target"
               icon={X}
               aria-label="Dismiss question"
               onClick={onCancel}

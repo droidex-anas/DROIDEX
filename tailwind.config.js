@@ -10,12 +10,16 @@ const sizes = {
   'control-sm': 'var(--size-control-sm)',
   'control-md': 'var(--size-control-md)',
   'control-lg': 'var(--size-control-lg)',
+  'control-touch': 'var(--size-control-touch)',
   'icon-sm': 'var(--size-icon-sm)',
   'icon-md': 'var(--size-icon-md)',
   'icon-lg': 'var(--size-icon-lg)',
 };
 
+const sheetHeight = 'min(88dvh, 720px, calc(var(--app-height, 100dvh) - 32px))';
+
 export default {
+  future: { hoverOnlyWhenSupported: true },
   content: [
     './index.html',
     './src/**/*.{js,ts,jsx,tsx}',
@@ -40,8 +44,13 @@ export default {
     extend: {
       // Windows too short for the sidebar's announcement art and a readable
       // chat list at once (the Electron minimum is 600px tall).
+      // `phone` and `can-hover` repeat PHONE_QUERY and the inverse of
+      // TOUCH_QUERY (src/hooks/useViewportLayout.ts): the phone arrangement,
+      // and a hover-only rest state such as `can-hover:opacity-0`.
       screens: {
         short: { raw: '(max-height: 720px)' },
+        phone: { raw: '(max-width: 639px), (hover: none) and (max-height: 500px)' },
+        'can-hover': { raw: '(hover: hover)' },
       },
       // Names follow docs/design-system (README "Naming"). Text colours read
       // `text-primary`/`text-secondary`/`text-muted`; `text` is the same colour
@@ -60,6 +69,7 @@ export default {
         sidebar: v('--sidebar'),
         divider: v('--divider'),
         'divider-strong': v('--divider-strong'),
+        scrim: v('--scrim'),
         text: v('--text'),
         primary: v('--text'),
         secondary: v('--text-secondary'),
@@ -81,6 +91,7 @@ export default {
         update: v('--update'),
         'update-hover': v('--update-hover'),
         'on-update': v('--on-update'),
+        'qr-tile': v('--qr-tile'),
         selection: v('--selection'),
         'on-selection': v('--on-selection'),
         'presence-crimson': v('--presence-crimson'),
@@ -208,13 +219,24 @@ export default {
         // Optically centres spec-list bullets on their first line.
         bullet: '7px',
       },
-      height: { ...sizes, 'dialog-expanded': '82vh' },
-      // The fixed shell columns (rules.md "Sizes"): `w-sidebar`, the floating
-      // context panel the chat insets its content for and the pull-request
-      // inbox, plus the transcript's media and browser cards.
+      // A bottom sheet's tallest (ui/Sheet): a strip of page stays visible above
+      // it, and above the on-screen keyboard (--app-height, visibleViewport.ts).
+      // A `tall` sheet holds that height (h-sheet).
+      // `remote-setup` is the Remote setup card's one height on every step
+      // (the smallest on the 4px grid that holds its first step), which the
+      // card's form area keeps as a minimum where the preview stacks above it.
+      height: { ...sizes, 'dialog-expanded': '82vh', sheet: sheetHeight, 'remote-setup': '392px' },
+      // The sidebar projects block shares a short window with the session
+      // list (`max-h-projects`); landscape phones halve its share.
+      maxHeight: { sheet: sheetHeight, projects: '40%', 'projects-short': '25%' },
+      // The fixed shell columns (rules.md "Sizes"): `w-sidebar`, the phone's
+      // navigation drawer, the floating context panel the chat insets its
+      // content for and the pull-request inbox, plus the transcript's media and
+      // browser cards.
       width: {
         ...sizes,
         sidebar: '280px',
+        drawer: 'min(320px, 85vw)',
         'context-panel': '312px',
         'chat-card': '360px',
         'pr-inbox': '360px',
@@ -243,7 +265,7 @@ export default {
         palette: '576px',
       },
       size: sizes,
-      minHeight: sizes,
+      minHeight: { ...sizes, 'remote-setup': '392px' },
       minWidth: sizes,
       // Interaction values from feel.md and the README's states: the 0.97
       // button press, the 1.5px ring (focus, invalid fields), the motion
@@ -345,7 +367,16 @@ export default {
   },
   plugins: [
     ({ addUtilities }) => {
-      addUtilities({ '.vertical-rl': { writingMode: 'vertical-rl' } });
+      addUtilities({
+        '.vertical-rl': { writingMode: 'vertical-rl' },
+        // Clear a phone's notch, rounded corners and home indicator. index.css
+        // overrides an edge through its --safe-* variable (the keyboard zeroes
+        // the bottom one).
+        '.pt-safe': { paddingTop: 'var(--safe-top, env(safe-area-inset-top))' },
+        '.pb-safe': { paddingBottom: 'var(--safe-bottom, env(safe-area-inset-bottom))' },
+        '.pl-safe': { paddingLeft: 'var(--safe-left, env(safe-area-inset-left))' },
+        '.pr-safe': { paddingRight: 'var(--safe-right, env(safe-area-inset-right))' },
+      });
     },
   ],
 };

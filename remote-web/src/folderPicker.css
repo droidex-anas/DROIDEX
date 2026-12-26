@@ -1,0 +1,13 @@
+/* Remote's folder picker: a phone sheet clears the home indicator. */
+.folder-picker-sheet {
+  height: min(88dvh, 720px);
+  padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
+}
+.folder-picker-dialog {
+  height: min(600px, calc(100dvh - 48px));
+}
+/* Long listings skip layout for rows out of view. */
+.folder-picker-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 36px;
+}

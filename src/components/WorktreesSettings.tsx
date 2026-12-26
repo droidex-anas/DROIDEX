@@ -337,6 +337,7 @@ export function WorktreesSettings() {
 
       <Card className="mb-6">
         <SettingRow
+          switchControl
           label="Automatic cleanup"
           description="Finished temporary worktrees are removed only when no source changes or unique commits remain. Generated dependency and build output is disposable; anything uncertain stays listed here."
         >

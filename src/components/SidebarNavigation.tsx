@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from 'react';
+import { lazy, useRef, useState, type MouseEvent } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type Action } from '../hooks/useStore';
 import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
 import { isEmbedded } from '../lib/embed';
@@ -24,8 +24,12 @@ import {
 import { Row } from './ui/Row';
 import { Menu } from './ui/Menu';
 import { CountBadge } from './ui/Badge';
+import { LazyBoundary } from './ui/LazyBoundary';
 import { closeBotChat, useBotChatOpen } from './bots/botChatOpen';
-import { SidebarNavEditor } from './SidebarNavEditor';
+
+const SidebarNavEditor = lazy(async () => ({
+  default: (await import('./SidebarNavEditor')).SidebarNavEditor,
+}));
 
 // The names the editor lists; the outside-agent row names the agent waiting.
 const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
@@ -42,7 +46,7 @@ const LAZY_INTENT: Partial<Record<NavItem, (row: HTMLButtonElement | null) => ()
   library: (row) => bindLazySurfaceIntent('library', row),
 };
 
-export function SidebarNavigation() {
+export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector((current) => {
     const activeSession = current.activeAppSessionId
@@ -66,6 +70,8 @@ export function SidebarNavigation() {
   const botOpen = useBotChatOpen();
   const [layout, setLayout] = useState(loadNavLayout);
   const [editing, setEditing] = useState(false);
+  // Mounted from its first opening on, so closing it still animates.
+  const [editorLoaded, setEditorLoaded] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -88,6 +94,7 @@ export function SidebarNavigation() {
     if (newTab) dispatch({ type: 'OPEN_TAB', page });
     dispatch(navigation);
     closeBotChat();
+    onNavigate?.();
   };
   const open: Record<NavItem, (newTab: boolean) => void> = {
     'pull-requests': (newTab) => {
@@ -186,24 +193,29 @@ export function SidebarNavigation() {
         <Menu.Item
           icon={SlidersHorizontal}
           onSelect={() => {
+            setEditorLoaded(true);
             setEditing(true);
           }}
         >
           Customize sidebar
         </Menu.Item>
       </Menu>
-      <SidebarNavEditor
-        open={editing}
-        onClose={() => {
-          setEditing(false);
-        }}
-        anchorRef={moreRef}
-        // More moves as rows hide; the top of the rows does not.
-        alignRef={rowsRef}
-        layout={layout}
-        items={NAV}
-        onChange={changeLayout}
-      />
+      {editorLoaded && (
+        <LazyBoundary>
+          <SidebarNavEditor
+            open={editing}
+            onClose={() => {
+              setEditing(false);
+            }}
+            anchorRef={moreRef}
+            // More moves as rows hide; the top of the rows does not.
+            alignRef={rowsRef}
+            layout={layout}
+            items={NAV}
+            onChange={changeLayout}
+          />
+        </LazyBoundary>
+      )}
     </div>
   );
 }

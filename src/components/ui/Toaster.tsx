@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { AnimatePresence, motion, MotionConfig, type PanInfo } from 'framer-motion';
 import { AlertTriangle, CircleAlertFilled, CircleCheckFilled, X } from '@droidex/icons';
 import {
   closeToast,
@@ -19,8 +19,14 @@ import { Spinner } from './Spinner';
 import { pushEscapeLayer } from './escapeStack';
 import { SPRING } from '../../lib/motion';
 import { isAppInForeground, onAppFocusChange } from '../../lib/appFocus';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 
 export const TOAST_WIDTH_PX = 356;
+// A window narrower than a toast keeps the stack's 16px inset on both sides.
+const TOAST_WIDTH = `min(${String(TOAST_WIDTH_PX)}px, 100vw - 32px)`;
+// On a phone, a swipe up past this distance, or flicked faster, dismisses.
+const DISMISS_DISTANCE_PX = 24;
+const DISMISS_VELOCITY_PX_S = 300;
 
 // Colour lives only in the 16px status glyph (components/Toast.md); info has none.
 const GLYPH: Record<ToastVariant, ReactNode> = {
@@ -47,7 +53,8 @@ function resumeAll(toasts: ToastItem[]) {
 
 // Bottom-right, above the composer or a pending Remote approval, or in a
 // design board's own corner while one is on screen (.toast-stack), newest
-// closest to the corner. Hovering or focusing the stack, or leaving the
+// closest to the corner. On a phone, full width under the top bar, newest on
+// top, and a swipe up dismisses. Hovering or focusing the stack, or leaving the
 // window, pauses every countdown. Each toast is its own live region:
 // role="status" on the container would imply aria-atomic and re-announce the
 // whole stack whenever one arrives.
@@ -55,6 +62,7 @@ function resumeAll(toasts: ToastItem[]) {
 // right, newest first.
 const Toaster = memo(function Toaster() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const { phone } = useViewportLayout();
 
   useEffect(() => subscribeToasts(setToasts), []);
 
@@ -75,19 +83,30 @@ const Toaster = memo(function Toaster() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <ToastStack
-        label="Other chats"
-        toasts={toasts.filter((t) => t.chat).reverse()}
-        className="right-4 top-14"
-        enterFrom={{ x: 24 }}
-      />
-      <ToastStack
-        label="Notifications"
-        toasts={toasts.filter((t) => !t.chat)}
-        className="toast-stack"
-        style={{ bottom: BOTTOM }}
-        enterFrom={{ y: 16 }}
-      />
+      {phone ? (
+        <ToastStack
+          label="Notifications"
+          toasts={toasts}
+          className="toast-stack"
+          enterFrom={{ y: -8 }}
+        />
+      ) : (
+        <>
+          <ToastStack
+            label="Other chats"
+            toasts={toasts.filter((t) => t.chat).reverse()}
+            className="right-4 top-14"
+            enterFrom={{ x: 24 }}
+          />
+          <ToastStack
+            label="Notifications"
+            toasts={toasts.filter((t) => !t.chat)}
+            className="toast-stack"
+            style={{ bottom: BOTTOM }}
+            enterFrom={{ y: 16 }}
+          />
+        </>
+      )}
     </MotionConfig>
   );
 });
@@ -107,6 +126,7 @@ function ToastStack({
 }) {
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const regionRef = useRef<HTMLElement>(null);
+  const { phone } = useViewportLayout();
 
   // A focused toast is the topmost Escape layer, so Escape dismisses it and
   // nothing beneath it (an open popover, Settings).
@@ -138,7 +158,10 @@ function ToastStack({
       ref={regionRef}
       aria-label={label}
       style={style}
-      className={cn('pointer-events-none fixed z-toast flex flex-col items-end gap-2', className)}
+      className={cn(
+        'pointer-events-none fixed z-toast flex flex-col items-end gap-2 phone:flex-col-reverse phone:items-stretch',
+        className,
+      )}
       onMouseEnter={() => {
         pauseAll(toasts);
       }}
@@ -165,13 +188,24 @@ function ToastStack({
             animate={{ opacity: 1, x: 0, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12, ease: 'easeIn' } }}
             transition={t.chat ? SPRING.panel : SPRING.press}
+            drag={phone ? 'y' : false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.6, bottom: 0 }}
+            onDragEnd={(_event: PointerEvent, info: PanInfo) => {
+              if (
+                info.offset.y < -DISMISS_DISTANCE_PX ||
+                info.velocity.y < -DISMISS_VELOCITY_PX_S
+              ) {
+                dismissToast(t.id);
+              }
+            }}
             onFocus={() => {
               setFocusedId(t.id);
             }}
             onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
             }}
-            style={{ width: TOAST_WIDTH_PX }}
+            style={phone ? undefined : { width: TOAST_WIDTH }}
             className={cn(
               'group pointer-events-auto select-none rounded-lg shadow-lg',
               t.chat
@@ -254,7 +288,7 @@ function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: ChatNotice }) {
   );
 }
 
-const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
+const REVEALED_ON_HOVER = 'can-hover:opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
 
 function DismissButton({ id, className }: { id: number; className: string }) {
   return (

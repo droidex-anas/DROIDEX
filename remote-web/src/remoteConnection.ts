@@ -1,6 +1,6 @@
 import {
   acceptHostHello,
-  BROWSER_SEND_LIMITS,
+  browserSendLimits,
   isRecord,
   MAX_RELAY_FRAME_BYTES,
   SendBudget,
@@ -14,6 +14,8 @@ import {
   toWire,
   type RemoteDesktopEvent,
   type RemoteDesktopMethod,
+  type RemoteHostEvent,
+  type RemoteHostMethod,
   type RemoteMessage,
   type RemoteRequest,
 } from '../../packages/remote/src/application';
@@ -25,6 +27,9 @@ const DEFAULT_RELAY_URL = 'wss://droidex-relay.mdanas7869292.workers.dev';
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 const HEARTBEAT_MS = 30_000;
 const SILENCE_LIMIT_MS = 65_000;
+// How long a socket that slept with its phone gets to show it is still alive.
+const PROBE_MS = 1_000;
+const RECONNECT_CAP_MS = 15_000;
 // The laptop's reply to a request that reads a large file can take a while.
 const CALL_TIMEOUT_MS = 120_000;
 const MAX_LAPTOP_PACKET_CHARS = 64 * 1024 * 1024;
@@ -49,6 +54,7 @@ interface Link {
   socket: WebSocket;
   channel: SecureChannel | null;
   tunnel: Tunnel | null;
+  budget: SendBudget;
 }
 
 /**
@@ -69,14 +75,20 @@ export class RemoteConnection {
   private heartbeat: ReturnType<typeof setInterval> | undefined;
   private readonly calls = new Map<number, PendingCall>();
   private readonly bridges = new Map<number, RemoteBridgeSocket>();
+  /** Bridge sockets asked for while the link was down, opened the moment it is back. */
+  private readonly waitingBridges = new Map<number, string>();
+  private code: string | undefined;
+  private codeSent = false;
   private readonly terminals = new Map<string, RemoteTerminalChannel>();
-  private readonly listeners = new Map<RemoteDesktopEvent, Set<(payload: unknown) => void>>();
+  private readonly listeners = new Map<
+    RemoteDesktopEvent | RemoteHostEvent,
+    Set<(payload: unknown) => void>
+  >();
   private readonly statusListeners = new Set<(status: ConnectionStatus) => void>();
-  private readonly budget = new SendBudget(BROWSER_SEND_LIMITS);
 
   constructor(
     readonly handle: string,
-    private readonly pin: string,
+    readonly pin: string,
   ) {
     window.addEventListener('online', this.resume);
     document.addEventListener('visibilitychange', this.resume);
@@ -100,21 +112,35 @@ export class RemoteConnection {
     this.disconnect('This browser was signed out.');
   }
 
-  async authenticate(code?: string): Promise<void> {
-    const link = this.link;
-    if (!link?.channel || !link.tunnel || !this.device)
-      throw new Error('Wait for your laptop to connect, then retry.');
-    if (code) this.setStatus({ kind: 'pairing' });
+  /** Submits a fresh code, or holds it for the moment a link that dropped is back. */
+  async authenticate(code: string): Promise<void> {
+    this.code = code;
+    this.setStatus({ kind: 'pairing' });
+    if (this.link?.tunnel) await this.introduce(this.link);
+    else if (!this.link) this.retry();
+  }
+
+  // Always asked without a code first: the laptop may trust this browser, or
+  // still hold the code it passed before its phone went to sleep.
+  private async introduce(link: Link): Promise<void> {
+    if (!link.channel || !link.tunnel || !this.device) return;
+    const { code, device } = this;
+    this.code = undefined;
+    this.codeSent = code !== undefined;
+    const [signature, deviceName] = await Promise.all([
+      signIdentity(device.identity.privateKey, link.channel.challenge),
+      currentDeviceName(),
+    ]);
     link.tunnel.send({
       type: 'auth',
-      publicKey: this.device.identity.publicKey,
-      signature: await signIdentity(this.device.identity.privateKey, link.channel.challenge),
-      deviceName: await currentDeviceName(),
+      publicKey: device.identity.publicKey,
+      signature,
+      deviceName,
       ...(code ? { code } : {}),
     } satisfies RemoteRequest);
   }
 
-  call(method: RemoteDesktopMethod, args: unknown[]): Promise<unknown> {
+  call(method: RemoteDesktopMethod | RemoteHostMethod, args: unknown[]): Promise<unknown> {
     return this.request((id) => ({ type: 'call', id, method, args: toWire(args) as unknown[] }));
   }
 
@@ -126,7 +152,10 @@ export class RemoteConnection {
     );
   }
 
-  listen(event: RemoteDesktopEvent, handler: (payload: unknown) => void): () => void {
+  listen(
+    event: RemoteDesktopEvent | RemoteHostEvent,
+    handler: (payload: unknown) => void,
+  ): () => void {
     let handlers = this.listeners.get(event);
     if (!handlers) {
       handlers = new Set();
@@ -141,19 +170,20 @@ export class RemoteConnection {
     const socket = new RemoteBridgeSocket(
       socketId,
       (request) => {
-        this.send(request);
+        if (request.type === 'bridge.close' && this.waitingBridges.has(socketId))
+          socket.closed(1000, '');
+        else this.send(request);
       },
       () => {
         this.bridges.delete(socketId);
+        this.waitingBridges.delete(socketId);
       },
     );
+    this.bridges.set(socketId, socket);
     if (this.status.kind !== 'ready') {
-      queueMicrotask(() => {
-        socket.closed(1006, 'Your laptop is not connected');
-      });
+      this.waitingBridges.set(socketId, params);
       return socket;
     }
-    this.bridges.set(socketId, socket);
     this.send({ type: 'bridge.open', socketId, params });
     return socket;
   }
@@ -183,12 +213,22 @@ export class RemoteConnection {
   private readonly resume = () => {
     if (document.visibilityState !== 'visible' || this.disposed) return;
     if (this.waitsForUser()) return;
-    if (this.link?.socket.readyState === WebSocket.OPEN) return;
-    this.retry();
+    const link = this.link;
+    if (link?.socket.readyState !== WebSocket.OPEN) {
+      this.retry();
+      return;
+    }
+    // A phone hands back a socket that died in its sleep as if it were open.
+    // The relay answers this ping itself, so silence means it is gone.
+    const heardAt = this.lastReceivedAt;
+    link.socket.send('ping');
+    this.later(() => {
+      if (this.link === link && this.lastReceivedAt === heardAt) this.retry();
+    }, PROBE_MS);
   };
 
   private request(build: (id: number) => RemoteRequest): Promise<unknown> {
-    if (this.status.kind !== 'ready')
+    if (this.status.kind !== 'ready' || !this.link?.tunnel)
       return Promise.reject(new Error('Your laptop is not connected.'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -214,20 +254,29 @@ export class RemoteConnection {
   private async connect(): Promise<void> {
     this.disconnect('Your laptop disconnected.');
     const generation = this.generation;
-    this.setStatus(this.attempts > 0 ? { kind: 'offline' } : { kind: 'connecting' });
+    this.setStatus(this.attempts > 1 ? { kind: 'offline' } : { kind: 'connecting' });
     try {
-      this.device = await prepareDevice(this.handle, this.pin);
+      this.device ??= await prepareDevice(this.handle, this.pin);
       if (generation !== this.generation) return;
       const socket = new WebSocket(relayUrl(this.handle));
-      const link: Link = { socket, channel: null, tunnel: null };
+      const link: Link = {
+        socket,
+        channel: null,
+        tunnel: null,
+        budget: new SendBudget(browserSendLimits(undefined)),
+      };
       this.link = link;
       this.later(() => {
-        if (this.link === link && !link.channel) this.setStatus({ kind: 'offline' });
+        if (this.link !== link || link.channel) return;
+        this.setStatus({ kind: 'offline' });
+        if (socket.readyState === WebSocket.CONNECTING) socket.close();
       }, HANDSHAKE_TIMEOUT_MS);
       let incoming = Promise.resolve();
       socket.onmessage = (event: MessageEvent<unknown>) => {
         const data = event.data;
-        if (data === 'pong' || this.link !== link) return;
+        if (this.link !== link) return;
+        this.lastReceivedAt = Date.now();
+        if (data === 'pong') return;
         if (typeof data !== 'string' || data.length > MAX_RELAY_FRAME_BYTES) {
           socket.close();
           return;
@@ -245,8 +294,11 @@ export class RemoteConnection {
           if (this.link !== link) return;
           this.disconnect('Your laptop disconnected.');
           if (this.disposed || this.waitsForUser()) return;
-          this.setStatus({ kind: 'offline' });
-          const delay = Math.min(30_000, 1_000 * 2 ** Math.min(this.attempts++, 5));
+          // The first try is immediate: most drops are over by the time they are noticed.
+          this.setStatus({ kind: this.attempts > 0 ? 'offline' : 'connecting' });
+          const delay =
+            this.attempts > 0 ? Math.min(RECONNECT_CAP_MS, 500 * 2 ** this.attempts) : 0;
+          this.attempts++;
           this.later(() => void this.connect(), delay);
         });
       };
@@ -266,6 +318,7 @@ export class RemoteConnection {
     const message: unknown = JSON.parse(data);
     if (!isRecord(message)) throw new Error('Invalid relay message.');
     if (message.type === 'relay-ready') {
+      link.budget = new SendBudget(browserSendLimits(message.limits));
       // The socket stays open: the laptop's handshake arrives when it reconnects.
       if (message.laptopOnline === false) this.setStatus({ kind: 'offline' });
       return;
@@ -277,7 +330,6 @@ export class RemoteConnection {
     if (message.type !== 'forward') throw new Error('Invalid relay response.');
     if (typeof message.deliveryId === 'number')
       link.socket.send(JSON.stringify({ type: 'received', deliveryId: message.deliveryId }));
-    this.lastReceivedAt = Date.now();
     if (!link.channel) {
       await this.acceptLaptop(link, message.payload);
       return;
@@ -304,11 +356,10 @@ export class RemoteConnection {
       fail: () => {
         link.socket.close();
       },
-      budget: this.budget,
+      budget: link.budget,
       maxReceiveChars: MAX_LAPTOP_PACKET_CHARS,
     });
-    if (this.device && this.device.expiresAt > Date.now()) await this.authenticate();
-    else this.setStatus({ kind: 'code', feedback: '' });
+    await this.introduce(link);
   }
 
   private handleMessage(link: Link, message: RemoteMessage): void {
@@ -317,7 +368,11 @@ export class RemoteConnection {
     };
     switch (message.type) {
       case 'authorized':
-        this.authorized(link, message).catch(fail);
+        try {
+          this.authorized(link, message);
+        } catch (error) {
+          fail(error);
+        }
         return;
       case 'pairing':
         this.setStatus({ kind: 'pairing' });
@@ -360,10 +415,7 @@ export class RemoteConnection {
     }
   }
 
-  private async authorized(
-    link: Link,
-    message: Extract<RemoteMessage, { type: 'authorized' }>,
-  ): Promise<void> {
+  private authorized(link: Link, message: Extract<RemoteMessage, { type: 'authorized' }>): void {
     if (message.protocol < REMOTE_PROTOCOL_VERSION)
       throw new Error('Update DROIDEX on your laptop to use it from this browser.');
     if (message.protocol > REMOTE_PROTOCOL_VERSION)
@@ -371,8 +423,10 @@ export class RemoteConnection {
     if (!this.device) return;
     this.attempts = 0;
     this.device = { ...this.device, expiresAt: message.expiresAt };
-    await writeDevice(this.device);
-    if (this.link !== link) return;
+    // The app opens without waiting for storage.
+    writeDevice(this.device).catch((error: unknown) => {
+      this.fail(link, error);
+    });
     try {
       localStorage.setItem(LAST_HANDLE_KEY, this.handle);
     } catch {
@@ -384,6 +438,9 @@ export class RemoteConnection {
       else this.send({ type: 'ping' });
     }, HEARTBEAT_MS);
     this.setStatus({ kind: 'ready', pushPublicKey: message.pushPublicKey });
+    for (const [socketId, params] of this.waitingBridges)
+      this.send({ type: 'bridge.open', socketId, params });
+    this.waitingBridges.clear();
   }
 
   private async locked(): Promise<void> {
@@ -393,7 +450,7 @@ export class RemoteConnection {
     await writeDevice(this.device);
     this.setStatus({
       kind: 'code',
-      feedback: 'Unable to unlock. Check your code or wait before trying again.',
+      feedback: this.codeSent ? 'That code didn’t work. Wait for the next one and try again.' : '',
     });
   }
 
@@ -446,7 +503,8 @@ export class RemoteConnection {
       call.reject(new Error(reason));
     }
     this.calls.clear();
-    for (const socket of [...this.bridges.values()]) socket.closed(1006, reason);
+    for (const [socketId, socket] of [...this.bridges])
+      if (!this.waitingBridges.has(socketId)) socket.closed(1006, reason);
     for (const terminal of [...this.terminals.values()]) terminal.disconnected();
   }
 }

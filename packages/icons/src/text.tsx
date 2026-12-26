@@ -118,6 +118,14 @@ export const ClipboardPaste = createIcon(
   </>,
 );
 
+export const Backspace = createIcon(
+  'backspace',
+  <>
+    <path d="M9.4 5.5h8.1c2 0 3 1 3 3v7c0 2-1 3-3 3H9.4c-.9 0-1.6-.3-2.2-1l-3.6-4.2c-.6-.8-.6-1.8 0-2.6l3.6-4.2c.6-.7 1.3-1 2.2-1Z" />
+    <path d="m11 9.75 4.5 4.5m0-4.5L11 14.25" />
+  </>,
+);
+
 export const Scissors = createIcon(
   'scissors',
   <>

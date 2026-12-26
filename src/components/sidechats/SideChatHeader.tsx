@@ -48,6 +48,7 @@ export function SideChatHeaderButton({
         aria-label={label}
         aria-pressed={pressed}
         disabled={disabled}
+        className="touch-target"
         onClick={onClick}
       />
     </Tooltip>

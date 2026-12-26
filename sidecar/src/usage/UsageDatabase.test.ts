@@ -415,8 +415,8 @@ test('pricing uses the exact model and effective row before updating daily rollu
   assert.equal(database.snapshot().totals.estimatedCostMicrousd, 300_000);
 });
 
-test('rebuild reprices estimates from the current catalog without mutating event snapshots', (t) => {
-  const { database, databasePath, sourcePath } = fixture(t);
+test('rebuild preserves stored estimates after catalog rates change', (t) => {
+  const { database: seeding, databasePath, sourcePath } = fixture(t);
   const price = new DatabaseSync(databasePath);
   price
     .prepare(
@@ -428,6 +428,12 @@ test('rebuild reprices estimates from the current catalog without mutating event
     )
     .run('fixture-priced-model', 0, 'fixture-v1', 1_000_000, 0, 0, 0, null);
   price.close();
+  // The ledger reads its price catalog when it opens.
+  seeding.close();
+  const database = new UsageDatabase({ databasePath, timeZone: 'UTC', now: () => NOW });
+  t.after(() => {
+    database.close();
+  });
   const cursor = nextCursor(sourcePath, { byteOffset: 20, fileSize: 20 });
   ingest(database, null, cursor, [
     usageEvent(cursor.sourceId, {
@@ -477,7 +483,7 @@ test('rebuild reprices estimates from the current catalog without mutating event
 
   database.rebuildDaily();
   const rebuilt = database.snapshot();
-  assert.equal(rebuilt.totals.estimatedCostMicrousd, 2_000_000);
+  assert.equal(rebuilt.totals.estimatedCostMicrousd, 1_000_000);
   assert.equal(rebuilt.totals.providerCostMicrousd, 123);
 
   const verify = new DatabaseSync(databasePath);
@@ -558,7 +564,7 @@ test('schema rejects mutation and version drift, and snapshots omit local identi
   }
 
   const raw = new DatabaseSync(databasePath);
-  assert.equal(raw.prepare('PRAGMA user_version').get()?.user_version, 5);
+  assert.equal(raw.prepare('PRAGMA user_version').get()?.user_version, 6);
   assert.equal(raw.prepare('PRAGMA journal_mode').get()?.journal_mode, 'wal');
   assert.throws(() => raw.prepare("UPDATE usage_event SET model = 'other'").run(), /append-only/);
   assert.throws(() => raw.prepare('DELETE FROM usage_event').run(), /append-only/);
@@ -568,16 +574,16 @@ test('schema rejects mutation and version drift, and snapshots omit local identi
   database.close();
   assert.throws(
     () => new UsageDatabase({ databasePath, timeZone: 'UTC' }),
-    /incomplete schema.*version 5.*remove it.*rebuild usage/i,
+    /incomplete schema.*version 6.*remove it.*rebuild usage/i,
   );
 
   const futurePath = `${databasePath}.future`;
   const future = new DatabaseSync(futurePath);
-  future.exec('PRAGMA user_version = 6');
+  future.exec('PRAGMA user_version = 7');
   future.close();
   assert.throws(
     () => new UsageDatabase({ databasePath: futurePath, timeZone: 'UTC' }),
-    /unsupported.*schema.*version 6.*remove it.*rebuild usage/i,
+    /unsupported.*schema.*version 7.*remove it.*rebuild usage/i,
   );
 });
 
@@ -590,16 +596,16 @@ test('schema rejects altered core tables even when every object still exists', (
 
   assert.throws(
     () => new UsageDatabase({ databasePath, timeZone: 'UTC' }),
-    /unsupported or incomplete schema.*version 5/i,
+    /unsupported or incomplete schema.*version 6/i,
   );
 });
 
-test('migrates valid v4 usage database in place to v5 with normalized strings and session index', (t) => {
+test('migrates valid v4 usage database in place to the current schema with normalized strings and session index', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'droidex-usage-v4-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const databasePath = join(dir, 'usage.sqlite');
 
-  // Seed a v5 database first to reuse exact unchanged tables/views/triggers, then downgrade usage_event + version to v4.
+  // Seed a current database first to reuse exact unchanged tables/views/triggers, then downgrade usage_event + version to v4.
   const seed = new UsageDatabase({ databasePath, timeZone: 'UTC' });
   seed.close();
 
@@ -611,6 +617,7 @@ test('migrates valid v4 usage database in place to v5 with normalized strings an
     DROP TRIGGER usage_event_no_delete;
     DROP TABLE usage_event;
     DROP TABLE usage_string;
+    ALTER TABLE rollup_state DROP COLUMN pricing_fingerprint;
     CREATE TABLE usage_event (
       id INTEGER PRIMARY KEY, dedupe_key TEXT NOT NULL, harness_id TEXT NOT NULL REFERENCES harness(id),
       source_id TEXT NOT NULL, session_id TEXT, project TEXT, session_started_at INTEGER,
@@ -655,7 +662,7 @@ test('migrates valid v4 usage database in place to v5 with normalized strings an
   assert.equal(snap.harnesses[0]?.sessions, 1);
 
   const inspect = new DatabaseSync(databasePath);
-  assert.equal(inspect.prepare('PRAGMA user_version').get()?.user_version, 5);
+  assert.equal(inspect.prepare('PRAGMA user_version').get()?.user_version, 6);
   assert.ok(
     inspect
       .prepare(
@@ -704,4 +711,89 @@ test('migrates valid v4 usage database in place to v5 with normalized strings an
     () => new UsageDatabase({ databasePath: tamperedPath, timeZone: 'UTC' }),
     /unsupported or incomplete schema.*version 4/i,
   );
+});
+
+test('v5 migrates in place and reprices only missing estimates when the fingerprint changes', (t) => {
+  const { database, databasePath, sourcePath } = fixture(t);
+  const cursor = nextCursor(sourcePath);
+  const event = usageEvent(cursor.sourceId, {
+    harnessId: 'droid',
+    harnessDisplayName: 'Droid',
+    model: 'custom:first',
+    tsMs: Date.parse('2026-12-19'),
+    providerCostMicrousd: 123,
+  });
+  ingest(database, null, cursor, [
+    event,
+    { ...event, dedupeKey: 'request:2', model: 'custom:second', providerCostMicrousd: null },
+  ]);
+  database.close();
+
+  const raw = new DatabaseSync(databasePath);
+  t.after(() => raw.close());
+  raw.exec(`
+    DROP TRIGGER usage_event_no_update;
+    ALTER TABLE usage_event DROP COLUMN claude_terminal;
+    ALTER TABLE rollup_state DROP COLUMN pricing_fingerprint;
+    CREATE TRIGGER usage_event_no_update BEFORE UPDATE ON usage_event
+      WHEN OLD.harness_id <> 'claude-code' OR
+        NEW.id IS NOT OLD.id OR NEW.dedupe_key IS NOT OLD.dedupe_key OR
+        NEW.harness_id IS NOT OLD.harness_id OR NEW.source_id IS NOT OLD.source_id OR
+        NEW.session_id IS NOT OLD.session_id OR NEW.project IS NOT OLD.project OR
+        NEW.session_started_at IS NOT OLD.session_started_at OR NEW.ts IS NOT OLD.ts OR
+        NEW.provider IS NOT OLD.provider OR NEW.model IS NOT OLD.model OR
+        NEW.service_tier IS NOT OLD.service_tier BEGIN
+      SELECT RAISE(ABORT, 'usage_event is append-only'); END;
+    PRAGMA user_version = 5;
+  `);
+  const aliases = new Map([['custom:first', 'claude-fable-5.1']]);
+  const open = () => new UsageDatabase({ databasePath, timeZone: 'UTC', modelAliases: aliases });
+  const prices = () =>
+    raw
+      .prepare(
+        `
+    SELECT s_mod.value, e.estimated_cost_microusd, e.cost_microusd, s_pv.value AS pricing_version
+    FROM usage_event e
+    LEFT JOIN usage_string s_mod ON s_mod.id = e.model
+    LEFT JOIN usage_string s_pv ON s_pv.id = e.pricing_version
+    ORDER BY e.id
+  `,
+      )
+      .all()
+      .map(Object.values);
+
+  const migrated = open();
+  assert.equal(raw.prepare('PRAGMA user_version').get()?.user_version, 6);
+  assert.throws(() => raw.exec('UPDATE usage_event SET input_tokens = 999'), /append-only/);
+  assert.throws(
+    () => raw.exec('UPDATE usage_event SET provider_cost_microusd = 999'),
+    /append-only/,
+  );
+  assert.deepEqual(prices(), [
+    ['custom:first', 3110, 123, 'anthropic-2026-09-01-standard'],
+    ['custom:second', null, null, null],
+  ]);
+  assert.equal(migrated.snapshot().totals.estimatedCostMicrousd, 3110);
+  migrated.close();
+
+  raw.exec(
+    "UPDATE usage_event SET estimated_cost_microusd = NULL, pricing_version = NULL WHERE model = (SELECT id FROM usage_string WHERE value = 'custom:first')",
+  );
+  const reopened = open();
+  assert.deepEqual(prices()[0], ['custom:first', null, 123, null]);
+  reopened.close();
+
+  aliases.set('custom:second', 'gpt-6.2-sol');
+  const repriced = open();
+  assert.deepEqual(prices(), [
+    ['custom:first', 3110, 123, 'anthropic-2026-09-01-standard'],
+    ['custom:second', 624, 624, 'openai-2026-11-17-standard-short'],
+  ]);
+  assert.equal(repriced.snapshot().totals.estimatedCostMicrousd, 3734);
+  repriced.close();
+
+  aliases.set('custom:first', 'claude-fable-5-2');
+  const changedAlias = open();
+  assert.deepEqual(prices()[0], ['custom:first', 3110, 123, 'anthropic-2026-09-01-standard']);
+  changedAlias.close();
 });

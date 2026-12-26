@@ -14,7 +14,7 @@ import { reactBot } from './botReactions';
 import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
 import { BOT_ID, readBotUi, setBotUi } from './chat/botUi';
 import { sameLook } from './chat/curatedLooks';
-import { rememberBot } from './lastKnown';
+import { rememberBot, rememberUsage } from './lastKnown';
 import { doingOf, isOnPage, STEADY_MS, type Doing } from './chat/doing';
 import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
@@ -28,9 +28,10 @@ const FIRST_USAGE_AGE_MS = 60_000;
  * and tells you what it said when you are away.
  */
 export default function BotHost({ welcome }: { welcome: boolean }) {
-  const { loaded, met, name, look } = useBotStatus();
+  const { loaded, met, name, look, usage } = useBotStatus();
   useLoadBot();
   useEffect(rememberBot, [met, name, look]);
+  useEffect(rememberUsage, [loaded, usage]);
   useEffect(followStatus, []);
   useEffect(keepUsageFresh, []);
   // Its chat is at hand before you first press its row.
@@ -173,7 +174,7 @@ function keepUsageFresh(): () => void {
   let readAt = Date.now();
   let age = FIRST_USAGE_AGE_MS;
   const again = () => {
-    if (!readBotStatus().met || document.hidden || Date.now() - readAt < age) return;
+    if (!readBotStatus().loaded || document.hidden || Date.now() - readAt < age) return;
     readAt = Date.now();
     age = USAGE_AGE_MS;
     bot.refresh().catch(() => undefined);

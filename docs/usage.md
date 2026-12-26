@@ -19,7 +19,12 @@ renderer never reads a harness log or sends usage counters back to the sidecar.
 The database is `usage.sqlite` inside the DROIDEX profile directory. An
 isolated development profile gets an isolated ledger. Only one worker writes
 it; readers use aggregate snapshots returned through the authenticated local
-bridge.
+bridge. The sidecar starts the worker in the background about 15 seconds after
+launch and keeps it running, so its watchers ingest new usage live instead of
+waiting for Profile to open. Shutdown never starts a worker that was not
+already running. A backlog is read in passes, and after each pass the worker
+rests as long as the pass ran, up to one second, so first indexing uses about
+half of one core instead of all of it.
 
 ## Ingestion
 
@@ -30,21 +35,42 @@ input totals already include cache reads/writes; separate cache breakdowns and
 monetary costs are not represented by the live session contract.
 
 Each supported harness adapter discovers only its documented local data root.
-Claude Code and Codex JSONL sources are read from the last committed complete
+Plain Claude Code and Codex JSONL sources are read from the last committed complete
 newline. Their cursor stores the canonical source path, file identity, size,
 modification time, a SHA-512 guard over up to 64 bytes immediately before the
 offset, and the parser version and reducer state. The guard detects tail rewrites
 without retaining prompt bytes; file identity, size and modification metadata cover
-rotation, truncation and same-size replacement.
+rotation, truncation and same-size replacement. For a Claude Code message and
+request, a non-null stop reason marks the terminal usage snapshot. It replaces
+the entire partial usage snapshot even if token counts fall. Later partials
+cannot overwrite it, including after restart. Among terminal snapshots, the
+latest one wins.
+
+Codex's immutable `rollout-*.jsonl.zst` archives are discovered alongside plain
+rollouts. The worker streams decompression, caps newly parsed bytes per pass,
+and checkpoints the number of complete records and the reducer state with its
+events. A resumed pass opens the stream at the start and skips those records.
+Completed archives are skipped while their file identity, size, and modification
+time match the cursor. When Codex replaces a plain rollout with a compressed
+copy, the archive supplies any missed events, even if the plain rollout was
+only partly indexed. Provider event IDs and log metadata deduplicate the
+overlap across filenames and compression.
 
 Factory Droid is read from the mutable `~/.factory/sessions/**/*.settings.json`
-metadata files. The adapter uses each file's own `tokenUsage`, never
+metadata files, plus the same directory under each Alt profile home detected
+at launch. The adapter uses each file's own `tokenUsage`, never
 `inclusiveTokenUsage`, so parent sessions do not count child-agent usage twice.
-It persists the last cumulative totals and emits only monotonic deltas. A
-decrease in any raw counter starts a new generation. Atomic file replacement
-triggers a reread and preserves the generation while counters remain monotonic.
-Last-known baselines survive temporarily absent counters, so a known value cannot
-be counted twice when it reappears. Recursive discovery streams lexicographic,
+Each file fixes its accounting mode on first ingest. A nonempty
+`tokenUsage.byModel` gives each model its own counter and event attribution.
+Other files use the file total and the logged session model. If a per-model file
+temporarily omits its breakdown, the read leaves its cursor unchanged.
+
+For each counter, the adapter records only growth above the highest normalized
+value seen in each token bucket. Input includes cache reads and writes, and
+output includes thinking tokens. Subset deltas are capped at their parent
+delta, with cache reads taking priority over cache writes. Older snapshots and
+atomic file replacements cannot lower these high-water marks. Known baselines
+survive missing counters. Recursive discovery streams lexicographic,
 resumable filename pages without retaining or capping unrelated directory
 entries. A depth-first cursor stores only the current directory and filename
 markers, so directory count cannot exhaust discovery state. Directory watchers
@@ -111,12 +137,19 @@ unknown category as zero.
 
 ## Storage model
 
-`usage_event` protects event identity and forbids deletion. Token and cost
-columns may be updated for Claude Code events because its streaming records
-finalize usage for the same message in place; other harness events cannot be
-updated. It holds UTC timestamps, harness/model/session identifiers, normalized
-token buckets, and optional provider-reported cost metadata. It contains no display text from
-the source transcript.
+`usage_event` protects event identity. Claude Code can finalize a message's
+token and provider-cost fields in place. Other harnesses keep those fields
+immutable. Repricing can update the estimate, effective cost, and pricing
+version for any harness. Events store UTC timestamps, harness, model and
+session identifiers, normalized token buckets, and optional provider cost.
+
+The sole exception to append-only history is the Droid cursor v2-to-v3 upgrade.
+A v2 cursor that recorded any counter reset identifies overcounted history.
+When the source file is still available, the adapter replaces just that source's
+events with its current totals at the file modification time and commits the
+new cursor in the same transaction. It then rebuilds daily totals and session
+model attribution. A v2 cursor with no recorded resets carries its existing
+totals into file-total mode. Sources whose files are gone retain their events.
 
 `droidex_session` is a second append-only source-of-truth table containing one
 stable top-level DROIDEX `appSessionId` per row and no other columns. Startup
@@ -135,12 +168,12 @@ The remaining tables support that event log:
 - `usage_session_model` is a rebuildable distinct set used only for per-harness
   and per-model usage-session rankings without rescanning raw events.
 - `ingest_cursor` makes JSONL reads incremental and restartable.
-- `usage_source_cursor` stores opaque, versioned cursors for structured sources
-  such as OpenCode SQLite and Factory Droid settings.
+- `usage_source_cursor` stores opaque, versioned cursors for compressed Codex
+  rollouts, OpenCode SQLite, and Factory Droid settings.
 - `model_price` stores effective-dated API prices.
 - `usage_daily` is a rebuildable chart cache for the active IANA time zone.
-- `rollup_state` records the time zone and source event count used by derived
-  data.
+- `rollup_state` records the time zone, source event count, and pricing fingerprint
+  used by derived data.
 
 Daily keys use the user’s current IANA time zone, while raw timestamps stay in
 UTC milliseconds. A time-zone change rebuilds daily rows from the event log so
@@ -161,10 +194,19 @@ cache-write duration. This avoids silently applying the wrong price. Any
 calculated cost shown for a subscription harness is labeled **API-equivalent
 estimate**; it is not a claim about the user’s bill.
 
-Raw events keep the pricing snapshot recorded at ingestion. Rebuilding the
-derived daily cache uses the current effective-dated catalog, so a corrected
-catalog fixes every aggregate consistently without rewriting append-only event
-history. Provider-reported cost remains a separate authoritative column.
+Events retain the exact model ID for attribution. Pricing and model rankings resolve an
+exact custom model ID through the Factory settings loaded at worker startup,
+including enabled Alt profiles. It then normalizes Claude version spelling,
+such as `claude-fable-5.1` to `claude-fable-5-1`. Every other ID is looked up
+as logged. An exact match in multiple profiles uses the first configured root.
+
+The ledger loads the price catalog into memory when it opens, so pricing an
+event runs no query; a catalog written by anything else applies from the next
+open. At startup the worker fingerprints the catalog and sorted alias map. When the
+fingerprint changes, it revisits only events with a missing estimate in bounded
+batches and rebuilds daily totals and model-session attribution using canonical
+model IDs. Existing estimates stay fixed. Provider
+cost takes precedence wherever it is available.
 
 [`ccusage`](https://github.com/ccusage/ccusage) remains a useful reference and
 optional cross-check, but DROIDEX does not shell out to it or rescan every log
@@ -183,6 +225,11 @@ token totals and completeness, API-equivalent cost, and harness/model rankings.
 Its headline session count is the number of durable top-level sessions DROIDEX
 has created or resumed; ranking session counts remain usage-bearing harness
 sessions. The API never returns either kind of session identifier.
+The 7-day, 30-day, and all-time breakdowns rank models and harnesses by
+reported tokens and include cost, event counts, completeness, and active days.
+Both rolling windows include today in the ledger's time zone. Range breakdowns
+leave distinct session counts unknown because daily totals cannot deduplicate
+sessions across days.
 It also reports whether JSONL, OpenCode, and Droid indexing is still running,
 complete, or failed. The UI must not publish or present a partial snapshot as a
 finished profile. One adapter failure does not stop the other adapters or make
@@ -195,8 +242,8 @@ token-coverage flags, and up to five harness and model rankings. Those flags let
 the viewer label partial counts as measured minimums. Cost, internal coverage
 diagnostics, event counts, time zone, projects, sessions, paths, and source
 status are removed. The laptop signs the compact payload with the username owner
-key only after Remote identity and authenticator setup are complete. Explicit
-publish and update operations send that signed public aggregate to the handle's
+key only after Remote identity and authenticator setup are complete. Publish and
+update operations send that signed public aggregate to the handle's
 relay object, which stores only the current payload and signature beside the
 existing public owner key. The encoded payload is capped at 20 KiB.
 
@@ -206,16 +253,23 @@ gives the viewer no route into the laptop. The page remains viewable while the
 laptop is offline. The same verified, allowlisted data drives the client-side
 PNG share-card renderer without reading the ledger or contacting the laptop.
 
-Publishing is opt-in, updating is explicit, and an owner-signed exact-current
-delete removes the relay copy. Revocation prevents future views but cannot erase
+Publishing is opt-in, and an owner-signed exact-current delete removes the relay
+copy. While a profile is published, the laptop republishes it when its lifetime
+totals changed, at most every 10 minutes while DROIDEX runs and once shortly
+after launch. Revocation prevents future views but cannot erase
 downloaded cards or screenshots. Rich per-user social previews still require a
 separate dynamic image or metadata endpoint; they must consume only this same
 verified public allowlist.
 
-`getProfileUsage` is laptop-only and reads the authenticated local bridge.
-Trusted Remote devices cannot request this private aggregate over the encrypted
-Remote channel. Public profile viewers receive only the explicitly published
-allowlist described above.
+The Profile page asks for the snapshot every 5 seconds while a source is still
+indexing and every minute once all are ready. It asks nothing while the window is
+hidden and asks again as soon as it is shown. An unchanged snapshot does not
+render the page again.
+
+`getProfileUsage` reads the authenticated local bridge; a trusted Remote device
+receives the same aggregate-only snapshot over the encrypted Remote channel.
+Public profile viewers receive only the explicitly published allowlist described
+above.
 
 ## Recovery
 

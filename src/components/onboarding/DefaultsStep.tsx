@@ -157,6 +157,7 @@ export function DefaultsStep({
         </SettingRow>
         {chosen.includes('droid') && (
           <SettingRow
+            switchControl
             label="Keep the Droid CLI up to date"
             description="Updates quietly when DROIDEX starts."
           >
@@ -171,6 +172,7 @@ export function DefaultsStep({
         )}
         {harnesses.length > 0 && (
           <SettingRow
+            switchControl
             label={harnessUpdatesLabel}
             description="Each one updates through the installer that put it on this Mac."
           >
@@ -184,6 +186,7 @@ export function DefaultsStep({
           </SettingRow>
         )}
         <SettingRow
+          switchControl
           label="Check for DROIDEX updates"
           description="Shows a pill when an update is ready. You choose when to install."
         >

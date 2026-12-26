@@ -1,6 +1,11 @@
-import { authenticateDevice, setupAuthenticator } from './authentication.js';
+import {
+  authenticateDevice,
+  identityKey,
+  renewTrust,
+  setupAuthenticator,
+} from './authentication.js';
 import { settingsSchema, importIdentity, validateUrls, loadHostState } from './hostState.js';
-import { RelayConnection } from './relayConnection.js';
+import { claimHandle, RelayConnection } from './relayConnection.js';
 import {
   createHostHello,
   fingerprint,
@@ -15,14 +20,17 @@ import {
   type SecureChannel,
 } from '../../../packages/remote/src/index.js';
 import {
+  isRemoteHostMethod,
   REMOTE_PROTOCOL_VERSION,
   remoteRequest,
+  type RemoteHostMethod,
   type RemoteMessage,
   type RemoteRequest,
 } from '../../../packages/remote/src/application.js';
 import type {
   RemoteDevice,
   RemotePending,
+  RemoteSettings,
   RemoteState,
 } from '../../../packages/remote/src/desktop.js';
 import { createPushNotifications, validatePushSubscription } from './push.js';
@@ -39,12 +47,14 @@ interface Peer {
   // Set once the laptop has cut this browser off; it is only told why.
   dismissed: boolean;
   deadline: number;
+  heardAt: number;
   queued: number;
   queue: Promise<void>;
 }
 interface Pending {
   view: RemotePending;
-  peer: Peer;
+  /** Null while the browser is away: its owner may be reading the code in another app. */
+  peer: Peer | null;
   device: RemoteDevice;
   rememberDevice: boolean;
 }
@@ -57,6 +67,15 @@ const MAX_PENDING_AUTHS = 8;
 // where a newcomer evicts the oldest instead of locking the owner out.
 const MAX_WAITING_PEERS = 16;
 const DISMISS_FLUSH_MS = 2_000;
+// Longer than one relay socket lives unapproved, so the browser may come and go.
+const APPROVAL_MS = 10 * 60_000;
+// A phone that sleeps loses its socket. One approved for this connection only
+// may pick it up again within this long.
+const RETURN_MS = 5 * 60_000;
+// Browsers ping every 30 seconds, once a minute from a background tab.
+const PEER_SILENCE_MS = 150_000;
+// A phone may take a while to unlock and open the notification.
+const ATTENTION_MS = 10 * 60_000;
 
 export async function createRemoteHost(options: {
   load: () => Promise<string | null>;
@@ -77,6 +96,14 @@ export async function createRemoteHost(options: {
   const authenticating = new Set<Peer>();
   const peers = new Map<string, Peer>();
   const pending = new Map<string, Pending>();
+  const away = new Map<string, { device: RemoteDevice; until: number }>();
+  // The session the laptop's latest notification was about. Push only reaches
+  // remembered devices, so only they read it and follow it to that session.
+  let attention: { appSessionId: string; expiresAt: number } | null = null;
+  // Push delivery resolves whenever the service answers, so a late resolution
+  // must not overwrite the target of a newer, already-applied notification.
+  let attentionSeq = 0;
+  let attentionAppliedSeq = 0;
   // One relay socket carries every browser, so they share its send rate.
   const budget = new SendBudget(HOST_SEND_LIMITS);
   const relay = new RelayConnection(
@@ -104,6 +131,7 @@ export async function createRemoteHost(options: {
           handshake,
           dismissed: false,
           deadline: Date.now() + 120_000,
+          heardAt: Date.now(),
           queue: Promise.resolve(),
           queued: 0,
         };
@@ -113,6 +141,7 @@ export async function createRemoteHost(options: {
       payload: (id, value) => {
         const peer = peers.get(id);
         if (!peer) return;
+        peer.heardAt = Date.now();
         if (++peer.queued > 16) {
           drop(peer);
           return;
@@ -128,12 +157,12 @@ export async function createRemoteHost(options: {
       },
       close: (id) => {
         const peer = peers.get(id);
-        if (peer) drop(peer);
+        if (!peer) return;
+        detach(peer);
+        changed();
       },
       disconnected: () => {
-        for (const peer of peers.values()) release(peer);
-        peers.clear();
-        pending.clear();
+        for (const peer of [...peers.values()]) detach(peer);
       },
     },
   );
@@ -154,6 +183,7 @@ export async function createRemoteHost(options: {
       devices: state.devices.filter((device) => device.expiresAt > Date.now()),
       temporaryDevices: temporaryDevices(),
       pending: [...pending.values()].map((item) => item.view),
+      usernameClaimed: state.usernameClaimed,
       authenticatorReady: state.authenticatorReady,
       ...(pin && state.settings.profile.username
         ? { pairingUrl: `${clientUrl}/${state.settings.profile.username}#key=${pin}` }
@@ -165,13 +195,73 @@ export async function createRemoteHost(options: {
     for (const { device, dismissed } of peers.values())
       if (device && !dismissed && !state.devices.some((item) => item.id === device.id))
         connected.set(device.id, device);
+    for (const [id, { device, until }] of away) if (until > Date.now()) connected.set(id, device);
     return [...connected.values()];
+  }
+  // A browser only renders the approval card, so it gets the requests it may
+  // decide (none unless the laptop remembers it) and nothing else: devices,
+  // the pairing link and laptop settings stay on the laptop. A waiting browser
+  // never sees its own request; until approved it may only authenticate.
+  function browserState(peer: Peer): RemoteState {
+    const { profile, enabled, relayUrl, clientUrl, trustDays } = state.settings;
+    return {
+      profile,
+      enabled,
+      relayUrl,
+      clientUrl,
+      trustDays,
+      keepAwake: false,
+      workspace: '',
+      status,
+      devices: [],
+      temporaryDevices: [],
+      pending: remembered(peer) ? [...pending.values()].map((item) => item.view) : [],
+      usernameClaimed: state.usernameClaimed,
+      authenticatorReady: state.authenticatorReady,
+    };
+  }
+  function remembered(peer: Peer): boolean {
+    const id = peer.device?.id;
+    return state.devices.some((device) => device.id === id && device.expiresAt > Date.now());
   }
   function changed(): void {
     options.changed(snapshot());
+    for (const peer of peers.values())
+      if (peer.session && !peer.dismissed)
+        send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
   }
+  // Every host-state write is a step on this chain and serializes `state` when
+  // its turn comes, not when it was queued, so a persist queued behind an
+  // approval write saves the devices that approval added.
+  let writes: Promise<void> = Promise.resolve();
   function persist(): Promise<void> {
-    return options.save(JSON.stringify(state));
+    const run = writes.then(() => options.save(JSON.stringify(state)));
+    writes = run.catch(() => undefined);
+    return run;
+  }
+  // A published profile lives at the claimed username on its relay, so it has
+  // to come down before either changes.
+  async function requireUnpublished(): Promise<void> {
+    if (!state.usernameClaimed || !identity) return;
+    const currentUsername = state.settings.profile.username;
+    if (!currentUsername || !state.settings.relayUrl) {
+      throw new Error('Restore your Remote address before changing username or relay');
+    }
+    if (await readPublishedProfile(state.settings.relayUrl, currentUsername, identity)) {
+      throw new Error('Unpublish your profile before changing username or relay');
+    }
+  }
+  // Registers the username at the relay under the laptop's key, making the
+  // key first if this is the laptop's first claim. Nothing is stored here: the
+  // caller keeps the key only once the relay has accepted it.
+  async function claimUsername(
+    next: RemoteSettings,
+  ): Promise<{ privateKey: JsonWebKey; identity: Identity }> {
+    if (!next.relayUrl) throw new Error('Configure the Remote relay before claiming');
+    const privateKey = await identityKey(state);
+    const claimant = await importIdentity(privateKey);
+    await claimHandle(next.relayUrl, next.profile.username, claimant);
+    return { privateKey, identity: claimant };
   }
   function profileCredentials(): { identity: Identity; relayUrl: string; username: string } {
     const username = state.settings.profile.username;
@@ -197,11 +287,18 @@ export async function createRemoteHost(options: {
     peer.session?.close();
     peer.tunnel?.close();
   }
-  function drop(peer: Peer): void {
+  // A browser whose connection was lost keeps what it was granted or waits for.
+  function detach(peer: Peer): void {
     release(peer);
-    relay.send({ type: 'disconnect-peer', peerId: peer.id });
     peers.delete(peer.id);
+    for (const item of pending.values()) if (item.peer === peer) item.peer = null;
+    if (peer.device && !peer.dismissed && !remembered(peer))
+      away.set(peer.device.id, { device: peer.device, until: Date.now() + RETURN_MS });
+  }
+  function drop(peer: Peer): void {
     for (const [id, item] of pending) if (item.peer === peer) pending.delete(id);
+    detach(peer);
+    relay.send({ type: 'disconnect-peer', peerId: peer.id });
     changed();
   }
   // Cuts the browser off at once, then disconnects it once it has been told
@@ -223,8 +320,8 @@ export async function createRemoteHost(options: {
   }
   function stop(): void {
     relay.stop();
-    peers.clear();
     pending.clear();
+    away.clear();
     options.keepAwake(false);
     status = 'off';
     changed();
@@ -256,21 +353,7 @@ export async function createRemoteHost(options: {
   function dispatch(peer: Peer, request: RemoteRequest): void {
     if (!active(peer) || peer.dismissed) return;
     if (!peer.device) {
-      if (request.type !== 'auth') throw new Error('Authenticate before sending requests');
-      if (authenticating.has(peer)) return;
-      if (authenticating.size >= MAX_PENDING_AUTHS) {
-        drop(peer);
-        return;
-      }
-      authenticating.add(peer);
-      authQueue = authQueue
-        .then(() => authenticate(peer, request))
-        .catch(() => {
-          drop(peer);
-        })
-        .finally(() => {
-          authenticating.delete(peer);
-        });
+      queueAuthentication(peer, request);
       return;
     }
     if (peer.device.expiresAt <= Date.now()) {
@@ -287,9 +370,34 @@ export async function createRemoteHost(options: {
       case 'push.unsubscribe':
         void updatePush(peer, request);
         return;
+      case 'call':
+        if (isRemoteHostMethod(request.method)) {
+          void answerHostCall(peer, request, request.method);
+          return;
+        }
+        peer.session?.handle(request);
+        return;
       default:
         peer.session?.handle(request satisfies PeerSessionRequest);
     }
+  }
+  // Until the laptop approves it, a browser may only authenticate; anything else disconnects it.
+  function queueAuthentication(peer: Peer, request: RemoteRequest): void {
+    if (request.type !== 'auth') throw new Error('Authenticate before sending requests');
+    if (authenticating.has(peer)) return;
+    if (authenticating.size >= MAX_PENDING_AUTHS) {
+      drop(peer);
+      return;
+    }
+    authenticating.add(peer);
+    authQueue = authQueue
+      .then(() => authenticate(peer, request))
+      .catch(() => {
+        drop(peer);
+      })
+      .finally(() => {
+        authenticating.delete(peer);
+      });
   }
   async function updatePush(
     peer: Peer,
@@ -297,8 +405,7 @@ export async function createRemoteHost(options: {
   ): Promise<void> {
     const deviceId = peer.device?.id;
     try {
-      if (!deviceId || !state.devices.some((device) => device.id === deviceId))
-        throw new Error('Notifications need a trusted device');
+      if (!deviceId || !remembered(peer)) throw new Error('Notifications need a trusted device');
       if (request.type === 'push.subscribe')
         state.subscriptions[deviceId] = validatePushSubscription(request.subscription);
       else Reflect.deleteProperty(state.subscriptions, deviceId);
@@ -309,19 +416,123 @@ export async function createRemoteHost(options: {
       send(peer, { type: 'result', id: request.id, ok: false, error: message });
     }
   }
+  async function answerHostCall(
+    peer: Peer,
+    request: Extract<RemoteRequest, { type: 'call' }>,
+    method: RemoteHostMethod,
+  ): Promise<void> {
+    try {
+      const value = await hostCall(peer, method, request.args);
+      send(peer, { type: 'result', id: request.id, ok: true, value });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'The laptop could not do that';
+      send(peer, { type: 'result', id: request.id, ok: false, error: message });
+    }
+  }
+  async function hostCall(peer: Peer, method: RemoteHostMethod, args: unknown[]): Promise<unknown> {
+    switch (method) {
+      case 'getRemoteState':
+        return browserState(peer);
+      case 'editProfile':
+        await editProfile(args[0]);
+        return browserState(peer);
+      case 'decideRemoteRequest':
+        // Cheapest check first: a browser that is not remembered can never
+        // decide, so it must not even join the shared mutation queue.
+        if (!remembered(peer))
+          throw new Error('Approve new devices from a trusted device or your laptop.');
+        await decide(args[0], args[1], peer);
+        return browserState(peer);
+      case 'readPendingNotificationSession':
+        if (attention && attention.expiresAt <= Date.now()) attention = null;
+        return attention && remembered(peer) ? { appSessionId: attention.appSessionId } : null;
+      case 'ackNotificationActivate':
+        if (remembered(peer) && attention?.appSessionId === args[0]) attention = null;
+        return null;
+    }
+  }
+  // A browser may change how its owner looks, never the username, which is
+  // this laptop's address.
+  function editProfile(value: unknown): Promise<void> {
+    return mutate(async () => {
+      if (!isRecord(value)) throw new Error('Invalid profile');
+      const { username } = state.settings.profile;
+      const { displayName, photo } = value;
+      state.settings = settingsSchema.parse({
+        ...state.settings,
+        profile: { username, displayName, photo },
+      });
+      await persist();
+      changed();
+    });
+  }
+  /** Approves or declines a waiting browser, for the laptop window or a remembered browser. */
+  function decide(id: unknown, approved: unknown, decider?: Peer): Promise<RemoteState> {
+    return mutate(async () => {
+      if (typeof id !== 'string' || typeof approved !== 'boolean')
+        throw new Error('Invalid approval');
+      if (decider && (!active(decider) || decider.dismissed || !remembered(decider)))
+        throw new Error('Approve new devices from a trusted device or your laptop.');
+      const item = pending.get(id);
+      const live = item && item.view.expiresAt > Date.now() && !item.peer?.dismissed;
+      if (!live || !approved) {
+        pending.delete(id);
+        changed();
+        if (!live) throw new Error('This request expired');
+        if (item.peer) void dismiss(item.peer, { type: 'denied' });
+        return snapshot();
+      }
+      const approvedDevice = item.device;
+      const others = state.devices.filter(
+        (device) => device.expiresAt > Date.now() && device.id !== approvedDevice.id,
+      );
+      // A refusal here leaves the request waiting, so it can be approved after a revoke.
+      if (item.rememberDevice && others.length >= 20)
+        throw new Error('Revoke a device before pairing another');
+      // A remembered approval reaches disk before memory, as one step on the
+      // write chain: a failed write applies nothing, so it can be retried.
+      if (item.rememberDevice) {
+        const nextDevices = [...others, approvedDevice];
+        const run = writes.then(async () => {
+          await options.save(JSON.stringify({ ...state, devices: nextDevices }));
+          state.devices = nextDevices;
+        });
+        writes = run.catch(() => undefined);
+        await run;
+      } else {
+        state.devices = others;
+      }
+      pending.delete(id);
+      if (item.peer) authorize(item.peer, approvedDevice);
+      else if (!item.rememberDevice)
+        away.set(approvedDevice.id, { device: approvedDevice, until: Date.now() + RETURN_MS });
+      changed();
+      return snapshot();
+    });
+  }
   async function authenticate(peer: Peer, value: unknown): Promise<void> {
     if (!active(peer) || !peer.channel || peer.device || isPending(peer)) return;
-    const result = await authenticateDevice(state, peer.channel, value, () => active(peer));
+    const result = await authenticateDevice(
+      state,
+      peer.channel,
+      value,
+      () => active(peer),
+      (id) => pendingFrom(id) !== undefined || (away.get(id)?.until ?? 0) > Date.now(),
+    );
     if (!active(peer)) return;
+    if (result.kind === 'trusted') {
+      authorize(peer, result.device);
+      void persist().catch(() => undefined);
+      return;
+    }
+    if (result.kind === 'returning') {
+      comeBack(peer, result.id);
+      return;
+    }
     await persist();
     if (!active(peer)) return;
     if (result.kind === 'locked') {
       send(peer, { type: 'locked' });
-      return;
-    }
-    if (result.kind === 'trusted') {
-      if (state.devices.includes(result.device) && result.device.expiresAt > Date.now())
-        authorize(peer, result.device);
       return;
     }
     if (pending.size >= 20) return;
@@ -343,23 +554,42 @@ export async function createRemoteHost(options: {
         id: pendingId,
         title: `Approve ${proposed.name}?`,
         detail: `Device ${id.slice(0, 12)} · ${state.settings.trustDays === 0 ? 'this connection' : `${String(state.settings.trustDays)} days`}`,
-        expiresAt: peer.deadline,
+        expiresAt: Date.now() + APPROVAL_MS,
       },
       peer,
       device: proposed,
       rememberDevice: state.settings.trustDays > 0,
     });
     changed();
-    push.notify();
+    void push.notify('pairing');
     send(peer, { type: 'pairing', deviceId: id });
+  }
+  function pendingFrom(deviceId: string): Pending | undefined {
+    return [...pending.values()].find(
+      (item) => item.device.id === deviceId && item.view.expiresAt > Date.now(),
+    );
+  }
+  function comeBack(peer: Peer, deviceId: string): void {
+    const item = pendingFrom(deviceId);
+    if (item) {
+      const previous = item.peer;
+      item.peer = peer;
+      if (previous) drop(previous);
+      send(peer, { type: 'pairing', deviceId });
+      return;
+    }
+    const known = away.get(deviceId);
+    away.delete(deviceId);
+    if (known) authorize(peer, known.device);
+    else send(peer, { type: 'locked' });
   }
   function authorize(peer: Peer, device: RemoteDevice): void {
     const tunnel = peer.tunnel;
     if (!tunnel || peer.session) return;
-    const authorized = [...peers.values()].filter((item) => item.device).length;
-    if (authorized >= MAX_AUTHORIZED_PEERS) {
-      drop(peer);
-      return;
+    // A phone that slept leaves its old session behind, so that one goes first.
+    const authorized = [...peers.values()].filter((item) => item.device);
+    if (authorized.length >= MAX_AUTHORIZED_PEERS) {
+      drop(authorized.find((item) => item.device?.id === device.id) ?? authorized[0]);
     }
     peer.device = device;
     relay.send({ type: 'authorize-peer', peerId: peer.id });
@@ -379,6 +609,9 @@ export async function createRemoteHost(options: {
       expiresAt: device.expiresAt,
       pushPublicKey: remembered ? (state.pushIdentity?.publicKey ?? null) : null,
     });
+    // A reconnecting browser only re-reads its state on this event, so changes
+    // made while it was away reach it now rather than on the next change.
+    send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
   }
   function mutate<T>(action: () => Promise<T>): Promise<T> {
     const run = mutations.then(action);
@@ -392,29 +625,56 @@ export async function createRemoteHost(options: {
     for (const [id, item] of pending)
       if (item.view.expiresAt <= Date.now()) {
         pending.delete(id);
-        drop(item.peer);
+        if (item.peer) drop(item.peer);
+        else changed();
       }
-    for (const peer of peers.values())
-      if ((peer.device ? peer.device.expiresAt : peer.deadline) <= Date.now()) drop(peer);
+    for (const [id, { until }] of away)
+      if (until <= Date.now()) {
+        away.delete(id);
+        changed();
+      }
+    for (const peer of [...peers.values()]) {
+      // One waiting for approval lives as long as its request, checked above.
+      if (isPending(peer)) continue;
+      const { device } = peer;
+      if (device && remembered(peer) && device.expiresAt - Date.now() < 12 * 60 * 60_000) {
+        renewTrust(state, device);
+        void persist().catch(() => undefined);
+      }
+      const until = device
+        ? Math.min(device.expiresAt, peer.heardAt + PEER_SILENCE_MS)
+        : peer.deadline;
+      if (until <= Date.now()) drop(peer);
+    }
   }, 10_000);
   sweep.unref();
 
   return {
     snapshot,
-    notifyDevices() {
-      push.notify();
+    notifyDevices(appSessionId: string | null) {
+      // The target belongs to the click, so it is only remembered when a push
+      // service actually accepted one: a throttled or undeliverable burst must
+      // not overwrite what an earlier, delivered notification still points at.
+      const seq = ++attentionSeq;
+      void push.notify('attention').then((sent) => {
+        if (!sent || seq <= attentionAppliedSeq) return;
+        attentionAppliedSeq = seq;
+        // A notice about no particular chat supersedes the last one's deep link.
+        attention = appSessionId ? { appSessionId, expiresAt: Date.now() + ATTENTION_MS } : null;
+      });
     },
     getPublishedProfile() {
       const credentials = profileCredentials();
       return readPublishedProfile(credentials.relayUrl, credentials.username, credentials.identity);
     },
-    publishPublicProfile(payload: unknown) {
+    publishPublicProfile(currentPayload: unknown, payload: unknown) {
       return mutate(async () => {
         const credentials = profileCredentials();
         return publishProfile(
           credentials.relayUrl,
           credentials.username,
           credentials.identity,
+          currentPayload,
           payload,
         );
       });
@@ -444,19 +704,23 @@ export async function createRemoteHost(options: {
         const publicationLocationChanged =
           next.profile.username !== state.settings.profile.username ||
           next.relayUrl !== state.settings.relayUrl;
-        if (state.usernameClaimed && identity && publicationLocationChanged) {
-          const currentUsername = state.settings.profile.username;
-          if (!currentUsername || !state.settings.relayUrl) {
-            throw new Error('Restore your Remote address before changing username or relay');
-          }
-          if (await readPublishedProfile(state.settings.relayUrl, currentUsername, identity)) {
-            throw new Error('Unpublish your profile before changing username or relay');
-          }
-        }
+        if (publicationLocationChanged) await requireUnpublished();
+        // A username is stored only once the relay gave it to this laptop's
+        // key. A profile saved before claiming moved here claims on its next save.
+        const claimed =
+          next.profile.username !== '' &&
+          (publicationLocationChanged || (!state.usernameClaimed && 'profile' in patch))
+            ? await claimUsername(next)
+            : null;
         const reconnect =
           next.enabled !== state.settings.enabled || next.relayUrl !== state.settings.relayUrl;
         if (reconnect) stop();
-        if (publicationLocationChanged) state.usernameClaimed = false;
+        if (claimed) {
+          state.privateKey = claimed.privateKey;
+          state.usernameClaimed = true;
+          identity = claimed.identity;
+          pin = await fingerprint(identity.publicKey);
+        } else if (publicationLocationChanged) state.usernameClaimed = false;
         state.settings = next;
         await persist();
         if (next.enabled) {
@@ -470,13 +734,8 @@ export async function createRemoteHost(options: {
     setup() {
       return mutate(async () => {
         const setup = await setupAuthenticator(state, persist);
-        identity = setup.identity;
-        pin = await fingerprint(identity.publicKey);
         changed();
-        return {
-          secret: setup.secret,
-          uri: setup.uri,
-        };
+        return setup;
       });
     },
     confirm(code: unknown) {
@@ -495,37 +754,14 @@ export async function createRemoteHost(options: {
       });
     },
     decide(id: unknown, approved: unknown) {
-      return mutate(async () => {
-        if (typeof id !== 'string' || typeof approved !== 'boolean')
-          throw new Error('Invalid approval');
-        const item = pending.get(id);
-        pending.delete(id);
-        changed();
-        if (!item || item.view.expiresAt <= Date.now() || !active(item.peer))
-          throw new Error('This request expired');
-        if (!approved) {
-          void dismiss(item.peer, { type: 'denied' });
-          return snapshot();
-        }
-        const approvedDevice = item.device;
-        state.devices = state.devices.filter(
-          (device) => device.expiresAt > Date.now() && device.id !== approvedDevice.id,
-        );
-        if (item.rememberDevice) {
-          if (state.devices.length >= 20) throw new Error('Revoke a device before pairing another');
-          state.devices.push(approvedDevice);
-          await persist();
-        }
-        if (active(item.peer)) authorize(item.peer, approvedDevice);
-        changed();
-        return snapshot();
-      });
+      return decide(id, approved);
     },
     revoke(id: unknown) {
       return mutate(async () => {
         if (typeof id !== 'string') throw new Error('Invalid device');
         state.devices = state.devices.filter((device) => device.id !== id);
         Reflect.deleteProperty(state.subscriptions, id);
+        away.delete(id);
         for (const peer of peers.values())
           if (peer.device?.id === id) void dismiss(peer, { type: 'removed' });
         await persist();
