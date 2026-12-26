@@ -56,7 +56,7 @@ export function AutomationProposalCard({
   const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
   const [confirming, setConfirming] = useState(false);
   const [confirmBypassIntent, setConfirmBypassIntent] = useState<'select' | 'submit' | null>(null);
-  const [acknowledgedBypassKey, setAcknowledgedBypassKey] = useState<string | null>(null);
+  const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
   // Local edits stay on the card until confirm; the server proposal only
   // changes through confirmAutomationProposal, so there is one write path.
   const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
@@ -66,8 +66,7 @@ export function AutomationProposalCard({
     () => findProposalForCall(snapshot.proposals, call, fallback, proposalId),
     [call, fallback, proposalId, snapshot.proposals],
   );
-  const proposalKey = proposal?.id ?? call.id;
-  const bypassAcknowledged = acknowledgedBypassKey === proposalKey;
+  const bypassAcknowledged = acknowledgedBypassCallId === call.id;
   const draft = proposal?.draft ?? fallback;
   const workingDraft = overrides ?? draft;
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
@@ -308,7 +307,7 @@ export function AutomationProposalCard({
                     setConfirmBypassIntent('select');
                     return;
                   }
-                  if (value !== 'bypass') setAcknowledgedBypassKey(null);
+                  if (value !== 'bypass') setAcknowledgedBypassCallId(null);
                   updateDraft({ autonomy: value });
                 }}
                 options={AUTOMATION_AUTONOMY_OPTIONS}
@@ -322,7 +321,7 @@ export function AutomationProposalCard({
                   onConfirm={() => {
                     const intent = confirmBypassIntent;
                     setConfirmBypassIntent(null);
-                    setAcknowledgedBypassKey(proposalKey);
+                    setAcknowledgedBypassCallId(call.id);
                     if (intent === 'submit') {
                       void runConfirm();
                     } else {
