@@ -9,8 +9,8 @@ const FileViewer = lazy(() => import('./FileViewer').then((m) => ({ default: m.F
 
 /**
  * Shows what `openFiles` was given: in the File tab beside the chat, or over the
- * page where there is no chat, such as a prompt not sent yet. Mounted once, at
- * the app's root.
+ * page where no chat of the app's is in sight, such as over the Bot's or before
+ * a first prompt is sent. Mounted once, at the app's root.
  */
 export function OpenedFilesHost() {
   const { getState } = useStoreApi();
