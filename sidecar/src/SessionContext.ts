@@ -120,7 +120,6 @@ export class SessionContext {
     // the compaction carry pre-compaction context tokens; applying them would
     // undo the reset, so context fields wait for the next provider refresh.
     const canPublishContext =
-      sourceSessionId === stableAppSessionId &&
       !liveSession.restartBeforeNextTurn &&
       !this.pendingCompactionResets.has(primaryResourceKey(stableAppSessionId));
     const currentContextTokens = canPublishContext ? usage.contextTokens : undefined;
@@ -302,7 +301,7 @@ export class SessionContext {
 
     if (!target.isCurrent()) return;
     const liveSession = this.dependencies.registry.getLive(target.appSessionId);
-    if (liveSession?.droid !== target.session || !target.isCurrent()) return;
+    if (liveSession?.droid !== target.session) return;
     if (
       recordedGeneration !== undefined &&
       (liveSession.summary.autoCompactions ?? 0) > recordedGeneration
@@ -356,29 +355,28 @@ export class SessionContext {
   }
 
   forgetChild(identity: ChildIdentity): void {
-    const key = childIdentityKey(identity);
-    this.snapshots.delete(key);
-    this.compactions.delete(key);
-    this.providerUsageBaselines.delete(key);
-    this.latestProviderUsage.delete(key);
-    this.forgetRecordedCompactions(key);
+    this.forgetResource(childIdentityKey(identity));
   }
 
   stopSession(liveSession: LiveSession): void {
-    this.stopPollingKey(primaryResourceKey(liveSession.summary.appSessionId));
+    this.pollers.stop(primaryResourceKey(liveSession.summary.appSessionId));
   }
 
   forgetSession(liveSession: LiveSession): void {
     const appSessionId = liveSession.summary.appSessionId;
     this.usageOffsets.delete(appSessionId);
     const key = primaryResourceKey(appSessionId);
+    this.forgetResource(key);
+    this.pendingCompactionResets.delete(key);
+    this.usagePersistenceRetries.delete(appSessionId);
+    this.turnGenerations.delete(key);
+  }
+
+  private forgetResource(key: string): void {
     this.snapshots.delete(key);
     this.compactions.delete(key);
     this.providerUsageBaselines.delete(key);
     this.latestProviderUsage.delete(key);
-    this.pendingCompactionResets.delete(key);
-    this.usagePersistenceRetries.delete(appSessionId);
-    this.turnGenerations.delete(key);
     this.forgetRecordedCompactions(key);
   }
 
@@ -406,10 +404,6 @@ export class SessionContext {
       turnGeneration === (this.turnGenerations.get(contextResourceKey(target)) ?? 0) &&
       target.isCurrent()
     );
-  }
-
-  private stopPollingKey(key: string): void {
-    this.pollers.stop(key);
   }
 
   private pollIntervalMs(target: ContextOperationTarget): number {
@@ -441,7 +435,7 @@ export class SessionContext {
     const windowModelId =
       providerSnapshot.breakdown?.modelId ??
       (isChildTarget(target) ? undefined : liveSession.summary.modelId);
-    if (windowModelId !== undefined && providerSnapshot.limit > 0)
+    if (windowModelId !== undefined)
       this.dependencies.noteContextWindow(windowModelId, providerSnapshot.limit);
 
     const normalizedProviderSnapshot = this.normalizeProviderWindowSnapshot(

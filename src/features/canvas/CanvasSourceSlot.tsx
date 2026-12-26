@@ -6,7 +6,7 @@
 import { lazy, Suspense, useMemo } from 'react';
 import { canvasClient as canvas } from './canvasClient';
 import type { HistoryClient } from './frameHistory';
-import { MAX_REVISION_PAGE_SIZE, type CanvasFrame } from '@droidex/protocol';
+import { CANVAS_LIMITS, type CanvasFrame } from '@droidex/protocol';
 
 const LazySourcePanel = lazy(async () => ({
   default: (await import('./CanvasSourcePanel')).CanvasSourcePanel,
@@ -30,7 +30,9 @@ export function CanvasSourceSlot({
         ? null
         : {
             listRevisions: (designId) =>
-              canvas.revisions.list(canvasId, designId, { limit: MAX_REVISION_PAGE_SIZE }),
+              canvas.revisions.list(canvasId, designId, {
+                limit: CANVAS_LIMITS.maxRevisionPageSize,
+              }),
             switchRevision: (input) => canvas.revisions.switchTo(appSessionId, canvasId, input),
           },
     [appSessionId, canvasId],

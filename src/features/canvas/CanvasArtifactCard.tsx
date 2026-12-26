@@ -23,7 +23,7 @@ import { FrameThumbnail } from './FrameThumbnail';
 import { useOpenCanvasPane } from './openCanvasPane';
 import { PendingBloom } from './PendingBloom';
 import { frameStatus, type FrameStatus } from './previewLabels';
-import { MAX_REVISION_PAGE_SIZE, type CanvasFrame, type CanvasSnapshot } from '@droidex/protocol';
+import { CANVAS_LIMITS, type CanvasFrame, type CanvasSnapshot } from '@droidex/protocol';
 import { useCanvasMotion } from './useCanvasMotion';
 import type { CanvasActivityStage } from './canvasMotion';
 
@@ -141,7 +141,9 @@ function useVersions(
   const client = useMemo(
     (): HistoryClient => ({
       listRevisions: (designId) =>
-        canvasClient.revisions.list(canvasId, designId, { limit: MAX_REVISION_PAGE_SIZE }),
+        canvasClient.revisions.list(canvasId, designId, {
+          limit: CANVAS_LIMITS.maxRevisionPageSize,
+        }),
       switchRevision: (input) => canvasClient.revisions.switchTo(appSessionId, canvasId, input),
     }),
     [appSessionId, canvasId],
