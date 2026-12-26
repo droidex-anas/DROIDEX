@@ -257,36 +257,26 @@ function readCopilotAccount(): DroidProxyAccount | undefined {
 // (~/Library/Preferences/com.droidproxy.app.plist). `defaults read` parses
 // both XML and binary plists; missing keys default to enabled.
 async function readProviderEnabled(): Promise<Record<string, boolean>> {
-  if (process.platform !== 'darwin') return {};
-  try {
-    const { stdout } = await execFileAsync('defaults', [
-      'read',
-      'com.droidproxy.app',
-      'enabledProviders',
-    ]);
-    const enabled: Record<string, boolean> = {};
-    for (const match of stdout.matchAll(/"?([A-Za-z0-9_.-]+)"?\s*=\s*([01]);/g)) {
-      enabled[match[1].toLowerCase()] = match[2] === '1';
-    }
-    return enabled;
-  } catch {
-    return {};
-  }
+  const enabled: Record<string, boolean> = {};
+  const stored = await readAppDefault('enabledProviders');
+  for (const match of stored.matchAll(/"?([A-Za-z0-9_.-]+)"?\s*=\s*([01]);/g))
+    enabled[match[1].toLowerCase()] = match[2] === '1';
+  return enabled;
 }
 
 // Contributor Mode swaps which Muse Spark variant Apply writes. Read the
 // DroidProxy app's own flag so both Applies agree on the variant.
 async function readMetaContributorMode(): Promise<boolean> {
-  if (process.platform !== 'darwin') return false;
+  return (await readAppDefault('metaContributorMode')).trim() === '1';
+}
+
+/** One DroidProxy app preference as `defaults` prints it, or '' when it is not set. */
+async function readAppDefault(key: string): Promise<string> {
+  if (process.platform !== 'darwin') return '';
   try {
-    const { stdout } = await execFileAsync('defaults', [
-      'read',
-      'com.droidproxy.app',
-      'metaContributorMode',
-    ]);
-    return stdout.trim() === '1';
+    return (await execFileAsync('defaults', ['read', 'com.droidproxy.app', key])).stdout;
   } catch {
-    return false;
+    return '';
   }
 }
 
@@ -345,7 +335,10 @@ export function resolveCliProxyApi(
   return undefined;
 }
 
-async function probePort(port: number): Promise<boolean> {
+/** Where DroidProxy itself listens. */
+export const PROXY_PORT = 8317;
+
+export async function probePort(port: number): Promise<boolean> {
   try {
     const response = await fetch(`http://127.0.0.1:${String(port)}/`, {
       method: 'GET',
@@ -372,21 +365,11 @@ export function droidProxyInstallUnavailable(
 export async function readDroidProxyStatus(): Promise<
   Omit<DroidProxyStatus, 'factoryModelsInstalled' | 'factoryModelCount'>
 > {
-  const [
-    accounts,
-    metaAccounts,
-    copilot,
-    enabled,
-    proxyUp,
-    backendUp,
-    metaContributorMode,
-    runningApp,
-  ] = await Promise.all([
-    Promise.resolve(readAuthDirAccounts()),
-    Promise.resolve(readMetaAccounts()),
-    Promise.resolve(readCopilotAccount()),
+  const copilot = readCopilotAccount();
+  const all = [...readAuthDirAccounts(), ...readMetaAccounts(), ...(copilot ? [copilot] : [])];
+  const [enabled, proxyUp, backendUp, metaContributorMode, runningApp] = await Promise.all([
     readProviderEnabled(),
-    probePort(8317),
+    probePort(PROXY_PORT),
     probePort(8318),
     readMetaContributorMode(),
     runningDroidProxyAppPath(),
@@ -394,7 +377,6 @@ export async function readDroidProxyStatus(): Promise<
   const app = runningApp ?? droidProxyAppPath();
   const backend = resolveCliProxyApi(app);
   const loginFlags = backend ? await availableLoginFlags(backend.binary) : new Set<string>();
-  const all = [...accounts, ...metaAccounts, ...(copilot ? [copilot] : [])];
   const providers: DroidProxyProviderState[] = PROVIDER_KEYS.map((provider) => ({
     provider,
     enabled: enabled[provider] ?? true,

@@ -284,33 +284,20 @@ const DEFINITIONS: CatalogDefinition[] = [
 // Muse Spark ships exactly one of two variants; Contributor Mode picks which,
 // matching the DroidProxy app's own Apply. They are never both applied.
 function museDefinition(contributorMode: boolean): CatalogDefinition {
-  return contributorMode
-    ? {
-        baseModel: 'muse-spark-1.3-contributor',
-        idSlug: 'muse-spark-1.3-contributor',
-        displayName: 'Muse Spark 1.3 Contributor',
-        prefix: 'Meta',
-        maxOutputTokens: 256_000,
-        maxContextLimit: 1_048_576,
-        provider: 'openai',
-        baseURL: OPENAI_V1,
-        providerKey: 'meta',
-        levels: MUSE_LEVELS,
-        defaultLevel: MAX,
-      }
-    : {
-        baseModel: 'muse-spark-1.3',
-        idSlug: 'muse-spark-1.3',
-        displayName: 'Muse Spark 1.3',
-        prefix: 'Meta',
-        maxOutputTokens: 256_000,
-        maxContextLimit: 1_048_576,
-        provider: 'openai',
-        baseURL: OPENAI_V1,
-        providerKey: 'meta',
-        levels: MUSE_LEVELS,
-        defaultLevel: MAX,
-      };
+  const slug = contributorMode ? 'muse-spark-1.3-contributor' : 'muse-spark-1.3';
+  return {
+    baseModel: slug,
+    idSlug: slug,
+    displayName: contributorMode ? 'Muse Spark 1.3 Contributor' : 'Muse Spark 1.3',
+    prefix: 'Meta',
+    maxOutputTokens: 256_000,
+    maxContextLimit: 1_048_576,
+    provider: 'openai',
+    baseURL: OPENAI_V1,
+    providerKey: 'meta',
+    levels: MUSE_LEVELS,
+    defaultLevel: MAX,
+  };
 }
 
 function settingsEntry(def: CatalogDefinition): DroidProxyFactoryModel {
