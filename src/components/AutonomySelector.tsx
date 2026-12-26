@@ -1,6 +1,5 @@
-import { Fragment, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, Suspense, lazy, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { Placement } from '@floating-ui/react';
-import { AlertTriangle } from '@droidex/icons';
 
 import type { Autonomy, ProviderKind } from '@droidex/protocol';
 import {
@@ -9,10 +8,9 @@ import {
   AUTONOMY_LABELS,
   AUTONOMY_LEVELS,
 } from '../lib/autonomy';
-import { Button } from './ui/Button';
+import type { BypassConfirmDialogProps } from './BypassConfirmDialog';
 import { Chip } from './ui/Chip';
 import { cn } from './ui/cn';
-import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
 import { Menu } from './ui/Menu';
 
 export type AutonomyScope = 'draft' | 'session' | 'settings';
@@ -29,22 +27,11 @@ export const SHORT_LABELS: Record<Autonomy, string> = {
 
 // In the composer the pill already says which chat it belongs to; only the
 // settings copy needs to say what its choice applies to.
+const CHAT_HEADING = 'When should the agent ask first?';
 const HEADINGS: Record<AutonomyScope, string> = {
-  draft: 'When should the agent ask first?',
-  session: 'When should the agent ask first?',
+  draft: CHAT_HEADING,
+  session: CHAT_HEADING,
   settings: 'Default for new sessions',
-};
-
-const BYPASS_CONFIRM_COPY: Record<BypassConfirmScope, string> = {
-  draft:
-    'This chat will skip all permission checks and safety prompts, using the harness’s bypass mode.',
-  session:
-    'This chat will skip all permission checks and safety prompts, using the harness’s bypass mode.',
-  settings:
-    'New sessions will skip all permission checks and safety prompts by default, using each harness’s bypass mode.',
-  automation:
-    'Runs of this automation will skip permission checks and safety prompts using the harness’s bypass mode.',
-  bot: 'This agent will skip harness permission prompts using its bypass mode. Bot policy gates still ask before risky steps.',
 };
 
 // Full access takes the warning colour; Bypass permissions skips safety
@@ -55,45 +42,13 @@ function levelTone(level: Autonomy): string | undefined {
   return undefined;
 }
 
-export function BypassConfirmDialog({
-  scope,
-  onCancel,
-  onConfirm,
-}: {
-  scope: BypassConfirmScope;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const descriptionId = useId();
+const LazyBypassConfirmDialog = lazy(() => import('./BypassConfirmDialog'));
+
+export function BypassConfirmDialog(props: BypassConfirmDialogProps) {
   return (
-    <Dialog
-      role="alertdialog"
-      size="confirm"
-      onClose={onCancel}
-      initialFocusRef={cancelRef}
-      aria-describedby={descriptionId}
-    >
-      <DialogTitle>Enable bypass permissions?</DialogTitle>
-      <p id={descriptionId} className="mt-3 text-body text-secondary">
-        {BYPASS_CONFIRM_COPY[scope]}
-      </p>
-      <div className="mt-4 flex items-start gap-3 rounded-lg bg-danger-soft p-4">
-        <AlertTriangle className="mt-0.5 size-icon-sm shrink-0 text-danger" aria-hidden="true" />
-        <p className="text-body text-secondary">
-          Commands, file edits, and destructive actions can run without asking you first. Only use
-          this in a workspace you trust.
-        </p>
-      </div>
-      <DialogActions>
-        <Button ref={cancelRef} variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button variant="danger" onClick={onConfirm}>
-          Enable bypass
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <Suspense fallback={null}>
+      <LazyBypassConfirmDialog {...props} />
+    </Suspense>
   );
 }
 
