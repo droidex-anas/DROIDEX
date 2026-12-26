@@ -216,6 +216,10 @@ jobs:
           root: false
           sidecar: true
       - run: npm run sidecar:typecheck
+      # The other jobs reuse an install by lockfile, so a manifest changed without
+      # its lockfile would otherwise fail first in the release build.
+      - run: npm ci --dry-run --ignore-scripts
+      - run: npm ci --dry-run --ignore-scripts --prefix sidecar
 
   electron:
     name: Electron checks
