@@ -69,7 +69,7 @@ export function UtilityPane({
   return (
     <aside
       aria-label="Utility pane"
-      className="relative isolate flex h-full w-full min-w-0 flex-col overflow-hidden bg-sidebar"
+      className="relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-sidebar"
     >
       {!expanded && (
         <PaneResizeHandle
