@@ -15,7 +15,7 @@ import {
   orderedChildSessions,
   shouldOpenSelectedChild,
   spawnedChildSessions,
-  transcriptForVisibleSession,
+  transcriptEventIsVisible,
   visibleSessionCanCompact,
   visibleSessionIsPending,
   visibleSessionTarget,
@@ -360,18 +360,13 @@ test('primary and exact child transcripts remain isolated while switching', () =
     text('child-b', 'child-b', 4),
   ];
 
-  assert.deepEqual(
-    transcriptForVisibleSession(transcript, null).map((event) => event.id),
-    ['user', 'primary'],
-  );
-  assert.deepEqual(
-    transcriptForVisibleSession(transcript, 'child-a').map((event) => event.id),
-    ['child-a'],
-  );
-  assert.deepEqual(
-    transcriptForVisibleSession(transcript, 'child-b').map((event) => event.id),
-    ['child-b'],
-  );
+  const visibleIds = (childSessionId: string | null) =>
+    transcript
+      .filter((event) => transcriptEventIsVisible(event, childSessionId))
+      .map((event) => event.id);
+  assert.deepEqual(visibleIds(null), ['user', 'primary']);
+  assert.deepEqual(visibleIds('child-a'), ['child-a']);
+  assert.deepEqual(visibleIds('child-b'), ['child-b']);
 });
 
 test('only an unopened child opens itself', () => {

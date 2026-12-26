@@ -137,13 +137,6 @@ export function visibleSessionCanCompact(target: VisibleSessionTarget): boolean 
   return target.kind === 'primary';
 }
 
-export function transcriptForVisibleSession(
-  transcript: TranscriptEvent[],
-  childSessionId: string | null,
-): TranscriptEvent[] {
-  return transcript.filter((event) => transcriptEventIsVisible(event, childSessionId));
-}
-
 export function transcriptEventIsVisible(
   event: TranscriptEvent,
   childSessionId: string | null,

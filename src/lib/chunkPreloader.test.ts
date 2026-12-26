@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  __loaderCallsForTest,
   __resetChunkPreloaderForTest,
   bindLazySurfaceIntent,
   cancelIdleLazyWarmup,
@@ -11,14 +10,18 @@ import {
 } from './chunkPreloader';
 
 test('preloadLazySurface invokes the loader exactly once', () => {
+  let loads = 0;
   __resetChunkPreloaderForTest({
     loaders: {
-      settings: () => Promise.resolve({ default: () => null }),
+      settings: () => {
+        loads += 1;
+        return Promise.resolve({ default: () => null });
+      },
     },
   });
   preloadLazySurface('settings');
   preloadLazySurface('settings');
-  assert.equal(__loaderCallsForTest().get('settings'), 1);
+  assert.equal(loads, 1);
 });
 
 test('intent binding preloads once and cleans up listeners', () => {
@@ -131,7 +134,15 @@ test('idle warm-up loads one surface per opportunity, yields to work, and keeps 
 });
 
 test('cancelling idle warm-up makes already queued callbacks harmless', () => {
-  __resetChunkPreloaderForTest({ loaders: { settings: () => Promise.resolve() } });
+  let loads = 0;
+  __resetChunkPreloaderForTest({
+    loaders: {
+      settings: () => {
+        loads += 1;
+        return Promise.resolve();
+      },
+    },
+  });
   const callbacks: IdleRequestCallback[] = [];
   const original = globalThis.requestIdleCallback;
   globalThis.requestIdleCallback = (callback) => {
@@ -143,7 +154,7 @@ test('cancelling idle warm-up makes already queued callbacks harmless', () => {
     cancelIdleLazyWarmup();
     scheduleIdleLazyWarmup(() => false);
     callbacks[0]({ didTimeout: false, timeRemaining: () => 10 });
-    assert.equal(__loaderCallsForTest().size, 0);
+    assert.equal(loads, 0);
     scheduleIdleLazyWarmup(() => false);
     assert.equal(callbacks.length, 2);
   } finally {
