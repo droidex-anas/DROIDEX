@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import { nullableRowNumber, rowNumber, rowString } from './UsageRows.js';
 import { SUM_COLUMNS } from './UsageSchema.js';
 import type {
   RemoteUsageSnapshot,
@@ -30,17 +31,17 @@ export function createUsageSnapshot(
   const totalsRow = db.prepare('SELECT * FROM usage_totals').get();
   if (!totalsRow) throw new Error('Usage totals are unavailable.');
   const events = rowNumber(totalsRow, 'events');
-  const inputTokens = nullableNumber(totalsRow, 'input_tokens');
-  const outputTokens = nullableNumber(totalsRow, 'output_tokens');
+  const inputTokens = nullableRowNumber(totalsRow, 'input_tokens');
+  const outputTokens = nullableRowNumber(totalsRow, 'output_tokens');
   const totals = {
     events,
     inputTokens,
     outputTokens,
-    cacheWriteTokens: nullableNumber(totalsRow, 'cache_write_tokens'),
-    cacheReadTokens: nullableNumber(totalsRow, 'cache_read_tokens'),
-    reasoningTokens: nullableNumber(totalsRow, 'reasoning_tokens'),
-    providerCostMicrousd: nullableNumber(totalsRow, 'provider_cost_microusd'),
-    estimatedCostMicrousd: nullableNumber(totalsRow, 'estimated_cost_microusd'),
+    cacheWriteTokens: nullableRowNumber(totalsRow, 'cache_write_tokens'),
+    cacheReadTokens: nullableRowNumber(totalsRow, 'cache_read_tokens'),
+    reasoningTokens: nullableRowNumber(totalsRow, 'reasoning_tokens'),
+    providerCostMicrousd: nullableRowNumber(totalsRow, 'provider_cost_microusd'),
+    estimatedCostMicrousd: nullableRowNumber(totalsRow, 'estimated_cost_microusd'),
     tokensComplete:
       rowNumber(totalsRow, 'input_tokens_known') === events &&
       rowNumber(totalsRow, 'output_tokens_known') === events,
@@ -52,8 +53,10 @@ export function createUsageSnapshot(
     today,
   );
   const trackingSince =
-    nullableNumber(db.prepare('SELECT first_event_at AS value FROM rollup_state').get(), 'value') ??
-    now;
+    nullableRowNumber(
+      db.prepare('SELECT first_event_at AS value FROM rollup_state').get(),
+      'value',
+    ) ?? now;
   return {
     mostUsedHarness: harnesses[0]?.id ?? null,
     lifetimeTokens: (inputTokens ?? 0) + (outputTokens ?? 0),
@@ -180,7 +183,7 @@ function rangeBreakdown(row: Record<string, unknown>): UsageBreakdown<null> {
     id: rowString(row, 'id'),
     name: rowString(row, 'name'),
     sessions: null,
-    turns: nullableNumber(row, 'turns'),
+    turns: nullableRowNumber(row, 'turns'),
     ...usageCounts(row),
   };
 }
@@ -190,7 +193,7 @@ function usageCounts(row: Record<string, unknown>): Omit<UsageDay, 'date'> {
     events: rowNumber(row, 'events'),
     tokens: rowNumber(row, 'tokens'),
     tokensComplete: row.tokens_complete === 1,
-    costMicrousd: nullableNumber(row, 'cost'),
+    costMicrousd: nullableRowNumber(row, 'cost'),
     costComplete: row.cost_complete === 1,
   };
 }
@@ -247,24 +250,4 @@ function daysBefore(day: string, days: number): string {
 
 function scalar(db: DatabaseSync, sql: string): number {
   return rowNumber(db.prepare(sql).get(), 'value');
-}
-
-function rowNumber(row: Record<string, unknown> | undefined, key: string): number {
-  const value = row?.[key];
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    throw new Error(`Usage aggregate ${key} is corrupt.`);
-  }
-  return value;
-}
-
-function nullableNumber(row: Record<string, unknown> | undefined, key: string): number | null {
-  const value = row?.[key];
-  if (value === null) return null;
-  return rowNumber(row, key);
-}
-
-function rowString(row: Record<string, unknown>, key: string): string {
-  const value = row[key];
-  if (typeof value !== 'string') throw new Error(`Usage aggregate ${key} is corrupt.`);
-  return value;
 }
