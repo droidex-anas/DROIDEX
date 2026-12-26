@@ -22,6 +22,9 @@ import {
 } from './browserViewport';
 import { EmptyState } from '../ui/EmptyState';
 import { PageNotice } from './PageNotice';
+import { PasskeyNote } from './PasskeyNote';
+import { ImportSignInsButton } from '../../features/sign-ins/ImportSignInsButton';
+import { ProfileMenu } from '../../features/sign-ins/ProfileMenu';
 import { NativeBrowserSurface } from './NativeBrowserSurface';
 import { ViewportMenu } from './ViewportMenu';
 import {
@@ -413,6 +416,18 @@ export default function BrowserWorkspace({
         designModeDisabled={!browserKey}
         pencilMode={pencilMode}
         expanded={expanded}
+        profile={
+          browserKey && (
+            <ProfileMenu
+              browserSessionId={browser?.browserSessionId}
+              onReload={() => {
+                if (!browser) return;
+                startLoading();
+                reloadBrowser(browserKey);
+              }}
+            />
+          )
+        }
         onUrlInputChange={setUrlDraft}
         onUrlInputReset={() => {
           setUrlDraft(null);
@@ -455,6 +470,7 @@ export default function BrowserWorkspace({
               }}
             />
           )}
+          {browser && <PasskeyNote browserSessionId={browser.browserSessionId} url={activeUrl} />}
           {pageProblem && (
             <PageNotice
               message={pageProblem}
@@ -524,7 +540,9 @@ export default function BrowserWorkspace({
             icon={Globe}
             title="Open a page"
             description="Type an address above. The agent sees the same page you do."
-          />
+          >
+            <ImportSignInsButton />
+          </EmptyState>
         )}
 
         {/* Design mode's pill takes the size menu's place while it is on. */}

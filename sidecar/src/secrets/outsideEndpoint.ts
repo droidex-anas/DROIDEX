@@ -20,10 +20,10 @@ import type { DesktopSecretsChannel } from './secretsChannel.js';
 import { secretToolsFor } from './secretTools.js';
 
 // The secret tools for agents outside DROIDEX: a Claude Code or Codex CLI in
-// the user's own terminal, connected in Settings → Secrets. It listens on
-// loopback, on the port main saved, only while main says a client exists.
-// /mcp serves secret_request, secret_run and secret_list; /sessions serves the
-// ordinary session tools, acting as that agent, and nothing else.
+// the user's own terminal, connected in Settings → Passwords & keys. It listens
+// on loopback, on the port main saved, only while main says a client exists.
+// /mcp serves the secret tools; /sessions serves the ordinary session tools,
+// acting as that agent, and nothing else.
 //
 // Every request must carry a client's token, which main checks. A web page
 // cannot call it: any request with an Origin header is refused, and so is a

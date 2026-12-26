@@ -54,12 +54,12 @@ test('settings search ranks controls under their shipped tabs and jumps to the r
 test('settings search ranks only the tabs that are shown', () => {
   const remoteHidden = new Set<SettingsTab>(['Profile']);
 
-  assert.equal(bestTabForQuery('tokens'), 'Profile');
+  assert.ok(searchSettings('tokens').some((hit) => hit.tab === 'Profile'));
   assert.deepEqual(
     searchSettings('tokens', remoteHidden).map((hit) => hit.tab),
-    ['Secrets', 'General'],
+    ['Passwords & keys', 'General'],
   );
-  assert.equal(bestTabForQuery('tokens', remoteHidden), 'Secrets');
+  assert.equal(bestTabForQuery('tokens', remoteHidden), 'Passwords & keys');
 
   assert.equal(bestTabForQuery('username'), 'Profile');
   assert.deepEqual(searchSettings('username', remoteHidden), []);

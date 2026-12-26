@@ -57,6 +57,7 @@ function useOutsideSecretNotifications() {
 // repository names or paths onto a lock screen.
 function bannerText(card: OutsideSecretCard): string {
   if (card.kind === 'request') return `It asks for ${card.name}.`;
+  if (card.kind === 'connection') return `It wants to use ${card.name} with ${card.host}.`;
   const names = [...card.secrets, ...(card.stdin ? [card.stdin] : [])];
   return `It wants to run a command with ${names.join(', ')}.`;
 }

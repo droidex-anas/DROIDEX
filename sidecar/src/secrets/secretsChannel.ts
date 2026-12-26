@@ -29,6 +29,8 @@ export type SecretsOp =
       label: string;
       service: SecretService;
       reason: string;
+      /** The value, when the user already gave it in the chat. */
+      pasted?: string;
     } & SecretOwner)
   | ({
       kind: 'open-run';
@@ -39,6 +41,9 @@ export type SecretsOp =
       stdin?: string;
       cwd: string;
     } & SecretOwner)
+  | ({ kind: 'open-connection'; requestId: string; name: string; url: string } & SecretOwner)
+  | { kind: 'take-connection'; requestId: string }
+  | { kind: 'open-sign-in'; requestId: string; browserSessionId: string; origin: string }
   | { kind: 'take-values'; requestId: string }
   | { kind: 'cancel'; requestId: string }
   | { kind: 'list' }
@@ -46,9 +51,19 @@ export type SecretsOp =
   | { kind: 'outside-watch' }
   | { kind: 'outside-status'; error?: string };
 
+/** What a program's config gets in place of the API's address and the key. */
+export interface ProgramSettings {
+  baseUrl: string;
+  apiKey: string;
+}
+
 interface SecretsResults {
   'open-request': { exists: boolean; saved: SecretSummary[] };
   'open-run': Record<string, never>;
+  /** `settings` when the user already allowed this secret with this site. */
+  'open-connection': { settings: ProgramSettings | null; host: string; service: SecretService };
+  'take-connection': { settings: ProgramSettings };
+  'open-sign-in': Record<string, never>;
   'take-values': { values: Record<string, string> };
   cancel: Record<string, never>;
   list: { secrets: SecretSummary[] };
@@ -68,7 +83,7 @@ type OpKind = SecretsOp['kind'];
 export interface SecretsChannel {
   request<K extends OpKind>(op: Extract<SecretsOp, { kind: K }>): Promise<SecretsResults[K]>;
   /**
-   * The user's decision on an open request or run, or 'timeout' when none came
+   * The user's decision on an open card, or 'timeout' when none came
    * within `ms`. A decision that arrives while nobody waits is kept until the
    * next wait or until the request is cancelled.
    */
@@ -102,7 +117,7 @@ export function createSecretsChannel(
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): DesktopSecretsChannel {
   const pending = new Map<string, PendingRequest>();
-  // Only open requests and runs get a slot, so a stray decision for an
+  // Only open cards get a slot, so a stray decision for an
   // id nobody opened is dropped rather than kept forever.
   const decisions = new Map<string, DecisionSlot>();
   const outsideListeners: ((change: OutsideChange) => void)[] = [];
@@ -165,13 +180,22 @@ export function createSecretsChannel(
   return {
     async request(op) {
       const sent: SecretsOp = op;
-      const opens = sent.kind === 'open-request' || sent.kind === 'open-run';
+      const opens =
+        sent.kind === 'open-request' ||
+        sent.kind === 'open-run' ||
+        sent.kind === 'open-connection' ||
+        sent.kind === 'open-sign-in';
       // Set before sending, so a cancel sent while the open is on its way wins.
       if (opens) decisions.set(sent.requestId, { state: 'open' });
       if (sent.kind === 'cancel') decisions.delete(sent.requestId);
       try {
         const result = await send(op);
-        if (sent.kind === 'open-request' && (result as SecretsResults['open-request']).exists)
+        // Answered already, so no card waits for a decision.
+        if (
+          (sent.kind === 'open-request' && (result as SecretsResults['open-request']).exists) ||
+          (sent.kind === 'open-connection' &&
+            (result as SecretsResults['open-connection']).settings)
+        )
           decisions.delete(sent.requestId);
         return result;
       } catch (error) {
@@ -241,5 +265,6 @@ function parseDecision(value: unknown): SecretDecision | undefined {
     return { kind: 'granted', name: decision.name };
   if (decision.kind === 'declined') return { kind: 'declined' };
   if (decision.kind === 'approved') return { kind: 'approved' };
+  if (decision.kind === 'signed-in') return { kind: 'signed-in', reload: decision.reload === true };
   return undefined;
 }

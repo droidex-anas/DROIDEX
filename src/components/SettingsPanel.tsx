@@ -91,7 +91,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { label: 'Computer use', icon: ComputerUse },
       { label: 'MCP servers', icon: Mcp },
-      { label: 'Secrets', icon: KeyRound },
+      { label: 'Passwords & keys', icon: KeyRound },
       { label: 'DroidProxy', icon: Server },
     ],
   },
@@ -108,7 +108,11 @@ const NAV: { group: string; items: NavItem[] }[] = [
 // paired browser cannot use.
 // Secrets are typed and managed only where the Keychain holding them is, and
 // only the laptop can grant control of itself.
-const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set(['Profile', 'Computer use', 'Secrets']);
+const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set([
+  'Profile',
+  'Computer use',
+  'Passwords & keys',
+]);
 
 /* ── configuration content ── */
 function ConfigurationSection() {
@@ -309,7 +313,7 @@ export default function SettingsPanel() {
     case 'MCP servers':
       content = <McpServersSettings cwd={mcpCwd} />;
       break;
-    case 'Secrets':
+    case 'Passwords & keys':
       content = <SecretsSettings />;
       break;
     case 'DroidProxy':
