@@ -24,7 +24,13 @@ const listeners = new Set<() => void>();
 // The workspace of the feed on screen, and the catalog last asked for.
 let feedCwd: string | undefined;
 let requested: { id: string; cwd: string | undefined } | null = null;
-const catalogs = new Map<string | undefined, readonly McpServerInfo[]>();
+// A server can also change in a config file, which nothing reports, so a kept
+// catalog is read again after a while.
+const CATALOG_MAX_AGE_MS = 10 * 60_000;
+const catalogs = new Map<
+  string | undefined,
+  { servers: readonly McpServerInfo[]; readAt: number }
+>();
 let rowsWithSource = 0;
 
 // Rows see the readable form of `mcp__<server>__<tool>` that `humanizeToolName`
@@ -71,7 +77,8 @@ function requestCatalog(): void {
     // trip; only an answer to an earlier request of ours is stale.
     bridge.subscribe((event) => {
       if (event.type !== 'mcp.catalog') return;
-      if (event.requestId === requested?.id) catalogs.set(requested.cwd, event.servers);
+      if (event.requestId === requested?.id)
+        catalogs.set(requested.cwd, { servers: event.servers, readAt: Date.now() });
       else if (event.requestId.startsWith('tool-marks-')) return;
       // The settings screen may have changed a server the kept catalogs list.
       else catalogs.clear();
@@ -80,7 +87,7 @@ function requestCatalog(): void {
   } else if (requested.cwd === feedCwd) return;
   requested = { id: `tool-marks-${Date.now().toString(36)}`, cwd: feedCwd };
   const kept = catalogs.get(feedCwd);
-  if (kept) recordMcpCatalog(kept);
+  if (kept && Date.now() - kept.readAt < CATALOG_MAX_AGE_MS) recordMcpCatalog(kept.servers);
   else listMcpServers(requested.id, feedCwd);
 }
 

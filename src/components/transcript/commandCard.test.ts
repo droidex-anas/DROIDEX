@@ -44,7 +44,7 @@ test('running command rows display live call output until the final result arriv
   assert.match(render([call], false), /aria-expanded="false"/);
 });
 
-test('a live descendant keeps its originating command expandable with captured output', () => {
+test('a live descendant marks its originating command as running', () => {
   const render = (command: string) =>
     renderToStaticMarkup(
       createElement(

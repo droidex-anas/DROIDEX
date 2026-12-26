@@ -271,6 +271,8 @@ function KitDocument({
     const current = currentDraft(view.id) ?? draftOf(view);
     const item = kind === 'note' ? freshNote(current) : freshGroup(current, 'New group');
     change({ kind: 'addItem', sectionId, item, before });
+    // A search it does not match would keep the new item from opening.
+    setQuery('');
     setJustAdded(item.id);
   };
 
