@@ -109,12 +109,12 @@ function served(
   service: Connectors,
 ): ServedTool {
   const { id, name: server, label } = connector;
-  const asks = connectorAsks(tool);
+  const given = connectorAsks(tool);
   return {
     name: tool.name,
     description: tool.description,
     jsonSchema: tool.inputSchema,
-    annotations: { readOnlyHint: asks === 'never', destructiveHint: asks === 'always' },
+    annotations: { readOnlyHint: given === 'never', destructiveHint: given === 'always' },
     handler: async (input, turn) => {
       const switchedOff = new AbortController();
       const stopWatching = mcpSwitches.whenOff(
@@ -131,17 +131,17 @@ function served(
         const life = await service.life(id);
         const signal = AbortSignal.any([switchedOff.signal, life, ...(turn ? [turn] : [])]);
         signal.throwIfAborted();
+        const asks = connectorAsks(await service.currentTool(id, tool));
         if (asks !== 'never' && !(await isAllowed({ connector, tool, input, signal, chat, asks })))
           return failure(
             `The user did not allow this, so nothing was changed in ${label}. Go on without it.`,
           );
         sent = signal;
         const result = await service.call(id, tool, input, signal);
-        if (result.isError)
-          return failure(
-            `${label} could not do this. DROIDEX does not pass on its error text. Check the arguments against the tool’s description before you try again.`,
-          );
-        return toolResult(result);
+        if (!result.isError) return toolResult(result);
+        // In one part, because Droid passes on only the first of a failed call.
+        const why = result.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+        return failure(`${label} could not do this. ${why.trim() || 'It gave no reason.'}`);
       } catch (error) {
         if (sent && !sent.aborted) return failure(errMsg(error));
         const why = error instanceof ConnectorFault ? error.message : 'The turn was stopped.';

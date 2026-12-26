@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { extractWWWAuthenticateParams } from '@modelcontextprotocol/sdk/client/auth.js';
 import {
@@ -13,6 +14,8 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 
+import { errMsg } from '../errors.js';
+import { secretScrubber } from '../secrets/scrub.js';
 import { ConnectorFault } from './connectorFault.js';
 import { isUnreachable, secureFetch, SignInNeeded } from './connectorSignIn.js';
 
@@ -27,6 +30,17 @@ export interface ConnectorAccess {
   /** Resolves once there is new access. `refused` is what the service just turned down. */
   renew?(refused: Record<string, string>): Promise<void>;
 }
+
+/**
+ * The tool call a request belongs to. The MCP SDK stops waiting for a cancelled call but
+ * still sends it once new access has come, so each request asks its call first.
+ */
+interface RunningCall {
+  signal: AbortSignal;
+  /** The access its requests carried. */
+  sent: Set<string>;
+}
+const runningCall = new AsyncLocalStorage<RunningCall>();
 
 /** One service's MCP connection, opened by the first call and closed once it sits idle. */
 export class ConnectorClient {
@@ -63,13 +77,24 @@ export class ConnectorClient {
     input: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<CallToolResult> {
-    return this.use((client) =>
-      client.request(
-        { method: 'tools/call', params: { name, arguments: input } },
-        CallToolResultSchema,
-        { signal, timeout: CALL_TIMEOUT_MS },
-      ),
-    );
+    const call: RunningCall = { signal, sent: new Set() };
+    const request = async (client: Client): Promise<CallToolResult> => {
+      try {
+        const result = await client.request(
+          { method: 'tools/call', params: { name, arguments: input } },
+          CallToolResultSchema,
+          { signal, timeout: CALL_TIMEOUT_MS },
+        );
+        if (!result.isError) return result;
+        const said = result.content.map((item) => (item.type === 'text' ? item.text : ''));
+        return failedCall(said.join('\n'), call.sent);
+      } catch (error) {
+        // Services report a wrong argument either way, and the model needs the reason in both.
+        if (isRefusedRequest(error)) return failedCall(errMsg(error), call.sent);
+        throw error;
+      }
+    };
+    return this.use((client) => runningCall.run(call, () => request(client)));
   }
 
   async close(): Promise<void> {
@@ -128,8 +153,11 @@ export class ConnectorClient {
   }
 
   private async fetch(url: string | URL, init?: RequestInit): Promise<Response> {
+    const call = runningCall.getStore();
     const send = async () => {
       const added = await this.access.headers();
+      call?.signal.throwIfAborted();
+      for (const value of Object.values(added)) call?.sent.add(value);
       const headers = new Headers(init?.headers);
       for (const [name, value] of Object.entries(added)) headers.set(name, value);
       return { added, response: await secureFetch(url, { ...init, headers }) };
@@ -152,6 +180,16 @@ export class ConnectorClient {
   }
 }
 
+/** Why a call failed, in the service's words. They can repeat the request, so its access is taken out. */
+function failedCall(said: string, sent: ReadonlySet<string>): CallToolResult {
+  // With and without the scheme, as in "Bearer <token>".
+  const access = [...sent].flatMap((value) => [value, value.replace(/^\S+\s+/, '')]);
+  const scrubber = secretScrubber(
+    Object.fromEntries(access.map((value, index) => [`access ${String(index + 1)}`, value])),
+  );
+  return { isError: true, content: [{ type: 'text', text: scrubber.scrub(said) }] };
+}
+
 const UNANSWERED = new Set<number>([ErrorCode.ConnectionClosed, ErrorCode.RequestTimeout]);
 
 /** The service is up and turned down this one request, such as for its arguments. */
@@ -159,7 +197,6 @@ export const isRefusedRequest = (error: unknown): boolean =>
   error instanceof McpError && !UNANSWERED.has(error.code);
 
 const REFUSALS: Partial<Record<number, string>> = {
-  [ErrorCode.InvalidParams]: 'did not accept these arguments',
   [ErrorCode.MethodNotFound]: 'does not offer this any more',
   [ErrorCode.RequestTimeout]: 'did not answer in time',
   [ErrorCode.ConnectionClosed]: 'closed the connection',

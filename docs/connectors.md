@@ -42,7 +42,8 @@ a chat with one it cannot read.
 ## Asking before a change
 
 The gateway asks, not the harness, so the rule is the same everywhere and at
-every autonomy level (`connectorAsks`):
+every autonomy level (`connectorAsks`). It goes by what the service says of the
+tool when it is called, not when the chat opened:
 
 | The tool | What happens |
 | --- | --- |
@@ -93,9 +94,12 @@ Electron main keeps one file, `connectors.bin` in the DROIDEX data folder,
 encrypted with the system keychain through `createSecretsFile`. The sidecar asks
 for it over the private line between them (`electron/connectorVault.cjs`).
 Tokens, headers and client secrets are never logged and never sent to a window
-or a harness. Nor are a service's own error texts, which could repeat them:
-`ConnectorFault` marks the messages DROIDEX wrote, and any other error is told in
-general terms, also when a tool's own result says that it failed. A result that
-worked goes to the chat as it is.
+or a harness.
+
+A connection that fails is told in DROIDEX's own words (`ConnectorFault`), since a
+service's error could repeat the request with its access in it. When a tool call
+fails, the model needs the reason to correct itself, so it gets the service's
+answer with whatever access the call carried taken out (`failedCall`). A result
+that worked goes to the chat as it is.
 
 A file that cannot be read is left as it is, and the page says why.

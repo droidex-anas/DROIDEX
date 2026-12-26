@@ -152,6 +152,14 @@ export class Connectors {
     return life.signal;
   }
 
+  /** What the service says of this tool now, which may have changed since a chat was given it. */
+  async currentTool(id: string, { remoteName }: ConnectorTool): Promise<ConnectorTool> {
+    const { label, tools } = await this.require(id);
+    const tool = tools.find((candidate) => candidate.remoteName === remoteName);
+    if (!tool) throw new ConnectorFault(`${label} does not offer this any more.`);
+    return tool;
+  }
+
   async call(id: string, tool: ConnectorTool, input: Record<string, unknown>, signal: AbortSignal) {
     try {
       const client = await this.client(id);

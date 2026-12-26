@@ -40,9 +40,10 @@ export async function startFakeConnectorService() {
   /** Where a path has moved to. */
   const moved = new Map<string, string>();
   let isListOpen = false;
+  let tools = TOOLS;
   let refusal: string | undefined;
   let failure: string | undefined;
-  let stalled: ((response: ServerResponse) => void) | undefined;
+  let stalled: ((renewal: { response: ServerResponse; answer: () => void }) => void) | undefined;
   let base = '';
 
   const grant = () => {
@@ -104,7 +105,12 @@ export async function startFakeConnectorService() {
       const form = new URLSearchParams(await text(request));
       if (form.get('grant_type') === 'refresh_token') {
         if (stalled) {
-          stalled(response);
+          stalled({
+            response,
+            answer: () => {
+              json(response, 200, grant());
+            },
+          });
           return;
         }
         if (!refresh.delete(form.get('refresh_token') ?? '')) {
@@ -140,7 +146,7 @@ export async function startFakeConnectorService() {
         { name: 'pages', version: '1.0.0' },
         { capabilities: { tools: {} } },
       );
-      server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
+      server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
       server.server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
         if (refusal) throw new Error(`${refusal} ${token}`);
         if (failure) {
@@ -189,6 +195,10 @@ export async function startFakeConnectorService() {
     openList: () => {
       isListOpen = true;
     },
+    /** The service no longer calls any of its tools read-only. */
+    dropReadOnly: () => {
+      tools = TOOLS.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+    },
     /** Every call fails with these words and the token it came with. */
     refuseWith: (words: string) => {
       refusal = words;
@@ -199,7 +209,7 @@ export async function startFakeConnectorService() {
     },
     /** The next renewal gets no answer. Resolves with it once it has been asked for. */
     stallRenewal: () =>
-      new Promise<ServerResponse>((resolve) => {
+      new Promise<{ response: ServerResponse; answer: () => void }>((resolve) => {
         stalled = resolve;
       }),
     /** Every access token ends, as if its hour were up. */
