@@ -17,7 +17,7 @@ test('a watchdog fires once at its latest deadline, and clear or clearAll cancel
   assert.deepEqual(fired, []);
   t.mock.timers.tick(15);
   assert.deepEqual(fired, ['s1']);
-  assert.equal(dogs.isArmed('s1'), false);
+  assert.equal(dogs.size(), 0);
   t.mock.timers.tick(100);
   assert.deepEqual(fired, ['s1']);
 
@@ -58,10 +58,10 @@ test('a queued stale callback cannot expire or delete a replacement watchdog', (
     dogs.arm('queued', 10);
     queuedCallbacks[0]?.();
     assert.deepEqual(fired, []);
-    assert.equal(dogs.isArmed('queued'), true);
+    assert.equal(dogs.size(), 1);
     queuedCallbacks[1]?.();
     assert.deepEqual(fired, ['queued']);
-    assert.equal(dogs.isArmed('queued'), false);
+    assert.equal(dogs.size(), 0);
   } finally {
     Reflect.set(globalThis, 'setTimeout', originalSetTimeout);
     Reflect.set(globalThis, 'clearTimeout', originalClearTimeout);
