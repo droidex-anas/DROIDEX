@@ -1074,7 +1074,14 @@ async function importClaudeTranscript(
   projectsDir: string,
   nativeSessionId: string,
 ): Promise<ImportedProviderTranscript> {
-  const file = (await claudeSessionFiles(projectsDir, nativeSessionId)).at(0);
+  const copies = await claudeSessionFiles(projectsDir, nativeSessionId);
+  let file = copies.at(0);
+  // The newest copy that holds a conversation, as the session list offers it.
+  for (const copy of copies) {
+    if (!(await summarizeClaudeSessionFile(copy))) continue;
+    file = copy;
+    break;
+  }
   if (!file) throw new Error(`Claude Code session "${nativeSessionId}" was not found on disk.`);
 
   let cwd = '';
