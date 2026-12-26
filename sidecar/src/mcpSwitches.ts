@@ -49,7 +49,13 @@ class McpSwitches {
   ): readonly SwitchedOffServer[] {
     const off = this.load().filter((entry) => entry.harness === harness && entry.owner === harness);
     if (!off.length || !current) return off;
-    const servers = current();
+    let servers: ReturnType<typeof current>;
+    try {
+      servers = current();
+    } catch {
+      // The harness's own settings cannot be read, so what is off stays off.
+      return off;
+    }
     return off.filter((entry) =>
       servers.some((server) => sameTarget(entry, { ...server, owner: harness, harness })),
     );

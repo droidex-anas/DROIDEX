@@ -117,7 +117,9 @@ function readConfig(
   try {
     entries = FactoryConfigSchema.parse(JSON.parse(readFileSync(file, 'utf8'))).mcpServers;
   } catch (error) {
-    if (!isMissingFile(error)) problems.push({ path: file, message: errMsg(error) });
+    // The parser's own message can repeat a line of the file, and a line can hold a key.
+    const message = error instanceof SyntaxError ? 'It is not valid JSON.' : errMsg(error);
+    if (!isMissingFile(error)) problems.push({ path: file, message });
     return [];
   }
   return Object.entries(entries).flatMap(([name, entry]) => {

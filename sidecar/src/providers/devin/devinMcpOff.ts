@@ -2,7 +2,6 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -12,8 +11,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { droidexUserDataDir } from '../../droidexPaths.js';
+import { errMsg } from '../../errors.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
 import { objectValue } from '../../values.js';
+import { readConfig } from '../mcpConfig.js';
 
 const SERVERS_FILE = 'mcp_config.json';
 
@@ -73,9 +74,9 @@ function linkEntries(from: string, to: string, except: readonly string[]): void 
 
 function readServersFile(file: string): Record<string, unknown> {
   try {
-    return objectValue(JSON.parse(readFileSync(file, 'utf8'))) ?? {};
+    return readConfig(file);
   } catch (error) {
-    if (existsSync(file)) console.warn('Could not read the Devin MCP servers file:', error);
+    console.warn(errMsg(error));
     return {};
   }
 }
