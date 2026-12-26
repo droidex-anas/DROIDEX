@@ -475,9 +475,5 @@ function withoutSkillBody(text: string): string {
 
 function isSystemText(text: string): boolean {
   const trimmed = text.trimStart();
-  return (
-    trimmed.startsWith('<system-reminder>') ||
-    trimmed.startsWith('<system-notification>') ||
-    trimmed.startsWith('IMPORTANT:')
-  );
+  return trimmed.startsWith('<system-reminder>') || trimmed.startsWith('<system-notification>');
 }

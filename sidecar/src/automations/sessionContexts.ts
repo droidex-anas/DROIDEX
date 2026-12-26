@@ -60,18 +60,11 @@ export class SessionContextCache {
 
 /**
  * SessionManager is authoritative when it can still answer for a session; the
- * observed event fields fill in whatever it no longer knows.
+ * observed event fields stand in once it no longer knows it.
  */
 export function mergeSessionContext(
   observed: AutomationSessionContext | undefined,
   resolved: AutomationSessionContext | null,
 ): AutomationSessionContext | null {
-  if (!observed && !resolved) return null;
-  if (resolved) return resolved;
-  return {
-    cwd: observed?.cwd ?? null,
-    modelId: observed?.modelId ?? null,
-    reasoningEffort: observed?.reasoningEffort ?? null,
-    autonomy: observed?.autonomy ?? 'low',
-  };
+  return resolved ?? observed ?? null;
 }
