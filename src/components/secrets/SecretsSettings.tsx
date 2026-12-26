@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence } from 'framer-motion';
 import { CircleAlert, Ellipsis, KeyRound } from '@droidex/icons';
 import type { SecretSummary } from '@droidex/protocol';
-import { listed, SECRET_SERVICE_NAME, SECRET_STATUS, secretVault } from '../../lib/secrets';
+import { listed, secretVault } from '../../lib/secrets';
+import { SECRET_SERVICE_NAME, SECRET_STATUS } from './secretDetails';
 import { formatRelativeTime } from '../../lib/time';
 import { StatusText } from '../ui/StatusText';
 import { Button } from '../ui/Button';

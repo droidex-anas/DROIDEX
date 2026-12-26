@@ -334,7 +334,9 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'figma token',
     'personal access token',
   ]),
-  e('Passwords & keys', 'Signed-in sites', [
+  e('Passwords & keys', 'Browser profiles', [
+    'signed-in sites',
+    'work profile',
     'cookies',
     'import cookies',
     'chrome',

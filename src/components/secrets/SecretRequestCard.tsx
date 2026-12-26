@@ -1,13 +1,8 @@
 import { useRef, useState } from 'react';
 import type { SecretRequest } from '@droidex/protocol';
 import { openExternal } from '../../lib/onboarding';
-import {
-  SECRET_MIN_LENGTH,
-  SECRET_SERVICE_NAME,
-  SECRET_SERVICE_NOUN,
-  SECRET_SERVICE_TOKEN_PAGE,
-  secretVault,
-} from '../../lib/secrets';
+import { SECRET_MIN_LENGTH, SECRET_SERVICE_NOUN, secretVault } from '../../lib/secrets';
+import { SECRET_SERVICE_NAME, SECRET_SERVICE_TOKEN_PAGE } from './secretDetails';
 import { Approval, ApprovalAnswers } from '../Approval';
 import { Button } from '../ui/Button';
 import { ChoiceRow } from '../ui/Choice';

@@ -31,8 +31,8 @@ import {
   onNativeBrowserLoadFailed,
   onNativeBrowserLoaded,
   onNativeBrowserWorking,
+  keepBrowserProfiles,
 } from '../../lib/nativeBrowser';
-import { browserSignIns } from '../../lib/signIns';
 
 type Placement = 'shown' | 'working' | 'asleep';
 
@@ -60,14 +60,11 @@ export function BrowserHost() {
     return bySession;
   }, [browsers]);
 
-  // Sent once, with the pages saved from the last time the app ran.
   useEffect(() => {
     const pages = Object.values(browsersRef.current).map((browser) => browser.browserSessionId);
-    browserSignIns()
-      ?.keepPages({ pages })
-      .catch((error: unknown) => {
-        console.error('Keeping the pages on their profiles failed:', error);
-      });
+    keepBrowserProfiles(pages).catch((error: unknown) => {
+      console.error('Keeping pages on their profiles failed:', error);
+    });
   }, []);
 
   // Marks picked in a browser go when it closes. Marks a queued prompt brings
