@@ -16,6 +16,8 @@ export interface ReviewFileVersion {
 export interface ReviewDiffState {
   files: DiffFile[];
   loadingList: boolean;
+  /** The last read failed, so an empty list does not mean there are no changes. */
+  failed: boolean;
   signature: string;
   fileVersions: ReadonlyMap<string, ReviewFileVersion>;
   refresh: () => void;
@@ -33,6 +35,7 @@ export function useReviewDiff(
 ): ReviewDiffState {
   const [files, setFiles] = useState<DiffFile[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [fileVersions, setFileVersions] = useState<ReadonlyMap<string, ReviewFileVersion>>(
     new Map(),
   );
@@ -60,6 +63,7 @@ export function useReviewDiff(
       setFiles([]);
       setFileVersions(new Map());
       setLoadingList(false);
+      setFailed(false);
       return;
     }
     const key = `${cwd}|${scope}|${appSessionId ?? ''}|${since ?? ''}`;
@@ -102,6 +106,7 @@ export function useReviewDiff(
         );
         loadedKey.current = key;
         inFlight.current = false;
+        setFailed(false);
         if (isFirstLoad) setLoadingList(false);
       })
       .catch(() => {
@@ -110,7 +115,13 @@ export function useReviewDiff(
           // Mark the key settled even on failure so consumers stop waiting on
           // this list; the poll keeps retrying in the background.
           loadedKey.current = key;
-          if (isFirstLoad) setLoadingList(false);
+          setFailed(true);
+          if (isFirstLoad) {
+            // What is listed belongs to the previous folder or scope.
+            setFiles([]);
+            setFileVersions(new Map());
+            setLoadingList(false);
+          }
         }
       });
   }, [cwd, scope, enabled, appSessionId, since]);
@@ -122,6 +133,12 @@ export function useReviewDiff(
       if (!inFlight.current) loadList();
     });
   }, [loadList, enabled]);
+
+  const refresh = useCallback(() => {
+    // Shows the retry as loading, which a background poll does not.
+    if (failed) loadedKey.current = null;
+    loadList();
+  }, [failed, loadList]);
 
   const signature = useMemo(
     () =>
@@ -145,8 +162,9 @@ export function useReviewDiff(
   return {
     files,
     loadingList: loadingList || !listSettled,
+    failed,
     signature,
     fileVersions,
-    refresh: loadList,
+    refresh,
   };
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -16,6 +17,7 @@ import {
 } from '@droidex/icons';
 import { Copy, PanelLeft } from '@droidex/icons';
 import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/EmptyState';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -689,7 +691,9 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                       ))}
                     </div>
                   ) : (
-                    <div className="px-3 py-3 text-body text-muted">No changes in this scope</div>
+                    <div className="px-3 py-3 text-body text-muted">
+                      {review.failed ? 'Couldn’t load changes' : 'No changes in this scope'}
+                    </div>
                   )
                 ) : (
                   <>
@@ -732,6 +736,16 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           ) : review.files.length === 0 ? (
             review.loadingList ? (
               <DiffListSkeleton />
+            ) : review.failed ? (
+              <EmptyState
+                role="alert"
+                icon={AlertTriangle}
+                title="Couldn’t load changes"
+                description="Git couldn’t read this repository, or took too long."
+                className="h-full justify-center px-4"
+              >
+                <Button onClick={review.refresh}>Try again</Button>
+              </EmptyState>
             ) : (
               <div className="flex h-full items-center justify-center text-body text-muted">
                 No changes in this scope

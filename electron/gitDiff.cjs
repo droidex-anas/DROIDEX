@@ -230,6 +230,11 @@ function parseRawZ(out) {
   return rows;
 }
 
+// A repository without commits has no HEAD to diff.
+async function hasCommit(root, ref) {
+  return (await tryRun(root, ['rev-parse', '--verify', '--quiet', ref])) !== null;
+}
+
 // Resolve a review scope to the `git diff` arguments, the base ref it compares
 // against, and whether untracked working-tree files should be folded in.
 // `since` pins the worktree scope to a commit, such as the one a Project
@@ -255,16 +260,14 @@ async function scopeRange(root, scope, appSessionId, since) {
   if (scope === 'uncommitted') {
     // Everything not yet committed: working tree vs HEAD (staged + unstaged)
     // plus untracked files. Mirrors the Context panel's "Uncommitted" stat.
-    const hasHead = await tryRun(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+    const hasHead = await hasCommit(root, 'HEAD');
     return { args: [hasHead ? 'HEAD' : EMPTY_TREE], base: null, includeUntracked: true };
   }
   if (scope === 'commit') {
-    const hasParent = await tryRun(root, ['rev-parse', '--verify', '--quiet', 'HEAD~1']);
-    return {
-      args: hasParent ? ['HEAD~1', 'HEAD'] : [EMPTY_TREE, 'HEAD'],
-      base: hasParent ? 'HEAD~1' : null,
-      includeUntracked: false,
-    };
+    if (await hasCommit(root, 'HEAD~1'))
+      return { args: ['HEAD~1', 'HEAD'], base: 'HEAD~1', includeUntracked: false };
+    const args = (await hasCommit(root, 'HEAD')) ? [EMPTY_TREE, 'HEAD'] : null;
+    return { args, base: null, includeUntracked: false };
   }
   if (scope === 'branch' || scope === 'worktree') {
     const defaultRef = await effectiveBaseRef(root);
@@ -274,7 +277,7 @@ async function scopeRange(root, scope, appSessionId, since) {
     }
     // Unborn repo: diff the whole working tree against the empty tree (mirrors
     // diffStat) so unstaged tracked edits show, not just the index.
-    const hasHead = await tryRun(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+    const hasHead = await hasCommit(root, 'HEAD');
     return { args: [base || (hasHead ? 'HEAD' : EMPTY_TREE)], base, includeUntracked: true };
   }
   if (scope === 'last_turn') {
@@ -284,7 +287,8 @@ async function scopeRange(root, scope, appSessionId, since) {
       // from history): approximate with HEAD for tracked work only. Folding
       // in untracked files without a turn-start snapshot would list every
       // preexisting untracked file as a turn change.
-      return { args: ['HEAD'], base: 'HEAD', includeUntracked: false };
+      const args = (await hasCommit(root, 'HEAD')) ? ['HEAD'] : null;
+      return { args, base: 'HEAD', includeUntracked: false };
     }
     return {
       args: [entry.baseline],
@@ -313,8 +317,8 @@ async function diffFiles(dir, options = {}) {
   } = await scopeRange(root, scope, options.appSessionId, options.since);
   if (!args) return { mode: scope, base: null, files: [] };
   const [numstat, raw] = await Promise.all([
-    runSoft(root, ['diff', ...args, '--numstat', '-z']).catch(() => ''),
-    runSoft(root, ['diff', ...args, '--raw', '--no-abbrev', '-z']).catch(() => ''),
+    runSoft(root, ['diff', ...args, '--numstat', '-z']),
+    runSoft(root, ['diff', ...args, '--raw', '--no-abbrev', '-z']),
   ]);
   const rows = parseRawZ(raw);
   const identities = new Map(rows.map((row) => [row.path, row.identity]));
