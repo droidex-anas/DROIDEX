@@ -23,9 +23,19 @@ function createBrowserProfiles({ filePath, basePartition }) {
     return state;
   }
 
+  const empty = () => ({ profiles: [FIRST], latest: FIRST.id, pages: {} });
+
   function read() {
+    let text;
     try {
-      const { profiles, latest, pages } = JSON.parse(fs.readFileSync(filePath(), 'utf8'));
+      text = fs.readFileSync(filePath(), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') return empty();
+      // Read again the next time it is needed: its profiles are still there.
+      throw error;
+    }
+    try {
+      const { profiles, latest, pages } = JSON.parse(text);
       const known = new Set(profiles.map(({ id }) => id));
       if (!known.has(FIRST.id)) throw new Error('the first profile is missing');
       return {
@@ -34,12 +44,10 @@ function createBrowserProfiles({ filePath, basePartition }) {
         pages: Object.fromEntries(Object.entries(pages).filter(([, id]) => known.has(id))),
       };
     } catch (error) {
-      if (error.code !== 'ENOENT') {
-        console.error('[browser] profiles could not be read: %s', error.message);
-        // Kept aside: the next page opened would write over it.
-        fs.renameSync(filePath(), `${filePath()}.unreadable`);
-      }
-      return { profiles: [FIRST], latest: FIRST.id, pages: {} };
+      console.error('[browser] profiles could not be read: %s', error.message);
+      // Kept aside: the next page opened would write over it.
+      fs.renameSync(filePath(), `${filePath()}.unreadable`);
+      return empty();
     }
   }
 
