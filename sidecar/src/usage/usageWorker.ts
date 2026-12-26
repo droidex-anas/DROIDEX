@@ -56,9 +56,10 @@ const droid = new DroidSettingsIngest({
     droidDrain.wake(0);
   },
 });
-const openCodeDrain = sourceDrain('openCode', () => {
+const openCodeDrain = sourceDrain('openCode', async () => {
   ensureOpenCodeWatchers();
-  return openCode.reconcile();
+  const { backlog, unavailableSources } = await openCode.reconcile();
+  return { backlog, retrySoon: unavailableSources > 0 };
 });
 const droidDrain = sourceDrain('droid', () => droid.reconcile());
 let tail = Promise.resolve();
@@ -138,7 +139,10 @@ function retryJsonl(): void {
 }
 
 /** Reconciles one source until its backlog is gone, then again when it changes or time passes. */
-function sourceDrain(source: 'openCode' | 'droid', reconcile: () => Promise<{ backlog: boolean }>) {
+function sourceDrain(
+  source: 'openCode' | 'droid',
+  reconcile: () => Promise<{ backlog: boolean; retrySoon?: boolean }>,
+) {
   let running: Promise<void> | null = null;
   let timer: NodeJS.Timeout | undefined;
   let wakeScheduled = false;
@@ -156,10 +160,12 @@ function sourceDrain(source: 'openCode' | 'droid', reconcile: () => Promise<{ ba
   async function drain(): Promise<void> {
     try {
       let more: boolean;
+      let retrySoon: boolean | undefined;
       do {
         const wakesAtStart = wakes;
-        const { backlog } = await reconcile();
-        more = backlog || wakes !== wakesAtStart;
+        const pass = await reconcile();
+        retrySoon = pass.retrySoon;
+        more = pass.backlog || wakes !== wakesAtStart;
         if (more && !closed) {
           sourceState[source] = 'indexing';
           await yieldToEventLoop();
@@ -167,7 +173,7 @@ function sourceDrain(source: 'openCode' | 'droid', reconcile: () => Promise<{ ba
       } while (more && !closed);
       if (closed) return;
       sourceState[source] = 'ready';
-      schedule(IDLE_RECONCILE_DELAY_MS);
+      schedule(retrySoon ? RETRY_DELAY_MS : IDLE_RECONCILE_DELAY_MS);
     } catch {
       sourceFailed(source);
       schedule(RETRY_DELAY_MS);
