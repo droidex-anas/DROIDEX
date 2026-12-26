@@ -1,5 +1,6 @@
 import type { ProjectView } from '@droidex/protocol';
 import {
+  capitalise,
   findWorker,
   leadAgent,
   splitSubject,
@@ -98,7 +99,3 @@ export function askedBy(
 }
 
 const APPROVALS = new Set(['Approve', 'Allow once', 'Deny']);
-
-function capitalise(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
