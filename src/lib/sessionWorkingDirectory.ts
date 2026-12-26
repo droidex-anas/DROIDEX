@@ -20,45 +20,23 @@ interface PreparedWorktree {
   comparable: string;
 }
 
-interface PreparedWorktrees {
-  key: string;
-  paths: PreparedWorktree[];
-}
-
 interface ScanState {
   endIndex: number;
   workingDirectory: string;
   latestToolCwd: string;
 }
 
-const PREPARED_WORKTREE_CACHE_LIMIT = 64;
-const preparedWorktrees = new Map<string, PreparedWorktrees>();
 const scanResults = new WeakMap<readonly TranscriptEvent[], Map<string, string>>();
 const chunkScanStates = new WeakMap<readonly unknown[], Map<string, ScanState>>();
 
-function prepareRegisteredWorktrees(
-  registeredWorktrees: readonly GitWorktree[],
-): PreparedWorktrees {
-  const key = JSON.stringify(registeredWorktrees.map((worktree) => [worktree.path, worktree.bare]));
-  const cached = preparedWorktrees.get(key);
-  if (cached) {
-    preparedWorktrees.delete(key);
-    preparedWorktrees.set(key, cached);
-    return cached;
-  }
-  const paths = registeredWorktrees.flatMap((worktree) =>
-    worktree.bare || !worktree.path
-      ? []
-      : [{ path: worktree.path, comparable: comparablePath(worktree.path) }],
-  );
-  paths.sort((left, right) => right.comparable.length - left.comparable.length);
-  const prepared = { key, paths };
-  preparedWorktrees.set(key, prepared);
-  if (preparedWorktrees.size > PREPARED_WORKTREE_CACHE_LIMIT) {
-    const oldest = preparedWorktrees.keys().next().value;
-    if (oldest !== undefined) preparedWorktrees.delete(oldest);
-  }
-  return prepared;
+function comparableWorktrees(registeredWorktrees: readonly GitWorktree[]): PreparedWorktree[] {
+  return registeredWorktrees
+    .flatMap((worktree) =>
+      worktree.bare || !worktree.path
+        ? []
+        : [{ path: worktree.path, comparable: comparablePath(worktree.path) }],
+    )
+    .sort((left, right) => right.comparable.length - left.comparable.length);
 }
 
 function pathContains(comparableRoot: string, candidate: string): boolean {
@@ -140,12 +118,15 @@ function scanToolEvent(
 }
 
 function scanCacheKey(
-  scope: string,
   sourceSessionId: string | undefined,
   sessionCwd: string,
-  worktreeKey: string,
+  registeredWorktrees: readonly GitWorktree[],
 ): string {
-  return JSON.stringify([scope, sourceSessionId ?? null, sessionCwd, worktreeKey]);
+  return JSON.stringify([
+    sourceSessionId ?? null,
+    sessionCwd,
+    registeredWorktrees.map((worktree) => [worktree.path, worktree.bare]),
+  ]);
 }
 
 function cachedScanResult(transcript: readonly TranscriptEvent[], key: string): string | undefined {
@@ -176,11 +157,7 @@ function rememberChunkScanState(chunk: readonly unknown[], key: string, state: S
   states.set(key, state);
 }
 
-function scanIncludes(
-  scope: 'all' | 'source',
-  sourceSessionId: string | undefined,
-): (event: TranscriptEvent) => boolean {
-  if (scope === 'all') return () => true;
+function scanIncludes(sourceSessionId: string | undefined): (event: TranscriptEvent) => boolean {
   if (sourceSessionId) return (event) => event.sourceSessionId === sourceSessionId;
   return (event) => event.role === 'primary';
 }
@@ -207,20 +184,19 @@ function reusableScanStart(
   return { startChunk, startIndex };
 }
 
-function scanWorkingDirectory(
+export function sessionWorkingDirectoryForSource(
   sessionCwd: string,
   transcript: readonly TranscriptEvent[],
   registeredWorktrees: readonly GitWorktree[],
-  scope: 'all' | 'source',
-  sourceSessionId: string | undefined,
+  sourceSessionId?: string,
 ): string {
-  const prepared = prepareRegisteredWorktrees(registeredWorktrees);
-  if (prepared.paths.length === 0) return sessionCwd;
-  const key = scanCacheKey(scope, sourceSessionId, sessionCwd, prepared.key);
+  const key = scanCacheKey(sourceSessionId, sessionCwd, registeredWorktrees);
   const exact = cachedScanResult(transcript, key);
   if (exact !== undefined) return exact;
+  const worktrees = comparableWorktrees(registeredWorktrees);
+  if (worktrees.length === 0) return sessionCwd;
 
-  const includes = scanIncludes(scope, sourceSessionId);
+  const includes = scanIncludes(sourceSessionId);
   const scan = { workingDirectory: sessionCwd, latestToolCwd: sessionCwd };
   const chunks = chunkedSequenceChunks(transcript);
   const settledChunkCount = Math.max(0, chunks.length - 1);
@@ -231,7 +207,7 @@ function scanWorkingDirectory(
     const chunk = chunks[chunkIndex];
     for (const event of chunk) {
       eventIndex += 1;
-      if (event.kind === 'tool_call' && includes(event)) scanToolEvent(event, prepared.paths, scan);
+      if (event.kind === 'tool_call' && includes(event)) scanToolEvent(event, worktrees, scan);
     }
     if (chunkIndex < settledChunkCount) {
       rememberChunkScanState(chunk, key, {
@@ -244,29 +220,6 @@ function scanWorkingDirectory(
 
   rememberScanResult(transcript, key, scan.workingDirectory);
   return scan.workingDirectory;
-}
-
-export function sessionWorkingDirectory(
-  sessionCwd: string,
-  transcript: readonly TranscriptEvent[],
-  registeredWorktrees: readonly GitWorktree[],
-): string {
-  return scanWorkingDirectory(sessionCwd, transcript, registeredWorktrees, 'all', undefined);
-}
-
-export function sessionWorkingDirectoryForSource(
-  sessionCwd: string,
-  transcript: readonly TranscriptEvent[],
-  registeredWorktrees: readonly GitWorktree[],
-  sourceSessionId?: string,
-): string {
-  return scanWorkingDirectory(
-    sessionCwd,
-    transcript,
-    registeredWorktrees,
-    'source',
-    sourceSessionId,
-  );
 }
 
 export function worktreeDiscoveryRevision(
