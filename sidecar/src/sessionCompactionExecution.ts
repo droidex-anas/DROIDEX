@@ -115,9 +115,9 @@ export class SessionCompactionExecution {
       const outcome = await runCompaction(
         requireDroidSession(liveSession.session),
         {
-          status: (text, compactType) => {
+          status: (text) => {
             if (!isCurrent()) return;
-            this.dependencies.timeline.appendStatus(appSessionId, text, compactType);
+            this.dependencies.timeline.appendStatus(appSessionId, text, 'manual');
           },
           error: (message) => {
             if (!isCurrent()) return;
@@ -156,7 +156,7 @@ export class SessionCompactionExecution {
             await this.adoptProvider(liveSession, newSessionId, carryover);
           },
         },
-        { customInstructions, compactType: 'manual' },
+        customInstructions,
       );
       if (outcome === 'stale' && swapTarget && isCurrent())
         return await this.recoverStaleProvider(liveSession, swapTarget, carryover);
