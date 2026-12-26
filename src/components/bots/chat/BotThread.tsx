@@ -543,8 +543,10 @@ function asideText(message: AsideMessage, snapshot: BotSnapshot): string {
 
 /** Why it does not answer right now, and when it goes on. */
 function Holdup({ snapshot }: { snapshot: BotSnapshot }) {
-  const { waiting } = snapshot.home;
-  const held = !snapshot.paused && waiting?.what === 'all' ? waiting : null;
+  const { waiting, queued } = snapshot.home;
+  // A paused bot goes on by itself only for a text of yours.
+  const goesOn = !snapshot.paused || queued.length > 0;
+  const held = goesOn && waiting?.what === 'all' ? waiting : null;
   return (
     <AnimatePresence initial={false}>
       {held && (
