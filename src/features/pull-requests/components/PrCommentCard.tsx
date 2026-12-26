@@ -22,7 +22,7 @@ import {
   type PrThreadStatus,
 } from '../lib/prCommentFold';
 import { displayLogin } from '../lib/prIdentity';
-import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
+import { prAbsoluteTime, prTimeAgo } from '../lib/prTime';
 import { commentActionLabel, inlineLocation, reviewBadge } from '../lib/prTimeline';
 import { PrBody } from './PrBody';
 import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
@@ -50,7 +50,7 @@ function threadStatuses(comment: PrComment): PrThreadStatus[] {
 }
 
 function CommentByline({ comment }: { comment: PrComment }) {
-  const time = prRelativeTime(comment.createdAt);
+  const time = prTimeAgo(comment.createdAt);
   return (
     <span className="min-w-0 truncate text-body">
       <span className="font-medium text-primary">{displayLogin(comment.author)}</span>
@@ -58,9 +58,7 @@ function CommentByline({ comment }: { comment: PrComment }) {
       {time ? (
         <span title={prAbsoluteTime(comment.createdAt)} className="tabular-nums text-muted">
           {' · '}
-          {/* `prRelativeTime` returns either "now" or an age like "3d", and
-              only an age reads as "ago". */}
-          {time === 'now' ? 'now' : `${time} ago`}
+          {time}
         </span>
       ) : null}
     </span>
