@@ -51,10 +51,15 @@ export function ActivityHeatmap({
   const yearComplete = cells.every((cell) => cell.tokensComplete);
   const activeDays = cells.filter((cell) => !cell.future && recordedDays.has(cell.key)).length;
   const months = cells.filter((cell, index) => index % 7 === 0 && cell.date.getDate() <= 7);
-  const dayLabel = (cell: (typeof cells)[number]) =>
-    tokensReported
-      ? `${formatDay(cell.date)}: ${minimum(cell.tokensComplete)}${integer.format(cell.tokens)} tokens`
-      : `${formatDay(cell.date)}: ${unavailableDay(recordedDays.has(cell.key))}`;
+  const labels = useMemo(
+    () =>
+      cells.map((cell) =>
+        tokensReported
+          ? `${formatDay(cell.date)}: ${minimum(cell.tokensComplete)}${integer.format(cell.tokens)} tokens`
+          : `${formatDay(cell.date)}: ${unavailableDay(recordedDays.has(cell.key))}`,
+      ),
+    [cells, recordedDays, tokensReported],
+  );
 
   // Hover previews a day in the readout; a click or keyboard focus selects it.
   const focus = cells.find((cell) => cell.key === (hovered || selected));
@@ -114,9 +119,9 @@ export function ActivityHeatmap({
                 <button
                   key={cell.key}
                   disabled={cell.future}
-                  aria-label={dayLabel(cell)}
+                  aria-label={labels[index]}
                   aria-pressed={isSelected}
-                  title={dayLabel(cell)}
+                  title={labels[index]}
                   onFocus={() => {
                     setSelected(cell.key);
                   }}
