@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { CircleCheckFilled, Copy } from '@droidex/icons';
-import { formatFileSize } from '../../lib/fileSize';
-import { lineCountLabel } from '../../lib/pastedText';
+import { lineCountLabel, pastedTextSize } from '../../lib/pastedText';
 import { ViewerHeader } from '../files/ViewerHeader';
 import { useCopiedFlash } from '../transcript/primitives';
 import { Button } from '../ui/Button';
@@ -24,7 +23,7 @@ export function PastedTextDialog({
 }) {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const { copied, copy } = useCopiedFlash();
-  const size = useMemo(() => formatFileSize(new TextEncoder().encode(text).length), [text]);
+  const size = useMemo(() => pastedTextSize(text), [text]);
 
   // A textarea starts with its caret after the last word, which would open a
   // long paste scrolled to its end.
