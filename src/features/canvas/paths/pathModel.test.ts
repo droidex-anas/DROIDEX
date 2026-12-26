@@ -92,6 +92,11 @@ test('a moved grip rewrites only the numbers it moves, at two decimals, and keep
   const curve = 'M0 0 C0 10 10 10 10 0 C10 -10 20 -10 20 0';
   assert.equal(moved(curve, 3, { x: 1, y: 1 }), 'M0 0 C0 10 11 11 11 1 C11 -9 20 -10 20 0');
   assert.equal(moved(curve, 1, { x: 2, y: 0 }), 'M0 0 C2 10 10 10 10 0 C10 -10 20 -10 20 0');
+  // A curve after a close starts from its subpath's first point, and follows it.
+  assert.equal(
+    moved('M0 0 L10 0 Z C5 5 8 8 10 10', 0, { x: 1, y: 1 }),
+    'M1 1 L10 0 Z C6 6 8 8 10 10',
+  );
   assert.equal(moved('M0 0 A5 5 0 0 1 10 0', 1, { x: 0, y: 2 }), 'M0 0 A5 5 0 0 1 10 2');
   assert.equal(moved('M0 0 L1 1', 1, { x: -1.001, y: 0 }), 'M0 0 L0 1');
 });
