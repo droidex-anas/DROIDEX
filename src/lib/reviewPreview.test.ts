@@ -63,7 +63,9 @@ test('authorization failures do not fall through to another workspace prompt', a
   const request = createReviewPreviewRequest({
     authorizeRoot: async (root) => {
       roots.push(root);
-      throw new Error('Files access was not authorized.');
+      throw new Error(
+        "Error invoking remote method 'files-authorize': Error: Files access was not authorized.",
+      );
     },
     readPreview: async () => textPreview('unreachable'),
   });

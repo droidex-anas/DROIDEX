@@ -17,9 +17,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return typeof value === 'string' && Object.hasOwn(REASONING_EFFORTS, value);
 }
 
-/** An effort as a settings dropdown names it. */
-export const capitalize = (effort: string): string =>
-  effort.charAt(0).toUpperCase() + effort.slice(1);
+/** An effort or a voice as a settings list names it. */
+export const capitalize = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
 function turnsReasoningOff(effort: ReasoningEffort): boolean {
   return effort === 'none' || effort === 'off';

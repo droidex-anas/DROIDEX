@@ -4,18 +4,9 @@ import type {
   ParentChildSessions,
 } from './ChildSessionState.js';
 
-type ChildRuntimeAdmission = 'admit' | 'queue' | 'reject';
-
 export interface ChildRuntimeBudget {
   maxLive: number;
   maxQueued: number;
-}
-
-interface ChildRuntimeOccupancy {
-  live: number;
-  reserved: number;
-  queued: number;
-  idleLive: number;
 }
 
 export type ChildCapacityDecision =
@@ -35,14 +26,9 @@ export function childRuntimeLimits(d: {
   };
 }
 
-function childRuntimeAdmission(
-  budget: ChildRuntimeBudget,
-  occupancy: ChildRuntimeOccupancy,
-): ChildRuntimeAdmission {
-  if (occupancy.live + occupancy.reserved < budget.maxLive) return 'admit';
-  if (occupancy.idleLive > 0) return 'admit';
-  if (occupancy.queued < budget.maxQueued) return 'queue';
-  return 'reject';
+function occupiedSlots(parent: ParentChildSessions): number {
+  const live = [...parent.children.values()].filter((child) => child.runtime).length;
+  return live + parent.reservedOpenSlots.size;
 }
 
 function idleLiveRuntimes(
@@ -61,36 +47,15 @@ function idleLiveRuntimes(
     .sort((left, right) => left.runtime.lastUsedAt - right.runtime.lastUsedAt);
 }
 
-function parentRuntimeOccupancy(
-  parent: ParentChildSessions,
-  idleLive: number,
-): ChildRuntimeOccupancy {
-  return {
-    live: [...parent.children.values()].filter((child) => child.runtime).length,
-    reserved: parent.reservedOpenSlots.size,
-    queued: parent.runtimeQueue.length,
-    idleLive,
-  };
-}
-
 export function decideChildRuntimeCapacity(
   parent: ParentChildSessions,
   requested: ChildSessionState,
   limits: ChildRuntimeBudget,
 ): ChildCapacityDecision {
-  const idle = idleLiveRuntimes(parent, requested);
-  const occupancy = parentRuntimeOccupancy(parent, idle.length);
-  const admission = childRuntimeAdmission(limits, occupancy);
-  if (admission === 'admit') {
-    if (occupancy.live + occupancy.reserved >= limits.maxLive) {
-      const victim = idle.at(0);
-      if (!victim) return { action: 'queue' };
-      return { action: 'evict', victim };
-    }
-    return { action: 'reserve' };
-  }
-  if (admission === 'queue') return { action: 'queue' };
-  return { action: 'reject' };
+  if (occupiedSlots(parent) < limits.maxLive) return { action: 'reserve' };
+  const victim = idleLiveRuntimes(parent, requested).at(0);
+  if (victim) return { action: 'evict', victim };
+  return { action: parent.runtimeQueue.length < limits.maxQueued ? 'queue' : 'reject' };
 }
 
 export function enqueueChildRuntime(
@@ -109,10 +74,7 @@ export function takeNextQueuedChild(
   maxLive: number,
 ): { child: ChildSessionState; requestId: string | null } | undefined {
   while (parent.runtimeQueue.length > 0) {
-    const live =
-      [...parent.children.values()].filter((child) => child.runtime).length +
-      parent.reservedOpenSlots.size;
-    if (live >= maxLive) return undefined;
+    if (occupiedSlots(parent) >= maxLive) return undefined;
     const childSessionId = parent.runtimeQueue.shift();
     if (!childSessionId) return undefined;
     const child = parent.children.get(childSessionId);

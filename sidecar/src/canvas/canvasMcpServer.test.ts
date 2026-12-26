@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { harness, openTurn } from '../testing/canvasMcpSupport.js';
-import { deferred, pinScratchProfile } from '../testing/canvasStorageSupport.js';
+import { pinScratchProfile } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 
 pinScratchProfile();
 

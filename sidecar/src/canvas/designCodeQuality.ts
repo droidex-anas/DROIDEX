@@ -254,7 +254,8 @@ function attributeNames(attributes: ts.JsxAttributes, source: ts.SourceFile): st
 /** A file, or a top-level function in it, too long to read as one piece. */
 function oversized(source: ts.SourceFile): CanvasDiagnostic[] {
   const findings: CanvasDiagnostic[] = [];
-  const fileLines = lineOf(source, source.end);
+  // A newline that ends the last line does not start another.
+  const fileLines = lineOf(source, source.end) - (source.text.endsWith('\n') ? 1 : 0);
   if (fileLines > MAX_FILE_LINES)
     findings.push({
       code: CODE_QUALITY_CODES.size,
@@ -294,48 +295,54 @@ function topLevelFunctions(source: ts.SourceFile): { name: string; node: ts.Node
 
 /** `w-[1440px]` and the like: a layout pinned to one frame size leaves blank space when the frame grows. */
 function fixedSizes(scripts: readonly ts.SourceFile[], files: SourceFiles): CanvasDiagnostic[] {
+  return classFindings(scripts, files, pinsScreenSize, (places) => ({
+    code: CODE_QUALITY_CODES.fixedSize,
+    message: `Fixed screen sizes: ${places}. The user resizes frames, so a pinned width or height, or grid columns with fixed minimums, can leave blank space or clip. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
+  }));
+}
+
+/** One finding per file for the utilities `matches` picks out, each named at its first line. */
+function classFindings(
+  scripts: readonly ts.SourceFile[],
+  files: SourceFiles,
+  matches: (utility: string) => boolean,
+  finding: (places: string) => { code: string; message: string },
+): CanvasDiagnostic[] {
   const findings: CanvasDiagnostic[] = [];
-  const report = (file: string, pinned: ReadonlyMap<string, number>): void => {
-    if (pinned.size === 0) return;
-    const places = [...pinned].map(([utility, line]) => `${utility} (line ${String(line)})`);
-    findings.push({
-      code: CODE_QUALITY_CODES.fixedSize,
-      message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height, or grid columns with fixed minimums, can leave blank space or clip. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
-      file,
-      line: Math.min(...pinned.values()),
-    });
+  const read = (found: Map<string, number>, classList: string, line: number): void => {
+    for (const token of classList.split(/\s+/)) {
+      const utility = withoutVariants(token);
+      if (!found.has(utility) && matches(utility)) found.set(utility, line);
+    }
+  };
+  const report = (file: string, found: ReadonlyMap<string, number>): void => {
+    if (found.size === 0) return;
+    const places = [...found].map(([utility, line]) => `${utility} (line ${String(line)})`);
+    findings.push({ ...finding(listed(places)), file, line: Math.min(...found.values()) });
   };
   for (const source of scripts) {
-    const pinned = new Map<string, number>();
+    const found = new Map<string, number>();
     const visit = (node: ts.Node): void => {
-      if (isTextLiteral(node))
-        readPinnedSizes(pinned, node.text, lineOf(source, node.getStart(source)));
+      if (isTextLiteral(node)) read(found, node.text, lineOf(source, node.getStart(source)));
       ts.forEachChild(node, visit);
     };
     visit(source);
-    report(source.fileName, pinned);
+    report(source.fileName, found);
   }
   for (const [file, text] of Object.entries(files)) {
     if (!file.endsWith('.css')) continue;
-    const pinned = new Map<string, number>();
+    const found = new Map<string, number>();
     try {
       postcss.parse(text).walkAtRules('apply', (rule) => {
-        readPinnedSizes(pinned, rule.params, rule.source?.start?.line ?? 1);
+        read(found, rule.params, rule.source?.start?.line ?? 1);
       });
     } catch {
       // The stylesheet build reports the syntax error itself.
       continue;
     }
-    report(file, pinned);
+    report(file, found);
   }
   return findings;
-}
-
-function readPinnedSizes(pinned: Map<string, number>, classList: string, line: number): void {
-  for (const token of classList.split(/\s+/)) {
-    const utility = withoutVariants(token);
-    if (!pinned.has(utility) && pinsScreenSize(utility)) pinned.set(utility, line);
-  }
 }
 
 function pinsScreenSize(utility: string): boolean {
@@ -380,49 +387,10 @@ function trackMinimums(tracks: string): number {
 
 /** `[..]` classes holding a raw colour or scale value rather than a token reference. */
 function rawClassValues(scripts: readonly ts.SourceFile[], files: SourceFiles): CanvasDiagnostic[] {
-  const findings: CanvasDiagnostic[] = [];
-  const report = (file: string, raw: ReadonlyMap<string, number>): void => {
-    if (raw.size === 0) return;
-    const places = [...raw].map(([utility, line]) => `${utility} (line ${String(line)})`);
-    findings.push({
-      code: CODE_QUALITY_CODES.rawValue,
-      message: `Raw values in [..] classes: ${listed(places)}. Name each value once as a --ds-* token in styles.css, or use the project's own token, and reference it, as in bg-[color:var(--ds-surface)].`,
-      file,
-      line: Math.min(...raw.values()),
-    });
-  };
-  for (const source of scripts) {
-    const raw = new Map<string, number>();
-    const visit = (node: ts.Node): void => {
-      if (isTextLiteral(node))
-        readRawClasses(raw, node.text, lineOf(source, node.getStart(source)));
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
-    report(source.fileName, raw);
-  }
-  for (const [file, text] of Object.entries(files)) {
-    if (!file.endsWith('.css')) continue;
-    const raw = new Map<string, number>();
-    try {
-      postcss.parse(text).walkAtRules('apply', (rule) => {
-        readRawClasses(raw, rule.params, rule.source?.start?.line ?? 1);
-      });
-    } catch {
-      // The stylesheet build reports the syntax error itself.
-      continue;
-    }
-    report(file, raw);
-  }
-  return findings;
-}
-
-/** Notes each raw-valued utility in a class list at its first line. */
-function readRawClasses(raw: Map<string, number>, classList: string, line: number): void {
-  for (const token of classList.split(/\s+/)) {
-    const utility = withoutVariants(token);
-    if (!raw.has(utility) && holdsRawValue(utility)) raw.set(utility, line);
-  }
+  return classFindings(scripts, files, holdsRawValue, (places) => ({
+    code: CODE_QUALITY_CODES.rawValue,
+    message: `Raw values in [..] classes: ${places}. Name each value once as a --ds-* token in styles.css, or use the project's own token, and reference it, as in bg-[color:var(--ds-surface)].`,
+  }));
 }
 
 function holdsRawValue(utility: string): boolean {

@@ -90,11 +90,6 @@ function createHarness(
     },
     runtime,
     canvasTurns: new CanvasTurns(new CanvasScopes(), () => null),
-    agentProcesses: {
-      track: () => undefined,
-      untrack: () => undefined,
-      adoptDescendantsAsRoots: () => Promise.resolve(true),
-    },
     interactionsFor: () => ({
       requestApproval: () => new Promise<PermissionOutcome>(() => undefined),
       requestQuestion: () => new Promise<ProviderQuestionAnswers>(() => undefined),

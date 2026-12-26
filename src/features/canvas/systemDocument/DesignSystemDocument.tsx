@@ -32,7 +32,7 @@ import {
   editDraft,
   freshGroup,
   freshNote,
-  freshSection,
+  freshNotesSection,
   FULL_KIT_MESSAGE,
   isRestoreOverCap,
   useDocumentDraft,
@@ -165,11 +165,15 @@ function KitDocument({
   );
   const [query, setQuery] = useState('');
   const [justAdded, setJustAdded] = useState<string | null>(null);
+  useEffect(() => {
+    // An added item opens for editing as it mounts, not each time a search or Undo remounts it.
+    setJustAdded(null);
+  }, [justAdded]);
   const wide = useIsWide(rootRef);
   const nav = useNavHidden();
   const showsNav = wide && !nav.isHidden;
   const duplicate = useDuplicate(view, appSessionId);
-  const saving = useSaveDraft(view.id);
+  const saving = useSaveDraft(view.id, draft);
   const isReviewing = useIsReviewing(view.id);
   const decision = useProposalDecision(view, onShow);
 
@@ -267,12 +271,14 @@ function KitDocument({
     const current = currentDraft(view.id) ?? draftOf(view);
     const item = kind === 'note' ? freshNote(current) : freshGroup(current, 'New group');
     change({ kind: 'addItem', sectionId, item, before });
+    // A search it does not match would keep the new item from opening.
+    setQuery('');
     setJustAdded(item.id);
   };
 
   // The nav's "+ Section" row adds a notes section with the typed title.
   const addNotesSection = (title: string) => {
-    const section = { ...freshSection(currentDraft(view.id) ?? draftOf(view), 'notes'), title };
+    const section = freshNotesSection(currentDraft(view.id) ?? draftOf(view), title);
     change({ kind: 'addSection', section });
     setQuery('');
     requestAnimationFrame(() => {

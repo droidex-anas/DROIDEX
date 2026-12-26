@@ -8,6 +8,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { autonomySchema, reasoningEffortSchema } from '@droidex/protocol/wire';
+import { errMsg } from './errors.js';
 
 type ToolContent =
   | { type: 'text'; text: string }
@@ -43,10 +44,6 @@ export function safeTool<T, R = ToolHandlerResult>(
 
 export function jsonResult(value: unknown): string {
   return JSON.stringify(value, null, 2);
-}
-
-function errMsg(value: unknown): string {
-  return value instanceof Error ? value.message : String(value);
 }
 
 export function toolInputFailure(error: z.ZodError, input: unknown): string {

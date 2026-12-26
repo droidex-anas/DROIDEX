@@ -35,7 +35,7 @@ import {
 } from '../../../src/features/canvas/boardOnScreen';
 import { CanvasColumnTabs } from '../../../src/features/canvas/CanvasColumnTabs';
 import { CanvasBoard, type CanvasBoardHandle } from '../../../src/features/canvas/CanvasBoard';
-import { NO_LANDED_WRITES, NO_PRESENCE } from '../../../src/features/canvas/canvasPresence';
+import { NO_PRESENCE } from '../../../src/features/canvas/canvasPresence';
 import {
   picksElements,
   reduceBoardInteraction,
@@ -93,6 +93,7 @@ interface BoardHarness {
   resolve: (index: number) => void;
   /** Places one arrange's frames the way the sidecar does, and answers. */
   answer: (index: number) => void;
+  focusFrame: (frameId: string) => void;
   select: (designIds: string[]) => void;
   interaction: () => BoardInteraction;
   /** A frame joins the open board, the way an agent's create lands. */
@@ -151,6 +152,7 @@ declare global {
   }
 }
 
+const NO_WRITES = new Map();
 const params = new URLSearchParams(location.search);
 const scheme = params.get('scheme') === 'light' ? 'light' : 'dark';
 const spacing = normalizeUiSpacing(params.get('spacing'));
@@ -599,6 +601,10 @@ function Harness() {
       setSnapshot(shown.current);
       replies[index].resolve();
     },
+    focusFrame: (frameId) => {
+      if (!board.current) throw new Error('Missing board focus handle');
+      board.current.focusFrame(frameId);
+    },
     select: (designIds) => {
       setInteraction({ mode: 'select', selectedFrameIds: designIds, interactedFrameId: null });
     },
@@ -811,7 +817,7 @@ function Harness() {
             snapshot={snapshot}
             interaction={interaction}
             presence={NO_PRESENCE}
-            writes={NO_LANDED_WRITES}
+            writes={NO_WRITES}
             readSource={readSource}
             onInteractionChange={setInteraction}
             renderPreview={renderPreview}

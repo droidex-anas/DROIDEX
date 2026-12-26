@@ -1,48 +1,13 @@
-import { createHash } from 'node:crypto';
-import { isAbsolute } from 'node:path';
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
-import type { ArtifactKind, ArtifactRecord, ProviderKind } from '@droidex/protocol';
+import type { ProviderKind } from '@droidex/protocol';
 import { workspaceKeyOf } from './LibraryMemory.js';
-import type { BotArtifactDestination, LibraryService } from './LibraryService.js';
+import type { LibraryService } from './LibraryService.js';
 import { LIBRARY_MCP_SERVER_NAME } from './libraryMcpPolicy.js';
-import {
-  LibraryAuthorizationError,
-  resolveAndReadAllowedArtifactPath,
-  URL_SCHEME_PATTERN,
-} from './librarySourcePath.js';
+import { resolveAndReadAllowedArtifactPath } from './librarySourcePath.js';
 import { isTidySession } from './memoryTidy.js';
 
 export { resolveAndReadAllowedArtifactPath };
-
-export interface BotLibrarySaveRequest {
-  appSessionId?: string;
-  requestedArtifactId?: string;
-  title: string;
-  kind?: ArtifactKind;
-  sourcePath?: string;
-  contentHash?: string;
-  tags?: string[];
-  note?: string;
-}
-
-export interface BotLibraryMcpOptions {
-  /**
-   * Authorizes one Bot `artifact_save` call after source-path containment and
-   * returns the destination passed to `LibraryService.saveArtifact`.
-   */
-  authorizeSave: (
-    request: BotLibrarySaveRequest,
-  ) => BotArtifactDestination | Promise<BotArtifactDestination>;
-  /** Optional hook run after `saveArtifact` commits so Bot can record its receipt. */
-  onSaved?: (
-    artifact: ArtifactRecord,
-    destination: BotArtifactDestination,
-    request: BotLibrarySaveRequest,
-  ) => void | Promise<void>;
-  /** Optional explicit source roots; defaults to session workspace and DROIDEX_OUTPUTS. */
-  allowedSourceRoots?: (appSessionId: string | undefined) => readonly string[];
-}
 
 interface LibrarySessionContextLookup {
   cwd?: string;
@@ -191,7 +156,6 @@ export function createLibraryMcpServer(
   sessionRef: () => string | undefined,
   lookupSession: (appSessionId: string) => LibrarySessionContextLookup | undefined,
   clientRef?: string,
-  botMode?: BotLibraryMcpOptions,
 ) {
   const tidying = isTidySession(clientRef);
   const refuseWhileTidying = () => {
@@ -223,7 +187,7 @@ export function createLibraryMcpServer(
     description:
       'Save or version a deliverable (markdown doc, table, image, file) into the DROIDEX Library. Re-saving with the same artifactId or path appends a new version.',
     inputSchema: artifactSaveShape,
-    handler: async (raw: unknown) => {
+    handler: (raw: unknown) => {
       const args = artifactSaveSchema.parse(raw);
       const rawPath = args.path?.trim();
       if (args.content === undefined && !rawPath) {
@@ -233,83 +197,14 @@ export function createLibraryMcpServer(
       const sessionOutputsDir = info.appSessionId
         ? library.getSessionContext(info.appSessionId)?.outputsDir
         : undefined;
-      const allowedRoots = (
-        botMode?.allowedSourceRoots
-          ? [...botMode.allowedSourceRoots(info.appSessionId)]
-          : [info.workspaceKey, sessionOutputsDir]
-      ).filter((root): root is string => Boolean(root?.trim()));
-
-      if (botMode && rawPath && (URL_SCHEME_PATTERN.test(rawPath) || !isAbsolute(rawPath))) {
-        throw new LibraryAuthorizationError(
-          'outside-root',
-          'Access denied: Bot artifact_save path must be an absolute local file path.',
-        );
-      }
+      const allowedRoots = [info.workspaceKey, sessionOutputsDir].filter((root): root is string =>
+        Boolean(root?.trim()),
+      );
 
       const validatedSource = rawPath
         ? resolveAndReadAllowedArtifactPath(rawPath, allowedRoots, args.content === undefined)
         : undefined;
       const content = args.content ?? validatedSource?.bytes;
-
-      if (botMode) {
-        if (args.artifactId?.trim().length === 0) {
-          throw new LibraryAuthorizationError(
-            'invalid-destination',
-            'artifactId must be a non-empty identifier when provided.',
-          );
-        }
-        const requestedArtifactId = args.artifactId?.trim();
-        let bytes: Buffer | undefined;
-        if (content !== undefined) {
-          bytes = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
-        }
-        const contentHash = bytes ? createHash('sha256').update(bytes).digest('hex') : undefined;
-        const saveRequest: BotLibrarySaveRequest = {
-          title: args.title,
-          ...(info.appSessionId !== undefined ? { appSessionId: info.appSessionId } : {}),
-          ...(requestedArtifactId !== undefined ? { requestedArtifactId } : {}),
-          ...(args.kind !== undefined ? { kind: args.kind } : {}),
-          ...(validatedSource?.sourcePath !== undefined
-            ? { sourcePath: validatedSource.sourcePath }
-            : {}),
-          ...(contentHash !== undefined ? { contentHash } : {}),
-          ...(args.tags !== undefined ? { tags: args.tags } : {}),
-          ...(args.note !== undefined ? { note: args.note } : {}),
-        };
-        const destination = await botMode.authorizeSave(saveRequest);
-        const effectiveDestination: BotArtifactDestination =
-          destination.allowedSourceRoots === undefined && validatedSource
-            ? { ...destination, allowedSourceRoots: allowedRoots }
-            : destination;
-        const artifact = library.saveArtifact(
-          {
-            id: effectiveDestination.artifactId,
-            title: args.title,
-            authorKind: 'agent',
-            botDestination: effectiveDestination,
-            ...(args.kind !== undefined ? { kind: args.kind } : {}),
-            ...(content !== undefined ? { content } : {}),
-            ...(validatedSource?.sourcePath !== undefined
-              ? { sourcePath: validatedSource.sourcePath }
-              : {}),
-            ...(info.appSessionId !== undefined ? { appSessionId: info.appSessionId } : {}),
-            ...(info.provider !== undefined ? { provider: info.provider } : {}),
-            ...(info.modelId !== undefined ? { modelId: info.modelId } : {}),
-            ...(info.sessionTitle !== undefined ? { threadTitle: info.sessionTitle } : {}),
-            ...(args.tags !== undefined ? { tags: args.tags } : {}),
-            ...(args.note !== undefined ? { note: args.note } : {}),
-          },
-          contentHash,
-        );
-        await botMode.onSaved?.(artifact, effectiveDestination, saveRequest);
-        return jsonReply({
-          saved: true,
-          id: artifact.id,
-          version: artifact.currentVersion,
-          title: artifact.title,
-          kind: artifact.kind,
-        });
-      }
 
       const artifact = library.saveArtifact({
         id: args.artifactId,
@@ -379,14 +274,6 @@ export function createLibraryMcpServer(
       );
     },
   };
-
-  if (botMode) {
-    return createSdkMcpServer({
-      name: LIBRARY_MCP_SERVER_NAME,
-      version: '1.0.0',
-      tools: [artifactSaveTool, artifactReadTool],
-    });
-  }
 
   return createSdkMcpServer({
     name: LIBRARY_MCP_SERVER_NAME,

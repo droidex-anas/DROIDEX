@@ -18,7 +18,6 @@ function skillName(args: unknown): string | undefined {
 export function SkillCard({
   event,
   output,
-  images,
   error = false,
   interrupted = false,
   running = false,
@@ -26,7 +25,6 @@ export function SkillCard({
 }: {
   event: TranscriptEvent;
   output?: string;
-  images?: string[];
   error?: boolean;
   interrupted?: boolean;
   running?: boolean;
@@ -35,7 +33,6 @@ export function SkillCard({
   const name = skillName(event.toolArgs);
   const detail = toolArgString(event.toolArgs, 'args');
   const out = output ? stripAnsi(output).trimEnd() : '';
-  const collapsible = out.length > 0 || Boolean(images?.length);
   const [open, setOpen] = useState(false);
   const expanded = open || forceOpen;
   const label = (
@@ -49,7 +46,7 @@ export function SkillCard({
     </>
   );
   const tags = interrupted && <InterruptedTag />;
-  if (!collapsible) {
+  if (!out) {
     return (
       <RowLine>
         {label}
@@ -70,7 +67,7 @@ export function SkillCard({
         {tags}
       </RowToggle>
       <RowBody open={expanded} scroll>
-        <ToolCallCard output={out} images={images} error={error} />
+        <ToolCallCard output={out} error={error} />
       </RowBody>
     </div>
   );

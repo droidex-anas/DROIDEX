@@ -22,6 +22,7 @@ import {
 import { canvasError, CanvasCommandError, storageFailure } from './canvasError.js';
 import type { CanvasRevisionHistory } from './canvasRevisionHistory.js';
 import type { CanvasWorkspace } from './CanvasWorkspace.js';
+import { hasCode, syncDirectory, writeNewFile } from './fileSystem.js';
 import type {
   CanvasCommand,
   CanvasReply,
@@ -50,8 +51,6 @@ const SOURCE_DIRECTORY = 'files';
 const IMAGES_DIRECTORY = 'images';
 const STAGING_PREFIX = '.staging-';
 const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW;
-const CREATE_FLAGS =
-  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
 
 const MISSING_ITEM = 'That library item is not available. Choose another one.';
 const DAMAGED_ITEM = 'That library item is damaged and cannot be used.';
@@ -209,7 +208,7 @@ async function listLibraryItems(query: string): Promise<LibraryItem[]> {
     if ((await lstat(root)).isSymbolicLink()) throw canvasError('storage_failed', LINKED_STORAGE);
     names = await readdir(root);
   } catch (error) {
-    if (isCode(error, 'ENOENT')) return [];
+    if (hasCode(error, 'ENOENT')) return [];
     throw storageFailure(LIST_RECOVERY, error);
   }
   const matched: SavedItem[] = [];
@@ -278,7 +277,7 @@ async function readLibraryThumbnail(itemId: string): Promise<Buffer | null> {
     if (size > MAX_THUMBNAIL_BYTES) throw canvasError('storage_failed', DAMAGED_ITEM);
     return await readInside(directory, [THUMBNAIL_FILE]);
   } catch (error) {
-    if (isCode(error, 'ENOENT')) return null;
+    if (hasCode(error, 'ENOENT')) return null;
     throw storageFailure(DAMAGED_ITEM, error);
   }
 }
@@ -300,7 +299,7 @@ async function readSavedItem(itemId: string): Promise<SavedItem | null> {
     }
     text = (await readInside(directory, [ITEM_FILE])).toString('utf8');
   } catch (error) {
-    if (isCode(error, 'ENOENT')) return null;
+    if (hasCode(error, 'ENOENT')) return null;
     throw storageFailure(DAMAGED_ITEM, error);
   }
   let value: unknown;
@@ -352,7 +351,7 @@ async function publishItem(
     try {
       await rename(staging, itemPath(saved.item.itemId));
     } catch (error) {
-      if (isCode(error, 'ENOTEMPTY') || isCode(error, 'EEXIST')) return false;
+      if (hasCode(error, 'ENOTEMPTY') || hasCode(error, 'EEXIST')) return false;
       throw error;
     }
     await syncDirectory(root);
@@ -387,13 +386,7 @@ async function writeInside(
     await mkdir(current);
     directories.add(current);
   }
-  const file = await open(join(base, ...segments), CREATE_FLAGS, 0o600);
-  try {
-    await file.writeFile(content);
-    await file.sync();
-  } finally {
-    await file.close();
-  }
+  await writeNewFile(join(base, ...segments), content);
 }
 
 /** One file below an item, refusing a link at any component on the way. */
@@ -416,18 +409,4 @@ function itemPath(itemId: string): string {
   const parsed = canvasIdentifierSchema.safeParse(itemId);
   if (!parsed.success) throw canvasError('invalid_input', MISSING_ITEM);
   return join(canvasLibraryDir(), parsed.data);
-}
-
-async function syncDirectory(path: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  const directory = await open(path, constants.O_RDONLY);
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
-}
-
-function isCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }

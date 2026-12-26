@@ -66,7 +66,6 @@ test('unobserved recycled providers and stale cleanup cannot take another sessio
   h.advance(10_000);
   providerAlive = false;
   h.setRows(rows.map((row) => ({ ...row, startedAt: 50_000 })));
-  assert.equal(await h.monitor.adoptDescendantsAsRoots('s1', 600), false);
   await h.monitor.killSession('s1');
   assert.deepEqual(h.killed, []);
 
@@ -274,7 +273,7 @@ test('the grace sweep discovers new descendants and counts process-read time', a
     },
   });
   h.monitor.track('s1', 600, () => true);
-  h.monitor.track('s1', 610, () => true, { kind: 'provisional' });
+  h.monitor.track('s1', 610, () => true, { kind: 'work' });
   await h.monitor.killSession('s1');
   assert.ok(now - 100_000 <= 3500, 'ps time is part of the grace budget');
   assert.deepEqual(
@@ -446,72 +445,6 @@ test('a replaced root cannot inherit an in-flight process table', async () => {
   h.monitor.dispose();
 });
 
-test('adopted roots survive the root that spawned them and still belong to the session', async () => {
-  const h = harness(rows);
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-
-  // What compaction does: re-root the old provider's children, then drop it.
-  await h.monitor.adoptDescendantsAsRoots('s1', 600);
-  h.monitor.untrack(600, 's1');
-  h.setRows(
-    rows
-      .filter((row) => row.pid !== 600)
-      .map((row) => (row.ppid === 600 ? { ...row, ppid: 1 } : row)),
-  );
-  await h.monitor.scan();
-
-  assert.deepEqual(
-    h.monitor.processesFor('s1').map((entry) => entry.pid),
-    [800],
-  );
-  assert.equal(h.monitor.hasProcesses('s1'), true);
-
-  await h.monitor.killSession('s1');
-  assert.deepEqual(
-    h.killed.map(([pid]) => pid),
-    [800, 700],
-  );
-});
-
-// The adopt window: the retiring provider is still tracked while its children
-// already are, so every descendant is reachable from two roots.
-const compactionRows: ProcessRecord[] = [
-  { pid: 600, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid exec' },
-  { pid: 800, ppid: 600, startedAt: 0, command: 'node /w/node_modules/.bin/vite' },
-  { pid: 900, ppid: 600, startedAt: 0, command: 'node /w/node_modules/.bin/tsc --watch' },
-];
-
-test('an adopted root is published once, and dropped rather than re-attached when its pid is recycled', async () => {
-  const h = harness(compactionRows);
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.adoptDescendantsAsRoots('s1', 600);
-  // Reachable from the retiring provider and as its own root, each pid shows once.
-  await h.monitor.scan();
-  assert.deepEqual(
-    h.monitor.processesFor('s1').map((entry) => entry.pid),
-    [800, 900],
-  );
-  h.monitor.untrack(600, 's1');
-  await h.monitor.scan();
-  assert.deepEqual(
-    h.monitor.processesFor('s1').map((entry) => entry.pid),
-    [800, 900],
-  );
-
-  // pid 800 exited and the OS handed the number to a stranger.
-  h.setRows([
-    { pid: 800, ppid: 1, startedAt: 50_000, command: '/usr/bin/someone-elses-daemon' },
-    { pid: 900, ppid: 1, startedAt: 0, command: 'node /w/node_modules/.bin/tsc --watch' },
-  ]);
-  await h.monitor.scan();
-
-  assert.deepEqual(
-    h.monitor.processesFor('s1').map((entry) => entry.pid),
-    [900],
-  );
-});
-
 test('the SIGKILL sweep skips a pid that was recycled during the grace window', async () => {
   let table: ProcessRecord[] = [...rows];
   const h = harness(rows, new Map(), {
@@ -538,14 +471,6 @@ test('the SIGKILL sweep skips a pid that was recycled during the grace window', 
   ]);
 });
 
-test('adoptDescendantsAsRoots reports failure when the process table is unreadable', async () => {
-  const h = harness(rows, new Map(), {
-    listProcesses: () => Promise.reject(new Error('ps: cannot fork')),
-  });
-  h.monitor.track('s1', 600, () => true);
-  assert.equal(await h.monitor.adoptDescendantsAsRoots('s1', 600), false);
-});
-
 test('a recycled provider root cannot attach or kill a stranger’s descendants', async () => {
   const h = harness(rows);
   h.monitor.track('s1', 600, () => true);
@@ -558,30 +483,6 @@ test('a recycled provider root cannot attach or kill a stranger’s descendants'
   assert.deepEqual(h.monitor.processesFor('s1'), []);
   await h.monitor.killSession('s1');
   assert.deepEqual(h.killed, []);
-});
-
-test('an adoption pending across session close cannot restore its roots', async () => {
-  let resolveAdoption: (table: ProcessRecord[]) => void = () => {};
-  let holdAdoption = false;
-  const h = harness(rows, new Map(), {
-    listProcesses: () => {
-      if (!holdAdoption) return Promise.resolve(rows);
-      holdAdoption = false;
-      return new Promise((resolve) => {
-        resolveAdoption = resolve;
-      });
-    },
-  });
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-  holdAdoption = true;
-  const adopting = h.monitor.adoptDescendantsAsRoots('s1', 600);
-  await h.monitor.killSession('s1');
-  resolveAdoption(rows);
-  assert.equal(await adopting, false);
-  await h.monitor.scan();
-  assert.deepEqual(h.monitor.snapshotPids(), []);
-  assert.deepEqual(h.monitor.processesFor('s1'), []);
 });
 
 test('journal changes include hidden roots and descendants and retry without UI changes', async () => {

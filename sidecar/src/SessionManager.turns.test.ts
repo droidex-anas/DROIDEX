@@ -12,7 +12,8 @@ import type * as Protocol from '@droidex/protocol';
 import type { SessionFileWatcherOptions } from './sessionFileWatcher.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
-import { deferred, openWorkspace } from './testing/canvasStorageSupport.js';
+import { openWorkspace } from './testing/canvasStorageSupport.js';
+import { deferred } from './testing/deferred.js';
 import {
   nativeSnapshot,
   nativeSuccess,

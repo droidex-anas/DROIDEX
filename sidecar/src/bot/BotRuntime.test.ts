@@ -18,9 +18,9 @@ import { persistTestSummaries } from '../testing/historyPersistenceFixture.js';
 import { createHarness, summary } from '../testing/sessionLifecycleHarness.js';
 import {
   createSessionManagerTestContext,
-  deferred,
   historicalSummary,
 } from '../testing/sessionManagerTestContext.js';
+import { deferred } from '../testing/deferred.js';
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';

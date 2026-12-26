@@ -34,39 +34,34 @@ export const SESSION_FILE_REASONING_EFFORTS: Record<ReasoningEffort, true> = {
 
 export function parseCachedSessionSummary(raw: unknown): SessionSummary | null | undefined {
   if (raw === null) return null;
-  const text = stringValue(raw);
-  if (text === undefined) return undefined;
-  try {
-    const cached = objectValue(JSON.parse(text));
-    if (!cached) return undefined;
-    const { cacheVersion, summary } = cached;
-    if (cacheVersion !== SESSION_FILE_SUMMARY_CACHE_VERSION || !isSessionSummary(summary))
-      return undefined;
-    return summary;
-  } catch {
-    return undefined;
-  }
+  const cached = readCachedSummary(raw);
+  return cached?.cacheVersion === SESSION_FILE_SUMMARY_CACHE_VERSION ? cached.summary : undefined;
 }
 
 // Upgrade a valid summary cached by an earlier DROIDEX version so retained
 // app-owned chats whose raw transcripts are gone survive a cache version bump.
 export function migrateCachedSessionSummary(raw: unknown): SessionSummary | undefined {
+  const cached = readCachedSummary(raw);
+  if (!cached) return undefined;
+  const { cacheVersion, summary } = cached;
+  return typeof cacheVersion === 'number' &&
+    Number.isSafeInteger(cacheVersion) &&
+    cacheVersion >= 1 &&
+    cacheVersion < SESSION_FILE_SUMMARY_CACHE_VERSION
+    ? summary
+    : undefined;
+}
+
+function readCachedSummary(
+  raw: unknown,
+): { cacheVersion: unknown; summary: SessionSummary } | undefined {
   const text = stringValue(raw);
   if (text === undefined) return undefined;
   try {
     const cached = objectValue(JSON.parse(text));
-    if (!cached) return undefined;
-    const { cacheVersion, summary } = cached;
-    if (
-      typeof cacheVersion !== 'number' ||
-      !Number.isSafeInteger(cacheVersion) ||
-      cacheVersion < 1 ||
-      cacheVersion >= SESSION_FILE_SUMMARY_CACHE_VERSION ||
-      !isSessionSummary(summary)
-    ) {
-      return undefined;
-    }
-    return summary;
+    return cached && isSessionSummary(cached.summary)
+      ? { cacheVersion: cached.cacheVersion, summary: cached.summary }
+      : undefined;
   } catch {
     return undefined;
   }
@@ -162,7 +157,7 @@ function optionalRecordOneOf(
   key: string,
   choices: readonly string[],
 ): boolean {
-  return optionalOneOf(value[key], choices);
+  return value[key] === undefined || oneOf(value[key], choices);
 }
 
 function isBridgeFeature(value: unknown): value is BridgeFeature {
@@ -207,10 +202,6 @@ function stringArray(value: unknown): value is string[] {
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
   return typeof value === 'string' && allowed.some((item) => item === value);
-}
-
-function optionalOneOf(value: unknown, allowed: readonly string[]): boolean {
-  return value === undefined || oneOf(value, allowed);
 }
 
 function optionalRecordKeyOf<T extends string>(

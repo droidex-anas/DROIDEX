@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import test from 'node:test';
 import { listCanvasAssets } from '../../../sidecar/src/canvas/canvasAssets.js';
 import { createCanvasCommandHandler } from '../../../sidecar/src/canvas/canvasBridge.js';
@@ -8,8 +7,6 @@ import { CanvasScopes } from '../../../sidecar/src/canvas/canvasScopes.js';
 import { CanvasWorkspace } from '../../../sidecar/src/canvas/CanvasWorkspace.js';
 import { KitPreviews } from '../../../sidecar/src/canvas/kitPreviews.js';
 import {
-  CANVAS_PNG,
-  CANVAS_PNG_ASSET_ID,
   canvasRoot,
   quietBuilds,
   scopeFor,
@@ -171,58 +168,6 @@ test('the last listener to leave stops the canvas and drops the projection', asy
   bridge.deliver({ type: 'canvas.change', change: change(5) });
   await flush();
   assert.equal(client.snapshotOf(CANVAS), null);
-});
-
-test('asset listing round trips through the renderer boundary and rejects a refused request', async (t) => {
-  const scopes = new CanvasScopes();
-  const builds = quietBuilds();
-  const root = await canvasRoot(t);
-  const workspace = await CanvasWorkspace.open(root, builds, {
-    isChatKnown: (id) => id === 'app-1',
-    isScopeActive: (id) => scopes.isScopeActive(id),
-    bindScopeCanvas: (id, canvasId) => scopes.bindScopeCanvas(id, canvasId),
-  });
-  t.after(() => workspace.close());
-  const { canvasId } = await workspace.createCanvas('app-1', 'create-assets');
-  const filePath = join(root, 'chosen.png');
-  await writeFile(filePath, CANVAS_PNG);
-  await workspace.importCanvasImage({
-    canvasId,
-    filePath,
-    digest: CANVAS_PNG_ASSET_ID,
-    width: 1,
-    height: 1,
-  });
-  const bridge = fakeCanvasBridge();
-  const client = new CanvasClient(bridge.transport);
-  const { handle } = createCanvasCommandHandler(
-    Promise.resolve(workspace),
-    scopes,
-    builds,
-    new KitPreviews(),
-    { secret: 'test-canvas-secret', list: (id) => listCanvasAssets(root, id) },
-    (event) => {
-      const serialized: Record<string, unknown> = JSON.parse(JSON.stringify(event));
-      assert.ok(isCanvasEvent(serialized));
-      bridge.deliver(serialized);
-    },
-    () => () => {},
-  );
-  const listing = client.listAssets(canvasId);
-  await handle(bridge.last('canvas.listAssets'), 'page-1');
-  assert.deepEqual(await listing, [
-    {
-      assetId: CANVAS_PNG_ASSET_ID,
-      mediaType: 'image/png',
-      byteLength: CANVAS_PNG.length,
-      width: 1,
-      height: 1,
-    },
-  ]);
-
-  const refused = assert.rejects(client.listAssets('cv_missing'), { code: 'invalid_input' });
-  await handle(bridge.last('canvas.listAssets'), 'page-1');
-  await refused;
 });
 
 test('a replayed Create keeps the current attachment in the bridge reply, pane and renderer cache', async (t) => {

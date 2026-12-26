@@ -5,6 +5,7 @@ import {
   saveCompactionTokenLimitPerModel,
 } from '../lib/compactionSettings';
 import { mergePendingModelSettings, type PendingModelSettings } from '../lib/pendingModelSettings';
+import { withoutKey } from '../lib/records';
 import { reuseUnchangedStatuses } from '../features/providers/providerIdentity';
 import {
   PROVIDER_KINDS,
@@ -224,9 +225,7 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
       if (state.pendingAutonomy[action.appSessionId]?.requestId !== action.requestId) return state;
       return {
         ...state,
-        pendingAutonomy: Object.fromEntries(
-          Object.entries(state.pendingAutonomy).filter(([id]) => id !== action.appSessionId),
-        ),
+        pendingAutonomy: withoutKey(state.pendingAutonomy, action.appSessionId),
       };
     }
 
@@ -276,9 +275,7 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
         return state;
       return {
         ...state,
-        pendingModelUpdates: Object.fromEntries(
-          Object.entries(state.pendingModelUpdates).filter(([id]) => id !== action.appSessionId),
-        ),
+        pendingModelUpdates: withoutKey(state.pendingModelUpdates, action.appSessionId),
       };
     }
 

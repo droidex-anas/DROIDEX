@@ -234,53 +234,27 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
       .map((summary) => ({ summary, progress: [] }));
   }
 
-  // The fake does not scan transcripts; tests that exercise the
-  // sessions.search command seed the results they expect back.
-  nextSearchResults: Protocol.SessionSearchResult[] = [];
-  nextIndexingIncomplete = false;
-  lastSearchQuery: string | null = null;
-
-  // Mirrors the production contract: records the query for assertions and
-  // returns nothing once the scan has been superseded.
-  searchSessions(query?: string, isStale?: () => boolean): Promise<Protocol.HistorySearchReply> {
-    this.lastSearchQuery = query ?? null;
-    return Promise.resolve({
-      results: isStale?.() ? [] : this.nextSearchResults,
-      indexingIncomplete: this.nextIndexingIncomplete,
-    });
+  // The fake does not scan transcripts.
+  searchSessions(): Promise<Protocol.HistorySearchReply> {
+    return Promise.resolve({ results: [], indexingIncomplete: false });
   }
 
-  readonly indexingIdleStates: boolean[] = [];
-
-  setIndexingIdle(isIdle: boolean): Promise<void> {
-    this.indexingIdleStates.push(isIdle);
+  setIndexingIdle(): Promise<void> {
     return Promise.resolve();
   }
 
   // The fake has no SQLite cache. Reconciles are counted no-ops because its
   // listHistoricalSessions implementation already scans the test directory.
   // Counters stay out of the recorded-call log so strict call-sequence
-  // assertions are unaffected by the boot reconcile. Tests may set a nonzero
-  // sessionFileCacheSize to characterize a previously populated cache.
+  // assertions are unaffected by the boot reconcile.
   readonly targetedReconcileCalls: SessionFileChange[][] = [];
-  sessionFileCacheSize = 0;
-  // When set, the next full reconcile throws it once, so tests can exercise
-  // the boot gate's resilience to a failed reconcile.
-  failNextReconcile: Error | null = null;
-  failNextTargetedReconcile: Error | null = null;
 
   reconcileSessionFiles(): Promise<number> {
-    const failure = this.failNextReconcile;
-    this.failNextReconcile = null;
-    if (failure) return Promise.reject(failure);
     return Promise.resolve(0);
   }
 
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number> {
     this.targetedReconcileCalls.push(changes);
-    const failure = this.failNextTargetedReconcile;
-    this.failNextTargetedReconcile = null;
-    if (failure) return Promise.reject(failure);
     return Promise.resolve(0);
   }
 

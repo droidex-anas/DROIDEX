@@ -185,7 +185,7 @@ test('only lead verification resolves the task, unblocks later orders and persis
   const { call, worker, record, service, id, open, read } = await lead(t);
   await call('resolve_task', { ...resolve, task: 'T9' }, /not in PLAN/);
   await call('resolve_task', resolve, /No worker has worked on T1/);
-  for (const summary of ['', 'no\nnewlines', 'x'.repeat(401)])
+  for (const summary of ['', 'no\nnewlines', 'x'.repeat(601)])
     await call('resolve_task', { ...resolve, summary }, /^summary:/);
   await call('start_agent', start);
   await call('resolve_task', resolve, /active worker W1 \(working\)/);

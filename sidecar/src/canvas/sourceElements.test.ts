@@ -206,6 +206,30 @@ test('a style edit writes the class that says it in place of the classes it make
   }
 });
 
+test('a style moved inline leaves the comments beside the class it replaces in place', () => {
+  const cases: { markup: string; styles: ResolvedStyle[]; changed: string }[] = [
+    {
+      markup: '<h1 title="a" // size\n className="w-4" id="b">Hi</h1>',
+      styles: [{ property: 'width', resolution: raw('321px') }],
+      changed: '<h1 title="a" // size\n id="b" style={{ width: 321 }}>Hi</h1>',
+    },
+    {
+      markup: '<h1 title="a" /* https://x.test */ className="w-4" id="b">Hi</h1>',
+      styles: [{ property: 'width', resolution: raw('321px') }],
+      changed: '<h1 title="a" /* https://x.test */ id="b" style={{ width: 321 }}>Hi</h1>',
+    },
+  ];
+  for (const { markup, styles, changed } of cases) {
+    const files = { 'main.tsx': `export default () => ${markup};\n` };
+    const mapped = onlyElement(files);
+    const first = applyElementEdit(files, mapped.elements, {
+      element: reference(mapped.element),
+      change: { kind: 'style', styles },
+    });
+    assert.deepEqual(first, { 'main.tsx': `export default () => ${changed};\n` });
+  }
+});
+
 test('a blur that would drop the rest of a filter set another way is left to the agent', () => {
   for (const [markup, reason] of [
     ['<div className="md:blur-sm">Hi</div>', /some screens, states or themes/],

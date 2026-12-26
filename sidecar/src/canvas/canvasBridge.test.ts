@@ -18,12 +18,12 @@ import {
   createFrame,
 } from '../testing/canvasBridgeSupport.js';
 import {
-  deferred,
   canvasRoot,
   observedFileSystem,
   quietBuilds,
   writeInput,
 } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { CanvasScopes } from './canvasScopes.js';
 
 test('a lost Create reply replays its durable canvas while the first commit is in flight', async (t) => {

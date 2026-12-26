@@ -5,12 +5,8 @@ import test, { type TestContext } from 'node:test';
 import { isCanvasEvent } from '@droidex/protocol/wire';
 import type { ServerEvent, CanvasCommand, RevisionSummary, SourceFiles } from '@droidex/protocol';
 import { canvasCommandHandler } from '../testing/canvasBridgeSupport.js';
-import {
-  canvasRoot,
-  deferred,
-  observedFileSystem,
-  quietBuilds,
-} from '../testing/canvasStorageSupport.js';
+import { canvasRoot, observedFileSystem, quietBuilds } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
 import { CanvasFiles, type CanvasFileSystem } from './canvasFiles.js';
 import { CanvasScopes } from './canvasScopes.js';
@@ -78,7 +74,7 @@ test('history pages committed revisions newest first with safe authors and pinne
   };
   canvas.scopes.register(agent);
   const second = await canvas.write('two', first.revisionId, { 'main.tsx': 'two' }, [], agent);
-  await workspace.arrange(scope, {
+  await workspace.frameEdits.arrange(scope, {
     mutationId: 'move',
     frames: [
       { designId, expectedLayoutVersion: 0, rect: { x: 100, y: 0, width: 720, height: 720 } },
@@ -266,7 +262,7 @@ test('a removed design refuses history and switching until Undo brings its histo
   const canvas = await harness(t);
   const { workspace, scope, canvasId, designId } = canvas;
   const revision = await canvas.write('one', null, { 'main.tsx': 'one' });
-  const { undoId } = await workspace.removeFrames(scope, 'remove', [designId]);
+  const { undoId } = await workspace.frameEdits.removeFrames(scope, 'remove', [designId]);
   const input = {
     mutationId: 'switch',
     designId,
@@ -278,7 +274,7 @@ test('a removed design refuses history and switching until Undo brings its histo
   });
   await assert.rejects(workspace.switchRevision(scope, input), { code: 'not_found' });
   assert.deepEqual(await readdir(join(canvas.root, canvasId, 'revisions')), [revision.revisionId]);
-  await workspace.undoRemoval(scope, 'undo', undoId);
+  await workspace.frameEdits.undoRemoval(scope, 'undo', undoId);
   assert.deepEqual(
     (await workspace.history.listRevisions(canvasId, designId, { limit: 50 })).map(
       (entry) => entry.revisionId,
@@ -395,14 +391,6 @@ test('history bridge validates bounded reads and authorizes switching through th
     revisionId: first.revisionId,
   });
   assert.ok(read.ok && read.reply.kind === 'source' && read.reply.files['main.tsx'] === 'one');
-  const diff = await request({
-    type: 'canvas.diffRevisions',
-    requestId: 'diff',
-    ...target,
-    from: first.revisionId,
-    to: second.revisionId,
-  });
-  assert.ok(diff.ok && diff.reply.kind === 'revisionDiff' && diff.reply.diff.files.length === 1);
   const input = {
     mutationId: 'switch',
     designId: canvas.designId,
@@ -425,11 +413,10 @@ test('history bridge validates bounded reads and authorizes switching through th
   });
   assert.ok(!invalid.ok && invalid.error.code === 'invalid_input');
   const badPath = await request({
-    type: 'canvas.diffRevisions',
+    type: 'canvas.readSource',
     requestId: 'bad-path',
     ...target,
-    from: '../escape',
-    to: second.revisionId,
+    revisionId: '../escape',
   });
   assert.ok(!badPath.ok && badPath.error.code === 'invalid_input');
   const detached = await request({

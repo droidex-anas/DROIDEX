@@ -77,6 +77,7 @@ import {
 } from './DroidRuntimeSession.js';
 import type { SteerOutcome } from './providers/session.js';
 
+const EXIT_AFTER_DISCONNECT_MS = 250;
 const ignoreError = (): void => undefined;
 
 export interface RuntimeHandlers {
@@ -176,6 +177,15 @@ interface RegisteredSession {
   askUserHandler?: ClientAskUserHandler;
   exit?: { readonly error: Error; readonly cleanExit: boolean };
   readonly exitListeners: Set<(error: Error, cleanExit: boolean) => void>;
+}
+
+function registeredSession(handlers: RuntimeHandlers): RegisteredSession {
+  return {
+    interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
+    permissionHandler: handlers.permissionHandler,
+    askUserHandler: handlers.askUserHandler,
+    exitListeners: new Set(),
+  };
 }
 
 // Multiple handles for one provider session ID can overlap (for example a
@@ -483,9 +493,13 @@ class DaemonHost {
 
   private readonly handleDisconnected = (code: number, reason: string, final: boolean) => {
     if (!final || this.closed) return;
-    this.handleCrash(
-      new Error(`Droid daemon disconnected (${String(code)}): ${reason || 'closed'}`),
-    );
+    // A daemon that died closes its channel a moment before its exit arrives, and
+    // only the exit carries the reason, so give it that moment.
+    setTimeout(() => {
+      this.handleCrash(
+        new Error(`Droid daemon disconnected (${String(code)}): ${reason || 'closed'}`),
+      );
+    }, EXIT_AFTER_DISCONNECT_MS);
   };
 
   private readonly handleNotification = ({
@@ -952,12 +966,7 @@ export class DroidRuntime implements FactoryRuntime {
     const params = createInitializeSessionParams(options);
     const host = await this.acquireHostForSession(options);
     const sessionId = randomUUID();
-    const entry: RegisteredSession = {
-      interactive: Boolean(options.permissionHandler ?? options.askUserHandler),
-      permissionHandler: options.permissionHandler,
-      askUserHandler: options.askUserHandler,
-      exitListeners: new Set(),
-    };
+    const entry = registeredSession(options);
     const isFirstHandle = host.register(sessionId, entry);
     host.endAdmission();
 
@@ -981,28 +990,14 @@ export class DroidRuntime implements FactoryRuntime {
 
       return this.attachSession(host, entry, actualSessionId, init, options.droidProfile);
     } catch (err) {
-      if (host.unregister(sessionId, entry) && !host.closed) {
-        void host
-          .closeRemoteSession(sessionId)
-          .catch(ignoreError)
-          .finally(() => {
-            this.retireHostIfEmpty(host);
-          });
-      } else {
-        this.retireHostIfEmpty(host);
-      }
+      this.abandonHandle(host, sessionId, entry);
       throw explainInitFailure(err);
     }
   }
 
   async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
     const host = await this.acquireHostForSession(handlers, sessionId);
-    const entry: RegisteredSession = {
-      interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
-      permissionHandler: handlers.permissionHandler,
-      askUserHandler: handlers.askUserHandler,
-      exitListeners: new Set(),
-    };
+    const entry = registeredSession(handlers);
     let isFirstHandle = false;
     try {
       isFirstHandle = await host.prepareLoad(sessionId, entry, () => {
@@ -1031,17 +1026,21 @@ export class DroidRuntime implements FactoryRuntime {
       host.markOpened(sessionId);
       return this.attachSession(host, entry, sessionId, init, handlers.droidProfile);
     } catch (err) {
-      if (host.unregister(sessionId, entry) && !host.closed) {
-        void host
-          .closeRemoteSession(sessionId)
-          .catch(ignoreError)
-          .finally(() => {
-            this.retireHostIfEmpty(host);
-          });
-      } else {
-        this.retireHostIfEmpty(host);
-      }
+      this.abandonHandle(host, sessionId, entry);
       throw explainInitFailure(explainLoadFailure(sessionId, err));
+    }
+  }
+
+  private abandonHandle(host: DaemonHost, sessionId: string, entry: RegisteredSession): void {
+    if (host.unregister(sessionId, entry) && !host.closed) {
+      void host
+        .closeRemoteSession(sessionId)
+        .catch(ignoreError)
+        .finally(() => {
+          this.retireHostIfEmpty(host);
+        });
+    } else {
+      this.retireHostIfEmpty(host);
     }
   }
 

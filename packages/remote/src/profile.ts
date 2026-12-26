@@ -1,5 +1,12 @@
-import { decodeBase64, encodeBase64, profileShareProof, publicKey, verifyIdentity } from './crypto';
-import type { UsageBreakdown, UsageDay } from './usage';
+import {
+  decodeBase64,
+  encodeBase64,
+  isRecord,
+  profileShareProof,
+  publicKey,
+  verifyIdentity,
+} from './crypto';
+import { calendarDay, integer, type UsageBreakdown, type UsageDay } from './usage';
 
 const RESERVED_HANDLE_PATTERN = [
   'api',
@@ -81,15 +88,15 @@ interface ProfileWire {
 }
 
 export function parsePublicProfileSnapshot(value: unknown): PublicProfileSnapshot | null {
-  if (!record(value) || value.version !== 3) return null;
+  if (!isRecord(value) || value.version !== 3) return null;
   const identity = profileIdentity(value);
   const generatedAt = dateTimestamp(value.generatedAt);
   const generatedDay = calendarDay(value.generatedDay) ? value.generatedDay : null;
-  const lifetimeTokens = count(value.lifetimeTokens);
-  const peakDayTokens = count(value.peakDayTokens);
-  const sessions = count(value.sessions);
-  const currentStreak = count(value.currentStreak);
-  const longestStreak = count(value.longestStreak);
+  const lifetimeTokens = integer(value.lifetimeTokens);
+  const peakDayTokens = integer(value.peakDayTokens);
+  const sessions = integer(value.sessions);
+  const currentStreak = integer(value.currentStreak);
+  const longestStreak = integer(value.longestStreak);
   const trackingDay = calendarDay(value.trackingDay) ? value.trackingDay : null;
   const days = activityDays(value.days);
   const harnesses = rankings(value.harnesses);
@@ -145,7 +152,11 @@ export function decodePublishedProfile(
   value: unknown,
   expectedUsername?: string,
 ): DecodedPublishedProfile | null {
-  if (!record(value) || typeof value.payload !== 'string' || typeof value.signature !== 'string') {
+  if (
+    !isRecord(value) ||
+    typeof value.payload !== 'string' ||
+    typeof value.signature !== 'string'
+  ) {
     return null;
   }
   const profile = decodeProfilePayload(value.payload);
@@ -228,8 +239,8 @@ function activityDays(value: unknown): PublicProfileSnapshot['days'] | null {
   const result: PublicProfileSnapshot['days'] = [];
   let previous = '';
   for (const item of value) {
-    if (!record(item) || !calendarDay(item.date) || item.date <= previous) return null;
-    const tokens = count(item.tokens);
+    if (!isRecord(item) || !calendarDay(item.date) || item.date <= previous) return null;
+    const tokens = integer(item.tokens);
     if (tokens === null || typeof item.tokensComplete !== 'boolean') return null;
     result.push({ date: item.date, tokens, tokensComplete: item.tokensComplete });
     previous = item.date;
@@ -241,8 +252,8 @@ function rankings(value: unknown): PublicProfileRanking[] | null {
   if (!Array.isArray(value) || value.length > 5) return null;
   const result: PublicProfileRanking[] = [];
   for (const item of value) {
-    if (!record(item) || !label(item.name, 160)) return null;
-    const sessions = count(item.sessions);
+    if (!isRecord(item) || !label(item.name, 160)) return null;
+    const sessions = integer(item.sessions);
     if (sessions === null) return null;
     result.push({ name: item.name, sessions });
   }
@@ -274,7 +285,7 @@ function toWire(profile: PublicProfileSnapshot): ProfileWire {
 }
 
 function fromWire(value: unknown): PublicProfileSnapshot | null {
-  if (!record(value) || value.v !== 3 || !wireRows(value.d, 366, 3)) return null;
+  if (!isRecord(value) || value.v !== 3 || !wireRows(value.d, 366, 3)) return null;
   if (!wireRows(value.h, 5, 2) || !wireRows(value.m, 5, 2)) return null;
   if (!unknownList(value.s) || value.s.length !== 7) return null;
   return parsePublicProfileSnapshot({
@@ -309,18 +320,8 @@ function unknownList(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
-function calendarDay(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
-function count(value: unknown): number | null {
-  return Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
-}
-
 function dateTimestamp(value: unknown): number | null {
-  const timestamp = count(value);
+  const timestamp = integer(value);
   return timestamp !== null && timestamp <= MAX_DATE_MS ? timestamp : null;
 }
 
@@ -340,8 +341,4 @@ function validSignature(value: unknown): value is string {
   } catch {
     return false;
   }
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

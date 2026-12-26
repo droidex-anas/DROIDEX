@@ -3,12 +3,8 @@ import {
   ANNOTATION_LIMITS,
   CANVAS_LIMITS,
   MAX_BUILD_DIAGNOSTICS,
-  MAX_FRAME_NAME_LENGTH,
   MAX_KIT_CAPTURE_BASE64_LENGTH,
-  MAX_REVISION_PAGE_SIZE,
-  MAX_SOURCE_FILE_BYTES,
   MAX_TILE_BASE64_LENGTH,
-  utf8ByteLength,
 } from '../constants.js';
 import {
   appSessionIdSchema,
@@ -154,12 +150,12 @@ export const kitFontFaceSchema = z.object({
   style: fontDescriptorSchema,
   weight: fontDescriptorSchema,
   unicodeRange: fontDescriptorSchema,
-  woff2: boundedStr(MAX_SOURCE_FILE_BYTES),
+  woff2: boundedStr(CANVAS_LIMITS.maxFileBytes),
 });
 
 export const libraryItemSchema = z.object({
   itemId: wireId,
-  name: boundedStr(MAX_FRAME_NAME_LENGTH),
+  name: boundedStr(CANVAS_LIMITS.maxFrameNameLength),
   sourceCanvasId: wireId,
   source: z.object({ designId: wireId, revisionId: wireId }),
   width: frameDimensionSchema,
@@ -176,7 +172,7 @@ export const ownedAssetSchema = z.object({
 });
 
 const wireSourceTreeSchema = z
-  .record(boundedStr(CANVAS_LIMITS.maxSourcePathLength), z.string().max(MAX_SOURCE_FILE_BYTES))
+  .record(boundedStr(CANVAS_LIMITS.maxSourcePathLength), z.string().max(CANVAS_LIMITS.maxFileBytes))
   .refine((tree) => Object.keys(tree).length <= CANVAS_LIMITS.maxSourceFilesPerDesign);
 
 const revisionAuthorSchema = z.discriminatedUnion('kind', [
@@ -202,29 +198,6 @@ export const revisionSummarySchema = z.discriminatedUnion('state', [
     buildStatus: z.enum(['ready', 'failed', 'building', 'unbuilt']),
   }),
 ]);
-
-const diffFileSchema = z.object({
-  path: boundedStr(CANVAS_LIMITS.maxSourcePathLength),
-  diff: z.string().max(CANVAS_LIMITS.maxRevisionDiffBytes),
-  truncated: z.boolean(),
-  kind: z.enum(['added', 'removed', 'modified']),
-});
-
-export const revisionDiffSchema = z.object({
-  from: wireId,
-  to: wireId,
-  files: z
-    .array(diffFileSchema)
-    .max(CANVAS_LIMITS.maxSourceFilesPerDesign * 2)
-    .refine((files) => {
-      let bytes = 0;
-      for (const file of files) {
-        bytes += utf8ByteLength(file.diff);
-        if (bytes > CANVAS_LIMITS.maxRevisionDiffBytes) return false;
-      }
-      return true;
-    }),
-});
 
 export const editTokenSchema = z.union([
   z.object({ name: tokenNameSchema, value: tokenValueSchema }).strict(),
@@ -282,9 +255,8 @@ export const canvasReplySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('source'), files: wireSourceTreeSchema }),
   z.object({
     kind: z.literal('revisions'),
-    revisions: z.array(revisionSummarySchema).max(MAX_REVISION_PAGE_SIZE),
+    revisions: z.array(revisionSummarySchema).max(CANVAS_LIMITS.maxRevisionPageSize),
   }),
-  z.object({ kind: z.literal('revisionDiff'), diff: revisionDiffSchema }),
   z.object({ kind: z.literal('designSystems'), systems: z.array(kitSummarySchema) }),
   z.object({ kind: z.literal('designSystem'), system: kitDocumentSchema }),
   z.object({ kind: z.literal('designSystemVersionContent'), content: kitVersionContentSchema }),

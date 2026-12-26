@@ -4,13 +4,12 @@ import { comparablePath } from './pathComparison';
 import { activeSessionCwds } from './sessions';
 import { sessionWorkingDirectoryForSource } from './sessionWorkingDirectory';
 import { utilityTerminalCwds } from './utilityPanel';
+import { pathWithin } from './workspaces';
 import type { GitWorktree } from '../types/vcs';
 import type { AppState } from '../hooks/useStore';
 
 function pathInside(root: string, path: string): boolean {
-  const comparableRoot = comparablePath(root);
-  const comparable = comparablePath(path);
-  return comparable === comparableRoot || comparable.startsWith(`${comparableRoot}/`);
+  return pathWithin(comparablePath(path), comparablePath(root));
 }
 
 type TabPage = AppState['tabStrip']['tabs'][number]['page'];
@@ -28,11 +27,11 @@ export function cleanupActiveCwds(
   // Every draft page still parked anywhere in the strip is uncommitted user
   // intent: focusing away from it must not drop its checkout's cleanup claim.
   const parkedDraftCwds = state.tabStrip.tabs.flatMap((tab) => draftCwds(tab.page));
-  const transcripts = new Map(Object.entries(state.transcripts));
+  const transcripts: Partial<AppState['transcripts']> = state.transcripts;
   const inferredCwds = new Map<string, string>();
   const sessions = Object.values(state.sessions).map((session) => {
     inferredCwds.set(session.appSessionId, session.cwd);
-    const transcript = transcripts.get(session.appSessionId);
+    const transcript = transcripts[session.appSessionId];
     if (!transcript || transcript.length === 0) return session;
     const repository = repositories.find(
       (candidate) =>

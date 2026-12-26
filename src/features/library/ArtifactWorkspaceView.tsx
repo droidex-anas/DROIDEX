@@ -1,7 +1,7 @@
 // Full-bleed workspace viewer/editor for any Library artifact.
 // Fills the Library page, or an ArtifactViewerDialog over a chat or a Project.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
 import {
   Picture,
   Archive,
@@ -32,6 +32,7 @@ import { canvasClient, reportPreview } from '../canvas/canvasClient';
 import { coverRevision, useCanvasCover } from '../canvas/canvasCovers';
 import { DesignPreview } from '../canvas/DesignPreview';
 import { useCanvases } from '../canvas/useCanvases';
+import { useFitScale } from '../canvas/systemDocument/useFitScale';
 import { useOpenCanvas } from '../canvas/useOpenCanvas';
 import { DocPageSkeleton } from '../../components/documents/DocPage';
 import { PreviewBusyChip, PreviewProblem } from '../../components/files/PreviewStatus';
@@ -52,6 +53,7 @@ import {
 } from './libraryFormat';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { DocStudioView } from './DocStudioView';
+import { reportFailure } from './reportFailure';
 import { SheetStudioView } from './SheetStudioView';
 import { useLibraryObjectUrl } from './useLibrary';
 import { WorkbookPreview } from './WorkbookPreview';
@@ -360,7 +362,7 @@ function MediaArtifactView({
             <Menu.Item
               icon={artifact.pinned ? PinOff : Pin}
               onSelect={() => {
-                void onUpdate({ id: artifact.id, pinned: !artifact.pinned });
+                reportFailure(onUpdate({ id: artifact.id, pinned: !artifact.pinned }));
               }}
             >
               {artifact.pinned ? 'Unpin' : 'Pin to top'}
@@ -379,7 +381,7 @@ function MediaArtifactView({
             <Menu.Item
               icon={artifact.archived ? ArchiveRestore : Archive}
               onSelect={() => {
-                void onUpdate({ id: artifact.id, archived: !artifact.archived });
+                reportFailure(onUpdate({ id: artifact.id, archived: !artifact.archived }));
               }}
             >
               {artifact.archived ? 'Restore from archive' : 'Archive'}
@@ -414,7 +416,7 @@ function MediaArtifactView({
               variant="danger"
               size="sm"
               onClick={() => {
-                void onDelete(artifact.id).then(onBack);
+                reportFailure(onDelete(artifact.id).then(onBack));
               }}
             >
               Delete
@@ -505,21 +507,6 @@ function DesignFullStage({
   const { openCanvas, startCanvasChat } = useOpenCanvas();
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const [stageWidth, setStageWidth] = useState(0);
-
-  useLayoutEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const measure = () => {
-      setStageWidth(el.clientWidth);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
 
   const readArtifact = useCallback(
     (cId: string, designId: string, revisionId: string) =>
@@ -533,7 +520,7 @@ function DesignFullStage({
 
   const naturalWidth = Math.max(320, frame?.rect.width ?? 1280);
   const naturalHeight = Math.max(240, frame?.rect.height ?? 800);
-  const fitScale = stageWidth > 0 ? Math.min(1, stageWidth / naturalWidth) : 1;
+  const fitScale = useFitScale(stageRef, naturalWidth) || 1;
   const scaledHeight = Math.max(240, Math.round(naturalHeight * fitScale));
 
   const matchedBoard =

@@ -160,7 +160,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
   const commitRef = useRef<HTMLButtonElement>(null);
   const prRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const seen = useRef<Set<string>>(new Set());
   // Last scope-fallback dispatched for the in-flight focus request, so a
@@ -721,7 +720,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           )}
         </AnimatePresence>
 
-        <div ref={scrollRef} className="review-diff-scroll min-h-0 min-w-0 flex-1">
+        <div className="review-diff-scroll min-h-0 min-w-0 flex-1">
           {detachedFocus ? (
             <DetachedFocusPane
               focus={detachedFocus}

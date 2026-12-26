@@ -103,15 +103,9 @@ function missionTimestamps(
   return { createdAt, updatedAt };
 }
 
-export function loadMissionControlSession(dir: string): HistoricalSession & {
-  state: StoredMissionState;
-  features: BridgeFeature[];
-  storedProgress: StoredProgressEntry[];
-} {
+function loadMissionControlSession(dir: string): HistoricalSession {
   const state = readMissionState(dir);
-  const storedProgress = readProgress(join(dir, 'progress_log.jsonl'));
-  const progress = storedProgress.map(publicProgressEntry);
-  const features = readFeatures(join(dir, 'features.json'));
+  const progress = readMissionProgress(dir).map(publicProgressEntry);
   const dirId = basename(dir);
   const providerSessionId = missionSessionId(state, dir);
   const firstProgressTitle = progress.find((p) => p.title)?.title;
@@ -138,7 +132,7 @@ export function loadMissionControlSession(dir: string): HistoricalSession & {
       ...modelSettings,
       autonomy: modelSettings.autonomy ?? 'medium',
       phase: STATE_TO_PHASE[state.state ?? ''] ?? 'paused',
-      features,
+      features: readFeatures(join(dir, 'features.json')),
       tokensIn: 0,
       tokensOut: 0,
       contextTokens: 0,
@@ -146,9 +140,6 @@ export function loadMissionControlSession(dir: string): HistoricalSession & {
       updatedAt,
     },
     progress,
-    storedProgress,
-    state,
-    features,
   };
 }
 
@@ -172,7 +163,8 @@ function readMissionModelSettings(dir: string): FactoryDefaults {
   };
 }
 
-function readProgress(path: string): StoredProgressEntry[] {
+export function readMissionProgress(dir: string): StoredProgressEntry[] {
+  const path = join(dir, 'progress_log.jsonl');
   if (!existsSync(path)) return [];
   return readJsonLines<Record<string, unknown>>(path).map((entry) => {
     const handoff = objectValue(entry.handoff);

@@ -198,11 +198,7 @@ test('plain restore resolves aliases, records in order, and emits replace teleme
 
   assert.deepEqual(calls, [
     ['app-1', 'provider-current'],
-    [
-      'app-1',
-      ['provider-old', 'provider-current'],
-      { cursor: undefined, includePullRequestUpdates: true },
-    ],
+    ['app-1', ['provider-old', 'provider-current'], { includePullRequestUpdates: true }],
   ]);
   assert.deepEqual(
     harness.recorded.map((event) => [event.id, event.appSessionId]),
@@ -371,14 +367,7 @@ test('child history loads a canonical replace batch and reports replay failures 
       transcriptWindow: async (appSessionId, chain, options) => {
         assert.deepEqual(
           [appSessionId, chain, options],
-          [
-            'app-1',
-            ['child-old', 'child-provider'],
-            Object.assign(
-              Object.defineProperty({}, 'cursor', { enumerable: true, value: undefined }),
-              { role: 'worker' },
-            ),
-          ],
+          ['app-1', ['child-old', 'child-provider'], { role: 'worker' }],
         );
         if (fail) throw new Error('not flushed');
         return { events, olderCursor: 'v2:0:1:0' };

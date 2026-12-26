@@ -19,7 +19,6 @@ export interface SessionTimelineHarnessOptions {
   useProductionLoaders?: boolean;
   onRecordEvent?: (event: TranscriptEvent) => void;
   streamingCoalesceMs?: number;
-  streamingCoalesceMaxBytes?: number;
   liveSessionFile?: (providerSessionId: string) => string | undefined;
 }
 
@@ -71,9 +70,6 @@ export function createSessionTimelineHarness(options: SessionTimelineHarnessOpti
     ...(options.liveSessionFile ? { liveSessionFile: options.liveSessionFile } : {}),
     ...(options.streamingCoalesceMs !== undefined
       ? { streamingCoalesceMs: options.streamingCoalesceMs }
-      : {}),
-    ...(options.streamingCoalesceMaxBytes !== undefined
-      ? { streamingCoalesceMaxBytes: options.streamingCoalesceMaxBytes }
       : {}),
   });
   return { emitted, errors, recorded, timeline, trace };

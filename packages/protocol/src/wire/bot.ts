@@ -819,20 +819,3 @@ export const botServerEventTable = {
   'bot.batch': botBatchSchema,
   'bot.chat.live': botChatLiveSchema,
 };
-
-export const botServerEventSchema = z.union([
-  botServerEventTable['bot.snapshot'],
-  botServerEventTable['bot.home.page'],
-  botServerEventTable['bot.home.queued'],
-  botServerEventTable['bot.home.settings'],
-  botServerEventTable['bot.activity.rows'],
-  botServerEventTable['bot.activity.detail'],
-  botServerEventTable['bot.files.rows'],
-  botServerEventTable['bot.files.opened'],
-  botServerEventTable['bot.chat.page'],
-  botServerEventTable['bot.chat.settings'],
-  botServerEventTable['bot.decision.settled'],
-  botServerEventTable['bot.result'],
-  botServerEventTable['bot.batch'],
-  botServerEventTable['bot.chat.live'],
-]);

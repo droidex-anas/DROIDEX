@@ -19,9 +19,8 @@ import {
   runComparison,
   runGateSuite,
 } from './abRunner.js';
-import { runSoak, sessionSwitchTick } from './lifecycle.js';
+import { runScenario } from './lifecycle.js';
 import { renderReportMarkdown } from './report.js';
-import { runReplay } from './runner.js';
 import { PERF_SCENARIOS, resolveScenario, SKIPPED_PERF_SCENARIOS } from './scenario.js';
 
 interface CliOptions {
@@ -137,14 +136,7 @@ async function main(): Promise<void> {
     options.seed === undefined ? {} : { seed: options.seed },
   );
   console.log(`Running perf replay scenario "${spec.name}" (seed ${String(spec.seed)})...`);
-  let report;
-  if (spec.kind === 'soak') {
-    report = await runSoak(spec);
-  } else if (spec.kind === 'session-switch') {
-    report = await runReplay({ spec, onWaitTick: sessionSwitchTick(spec) });
-  } else {
-    report = await runReplay({ spec });
-  }
+  const report = await runScenario(spec);
   const jsonPath = join(options.outDir, `${spec.name}.json`);
   writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`);
   writeFileSync(join(options.outDir, `${spec.name}.md`), renderReportMarkdown(report));

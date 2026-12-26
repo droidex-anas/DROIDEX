@@ -156,11 +156,11 @@ function normalizeAppBlockHeight(value: number): number {
 function appBridgeMessageMatches(
   data: unknown,
   instanceId: string,
-  bridgeToken?: string,
+  bridgeToken: string,
 ): data is Record<string, unknown> {
   if (typeof data !== 'object' || data === null) return false;
   if (!('instanceId' in data) || data.instanceId !== instanceId) return false;
-  return bridgeToken === undefined || ('bridgeToken' in data && data.bridgeToken === bridgeToken);
+  return 'bridgeToken' in data && data.bridgeToken === bridgeToken;
 }
 
 export function appBlockErrorFromMessage(
@@ -196,11 +196,7 @@ export function appBlockStartupTransition(
   return { state };
 }
 
-export function appBlockReadyFromMessage(
-  data: unknown,
-  instanceId: string,
-  bridgeToken: string,
-): boolean {
+function appBlockReadyFromMessage(data: unknown, instanceId: string, bridgeToken: string): boolean {
   return (
     appBridgeMessageMatches(data, instanceId, bridgeToken) &&
     'type' in data &&
@@ -242,7 +238,7 @@ export function appBlockPrompt(words: unknown): string | undefined {
 export function appBlockHeightFromMessage(
   data: unknown,
   instanceId: string,
-  bridgeToken?: string,
+  bridgeToken: string,
 ): number | undefined {
   if (!appBridgeMessageMatches(data, instanceId, bridgeToken)) return undefined;
   if (!('type' in data) || data.type !== 'droidex:app-height') return undefined;
@@ -255,7 +251,7 @@ export function appBlockHeightFromMessage(
 export function appBlockMathRequestFromMessage(
   data: unknown,
   instanceId: string,
-  bridgeToken?: string,
+  bridgeToken: string,
 ): AppBlockMathRequest | undefined {
   if (!appBridgeMessageMatches(data, instanceId, bridgeToken)) return undefined;
   if (!('type' in data) || data.type !== 'droidex:render-math') return undefined;

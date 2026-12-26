@@ -91,43 +91,30 @@ export function rememberScrollMarginPx(scroll: HTMLElement, marginPx: number): v
   }
 }
 
+// Reads the padding of the list's frame. A margin already measured stays.
+function readFramePadding(scroll: HTMLElement): void {
+  if (scroll.clientHeight <= 0 || typeof getComputedStyle !== 'function') return;
+  const frame = scroll.firstElementChild;
+  if (!(frame instanceof HTMLElement)) return;
+  const style = getComputedStyle(frame);
+  const top = parseFloat(style.paddingTop);
+  const bottom = parseFloat(style.paddingBottom);
+  if (bottom >= 0) scrollBottomPaddingByElement.set(scroll, Math.round(bottom));
+  if (top > 0 && !scrollMarginByElement.has(scroll)) {
+    scrollMarginByElement.set(scroll, Math.round(top));
+  }
+}
+
 export function initialScrollMarginGuess(scroll: HTMLElement | null): number {
   if (!scroll) return 0;
-  const cached = scrollMarginByElement.get(scroll);
-  if (cached !== undefined) return cached;
-  if (scroll.clientHeight <= 0) return 0;
-  const frame = scroll.firstElementChild;
-  if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
-    const style = getComputedStyle(frame);
-    const paddingTop = parseFloat(style.paddingTop);
-    const paddingBottom = parseFloat(style.paddingBottom);
-    if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
-      scrollBottomPaddingByElement.set(scroll, Math.round(paddingBottom));
-    }
-    if (Number.isFinite(paddingTop) && paddingTop > 0) {
-      const rounded = Math.round(paddingTop);
-      scrollMarginByElement.set(scroll, rounded);
-      return rounded;
-    }
-  }
-  return 0;
+  if (!scrollMarginByElement.has(scroll)) readFramePadding(scroll);
+  return scrollMarginByElement.get(scroll) ?? 0;
 }
 
 export function initialScrollBottomPaddingGuess(scroll: HTMLElement | null): number {
   if (!scroll) return 0;
-  const cached = scrollBottomPaddingByElement.get(scroll);
-  if (cached !== undefined) return cached;
-  if (scroll.clientHeight <= 0) return 0;
-  const frame = scroll.firstElementChild;
-  if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
-    const paddingBottom = parseFloat(getComputedStyle(frame).paddingBottom);
-    if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
-      const rounded = Math.round(paddingBottom);
-      scrollBottomPaddingByElement.set(scroll, rounded);
-      return rounded;
-    }
-  }
-  return 0;
+  if (!scrollBottomPaddingByElement.has(scroll)) readFramePadding(scroll);
+  return scrollBottomPaddingByElement.get(scroll) ?? 0;
 }
 
 export function estimatedListEndOffset(

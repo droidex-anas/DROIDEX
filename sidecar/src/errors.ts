@@ -2,6 +2,10 @@ export function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+export function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 // A user Stop/interrupt makes the SDK stream throw (a cancellation message or an
 // AbortError). That is a deliberate stop, not a failure, so callers must settle
 // quietly instead of surfacing it as an error.

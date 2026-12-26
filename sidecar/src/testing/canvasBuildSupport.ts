@@ -34,7 +34,8 @@ import type {
   WriteReceipt,
 } from '@droidex/protocol';
 import type { CanvasScope } from '../canvas/canvasScopes.js';
-import { deferred, observedFileSystem, writeInput } from './canvasStorageSupport.js';
+import { observedFileSystem, writeInput } from './canvasStorageSupport.js';
+import { deferred } from './deferred.js';
 
 /** The message a `failed` compile reports, so a suite can assert on it. */
 export const COMPILE_FAILED = 'The design did not compile.';

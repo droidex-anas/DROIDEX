@@ -10,21 +10,20 @@ import { toast } from '../../lib/toast';
 import { isBoardEditor } from './boardKeys';
 import { canvasClient } from './canvasClient';
 import { AUTO_DESIGN_SYSTEM, designSystemChoice } from './designSystemChoices';
-import type {
-  CanvasFrame,
-  CreateFramesInput,
-  CreateFramesResult,
-  DesignSystemRef,
-  FigmaImport,
-  OwnedAsset,
+import {
+  CANVAS_LIMITS,
+  type CanvasFrame,
+  type CreateFramesInput,
+  type CreateFramesResult,
+  type DesignSystemRef,
+  type FigmaImport,
+  type OwnedAsset,
 } from '@droidex/protocol';
 
 const SVG_ROOT =
   /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?<svg[\s/>]/i;
 const PASTED_NAME = 'Pasted SVG';
 const FIGMA_LINK = /^https:\/\/(?:www\.)?figma\.com\/(?:design|file|proto)\/\S+$/;
-// The sidecar's CANVAS_LIMITS.maxFrameNameLength.
-const MAX_NAME_LENGTH = 120;
 const KEPT_AS_IMAGE = {
   too_large: 'is too large to edit as source',
   stylesheet: 'styles its shapes with CSS rules that can’t be written onto them',
@@ -47,7 +46,7 @@ function pastedSvg(clipboard: {
     const name = file.name
       .replace(/\.svg$/i, '')
       .trim()
-      .slice(0, MAX_NAME_LENGTH);
+      .slice(0, CANVAS_LIMITS.maxFrameNameLength);
     return { name: name || PASTED_NAME, markup: () => file.text() };
   }
   for (const type of ['image/svg+xml', 'text/plain']) {
@@ -163,7 +162,7 @@ export async function placeFigmaFrame(
     ...(board.beside ? { placeBeside: { designId: board.beside.designId } } : {}),
     frames: [
       {
-        name: figma.root.name.trim().slice(0, MAX_NAME_LENGTH) || 'Figma frame',
+        name: figma.root.name.trim().slice(0, CANVAS_LIMITS.maxFrameNameLength) || 'Figma frame',
         width: figma.root.width,
         height: figma.root.height,
         designSystem: board.designSystem,

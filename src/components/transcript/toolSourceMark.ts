@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 
 import { bridge } from '../../lib/bridge';
 import { listMcpServers } from '../../lib/commands';
@@ -13,16 +13,25 @@ import type { McpServerInfo } from '@droidex/protocol';
 // an HTTP/SSE server is recognised by the favicon of its host, and everything
 // else keeps the written-out source name the row already shows.
 //
-// Reading the catalog costs the sidecar a Droid session, so it is asked for
-// once for the whole app and kept here. Resolving a source is then a map
-// lookup, memoised per source string, so rendering a transcript never asks.
+// Reading a catalog costs the sidecar a Droid session, so it is asked for once
+// per workspace, when a row first has a source to mark, and kept here. Resolving
+// a source is then a map lookup, memoised per source string, so rendering a
+// transcript never asks.
 
 const hostsBySource = new Map<string, string>();
 const marks = new Map<string, LinkPresentation | null>();
 const listeners = new Set<() => void>();
-// The workspace whose catalog was last asked for; null until the first ask.
-let requestedCwd: string | undefined | null = null;
-let requestId = '';
+// The workspace of the feed on screen, and the catalog last asked for.
+let feedCwd: string | undefined;
+let requested: { id: string; cwd: string | undefined } | null = null;
+// A server can also change in a config file, which nothing reports, so a kept
+// catalog is read again after a while.
+const CATALOG_MAX_AGE_MS = 10 * 60_000;
+const catalogs = new Map<
+  string | undefined,
+  { servers: readonly McpServerInfo[]; readAt: number }
+>();
+let rowsWithSource = 0;
 
 // Rows see the readable form of `mcp__<server>__<tool>` that `humanizeToolName`
 // produces, so server names are matched in that form rather than raw.
@@ -61,20 +70,25 @@ function recordMcpCatalog(servers: readonly McpServerInfo[]): void {
   for (const listener of listeners) listener();
 }
 
-function requestCatalog(cwd?: string): void {
-  if (requestedCwd === null) {
+function requestCatalog(): void {
+  if (requested === null) {
     // Every catalog counts, including the ones the MCP settings screen asks
     // for, so a server added there earns its mark without a second round
     // trip; only an answer to an earlier request of ours is stale.
     bridge.subscribe((event) => {
       if (event.type !== 'mcp.catalog') return;
-      if (event.requestId.startsWith('tool-marks-') && event.requestId !== requestId) return;
+      if (event.requestId === requested?.id)
+        catalogs.set(requested.cwd, { servers: event.servers, readAt: Date.now() });
+      else if (event.requestId.startsWith('tool-marks-')) return;
+      // The settings screen may have changed a server the kept catalogs list.
+      else catalogs.clear();
       recordMcpCatalog(event.servers);
     });
-  } else if (requestedCwd === cwd) return;
-  requestedCwd = cwd;
-  requestId = `tool-marks-${Date.now().toString(36)}`;
-  listMcpServers(requestId, cwd);
+  } else if (requested.cwd === feedCwd) return;
+  requested = { id: `tool-marks-${Date.now().toString(36)}`, cwd: feedCwd };
+  const kept = catalogs.get(feedCwd);
+  if (kept && Date.now() - kept.readAt < CATALOG_MAX_AGE_MS) recordMcpCatalog(kept.servers);
+  else listMcpServers(requested.id, feedCwd);
 }
 
 /**
@@ -83,10 +97,13 @@ function requestCatalog(cwd?: string): void {
  * another repo may point at another host.
  */
 export function useToolMarkCatalog(cwd: string | undefined): void {
-  // A layout effect runs before the rows' passive subscriptions, so the
-  // workspace request is the one they find already made.
+  // A layout effect runs before the rows' passive subscriptions, so they ask
+  // for this workspace; rows that stay mounted do not subscribe again.
   useLayoutEffect(() => {
-    requestCatalog(cwd);
+    feedCwd = cwd;
+  }, [cwd]);
+  useEffect(() => {
+    if (rowsWithSource > 0) requestCatalog();
   }, [cwd]);
 }
 
@@ -114,10 +131,15 @@ function subscribe(listener: () => void): () => void {
 
 // A row with no MCP source has no mark to wait for, and must not make the app
 // ask for a catalog it would never read. A row outside any feed (a preview)
-// asks once, for the user-level catalog; feeds ask for their own workspace.
+// asks for the user-level catalog.
 function subscribeAndRequestCatalog(listener: () => void): () => void {
-  if (requestedCwd === null) requestCatalog();
-  return subscribe(listener);
+  rowsWithSource += 1;
+  requestCatalog();
+  const unsubscribe = subscribe(listener);
+  return () => {
+    rowsWithSource -= 1;
+    unsubscribe();
+  };
 }
 
 export function useToolSourceMark(source: string | undefined): LinkPresentation | null {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
-import { transcriptForVisibleSession } from '../lib/childSessions';
+import { transcriptEventIsVisible } from '../lib/childSessions';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 import { buildGroupedFeed, type GroupedFeedOptions } from './chatFeedTurns';
@@ -111,10 +111,11 @@ function assertMatchesFullBuild(
   projection: ChatFeedProjection,
   projectorInput: ChatFeedProjectorInput,
 ): void {
-  const visible = transcriptForVisibleSession(
-    projectorInput.allTranscript,
-    projectorInput.childSessionId,
-  ).filter((event) => !projectorInput.hideEvent?.(event));
+  const visible = projectorInput.allTranscript.filter(
+    (event) =>
+      transcriptEventIsVisible(event, projectorInput.childSessionId) &&
+      !projectorInput.hideEvent?.(event),
+  );
   const feed = buildGroupedFeed(visible, projectorInput.pending, projectorInput.options);
   assert.deepEqual(projection.visibleTranscript, visible);
   assert.deepEqual(projection.feedItems, feed);

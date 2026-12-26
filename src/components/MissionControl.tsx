@@ -55,7 +55,6 @@ function ChatArea({
   onOpenDiff,
   onOpenChildSession,
   streamingTextEvent,
-  big,
 }: {
   events: TranscriptEvent[];
   // The transcript's projected rows; used only while the display cap is off,
@@ -67,7 +66,6 @@ function ChatArea({
   onOpenDiff?: (c: FileChange) => void;
   onOpenChildSession?: (childSessionId: string | null) => void;
   streamingTextEvent?: TranscriptEvent;
-  big?: boolean;
 }) {
   const toolActivity = useStoreSelector((state) => state.toolActivity);
   const { scrollRef, followLatest } = useFollowLatest();
@@ -81,7 +79,7 @@ function ChatArea({
       ref={scrollRef}
       className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-8 py-7"
     >
-      <div className={`mx-auto min-w-0 ${big ? 'max-w-3xl' : 'max-w-2xl'}`}>
+      <div className="mx-auto min-w-0 max-w-2xl">
         {hidden > 0 && (
           <div className="mb-4 text-center text-caption text-pretty tabular-nums text-muted">
             Showing latest {renderEvents.length.toLocaleString()} of{' '}

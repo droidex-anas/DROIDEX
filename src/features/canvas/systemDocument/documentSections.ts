@@ -15,7 +15,6 @@ import type { PreviewMode } from '../PreviewModeToggle';
 import { modeValue } from './specimenStyle';
 
 export type DocumentItem = DocumentSection['items'][number];
-export type SectionKind = DocumentSection['kind'];
 export type DraftMark = 'added' | 'changed' | 'removed';
 
 // Ids never contain a colon, so a token key cannot name a section or item.

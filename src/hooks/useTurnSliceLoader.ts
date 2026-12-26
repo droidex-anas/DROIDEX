@@ -85,6 +85,12 @@ function rangeCovered(
   return true;
 }
 
+function clearTimer(timerRef: RefObject<ReturnType<typeof setTimeout> | null>): void {
+  if (timerRef.current === null) return;
+  clearTimeout(timerRef.current);
+  timerRef.current = null;
+}
+
 export function useTurnSliceLoader({
   appSessionId,
   enabled,
@@ -136,27 +142,6 @@ export function useTurnSliceLoader({
     latestRef.current = { appSessionId, enabled, turnHistory, feedItems };
   });
 
-  const clearDebounce = useCallback(() => {
-    if (debounceTimerRef.current !== null) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-  }, []);
-
-  const clearRetry = useCallback(() => {
-    if (retryTimerRef.current !== null) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-  }, []);
-
-  const clearExpiry = useCallback(() => {
-    if (expiryTimerRef.current !== null) {
-      clearTimeout(expiryTimerRef.current);
-      expiryTimerRef.current = null;
-    }
-  }, []);
-
   const scheduleExpiryRef = useRef<() => void>(() => undefined);
 
   const pruneInFlight = useCallback(
@@ -177,10 +162,10 @@ export function useTurnSliceLoader({
         kept.push(entry);
       }
       inFlightRef.current = kept;
-      if (kept.length === 0) clearExpiry();
+      if (kept.length === 0) clearTimer(expiryTimerRef);
       return expired;
     },
-    [clearExpiry],
+    [],
   );
 
   const markSliceExhausted = useCallback(
@@ -197,7 +182,7 @@ export function useTurnSliceLoader({
   );
 
   const scheduleExpiryCheck = useCallback(() => {
-    clearExpiry();
+    clearTimer(expiryTimerRef);
     if (inFlightRef.current.length === 0) return;
     const now = Date.now();
     let earliestRemaining = IN_FLIGHT_TIMEOUT_MS;
@@ -232,7 +217,7 @@ export function useTurnSliceLoader({
       },
       Math.max(1, earliestRemaining),
     );
-  }, [clearExpiry, markSliceExhausted, pruneInFlight]);
+  }, [markSliceExhausted, pruneInFlight]);
 
   useLayoutEffect(() => {
     scheduleExpiryRef.current = scheduleExpiryCheck;
@@ -244,16 +229,18 @@ export function useTurnSliceLoader({
     exhaustedRangesRef.current.clear();
     pendingOlderTargetRef.current = null;
     lastRefreshedOutlineRef.current = null;
-    clearRetry();
+    clearTimer(retryTimerRef);
     updateOlderSliceStatus('idle');
     setSliceLoadFailed(false);
-    return clearRetry;
-  }, [appSessionId, clearRetry, turnHistory?.outline, updateOlderSliceStatus]);
+    return () => {
+      clearTimer(retryTimerRef);
+    };
+  }, [appSessionId, turnHistory?.outline, updateOlderSliceStatus]);
 
   // Reset pending timers and prune settled/stale in-flight entries on session
   // switch, hydration update, or unmount.
   useEffect(() => {
-    clearDebounce();
+    clearTimer(debounceTimerRef);
     pruneInFlight(appSessionId, turnHistory);
     if (!appSessionId || !turnHistory) {
       exhaustedRangesRef.current.clear();
@@ -284,13 +271,11 @@ export function useTurnSliceLoader({
     }
     if (inFlightRef.current.length > 0) scheduleExpiryCheck();
     return () => {
-      clearDebounce();
-      clearExpiry();
+      clearTimer(debounceTimerRef);
+      clearTimer(expiryTimerRef);
     };
   }, [
     appSessionId,
-    clearDebounce,
-    clearExpiry,
     pruneInFlight,
     scheduleExpiryCheck,
     turnHistory?.hydrationVersion,
@@ -313,21 +298,13 @@ export function useTurnSliceLoader({
     pendingOlderTargetRef.current = null;
     retryAttemptsRef.current.clear();
     exhaustedRangesRef.current.clear();
-    clearDebounce();
-    clearRetry();
-    clearExpiry();
+    clearTimer(debounceTimerRef);
+    clearTimer(retryTimerRef);
+    clearTimer(expiryTimerRef);
     updateOlderSliceStatus('idle');
     setSliceLoadFailed(false);
     loadSessionHistory(appSessionId);
-  }, [
-    appSessionId,
-    clearDebounce,
-    clearExpiry,
-    clearRetry,
-    enabled,
-    staleOutlineSeq,
-    updateOlderSliceStatus,
-  ]);
+  }, [appSessionId, enabled, staleOutlineSeq, updateOlderSliceStatus]);
 
   // Settle and schedule a bounded retry immediately when the sidecar reports
   // a slice error instead of waiting for IN_FLIGHT_TIMEOUT_MS.
@@ -339,7 +316,7 @@ export function useTurnSliceLoader({
       (entry) =>
         entry.appSessionId !== appSessionId || !rangesOverlap(entry.range, failed.turnRange),
     );
-    if (inFlightRef.current.length === 0) clearExpiry();
+    if (inFlightRef.current.length === 0) clearTimer(expiryTimerRef);
     const key = sliceKey(appSessionId, failed.turnRange);
     const attempts = (retryAttemptsRef.current.get(key) ?? 0) + 1;
     retryAttemptsRef.current.set(key, attempts);
@@ -347,14 +324,16 @@ export function useTurnSliceLoader({
       markSliceExhausted(appSessionId, failed.turnRange);
       return;
     }
-    clearRetry();
+    clearTimer(retryTimerRef);
     const delayMs = SLICE_RETRY_BASE_DELAY_MS * 2 ** (attempts - 1);
     retryTimerRef.current = setTimeout(() => {
       retryTimerRef.current = null;
       retryWorkRef.current();
     }, delayMs);
-    return clearRetry;
-  }, [appSessionId, clearExpiry, clearRetry, enabled, failedSliceSeq, markSliceExhausted]);
+    return () => {
+      clearTimer(retryTimerRef);
+    };
+  }, [appSessionId, enabled, failedSliceSeq, markSliceExhausted]);
 
   const dispatchSlice = useCallback(
     ({
@@ -415,7 +394,7 @@ export function useTurnSliceLoader({
       const visibleBand = skeletonTurnBounds(items, visible.startIndex, visible.endIndex);
       if (visibleBand) {
         if (allowImmediateVisible) {
-          clearDebounce();
+          clearTimer(debounceTimerRef);
           dispatchSlice({
             sessionId,
             history,
@@ -424,7 +403,7 @@ export function useTurnSliceLoader({
             padAfter: 2,
           });
         } else {
-          clearDebounce();
+          clearTimer(debounceTimerRef);
           debounceTimerRef.current = setTimeout(() => {
             debounceTimerRef.current = null;
             evaluateRef.current(true, false);
@@ -451,7 +430,7 @@ export function useTurnSliceLoader({
         });
       }
     },
-    [clearDebounce, dispatchSlice, isPinnedRef, viewportLayoutRef],
+    [dispatchSlice, isPinnedRef, viewportLayoutRef],
   );
 
   const retryPendingWork = useCallback(() => {
@@ -503,35 +482,29 @@ export function useTurnSliceLoader({
       if (isTurnLoaded(history.loadedRanges, entry.turnIndex)) return;
 
       const target: TranscriptTurnRange = { start: entry.turnIndex, end: entry.turnIndex };
-      clearDebounce();
+      const load = () => {
+        const current = latestRef.current;
+        if (!current.enabled || !current.appSessionId || !current.turnHistory) return;
+        dispatchSlice({
+          sessionId: current.appSessionId,
+          history: current.turnHistory,
+          target,
+          padBefore: 1,
+          padAfter: 3,
+          allowExhaustedRetry: true,
+        });
+      };
+      clearTimer(debounceTimerRef);
       if (options?.scrubbing) {
         debounceTimerRef.current = setTimeout(() => {
           debounceTimerRef.current = null;
-          const current = latestRef.current;
-          if (!current.enabled || !current.appSessionId || !current.turnHistory) return;
-          dispatchSlice({
-            sessionId: current.appSessionId,
-            history: current.turnHistory,
-            target,
-            padBefore: 1,
-            padAfter: 3,
-            maxTurns: SLICE_MAX_TURNS,
-            allowExhaustedRetry: true,
-          });
+          load();
         }, SCRUB_SLICE_DEBOUNCE_MS);
-        return;
+      } else {
+        load();
       }
-      dispatchSlice({
-        sessionId,
-        history,
-        target,
-        padBefore: 1,
-        padAfter: 3,
-        maxTurns: SLICE_MAX_TURNS,
-        allowExhaustedRetry: true,
-      });
     },
-    [clearDebounce, dispatchSlice],
+    [dispatchSlice],
   );
 
   const requestOlderSlice = useCallback((): boolean => {

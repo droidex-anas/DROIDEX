@@ -57,15 +57,18 @@ test('remove and retry publish once; Undo restores source, name and location', a
     deletedPaths: [],
   });
   const rect = { x: 120, y: 80, width: 700, height: 600 };
-  await workspace.arrange(scope, {
+  await workspace.frameEdits.arrange(scope, {
     mutationId: 'move-hey',
     frames: [{ designId: original.designId, expectedLayoutVersion: 0, rect }],
   });
   const before = workspace.snapshot(canvasId).sequence;
-  const removed = await workspace.removeFrames(scope, 'remove-hey', [original.designId]);
+  const removed = await workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]);
   assert.deepEqual(workspace.snapshot(canvasId).frames, []);
   assert.equal(workspace.snapshot(canvasId).sequence, before + 1);
-  assert.deepEqual(await workspace.removeFrames(scope, 'remove-hey', [original.designId]), removed);
+  assert.deepEqual(
+    await workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]),
+    removed,
+  );
   assert.equal(workspace.snapshot(canvasId).sequence, before + 1);
   await assert.rejects(workspace.readFiles(canvasId, written), {
     code: 'not_found',
@@ -92,7 +95,7 @@ test('remove and retry publish once; Undo restores source, name and location', a
     { code: 'not_found', message: /Undo/ },
   );
 
-  const restored = await workspace.undoRemoval(scope, 'undo-hey', removed.undoId);
+  const restored = await workspace.frameEdits.undoRemoval(scope, 'undo-hey', removed.undoId);
   assert.equal(restored.frames[0]?.name, 'Hey');
   assert.deepEqual(restored.frames[0]?.rect, rect);
   assert.equal(restored.frames[0]?.revisionId, written.revisionId);
@@ -102,8 +105,11 @@ test('remove and retry publish once; Undo restores source, name and location', a
     'a restored frame comes back with its build',
   );
   assert.equal((await workspace.readFiles(canvasId, written))['main.tsx'], SOURCE);
-  assert.deepEqual(await workspace.undoRemoval(scope, 'undo-hey', removed.undoId), restored);
-  await assert.rejects(workspace.undoRemoval(scope, 'undo-again', removed.undoId), {
+  assert.deepEqual(
+    await workspace.frameEdits.undoRemoval(scope, 'undo-hey', removed.undoId),
+    restored,
+  );
+  await assert.rejects(workspace.frameEdits.undoRemoval(scope, 'undo-again', removed.undoId), {
     code: 'invalid_input',
   });
 });
@@ -118,7 +124,7 @@ test('Undo survives closing and reopening the workspace', async (t) => {
     files: { 'main.tsx': SOURCE },
     deletedPaths: [],
   });
-  const removed = await workspace.removeFrames(scope, 'remove-hey', [original.designId]);
+  const removed = await workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]);
   await builds.close();
   await workspace.close();
   const reopenedBuilds = quietBuilds();
@@ -128,7 +134,7 @@ test('Undo survives closing and reopening the workspace', async (t) => {
     await reopened.close();
   });
   assert.deepEqual(reopened.snapshot(canvasId).frames, []);
-  const change = await reopened.undoRemoval(scope, 'undo-hey', removed.undoId);
+  const change = await reopened.frameEdits.undoRemoval(scope, 'undo-hey', removed.undoId);
   assert.equal(change.frames[0]?.revisionId, written.revisionId);
   assert.equal((await reopened.readFiles(canvasId, written))['main.tsx'], SOURCE);
 });
@@ -185,7 +191,7 @@ for (const flushFails of [false, true]) {
     });
     const running = await fleet.compile(1);
     armed = flushFails;
-    const removing = workspace.removeFrames(scope, 'remove-hey', [original.designId]);
+    const removing = workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]);
     if (flushFails) await assert.rejects(removing, { code: 'storage_failed' });
     else await removing;
     assert.equal(running.signal.aborted, true);
@@ -203,7 +209,7 @@ test('retiring the oldest Undo retains every source revision across reopen', asy
     deletedPaths: [],
   });
   const revisionIds = [written.revisionId];
-  const removed = await workspace.removeFrames(scope, 'remove-0', [first.designId]);
+  const removed = await workspace.frameEdits.removeFrames(scope, 'remove-0', [first.designId]);
   for (let index = 1; index <= 50; index += 1) {
     const design = await frame(workspace, scope, `create-${String(index)}`);
     const revision = await workspace.write(scope, {
@@ -214,9 +220,9 @@ test('retiring the oldest Undo retains every source revision across reopen', asy
       deletedPaths: [],
     });
     revisionIds.push(revision.revisionId);
-    await workspace.removeFrames(scope, `remove-${String(index)}`, [design.designId]);
+    await workspace.frameEdits.removeFrames(scope, `remove-${String(index)}`, [design.designId]);
   }
-  await assert.rejects(workspace.undoRemoval(scope, 'undo-oldest', removed.undoId), {
+  await assert.rejects(workspace.frameEdits.undoRemoval(scope, 'undo-oldest', removed.undoId), {
     code: 'invalid_input',
   });
   const revisionsDirectory = join(root, canvasId, 'revisions');
@@ -231,7 +237,10 @@ test('retiring the oldest Undo retains every source revision across reopen', asy
     await reopened.close();
   });
   assert.deepEqual((await readdir(revisionsDirectory)).sort(), revisionIds);
-  await assert.rejects(reopened.undoRemoval(scope, 'undo-oldest-reopened', removed.undoId), {
-    code: 'invalid_input',
-  });
+  await assert.rejects(
+    reopened.frameEdits.undoRemoval(scope, 'undo-oldest-reopened', removed.undoId),
+    {
+      code: 'invalid_input',
+    },
+  );
 });

@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import { UsageDatabase } from './UsageDatabase.js';
-import { createUsageIngest, type UsageIngest } from './UsageIngest.js';
+import { UsageIngest } from './UsageIngest.js';
 
 interface Harness {
   directory: string;
@@ -74,7 +74,7 @@ test('moving a Codex session into the archive keeps fallback event identity stab
   await mkdir(sessions);
   await mkdir(archived);
   await harness.ingest.close();
-  harness.ingest = createUsageIngest({
+  harness.ingest = new UsageIngest({
     database: harness.database,
     roots: [
       { parserName: 'codex', path: sessions },
@@ -233,7 +233,7 @@ function openDatabase(databasePath: string): UsageDatabase {
 }
 
 function createIngest(database: UsageDatabase, sourceRoot: string): UsageIngest {
-  return createUsageIngest({
+  return new UsageIngest({
     database,
     roots: [{ parserName: 'claude-code', path: sourceRoot }],
   });

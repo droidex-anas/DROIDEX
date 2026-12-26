@@ -32,18 +32,9 @@ function normalizeToolActivity(value: unknown): ToolActivitySettings {
   return DEFAULT_TOOL_ACTIVITY;
 }
 
-function storage(): Storage | undefined {
-  try {
-    if (typeof localStorage === 'undefined') return undefined;
-    return localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
 export function loadToolActivity(): ToolActivitySettings {
   try {
-    const raw = storage()?.getItem(TOOL_ACTIVITY_STORAGE_KEY);
+    const raw = localStorage.getItem(TOOL_ACTIVITY_STORAGE_KEY);
     if (raw == null) return DEFAULT_TOOL_ACTIVITY;
     return normalizeToolActivity(JSON.parse(raw));
   } catch {
@@ -53,7 +44,7 @@ export function loadToolActivity(): ToolActivitySettings {
 
 export function saveToolActivity(settings: ToolActivitySettings): void {
   try {
-    storage()?.setItem(TOOL_ACTIVITY_STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(TOOL_ACTIVITY_STORAGE_KEY, JSON.stringify(settings));
   } catch {
     /* ignore */
   }

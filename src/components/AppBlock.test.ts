@@ -143,11 +143,13 @@ test('the math bridge accepts only bounded requests for the mounted App', () => 
       {
         type: 'droidex:render-math',
         instanceId: 'app-4',
+        bridgeToken: 'token',
         requestId: 'math-1',
         latex: String.raw`y = \beta_0 + \beta_1 x`,
         displayMode: true,
       },
       'app-4',
+      'token',
     ),
     {
       requestId: 'math-1',
@@ -160,11 +162,13 @@ test('the math bridge accepts only bounded requests for the mounted App', () => 
       {
         type: 'droidex:render-math',
         instanceId: 'other',
+        bridgeToken: 'token',
         requestId: 'math-1',
         latex: 'x',
         displayMode: false,
       },
       'app-4',
+      'token',
     ),
     undefined,
   );
@@ -173,11 +177,13 @@ test('the math bridge accepts only bounded requests for the mounted App', () => 
       {
         type: 'droidex:render-math',
         instanceId: 'app-4',
+        bridgeToken: 'token',
         requestId: 'math-1',
         latex: 'x'.repeat(20_001),
         displayMode: false,
       },
       'app-4',
+      'token',
     ),
     undefined,
   );

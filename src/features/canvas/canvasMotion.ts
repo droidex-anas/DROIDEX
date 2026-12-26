@@ -34,8 +34,6 @@ export const canvasActivity: Readonly<Record<CanvasActivityStage, CanvasActivity
 export interface CanvasMotion {
   /** Programmatic focus, fit and zoom-to-frame. */
   readonly focusMs: number;
-  /** Pane and inspector expand/collapse layout transition. */
-  readonly paneMs: number;
   /** Toolbar and popover reveal. */
   readonly popoverMs: number;
   /** A frame arriving on the board, including a reserved variant sibling. */
@@ -61,7 +59,6 @@ const easeCss = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 const canvasMotion: CanvasMotion = Object.freeze({
   focusMs: 220,
-  paneMs: 200,
   popoverMs: 120,
   frameArrivalMs: 180,
   readyMs: 120,
@@ -79,7 +76,6 @@ const canvasMotion: CanvasMotion = Object.freeze({
 // a static label.
 const reducedCanvasMotion: CanvasMotion = Object.freeze({
   focusMs: 0,
-  paneMs: 0,
   popoverMs: 0,
   frameArrivalMs: 0,
   readyMs: 0,

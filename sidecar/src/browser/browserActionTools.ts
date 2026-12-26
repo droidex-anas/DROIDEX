@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { errMsg } from '../errors.js';
 import type { BrowserOutcome, BrowserSessionManager } from './BrowserSessionManager.js';
 
 // The actions an agent takes on a page, shared by their own tools and
@@ -223,7 +224,7 @@ export function browserActs(
         lines.push(`${String(index + 1)}. ${[done, ...parts.notes].join(' ')}`);
       } catch (error) {
         const skipped = steps.length - index - 1;
-        lines.push(`${String(index + 1)}. Failed: ${errorText(error)}`);
+        lines.push(`${String(index + 1)}. Failed: ${errMsg(error)}`);
         if (skipped) lines.push(`Stopped there; ${String(skipped)} more not run.`);
         break;
       }
@@ -254,10 +255,6 @@ function waited(input: Input<typeof waitShape>, ms: number): string {
   ].filter(Boolean);
   const after = `${(ms / 1000).toFixed(1)} s`;
   return conditions.length ? `After ${after}, ${conditions.join(', ')}.` : `Waited ${after}.`;
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function pointed(input: { ref?: string; x?: number; y?: number }): string {

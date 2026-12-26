@@ -1,3 +1,4 @@
+import { isRecord } from '@droidex/protocol';
 import type { OpenedFiles } from './openedFiles';
 
 export type UtilityTool =
@@ -391,10 +392,6 @@ function isUtilityTool(value: unknown): value is UtilityTool {
     value === 'pull-request' ||
     value === 'document'
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function terminalTabIds(panels: Record<string, UtilityPanelState>): string {

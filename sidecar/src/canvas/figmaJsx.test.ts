@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FigmaBox, FigmaNode, FigmaText } from '@droidex/protocol';
-import { figmaRootSchema, figmaSeedSchema } from './figmaSchema.js';
+import { figmaRootSchema, figmaSeedSchema } from '@droidex/protocol/wire';
 
 const LINK = 'https://www.figma.com/design/AbC123/Shop?node-id=1-2';
 const ASSET = 'b'.repeat(64);

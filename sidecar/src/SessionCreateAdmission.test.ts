@@ -4,7 +4,8 @@ import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { SessionVoice } from './providers/SessionVoice.js';
-import { canvasRoot, deferred, quietBuilds } from './testing/canvasStorageSupport.js';
+import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
+import { deferred } from './testing/deferred.js';
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import {
   createCommand,

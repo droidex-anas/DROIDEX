@@ -113,12 +113,6 @@ test('usage worker isolates source failures and keeps snapshots available', asyn
       status: 'error',
       sources: { jsonl: 'ready', openCode: 'error', droid: 'ready' },
     });
-    await assert.rejects(client.reconcile(), (error: unknown) => {
-      assert.ok(error instanceof Error);
-      assert.equal(error.message, 'One or more usage sources failed to reconcile.');
-      assert.equal(error.message.includes(directory), false);
-      return true;
-    });
     assert.equal((await client.snapshot()).totals.events, 0);
   } finally {
     await client.close();

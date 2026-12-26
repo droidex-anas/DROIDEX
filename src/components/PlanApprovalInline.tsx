@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondPermission, sendToSession } from '../lib/commands';
-import type { Autonomy, PermissionOutcome } from '@droidex/protocol';
 import { AUTONOMY_LABELS } from '../lib/autonomy';
 import { isAppUpdateInstalling, useAppUpdate } from '../lib/appUpdate';
 import { isProjectWorker } from '../lib/listedChats';
@@ -12,12 +11,8 @@ import { SegmentedControl } from './ui/SegmentedControl';
 
 // The same three modes the composer's permission menu names, as the choice
 // that starts implementation.
-const AUTONOMY: { value: Autonomy; outcome: PermissionOutcome }[] = [
-  { value: 'low', outcome: 'proceed_auto_run_low' },
-  { value: 'medium', outcome: 'proceed_auto_run_medium' },
-  { value: 'high', outcome: 'proceed_auto_run_high' },
-];
-const AUTONOMY_SEGMENTS = AUTONOMY.map(({ value }) => ({
+type PlanAutonomy = 'low' | 'medium' | 'high';
+const AUTONOMY_SEGMENTS = (['low', 'medium', 'high'] as const).map((value) => ({
   value,
   label: `Implement with ${AUTONOMY_LABELS[value]}`,
   text: AUTONOMY_LABELS[value],
@@ -36,9 +31,8 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // A Project worker's plan runs at the autonomy its Project set, so there is
   // no level to choose.
   const isWorker = useStoreSelector((current) => isProjectWorker(current.sessions[appSessionId]));
-  const [autonomy, setAutonomy] = useState<Autonomy>('high');
+  const [autonomy, setAutonomy] = useState<PlanAutonomy>('high');
   const [comment, setComment] = useState('');
-  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const requestId = req?.requestId;
   useEffect(() => {
@@ -62,12 +56,8 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // then steer the comment into the turn the model is about to start.
   const implement = () => {
     if (isAppUpdateInstalling()) return;
-    const autonomyOption = AUTONOMY.find((option) => option.value === autonomy);
-    if (isSpec && !autonomyOption) return;
-    const outcome: PermissionOutcome = isSpec
-      ? (autonomyOption?.outcome ?? 'proceed_auto_run_high')
-      : 'proceed_once';
-    respondPermission(req.appSessionId, req.requestId, outcome);
+    const outcome = isSpec ? (`proceed_auto_run_${autonomy}` as const) : 'proceed_once';
+    if (!respondPermission(req.appSessionId, req.requestId, outcome)) return;
     if (isSpec) {
       dispatch({
         type: 'SESSION_SET_INTERACTION_MODE',
@@ -83,7 +73,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // normal message so planning continues with the feedback.
   const iterate = () => {
     if (isAppUpdateInstalling()) return;
-    respondPermission(req.appSessionId, req.requestId, 'cancel');
+    if (!respondPermission(req.appSessionId, req.requestId, 'cancel')) return;
     if (text) sendToSession(req.appSessionId, text);
     finish();
   };
@@ -106,7 +96,6 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
 
         <div className="px-4 pb-3">
           <textarea
-            ref={inputRef}
             value={comment}
             onChange={(e) => {
               setComment(e.target.value);

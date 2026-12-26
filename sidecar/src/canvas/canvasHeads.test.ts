@@ -115,7 +115,6 @@ test('a head recovered after a failed flush is not served until it is durable', 
   };
   fault.arm();
   await assert.rejects(workspace.write(scope, input), { code: 'storage_failed' });
-  assert.deepEqual(workspace.damagedCanvasIds(), [canvasId]);
   assert.throws(() => workspace.snapshot(canvasId), { code: 'storage_failed' });
   await assert.rejects(workspace.write(scope, input), { code: 'storage_failed' });
 });
@@ -138,7 +137,6 @@ test('a canvas whose head cannot be reread is held damaged until reopen', async 
   };
   unreadable = true;
   await assert.rejects(workspace.write(scope, input), { code: 'storage_failed' });
-  assert.deepEqual(workspace.damagedCanvasIds(), [canvasId]);
   assert.deepEqual(workspace.listCanvases(), []);
   assert.throws(() => workspace.snapshot(canvasId), { code: 'storage_failed' });
   await assert.rejects(workspace.write(scope, { ...input, mutationId: 'later', files: {} }), {
@@ -148,6 +146,6 @@ test('a canvas whose head cannot be reread is held damaged until reopen', async 
   await workspace.close();
   const reopened = await CanvasWorkspace.open(root, quietBuilds(), { ...deps, fs: undefined });
   t.after(() => reopened.close());
-  assert.deepEqual(reopened.damagedCanvasIds(), [canvasId]);
+  assert.throws(() => reopened.snapshot(canvasId), { code: 'storage_failed' });
   assert.deepEqual(reopened.listCanvases(), []);
 });

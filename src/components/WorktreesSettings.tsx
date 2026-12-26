@@ -249,14 +249,6 @@ export function WorktreesSettings() {
           ? { ...current, changedFileCount: status.files }
           : current,
       );
-    } catch (error) {
-      if (requestId !== removalCheckRequest.current) return;
-      setConfirmation(null);
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Could not check this worktree for unsaved changes',
-      );
     } finally {
       if (requestId === removalCheckRequest.current) setChecking(null);
     }

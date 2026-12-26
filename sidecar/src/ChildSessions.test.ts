@@ -5,7 +5,6 @@ import { McpServerConfigSchema, ReasoningEffort, type McpServerConfig } from '@f
 import { ChildSessions } from './ChildSessions.js';
 import type { ChildSessionsDependencies } from './ChildSessionsTypes.js';
 import type { ChildParentLease } from './ChildSessionState.js';
-import type { FactorySession } from './DroidRuntime.js';
 import type { PersistedChildSession } from './history.js';
 import type {
   AutoCompactionSettlement,
@@ -53,7 +52,6 @@ function createHarness(
     failResolveLimitOnce?: boolean;
     deferDurabilityForStatus?: PersistedChildSession['status'];
     childRuntimeIdleMs?: number;
-    adoptDescendants?: (isCurrent: () => boolean) => Promise<boolean>;
     parentMcpConfigs?: McpServerConfig[];
   } = {},
 ): Harness {
@@ -111,17 +109,11 @@ function createHarness(
     agentProcesses: {
       track: (appSessionId, pid) => record('runtime', 'processes.track', appSessionId, pid),
       untrack: (pid) => record('cleanup', 'processes.untrack', pid),
-      adoptDescendantsAsRoots: (appSessionId, pid, isCurrent = () => true) => {
-        record('cleanup', 'processes.adopt', appSessionId, pid);
-        return options.adoptDescendants?.(isCurrent) ?? Promise.resolve(true);
-      },
       noteActivity: () => undefined,
     },
     registry: { getLive: (id) => (id === parentId ? parent : undefined) },
     history,
     timeline: {
-      append: (event) => record('protocol', 'timeline.append', event),
-      appendStatus: (...args) => record('protocol', 'timeline.status', ...args),
       appendPrompt: (...args) => record('protocol', 'timeline.prompt', ...args),
       flushStreamingFor: () => {
         sequence.push('timeline.flushStreaming');
@@ -312,6 +304,14 @@ function childRecord(
     transcriptAvailable: true,
     updatedAt: 1,
   };
+}
+
+function reportBackgroundWork(session: FakeFactorySession, pid: number): void {
+  session.emitNotification({
+    type: 'background_processes_changed',
+    capturedAtMs: 100_000,
+    processes: [{ id: `bg-${pid}`, pid, command: 'npm test -- --watch', startedAtMs: 100_000 }],
+  });
 }
 
 type ChildObservation = Parameters<ChildSessions['admitChildObservation']>[0];
@@ -1545,10 +1545,19 @@ test('an open abandoned after its provider loaded leaves no tracked process', as
   const abandoned = childRecord('abandoned', 'provider-abandoned');
   const healthy = childRecord('healthy', 'provider-healthy');
   const h = createHarness([abandoned, healthy], { failResolveLimitOnce: true });
-  h.runtime.processIds.set('provider-abandoned', 811);
-  h.runtime.processIds.set('provider-healthy', 822);
+  const withBackgroundWork = (providerSessionId: string, pid: number) => {
+    const session = new FakeFactorySession(providerSessionId, {}, h.calls);
+    session.initResult = {
+      ...session.initResult,
+      backgroundProcesses: {
+        capturedAtMs: 100_000,
+        processes: [{ id: 'bg', pid, command: 'npm test', startedAtMs: 100_000 }],
+      },
+    };
+    return session;
+  };
 
-  await h.open(abandoned);
+  await h.open(abandoned, withBackgroundWork('provider-abandoned', 811));
 
   assert.ok(h.sequence.includes('child.error:child.open_failed'));
   assert.deepEqual(
@@ -1557,7 +1566,7 @@ test('an open abandoned after its provider loaded leaves no tracked process', as
   );
 
   // An open that reaches the install point is still tracked, under the parent.
-  await h.open(healthy);
+  await h.open(healthy, withBackgroundWork('provider-healthy', 822));
 
   assert.deepEqual(
     h.calls.filter((call) => call.method.startsWith('processes.')).map((call) => call.args),
@@ -1565,37 +1574,33 @@ test('an open abandoned after its provider loaded leaves no tracked process', as
   );
 });
 
-test('failed child adoption retains the old provider for retry without closing its replacement', async (t) => {
+test('a failed child close retries the old provider without closing its replacement', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const record = childRecord('child', 'provider');
-  let attempts = 0;
-  const h = createHarness([record], {
-    adoptDescendants: () => Promise.resolve(++attempts > 1),
-  });
-  h.runtime.processIds.set('provider', 811);
-  await h.open(record);
+  const h = createHarness([record]);
+  const old = await h.open(record);
+  reportBackgroundWork(old, 811);
+  old.nextCloseError = new Error('close failed');
+  const closes = t.mock.method(old, 'close');
   const oldTarget = h.target(record.childSessionId);
 
   await h.owner.close(record);
 
   assert.equal(oldTarget.isCurrent(), false);
   assert.equal(h.owner.counts().live, 0);
-  assert.equal(
-    h.calls.some((call) => call.method === 'session.close'),
-    false,
-  );
+  assert.equal(closes.mock.callCount(), 1);
   assert.equal(
     h.calls.some((call) => call.method === 'processes.untrack'),
     false,
   );
 
-  h.runtime.processIds.set('provider', 822);
   const replacement = await h.open(record);
   h.advanceClock(5_000);
   t.mock.timers.tick(5_000);
   await new Promise<void>((resolve) => setImmediate(resolve));
 
-  assert.equal(attempts, 2);
+  assert.equal(closes.mock.callCount(), 2);
+  assert.equal(h.calls.filter((call) => call.method === 'session.close').length, 2);
   assert.deepEqual(
     h.calls.filter((call) => call.method === 'processes.untrack').map((call) => call.args),
     [[811]],
@@ -1610,14 +1615,9 @@ test('failed retirement keeps its capacity occupied until cleanup admits the nex
   const first = childRecord('first', 'provider-first');
   const second = childRecord('second', 'provider-second');
   const third = childRecord('third', 'provider-third');
-  let canAdopt = false;
-  const h = createHarness([first, second, third], {
-    maxOpenSessions: 1,
-    adoptDescendants: () => Promise.resolve(canAdopt),
-  });
+  const h = createHarness([first, second, third], { maxOpenSessions: 1 });
   t.after(() => h.owner.shutdown());
-  h.runtime.processIds.set('provider-first', 811);
-  await h.open(first);
+  (await h.open(first)).nextCloseError = new Error('close failed');
   await h.open(second);
   await h.open(third);
 
@@ -1626,7 +1626,6 @@ test('failed retirement keeps its capacity occupied until cleanup admits the nex
   assert.deepEqual(loadedProviders(), ['provider-first']);
   assert.equal(h.owner.counts().queued, 2);
 
-  canAdopt = true;
   h.advanceClock(5_000);
   t.mock.timers.tick(5_000);
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1636,45 +1635,12 @@ test('failed retirement keeps its capacity occupied until cleanup admits the nex
   assert.equal(h.owner.counts().queued, 1);
 });
 
-test('an exited child provider releases queued capacity when adoption cannot succeed', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const first = childRecord('first', 'provider-first');
-  const second = childRecord('second', 'provider-second');
-  const h = createHarness([first, second], {
-    maxOpenSessions: 1,
-    adoptDescendants: () => Promise.resolve(false),
-  });
-  t.after(() => h.owner.shutdown());
-  h.runtime.processIds.set('provider-first', 811);
-  const provider = await h.open(first);
-  await h.open(second);
-  assert.equal(h.owner.counts().queued, 1);
-
-  // The exact process exited, but the runtime retains its historical PID.
-  const isProcessAlive = h.runtime.isProcessAlive.bind(h.runtime);
-  t.mock.method(
-    h.runtime,
-    'isProcessAlive',
-    (session: FactorySession) => session !== provider && isProcessAlive(session),
-  );
-  h.advanceClock(5_000);
-  t.mock.timers.tick(5_000);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-
-  assert.deepEqual(
-    h.calls.filter((call) => call.method === 'loadSession').map((call) => call.args[0]),
-    ['provider-first', 'provider-second'],
-  );
-  assert.equal(h.owner.counts().live, 1);
-  assert.equal(h.owner.counts().queued, 0);
-});
-
 test('shutdown drains deferred providers after their parent was removed', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const record = childRecord('child', 'provider');
   const h = createHarness([record]);
-  h.runtime.processIds.set('provider', 811);
   const runtime = await h.open(record);
+  reportBackgroundWork(runtime, 811);
   const close = runtime.close.bind(runtime);
   let attempts = 0;
   t.mock.method(runtime, 'close', async () => {
@@ -1696,21 +1662,16 @@ test('shutdown drains deferred providers after their parent was removed', async 
   assert.equal(attempts, 3);
 });
 
-test('parent close waits for pending child adoption without reviving the child', async () => {
+test('parent close waits for a pending child close without closing its provider twice', async () => {
   const record = childRecord('child', 'provider');
-  let finishAdoption: () => void = () => undefined;
-  const h = createHarness([record], {
-    adoptDescendants: (isCurrent) =>
-      new Promise<boolean>((resolve) => {
-        finishAdoption = () => resolve(isCurrent());
-      }),
-  });
-  h.runtime.processIds.set('provider', 811);
-  await h.open(record);
+  const h = createHarness([record]);
+  const runtime = await h.open(record);
+  reportBackgroundWork(runtime, 811);
+  const gate = runtime.deferNextClose();
   const closing = h.owner.close(record);
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  await gate.entered;
   const closingParent = h.owner.closeParent(h.parentId);
-  finishAdoption();
+  gate.resolve();
   await Promise.all([closing, closingParent]);
 
   assert.equal(h.owner.counts().live, 0);
@@ -1935,11 +1896,7 @@ test('shared-daemon child runtimes track and release background processes under 
   const session = await h.open(worker);
   // Shared-daemon children have no per-session provider PID; background work
   // arrives via daemon notifications instead.
-  session.emitNotification({
-    type: 'background_processes_changed',
-    capturedAtMs: 100_000,
-    processes: [{ id: 'bg-1', pid: 61001, command: 'npm test -- --watch', startedAtMs: 100_000 }],
-  });
+  reportBackgroundWork(session, 61001);
   assert.deepEqual(
     h.calls
       .filter((call) => call.method.startsWith('processes.'))

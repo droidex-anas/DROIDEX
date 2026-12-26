@@ -13,6 +13,7 @@ import { imageMediaType } from './canvasAssets.js';
 import { canvasError, storageFailure } from './canvasError.js';
 import { capturePath, isMissing, refuseLinkedPath } from './designSystemStorage.js';
 import { readDesignSystem } from './designSystems.js';
+import { writeNewFile } from './fileSystem.js';
 import { catalogEntryOf, kitExample } from './kitPreviews.js';
 import { bundledKitCapture } from './presets/droidexKit.js';
 import type { DesignSystemRef, KitCaptureItem } from '@droidex/protocol';
@@ -41,17 +42,7 @@ export async function saveKitCapture(
   try {
     await refuseLinkedPath(target);
     await mkdir(dirname(target), { recursive: true });
-    const file = await open(
-      temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    );
-    try {
-      await file.writeFile(png);
-      await file.sync();
-    } finally {
-      await file.close();
-    }
+    await writeNewFile(temporary, png);
     await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);

@@ -338,7 +338,7 @@ publish a higher patch version.
 When the project joins the Apple Developer Program, update the one canonical
 `.github/workflows/release-macos.yml` publisher to use `DROIDEX_RELEASE_BUILD=1`,
 Developer ID credentials, notarization, and electron-updater metadata. Before
-tagging, run `npm run release:preflight`; then create and push the annotated
+tagging, run `APPLE_TEAM_ID=<team> npm run release:preflight`; then create and push the annotated
 `v<package-version>` tag from merged `main`. That future path publishes
 `latest-mac.yml` and blockmaps instead of Sparkle appcasts. Do not run both
 distribution paths for one release.

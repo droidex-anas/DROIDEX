@@ -20,8 +20,8 @@ import { fastForward } from './testing/fastForward.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
-  deferred,
 } from './testing/sessionManagerTestContext.js';
+import { deferred } from './testing/deferred.js';
 
 test('only the configured local bearer client can call the session and secret tools', async (t) => {
   const { config } = await startServer(t);
