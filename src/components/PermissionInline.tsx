@@ -1,11 +1,12 @@
 import { AnimatePresence } from 'framer-motion';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { respondPermission } from '../lib/commands';
-import type {
-  PermissionKind,
-  PermissionOutcome,
-  PermissionRequest,
-  ProviderKind,
+import {
+  harnessDefinition,
+  type PermissionKind,
+  type PermissionOutcome,
+  type PermissionRequest,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { levelLabel, MEANING } from '../lib/computerUseLevels';
@@ -79,10 +80,13 @@ function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
   return level === 'click' || level === 'full' ? ', which can change or delete things' : '';
 }
 
-/** What Always allow covers. Codex holds it to the request, for the chat; the
-    other harnesses keep rules of their own, so nothing narrower is promised. */
+/** What Always allow covers. Codex holds it to the request, for the chat, and on the
+    shared ACP runtime DROIDEX does so itself; the other harnesses keep rules of
+    their own, so nothing narrower is promised. */
 function alwaysMeans({ app, kind }: PermissionRequest, provider: ProviderKind): string {
   if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
+  if (harnessDefinition(provider).runtime.kind === 'acp')
+    return 'Stop asking about this exact request in this chat.';
   if (provider !== 'codex')
     return `${PROVIDER_LABELS[provider]} decides what to remember, which can go beyond this request and chat.`;
   if (kind === 'exec') return 'Stop asking about this command in this chat.';

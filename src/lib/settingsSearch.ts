@@ -2,6 +2,7 @@
 // actually type ("play sound", "theme", "autonomy"). Used by the settings shell
 // to filter the nav, jump to the right screen, and list matching controls.
 
+import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import {
   FINISH_NOTIFICATION_TEST_ACTION,
   FINISH_NOTIFICATION_TOGGLES,
@@ -229,11 +230,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'default model',
     'reasoning effort',
     'harness',
-    'droid',
-    'claude code',
-    'codex',
-    'devin',
-    'opencode',
+    ...Object.values(PROVIDER_LABELS).map((name) => name.toLowerCase()),
     'new chat model',
   ]),
   e('Configuration', 'Tool activity', [

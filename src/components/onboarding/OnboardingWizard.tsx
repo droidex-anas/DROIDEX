@@ -20,7 +20,7 @@ import {
 } from '../../lib/editorOpen';
 import type { OnboardingState } from '../../lib/onboarding';
 import { toast } from '../../lib/toast';
-import type { ProviderKind } from '@droidex/protocol';
+import { mapHarnesses, type ProviderKind } from '@droidex/protocol';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { AgentsStep } from './AgentsStep';
@@ -232,13 +232,7 @@ export default function OnboardingWizard({
     step,
     chosen,
     lead,
-    progress: {
-      droid: agentProgress(statuses.droid, runs.droid),
-      claude: agentProgress(statuses.claude, runs.claude),
-      codex: agentProgress(statuses.codex, runs.codex),
-      devin: agentProgress(statuses.devin, runs.devin),
-      opencode: agentProgress(statuses.opencode, runs.opencode),
-    },
+    progress: mapHarnesses((agent) => agentProgress(statuses[agent], runs[agent])),
   });
 
   let body: ReactNode;

@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { ShieldCheck, Skill } from '@droidex/icons';
-import type {
-  LibraryHarnessKey,
-  LibrarySnapshot,
-  LibraryUserProfile,
-  MemoryEntry,
-  MemoryHeaderPreview,
-  MemoryLearningState,
-  MemoryTidyState,
-  PersonalAccessEntry,
-  ProjectView,
-  ProviderKind,
+import {
+  HARNESSES,
+  harnessDefinition,
+  LISTED_HARNESSES,
+  LIBRARY_HARNESSES,
+  type LibraryHarnessKey,
+  type LibrarySnapshot,
+  type LibraryUserProfile,
+  type MemoryEntry,
+  type MemoryHeaderPreview,
+  type MemoryLearningState,
+  type MemoryTidyState,
+  type PersonalAccessEntry,
+  type ProjectView,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { ModelIcon } from '../../components/ModelIcon';
 import { SettingRow } from '../../components/settingsKit';
@@ -25,8 +29,13 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { toast } from '../../lib/toast';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { fetchMemoryHeaderPreview, installDroidexMemorySkill } from './libraryClient';
-import { formatRelativeTime, HARNESS_SWITCH_INFO } from './libraryFormat';
+import { formatRelativeTime } from './libraryFormat';
 import { MemoryUpkeepSettings } from './MemoryTidy';
+
+const NAMES = new Intl.ListFormat('en', { type: 'conjunction' });
+const HEADERLESS = LISTED_HARNESSES.filter(
+  (provider) => harnessDefinition(provider).library === null,
+).map((provider) => PROVIDER_LABELS[provider]);
 
 export function PersonalReadLog({ reads }: { reads: readonly PersonalAccessEntry[] }) {
   if (reads.length === 0) {
@@ -132,7 +141,7 @@ export function HeaderAndHarnessesPanel({
         <section>
           <SectionHeader
             title="Session header preview"
-            description="Shared through native instructions only, never in your messages. Excludes personal facts. Devin uses memory tools without a header."
+            description={`Shared through native instructions only, never in your messages. Excludes personal facts. ${NAMES.format(HEADERLESS)} ${HEADERLESS.length === 1 ? 'uses' : 'use'} memory tools without a header.`}
             action={
               <div className="flex items-center gap-2">
                 {projects.length > 0 && (
@@ -206,22 +215,22 @@ export function HeaderAndHarnessesPanel({
           description="Avoid split-brain memory by turning off built-in auto-memory inside harnesses started from DROIDEX."
         />
         <Card>
-          {HARNESS_SWITCH_INFO.map((harness) => (
+          {LIBRARY_HARNESSES.map((harness) => (
             <SettingRow
-              key={harness.key}
+              key={harness}
               label={
                 <span className="inline-flex items-center gap-2">
-                  <ModelIcon provider={PROVIDER_MARKS[harness.key]} size={15} />
-                  <span>{harness.label}</span>
+                  <ModelIcon provider={PROVIDER_MARKS[harness]} size={15} />
+                  <span>{PROVIDER_LABELS[harness]}</span>
                 </span>
               }
-              description={harness.description}
+              description={HARNESSES[harness].library.note}
             >
               <Switch
-                label={`Use Library only for ${harness.label}`}
-                checked={profile.libraryOnlyHarnesses[harness.key]}
+                label={`Use Library only for ${PROVIDER_LABELS[harness]}`}
+                checked={profile.libraryOnlyHarnesses[harness]}
                 onChange={(checked) => {
-                  void onToggleHarnessOnly(harness.key, checked);
+                  void onToggleHarnessOnly(harness, checked);
                 }}
               />
             </SettingRow>

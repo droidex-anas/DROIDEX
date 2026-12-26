@@ -319,6 +319,8 @@ export interface ProviderSession {
   rename?(title: string): Promise<void>;
   // Present only on a provider that can hold a voice conversation.
   readonly voice?: ProviderVoice;
+  /** Whether a new effort takes a fresh process, which the next turn then starts. */
+  readonly effortNeedsRestart?: boolean;
   // Present when the session's own connection can read the account's usage.
   readonly usage?: { read(signal: AbortSignal): Promise<UsageReading> };
   interrupt(): Promise<void>;

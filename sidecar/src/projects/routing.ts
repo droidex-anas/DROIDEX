@@ -1,6 +1,12 @@
-import type { DroidProfile, ProjectPlan, ProviderKind, ProviderReadiness } from '@droidex/protocol';
+import {
+  harnessDefinition,
+  type DroidProfile,
+  type ProjectPlan,
+  type ProviderKind,
+  type ProviderReadiness,
+} from '@droidex/protocol';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
-import { harnessNames } from '../providers/providerKind.js';
+import { harnessNames } from '../providers/harnessNames.js';
 import { latestModelPrice } from '../usage/UsagePricing.js';
 import type { Team } from './formats.js';
 
@@ -140,6 +146,7 @@ export function rankHarnesses(
   const candidates = [];
   for (const row of limits) {
     const { harness, profile } = row;
+    if (!harnessDefinition(harness).projects) continue;
     const name =
       profile && (profile !== 'main' || multipleProfiles)
         ? `Droid ${row.label}`

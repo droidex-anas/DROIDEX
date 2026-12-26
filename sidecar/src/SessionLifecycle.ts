@@ -14,6 +14,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import {
+  HARNESSES,
   botSessionMetadataValid,
   type BotToolSet,
   type CanvasTurnContext,
@@ -65,6 +66,11 @@ import {
   resumeHandle,
 } from './sessionOpening.js';
 import type { ProviderInteractions } from './providers/interactions.js';
+import {
+  CONTEXT_WINDOW_UNSUPPORTED,
+  harnessesWithModels,
+  ULTRACODE_UNSUPPORTED,
+} from './providers/harnessNames.js';
 import { requireProviderKind } from './providers/providerKind.js';
 import { modelToRun } from './providers/providerStatus.js';
 import type { ResolvedTurnAttachment } from './library/LibraryService.js';
@@ -584,7 +590,7 @@ export class SessionLifecycle {
         }),
       };
     }
-    if (input.kind === 'claude' || input.kind === 'codex') {
+    if (HARNESSES[input.kind].models.fastMode) {
       return {
         ultracode: input.command.ultracode,
         fastMode: input.command.fastMode ?? false,
@@ -1200,7 +1206,7 @@ export class SessionLifecycle {
     appSessionId: string,
     summary: SessionSummary,
   ): void {
-    if (kind === 'claude' || kind === 'devin' || kind === 'opencode') {
+    if (HARNESSES[kind].restartsUsage) {
       this.dependencies.context.preserveUsage(appSessionId, {
         tokensIn: summary.tokensIn,
         tokensOut: summary.tokensOut,
@@ -3184,7 +3190,7 @@ export class SessionLifecycle {
     else await this.runTurn(liveSession, first);
   }
 
-  // A chat whose context window changed runs on a new process. The runtime is
+  // A chat whose context window or launch-fixed effort changed runs on a new process. The runtime is
   // released and reopened the way an idle one is. The prompt that found it
   // stale, what was queued behind it and what is sent meanwhile wait here in
   // order, because for that long the chat has no runtime to queue them on.
@@ -3225,7 +3231,9 @@ export class SessionLifecycle {
       const lost = waiting.length > 0 ? `, so ${unsent(waiting.length)} not sent` : '';
       d.emitError({
         appSessionId,
-        message: `The chat could not restart on its new context window${reason}${lost}.`,
+        message: `The chat could not restart on its new ${
+          HARNESSES[stale.summary.provider].models.contextWindow ? 'context window' : 'effort'
+        }${reason}${lost}.`,
       });
       return;
     }
@@ -3332,14 +3340,14 @@ function validateCreateCommand(command: SessionCreateCommand): {
   }
   if (kind === 'droid' && command.fastMode !== undefined)
     throw new Error('Droid does not support fast mode.');
-  if (kind !== 'droid' && kind !== 'claude' && kind !== 'codex' && command.fastMode !== undefined)
-    throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
-  if (command.ultracode !== undefined && kind !== 'claude')
-    throw new Error('Ultracode is only supported for Claude Code chats.');
+  if (command.fastMode !== undefined && !HARNESSES[kind].models.fastMode)
+    throw new Error(`Fast mode is supported only for ${harnessesWithModels('fastMode')} chats.`);
+  if (command.ultracode !== undefined && !HARNESSES[kind].models.ultracode)
+    throw new Error(ULTRACODE_UNSUPPORTED);
   if (command.reasoningEffort === 'ultra' && kind === 'claude')
     throw new Error('Claude Code has no reasoning level ultra. Turn on ultracode instead.');
-  if (command.contextWindowTokens !== undefined && kind !== 'claude')
-    throw new Error('Context window selection is only supported for Claude Code chats.');
+  if (command.contextWindowTokens !== undefined && !HARNESSES[kind].models.contextWindow)
+    throw new Error(CONTEXT_WINDOW_UNSUPPORTED);
   return { autonomy, kind };
 }
 

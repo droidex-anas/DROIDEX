@@ -1,18 +1,18 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type {
-  BotDelegation,
-  BotReaction,
-  BotSnapshot,
-  InstallChannel,
-  ProviderKind,
+import {
+  HARNESSES,
+  BOT_HARNESSES,
+  BOT_HOME_HARNESSES,
+  type BotDelegation,
+  type BotReaction,
+  type BotSnapshot,
+  type InstallChannel,
+  type ProviderKind,
+  type BotHomeHarness,
 } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
-import {
-  PROVIDER_LABELS,
-  PROVIDER_MARKS,
-  PROVIDER_SIGN_IN_COMMANDS,
-} from '../../../features/providers/providerIdentity';
+import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../../features/providers/providerIdentity';
 import { ModelIcon } from '../../ModelIcon';
 import { Switch } from '../../Switch';
 import { canStartChats, installOptions, type AgentStatuses } from '../../onboarding/agents';
@@ -20,7 +20,6 @@ import { recheckAgents } from '../../onboarding/useAgentSetup';
 import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
 import { allow, firstToThink, harnessOf, signedIn, whyNotThinking } from '../accounts';
-import { BOT_AGENTS, HOME_AGENTS, type HomeAgent } from '../kit/botAgents';
 import { sideOf, spotAround, spotAway, spotThinking, type Spot } from './crewSpots';
 import type { WelcomeStep } from './steps';
 import { statusWord } from './team';
@@ -32,27 +31,13 @@ const WALK = { type: 'spring', stiffness: 260, damping: 21 } as const;
 const BACK = { opacity: 0.4, scale: 0.8 };
 const FORWARD = { opacity: 1, scale: 1 };
 
-const WELCOME_LINE: Record<ProviderKind, string> = {
-  claude: 'Claude Code’s in. Glad to have you.',
-  codex: 'Codex is in. Good to see you.',
-  droid: 'Droid’s in. This will be fun.',
-  opencode: 'OpenCode’s in. Come on over.',
-  devin: 'Devin’s in. Nice to have you.',
-};
-
 const towards = (index: number): BotReaction => ({
   kind: 'glance',
   direction: sideOf(index) < 0 ? 'left' : 'right',
 });
 
-const canThink = (agent: ProviderKind): agent is HomeAgent =>
-  HOME_AGENTS.some((other) => other === agent);
-
-const THINKING_LINE: Record<HomeAgent, string> = {
-  codex: 'Codex it is. I can work with this.',
-  claude: 'Claude Code it is. Oh, that’s nice in here.',
-  droid: 'Droid it is. Plenty to choose from.',
-};
+const canThink = (agent: ProviderKind): agent is BotHomeHarness =>
+  BOT_HOME_HARNESSES.some((other) => other === agent);
 
 /**
  * The agents, on stage from the moment you meet them: around the bot, then up
@@ -77,14 +62,14 @@ export function Crew({
   /** Who is on the team, in order. */
   team: ProviderKind[];
   /** The one the bot itself runs on. */
-  thinksWith: HomeAgent | null;
+  thinksWith: BotHomeHarness | null;
   layout: WelcomeLayout;
   logins: BotDelegation['logins'];
   customize: BotSnapshot['customize'];
   statuses: AgentStatuses;
   channels: readonly InstallChannel[];
   onLogins: (logins: BotDelegation['logins']) => void;
-  onThinksWith: (agent: HomeAgent) => void;
+  onThinksWith: (agent: BotHomeHarness) => void;
   say: (line: string, reaction?: BotReaction) => void;
 }) {
   const gathering = step === 'team';
@@ -99,12 +84,12 @@ export function Crew({
     };
   }, [gathering]);
   // The bot signs in on its own account of who is ready, so it looks again when the app's changes.
-  const ready = BOT_AGENTS.filter((agent) => canStartChats(statuses[agent])).join();
+  const ready = BOT_HARNESSES.filter((agent) => canStartChats(statuses[agent])).join();
   useEffect(() => {
     if (gathering) bot.refresh().catch(() => undefined);
   }, [gathering, ready]);
 
-  const chosen = BOT_AGENTS.findIndex((agent) => agent === thinksWith);
+  const chosen = BOT_HARNESSES.findIndex((agent) => agent === thinksWith);
   const spot = (index: number): Spot => {
     switch (step) {
       case 'meet':
@@ -118,13 +103,13 @@ export function Crew({
     }
   };
 
-  const thinkWith = (agent: HomeAgent) => {
+  const thinkWith = (agent: BotHomeHarness) => {
     if (agent === thinksWith) return;
     onThinksWith(agent);
-    say(THINKING_LINE[agent], { kind: 'hop' });
+    say(HARNESSES[agent].bot.home.welcome, { kind: 'hop' });
   };
   // A radio group: the arrows move the choice and the focus together.
-  const radios = useRef<Partial<Record<HomeAgent, HTMLButtonElement | null>>>({});
+  const radios = useRef<Partial<Record<BotHomeHarness, HTMLButtonElement | null>>>({});
   const onArrows = (event: KeyboardEvent) => {
     const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (!thinking || !thinksWith || move === undefined) return;
@@ -144,7 +129,7 @@ export function Crew({
       className="bot-welcome-crew"
       data-choosing={gathering || thinking || undefined}
     >
-      {BOT_AGENTS.map((agent, index) => {
+      {BOT_HARNESSES.map((agent, index) => {
         const { scale, ...place } = spot(index);
         const accounts = signedIn(customize, agent);
         const canJoin = accounts.length > 0;
@@ -167,7 +152,7 @@ export function Crew({
                 onLogins(next);
                 say(
                   enabled
-                    ? WELCOME_LINE[agent]
+                    ? HARNESSES[agent].bot.welcome
                     : `Okay, ${PROVIDER_LABELS[agent]} sits this one out.`,
                   towards(index),
                 );
@@ -190,7 +175,7 @@ export function Crew({
                 (canJoin ? 'Not on the team' : statusWord(agent, customize, statuses))
               }
               // With nothing chosen the group still needs a way in.
-              tabStop={agent === (thinksWith ?? HOME_AGENTS[0])}
+              tabStop={agent === (thinksWith ?? BOT_HOME_HARNESSES[0])}
               onChoose={() => {
                 if (on) thinkWith(agent);
                 else if (canJoin)
@@ -350,7 +335,7 @@ function setUpCommand(
   channels: readonly InstallChannel[],
 ): string | undefined {
   const { state } = statuses[agent];
-  if (state === 'signin') return PROVIDER_SIGN_IN_COMMANDS[agent];
+  if (state === 'signin') return HARNESSES[agent].signIn.command;
   if (state === 'missing') return installOptions(agent, channels).at(0)?.command;
   return undefined;
 }

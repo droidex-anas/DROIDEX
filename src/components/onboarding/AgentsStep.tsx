@@ -1,18 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, RefreshCw } from '@droidex/icons';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
-import type { ProviderKind } from '@droidex/protocol';
+import { HARNESSES, type ProviderKind } from '@droidex/protocol';
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
 import { Button } from '../ui/Button';
 import { AgentTile } from './AgentTile';
-import {
-  AGENT_MAKERS,
-  AGENTS,
-  canStartChats,
-  joinNames,
-  type AgentStatus,
-  type AgentStatuses,
-} from './agents';
+import { AGENTS, canStartChats, joinNames, type AgentStatus, type AgentStatuses } from './agents';
 import { StepHeader } from './StepHeader';
 
 // The scan reveals one agent at a time, so finding them reads as a check
@@ -134,7 +127,7 @@ export function AgentsStep({
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex items-baseline gap-1.5">
                   <span className="text-body-strong text-primary">{PROVIDER_LABELS[agent]}</span>
-                  <span className="text-caption text-muted">{AGENT_MAKERS[agent]}</span>
+                  <span className="text-caption text-muted">{HARNESSES[agent].maker}</span>
                 </span>
                 <span className="flex h-4 min-w-0 items-center text-caption">
                   {found ? (

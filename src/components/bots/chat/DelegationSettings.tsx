@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import type { BotSnapshot } from '@droidex/protocol';
+import { BOT_HARNESSES, type BotSnapshot } from '@droidex/protocol';
 import { PROVIDER_MARKS } from '../../../features/providers/providerIdentity';
 import { ModelIcon } from '../../ModelIcon';
 import { Switch } from '../../Switch';
 import { Row } from '../../ui/Row';
 import { allow, harnessOf, isFor, isOn, loginKey } from '../accounts';
 import { nameOf } from '../botView';
-import { BOT_AGENTS } from '../kit/botAgents';
 import { keptText, ShareSlider } from '../kit/ShareSlider';
 import { attempt, saveDelegation } from './act';
 import { SettingsGroup } from './SettingsGroup';
@@ -25,7 +24,7 @@ export function DelegationSettings({ snapshot }: { snapshot: BotSnapshot }) {
 function Team({ snapshot }: { snapshot: BotSnapshot }) {
   const { customize, delegation, home } = snapshot;
   const thinksOn = home.settings && loginKey(home.settings.login);
-  const accounts = BOT_AGENTS.flatMap((agent) => harnessOf(customize, agent)?.logins ?? []);
+  const accounts = BOT_HARNESSES.flatMap((agent) => harnessOf(customize, agent)?.logins ?? []);
   return (
     <SettingsGroup title="Works with">
       {accounts.map(({ login, label, connected, reason }) => {

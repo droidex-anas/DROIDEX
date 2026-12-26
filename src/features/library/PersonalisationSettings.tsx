@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, Plus, RefreshCw, ShieldCheck } from '@droidex/icons';
-import type { MemoryEntry } from '@droidex/protocol';
+import { LISTED_HARNESSES, type MemoryEntry } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/Page';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { useProjects } from '../projects/client';
 import { MemoryEditorDialog } from './MemoryEditorDialog';
 import { HeaderAndHarnessesPanel, PersonalReadLog } from './MemoryHeaderHarnesses';
@@ -13,6 +14,10 @@ import { MemoryImportDialog } from './MemoryImportDialog';
 import { UnifiedMemoryView } from './UnifiedMemoryView';
 import { useLibrary } from './useLibrary';
 import { useMemoryActions } from './useMemoryActions';
+
+const EVERY_HARNESS = new Intl.ListFormat('en', { type: 'conjunction' }).format(
+  LISTED_HARNESSES.map((provider) => PROVIDER_LABELS[provider]),
+);
 
 export function PersonalisationSettings() {
   const dispatch = useStoreDispatch();
@@ -65,7 +70,7 @@ export function PersonalisationSettings() {
       {!detailOpen && (
         <PageHeader
           title="Personalisation"
-          description="Shared memory and working preferences across Claude Code, Codex, Droid, OpenCode, and Devin."
+          description={`Shared memory and working preferences across ${EVERY_HARNESS}.`}
           actions={
             <div className="flex items-center gap-2">
               <Tooltip label="Import memories from local harness files" placement="bottom">

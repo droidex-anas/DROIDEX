@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import {
-  PROVIDER_KINDS,
+  BOT_HARNESSES,
   type BotLogin,
   type DroidProfile,
   type ModelInfo,
@@ -214,7 +214,7 @@ async function tempHistory(t: TestContext): Promise<string> {
 }
 
 test('every signed-in harness may take any work, code included', () => {
-  const limits = PROVIDER_KINDS.map((harness) => limitRow({ harness, observedAt: FRESH_AT }));
+  const limits = BOT_HARNESSES.map((harness) => limitRow({ harness, observedAt: FRESH_AT }));
   const ready = { readiness: 'ready' as const, defaultModelId: CODEX_SOL.id, models: [CODEX_SOL] };
   for (const kind of ['implement', 'review'] as const) {
     const result = route({
@@ -224,7 +224,7 @@ test('every signed-in harness may take any work, code included', () => {
       availability: availability({ opencode: ready, devin: ready }),
       limits,
     });
-    assert.deepEqual(candidateProviders(result).sort(), [...PROVIDER_KINDS].sort(), kind);
+    assert.deepEqual(candidateProviders(result).sort(), [...BOT_HARNESSES].sort(), kind);
   }
 });
 

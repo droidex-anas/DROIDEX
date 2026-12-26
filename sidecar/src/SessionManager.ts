@@ -168,7 +168,7 @@ import { agentWakePrompt, AGENT_WAKE_NOTICE } from './childWaveWake.js';
 import { assertProviderUnchanged, DEFAULT_PROVIDER } from './providers/providerKind.js';
 import { HarnessCliInstaller } from './providers/harnessCli.js';
 import { DroidProxyController } from './droidproxy/droidProxyController.js';
-import { LazyProvider } from './providers/lazyProvider.js';
+import { harnessProviders } from './providers/harnessProviders.js';
 import { requireDroidSession } from './providers/droid/DroidProviderSession.js';
 import {
   ProviderProbes,
@@ -610,28 +610,9 @@ export class SessionManager {
   private readonly factoryDefaultsOverride: SessionManagerDependencies['getFactoryDefaults'];
   private readonly nextChildSessionId: () => string;
   // Loaded with their first probe or session, after the sidecar is ready.
-  private readonly lazyProviders: readonly LazyProvider[] = [
-    new LazyProvider('claude', async () => {
-      const { ClaudeProvider } = await import('./providers/claude/ClaudeProvider.js');
-      return new ClaudeProvider((meters) => {
-        this.accountUsage.pushed('claude', meters);
-      });
-    }),
-    new LazyProvider('codex', async () => {
-      const { CodexProvider } = await import('./providers/codex/CodexProvider.js');
-      return new CodexProvider((meters) => {
-        this.accountUsage.pushed('codex', meters);
-      });
-    }),
-    new LazyProvider('devin', async () => {
-      const { DevinProvider } = await import('./providers/devin/DevinProvider.js');
-      return new DevinProvider();
-    }),
-    new LazyProvider('opencode', async () => {
-      const { OpenCodeProvider } = await import('./providers/opencode/OpenCodeProvider.js');
-      return new OpenCodeProvider();
-    }),
-  ];
+  private readonly harnessProviders = harnessProviders((provider, meters) => {
+    this.accountUsage.pushed(provider, meters);
+  });
   private readonly providers: Record<ProviderKind, Provider>;
   private readonly accountUsage = new AccountUsage({
     // A chat that has begun closing still holds a connection, but not for long.
@@ -749,7 +730,7 @@ export class SessionManager {
     this.providerProbes = new ProviderProbes(
       options.providerProbes ??
         new Map<ProviderKind, ProviderProbe>(
-          this.lazyProviders.map((p) => [
+          Object.values(this.harnessProviders).map((p) => [
             p.kind,
             (signal, publish, publishModels) => p.probe(signal, publish, publishModels),
           ]),
@@ -797,8 +778,7 @@ export class SessionManager {
     const droidProvider = new DroidProvider(this.runtime, (models) => {
       this.adoptSessionModels(models);
     });
-    const [claude, codex, devin, opencode] = this.lazyProviders;
-    this.providers = { droid: droidProvider, claude, codex, devin, opencode };
+    this.providers = { droid: droidProvider, ...this.harnessProviders };
 
     this.agentProcesses = createAgentProcessMonitor({
       ...deps?.agentProcessHost,
@@ -2042,7 +2022,8 @@ export class SessionManager {
         this.emit({ type: 'runtime.updated', status: this.runtime.status() });
       },
       'env.detect': () => this.emitEnvironment(),
-      'cli.install': (cmd) => this.runCliAction('install', buildInstallCommand(cmd.channel)),
+      'cli.install': (cmd) =>
+        this.runCliAction('install', buildInstallCommand('droid', cmd.channel)),
       'cli.update': (cmd) => this.runCliUpdate(cmd.channel),
       'catalog.models': async (cmd) => {
         if (!this.modelRefresh || this.droidModels.hasSessionCatalog()) {

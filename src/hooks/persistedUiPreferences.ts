@@ -1,4 +1,4 @@
-import { isRecord, PROVIDER_KINDS } from '@droidex/protocol';
+import { mapHarnesses, isRecord, PROVIDER_KINDS } from '@droidex/protocol';
 import { sanitizePersistedPrWorkspace } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { sanitizePersistedPrBacklog } from '../features/pull-requests/lib/prBacklog';
 import type {
@@ -161,7 +161,7 @@ function saveJson(key: string, value: unknown): void {
 }
 
 export function loadHarnessModels(): HarnessModels {
-  const models: HarnessModels = { droid: {}, claude: {}, codex: {}, devin: {}, opencode: {} };
+  const models: HarnessModels = mapHarnesses(() => ({}));
   const parsed = readJson(HARNESS_MODELS_STORAGE_KEY);
   if (!isRecord(parsed)) return models;
   for (const provider of PROVIDERS) {

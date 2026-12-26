@@ -1,26 +1,27 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
-import type {
-  ArtifactAuthorKind,
-  ArtifactChangeLink,
-  ArtifactContentResponse,
-  ArtifactDesignLink,
-  ArtifactKind,
-  ArtifactSortBy,
-  ArtifactProjectSummary,
-  ArtifactTagCount,
-  ArtifactUploads,
-  ArtifactRecord,
-  ArtifactVersionRecord,
-  LibraryAttachmentCheckResult,
-  LibraryAttachmentRef,
-  LibraryHarnessKey,
-  LibrarySnapshot,
-  LibraryUserProfile,
-  MemoryEntry,
-  MemoryHeaderPreview,
-  ProviderKind,
+import {
+  LIBRARY_HARNESSES,
+  type ArtifactAuthorKind,
+  type ArtifactChangeLink,
+  type ArtifactContentResponse,
+  type ArtifactDesignLink,
+  type ArtifactKind,
+  type ArtifactSortBy,
+  type ArtifactProjectSummary,
+  type ArtifactTagCount,
+  type ArtifactUploads,
+  type ArtifactRecord,
+  type ArtifactVersionRecord,
+  type LibraryAttachmentCheckResult,
+  type LibraryAttachmentRef,
+  type LibraryHarnessKey,
+  type LibrarySnapshot,
+  type LibraryUserProfile,
+  type MemoryEntry,
+  type MemoryHeaderPreview,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { MAX_LIBRARY_TEXT_BYTES } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
@@ -72,12 +73,17 @@ const SNAPSHOT_TOTAL_BUDGET_BYTES = 3 * 1024 * 1024;
 const SNAPSHOT_ARTIFACT_BUDGET_BYTES = 1_500_000;
 const SNAPSHOT_MEMORY_BUDGET_BYTES = 1_500_000;
 
-const DEFAULT_LIBRARY_ONLY_HARNESSES: Record<LibraryHarnessKey, boolean> = {
-  claude: false,
-  codex: false,
-  droid: false,
-  opencode: false,
-};
+function libraryOnlyHarnesses(
+  chosen: Partial<Record<LibraryHarnessKey, unknown>>,
+): Record<LibraryHarnessKey, boolean> {
+  return Object.fromEntries(
+    LIBRARY_HARNESSES.map((harness) => [harness, chosen[harness] === true]),
+  ) as Record<LibraryHarnessKey, boolean>;
+}
+
+function takesHeader(provider: ProviderKind): provider is LibraryHarnessKey {
+  return LIBRARY_HARNESSES.some((harness) => harness === provider);
+}
 
 interface SessionContextRecord {
   appSessionId: string;
@@ -1175,15 +1181,14 @@ export class LibraryService {
 
   /** Library options for a provider launch; the memory header is built fresh each time. */
   private launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
-    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
-    const systemPromptAppend =
-      provider === 'devin'
-        ? ''
-        : this.previewHeader({
-            provider,
-            projectId: ctx.projectId,
-            workspaceKey: ctx.workspaceKey,
-          }).text;
+    // "No slot, no header": a harness without a native system prompt slot must never receive memory headers in user messages.
+    const systemPromptAppend = takesHeader(provider)
+      ? this.previewHeader({
+          provider,
+          projectId: ctx.projectId,
+          workspaceKey: ctx.workspaceKey,
+        }).text
+      : '';
     const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
     if (provider === 'claude' && this.isLibraryOnlyHarness('claude')) {
       extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
@@ -1210,7 +1215,7 @@ export class LibraryService {
         timezone: '',
         roleTitle: '',
         workingStyle: '',
-        libraryOnlyHarnesses: { ...DEFAULT_LIBRARY_ONLY_HARNESSES },
+        libraryOnlyHarnesses: libraryOnlyHarnesses({}),
         updatedAt: 0,
       };
       return this.cachedProfile;
@@ -1225,12 +1230,7 @@ export class LibraryService {
       timezone: row.timezone,
       roleTitle: row.role_title,
       workingStyle: row.working_style,
-      libraryOnlyHarnesses: {
-        claude: parsedHarnesses.claude === true,
-        codex: parsedHarnesses.codex === true,
-        droid: parsedHarnesses.droid === true,
-        opencode: parsedHarnesses.opencode === true,
-      },
+      libraryOnlyHarnesses: libraryOnlyHarnesses(parsedHarnesses),
       ...(row.import_completed_at ? { importCompletedAt: row.import_completed_at } : {}),
       updatedAt: row.updated_at,
     };
@@ -1257,12 +1257,7 @@ export class LibraryService {
           ? patch.workingStyle.trim().slice(0, 1000)
           : current.workingStyle,
       libraryOnlyHarnesses: patch.libraryOnlyHarnesses
-        ? {
-            claude: patch.libraryOnlyHarnesses.claude,
-            codex: patch.libraryOnlyHarnesses.codex,
-            droid: patch.libraryOnlyHarnesses.droid,
-            opencode: patch.libraryOnlyHarnesses.opencode,
-          }
+        ? libraryOnlyHarnesses(patch.libraryOnlyHarnesses)
         : current.libraryOnlyHarnesses,
       ...(patch.importCompletedAt !== undefined
         ? { importCompletedAt: patch.importCompletedAt }
@@ -1302,8 +1297,7 @@ export class LibraryService {
   }
 
   isLibraryOnlyHarness(provider: ProviderKind): boolean {
-    if (provider === 'devin') return false;
-    return this.getProfile().libraryOnlyHarnesses[provider];
+    return takesHeader(provider) && this.getProfile().libraryOnlyHarnesses[provider];
   }
 
   // ── Artifacts ──

@@ -1,0 +1,65 @@
+# Adding a harness
+
+A harness is an id in `PROVIDER_KINDS` and one entry in `HARNESSES`, both in
+[`packages/protocol/src/harnesses.ts`](../packages/protocol/src/harnesses.ts).
+The pickers, Settings, onboarding, Bot, Library, Projects, the CLI installer and
+the sidecar all read it. A CLI that speaks ACP over stdio needs that entry, an
+icon and a test. Nothing else changes.
+
+## Steps
+
+1. **See what the CLI really answers.** Run it and send `initialize` and
+   `session/new`. Keep the reply for your test. Trust it over the CLI's docs:
+
+   ```sh
+   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}' | <command> <launch arguments>
+   ```
+
+2. **Add the definition.** Put the id in `PROVIDER_KINDS`, where its place is its
+   place in the pickers. Then copy the nearest entry and fill in every field. A
+   missing one is a type error, and each field says what it means.
+3. **Say no where the harness cannot do something.** `null` or `false` hides it
+   everywhere. Start with `bot`, `projects`, `library` and `sessionImport` as
+   `null`, and turn each on once you have seen it work with the real CLI.
+4. **Add the icon.** `mark` is a key of `MARK_PATHS` in
+   [`ModelIcon.tsx`](../src/components/ModelIcon.tsx). A mark that is not there
+   is a type error.
+5. **Add a test** in `sidecar/src/providers/<id>/`. `fakeHarness` in
+   [`acpHarnessFixture.ts`](../sidecar/src/testing/acpHarnessFixture.ts) starts a
+   CLI that answers what you recorded in step 1. Test only what is particular to
+   this harness. The shared behaviour is tested once, in
+   `AcpHarnessProvider.test.ts`.
+6. **Try the real CLI**: signed out, send, stream, stop, approve, deny, edit a
+   file, resume after a restart, and one of DROIDEX's own tools.
+
+## The ACP runtime
+
+`runtime: { kind: 'acp', … }` runs the harness on the shared provider in
+`sidecar/src/providers/acp/`. It reads models, effort, modes, commands and
+resume from the CLI's own answers. The entry only adds what those cannot say:
+
+| Field | Set it when |
+| --- | --- |
+| `minimumVersion` | An older version lacks something DROIDEX relies on. |
+| `modes` | Always: the values the CLI gives for acting and for planning. |
+| `pinnedOptions` | An option turns the CLI's approvals off. It is set before every prompt. |
+| `sessionMeta` | The CLI takes its approval settings when a session opens. |
+| `launchEffort` | Some version fixes the effort at launch. A change then restarts the process and loads the same chat. |
+| `storedLogins` | The CLI wants `authenticate` for a login it already has. Never list a method that opens a sign-in. |
+| `commandMcpServers` | It runs MCP servers given as commands. |
+| `clearedEnv` | A variable in the user's environment turns the CLI's approvals off. |
+| `toolNameMeta` | A tool's real name is only in `_meta`. |
+| `mcpDispatcher` | The model calls MCP tools through one tool of the CLI's. |
+| `planRequest` | The CLI asks to leave planning with a request of its own. |
+| `hiddenCommands` | A slash command changes approvals or mode. |
+
+Every approval goes through DROIDEX, so never pass a flag that approves by
+itself. DROIDEX also never answers "always allow": it remembers that choice
+itself, and the CLI keeps asking.
+
+## A harness that does not speak ACP
+
+Use `runtime: { kind: 'own' }`, write a `ProbedProvider` in
+`sidecar/src/providers/<id>/`, and add its loader to `OWN_PROVIDERS` in
+[`harnessProviders.ts`](../sidecar/src/providers/harnessProviders.ts). The
+compiler asks for the loader if you forget it.

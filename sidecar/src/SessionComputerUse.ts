@@ -8,7 +8,7 @@ import type {
 import { ComputerUse } from './computerUse/ComputerUse.js';
 import type { AgentDesktopFiles } from './computerUse/agentDesktop.js';
 import type { ProviderInteractions } from './providers/interactions.js';
-import { harnessNames } from './providers/providerKind.js';
+import { harnessNames } from './providers/harnessNames.js';
 
 type PictureCommand = Extract<ComputerUseCommand, { type: 'computerUse.picture' }>;
 type SettingsCommand = Exclude<ComputerUseCommand, PictureCommand>;

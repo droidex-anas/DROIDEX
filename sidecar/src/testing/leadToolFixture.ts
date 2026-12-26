@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { ProviderKind } from '@droidex/protocol';
+import { mapHarnesses, type ProviderKind } from '@droidex/protocol';
 
 import type { WorkerToolPort } from '../projects/workerTools.js';
 import { LibraryService } from '../library/LibraryService.js';
@@ -94,14 +94,7 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     isCurrent: () => true,
     userMessages: () => [{ id: 'm1', text: user }],
     limits: (provider) => limits.read(provider),
-    availability: () =>
-      Promise.resolve({
-        droid: available,
-        claude: available,
-        codex: available,
-        devin: available,
-        opencode: available,
-      }),
+    availability: () => Promise.resolve(mapHarnesses(() => available)),
     harness: () =>
       Promise.resolve({
         available: true,

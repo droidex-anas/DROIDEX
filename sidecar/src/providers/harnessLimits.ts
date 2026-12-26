@@ -1,4 +1,5 @@
 import {
+  HARNESSES,
   PROVIDER_KINDS,
   type DroidProfile,
   type ProviderKind,
@@ -9,7 +10,7 @@ import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { AccountUsage } from './accountUsage.js';
 import { ExpiredDroidLoginError, type DroidLogin } from './droid/droidLogin.js';
 import { readFactoryAccount, STANDARD_POOL, type AfterStandard } from './droid/factoryUsage.js';
-import { harnessNames } from './providerKind.js';
+import { harnessNames } from './harnessNames.js';
 import type { ReportedMeter, UsageReading } from './session.js';
 
 const afterStandard: Record<AfterStandard, string> = {
@@ -149,7 +150,7 @@ export class HarnessLimits {
       return { signedIn: reading !== undefined, reading };
     }
     const signedIn = this.ready(harness);
-    if (!signedIn || (harness !== 'claude' && harness !== 'codex')) return { signedIn };
+    if (!signedIn || !HARNESSES[harness].usage.planLimits) return { signedIn };
     return { signedIn: true, reading: await this.readUsage(harness, immediate) };
   }
 
@@ -171,7 +172,7 @@ export class HarnessLimits {
     const { signedIn, reading } = await this.readAccount(harness, profile, immediate);
     const unavailable =
       reading?.unavailable ??
-      (signedIn && (harness === 'devin' || harness === 'opencode') ? 'no_plan_limits' : undefined);
+      (signedIn && !HARNESSES[harness].usage.planLimits ? 'no_plan_limits' : undefined);
     const note = [
       this.moves.get(profile ?? harness),
       reading?.afterStandard && afterStandard[reading.afterStandard],

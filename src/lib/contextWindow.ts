@@ -1,8 +1,9 @@
-import type {
-  ContextWindowTokens,
-  ModelInfo,
-  ProviderKind,
-  ProviderStatus,
+import {
+  HARNESSES,
+  type ContextWindowTokens,
+  type ModelInfo,
+  type ProviderKind,
+  type ProviderStatus,
 } from '@droidex/protocol';
 
 // The context window is a per-chat preference distinct from the window the
@@ -20,9 +21,9 @@ export interface ContextWindowOption {
   unavailableReason?: string;
 }
 
-/** Only Claude Code lets a chat choose its window; the rest run the model's. */
+/** Whether a chat can choose its window; elsewhere it runs the model's. */
 export function offersContextWindow(provider: ProviderKind | undefined): boolean {
-  return provider === 'claude';
+  return provider !== undefined && HARNESSES[provider].models.contextWindow;
 }
 
 /** A window in the app's own words: 200k, 1M. */

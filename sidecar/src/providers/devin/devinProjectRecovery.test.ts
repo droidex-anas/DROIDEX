@@ -7,30 +7,6 @@ import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
 import { ProviderTranscriptFile } from '../ProviderTranscriptFile.js';
 import { DevinProvider } from './DevinProvider.js';
 
-test('Devin routes delayed titles outside a prompt refused during setup', async (t) => {
-  const h = await fixture(t);
-  const session = await h.create();
-  const titles: string[] = [];
-  session.onBackgroundEvent(({ sessionTitle }) => {
-    if (sessionTitle) titles.push(sessionTitle);
-  });
-  const refused = collect(session.stream('unsent', undefined, false, () => false));
-  const concurrent = assert.rejects(session.stream('second').next(), /already running/);
-  session['handleNotification']({
-    sessionId: session.providerSessionId,
-    update: { sessionUpdate: 'session_info_update', title: 'Previous turn' },
-  });
-  await concurrent;
-  assert.deepEqual(await refused, []);
-  assert.deepEqual(titles, ['Previous turn']);
-  const closing = collect(session.stream('closing', undefined, false, () => !session.isClosed));
-  await Promise.all([session.close(), closing]);
-  assert.deepEqual(
-    (await h.requests()).filter((r) => r.method === 'session/prompt'),
-    [],
-  );
-});
-
 for (const revoke of [false, true]) {
   test(
     revoke

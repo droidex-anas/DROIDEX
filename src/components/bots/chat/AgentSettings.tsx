@@ -1,5 +1,10 @@
 import { useRef, useState, type ReactElement } from 'react';
-import type { BotActivityDetail, BotActivityRow, BotSnapshot } from '@droidex/protocol';
+import {
+  HARNESSES,
+  type BotActivityDetail,
+  type BotActivityRow,
+  type BotSnapshot,
+} from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { bot } from '../../../features/bot/bot';
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../../lib/autonomy';
@@ -97,8 +102,7 @@ export function AgentSettings({ child, snapshot }: { child: Child; snapshot: Bot
             value={autonomy}
             shown={AUTONOMY_LABELS[autonomy]}
             options={AUTONOMY_LEVELS.filter(
-              // Devin edits without asking, whatever it is told.
-              (level) => level !== 'off' || login.provider !== 'devin',
+              (level) => level !== 'off' || HARNESSES[login.provider].autonomy.asksBeforeEdits,
             ).map((level) => ({
               value: level,
               label: AUTONOMY_LABELS[level],

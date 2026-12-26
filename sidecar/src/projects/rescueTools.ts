@@ -4,11 +4,12 @@ import { z } from 'zod';
 import { parseHandoff, parsePlan, PROJECT_PROSE_GUIDE, renderHandoff } from './formats.js';
 import { fileVersion, workerFolder } from './projectFolder.js';
 import type { RESCUE_TOOL_NAMES } from './projectMcpPolicy.js';
-import { projectHarnessNames as names, type ProjectService } from './ProjectService.js';
+import { type ProjectService } from './ProjectService.js';
 import { bounded } from './projectInputs.js';
 import { cut, localTime, projectTool } from './projectTools.js';
 import type { ProjectRescue } from './types.js';
 import { checkReport, reportInput } from './workerTools.js';
+import { harnessNames as names } from '../providers/harnessNames.js';
 
 const PAGE_CHARACTERS = 40_000;
 const OUTPUT_CHARACTERS = 2_000;

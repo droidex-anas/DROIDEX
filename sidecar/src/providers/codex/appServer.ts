@@ -10,7 +10,7 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
-import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import { HARNESSES, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { wrapCodexInvocation } from './codexExecutable.js';
 
 // A line this long is a runaway payload rather than a message: fail the client
@@ -63,7 +63,7 @@ export class AppServerClient {
       // Codex offers its plan tool only when asked; its updates feed the plan card.
       '-c',
       'tools.update_plan.enabled=true',
-      'app-server',
+      ...HARNESSES.codex.cli.launchArgs,
     ]);
     const env = { ...invocation.env, ...extraEnv };
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {

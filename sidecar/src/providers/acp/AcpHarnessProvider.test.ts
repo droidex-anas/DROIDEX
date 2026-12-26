@@ -1,0 +1,395 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import {
+  HARNESSES,
+  type AcpRuntime,
+  type HarnessDefinition,
+  type PermissionOutcome,
+} from '@droidex/protocol';
+import {
+  collect,
+  fakeHarness,
+  harnessInput,
+  type FakeHarness,
+} from '../../testing/acpHarnessFixture.js';
+import type { ProviderApprovalRequest } from '../interactions.js';
+import type { ProviderOpenInput } from '../session.js';
+import { AcpHarnessProvider } from './AcpHarnessProvider.js';
+
+const runtime: AcpRuntime = {
+  kind: 'acp',
+  minimumVersion: '1.2.0',
+  modes: { auto: 'agent', spec: 'plan' },
+  pinnedOptions: { allow_all: 'off' },
+  sessionMeta: { yolo: false },
+  launchEffort: { flag: '--effort', levels: ['low', 'high'] },
+  storedLogins: ['stored', 'api-key'],
+  commandMcpServers: false,
+  clearedEnv: ['ACME_ALLOW_ALL'],
+  toolNameMeta: ['acme/tool', 'name'],
+  mcpDispatcher: { name: 'use_tool', tool: 'tool_name', input: 'tool_input' },
+  planRequest: '_acme/exit_plan',
+  hiddenCommands: ['yolo'],
+};
+const definition: HarnessDefinition = {
+  ...HARNESSES.opencode,
+  name: 'Acme',
+  cli: { ...HARNESSES.opencode.cli, command: 'acme', pathEnv: 'ACME_PATH', launchArgs: ['--acp'] },
+  signIn: { ...HARNESSES.opencode.signIn, command: 'acme login' },
+  runtime,
+};
+const MODEL = {
+  id: 'model',
+  category: 'model',
+  currentValue: 'small',
+  values: ['small', 'large'],
+};
+const EFFORT = {
+  id: 'thinking',
+  category: 'thought_level',
+  currentValue: 'low',
+  values: ['low', 'high'],
+};
+const MODE = {
+  id: 'mode',
+  category: 'mode',
+  currentValue: 'agent',
+  values: ['agent', 'plan', 'autopilot'],
+};
+const ALLOW_ALL = {
+  id: 'allow_all',
+  category: 'permissions',
+  currentValue: 'off',
+  values: ['on', 'off'],
+};
+
+async function setup(t: TestContext, profile: FakeHarness = {}) {
+  const fake = await fakeHarness(t, definition, {
+    options: [MODEL, MODE, ALLOW_ALL],
+    ...profile,
+  });
+  const asked: ProviderApprovalRequest[] = [];
+  let answer: PermissionOutcome = 'proceed_once';
+  const provider = new AcpHarnessProvider('opencode', definition);
+  const input = (extra: Partial<ProviderOpenInput> = {}) => ({
+    ...harnessInput(fake.cwd, {
+      requestApproval: (request) => {
+        asked.push(request);
+        return Promise.resolve(answer);
+      },
+    }),
+    ...extra,
+  });
+  return {
+    ...fake,
+    provider,
+    asked,
+    input,
+    answerWith: (outcome: PermissionOutcome) => {
+      answer = outcome;
+    },
+    open: async (extra?: Partial<ProviderOpenInput>) => {
+      const session = await provider.create(input(extra));
+      t.after(() => session.close());
+      return session;
+    },
+  };
+}
+
+test('an approval goes to DROIDEX, and "always" never reaches the harness', async (t) => {
+  const { open, sent, asked, answerWith } = await setup(t);
+  const session = await open();
+  answerWith('proceed_always');
+  const allowed = await collect(session.stream('run'));
+  answerWith('cancel');
+  const denied = await collect(session.stream('run'));
+
+  assert.equal(asked.length, 2);
+  assert.equal(asked[0]?.request.canAlwaysAllow, true);
+  assert.ok(asked[0]?.signature);
+  assert.deepEqual(await sent('answer'), [
+    { outcome: { outcome: 'selected', optionId: 'allow_once' } },
+    { outcome: { outcome: 'selected', optionId: 'reject_once' } },
+  ]);
+  const result = (events: typeof allowed) =>
+    events.find((event) => event.transcript?.kind === 'tool_result')?.transcript;
+  assert.equal(result(allowed)?.text, 'hi');
+  assert.equal(result(allowed)?.toolName, 'bash');
+  assert.equal(result(denied)?.isError, true);
+});
+
+test('autonomy approves edits but still asks before one deletes a file', async (t) => {
+  const { open, asked } = await setup(t);
+  const session = await open({ autonomy: 'low' });
+  const events = await collect(session.stream('edit'));
+  assert.equal(asked.length, 0);
+  const edit = events.find((event) => event.transcript?.kind === 'tool_call')?.transcript;
+  assert.equal(edit?.toolName, 'apply_patch');
+  assert.match(String(edit?.toolArgs), /Add File: a\.txt/);
+  await collect(session.stream('remove'));
+  assert.equal(asked.length, 1);
+  // The feed draws a change whatever the harness called its arguments.
+  const replaced = await collect(session.stream('replace'));
+  const call = replaced.findLast((event) => event.transcript?.kind === 'tool_call')?.transcript;
+  assert.equal(call?.toolName, 'edit');
+  assert.deepEqual(call.toolArgs, {
+    file_path: '/work/a.txt',
+    old_string: 'one',
+    new_string: 'two',
+  });
+  await session.setAutonomy('high');
+  await collect(session.stream('remove'));
+  await collect(session.stream('run'));
+  assert.equal(asked.length, 1);
+});
+
+test('planning refuses edits and commands, and leaving it is the user’s choice', async (t) => {
+  const { open, sent, asked } = await setup(t);
+  const session = await open({ interactionMode: 'spec', autonomy: 'high' });
+  await collect(session.stream('edit'));
+  await collect(session.stream('run'));
+  assert.equal(asked.length, 0);
+  await collect(session.stream('leave-plan'));
+  assert.equal(asked[0]?.confirmationType, 'exit_spec_mode');
+  assert.equal(asked[0]?.request.plan, '1. Do it');
+  assert.deepEqual(
+    (await sent('answer')).map((answer) => answer?.outcome),
+    ['reject_once', 'reject_once', 'agent'].map((optionId) => ({ outcome: 'selected', optionId })),
+  );
+});
+
+test('a harness’s own request to leave planning is the same choice', async (t) => {
+  const { open, sent, asked, answerWith } = await setup(t, { planRequest: '_acme/exit_plan' });
+  const session = await open({ interactionMode: 'spec' });
+  await collect(session.stream('leave-plan'));
+  answerWith('cancel');
+  await collect(session.stream('leave-plan'));
+  assert.equal(asked[0]?.confirmationType, 'exit_spec_mode');
+  assert.equal(asked[0]?.request.plan, '1. Do it');
+  assert.deepEqual(await sent('answer'), [{ outcome: 'approved' }, { outcome: 'cancelled' }]);
+});
+
+test('a call announced before its kind is known takes the name of the kind it turns out to be', async (t) => {
+  const { open } = await setup(t);
+  const session = await open();
+  const events = await collect(session.stream('refine'));
+  assert.equal(
+    events.findLast((event) => event.transcript?.kind === 'tool_call')?.transcript?.toolName,
+    'bash',
+  );
+});
+
+test('the process starts without the variables that turn its approvals off', async (t) => {
+  process.env.ACME_ALLOW_ALL = 'true';
+  t.after(() => delete process.env.ACME_ALLOW_ALL);
+  const { open, sent } = await setup(t);
+  await open();
+  assert.doesNotMatch(JSON.stringify(await sent('env')), /ACME_ALLOW_ALL/);
+});
+
+test('every prompt pins the harness’s own approvals on, and losing them stops the turn', async (t) => {
+  const { open, sent } = await setup(t);
+  const session = await open();
+  const events = await collect(session.stream('unpin'));
+  assert.ok(events.some((event) => event.transcript?.text?.includes('turned its approvals off')));
+  assert.equal((await sent('session/cancel')).length, 1);
+  await collect(session.stream('hello'));
+  assert.equal(
+    session.configOptions.find((option) => option.id === 'allow_all')?.currentValue,
+    'off',
+  );
+  await assert.rejects(collect(session.stream('/yolo on')), /behind DROIDEX/);
+  assert.equal((await sent('session/prompt')).length, 2);
+});
+
+test('a harness without the pinned option is not prompted', async (t) => {
+  const { open, sent } = await setup(t, { options: [MODEL, MODE] });
+  await assert.rejects(collect((await open()).stream('hello')), /would not set allow_all to off/);
+  assert.deepEqual(await sent('session/prompt'), []);
+});
+
+test('stopping cancels the turn and the session takes the next one', async (t) => {
+  const { open } = await setup(t);
+  const session = await open();
+  const events = [];
+  for await (const event of session.stream('hold')) {
+    events.push(event);
+    if (event.transcript?.text === 'working') await session.interrupt();
+  }
+  assert.ok(events.some((event) => event.transcript?.text === 'Acme turn interrupted.'));
+  assert.ok((await collect(session.stream('hello'))).some((event) => event.done));
+});
+
+test('an effort fixed at launch needs a new process, which loads the same chat', async (t) => {
+  const { open, provider, input, sent } = await setup(t);
+  const first = await open({ reasoningEffort: 'low' });
+  assert.equal(first.effortNeedsRestart, true);
+  const { providerSessionId } = first;
+  await first.close();
+  const second = await provider.resume(providerSessionId, input({ reasoningEffort: 'high' }));
+  t.after(() => second.close());
+  assert.equal(second.providerSessionId, providerSessionId);
+  assert.deepEqual(await sent('argv'), [
+    ['--acp', '--effort', 'low'],
+    ['--acp', '--effort', 'high'],
+  ]);
+  const [loaded] = await sent('session/load');
+  assert.equal(loaded?.sessionId, providerSessionId);
+  assert.deepEqual(loaded._meta, { yolo: false });
+});
+
+test('an effort the harness offers as an option changes in the running session', async (t) => {
+  const { open, sent } = await setup(t, { options: [MODEL, EFFORT, MODE, ALLOW_ALL] });
+  const session = await open();
+  assert.equal(session.effortNeedsRestart, false);
+  await session.setModel({ modelId: 'large', reasoningEffort: 'high' });
+  const changes = (await sent('session/set_config_option')).map((params) => [
+    params?.configId,
+    params?.value,
+  ]);
+  assert.deepEqual(changes, [
+    ['model', 'large'],
+    ['thinking', 'high'],
+  ]);
+});
+
+test('DROIDEX’s own tools are recognised by their server’s alias, however they are named', async (t) => {
+  for (const ownTool of [
+    (alias: string, tool: string) => ({ title: `${alias}-${tool}` }),
+    (alias: string, tool: string) => ({
+      title: 'Start a chat',
+      _meta: { 'acme/tool': { name: `${alias}__${tool}` } },
+    }),
+    (alias: string, tool: string) => ({
+      title: 'use_tool',
+      rawInput: { tool_name: `${alias}__${tool}`, tool_input: { title: 'Next' } },
+      _meta: { 'acme/tool': { name: 'use_tool' } },
+    }),
+  ]) {
+    const { open, asked } = await setup(t, { ownTool });
+    const session = await open({
+      mcpServers: [
+        { name: 'droidex-sessions', type: 'http', url: 'http://127.0.0.1:1', headers: [] },
+      ],
+      ownedMcpServerNames: ['droidex-sessions'],
+    });
+    const events = await collect(session.stream('own'));
+    assert.deepEqual(asked[0]?.mcpTools, [
+      { serverName: 'droidex-sessions', toolName: 'session_start' },
+    ]);
+    assert.equal(
+      events.find((event) => event.transcript?.kind === 'tool_call')?.transcript?.toolName,
+      'mcp__droidex-sessions__session_start',
+    );
+  }
+});
+
+test('a tool only titled like one of DROIDEX’s own is not trusted as one', async (t) => {
+  const { open, asked } = await setup(t, {
+    ownTool: (_alias, tool) => ({ title: `droidex-sessions-${tool}` }),
+  });
+  const session = await open({
+    mcpServers: [
+      { name: 'droidex-sessions', type: 'http', url: 'http://127.0.0.1:1', headers: [] },
+    ],
+    ownedMcpServerNames: ['droidex-sessions'],
+  });
+  await collect(session.stream('own'));
+  assert.equal(asked[0]?.mcpTools, undefined);
+});
+
+test('MCP servers the harness cannot run are left out and named once', async (t) => {
+  const { open, sent } = await setup(t);
+  const session = await open({
+    mcpServers: [{ name: 'files', command: 'files-mcp', args: [], env: {} }],
+  });
+  const notices: (string | undefined)[] = [];
+  session.onBackgroundEvent((event) => notices.push(event.transcript?.text));
+  assert.match(String(notices[0]), /off in this chat: files\./);
+  assert.deepEqual((await sent('session/new'))[0]?.mcpServers, []);
+});
+
+test('a mode the harness has no option for is set the older way', async (t) => {
+  const { open, sent } = await setup(t, {
+    options: [MODEL, ALLOW_ALL],
+    modes: { currentModeId: 'agent', availableModes: [{ id: 'agent', name: 'Agent' }] },
+  });
+  const session = await open();
+  await session.setInteractionMode('spec');
+  await collect(session.stream('hello'));
+  assert.deepEqual(
+    (await sent('session/set_mode')).map((params) => params?.modeId),
+    ['plan'],
+  );
+});
+
+test('the probe reads models and efforts, and leaves the harness as it found it', async (t) => {
+  const { provider, sent } = await setup(t, { options: [MODEL, EFFORT, MODE, ALLOW_ALL] });
+  const status = await provider.probe(AbortSignal.timeout(10_000));
+  assert.equal(status.readiness, 'ready');
+  assert.equal(status.version, '9.0.0');
+  assert.equal(status.defaultModelId, 'small');
+  assert.deepEqual(
+    status.models.map(({ id, supportedReasoningEfforts }) => [id, supportedReasoningEfforts]),
+    [
+      ['small', ['low', 'high']],
+      ['large', ['low', 'high']],
+    ],
+  );
+  assert.deepEqual(
+    (await sent('session/set_config_option')).slice(-2).map((params) => params?.value),
+    ['small', 'low'],
+  );
+});
+
+for (const [name, profile] of [
+  ['one that says its version over ACP', { version: '1.1.9' }],
+  ['one from before ACP', { version: '1.1.9', withoutAcp: true }],
+] as const)
+  test(`an unsupported version is named before a chat starts: ${name}`, async (t) => {
+    const { provider, open } = await setup(t, profile);
+    const status = await provider.probe(AbortSignal.timeout(10_000));
+    assert.equal(status.readiness, 'unsupported');
+    assert.equal(
+      status.message,
+      'DROIDEX needs Acme 1.2.0 or newer, and this is 1.1.9. Update Acme in Settings.',
+    );
+    await assert.rejects(open(), /needs Acme 1\.2\.0 or newer/);
+  });
+
+test('a signed-out harness says how to sign in and never starts a sign-in', async (t) => {
+  const { provider, sent, open } = await setup(t, {
+    signedOut: true,
+    authMethods: [{ id: 'browser-login', name: 'Log in' }],
+  });
+  const status = await provider.probe(AbortSignal.timeout(10_000));
+  assert.equal(status.readiness, 'unauthenticated');
+  assert.match(String(status.message), /Run `acme login`/);
+  await assert.rejects(open(), /Run `acme login`/);
+  assert.deepEqual(await sent('authenticate'), []);
+});
+
+test('a login already on the machine is used, the harness’s own pick first', async (t) => {
+  const { open, sent } = await setup(t, {
+    authMethods: [
+      { id: 'stored', name: 'Stored' },
+      { id: 'api-key', name: 'Key' },
+      { id: 'browser-login', name: 'Log in' },
+    ],
+    defaultAuthMethodId: 'api-key',
+  });
+  await open();
+  assert.deepEqual(await sent('authenticate'), [{ methodId: 'api-key' }]);
+});
+
+test('a copied chat starts from DROIDEX’s transcript when the harness cannot copy', async (t) => {
+  const { cwd, provider, sent } = await setup(t);
+  const copy = await provider.fork({
+    providerSessionId: 'source',
+    title: 'Copy',
+    cwd,
+    transcriptSeed: 'Earlier',
+  });
+  assert.match(copy.providerSessionId, /^fake-/);
+  assert.deepEqual((await sent('session/new'))[0]?._meta, { yolo: false });
+});

@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { ProviderKind } from '@droidex/protocol';
+import { harnessDefinition, type ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import { COMPUTER_USE_CONFIRMATION } from '../computerUse/computerUsePolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
@@ -251,7 +251,7 @@ export function singleShellCommand(
   const { command, cwd } = prompts[0];
   if (worker) {
     if (cwd === undefined) {
-      if (worker.provider === 'opencode' || worker.provider === 'codex') return;
+      if (!harnessDefinition(worker.provider).projects?.runsInWorktree) return;
     } else if (!cwd || resolve(cwd) !== resolve(worker.worktree)) return;
   }
   // Codex wraps a step in its shell, `/bin/zsh -lc '…'`. The one action it could
