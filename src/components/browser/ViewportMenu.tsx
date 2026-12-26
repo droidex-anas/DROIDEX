@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { BrowserViewport, BrowserViewportMode } from '@droidex/protocol';
 import { cn } from '../ui/cn';
 import { Menu } from '../ui/Menu';
 import { VIEWPORT_LABELS, viewportForMode } from './browserViewport';
 import { OVER_PAGE_CHIP } from './overPageChip';
+import { useCloseForPage } from './useCloseForPage';
 
 const MODES = Object.keys(VIEWPORT_LABELS) as BrowserViewportMode[];
 
@@ -28,21 +29,10 @@ export function ViewportMenu({
     return `${String(width)} × ${String(height)}`;
   };
 
-  // A click on the page itself lands in its own document, where the menu's
-  // outside press cannot see it; it only shows here as the focus moving into
-  // the page.
-  useEffect(() => {
-    if (!open) return;
-    const onAway = (e: FocusEvent) => {
-      const target = e.target as Node;
-      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    window.addEventListener('focusin', onAway);
-    return () => {
-      window.removeEventListener('focusin', onAway);
-    };
-  }, [open]);
+  const close = useCallback(() => {
+    setOpen(false);
+  }, []);
+  useCloseForPage(open, close, menuRef, buttonRef);
 
   return (
     <div className={className}>
@@ -63,9 +53,7 @@ export function ViewportMenu({
       <Menu
         ref={menuRef}
         open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
+        onClose={close}
         anchorRef={buttonRef}
         label="Page size"
         placement="top-start"

@@ -1,8 +1,10 @@
+const path = require('node:path');
 const {
   normalizeBrowserConsoleMessage,
   redactBrowserDiagnosticUrl,
   redactBrowserPageUrl,
 } = require('./browserDiagnostics.cjs');
+const { createBrowserProfiles } = require('./browserProfiles.cjs');
 const { createBrowserGuests } = require('./browserGuests.cjs');
 const { createBrowserInterruptions } = require('./browserInterruptions.cjs');
 const { runWithWebContentsDebugger } = require('./nativeBrowserEmulation.cjs');
@@ -14,9 +16,9 @@ const { createBrowserPreview } = require('./browserPreview.cjs');
 const { createNativeBrowserPage } = require('./nativeBrowserPage.cjs');
 const { createNativeBrowserViewFactory } = require('./nativeBrowserView.cjs');
 
-// A single persistent partition keeps cookies, localStorage, and registered
-// passkeys alive across reloads, dev-server restarts, and app restarts so the
-// user does not have to sign in again every time.
+// A profile's persistent partition keeps cookies and localStorage alive across
+// reloads, dev-server restarts, and app restarts so the user does not have to
+// sign in again every time.
 // A development build cannot read the installed app's encrypted cookies and
 // would drop them, so on a shared profile it keeps its own.
 const partitionFor = (app) =>
@@ -32,7 +34,10 @@ const LOADED_AGAIN =
 // guest (or the app renderer reloads), the entry remembers its URL and the next
 // guest bound to the session loads it again.
 function createNativeBrowserManager(options) {
-  const partition = partitionFor(options.app);
+  const profiles = createBrowserProfiles({
+    filePath: () => path.join(options.app.getPath('userData'), 'browser-profiles.json'),
+    basePartition: partitionFor(options.app),
+  });
   const nativeBrowsers = new Map();
   const loadWaiters = new Map(); // browserSessionId -> Set<(loaded) => void>
   const urls = createNativeBrowserUrlPolicy({
@@ -47,7 +52,7 @@ function createNativeBrowserManager(options) {
     getMainWindow: options.getMainWindow,
   });
   const guests = createBrowserGuests({
-    partition,
+    partitionOf: profiles.partitionOfPage,
     preloadPath: options.preloadPath,
     onBound: bindNativeBrowserGuest,
   });
@@ -68,7 +73,7 @@ function createNativeBrowserManager(options) {
   });
   const views = createNativeBrowserViewFactory({
     session: options.session,
-    partition,
+    partitionOf: profiles.partitionOfPage,
     normalizeBrowserConsoleMessage,
     redactBrowserDiagnosticUrl,
     urls,
@@ -271,6 +276,33 @@ function createNativeBrowserManager(options) {
     entry.contents = null;
     credentials.forgetBrowser(entry.browserSessionId);
     nativeBrowsers.delete(entry.browserSessionId);
+  }
+
+  // Its page starts over on the profile: a guest cannot change the one it has.
+  // The renderer mounts the next guest, which loads the same address.
+  function putOnProfile(browserSessionId, id) {
+    const entry = nativeBrowsers.get(browserSessionId);
+    if (!entry) return;
+    const contents = liveContents(entry);
+    releaseNativeBrowser(browserSessionId);
+    contents?.close();
+    entry.notes.push(
+      `The user switched the browser to its “${profiles.nameOf(id)}” profile, which has other sign-ins.`,
+    );
+  }
+
+  function useProfile({ browserSessionId, id }) {
+    profiles.use({ browserSessionId, id });
+    if (browserSessionId) putOnProfile(browserSessionId, id);
+  }
+
+  /** Returns the pages that have to be mounted again. */
+  async function removeProfile({ id }) {
+    const ses = options.session.fromPartition(profiles.partitionOf(id));
+    const moved = profiles.remove({ id });
+    for (const browserSessionId of moved) putOnProfile(browserSessionId, profiles.list().firstId);
+    await Promise.all([ses.clearStorageData(), ses.clearCache()]);
+    return moved;
   }
 
   // Reload never waits for a load: it is how a stalled, failed or crashed page
@@ -478,7 +510,14 @@ function createNativeBrowserManager(options) {
     captureDesignSelection: page.captureDesignSelection,
     handleCredentialCapture: credentials.handleCapture,
     logins: credentials.logins,
-    cookieStore: () => options.session.fromPartition(partition).cookies,
+    cookieStore: (profile) => options.session.fromPartition(profiles.partitionOf(profile)).cookies,
+    profiles: {
+      list: profiles.list,
+      create: profiles.create,
+      rename: profiles.rename,
+      use: useProfile,
+      remove: removeProfile,
+    },
     sessionIdForWebContents: guests.sessionIdFor,
     closeAll: closeAllNativeBrowsers,
     resourceCounts: () => {

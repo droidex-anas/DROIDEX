@@ -42,3 +42,11 @@ export function browserToImportFrom(browsers: SignInBrowser[]): string {
 export function isOnSite(host: string, site: string): boolean {
   return host === site || host.endsWith(`.${site}`);
 }
+
+/**
+ * Google ends a sign-in it finds copied into another browser, on all its sites
+ * at once, so theirs is never imported: the user signs in on the page instead.
+ */
+export function isGoogleSite(site: string): boolean {
+  return /(^|\.)(google(\.[a-z]{2,3}){1,2}|youtube\.com|gmail\.com)$/.test(site);
+}

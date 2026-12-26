@@ -415,6 +415,7 @@ app.whenReady().then(async () => {
     ipcMain,
     assertRenderer: assertMainRenderer,
     logins: nativeBrowserManager.logins,
+    profiles: nativeBrowserManager.profiles,
     signInImport: createBrowserSignInImport({ cookieStore: nativeBrowserManager.cookieStore }),
   });
   if (process.platform === 'darwin') {

@@ -23,6 +23,7 @@ import {
 import { EmptyState } from '../ui/EmptyState';
 import { PageNotice } from './PageNotice';
 import { ImportSignInsButton } from '../../features/sign-ins/ImportSignInsButton';
+import { ProfileMenu } from '../../features/sign-ins/ProfileMenu';
 import { NativeBrowserSurface } from './NativeBrowserSurface';
 import { ViewportMenu } from './ViewportMenu';
 import {
@@ -414,6 +415,18 @@ export default function BrowserWorkspace({
         designModeDisabled={!browserKey}
         pencilMode={pencilMode}
         expanded={expanded}
+        profile={
+          browserKey && (
+            <ProfileMenu
+              browserSessionId={browser?.browserSessionId}
+              onReload={() => {
+                if (!browser) return;
+                startLoading();
+                reloadBrowser(browserKey);
+              }}
+            />
+          )
+        }
         onUrlInputChange={setUrlDraft}
         onUrlInputReset={() => {
           setUrlDraft(null);

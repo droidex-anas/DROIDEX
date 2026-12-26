@@ -5,7 +5,6 @@ const EMAIL_SITES = new Set([
   'fastmail.com',
   'gmx.com',
   'gmx.net',
-  'google.com',
   'hey.com',
   'icloud.com',
   'live.com',

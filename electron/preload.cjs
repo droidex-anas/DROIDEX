@@ -204,10 +204,16 @@ contextBridge.exposeInMainWorld('droidex', {
   signIns: {
     browsers: () => ipcRenderer.invoke('sign-ins-browsers'),
     sites: ({ browser, profile }) => ipcRenderer.invoke('sign-ins-sites', { browser, profile }),
-    importSites: ({ browser, profile, sites }) =>
-      ipcRenderer.invoke('sign-ins-import', { browser, profile, sites }),
-    signedIn: () => ipcRenderer.invoke('sign-ins-signed-in'),
-    forget: ({ site }) => ipcRenderer.invoke('sign-ins-forget', { site }),
+    importSites: ({ browser, profile, sites, into, newProfile }) =>
+      ipcRenderer.invoke('sign-ins-import', { browser, profile, sites, into, newProfile }),
+    signedIn: ({ profile }) => ipcRenderer.invoke('sign-ins-signed-in', { profile }),
+    forget: ({ profile, site }) => ipcRenderer.invoke('sign-ins-forget', { profile, site }),
+    profiles: () => ipcRenderer.invoke('browser-profiles'),
+    createProfile: ({ name }) => ipcRenderer.invoke('browser-profiles-create', { name }),
+    renameProfile: ({ id, name }) => ipcRenderer.invoke('browser-profiles-rename', { id, name }),
+    removeProfile: ({ id }) => ipcRenderer.invoke('browser-profiles-remove', { id }),
+    useProfile: ({ browserSessionId, id }) =>
+      ipcRenderer.invoke('browser-profiles-use', { browserSessionId, id }),
     logins: () => ipcRenderer.invoke('sign-ins-logins'),
     addLogin: ({ site, username, password }) =>
       ipcRenderer.invoke('sign-ins-add-login', { site, username, password }),

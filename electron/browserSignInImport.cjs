@@ -136,10 +136,10 @@ function createBrowserSignInImport({
   }
 
   /**
-   * Copies the cookies of `chosen` sites over, replacing what DROIDEX's browser
-   * has for them. A site whose sign-in does not make it across keeps what it had.
+   * Copies the cookies of `chosen` sites into a profile of DROIDEX's browser,
+   * replacing what it has for them. A site whose sign-in does not make it across keeps what it had.
    */
-  async function importSites({ browser, profile, sites: chosen }) {
+  async function importSites({ browser, profile, sites: chosen, into }) {
     const { version, rows, siteOf } = await readCookies({ browser, profile }, (database) => {
       const all = database
         .prepare(
@@ -165,7 +165,7 @@ function createBrowserSignInImport({
       const cookie = value === undefined ? undefined : cookieFrom(row, value);
       return cookie ? [cookie] : [];
     });
-    const store = cookieStore();
+    const store = cookieStore(into);
     const current = await store.get({});
     const sites = [];
     for (const site of new Set(cookies.map(({ domain }) => siteOf(domain)))) {
@@ -211,17 +211,17 @@ function createBrowserSignInImport({
     for (const cookie of cookies) await store.remove(urlOf(cookie), cookie.name);
   }
 
-  /** The sites DROIDEX's own browser is probably signed in to. */
-  async function signedInSites() {
-    return bySite(await cookieStore().get({}))
+  /** The sites a profile of DROIDEX's own browser is probably signed in to. */
+  async function signedInSites(profile) {
+    return bySite(await cookieStore(profile).get({}))
       .filter(({ signedIn }) => signedIn)
       .map(({ site }) => site)
       .sort();
   }
 
-  /** Signs DROIDEX's browser out of a site by removing its cookies. */
-  async function forget({ site }) {
-    const store = cookieStore();
+  /** Signs a profile out of a site by removing its cookies. */
+  async function forget({ profile, site }) {
+    const store = cookieStore(profile);
     const current = await store.get({});
     const siteOf = siteFinder(current);
     await removeCookies(

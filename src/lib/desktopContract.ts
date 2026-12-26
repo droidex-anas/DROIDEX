@@ -98,6 +98,22 @@ export interface SignInSite {
   usedAt: number;
 }
 
+/** One profile of DROIDEX's own browser, with sign-ins of its own. */
+export interface BrowserProfile {
+  id: string;
+  name: string;
+}
+
+export interface BrowserProfiles {
+  profiles: BrowserProfile[];
+  /** The one that cannot be deleted. */
+  firstId: string;
+  /** The one picked last, which the next page opens with. */
+  latest: string;
+  /** The profile of each page, by browser session. */
+  pages: Partial<Record<string, string>>;
+}
+
 /** A saved login, without its password. */
 export interface SavedLogin {
   origin: string;
@@ -595,13 +611,23 @@ export interface DroidexApi {
     /** Browsers on this Mac whose sign-ins can be imported; none on other systems. */
     browsers: () => Promise<SignInResult<SignInBrowser[]>>;
     sites: (args: SignInSource) => Promise<SignInResult<SignInSite[]>>;
-    /** Resolves with the sites that were imported. macOS asks the user first. */
+    /**
+     * Resolves with the sites that were imported and the profile they went into,
+     * one there is or one made for them. macOS asks the user first.
+     */
     importSites: (
-      args: SignInSource & { sites: string[] },
-    ) => Promise<SignInResult<{ sites: string[] }>>;
-    signedIn: () => Promise<SignInResult<string[]>>;
-    /** Signs the browser out of a site by removing its cookies. */
-    forget: (args: { site: string }) => Promise<SignInResult>;
+      args: SignInSource & { sites: string[] } & ({ into: string } | { newProfile: string }),
+    ) => Promise<SignInResult<{ sites: string[]; into: string }>>;
+    signedIn: (args: { profile: string }) => Promise<SignInResult<string[]>>;
+    /** Signs a profile out of a site by removing its cookies. */
+    forget: (args: { profile: string; site: string }) => Promise<SignInResult>;
+    profiles: () => Promise<SignInResult<BrowserProfiles>>;
+    createProfile: (args: { name: string }) => Promise<SignInResult<BrowserProfile>>;
+    renameProfile: (args: { id: string; name: string }) => Promise<SignInResult>;
+    /** Resolves with the pages that were on it, which have to be mounted again. */
+    removeProfile: (args: { id: string }) => Promise<SignInResult<string[]>>;
+    /** Puts a page on a profile, and pages opened later. A page there is has to be mounted again. */
+    useProfile: (args: { browserSessionId?: string; id: string }) => Promise<SignInResult>;
     logins: () => Promise<SignInResult<{ logins: SavedLogin[]; offers: boolean }>>;
     /** Saves a login before any agent needs it; `site` is the address the user typed. */
     addLogin: (args: { site: string; username: string; password: string }) => Promise<SignInResult>;

@@ -2,9 +2,10 @@ import { useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import type { SignInRequest } from '@droidex/protocol';
 import { ImportSignInsDialog } from '../../features/sign-ins/ImportSignInsDialog';
-import { useStoreDispatch } from '../../hooks/useStore';
+import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { profileOfPage, useBrowserProfiles } from '../../lib/browserProfiles';
 import { secretVault } from '../../lib/secrets';
-import { browserToImportFrom, isOnSite, useSignInBrowsers } from '../../lib/signIns';
+import { browserToImportFrom, isGoogleSite, isOnSite, useSignInBrowsers } from '../../lib/signIns';
 import { Approval } from '../Approval';
 import { Switch } from '../Switch';
 import { Button } from '../ui/Button';
@@ -27,6 +28,10 @@ export function SignInCard({ signIn, agent }: { signIn: SignInRequest; agent: st
   const vault = secretVault();
   const dispatch = useStoreDispatch();
   const browsers = useSignInBrowsers();
+  const profiles = useBrowserProfiles();
+  const browserSessionId = useStoreSelector((state) =>
+    appSessionId in state.browsers ? state.browsers[appSessionId].browserSessionId : undefined,
+  );
   const [way, setWay] = useState<Way>(saved ? 'choose' : 'type');
   const [isImportOpen, setIsImportOpen] = useState(false);
   const { busy, error, setError, run } = useVaultAction<string>();
@@ -122,9 +127,9 @@ export function SignInCard({ signIn, agent }: { signIn: SignInRequest; agent: st
                 />
               </>
             )}
-            {way === 'type' && browsers !== null && browsers.length > 0 && (
+            {way === 'type' && !isGoogleSite(hostname) && Boolean(browsers?.length) && (
               <ChoiceRow
-                label={`Import my sign-in from ${browserToImportFrom(browsers)}`}
+                label={`Import my sign-in from ${browserToImportFrom(browsers ?? [])}`}
                 description="No password needed."
                 aria-disabled={isLocked}
                 onClick={() => {
@@ -170,10 +175,11 @@ export function SignInCard({ signIn, agent }: { signIn: SignInRequest; agent: st
         {isImportOpen && (
           <ImportSignInsDialog
             site={hostname}
+            into={profiles ? profileOfPage(profiles, browserSessionId) : undefined}
             onClose={() => {
               setIsImportOpen(false);
             }}
-            onImported={(sites) => {
+            onImported={({ sites }) => {
               if (sites.some((site) => isOnSite(hostname, site)))
                 void answer('import', () => vault?.signedIn({ requestId, reload: true }));
             }}

@@ -1,14 +1,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { createNativeBrowserManager } = require('./nativeBrowser.cjs');
 
 const ERROR_PAGE = 'chrome-error://chromewebdata/';
 const HOST = { id: 1 };
 
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'native-browser-'));
+test.after(() => fs.rmSync(userData, { recursive: true }));
+
 // Guests are the <webview> contents the renderer mounts; loading a URL listed
 // in `unreachable` lands on Chromium's error page, as an unreachable host does.
 function createBrowser() {
+  const folder = fs.mkdtempSync(path.join(userData, 'app-'));
   const unreachable = new Set();
   const loads = [];
   const loadFailures = [];
@@ -31,7 +38,7 @@ function createBrowser() {
     },
   };
   const manager = createNativeBrowserManager({
-    app: { isPackaged: true },
+    app: { isPackaged: true, getPath: () => folder },
     appName: 'DROIDEX',
     session,
     dialog: {},
@@ -56,6 +63,7 @@ function createBrowser() {
       webPreferences,
       getType: () => 'webview',
       isDestroyed: () => false,
+      close() {},
       getURL: () => guest.url,
       getTitle: () => 'Page',
       isLoadingMainFrame: () => false,
@@ -92,6 +100,25 @@ test('browser pages use their own persistent partition and are denied every perm
   let granted;
   ses.request(null, 'geolocation', (value) => (granted = value));
   assert.equal(granted, false);
+});
+
+test('a page switched to another profile reopens there, and keeps it after it is closed', async () => {
+  const { manager, mountGuest, loads } = createBrowser();
+  const url = 'https://example.test/';
+  mountGuest('tab');
+  await manager.open('tab', url);
+  const work = manager.profiles.create({ name: 'Work' });
+
+  manager.profiles.use({ browserSessionId: 'tab', id: work.id });
+  const { partition } = mountGuest('tab').webPreferences;
+  await new Promise(setImmediate);
+  assert.notEqual(partition, 'persist:droidex-browser');
+  assert.deepEqual(loads, [url, url]);
+
+  // Quitting closes every page.
+  manager.close('tab');
+  manager.profiles.use({ id: manager.profiles.list().firstId });
+  assert.equal(mountGuest('tab').webPreferences.partition, partition);
 });
 
 test('a remounted page reopens its URL, but not one that failed until it is retried', async () => {

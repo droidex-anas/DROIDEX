@@ -8,7 +8,7 @@ const MAX_SITES = 5_000;
 // A host as a cookie names it, which may be an IPv6 address or have a _ in it.
 const SITE = /^[a-z0-9._:[\]-]{1,253}$/;
 
-function registerBrowserSignInsIpc({ ipcMain, assertRenderer, logins, signInImport }) {
+function registerBrowserSignInsIpc({ ipcMain, assertRenderer, logins, profiles, signInImport }) {
   // Answers `{ ok: true, value }`, or `{ ok: false, error }` with a sentence to show.
   function handle(channel, action) {
     ipcMain.handle(channel, async (event, payload) => {
@@ -23,16 +23,31 @@ function registerBrowserSignInsIpc({ ipcMain, assertRenderer, logins, signInImpo
 
   handle('sign-ins-browsers', () => signInImport.browsers());
   handle('sign-ins-sites', signInImport.sites);
-  handle('sign-ins-import', ({ browser, profile, sites }) => {
+  handle('sign-ins-import', async ({ browser, profile, sites, into, newProfile }) => {
     if (!Array.isArray(sites) || !sites.length || sites.length > MAX_SITES || !sites.every(isSite))
       throw new SecretsRefusal('Choose the sites to import.');
-    return signInImport.importSites({ browser, profile, sites });
+    const id = newProfile ? profiles.create({ name: newProfile }).id : into;
+    try {
+      return {
+        ...(await signInImport.importSites({ browser, profile, sites, into: id })),
+        into: id,
+      };
+    } catch (error) {
+      // Nothing came over, so no empty profile stays behind.
+      if (newProfile) await profiles.remove({ id });
+      throw error;
+    }
   });
-  handle('sign-ins-signed-in', () => signInImport.signedInSites());
-  handle('sign-ins-forget', ({ site }) => {
+  handle('sign-ins-signed-in', ({ profile }) => signInImport.signedInSites(profile));
+  handle('sign-ins-forget', ({ profile, site }) => {
     if (!isSite(site)) throw new SecretsRefusal('Choose a site.');
-    return signInImport.forget({ site });
+    return signInImport.forget({ profile, site });
   });
+  handle('browser-profiles', profiles.list);
+  handle('browser-profiles-create', profiles.create);
+  handle('browser-profiles-rename', profiles.rename);
+  handle('browser-profiles-remove', profiles.remove);
+  handle('browser-profiles-use', profiles.use);
   handle('sign-ins-logins', () => ({ logins: logins.list(), offers: logins.offersToSave() }));
   handle('sign-ins-add-login', ({ site, username, password }) => {
     if (![site, username, password].every((text) => typeof text === 'string' && text.trim()))

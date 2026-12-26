@@ -185,6 +185,16 @@ export function closeBrowserPage(browserSessionId: string): void {
   update({ pages: state.pages.filter((page) => page.browserSessionId !== browserSessionId) });
 }
 
+/** Mounts a page anew after main let go of its guest, once something needs it. */
+export function remountBrowserPage(browserSessionId: string): void {
+  reserving.delete(browserSessionId);
+  lastFrames.delete(browserSessionId);
+  setBrowserPageCrashed(browserSessionId, false);
+  update({ pages: state.pages.filter((page) => page.browserSessionId !== browserSessionId) });
+  if (isBrowserPageAwake(state, browserSessionId))
+    void ensureBrowserPage(browserSessionId).catch(() => undefined);
+}
+
 export function setBrowserPageCrashed(browserSessionId: string, crashed: boolean): void {
   if (browserSessionId in state.crashed === crashed) return;
   update({
