@@ -4,7 +4,7 @@ import {
   AUTOMATION_MCP_SERVER_NAME,
   normalizeMcpServerName,
 } from './automations/permissionPolicy.js';
-import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from './deferredTools.js';
+import { MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
 import { PROJECT_MCP_SERVER_NAME, PROJECT_ROLE_DESCRIPTIONS } from './projects/projectMcpPolicy.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
@@ -70,8 +70,7 @@ export function toolGuide({
     (name) => name.startsWith(CONNECTOR_PREFIX) && !MCP_SERVER_DESCRIPTIONS.has(name),
   );
   if (!servers.length && !connected.length) return undefined;
-  // Its own first line speaks of tools a chat may not have been given.
-  const [, ...lines] = toolGuidance(servers).split('\n');
+  const lines = servers.map(({ name, description }) => `- ${name}: ${description}`);
   const directory = [INTRO, ...lines, ...connectorLine(connected)].join('\n');
   // Bot's own guide says how it works with other agents.
   if (botTools) return directory;
