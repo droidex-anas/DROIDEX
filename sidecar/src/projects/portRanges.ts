@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -74,7 +74,7 @@ export class PortRanges {
         rmSync(join(this.leaseDir, entry), { force: true });
       }
       for (let port = range.start; port <= range.end; port += 1) {
-        if (!(await canBind(port, '127.0.0.1')) || !(await canBind(port, '::1'))) return false;
+        if ((await isInUse(port, '127.0.0.1')) || (await isInUse(port, '::1'))) return false;
       }
       const current = this.get(task);
       if (current) return current.start === range.start && current.end === range.end;
@@ -98,20 +98,19 @@ export class PortRanges {
   }
 }
 
-function canBind(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
-  return new Promise((resolve, reject) => {
-    const server = createServer((socket) => socket.destroy());
-    server.once('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve(false);
-      else if (host === '::1' && (error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL'))
-        resolve(true);
-      else reject(error);
+// Connects rather than binds: macOS lets a loopback address be bound while another
+// server has the port on every address, and two checks that bind get in each other's way.
+function isInUse(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ port, host });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
     });
-    server.listen({ port, host, exclusive: true }, () => {
-      server.close((error) => {
-        if (error) reject(error);
-        else resolve(true);
-      });
+    socket.once('error', (error: NodeJS.ErrnoException) => {
+      const noIpv6 =
+        host === '::1' && (error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL');
+      resolve(error.code !== 'ECONNREFUSED' && !noIpv6);
     });
   });
 }
