@@ -204,8 +204,6 @@ export default {
         'context-panel': '312px',
         'chat-card': '360px',
         'pr-inbox': '360px',
-        'mission-rail': '248px',
-        'mission-context': '272px',
       },
       // Dialog and palette widths (rules.md "Sizes"), for ui/Dialog and
       // PaletteShell, the transcript's reading column and the composer that
