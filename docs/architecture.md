@@ -1112,7 +1112,7 @@ the text needs, picked locally from the ranges Google lists so the design's text
 is never sent, within a budget that fits the design's source limits); a family
 it cannot embed is named back, and a toast names the ones this
 computer lacks too. The renderer creates the frame with a `figma` seed;
-the sidecar validates it (`figmaSchema.ts`, which caps layer count, depth and
+the sidecar validates it (`figma.ts` in the protocol's wire schemas, which caps layer count, depth and
 text length, and limits colours, font names and font data to characters a
 Tailwind class or stylesheet can carry) and draws it as `main.tsx` with
 Tailwind classes (`figmaJsx.ts`) beside a `fonts/<family>.css` stylesheet per

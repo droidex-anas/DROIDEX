@@ -3,7 +3,6 @@
 
 import { z } from 'zod/v3';
 import { annotateCanvasInputSchema } from './canvasAnnotationSchema.js';
-import { documentIdSchema } from './designSystemDocument.js';
 import { DESIGN_SYSTEM_LIMITS, designSystemObjectSchema } from './designSystems.js';
 import { MAX_CAPTURE_BASE64_LENGTH, MAX_CAPTURE_SVG_BYTES } from './canvasCaptures.js';
 import { MAX_COVER_BASE64_LENGTH } from './canvasCovers.js';
@@ -18,6 +17,7 @@ import {
   reorderFramesInputSchema,
   setFrameHiddenInputSchema,
   undoRemovalInputSchema,
+  documentIdSchema,
 } from '@droidex/protocol/wire';
 import type { CanvasCommand } from '@droidex/protocol';
 import {
