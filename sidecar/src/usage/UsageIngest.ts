@@ -249,6 +249,8 @@ export class UsageIngest {
           this.watchers.delete(watcherKey);
         });
         this.watchers.set(watcherKey, watcher);
+        // What the folder already held gave no event.
+        this.fullScanPending = true;
       } catch {
         // Periodic reconciliation remains the correctness path.
       }
