@@ -10,6 +10,8 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { toast } from '../../lib/toast';
 import { deleteLibraryArtifact, readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
+import { useStoreApi } from '../../hooks/useStore';
+import { removeUnusedDoc } from './removeUnusedDoc';
 import { useLibrary } from './useLibrary';
 import { useMemoryActions } from './useMemoryActions';
 import { ArtifactsSection } from './ArtifactsSection';
@@ -85,6 +87,13 @@ export function LibraryView({
     if (record !== undefined) setFallbackArtifact(record);
     else if (id === null) setFallbackArtifact(null);
   }, []);
+
+  // However it is left: Back, another artifact, or another page of the app.
+  const { getState } = useStoreApi();
+  useEffect(() => {
+    if (!openArtifactId) return;
+    return () => void removeUnusedDoc(openArtifactId, getState);
+  }, [openArtifactId, getState]);
 
   const snapshotArtifact = useMemo(
     () => snapshot?.artifacts.find((item) => item.id === openArtifactId) ?? null,

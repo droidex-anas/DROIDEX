@@ -928,6 +928,11 @@ function AppShell() {
           }
           if (isExpandableTool(tab.tool)) setExpandedPaneAppSessionId(null);
           dispatch({ type: 'CLOSE_UTILITY_TAB', tabId: tab.id });
+          const { artifactId } = tab;
+          if (tab.tool === 'document' && artifactId)
+            void import('./features/library/removeUnusedDoc').then(({ removeUnusedDoc }) =>
+              removeUnusedDoc(artifactId, store.getState),
+            );
         }}
         onClosePane={closeUtilityPane}
         renderTab={(tab) => {

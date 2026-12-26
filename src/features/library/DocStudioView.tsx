@@ -36,7 +36,7 @@ import { toast } from '../../lib/toast';
 import { viewRowLeadPx } from '../tabs/tabStrip';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { createLibraryArtifact, readLibraryArtifact } from './libraryClient';
-import { libraryDocCopy, libraryDocSource } from './libraryDocSource';
+import { libraryDocCopy, libraryDocKey, libraryDocSource } from './libraryDocSource';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
 import { VersionHistory, versionMoment } from './VersionHistory';
 
@@ -78,7 +78,7 @@ export function DocStudioView({
 }) {
   const { id } = artifact;
   const [session] = useState(() =>
-    openDocSession(`library:${id}`, libraryDocSource(id), libraryDocCopy(detail)),
+    openDocSession(libraryDocKey(id), libraryDocSource(id), libraryDocCopy(detail)),
   );
   const { title, text, theirs } = useDocState(session);
   const windowLead = useStoreSelector(viewRowLeadPx);

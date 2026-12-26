@@ -3,6 +3,8 @@ import type { DocCopy, DocSource } from '../../components/documents/docSession';
 import { readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
 import { refreshStagedLibraryArtifact } from './stagedLibraryArtifacts';
 
+export const libraryDocKey = (id: string) => `library:${id}`;
+
 export function libraryDocCopy({ artifact, version, content }: ArtifactContentResponse): DocCopy {
   const text = (content ?? '').replace(/\r\n?/g, '\n');
   return { title: artifact.title, text, stamp: String(version), editable: true };
