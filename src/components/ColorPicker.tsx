@@ -99,7 +99,10 @@ function useHexDraft(value: string, onChange: (hex: string) => void) {
     const norm = normalizeHex(raw);
     if (norm) onChange(norm);
   };
-  return [draft, commit] as const;
+  const settle = () => {
+    setDraft(value);
+  };
+  return [draft, commit, settle] as const;
 }
 
 /* ── the picker surface ── */
@@ -118,7 +121,7 @@ export function ColorPicker({
   const h = s === 0 ? draggedHue : valueHue;
   const satRef = useRef<HTMLDivElement>(null);
   const hueRef = useRef<HTMLDivElement>(null);
-  const [hexDraft, commitHex] = useHexDraft(value, onChange);
+  const [hexDraft, commitHex, settleHex] = useHexDraft(value, onChange);
 
   const pickFromScreen = async () => {
     try {
@@ -212,6 +215,7 @@ export function ColorPicker({
           onChange={(e) => {
             commitHex(e.target.value);
           }}
+          onBlur={settleHex}
           spellCheck={false}
           className="h-control-sm min-w-0 flex-1 rounded-md bg-field px-2 text-caption tabular-nums text-primary"
         />
@@ -261,7 +265,7 @@ export function ColorField({
   onChange: (v: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [draft, commit] = useHexDraft(value, onChange);
+  const [draft, commit, settle] = useHexDraft(value, onChange);
   const swatchRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -287,6 +291,7 @@ export function ColorField({
           onChange={(e) => {
             commit(e.target.value);
           }}
+          onBlur={settle}
           spellCheck={false}
           aria-label={`${label} hex value`}
           className="w-24 text-caption tabular-nums"

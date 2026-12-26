@@ -216,6 +216,12 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
     };
   }, [code, scheme, visible]);
 
+  // The strict level drops the target that sends a link to the browser.
+  useEffect(() => {
+    for (const link of hostRef.current?.querySelectorAll('a') ?? [])
+      link.setAttribute('target', '_blank');
+  }, [rendered]);
+
   if (rendered?.svg === null) return <CodeCard code={code} className="language-mermaid" />;
 
   const currentSvg = rendered?.code === code ? rendered.svg : null;
