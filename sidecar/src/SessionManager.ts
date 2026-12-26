@@ -197,7 +197,6 @@ type SessionHistoryBase = Pick<
   HistoryIndex,
   | 'summaryPatchesAndHidden'
   | 'listHistoricalSessions'
-  | 'sessionFileCacheSize'
   | 'appSessionIds'
   | 'sessionLaunchSettings'
   | 'childSessions'
