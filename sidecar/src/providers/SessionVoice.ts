@@ -130,8 +130,11 @@ export class SessionVoice {
       console.warn(`Voice session cleanup failed: ${errMsg(error)}`);
     }
     // The subscription is gone, so the provider's own close cannot be
-    // forwarded. Saying so here is what releases the renderer's microphone.
-    if (wasLive) this.d.emit({ type: 'voice.state', appSessionId, status: 'closed' });
+    // forwarded. Saying so here is what releases the renderer's microphone. With
+    // a start pending the chat is reopening for it, and the renderer would take
+    // this close for that attempt's and hang up.
+    if (wasLive && !this.pendingStarts.has(appSessionId))
+      this.d.emit({ type: 'voice.state', appSessionId, status: 'closed' });
   }
 
   // Resolves the session's voice port and subscribes this app session to it

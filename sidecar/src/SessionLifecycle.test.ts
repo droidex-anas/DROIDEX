@@ -28,6 +28,7 @@ import type {
 } from './providers/session.js';
 import { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import { runPrimaryTurn } from './providers/primaryTurn.js';
+import { SessionVoice } from './providers/SessionVoice.js';
 import { SessionEventFlow } from './SessionEventFlow.js';
 import { ClaudeProvider } from './providers/claude/ClaudeProvider.js';
 import { CodexProvider } from './providers/codex/CodexProvider.js';
@@ -3425,10 +3426,39 @@ test('a Codex thread resumes only with the Project tools it was started with', a
 });
 
 test('marking chats for restart keeps them behind until voice opens the replacement', async () => {
-  const h = createHarness([summary('voice', 'provider')]);
+  const h = createHarness([summary('voice', 'provider')], undefined, {
+    stopVoiceSession: (id) => relay.closeSession(id),
+  });
+  const relay = new SessionVoice({
+    liveSession: (id) => h.registry.getLive(id)?.session,
+    ensureRunning: async (id) => {
+      const session = (await h.lifecycle.prepareTurn(id))?.session;
+      let live = false;
+      return (
+        session &&
+        Object.assign(session, {
+          voice: {
+            isLive: () => live,
+            listVoices: async () => ({ voices: [] }),
+            onEvent: () => () => undefined,
+            start: async () => void (live = true),
+            stop: async () => void (live = false),
+          },
+        })
+      );
+    },
+    emit: (event) => h.events.push(event),
+    appendTranscript: () => undefined,
+    liveChanged: () => undefined,
+    userSpoke: () => undefined,
+  });
+  const start = (attempt: string) =>
+    relay.handle({ type: 'voice.start', appSessionId: 'voice', sdp: 'offer', attempt });
+  const closes = () =>
+    h.events.filter((event) => event.type === 'voice.state' && event.status === 'closed').length;
   queueLoad(h, 'provider');
-  const original = await h.lifecycle.prepareTurn('voice');
-  assert.ok(original);
+  await start('first');
+  const original = requireLive(h, 'voice');
   const target = { owner: 'droidex', harness: 'droid', name: 'droidex-library' } as const;
   await mcpSwitches.set([target], false);
   try {
@@ -3438,39 +3468,14 @@ test('marking chats for restart keeps them behind until voice opens the replacem
     chats.restartBehind();
     assert.deepEqual(chats.behind(), { chatsBehind: 1, chatsPendingRestart: 1 });
     queueLoad(h, 'provider');
-    const fresh = await h.lifecycle.prepareTurn('voice');
-    assert.ok(fresh && fresh.session !== original.session);
-    assert.equal(fresh, requireLive(h, 'voice'));
+    await start('second');
+    assert.notEqual(requireLive(h, 'voice').session, original.session);
+    assert.equal(relay.isLive('voice'), true);
     assert.equal(chats.behind().chatsBehind, 0);
-  } finally {
-    await mcpSwitches.set([target], true);
-    await h.lifecycle.closeAll();
-  }
-});
-
-test('project switches only schedule restarts in the project and its subfolders', async () => {
-  const h = createHarness([
-    summary('root', 'p1', { cwd: '/repo' }),
-    summary('child', 'p2', { cwd: '/repo/src' }),
-    summary('sibling', 'p3', { cwd: '/repo-other' }),
-  ]);
-  const target = { owner: 'shared', harness: 'droid', project: '/repo', name: 'db' } as const;
-  try {
-    for (const [chat, provider] of [
-      ['root', 'p1'],
-      ['child', 'p2'],
-      ['sibling', 'p3'],
-    ]) {
-      queueLoad(h, provider);
-      await h.lifecycle.resume(chat);
-    }
-    await mcpSwitches.set([target], false);
-    const chats = mcpSwitches.chats;
-    assert.ok(chats);
-    chats.restartBehind();
-    assert.deepEqual(chats.behind(), { chatsBehind: 2, chatsPendingRestart: 2 });
-    const sibling = requireLive(h, 'sibling');
-    assert.equal(await h.lifecycle.prepareTurn('sibling'), sibling);
+    // The renderer answers a close by hanging up whichever attempt it holds.
+    assert.equal(closes(), 0);
+    await h.lifecycle.close('voice');
+    assert.equal(closes(), 1);
   } finally {
     await mcpSwitches.set([target], true);
     await h.lifecycle.closeAll();

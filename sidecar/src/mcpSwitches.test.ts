@@ -12,6 +12,12 @@ import { devinMcpOff } from './providers/devin/devinMcpOff.js';
 import { parseDevinMcpList } from './providers/devin/devinMcpServers.js';
 import { droidMcpOffSettings } from './providers/droid/droidMcpOff.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
+import {
+  createHarness,
+  queueLoad,
+  requireLive,
+  summary,
+} from './testing/sessionLifecycleHarness.js';
 
 const OWN = ['droidex-canvas', 'droidex-project', 'droidex-sessions'];
 
@@ -155,4 +161,33 @@ test('a Devin server from a project file says it cannot be switched off', () => 
   );
   assert.equal(project.status, 'disabled');
   assert.match(project.fixed ?? '', /project’s files/);
+});
+
+test('project switches only schedule restarts in the project and its subfolders', async () => {
+  const h = createHarness([
+    summary('root', 'p1', { cwd: '/repo' }),
+    summary('child', 'p2', { cwd: '/repo/src' }),
+    summary('sibling', 'p3', { cwd: '/repo-other' }),
+  ]);
+  const target = { owner: 'shared', harness: 'droid', project: '/repo', name: 'db' } as const;
+  try {
+    for (const [chat, provider] of [
+      ['root', 'p1'],
+      ['child', 'p2'],
+      ['sibling', 'p3'],
+    ]) {
+      queueLoad(h, provider);
+      await h.lifecycle.resume(chat);
+    }
+    await mcpSwitches.set([target], false);
+    const chats = mcpSwitches.chats;
+    assert.ok(chats);
+    chats.restartBehind();
+    assert.deepEqual(chats.behind(), { chatsBehind: 2, chatsPendingRestart: 2 });
+    const sibling = requireLive(h, 'sibling');
+    assert.equal(await h.lifecycle.prepareTurn('sibling'), sibling);
+  } finally {
+    await mcpSwitches.set([target], true);
+    await h.lifecycle.closeAll();
+  }
 });
