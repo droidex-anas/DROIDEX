@@ -173,17 +173,17 @@ npm run format:check        # Prettier
 npm run typecheck           # Renderer TypeScript
 npm run sidecar:typecheck   # Sidecar TypeScript
 npm run electron:check      # Electron main-process syntax
-npm run test:changed        # Tests your changes reach
+npm test                    # Tests your changes reach
 npm run docs:check          # Generated docs are in sync
 npm run build               # Production build
 ```
 
-`npm run test:changed` compares with `origin/main` and follows imports from the
+`npm test` compares with `origin/main` and follows imports from the
 files you changed. Pass another base with `-- --changed=origin/my-base`. It
 skips the slow Canvas compiler tests locally unless the change touches Canvas,
 its kits, its compiler, or its test fixtures; CI runs them on every pull
 request. When a change reaches more than 40 test files it runs the nearest 40
-and leaves the rest to CI. `npm run test` and `npm --prefix sidecar run test` run whole suites.
+and leaves the rest to CI. `npm run test:all` runs every suite.
 Test runs take turns across every checkout on the machine, and a run that
 crashes gives up its turn.
 

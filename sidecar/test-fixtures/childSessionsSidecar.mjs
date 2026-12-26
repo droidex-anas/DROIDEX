@@ -3,13 +3,14 @@ import process from 'node:process';
 import { clearInterval, clearTimeout, setInterval, setTimeout } from 'node:timers';
 import { URL } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
+import { readBridgeProtocolVersion } from '../../tools/readBridgeProtocolVersion.mjs';
 
 const port = Number(process.env.BRIDGE_PORT);
 const token = process.env.BRIDGE_TOKEN ?? '';
 const logPath = process.env.CHILD_SESSIONS_SMOKE_LOG;
 const allowAnyToken = process.env.CHILD_SESSIONS_SMOKE_ALLOW_ANY_TOKEN === '1';
 const streamEventCount = Number(process.env.CHILD_SESSIONS_SMOKE_STREAM_EVENTS ?? '0');
-const bridgeProtocolVersion = '9';
+const bridgeProtocolVersion = String(readBridgeProtocolVersion());
 const bridgeGeneration = `child-session-smoke-${String(process.pid)}`;
 let nextBridgeSequence = 1;
 

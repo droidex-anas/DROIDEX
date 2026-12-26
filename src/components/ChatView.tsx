@@ -37,10 +37,7 @@ import { useScrolling } from './ui/useScrolling';
 import { ConversationTimeline } from './ConversationTimeline';
 import { NewChatHeading } from './NewChatHome';
 import { isChatWorktreePath } from '../lib/chatWorkspace';
-import {
-  CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT,
-  useConversationScrollWindow,
-} from '../hooks/useConversationScrollWindow';
+import { useConversationScrollWindow } from '../hooks/useConversationScrollWindow';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { useConversationTimeline } from '../hooks/useConversationTimeline';
 import { useTurnSliceLoader } from '../hooks/useTurnSliceLoader';
@@ -119,13 +116,7 @@ function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: (
 // Older history loads by itself once the reader settles near the top. While
 // more history exists the top edge reserves the skeleton's height, so starting
 // or finishing a page never moves the rows underneath it.
-export function EarlierHistoryControl({
-  hasMore,
-  loading,
-}: {
-  hasMore: boolean;
-  loading: boolean;
-}) {
+function EarlierHistoryControl({ hasMore, loading }: { hasMore: boolean; loading: boolean }) {
   return (
     <div className={hasMore || loading ? 'h-32 overflow-hidden' : 'h-0 overflow-hidden'}>
       <div aria-atomic="true" aria-live="polite" className="sr-only">
@@ -432,8 +423,12 @@ export default function ChatView({
       requestOlderSlice();
       return;
     }
-    requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
+    requestOlderHistory();
   }, [hasTurnOutline, hasUnloadedOutlineTurns, requestOlderHistory, requestOlderSlice]);
+
+  const scrollToRow = useCallback((rowId: string) => {
+    conversationListRef.current?.scrollToRow(rowId);
+  }, []);
 
   // Mid-turn but stopped on the user is not working, so the header drops its shimmer.
   const blockedOnUser = useStoreSelector(
@@ -450,11 +445,10 @@ export default function ChatView({
   const working = live && !blockedOnUser;
   const forkChat = useForkChat();
   const forking = useForkPending(activeAppSessionId);
-  const forkable = activeSession && !activeSession.missionId;
   const displayTitle = activeSession
     ? chatDisplayTitle(activeSession, state.chatMetadata[activeSession.appSessionId])
     : '';
-  const forkActiveChat = forkable
+  const forkActiveChat = activeSession
     ? (forkPointId?: string) => {
         forkChat(activeSession.appSessionId, displayTitle, forkPointId);
       }
@@ -690,9 +684,7 @@ export default function ChatView({
             }
             olderHistoryError={hasTurnOutline ? olderSliceStatus === 'failed' : false}
             onLoadOlder={loadOlderForReach}
-            onScrollToRow={(rowId) => {
-              conversationListRef.current?.scrollToRow(rowId);
-            }}
+            onScrollToRow={scrollToRow}
             enabled={Boolean(activeSession && (transcript.length > 0 || feedItems.length > 0))}
             takesShortcuts={tile?.focused ?? true}
           >

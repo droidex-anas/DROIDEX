@@ -9,6 +9,7 @@ import {
   editorLabel,
   getDefaultEditor,
   setDefaultEditor,
+  useDefaultEditor,
   type EditorId,
   type EditorTarget,
 } from '../lib/editorOpen';
@@ -31,22 +32,9 @@ export function openCodebase(cwd: string) {
   void launch(cwd, getDefaultEditor(), 'codebase');
 }
 
-export function openCurrentDiff(cwd: string) {
-  if (!cwd) return;
-  void launch(cwd, getDefaultEditor(), 'diff');
-}
-
-export default function EditorOpenMenu({
-  cwd,
-  hasRepo = true,
-  variant = 'panel',
-}: {
-  cwd: string;
-  hasRepo?: boolean;
-  variant?: 'panel' | 'toolbar';
-}) {
+export default function EditorOpenMenu({ cwd, hasRepo }: { cwd: string; hasRepo: boolean }) {
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<EditorId>(() => getDefaultEditor());
+  const selected = useDefaultEditor();
   const [installed, setInstalled] = useState<EditorId[]>([]);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const hasCwd = Boolean(cwd);
@@ -63,57 +51,28 @@ export default function EditorOpenMenu({
       setInstalled(found);
       // If the saved default isn't installed, fall back to the first available
       // one so the main button always opens something that exists.
-      if (!found.includes(getDefaultEditor())) {
-        setDefaultEditor(found[0]);
-        setSelected(found[0]);
-      }
+      if (!found.includes(getDefaultEditor())) setDefaultEditor(found[0]);
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const chooseDefault = (editor: EditorId) => {
-    setDefaultEditor(editor);
-    setSelected(editor);
-  };
-
   return (
     <>
-      {variant === 'toolbar' ? (
-        <div className="flex items-center rounded-md overflow-hidden">
-          <button
-            onClick={() => {
-              if (hasCwd) openCodebase(cwd);
-            }}
-            disabled={!hasCwd}
-            title={
-              hasCwd ? `Open codebase with ${editorLabel(selected)}` : 'No folder for this session'
-            }
-            className="flex h-control-md items-center pl-1.5 pr-1 text-muted/80 hover:text-primary hover:bg-elevated/60 transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
-          >
-            <EditorIcon editor={selected} size={15} />
-          </button>
-          <button
-            ref={buttonRef}
-            onClick={() => {
-              setOpen((v) => !v);
-            }}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            title="Editor actions"
-            className={`flex h-control-md items-center pr-1.5 pl-0.5 transition-colors ${
-              open
-                ? 'text-primary bg-elevated'
-                : 'text-muted/80 hover:text-primary hover:bg-elevated/60'
-            }`}
-          >
-            <ChevronDown
-              className={`size-icon-sm transition-transform ${open ? 'rotate-180' : ''}`}
-            />
-          </button>
-        </div>
-      ) : (
+      <div className="flex items-center rounded-md overflow-hidden">
+        <button
+          onClick={() => {
+            if (hasCwd) openCodebase(cwd);
+          }}
+          disabled={!hasCwd}
+          title={
+            hasCwd ? `Open codebase with ${editorLabel(selected)}` : 'No folder for this session'
+          }
+          className="flex h-control-md items-center pl-1.5 pr-1 text-muted/80 hover:text-primary hover:bg-elevated/60 transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+        >
+          <EditorIcon editor={selected} size={15} />
+        </button>
         <button
           ref={buttonRef}
           onClick={() => {
@@ -121,18 +80,18 @@ export default function EditorOpenMenu({
           }}
           aria-haspopup="menu"
           aria-expanded={open}
-          title={`Open with ${editorLabel(selected)}`}
-          className={`flex items-center gap-2 rounded-md px-1.5 py-1 text-label transition-colors ${
-            open ? 'text-primary bg-elevated' : 'text-muted hover:text-primary hover:bg-elevated/60'
+          title="Editor actions"
+          className={`flex h-control-md items-center pr-1.5 pl-0.5 transition-colors ${
+            open
+              ? 'text-primary bg-elevated'
+              : 'text-muted/80 hover:text-primary hover:bg-elevated/60'
           }`}
         >
-          <EditorIcon editor={selected} size={14} />
-          <span className="max-w-20 truncate">{editorLabel(selected)}</span>
           <ChevronDown
             className={`size-icon-sm transition-transform ${open ? 'rotate-180' : ''}`}
           />
         </button>
-      )}
+      </div>
 
       <Menu
         open={open}
@@ -168,7 +127,7 @@ export default function EditorOpenMenu({
             key={option.id}
             checked={selected === option.id}
             onSelect={() => {
-              chooseDefault(option.id);
+              setDefaultEditor(option.id);
             }}
           >
             <Menu.Text>{option.label}</Menu.Text>

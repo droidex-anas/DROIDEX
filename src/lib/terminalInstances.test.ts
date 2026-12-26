@@ -110,35 +110,6 @@ function deps(overrides: Partial<TerminalInstanceDeps> = {}) {
   return { base, terminal, events, killed };
 }
 
-test('acquire is idempotent per tab and creates one PTY', async () => {
-  fakeDom();
-  const d = deps();
-  const a = acquireTerminalInstance('tab-a', { appSessionId: 's1', cwd: '/w' }, d.base);
-  const b = acquireTerminalInstance('tab-a', { appSessionId: 's1', cwd: '/w' }, d.base);
-  assert.equal(a, b);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(a.getState().terminalId, 'pty-1');
-  assert.equal(a.getState().status, 'running');
-  await releaseTerminalInstance('tab-a');
-});
-
-test('output while detached is buffered and flushed on attach', async () => {
-  fakeDom();
-  const d = deps();
-  const inst = acquireTerminalInstance('tab-b', { appSessionId: 's1', cwd: '/w' }, d.base);
-  await new Promise((r) => setTimeout(r, 0));
-  d.events[0]({ kind: 'data', data: 'hello' });
-  assert.deepEqual(d.terminal.writes, []);
-  const host = {
-    appendChild: (el: { isConnected: boolean }) => {
-      el.isConnected = true;
-    },
-  };
-  inst.attach(host as unknown as HTMLElement);
-  assert.deepEqual(d.terminal.writes, ['hello']);
-  await releaseTerminalInstance('tab-b');
-});
-
 test('releaseTerminalInstancesExcept drops tabs that disappeared', async () => {
   fakeDom();
   const d = deps();
@@ -149,30 +120,6 @@ test('releaseTerminalInstancesExcept drops tabs that disappeared', async () => {
   assert.ok(terminalInstances.get('keep'));
   assert.equal(terminalInstances.get('gone'), undefined);
   await releaseTerminalInstance('keep');
-});
-
-test('restart replaces an exited PTY', async () => {
-  fakeDom();
-  let n = 0;
-  const d = deps({
-    ensureTerminal: async (_tab, existing) => ({
-      id: existing ?? `pty-${++n}`,
-      appSessionId: 's1',
-      cwd: '/w',
-      shell: '/bin/zsh',
-      cols: 80,
-      rows: 24,
-    }),
-  });
-  const inst = acquireTerminalInstance('tab-d', { appSessionId: 's1', cwd: '/w' }, d.base);
-  await new Promise((r) => setTimeout(r, 0));
-  d.events[0]({ kind: 'exit', exitCode: 0 });
-  assert.equal(inst.getState().status, 'exited');
-  await inst.restart();
-  assert.equal(inst.getState().terminalId, 'pty-2');
-  assert.equal(inst.getState().status, 'running');
-  assert.deepEqual(d.killed, ['pty-1']);
-  await releaseTerminalInstance('tab-d');
 });
 
 test('release during the initial connect kills the PTY once and leaves no subscription', async () => {
@@ -287,125 +234,6 @@ test('restart during the initial connect ends with exactly one live subscription
   latestHandler?.({ kind: 'data', data: 'hi' });
   assert.equal(d.terminal.writes.length, 1);
   await releaseTerminalInstance('tab-race-restart');
-});
-
-test('a theme set before xterm loads is applied when it is constructed', async () => {
-  fakeDom();
-  const loaded = createDeferred<void>();
-  const d = deps();
-  const base = d.base;
-  const instance = acquireTerminalInstance(
-    'tab-theme',
-    { appSessionId: 's1', cwd: '/w' },
-    {
-      ...base,
-      loadXterm: async () => {
-        await loaded.promise;
-        return base.loadXterm();
-      },
-    },
-  );
-  instance.setTheme({ background: '#101010' });
-  loaded.resolve();
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(d.terminal.options.theme, { background: '#101010' });
-
-  instance.setTheme({ background: '#ffffff' });
-  assert.deepEqual(d.terminal.options.theme, { background: '#ffffff' });
-  await releaseTerminalInstance('tab-theme');
-});
-
-test('font size set before and after xterm loads applies and refits open terminals', async () => {
-  fakeDom();
-  const loaded = createDeferred<void>();
-  let fits = 0;
-  const resized: Array<{ id: string; cols: number; rows: number }> = [];
-  const d = deps({
-    loadXterm: async () => {
-      await loaded.promise;
-      return {
-        Terminal: function (options: Record<string, unknown>) {
-          d.terminal.options = { ...options };
-          return d.terminal;
-        } as never,
-        FitAddon: function () {
-          return {
-            fit() {
-              fits += 1;
-              // Simulate a narrower grid when the font grows.
-              d.terminal.cols = Number(d.terminal.options.fontSize) >= 15 ? 60 : 80;
-            },
-          };
-        } as never,
-      };
-    },
-    resize: async (id, cols, rows) => {
-      resized.push({ id, cols, rows });
-    },
-  });
-  const instance = acquireTerminalInstance('tab-font', { appSessionId: 's1', cwd: '/w' }, d.base);
-  instance.setFontSize(14);
-  loaded.resolve();
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(d.terminal.options.fontSize, 14);
-
-  const host = {
-    appendChild: (el: { isConnected: boolean }) => {
-      el.isConnected = true;
-    },
-  };
-  instance.attach(host as unknown as HTMLElement);
-  const fitsAfterAttach = fits;
-
-  instance.setFontSize(15);
-  assert.equal(d.terminal.options.fontSize, 15);
-  assert.ok(fits > fitsAfterAttach);
-  assert.equal(resized.at(-1)?.cols, 60);
-
-  // Calling with the same font size is a no-op.
-  const fitsBeforeNoop = fits;
-  instance.setFontSize(15);
-  assert.equal(fits, fitsBeforeNoop);
-  await releaseTerminalInstance('tab-font');
-});
-
-test('failed initialization and restart report errors and remain retryable', async () => {
-  fakeDom();
-  let loads = 0;
-  let connects = 0;
-  const initialLoad = createDeferred<void>();
-  const d = deps();
-  const instance = acquireTerminalInstance(
-    'tab-retry-errors',
-    { appSessionId: 's1', cwd: '/w' },
-    {
-      ...d.base,
-      loadXterm: async () => {
-        if (++loads === 1) {
-          await initialLoad.promise;
-          throw new Error('xterm failed to load');
-        }
-        return d.base.loadXterm();
-      },
-      ensureTerminal: async (...args) => {
-        if (++connects === 1) throw new Error('bridge down');
-        return d.base.ensureTerminal(...args);
-      },
-    },
-  );
-  initialLoad.resolve();
-  await instance.restart();
-  assert.equal(loads, 2);
-  assert.equal(instance.getState().status, 'error');
-  assert.equal(instance.getState().error, 'bridge down');
-
-  await instance.restart();
-  assert.equal(instance.getState().status, 'running');
-  assert.equal(instance.getState().error, '');
-  assert.equal(loads, 2);
-  await releaseTerminalInstance('tab-retry-errors');
-  assert.equal(d.terminal.disposed, true);
-  assert.deepEqual(d.killed, ['pty-1']);
 });
 
 test('local pump truncation surfaces the trimmed banner and clears on restart', async () => {

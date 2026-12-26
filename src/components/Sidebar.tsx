@@ -246,7 +246,6 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
   const handleSelectSession = useCallback(
     (appSessionId: string) => {
       dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-      dispatch({ type: 'SELECT_CHILD', selection: null });
       closeBotChat();
       // Opening a session from the unread-only view drops the filter: the
       // opened session is no longer unread, so keeping it would make the row
@@ -575,7 +574,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
             onRename={() => {
               rowActions.startRenaming(menuTarget.appSessionId);
             }}
-            {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
+            {...(rowMenuSession && !rowMenuSession.streaming
               ? {
                   onFork: () => {
                     forkChat(

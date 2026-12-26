@@ -1,6 +1,7 @@
+import { fnv1a } from '../../../lib/fnv1a';
 import { comparablePath } from '../../../lib/pathComparison';
 
-export const BACKLOG_LIMIT = 200;
+const BACKLOG_LIMIT = 200;
 export const BACKLOG_ID_MAX = 200;
 
 export function prBacklogId(pr: { cwd: string; number: number; url?: string }): string {
@@ -48,14 +49,5 @@ function localPullRequestIdentity(cwd: string, number: number): string {
   const suffix = `#${String(number)}`;
   const path = comparablePath(cwd);
   if (path.length + suffix.length <= BACKLOG_ID_MAX) return `${path}${suffix}`;
-  return `p:${fnv1aHex(path)}${suffix}`;
-}
-
-function fnv1aHex(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16);
+  return `p:${fnv1a(path).toString(16)}${suffix}`;
 }

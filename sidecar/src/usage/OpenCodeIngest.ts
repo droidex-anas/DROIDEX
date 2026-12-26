@@ -15,7 +15,6 @@ const DEFAULT_PAGE_SIZE = 8;
 const DEFAULT_MAX_PAGES = 16;
 const DEFAULT_MAX_ROWS = 1_024;
 const DEFAULT_MAX_BYTES = 8 * 1_024 * 1_024;
-const MAX_BYTES_PER_RECONCILE = 64 * 1_024 * 1_024;
 const MAX_ROW_DATA_BYTES = 1_024 * 1_024;
 const MAX_ROOTS = 32;
 const MAX_DATABASES_PER_ROOT = 64;
@@ -24,7 +23,7 @@ const DATABASE_NAME = /^opencode(?:-[a-zA-Z0-9_-]+)?\.db$/;
 const TABLES = ['message', 'session_message'] as const;
 type OpenCodeTable = (typeof TABLES)[number];
 // prettier-ignore
-export interface OpenCodeIngestOptions { store: OpaqueUsageSourceStore; roots?: readonly string[]; env?: Readonly<Record<string, string | undefined>>; homeDir?: string; pageSize?: number; maxPagesPerReconcile?: number; maxRowsPerReconcile?: number; maxBytesPerReconcile?: number }
+export interface OpenCodeIngestOptions { store: OpaqueUsageSourceStore; roots?: readonly string[]; pageSize?: number; maxPagesPerReconcile?: number; maxRowsPerReconcile?: number }
 // prettier-ignore
 export interface OpenCodeReconcileResult { discoveredDatabases: number; processedDatabases: number; insertedEvents: number; malformedRows: number; unavailableSources: number; backlog: boolean }
 // prettier-ignore
@@ -48,26 +47,15 @@ export class OpenCodeIngest {
   private readonly pageSize: number;
   private readonly maxPages: number;
   private readonly maxRows: number;
-  private readonly maxBytes: number;
   private nextDatabasePath: string | null = null;
   constructor(private readonly options: OpenCodeIngestOptions) {
-    this.roots = normalizeRoots(
-      options.roots ?? openCodeDataRoots(options.env ?? process.env, options.homeDir ?? homedir()),
-    );
+    this.roots = normalizeRoots(options.roots ?? openCodeDataRoots());
     this.pageSize = boundedInteger(options.pageSize ?? DEFAULT_PAGE_SIZE, 'page size', 1_000);
     this.maxPages = positiveInteger(options.maxPagesPerReconcile ?? DEFAULT_MAX_PAGES, 'pages');
     this.maxRows = positiveInteger(options.maxRowsPerReconcile ?? DEFAULT_MAX_ROWS, 'rows');
-    this.maxBytes = boundedInteger(
-      options.maxBytesPerReconcile ?? DEFAULT_MAX_BYTES,
-      'bytes',
-      MAX_BYTES_PER_RECONCILE,
-    );
-    if (this.maxBytes < MAX_ROW_DATA_BYTES) {
-      throw new Error(`OpenCode bytes must be at least ${String(MAX_ROW_DATA_BYTES)}.`);
-    }
   }
   async reconcile(): Promise<OpenCodeReconcileResult> {
-    const budget = { pages: this.maxPages, rows: this.maxRows, bytes: this.maxBytes };
+    const budget = { pages: this.maxPages, rows: this.maxRows, bytes: DEFAULT_MAX_BYTES };
     const result: OpenCodeReconcileResult = {
       discoveredDatabases: 0,
       processedDatabases: 0,
@@ -244,11 +232,11 @@ export function openCodeDataRoots(
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir = homedir(),
 ): string[] {
-  const configured = envValue(env, 'OPENCODE_DATA_DIR');
+  const configured = env.OPENCODE_DATA_DIR;
   if (configured?.trim()) {
     return normalizeRoots(configured.split(',').map((path) => expandHome(path.trim(), homeDir)));
   }
-  const xdg = envValue(env, 'XDG_DATA_HOME');
+  const xdg = env.XDG_DATA_HOME;
   const base = xdg?.trim() ? expandHome(xdg.trim(), homeDir) : join(homeDir, '.local/share');
   return [resolve(base, 'opencode')];
 }
@@ -404,8 +392,6 @@ function expandHome(path: string, homeDir: string): string {
   return path.startsWith(`~${sep}`) ? join(homeDir, path.slice(2)) : path;
 }
 // prettier-ignore
-function envValue(env: Readonly<Record<string, string | undefined>>, name: string) { return env[name] }
-// prettier-ignore
 function compareDatabaseNames(left: string, right: string): number { if (left === 'opencode.db') return -1; if (right === 'opencode.db') return 1; return left.localeCompare(right) }
 function field(record: Record<string, unknown> | null | undefined, name: string): unknown {
   return record?.[name];
@@ -437,6 +423,8 @@ function optionalInteger(value: unknown): number | null {
 function resetError(path: string): Error { return new Error(`OpenCode usage cursor is incompatible for ${path}. Rebuild the local ledger.`) }
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
 function isUnavailable(error: unknown): boolean {
-  const code = objectValue(error)?.code;
-  return ['ENOENT', 'EACCES', 'EPERM', 'SQLITE_BUSY', 'SQLITE_CANTOPEN'].includes(String(code));
+  const { code, errcode } = objectValue(error) ?? {};
+  // SQLite's own code, whose low byte is the primary one: busy or cannot open.
+  if (typeof errcode === 'number') return [5, 14].includes(errcode & 0xff);
+  return ['ENOENT', 'EACCES', 'EPERM'].includes(String(code));
 }

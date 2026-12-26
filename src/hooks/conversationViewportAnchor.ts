@@ -50,21 +50,16 @@ export function feedRowId(item: FeedItem): string {
   return `${rowType}:${feedItemTailId(item)}`;
 }
 
-function updateViewportAnchorGeometry(
-  anchor: ViewportAnchor,
-  rowOffsetTop: number,
-  scrollTop: number,
-  scrollHeight: number,
-): ViewportAnchor {
+function anchorAt(element: HTMLDivElement, rowId: string, rowOffsetTop: number): ViewportAnchor {
   return {
-    rowId: anchor.rowId,
+    rowId,
     rowOffsetTop,
-    scrollTop,
-    scrollHeight,
+    scrollTop: element.scrollTop,
+    scrollHeight: element.scrollHeight,
   };
 }
 
-export function rowIntersectsViewport({
+function rowIntersectsViewport({
   viewportTop,
   viewportBottom,
   rowTop,
@@ -124,23 +119,13 @@ export function captureViewportAnchor(
 ): ViewportAnchor | null {
   const layoutTop = layout?.viewportTopRow?.(element.scrollTop);
   if (layoutTop) {
-    return {
-      rowId: layoutTop.rowId,
-      rowOffsetTop: layoutTop.contentOffset - element.scrollTop,
-      scrollTop: element.scrollTop,
-      scrollHeight: element.scrollHeight,
-    };
+    return anchorAt(element, layoutTop.rowId, layoutTop.contentOffset - element.scrollTop);
   }
   if (!allowFullScan) {
     const visibleRow = rowNearViewportTop(element);
     const visibleRowId = visibleRow?.dataset.feedRowId;
     return visibleRow && visibleRowId
-      ? {
-          rowId: visibleRowId,
-          rowOffsetTop: measureRowOffsetTop(element, visibleRow),
-          scrollTop: element.scrollTop,
-          scrollHeight: element.scrollHeight,
-        }
+      ? anchorAt(element, visibleRowId, measureRowOffsetTop(element, visibleRow))
       : null;
   }
 
@@ -163,13 +148,7 @@ export function captureViewportAnchor(
       })
     ) {
       const rowId = row.dataset.feedRowId;
-      if (!rowId) return null;
-      return {
-        rowId,
-        rowOffsetTop: rect.top - root.top,
-        scrollTop: element.scrollTop,
-        scrollHeight: element.scrollHeight,
-      };
+      return rowId ? anchorAt(element, rowId, rect.top - root.top) : null;
     }
     return null;
   }
@@ -177,14 +156,7 @@ export function captureViewportAnchor(
   if (rows.length === 0) return null;
   const fallback = rows[rows.length - 1];
   const rowId = fallback.dataset.feedRowId;
-  return rowId
-    ? {
-        rowId,
-        rowOffsetTop: fallback.getBoundingClientRect().top - root.top,
-        scrollTop: element.scrollTop,
-        scrollHeight: element.scrollHeight,
-      }
-    : null;
+  return rowId ? anchorAt(element, rowId, fallback.getBoundingClientRect().top - root.top) : null;
 }
 
 export function restoreViewportAnchor(
@@ -199,12 +171,7 @@ export function restoreViewportAnchor(
     const nextScrollTop = Math.max(0, contentOffset - anchor.rowOffsetTop);
     if (Math.abs(element.scrollTop - nextScrollTop) > 0.5) element.scrollTop = nextScrollTop;
     return {
-      anchor: updateViewportAnchorGeometry(
-        anchor,
-        contentOffset - element.scrollTop,
-        element.scrollTop,
-        element.scrollHeight,
-      ),
+      anchor: anchorAt(element, anchor.rowId, contentOffset - element.scrollTop),
       didFindRow: true,
     };
   }
@@ -223,37 +190,19 @@ export function viewportAnchorAfterScroll({
   element,
   anchor,
   isPinned,
-  isLoadingOlder,
   isRestoringViewport,
   layout,
 }: {
   element: HTMLDivElement;
   anchor: ViewportAnchor | null;
   isPinned: boolean;
-  isLoadingOlder: boolean;
   isRestoringViewport: boolean;
   layout?: ConversationViewportLayout | null;
 }): ViewportAnchor | null {
   if (isPinned) return null;
-  if (
-    !shouldCaptureViewportAnchorAfterScroll({
-      isPinned,
-      isLoadingOlder,
-      isRestoringViewport,
-    })
-  )
-    return anchor;
-  return captureViewportAnchor(element, false, layout);
-}
-
-export function shouldCaptureViewportAnchorAfterScroll(options: {
-  isPinned: boolean;
-  isLoadingOlder: boolean;
-  isRestoringViewport: boolean;
-}): boolean {
   // A pending history request does not own the scroll position. Only active
   // restoration does, so genuine user movement selects a fresh row anchor.
-  return !options.isPinned && !options.isRestoringViewport;
+  return isRestoringViewport ? anchor : captureViewportAnchor(element, false, layout);
 }
 
 export function shouldCancelViewportRestore(

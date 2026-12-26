@@ -152,7 +152,5 @@ module.exports = {
   createWindowAppearanceUpdater,
   defaultWindowAppearance,
   preferenceFilePath,
-  readWindowAppearanceSync,
-  saveWindowAppearance,
   windowOptionsForAppearance,
 };

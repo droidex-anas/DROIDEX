@@ -5,7 +5,6 @@ import { createRoot } from 'react-dom/client';
 import type { ServerEvent } from '@droidex/protocol';
 import { bridge } from '../lib/bridge';
 import { sessionSummary } from '../test/sessionSummary';
-import { BOT_CHAT, closeBotChat, isBotChatOpen, openBotChat } from '../components/bots/botChatOpen';
 import { useFinishNotifications } from './useFinishNotifications';
 import {
   StoreProvider,
@@ -152,33 +151,4 @@ test("a lead's banner clicked before the Projects list arrives opens its Project
   assert.equal(app.getState().activeProjectId, 'project-1');
   assert.deepEqual(app.acks, ['lead']);
   assert.equal(main.pending, null);
-});
-
-test("a click on the Bot's banner opens its chat from behind Settings", async (t) => {
-  t.after(closeBotChat);
-  const main = { pending: null as PendingOpen };
-  const app = await mountWithNotifications(t, main);
-  await act(async () => app.dispatch({ type: 'TOGGLE_SETTINGS' }));
-  assert.equal(app.getState().settingsOpen, true);
-
-  main.pending = { appSessionId: BOT_CHAT };
-  await act(async () => app.push({ appSessionId: BOT_CHAT }));
-  assert.equal(isBotChatOpen(), true);
-  assert.equal(app.getState().settingsOpen, false);
-  assert.deepEqual(app.acks, [BOT_CHAT]);
-});
-
-test("a chat's banner opens it from behind the Bot's chat, even when it was already the open one", async (t) => {
-  t.after(closeBotChat);
-  const main = { pending: null as PendingOpen };
-  const app = await mountWithNotifications(t, main);
-  await act(async () => {
-    app.dispatch({ type: 'SESSION_LIST', sessions: [sessionSummary('open')] });
-    app.dispatch({ type: 'SET_ACTIVE_SESSION', id: 'open' });
-    openBotChat();
-  });
-
-  main.pending = { appSessionId: 'open' };
-  await act(async () => app.push({ appSessionId: 'open' }));
-  assert.equal(isBotChatOpen(), false);
 });

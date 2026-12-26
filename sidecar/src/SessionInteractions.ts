@@ -524,14 +524,6 @@ export class SessionInteractions {
         },
         approval: { ...approval, request: asked },
       });
-      if (approval.confirmationType === 'propose_mission') {
-        this.dependencies.updateSummary(sessionId, {
-          phase: 'awaiting_plan_approval',
-          proposal: request.detail,
-        });
-      } else if (approval.confirmationType === 'start_mission_run') {
-        this.dependencies.updateSummary(sessionId, { phase: 'awaiting_run_start' });
-      }
       this.dependencies.emit({ type: 'approval.requested', request: asked });
       this.dependencies.requestOpened?.(appSessionId, request.requestId, {
         kind: 'approval',

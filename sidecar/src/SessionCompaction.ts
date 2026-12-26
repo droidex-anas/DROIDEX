@@ -163,7 +163,7 @@ export class SessionCompaction {
     const defaults = request.defaults ?? (await this.dependencies.getFactoryDefaults());
     return effectiveCompactionTriggerLimit({
       modelId: request.modelId,
-      ui: mergeLimitPatch(this.uiSettings, request.uiOverride),
+      ui: { ...this.uiSettings, ...limitPatch(request.uiOverride ?? {}) },
       exposed: request.exposed,
       defaults,
       maxContextTokens: this.dependencies.maxContextTokensForModel(request.modelId),
@@ -482,19 +482,6 @@ function limitPatch(update: CompactionTokenLimitPatch): CompactionTokenLimitPatc
       ? {}
       : { compactionTokenLimitPerModel: update.compactionTokenLimitPerModel }),
   };
-}
-
-function mergeLimitPatch(
-  base: CompactionTokenLimitPatch,
-  override: CompactionTokenLimitPatch | undefined,
-): CompactionTokenLimitPatch {
-  if (!override) return base;
-  const merged = { ...base };
-  if (override.compactionTokenLimit !== undefined)
-    merged.compactionTokenLimit = override.compactionTokenLimit;
-  if (override.compactionTokenLimitPerModel !== undefined)
-    merged.compactionTokenLimitPerModel = override.compactionTokenLimitPerModel;
-  return merged;
 }
 
 function automaticCompactionActive(target: AutomaticCompactionTarget): boolean {

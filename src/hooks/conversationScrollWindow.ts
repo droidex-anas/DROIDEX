@@ -78,7 +78,7 @@ export function isAwayFromLatest(options: {
 }
 
 // Bottom-follow writes invalidate layout; tolerate a 1px tail gap without writing.
-export function scrollConversationToTail(element: HTMLDivElement): void {
+function scrollConversationToTail(element: HTMLDivElement): void {
   const endScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
   if (Math.abs(endScrollTop - element.scrollTop) > 1) element.scrollTop = endScrollTop;
 }
@@ -139,8 +139,8 @@ export function isProgrammaticViewportRestoreScroll(options: {
 
 // Wait briefly for a first trackpad flick to settle, then shorten the settle
 // delay while the reader is actively paging backward or resting at the top.
-export const SCROLL_SETTLE_MS = 120;
-export const CONTINUOUS_SCROLL_SETTLE_MS = 30;
+const SCROLL_SETTLE_MS = 120;
+const CONTINUOUS_SCROLL_SETTLE_MS = 30;
 const CONTINUOUS_PAGING_WINDOW_MS = 1_500;
 const AT_TOP_SCROLL_PX = 2;
 

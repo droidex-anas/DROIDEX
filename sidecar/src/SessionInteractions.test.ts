@@ -168,23 +168,7 @@ test('unknown, duplicate, late, and wrong-session approvals settle at most once'
   assert.equal(settlements, 1);
 });
 
-test('Spec approval switches the provider, publishes, then settles the callback', async () => {
-  const success = createInteractionsHarness();
-  const liveSession = success.addLiveSession('app-spec');
-  liveSession.summary.interactionMode = 'spec';
-  const handler = success.permissionHandler({ id: 'app-spec' });
-  const pending = Promise.resolve(handler(specApprovalInput('tool-spec'))).then((outcome) => {
-    success.trace.push('callback');
-    return outcome;
-  });
-  const requestId = latestApprovalRequest(success.emitted).requestId;
-
-  await success.interactions.respondToApproval('app-spec', requestId, 'proceed_once');
-
-  assert.equal(await pending, ToolConfirmationOutcome.ProceedOnce);
-  assert.deepEqual(success.trace, ['provider:auto', 'publish:auto', 'callback']);
-  assert.equal(liveSession.summary.phase, 'running');
-
+test('Spec approval declines when the provider refuses to leave planning', async () => {
   const rejected = createInteractionsHarness({ rejectProviderUpdate: true });
   rejected.addLiveSession('app-spec');
   const rejectedHandler = rejected.permissionHandler({ id: 'app-spec' });
@@ -636,7 +620,6 @@ test('an approved Spec plan leaves Spec on the provider before the callback sett
     const transition = h.events.filter((event) => event.type === 'session.updated').at(-1);
     assert.equal(transition?.session.interactionMode, 'auto');
     assert.equal(transition?.session.sessionPurpose, 'chat');
-    assert.equal(transition?.session.missionId, undefined);
     assert.equal(transition?.session.phase, 'running');
   } finally {
     await h.dispose();

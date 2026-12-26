@@ -106,7 +106,7 @@ export function githubSetupReducer(
 
 export type GithubPrimaryAction = 'install' | 'check' | 'authenticate' | 'none';
 
-export function primaryActionFor(state: GithubSetupState): GithubPrimaryAction {
+function primaryActionFor(state: GithubSetupState): GithubPrimaryAction {
   if (state.action !== 'idle' || !state.availability) return 'none';
   if (state.availability.installed) {
     return state.availability.authenticated ? 'none' : 'authenticate';
@@ -115,14 +115,11 @@ export function primaryActionFor(state: GithubSetupState): GithubPrimaryAction {
   return 'install';
 }
 
-export function shouldRefreshGithubOnVisibility(
-  state: GithubSetupState,
-  isHidden: boolean,
-): boolean {
+function shouldRefreshGithubOnVisibility(state: GithubSetupState, isHidden: boolean): boolean {
   return state.manualGuideOpened && !isHidden;
 }
 
-export function shouldResetGithubSetupForRepository(state: GithubSetupState): boolean {
+function shouldResetGithubSetupForRepository(state: GithubSetupState): boolean {
   return state.action !== 'authenticating';
 }
 

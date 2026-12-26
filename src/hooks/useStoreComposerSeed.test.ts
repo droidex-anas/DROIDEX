@@ -7,39 +7,6 @@ import { initialState, reducer, type Action, type AppState } from './useStore';
 const seedsFor = (state: AppState, appSessionId: string | null) =>
   state.composerSeeds.filter((seed) => seed.appSessionId === appSessionId).map((s) => s.text);
 
-test('a composer seed records its intent and clears once consumed', () => {
-  const seeded = reducer(initialState, { type: 'SEED_COMPOSER', text: 'Build a dashboard' });
-  const seed = seeded.composerSeeds[0];
-  assert.ok(seed);
-  assert.equal(seed.text, 'Build a dashboard');
-  assert.equal(seed.replace, false);
-  assert.equal(seed.focus, true);
-
-  const consumed = reducer(seeded, { type: 'CONSUME_COMPOSER_SEED', id: seed.id });
-  assert.deepEqual(consumed.composerSeeds, []);
-
-  // Consuming it again is a no-op, so repeat consumption is safe.
-  assert.equal(reducer(consumed, { type: 'CONSUME_COMPOSER_SEED', id: seed.id }), consumed);
-
-  // A fresh-chat seed records replacement intent.
-  const replacing = reducer(initialState, {
-    type: 'SEED_COMPOSER',
-    text: '/review Pull request #129',
-    replace: true,
-  });
-  assert.equal(replacing.composerSeeds[0]?.replace, true);
-
-  // The browser's prompt box sends its seed at once and leaves the focus alone.
-  const sending = reducer(initialState, {
-    type: 'SEED_COMPOSER',
-    text: 'make this bolder',
-    send: true,
-    focus: false,
-  });
-  assert.equal(sending.composerSeeds[0]?.send, true);
-  assert.equal(sending.composerSeeds[0]?.focus, false);
-});
-
 test('each seed is bound to its chat as it arrives and waits there in order', () => {
   let state: AppState = { ...initialState, activeAppSessionId: 'a' };
   state = reducer(state, { type: 'SEED_COMPOSER', text: 'first note' });
@@ -52,27 +19,6 @@ test('each seed is bound to its chat as it arrives and waits there in order', ()
   assert.deepEqual(seedsFor(state, 'a'), ['first note', 'second note']);
   assert.deepEqual(seedsFor(state, 'owner'), ['kept prompt']);
   assert.deepEqual(seedsFor(state, 'b'), ['note for b']);
-});
-
-test('a sent seed goes to its chat, leaving a child picked while it waited', () => {
-  let state: AppState = { ...initialState, activeAppSessionId: 'other' };
-  state = reducer(state, {
-    type: 'SEED_COMPOSER',
-    appSessionId: 'owner',
-    text: 'make this bolder',
-    send: true,
-  });
-  state = { ...state, selectedChild: { parentAppSessionId: 'owner', childSessionId: 'child' } };
-  const sent = reducer(state, {
-    type: 'CONSUME_COMPOSER_SEED',
-    id: state.composerSeeds[0]?.id ?? -1,
-  });
-  assert.equal(sent.selectedChild, null);
-
-  // A note leaves the child where it is.
-  let noted = reducer(state, { type: 'SEED_COMPOSER', appSessionId: 'owner', text: 'a note' });
-  noted = reducer(noted, { type: 'CONSUME_COMPOSER_SEED', id: noted.composerSeeds[1]?.id ?? -1 });
-  assert.equal(noted.selectedChild, state.selectedChild);
 });
 
 test("a draft's seeds wait in its tile and go to the chat it becomes", () => {

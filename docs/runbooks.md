@@ -133,16 +133,6 @@ conversation can be read again. Missing files stop search indexing until they
 return; delete/archive tombstones remain in renderer storage so retention cannot
 make hidden chats reappear.
 
-## Verify child navigation without Factory authentication
-
-Run the deterministic local Electron smoke:
-
-```bash
-npm run test:smoke:electron-child-sessions
-```
-
-The smoke uses the real Electron main process, preload, and built renderer with a local fixture sidecar. It strips `FACTORY_API_KEY` and `DROID_PATH`, makes no Factory/Droid calls, and verifies parent-only left navigation, parent-scoped child rows, exact transcripts, stale-open isolation, steer, and Stop targeting.
-
 ## Droid CLI cannot be found
 
 1. Run `droid --version` in the same shell that starts the app.

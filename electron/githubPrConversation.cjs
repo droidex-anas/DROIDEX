@@ -302,18 +302,6 @@ async function prComments(dir, { prNumber } = {}, runGh = gh) {
   ]);
   const viewSucceeded = !view.spawnFailed && view.code === 0;
   const inlineSucceeded = !inline.spawnFailed && inline.code === 0;
-  if (!viewSucceeded && !inlineSucceeded) {
-    const message = [view.stderr, inline.stderr]
-      .map((value) => value.trim())
-      .filter(Boolean)
-      .join('\n');
-    return {
-      ok: false,
-      reason: view.spawnFailed || inline.spawnFailed ? 'gh_unavailable' : 'gh_error',
-      message,
-      comments: [],
-    };
-  }
   const viewPayload = viewSucceeded ? parsePrConversationPayload(view.stdout) : null;
   const inlinePayload = inlineSucceeded ? parseInlineCommentPages(inline.stdout) : null;
   const parsedViewSucceeded = viewPayload?.ok === true;
@@ -365,6 +353,4 @@ async function prComments(dir, { prNumber } = {}, runGh = gh) {
 module.exports = {
   prComments,
   // Exported for unit tests: the pure normalizers behind the timeline.
-  normalizePrComments,
-  normalizeReviewThreadPage,
 };

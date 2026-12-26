@@ -5,6 +5,7 @@
 // turn gets a name and a colour of its own.
 
 import { chunkedSequenceChunks } from '../../lib/chunkedSequence';
+import { fnv1a } from '../../lib/fnv1a';
 import { PRESENCE_COLORS, type PresenceColor } from '../../lib/themeTokens';
 import type { TranscriptEvent, CanvasFrame } from '@droidex/protocol';
 
@@ -102,7 +103,7 @@ export interface LandedWrite {
 /** The latest write that landed on each frame this turn, by design id. */
 export type LandedWrites = ReadonlyMap<string, LandedWrite>;
 
-export const NO_LANDED_WRITES: LandedWrites = new Map();
+const NO_LANDED_WRITES: LandedWrites = new Map();
 
 /**
  * Reads the same turn as `canvasPresence`: each completed write's result names
@@ -360,15 +361,6 @@ function take<T>(options: readonly T[], hash: number, taken: Set<T>): T {
   while (taken.has(options[index])) index = (index + 1) % options.length;
   taken.add(options[index]);
   return options[index];
-}
-
-export function fnv1a(text: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
 }
 
 /** Whether two presences show the same agents on the same frames. */

@@ -4,15 +4,10 @@ import type { RepoStatus } from '../lib/repoEnvironment';
 import { stable } from '../lib/stable';
 import { startFocusedPoll, useDocumentVisible } from './useDocumentVisible';
 
-function isCurrentRepoStatusRequest(requestId: number, latestRequestId: number): boolean {
-  return requestId === latestRequestId;
-}
-
 export function useRepoStatus(cwd: string): RepoStatus | null | undefined {
   const visible = useDocumentVisible();
   const [status, setStatus] = useState<RepoStatus | null | undefined>(undefined);
   const statusCwdRef = useRef<string | null>(null);
-  const requestRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -22,11 +17,9 @@ export function useRepoStatus(cwd: string): RepoStatus | null | undefined {
       // skip the tick rather than stacking another scan behind it.
       if (inFlight) return;
       inFlight = true;
-      const requestId = ++requestRef.current;
       void getRepoStatus(cwd)
         .then((next) => {
-          if (!cancelled && isCurrentRepoStatusRequest(requestId, requestRef.current))
-            setStatus((previous) => stable(previous, next));
+          if (!cancelled) setStatus((previous) => stable(previous, next));
         })
         .finally(() => {
           inFlight = false;
@@ -38,7 +31,6 @@ export function useRepoStatus(cwd: string): RepoStatus | null | undefined {
       setStatus(undefined);
     }
     if (!cwd) {
-      requestRef.current += 1;
       setStatus(null);
       return;
     }

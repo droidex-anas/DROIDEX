@@ -61,7 +61,7 @@ const THEME_STORAGE_KEY = 'droid-theme';
 const FONT_DEFAULT_MOVED_KEY = 'droid-ui-font-default-13';
 const CUSTOM_THEMES_STORAGE_KEY = 'droid-theme-presets';
 
-export function normalizeDiffStyle(value: unknown): DiffStyle {
+function normalizeDiffStyle(value: unknown): DiffStyle {
   return value === 'focused' ? 'focused' : 'soft';
 }
 

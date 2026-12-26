@@ -10,14 +10,12 @@ import type {
   ResponseFormat,
 } from '@droidex/protocol';
 import type { Action, AppState, CanvasDraft } from '../../hooks/useStore';
-import { missionStartAllowed } from '../../lib/autonomy';
 import { draftChatTitle } from '../../lib/chatMetadata';
 import { promptWords } from '../../lib/promptContents';
 import type { ChatWorkingDirectoryResult } from '../../lib/chatWorkspace';
 import { createSession, newClientRef } from '../../lib/commands';
 import { compactionSettingsSnapshot } from '../../lib/compactionSettings';
 import { promptTools } from '../../lib/appTools';
-import { pickDirectory } from '../../lib/desktop';
 import { markGitTurnStart } from '../../lib/git';
 import { commitOwnedAttachments } from './commitOwnedAttachments';
 
@@ -28,18 +26,9 @@ export interface TurnStartingFeedback {
   trackPending: (clientRef: string) => void;
 }
 
-export type DraftMode =
-  | {
-      kind: 'mission';
-      agents: AppState['agentConfig'];
-      autonomy: Autonomy;
-      openAutonomyGate: () => void;
-    }
-  | { kind: 'chat'; interactionMode: 'spec' | 'auto' };
-
 export interface DraftPromptTarget {
   cwd: string | undefined;
-  mode: DraftMode;
+  interactionMode: 'spec' | 'auto';
   compactionModel: AppState['compactionModel'];
   compactionSettingsInput: Parameters<typeof compactionSettingsSnapshot>[0];
   draftAutonomy: Autonomy;
@@ -98,7 +87,7 @@ export async function submitDraftPrompt({
   },
   target: {
     cwd,
-    mode,
+    interactionMode,
     compactionModel,
     compactionSettingsInput,
     draftAutonomy,
@@ -168,41 +157,6 @@ export async function submitDraftPrompt({
     }
   };
 
-  if (mode.kind === 'mission') {
-    const { autonomy, agents } = mode;
-    // Missions run unattended, so starting one below High is blocked until
-    // the user explicitly chooses High — the app never elevates silently.
-    if (!missionStartAllowed(autonomy)) {
-      mode.openAutonomyGate();
-      return;
-    }
-    const selectedDir = cwd ?? (await pickDirectory());
-    if (!selectedDir || updateInterruptedSubmit()) return;
-    const { worker, validator } = agents;
-    const clientRef = newClientRef();
-    const title = draftChatTitle(words) || skillNames[0] || 'Mission';
-    turnStarting.start(clientRef);
-    const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
-    if (!preparation.ok) {
-      turnStarting.stop();
-      return;
-    }
-    const dir = preparation.path;
-    await markGitTurnStart(dir, clientRef);
-    if (!(await registerFirstTurn(clientRef))) return;
-    clearAfterSubmit();
-    createFirstSession(() => ({
-      ...sessionOptions(clientRef, dir, title, autonomy),
-      sessionPurpose: 'mission-control',
-      interactionMode: 'agi',
-      workerModel: worker.modelId,
-      workerReasoning: worker.reasoning,
-      validatorModel: validator.modelId,
-      validatorReasoning: validator.reasoning,
-    }));
-    return;
-  }
-
   const selectedDir = cwd ?? '';
   const clientRef = newClientRef();
   const title = draftChatTitle(words) || skillNames[0] || (tools.at(0)?.name ?? 'Chat');
@@ -226,7 +180,7 @@ export async function submitDraftPrompt({
       canvas: canvasIntentForDraft(canvas ?? null, displayText, clientRef),
       ...(canvasContext ? { canvasContext } : {}),
       sessionPurpose: 'chat',
-      interactionMode: mode.interactionMode,
+      interactionMode,
     };
   });
   return;

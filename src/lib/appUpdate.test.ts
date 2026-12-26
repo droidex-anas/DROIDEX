@@ -1,15 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { AppUpdateButtonView } from '../components/SidebarAppUpdateButton';
 import {
   checkForAppUpdateAutomatically,
   consumeDeferredAppUpdate,
   isAppUpdateInstalling,
   prepareAppUpdateRequest,
   startAppUpdate,
-  startAutomaticAppUpdateChecks,
 } from './appUpdate';
 import { createSession } from './commands';
 
@@ -34,33 +30,6 @@ function updateStorage(entries: Array<[string, string]> = []) {
   return { values, storage };
 }
 
-test('automatic update checks start before CLI environment detection and repeat while enabled', () => {
-  let checks = 0;
-  let scheduled: (() => void) | undefined;
-  let intervalMs = 0;
-  let cancelled = 0;
-  const stop = startAutomaticAppUpdateChecks(
-    () => {
-      checks += 1;
-    },
-    (callback, interval) => {
-      scheduled = callback;
-      intervalMs = interval;
-      return 17;
-    },
-    (handle) => {
-      cancelled = handle;
-    },
-  );
-
-  assert.equal(checks, 1);
-  assert.equal(intervalMs, 4 * 60 * 60 * 1_000);
-  scheduled?.();
-  assert.equal(checks, 2);
-  stop();
-  assert.equal(cancelled, 17);
-});
-
 test('waiting on an update during active work carries that approval to the next launch check', () => {
   const { storage } = updateStorage();
 
@@ -71,25 +40,6 @@ test('waiting on an update during active work carries that approval to the next 
   assert.equal(consumeDeferredAppUpdate(false, storage), false);
   assert.equal(consumeDeferredAppUpdate(true, storage), true);
   assert.equal(consumeDeferredAppUpdate(true, storage), false);
-});
-
-test('an idle app installs immediately without showing a restart warning', () => {
-  const { values, storage } = updateStorage([[DEFERRED_KEY, '1']]);
-  let prompted = false;
-
-  assert.equal(
-    prepareAppUpdateRequest(
-      false,
-      () => {
-        prompted = true;
-        return false;
-      },
-      storage,
-    ),
-    true,
-  );
-  assert.equal(prompted, false);
-  assert.equal(values.has(DEFERRED_KEY), false);
 });
 
 test('only the launch check may resume a deferred update', async () => {
@@ -144,17 +94,4 @@ test('new agent work is blocked for the full automatic update transaction', asyn
       value: previousWindow,
     });
   }
-});
-
-test('sidebar download button only appears for a discovered update', () => {
-  const render = (latest: string | null) =>
-    renderToStaticMarkup(
-      createElement(AppUpdateButtonView, { latest, downloading: false, onStart: () => undefined }),
-    );
-
-  assert.equal(render(null), '');
-  const html = render('1.1.4');
-  assert.match(html, /Review DROIDEX 1\.1\.4 update/);
-  assert.match(html, /<button/);
-  assert.match(html, /data-icon="download"/);
 });

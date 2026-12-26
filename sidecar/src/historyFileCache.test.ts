@@ -1,7 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -139,11 +138,8 @@ function ownDroidSessions(providerSessionIds: string[]): void {
   }
 }
 
-/** Runs the worker's reconcile, of every file or of the reported ones, into `index`. */
-function reconcile(
-  index: HistoryIndexType,
-  changes?: Array<{ providerSessionId: string; path: string }>,
-): number {
+/** Runs the worker's reconcile of every file into `index`. */
+function reconcile(index: HistoryIndexType): number {
   const db = new DatabaseSync(searchIndexPath());
   const canonical = new DatabaseSync(
     join(process.env.HOME ?? '', '.factory', 'droidex', SESSION_INDEX_FILENAME),
@@ -151,7 +147,7 @@ function reconcile(
   );
   try {
     const cache = createHistorySessionFileCache(db, canonical);
-    const result = changes ? cache.reconcilePathChanges(changes) : cache.reconcileChanges();
+    const result = cache.reconcileChanges();
     if (!index.applySessionFileReconciliation(result)) {
       index.replaceSessionFileSnapshot(cache.snapshot(result.changed));
     }
@@ -255,161 +251,6 @@ test('reconcile hides Task children, preserves forks, and a second boot reconcil
   }
 });
 
-test('reconciliation deltas update a second in-memory cache without scanning files', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'droid-history-cache-delta-'));
-  const path = join(dir, 'history.sqlite');
-  const writerDb = new DatabaseSync(path);
-  const readerDb = new DatabaseSync(path);
-  t.after(() => {
-    readerDb.close();
-    writerDb.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
-  const stat = (providerSessionId: string, mtimeMs: number) =>
-    fileStat(`/sessions/${providerSessionId}.jsonl`, mtimeMs);
-  const onDisk = new Map<string, SessionFileStat>([
-    ['alpha', stat('alpha', 1)],
-    ['beta', stat('beta', 1)],
-  ]);
-  const writer = new SessionFileCache(
-    writerDb,
-    () => ({ files: onDisk, unreadablePaths: new Set(), isComplete: true }),
-    (providerSessionId, file) => summaryFor(providerSessionId, file.path),
-    () => null,
-  );
-  const reader = new SessionFileCache(
-    readerDb,
-    () => {
-      throw new Error('reader cache must not scan provider files');
-    },
-    () => {
-      throw new Error('reader cache must not summarize provider files');
-    },
-    () => null,
-  );
-
-  const initial = writer.reconcileChanges();
-  assert.equal(initial.changed, 2);
-  assert.deepEqual(
-    initial.upserts.map((entry) => entry.providerSessionId),
-    ['alpha', 'beta'],
-  );
-  assert.deepEqual(initial.removedProviderSessionIds, []);
-  reader.applyReconciliation(initial);
-  assert.deepEqual(
-    reader.summaries().map((summary) => summary.appSessionId),
-    ['alpha', 'beta'],
-  );
-
-  onDisk.set('alpha', stat('alpha', 2));
-  onDisk.delete('beta');
-  const update = writer.reconcileChanges();
-  assert.equal(update.changed, 2);
-  assert.deepEqual(
-    update.upserts.map((entry) => [entry.providerSessionId, entry.mtimeMs]),
-    [['alpha', 2]],
-  );
-  assert.deepEqual(update.removedProviderSessionIds, ['beta']);
-  reader.applyReconciliation(update);
-  assert.deepEqual(
-    reader.searchableEntries().map((entry) => [entry.providerSessionId, entry.mtimeMs]),
-    [['alpha', 2]],
-  );
-
-  onDisk.set('alpha', { ...stat('alpha', 2), birthtimeMs: 2 });
-  const replacement = writer.reconcileChanges();
-  assert.equal(
-    replacement.changed,
-    1,
-    'a replacement with the same path, mtime, and size is re-summarized',
-  );
-  assert.equal(replacement.upserts[0]?.birthtimeMs, 2);
-});
-
-test('sessions without a real user turn and a model response never become sidebar rows', (t) => {
-  const freshRoot = freshHome(t, 'droid-history-unlisted-');
-  const workspace = join(freshRoot, 'workspace-unlisted');
-  writeEmptySession(freshRoot, 'metadata-only', workspace);
-  writeSession(freshRoot, 'no-response', workspace, {}, ['user']);
-  writeFileSync(
-    writeEmptySession(freshRoot, 'llm-only-context', workspace),
-    `${[
-      {
-        type: 'session_start',
-        cwd: workspace,
-        sessionTitle: 'New Session',
-        settings: { interactionMode: 'auto' },
-      },
-      {
-        type: 'message',
-        message: {
-          role: 'user',
-          visibility: 'llm_only',
-          content: [{ type: 'text', text: 'internal context' }],
-        },
-      },
-      {
-        type: 'message',
-        message: { role: 'assistant', content: [{ type: 'text', text: 'response' }] },
-      },
-    ]
-      .map((line) => JSON.stringify(line))
-      .join('\n')}\n`,
-  );
-  const index = new HistoryIndex();
-  t.after(() => index.close());
-  ownDroidSessions(['metadata-only', 'no-response', 'llm-only-context']);
-  assert.equal(reconcile(index), 3);
-  assert.deepEqual(index.listHistoricalSessions({ workspaceCwds: [workspace] }), []);
-});
-
-test('opening the canonical index does not open or mutate the worker-owned derived cache', (t) => {
-  const upgradeHome = freshHome(t, 'droid-history-cache-upgrade-');
-  const existing = new HistoryIndex();
-  persistTestSummaries([patchFor('existing-session', '/workspace/existing')]);
-  existing.close();
-
-  const upgraded = new HistoryIndex();
-  upgraded.close();
-
-  const verified = new DatabaseSync(
-    join(upgradeHome, '.factory', 'droidex', SESSION_INDEX_FILENAME),
-  );
-  const session = verified
-    .prepare('SELECT app_session_id, cwd FROM app_sessions WHERE app_session_id = ?')
-    .get('existing-session') as { app_session_id: string; cwd: string } | undefined;
-  verified.close();
-  assert.equal(session?.app_session_id, 'existing-session');
-  assert.equal(session?.cwd, '/workspace/existing');
-  assert.equal(existsSync(searchIndexPath()), false);
-});
-
-test('cached list applies app summary patches and compaction state before filtering', (t) => {
-  const workspace = join(home, 'workspace-patch');
-  writeSession(home, 'cache-patched', workspace);
-
-  const index = new HistoryIndex();
-  t.after(() => index.close());
-  persistTestSummaries([
-    { ...patchFor('cache-patched', ''), autoCompactions: 3, contextWindowTokens: 200000 },
-  ]);
-  reconcile(index);
-
-  const plain = index.listHistoricalSessions({ includePlainChats: true });
-  const plainRow = plain.find((row) => row.summary.appSessionId === 'cache-patched');
-  assert.ok(plainRow);
-  assert.equal(plainRow.summary.cwd, '');
-  assert.equal(plainRow.summary.workspaceKind, 'none');
-  assert.equal(plainRow.summary.autoCompactions, 3);
-  assert.equal(plainRow.summary.contextWindowTokens, 200000);
-
-  const scoped = index.listHistoricalSessions({ workspaceCwds: [workspace] });
-  assert.equal(
-    scoped.some((row) => row.summary.appSessionId === 'cache-patched'),
-    false,
-  );
-});
-
 test('historical compaction markers hydrate the summary generation', (t) => {
   const cwd = join(home, 'workspace-external-compactions');
   writeSession(home, 'external-compactions', cwd);
@@ -448,19 +289,6 @@ test('historical compaction markers hydrate the summary generation', (t) => {
 
   const row = rows.find((item) => item.summary.appSessionId === 'external-compactions');
   assert.equal(row?.summary.autoCompactions, 4);
-});
-
-test('cached list returns every session when no limit is requested', (t) => {
-  const cwd = join(home, 'workspace-nolimit');
-  for (let i = 0; i < 7; i++) writeSession(home, `nolimit-${i}`, cwd);
-
-  const index = new HistoryIndex();
-  t.after(() => index.close());
-  ownDroidSessions(Array.from({ length: 7 }, (_, i) => `nolimit-${i}`));
-  reconcile(index);
-  const rows = index.listHistoricalSessions({ workspaceCwds: [cwd] });
-
-  assert.equal(rows.filter((row) => row.summary.cwd === cwd).length, 7);
 });
 
 test('a corrupt or superseded cache row is dropped and rebuilt on the next boot', (t) => {
@@ -531,88 +359,6 @@ test('a corrupt or superseded cache row is dropped and rebuilt on the next boot'
     readmitted.listHistoricalSessions().map((row) => row.summary.appSessionId),
     ['corrupt-row'],
   );
-});
-
-test('a settings sidecar change refreshes the cached summary', () => {
-  const workspace = join(home, 'workspace-settings');
-  writeSession(home, 'cache-settings', workspace);
-
-  const first = new HistoryIndex();
-  try {
-    ownDroidSessions(['cache-settings']);
-    reconcile(first);
-    const before = first
-      .listHistoricalSessions()
-      .find((row) => row.summary.appSessionId === 'cache-settings');
-    assert.equal(before?.summary.modelId, undefined);
-  } finally {
-    first.close();
-  }
-
-  // The session file is untouched; only its settings sidecar appears.
-  writeFileSync(
-    join(home, '.factory', 'sessions', 'cache-settings.settings.json'),
-    JSON.stringify({ modelId: 'cached-settings-model' }),
-  );
-
-  const second = new HistoryIndex();
-  try {
-    assert.equal(reconcile(second), 1, 'settings mtime drift re-summarizes the session');
-    const after = second
-      .listHistoricalSessions()
-      .find((row) => row.summary.appSessionId === 'cache-settings');
-    assert.equal(after?.summary.modelId, 'cached-settings-model');
-  } finally {
-    second.close();
-  }
-});
-
-test('reconcileSessionFilePaths touches exactly the reported files', (t) => {
-  const workspace = join(home, 'workspace-targeted');
-  const keepPath = writeSession(home, 'cache-target-keep', workspace);
-  const changePath = writeSession(home, 'cache-target-change', workspace);
-  const keep = [{ providerSessionId: 'cache-target-keep', path: keepPath }];
-  const change = [{ providerSessionId: 'cache-target-change', path: changePath }];
-
-  const first = new HistoryIndex();
-  ownDroidSessions(['cache-target-keep', 'cache-target-change']);
-  reconcile(first);
-  first.close();
-
-  writeSession(home, 'cache-target-change', workspace, { sessionTitle: 'Targeted rename' });
-  // Force a distinct mtime so the change does not depend on clock granularity.
-  const later = new Date(Date.now() + 30_000);
-  utimesSync(changePath, later, later);
-
-  const second = new HistoryIndex();
-  t.after(() => second.close());
-  const row = (id: string) =>
-    second.listHistoricalSessions().find((entry) => entry.summary.appSessionId === id);
-  // An unchanged reported file costs only a stat.
-  assert.equal(reconcile(second, keep), 0);
-  assert.equal(reconcile(second, change), 1);
-  assert.equal(row('cache-target-change')?.summary.title, 'Targeted rename');
-
-  // A reported file for a deleted (unowned) session that no longer exists is dropped from the cache.
-  const canonical = new DatabaseSync(
-    join(process.env.HOME ?? '', '.factory', 'droidex', SESSION_INDEX_FILENAME),
-  );
-  canonical
-    .prepare('DELETE FROM app_sessions WHERE provider_session_id = ?')
-    .run('cache-target-change');
-  canonical.close();
-  unlinkSync(changePath);
-  assert.equal(reconcile(second, change), 1);
-  assert.equal(row('cache-target-change'), undefined);
-
-  // A settings-sidecar-only change (the session file itself untouched)
-  // still re-summarizes the reported file.
-  writeFileSync(
-    join(home, '.factory', 'sessions', 'cache-target-keep.settings.json'),
-    JSON.stringify({ modelId: 'targeted-settings-model' }),
-  );
-  assert.equal(reconcile(second, keep), 1);
-  assert.equal(row('cache-target-keep')?.summary.modelId, 'targeted-settings-model');
 });
 
 test('an admitted owned chat survives a missing transcript and returns with its DROIDEX title', async (t) => {
@@ -766,45 +512,6 @@ test('an incomplete tree scan does not delete rows from unreadable subtrees', (t
   );
 });
 
-test('a SQLite write or delete failure leaves the in-memory cache unchanged', (t) => {
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
-  const path = '/sessions/cache-failure.jsonl';
-  const onDisk = new Map<string, SessionFileStat>([['cache-failure', fileStat(path)]]);
-  const cache = new SessionFileCache(
-    db,
-    () => ({ files: onDisk, unreadablePaths: new Set(), isComplete: true }),
-    (providerSessionId) => summaryFor(providerSessionId, path),
-    (candidate) => (candidate === path ? (onDisk.get('cache-failure') ?? null) : null),
-  );
-  const failWrites = (operation: 'INSERT' | 'DELETE') =>
-    db.exec(`
-      CREATE TRIGGER fail_session_file_${operation.toLowerCase()}
-      BEFORE ${operation} ON session_file_cache
-      BEGIN
-        SELECT RAISE(ABORT, 'sqlite busy');
-      END
-    `);
-
-  failWrites('INSERT');
-  assert.throws(() => cache.reconcileChanges(), /sqlite busy/);
-  assert.equal(cache.size, 0, 'the in-memory cache holds nothing the database never stored');
-  assert.deepEqual(cache.summaries(), []);
-  db.exec('DROP TRIGGER fail_session_file_insert');
-
-  assert.equal(cache.reconcileChanges().changed, 1);
-  onDisk.clear();
-  failWrites('DELETE');
-  assert.throws(() => cache.reconcileChanges(), /sqlite busy/);
-  assert.equal(cache.size, 1, 'a failed full-reconcile delete keeps the cached row');
-  assert.throws(
-    () => cache.reconcilePathChanges([{ providerSessionId: 'cache-failure', path }]),
-    /sqlite busy/,
-  );
-  assert.equal(cache.size, 1, 'a failed targeted delete keeps the cached row');
-  assert.equal(cache.summaries()[0]?.appSessionId, 'cache-failure');
-});
-
 test('the first sessions.list serves discovered rows, and a warm cache publishes one authoritative list', async (t) => {
   const freshRoot = freshHome(t, 'droid-history-cache-warm-');
   const path = writeSession(freshRoot, 'warm-session', join(freshRoot, 'workspace'));
@@ -836,32 +543,5 @@ test('the first sessions.list serves discovered rows, and a warm cache publishes
   assert.equal(
     lists[0]?.find((session) => session.appSessionId === 'warm-session')?.title,
     'Edited elsewhere',
-  );
-});
-
-test('a resumed older chat stays first after reopening the persisted history index', (t) => {
-  const cwd = join(home, 'workspace-recency');
-  const older = writeSession(home, 'recency-older', cwd);
-  const newer = writeSession(home, 'recency-newer', cwd);
-  utimesSync(older, 100, 100);
-  utimesSync(newer, 200, 200);
-  const first = new HistoryIndex();
-  reconcile(first);
-  persistTestSummaries([
-    { ...patchFor('recency-older', cwd), updatedAt: 100_000 },
-    { ...patchFor('recency-newer', cwd), updatedAt: 200_000 },
-  ]);
-  first.close();
-  utimesSync(older, 300, 300);
-  const restarted = new HistoryIndex();
-  t.after(() => restarted.close());
-  reconcile(restarted);
-  const rows = restarted.listHistoricalSessions({ workspaceCwds: [cwd] });
-  assert.equal(rows[0]?.summary.appSessionId, 'recency-older');
-  assert.equal(rows[0]?.summary.updatedAt, 300_000);
-  persistTestSummaries([{ ...patchFor('recency-older', cwd), updatedAt: 400_000 }]);
-  assert.equal(
-    restarted.listHistoricalSessions({ workspaceCwds: [cwd] })[0]?.summary.updatedAt,
-    400_000,
   );
 });

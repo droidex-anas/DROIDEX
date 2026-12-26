@@ -1,5 +1,5 @@
 // Pure image-attachment geometry and fidelity policy. Canvas/DOM work lives in
-// imageFiles.ts; everything here is plain math so it can be unit-tested in Node.
+// imageFiles.ts; everything here is plain math.
 
 export type ImagePasteQuality = 'original' | 'high' | 'compact';
 

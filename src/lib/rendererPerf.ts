@@ -6,7 +6,6 @@ import type { ServerEvent } from '@droidex/protocol';
 type StartupPhase =
   | 'rendererHtmlLoaded'
   | 'firstMeaningfulShellPaint'
-  | 'composerInteractive'
   | 'sidecarConnected'
   | 'sessionListReady';
 
@@ -21,32 +20,22 @@ interface StartupPhaseTimings {
   sessionListReadyMs?: number;
 }
 
+interface LatencyStats {
+  count: number;
+  p50Ms?: number;
+  p95Ms?: number;
+  p99Ms?: number;
+  maxMs?: number;
+}
+
 export interface RendererPerfSnapshot {
   startedAt: number;
   startupPhases: StartupPhaseTimings;
   eventsReceived: number;
   appendedReceived: number;
-  receiveToCommitMs: {
-    count: number;
-    p50Ms?: number;
-    p95Ms?: number;
-    p99Ms?: number;
-    maxMs?: number;
-  };
-  receiveToPaintMs: {
-    count: number;
-    p50Ms?: number;
-    p95Ms?: number;
-    p99Ms?: number;
-    maxMs?: number;
-  };
-  appendToReceiveMs: {
-    count: number;
-    p50Ms?: number;
-    p95Ms?: number;
-    p99Ms?: number;
-    maxMs?: number;
-  };
+  receiveToCommitMs: LatencyStats;
+  receiveToPaintMs: LatencyStats;
+  appendToReceiveMs: LatencyStats;
   longTasks: { count: number; totalMs: number; maxMs: number; over50Ms: number };
   mountedFeedRows: number;
   mountedFeedRowsMax: number;
@@ -57,13 +46,7 @@ export interface RendererPerfSnapshot {
     invisibleAppendHits: number;
     eventsRebuilt: number;
     eventsReused: number;
-    durationMs: {
-      count: number;
-      p50Ms?: number;
-      p95Ms?: number;
-      p99Ms?: number;
-      maxMs?: number;
-    };
+    durationMs: LatencyStats;
   };
 }
 
@@ -94,11 +77,11 @@ let appendedReceived = 0;
 let pending: PendingEvent[] = [];
 let awaitingPaint: PendingEvent[] = [];
 let paintScheduled = false;
-let longTasks = { count: 0, totalMs: 0, maxMs: 0, over50Ms: 0 };
+const longTasks = { count: 0, totalMs: 0, maxMs: 0, over50Ms: 0 };
 let mountedFeedRows = 0;
 let mountedFeedRowsMax = 0;
 let observersStarted = false;
-let feedProjection = {
+const feedProjection = {
   fullBuilds: 0,
   incrementalBuilds: 0,
   cacheHits: 0,
@@ -147,7 +130,6 @@ export function noteComposerInteractive(): void {
   if (composerInteractiveStatus.status !== 'pending') return;
   startedAt ||= Date.now();
   composerInteractiveStatus = { status: 'marked', atMs: performance.now() };
-  noteStartupPhase('composerInteractive');
 }
 
 /** Startup landed on a surface with no composer; do not fabricate a composer mark. */
@@ -246,42 +228,6 @@ export function getRendererPerfSnapshot(): RendererPerfSnapshot {
   };
 }
 
-/** @internal Reset module state for deterministic tests. */
-export function resetRendererPerfForTest(): void {
-  cursors.commit = 0;
-  cursors.paint = 0;
-  cursors.append = 0;
-  cursors.feed = 0;
-  counts.commit = 0;
-  counts.paint = 0;
-  counts.append = 0;
-  counts.feed = 0;
-  eventsReceived = 0;
-  appendedReceived = 0;
-  pending = [];
-  awaitingPaint = [];
-  paintScheduled = false;
-  longTasks = { count: 0, totalMs: 0, maxMs: 0, over50Ms: 0 };
-  mountedFeedRows = 0;
-  mountedFeedRowsMax = 0;
-  feedProjection = {
-    fullBuilds: 0,
-    incrementalBuilds: 0,
-    cacheHits: 0,
-    invisibleAppendHits: 0,
-    eventsRebuilt: 0,
-    eventsReused: 0,
-  };
-  startedAt = 0;
-  startupPhases.rendererHtmlLoaded = undefined;
-  startupPhases.firstMeaningfulShellPaint = undefined;
-  startupPhases.composerInteractive = undefined;
-  startupPhases.sidecarConnected = undefined;
-  startupPhases.sessionListReady = undefined;
-  composerInteractiveStatus = { status: 'pending' };
-  observersStarted = false;
-}
-
 // Entries older than the staleness threshold can no longer describe a real
 // paint (backgrounded tab, throttled or never-run frame), so they are dropped
 // rather than recorded against whatever frame eventually fires.
@@ -330,17 +276,10 @@ function record(target: Float64Array, key: MetricKey, value: number): void {
   counts[key] += 1;
 }
 
-function stats(ring: Float64Array, key: MetricKey): RendererPerfSnapshot['receiveToCommitMs'] {
+function stats(ring: Float64Array, key: MetricKey): LatencyStats {
   const count = counts[key];
   if (count === 0) return { count: 0 };
-  let window: Float64Array;
-  if (count <= CAPACITY) {
-    window = ring.subarray(0, count);
-  } else {
-    // The ring wrapped: the live samples start at the cursor.
-    window = Float64Array.from([...ring.subarray(cursors[key]), ...ring.subarray(0, cursors[key])]);
-  }
-  const sorted = Float64Array.from(window).sort();
+  const sorted = ring.slice(0, Math.min(count, CAPACITY)).sort();
   return {
     count,
     p50Ms: percentile(sorted, 0.5),
@@ -354,10 +293,8 @@ function validCount(value: number): number {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
-function percentile(sorted: Float64Array, quantile: number): number | undefined {
-  if (sorted.length === 0) return undefined;
-  const index = Math.min(sorted.length - 1, Math.ceil(quantile * sorted.length) - 1);
-  return round(sorted[Math.max(0, index)]);
+function percentile(sorted: Float64Array, quantile: number): number {
+  return round(sorted[Math.ceil(quantile * sorted.length) - 1]);
 }
 
 function round(value: number): number {

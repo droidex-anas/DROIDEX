@@ -7,6 +7,13 @@ export async function copyImageInBrowser(url: string): Promise<void> {
       'This browser cannot copy images. Update the browser or copy it on your laptop.',
     );
   }
+  // Safari only allows a write that starts inside the tap, so the image is read while it waits.
+  const png = fetchPng(url);
+  const write = clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  await Promise.all([png, write]);
+}
+
+async function fetchPng(url: string): Promise<Blob> {
   const response = await fetch(url);
   if (!response.ok) throw new Error('The image could not be read for copying.');
   const source = await boundedResponseBlob(response, MAX_REMOTE_COPY_BYTES);
@@ -17,9 +24,7 @@ export async function copyImageInBrowser(url: string): Promise<void> {
     );
   }
   const dimensions = assertBrowserImageDimensions(await source.arrayBuffer(), mime);
-  let png = source;
-  if (mime !== 'image/png') png = await rasterizeImage(source, mime, dimensions);
-  await clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  return mime === 'image/png' ? source : rasterizeImage(source, mime, dimensions);
 }
 
 function normalizedMimeType(type: string): string {
@@ -279,12 +284,7 @@ function webpDimensions(
   if (end > byteLength) return null;
   let offset = 12;
   while (offset + 8 <= end) {
-    const chunk = String.fromCharCode(
-      view.getUint8(offset),
-      view.getUint8(offset + 1),
-      view.getUint8(offset + 2),
-      view.getUint8(offset + 3),
-    );
+    const chunk = asciiTag(view, offset);
     const length = view.getUint32(offset + 4, true);
     const body = offset + 8;
     if (body + length > end) return null;

@@ -17,10 +17,8 @@ export interface SessionTimelineHarnessOptions {
   childSessions?: ChildSessionSummary[];
   loaders?: Partial<SessionTimelineLoaders>;
   useProductionLoaders?: boolean;
-  now?: () => number;
   onRecordEvent?: (event: TranscriptEvent) => void;
   streamingCoalesceMs?: number;
-  streamingCoalesceMaxBytes?: number;
   liveSessionFile?: (providerSessionId: string) => string | undefined;
 }
 
@@ -33,7 +31,6 @@ export function createSessionTimelineHarness(options: SessionTimelineHarnessOpti
   const liveAppSessionIds = new Set(options.liveAppSessionIds ?? []);
   const loaders: SessionTimelineLoaders = {
     list: () => [],
-    hydrateMission: () => Promise.resolve({ progress: [], transcripts: [] }),
     resolveChain: (_appSessionId, providerSessionId) => [providerSessionId],
     transcriptWindow: () => Promise.resolve({ events: [] }),
     openTranscriptWindow: () => Promise.resolve({ events: [] }),
@@ -69,13 +66,9 @@ export function createSessionTimelineHarness(options: SessionTimelineHarnessOpti
       errors.push(error);
     },
     ...(options.useProductionLoaders ? {} : { loaders }),
-    ...(options.now ? { now: options.now } : {}),
     ...(options.liveSessionFile ? { liveSessionFile: options.liveSessionFile } : {}),
     ...(options.streamingCoalesceMs !== undefined
       ? { streamingCoalesceMs: options.streamingCoalesceMs }
-      : {}),
-    ...(options.streamingCoalesceMaxBytes !== undefined
-      ? { streamingCoalesceMaxBytes: options.streamingCoalesceMaxBytes }
       : {}),
   });
   return { emitted, errors, recorded, timeline, trace };

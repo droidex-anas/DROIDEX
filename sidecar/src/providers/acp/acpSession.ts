@@ -61,6 +61,8 @@ interface AcpSessionHooks {
   newSessionMeta?: () => Record<string, unknown> | undefined;
   afterSessionOpened?: () => void;
   onTurnStart?: () => void;
+  /** The agent answered or failed; the turn still takes updates. */
+  onTurnEnd?: () => void;
   /** Resolves false when the turn was refused, so it is not checked twice. */
   beforePrompt?: (
     autoFix: boolean,
@@ -471,7 +473,9 @@ export abstract class AcpSession implements ProviderSession {
       }
       this.hooks?.onTurnStart?.();
       this.queue = queue;
-      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue);
+      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(() =>
+        this.hooks?.onTurnEnd?.(),
+      );
       if (!this.config.eventsConfig.cumulativeUsageMeta) {
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
       }

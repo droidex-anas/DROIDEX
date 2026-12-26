@@ -80,29 +80,6 @@ function stateWithTranscript(
   };
 }
 
-test('a live primary session settling in the background stays warm in the inactive cache', () => {
-  const transcript = events('outgoing', 'primary', 'primary');
-  let state = stateWithTranscript('outgoing', transcript, {
-    sessions: {
-      outgoing: session('outgoing', true),
-      incoming: session('incoming', false),
-    },
-    sessionOrder: ['incoming', 'outgoing'],
-  });
-
-  state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'incoming' });
-  assert.equal(state.transcripts.outgoing.length, transcript.length);
-
-  const next = reducer(state, {
-    type: 'SESSION_UPDATED',
-    session: session('outgoing', false),
-  });
-
-  assert.equal(next.transcripts.outgoing, transcript);
-  assert.equal(next.historyLoaded.outgoing, true);
-  assert.equal(next.sessionRestore.outgoing?.hasMore, false);
-});
-
 test('a stale terminal primary update cannot release a newer live transcript', () => {
   const transcript = events('outgoing', 'primary', 'primary');
   const state = stateWithTranscript('outgoing', transcript, {
@@ -122,59 +99,6 @@ test('a stale terminal primary update cannot release a newer live transcript', (
   assert.equal(next.transcripts.outgoing.length, transcript.length);
   assert.equal(next.historyLoaded.outgoing, true);
   assert.equal(next.sessionRestore.outgoing?.hasMore, false);
-});
-
-test('an unopened running child settling in the background receives the inactive limit', () => {
-  const primary: TranscriptEvent = {
-    id: 'primary-0',
-    appSessionId: 'parent',
-    sourceSessionId: 'primary',
-    role: 'primary',
-    kind: 'text',
-    text: 'parent',
-    ts: 0,
-  };
-  const childTranscript = events('parent', 'child-a', 'worker');
-  let state = stateWithTranscript('parent', [primary, ...childTranscript], {
-    sessions: {
-      parent: session('parent', false),
-      incoming: session('incoming', false),
-    },
-    sessionOrder: ['incoming', 'parent'],
-    childSessions: {
-      parent: {
-        'child-a': childSession('parent', 'child-a', 'running'),
-      },
-    },
-    childRuntime: {
-      parent: {
-        'child-a': {
-          available: true,
-          runtimeGeneration: 1,
-        },
-      },
-    },
-  });
-
-  state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'incoming' });
-  assert.equal(state.childHistory.parent, undefined);
-  assert.equal(
-    state.transcripts.parent.filter((event) => event.sourceSessionId === 'child-a').length,
-    childTranscript.length,
-  );
-
-  const next = reducer(state, {
-    type: 'SESSION_CHILD',
-    child: childSession('parent', 'child-a', 'completed'),
-    runtimeAvailable: false,
-    runtimeGeneration: 2,
-  });
-  const retained = next.transcripts.parent.filter((event) => event.sourceSessionId === 'child-a');
-
-  assert.ok(retained.length < childTranscript.length);
-  assert.equal(retained.at(-1)?.id, childTranscript.at(-1)?.id);
-  assert.equal(next.childHistory.parent['child-a'].isLoaded, false);
-  assert.equal(next.historyLoaded.parent, true);
 });
 
 test('a settled child window rejoins cache enforcement after older paging ends', () => {
@@ -242,7 +166,6 @@ test('a settled child window rejoins cache enforcement after older paging ends',
     type: 'SESSION_HISTORY',
     appSessionId: 'parent',
     childSessionId: 'child-a',
-    progress: [],
     transcripts: olderRows,
     mode: 'prepend',
     olderCursor: 'before-95',

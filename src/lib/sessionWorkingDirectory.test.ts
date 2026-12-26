@@ -4,8 +4,6 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import type { GitWorktree } from '../types/vcs';
 import {
   sessionWorkingDirectory,
-  sessionWorkingDirectoryForSource,
-  worktreeDiscoveryRevision,
   workingDirectoryDuringDiscovery,
 } from './sessionWorkingDirectory';
 import { textEvent } from '../test/textEvent';
@@ -156,7 +154,7 @@ test('sessionWorkingDirectory follows registered worktree evidence from tool cal
   }
 });
 
-test('scopes worktree evidence to the visible child session', () => {
+test('ignores worktree evidence from a child session', () => {
   const primary = tool('1', 'exec_command', { cwd: main, cmd: 'git status' });
   const child = {
     ...tool('2', 'exec_command', { cwd: linked, cmd: 'git status' }),
@@ -164,37 +162,7 @@ test('scopes worktree evidence to the visible child session', () => {
     role: 'worker' as const,
   };
 
-  assert.equal(
-    sessionWorkingDirectoryForSource(main, [primary, child], worktrees, 'worker-1'),
-    linked,
-  );
-  assert.equal(sessionWorkingDirectoryForSource(main, [primary, child], worktrees), main);
-});
-
-test('worktree discovery refreshes only after a scoped tool completes', () => {
-  const primaryResult = {
-    ...tool('primary-result', 'exec_command', {}),
-    kind: 'tool_result' as const,
-  };
-  const childResult = {
-    ...tool('child-result', 'exec_command', {}),
-    kind: 'tool_result' as const,
-    sourceSessionId: 'worker-1',
-    role: 'worker' as const,
-  };
-  const laterText = {
-    ...tool('later-text', 'exec_command', {}),
-    kind: 'text' as const,
-  };
-
-  assert.equal(
-    worktreeDiscoveryRevision([primaryResult, childResult, laterText]),
-    'primary-result',
-  );
-  assert.equal(
-    worktreeDiscoveryRevision([primaryResult, childResult, laterText], 'worker-1'),
-    'child-result',
-  );
+  assert.equal(sessionWorkingDirectory(main, [primary, child], worktrees), main);
 });
 
 test('retains a migrated worktree until its discovery snapshot loads', () => {

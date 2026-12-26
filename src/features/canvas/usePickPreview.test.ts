@@ -71,39 +71,6 @@ function panelOn(computed: Record<string, string>) {
   return { panel, preview, commits, draft: () => draft, nextRevision };
 }
 
-test('a hovered option previews while the field keeps its face, and leaving takes it back', () => {
-  const { panel, draft } = panelOn({ boxShadow: 'none' });
-  panel().hover('boxShadow')('--ds-shadow-sm');
-  panel().hover('boxShadow')('--ds-shadow-md');
-  assert.equal(draft().values.boxShadow, '--ds-shadow-md');
-  assert.equal(panel().value('boxShadow'), 'none');
-  assert.equal(panel().previewed('boxShadow'), false);
-  panel().hover('boxShadow')(null);
-  assert.deepEqual(draft().values, {});
-});
-
-test('a value typed before the list opened is what leaving it puts back', () => {
-  const { panel, preview, draft } = panelOn({ paddingTop: '8px' });
-  preview('paddingTop', '10px');
-  panel().hover('paddingTop')('--ds-space-4');
-  assert.equal(panel().value('paddingTop'), '10px');
-  assert.equal(panel().previewed('paddingTop'), true);
-  panel().hover('paddingTop')(null);
-  assert.deepEqual(draft().values, { paddingTop: '10px' });
-});
-
-test('a pick after a hover commits the pick, which no later leave takes back', () => {
-  const { panel, draft, commits } = panelOn({ boxShadow: 'none' });
-  panel().hover('boxShadow')('--ds-shadow-sm');
-  panel().pick('boxShadow')('--ds-shadow-md');
-  assert.deepEqual(commits, [
-    { kind: 'style', styles: [{ property: 'boxShadow', value: '--ds-shadow-md' }] },
-  ]);
-  assert.equal(panel().value('boxShadow'), '--ds-shadow-md');
-  panel().hover('boxShadow')(null);
-  assert.equal(draft().values.boxShadow, '--ds-shadow-md');
-});
-
 test('a commit while a list previews an option commits what was there before it', () => {
   const { panel, draft, commits } = panelOn({ color: 'rgb(0, 0, 0)' });
   // A custom colour, then a token the arrows rest on, then Escape, which commits the custom one.

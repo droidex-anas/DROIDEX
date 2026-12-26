@@ -368,24 +368,6 @@ test('the socket handshake rejects a wrong token and stale bridge protocols', as
   }
 });
 
-test('batch-capable client receives one ordered event envelope', async (t) => {
-  const harness = await bridgeServer(t);
-  const { received } = await connect(t, harness);
-
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
-  await waitFor(() => received.length === 1);
-
-  const batch = JSON.parse(received[0] ?? '') as ServerEventBatch;
-  assert.equal(batch.type, 'events.batch');
-  assert.equal(batch.firstSeq, 1);
-  assert.equal(batch.lastSeq, 2);
-  assert.deepEqual(
-    batch.events.map((entry) => entry.event.type),
-    ['mission.progress', 'mission.progress'],
-  );
-});
-
 test('same-process reconnect replays batches after the acknowledged sequence', async (t) => {
   const harness = await bridgeServer(t);
   const first = await connect(t, harness);
@@ -408,7 +390,7 @@ test('same-process reconnect replays batches after the acknowledged sequence', a
 
 test('resume reset flushes pending sequences before admitting the client', async (t) => {
   const harness = await bridgeServer(t);
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
+  harness.broadcast({ type: 'session.closed', appSessionId: 'app' });
 
   const { received } = await connect(t, harness, '&resumeSeq=999');
   await waitFor(() => received.length === 1);
@@ -623,46 +605,6 @@ test('fast mode rejects non-booleans before command dispatch', async (t) => {
   await waitFor(() => commands === 1);
 });
 
-test('a command sent while a slow resume is admitting still reaches the sidecar', async (t) => {
-  const commands: ClientCommand[] = [];
-  const release = deferred();
-  const harness = await bridgeServer(
-    t,
-    async (command) => {
-      commands.push(command);
-    },
-    async () => {
-      // A runtime snapshot that takes its time is all it takes: the renderer
-      // flushes its queue the moment its socket opens, long before this resolves.
-      await release.promise;
-      return emptyRuntimeSnapshot();
-    },
-  );
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
-
-  // A cursor from another generation, so admission goes through the snapshot.
-  const socket = new WebSocket(bridgeUrl(harness, '&resumeGeneration=gone&resumeSeq=0'));
-  t.after(() => closeSocket(socket));
-  await socketOpen(socket);
-  socket.send(JSON.stringify({ type: 'canvas.subscribe', requestId: 'req-1', canvasId: 'cv_01' }));
-  // Nothing is admitted yet, so nothing has been dispatched either.
-  await waitFor(() => true);
-  assert.equal(commands.length, 0);
-
-  release.resolve();
-  await waitFor(() => commands.length === 1);
-  assert.deepEqual(commands.at(0), {
-    type: 'canvas.subscribe',
-    requestId: 'req-1',
-    canvasId: 'cv_01',
-  });
-
-  // Admission is over; the socket carries commands directly from here.
-  socket.send(JSON.stringify({ type: 'runtime.status' }));
-  await waitFor(() => commands.length === 2);
-  assert.equal(commands.at(1)?.type, 'runtime.status');
-});
-
 test('a full renderer queue flushed into a slow admission arrives whole and in order', async (t) => {
   // The renderer's own cap (MAX_QUEUED_COMMANDS in src/lib/bridge.ts). The
   // server must admit a full flush of it, so this is the coupling between them.
@@ -679,7 +621,7 @@ test('a full renderer queue flushed into a slow admission arrives whole and in o
       return emptyRuntimeSnapshot();
     },
   );
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
+  harness.broadcast({ type: 'session.closed', appSessionId: 'app' });
 
   // What a reconnect sends live once its queue is flushed: re-watching each
   // canvas a pane has open, which arrives in the same admission window.
@@ -713,7 +655,7 @@ test('a client that floods a slow admission is closed as a policy violation', as
     await release.promise;
     return emptyRuntimeSnapshot();
   });
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
+  harness.broadcast({ type: 'session.closed', appSessionId: 'app' });
 
   const socket = new WebSocket(bridgeUrl(harness, '&resumeGeneration=gone&resumeSeq=0'));
   t.after(() => closeSocket(socket));

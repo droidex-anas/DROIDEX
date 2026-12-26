@@ -6,7 +6,7 @@ import {
 } from '../../automations/permissionPolicy.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
 import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
-import { uniqueStrings } from '../../values.js';
+import { objectValue, uniqueStrings } from '../../values.js';
 
 const PERMISSION_KIND: Record<string, PermissionKind> = {
   edit: 'edit',
@@ -120,7 +120,6 @@ function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFold
       title = typeof c.title === 'string' ? c.title : 'Mission plan proposed';
       plan = typeof c.proposal === 'string' ? c.proposal : '';
       detail = plan;
-      kind = 'mission_plan';
       break;
     case 'start_mission_run':
       title = 'Start mission run';
@@ -177,19 +176,11 @@ function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFold
 }
 
 function confirmationDetails(toolUse: Record<string, unknown>): ConfirmationDetail {
-  const details = toolUse.details;
-  return details && typeof details === 'object' && !Array.isArray(details)
-    ? (details as ConfirmationDetail)
-    : {};
+  return objectValue(toolUse.details) ?? {};
 }
 
 function toolInput(toolUse: Record<string, unknown>): Record<string, unknown> {
-  const use = toolUse.toolUse;
-  if (!use || typeof use !== 'object' || Array.isArray(use)) return {};
-  const input = (use as Record<string, unknown>).input;
-  return input && typeof input === 'object' && !Array.isArray(input)
-    ? (input as Record<string, unknown>)
-    : {};
+  return objectValue(objectValue(toolUse.toolUse)?.input) ?? {};
 }
 
 // One answer covers every tool in a bundle, so the card names them all and

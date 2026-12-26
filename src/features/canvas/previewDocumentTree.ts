@@ -14,7 +14,7 @@ import {
 } from './previewDocument';
 
 /** Elements one tree answer may name, as the reporter caps them. */
-export const MAX_PREVIEW_TREE_NODES = 400;
+const MAX_PREVIEW_TREE_NODES = 400;
 /** Bytes one tree answer may measure, as the intermediate accepts it. */
 const MAX_PREVIEW_TREE_BYTES = 128 * 1024;
 

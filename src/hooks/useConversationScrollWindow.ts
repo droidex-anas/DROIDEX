@@ -36,7 +36,7 @@ import {
 
 // Reading near the thread's top pulls a full older page on demand while
 // initial open stays lean at 120 events.
-export const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 320;
+const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 320;
 // Keep content-resize compensation paused through slow trackpad momentum.
 const USER_SCROLL_IDLE_MS = 200;
 
@@ -83,7 +83,7 @@ export function useConversationScrollWindow({
   performJump: (anchorId: string, scrollAction: () => void) => void;
   isAwayFromLatest: boolean;
   isPinnedRef: RefObject<boolean>;
-  requestOlderHistory: (limit?: number) => void;
+  requestOlderHistory: () => void;
   restoredScrollOffset: number | undefined;
   restoredPinned: boolean;
 } {
@@ -261,36 +261,37 @@ export function useConversationScrollWindow({
     visibleConversationKey,
   ]);
 
-  const requestOlderHistory = useCallback(
-    (limit: number = CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT) => {
-      if (!activeAppSessionId || !olderCursor || isLoadingOlder || isOlderRequestPending.current)
-        return;
-      isOlderRequestPending.current = true;
-      const element = scrollRef.current;
-      if (element && visibleConversationKey) {
-        if (!isPinned.current)
-          viewportAnchor.current = captureViewportAnchor(element, true, viewportLayoutRef?.current);
-        pendingHistoryPrepend.current = {
-          conversationKey: visibleConversationKey,
-          requestedCursor: olderCursor,
-          transcriptLength,
-        };
-      } else {
-        pendingHistoryPrepend.current = null;
-      }
-      dispatch({ type: 'SESSION_HISTORY_LOADING_OLDER', appSessionId: activeAppSessionId });
-      loadSessionHistory(activeAppSessionId, olderCursor, limit);
-    },
-    [
-      dispatch,
+  const requestOlderHistory = useCallback(() => {
+    if (!activeAppSessionId || !olderCursor || isLoadingOlder || isOlderRequestPending.current)
+      return;
+    isOlderRequestPending.current = true;
+    const element = scrollRef.current;
+    if (element && visibleConversationKey) {
+      if (!isPinned.current)
+        viewportAnchor.current = captureViewportAnchor(element, true, viewportLayoutRef?.current);
+      pendingHistoryPrepend.current = {
+        conversationKey: visibleConversationKey,
+        requestedCursor: olderCursor,
+        transcriptLength,
+      };
+    } else {
+      pendingHistoryPrepend.current = null;
+    }
+    dispatch({ type: 'SESSION_HISTORY_LOADING_OLDER', appSessionId: activeAppSessionId });
+    loadSessionHistory(
       activeAppSessionId,
-      isLoadingOlder,
       olderCursor,
-      scrollRef,
-      transcriptLength,
-      visibleConversationKey,
-    ],
-  );
+      CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT,
+    );
+  }, [
+    dispatch,
+    activeAppSessionId,
+    isLoadingOlder,
+    olderCursor,
+    scrollRef,
+    transcriptLength,
+    visibleConversationKey,
+  ]);
 
   const setPinned = useCallback(
     (pinned: boolean) => {
@@ -498,7 +499,6 @@ export function useConversationScrollWindow({
         element,
         anchor: viewportAnchor.current,
         isPinned: isPinned.current,
-        isLoadingOlder,
         isRestoringViewport: isRestoringViewport.current,
         layout: viewportLayoutRef?.current,
       });
@@ -532,7 +532,7 @@ export function useConversationScrollWindow({
         settledTopLoadTimer.current = null;
         const settled = scrollRef.current;
         if (!settled || settled.scrollTop >= TOP_AUTO_LOAD_PX) return;
-        requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
+        requestOlderHistory();
       }, settleMs);
     }
   }, [

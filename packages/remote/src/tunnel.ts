@@ -133,7 +133,7 @@ export class Tunnel {
     const messages: unknown = JSON.parse(text);
     if (!Array.isArray(messages)) throw new Error('Invalid remote packet');
     for (const message of messages) {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A delivered message can close the tunnel.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- A delivered message can close the tunnel.
       if (this.closed) return;
       this.options.deliver(message);
     }
@@ -172,7 +172,7 @@ export class Tunnel {
     if (this.pumping || this.closed || this.timer) return;
     this.pumping = true;
     try {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- close() can run while a frame is written.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- close() can run while a frame is written.
       while (!this.closed) {
         const next = this.nextFrame();
         if (!next) {
@@ -201,7 +201,7 @@ export class Tunnel {
     } finally {
       this.pumping = false;
     }
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- close() can run while a frame is written.
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- close() can run while a frame is written.
     if (!this.closed && this.queuedChars === 0) {
       this.settleFlush();
       this.options.drained?.();

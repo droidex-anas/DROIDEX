@@ -19,17 +19,11 @@ export function useOpenCanvas(): {
   showCanvasInChat: (appSessionId: string, canvasId: string) => void;
   /** Drafts a chat for `canvasId`, or for a canvas minted on its first send. */
   startCanvasChat: (canvasId: string | null) => void;
-  /** The canvas the chat on screen is working on, so a list can mark it. */
-  activeCanvasId: string | null;
 } {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const openPane = useOpenCanvasPane();
   const sessions = useStoreSelector((current) => current.sessions);
-  const activeCanvasId = useStoreSelector((current) => {
-    const id = current.activeAppSessionId;
-    return id ? (current.canvasAttachments[id] ?? null) : null;
-  });
 
   // A design chat is folder-less: designing needs no repository, and a new
   // worktree is a side effect nobody asked for by pressing New canvas.
@@ -73,5 +67,5 @@ export function useOpenCanvas(): {
     [sessions, showCanvasInChat, startCanvasChat, store],
   );
 
-  return { openCanvas, showCanvasInChat, startCanvasChat, activeCanvasId };
+  return { openCanvas, showCanvasInChat, startCanvasChat };
 }

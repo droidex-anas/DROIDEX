@@ -13,7 +13,6 @@ import { transcriptDelta as delta } from './testing/transcriptEventFixture.js';
 import type {
   ChildSessionSummary,
   ServerEvent,
-  SessionHistoryEntry,
   SessionSummary,
   TranscriptEvent,
 } from '@droidex/protocol';
@@ -83,34 +82,6 @@ function transcript(id: string, appSessionId = 'provider-source'): TranscriptEve
 
 const TEST_COALESCE_MS = 5;
 
-function historyEntry(providerSessionId: string, modifiedTime: number): SessionHistoryEntry {
-  return {
-    providerSessionId,
-    title: providerSessionId,
-    modifiedTime,
-    createdTime: 1,
-    messageCount: 1,
-  };
-}
-
-test('streaming text deltas coalesce into one event flushed by the timer', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { emitted, recorded, timeline } = createHarness({
-    streamingCoalesceMs: TEST_COALESCE_MS,
-  });
-
-  timeline.appendStreaming(delta('a', { text: 'Hel', ts: 10 }));
-  timeline.appendStreaming(delta('b', { text: 'lo', ts: 12 }));
-  assert.deepEqual(emitted, []);
-  assert.deepEqual(recorded, []);
-
-  t.mock.timers.tick(TEST_COALESCE_MS);
-
-  assert.equal(recorded.length, 1);
-  assert.deepEqual(recorded[0], delta('a', { text: 'Hello', ts: 10, endTs: 12 }));
-  assert.deepEqual(emitted, [{ type: 'event.appended', event: recorded[0] }]);
-});
-
 test('timer flush failures stay owned by turn settlement', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { emitted, errors, timeline } = createHarness({
@@ -134,43 +105,6 @@ test('timer flush failures stay owned by turn settlement', async (t) => {
   assert.doesNotThrow(() => timeline.flushStreamingFor('app-1', 'app-1'));
   await assert.rejects(timeline.settleStreaming('app-1', 'app-1'), /disk full/);
   await assert.doesNotReject(timeline.settleStreaming('app-1', 'app-1'));
-});
-
-test('timer flush failures report once through the owning child conversation', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { emitted, errors, timeline } = createHarness({
-    streamingCoalesceMs: TEST_COALESCE_MS,
-    onRecordEvent: () => {
-      throw new Error('disk full');
-    },
-  });
-
-  timeline.appendStreaming(
-    delta('a', {
-      appSessionId: 'parent-1',
-      sourceSessionId: 'child-1',
-      role: 'worker',
-      text: 'buffered child tail',
-    }),
-  );
-  t.mock.timers.tick(TEST_COALESCE_MS);
-
-  assert.deepEqual(errors, []);
-  assert.deepEqual(emitted, [
-    {
-      type: 'child.error',
-      parentAppSessionId: 'parent-1',
-      childSessionId: 'child-1',
-      operation: 'send',
-      requestId: null,
-      code: 'child.transcript_persist_failed',
-      message: 'Unable to persist buffered child output: disk full',
-      recoverable: true,
-    },
-  ]);
-  assert.doesNotThrow(() => timeline.flushStreamingFor('parent-1', 'child-1'));
-  await assert.rejects(timeline.settleStreaming('parent-1', 'child-1'), /disk full/);
-  assert.equal(emitted.length, 1);
 });
 
 test('one child persistence failure does not abort another child append', async () => {
@@ -264,11 +198,7 @@ test('plain restore resolves aliases, records in order, and emits replace teleme
 
   assert.deepEqual(calls, [
     ['app-1', 'provider-current'],
-    [
-      'app-1',
-      ['provider-old', 'provider-current'],
-      { cursor: undefined, includePullRequestUpdates: true },
-    ],
+    ['app-1', ['provider-old', 'provider-current'], { includePullRequestUpdates: true }],
   ]);
   assert.deepEqual(
     harness.recorded.map((event) => [event.id, event.appSessionId]),
@@ -285,108 +215,6 @@ test('plain restore resolves aliases, records in order, and emits replace teleme
   assert.equal(page.loadedCount, 2);
   assert.equal(page.hasMore, true);
   assert.deepEqual(page.childSessions, childSessions);
-});
-
-test('history page limits tune only the bounded local transcript window', async () => {
-  const calls: unknown[][] = [];
-  const harness = createHarness({
-    summaries: [summary('app-1', 'provider-1')],
-    loaders: {
-      resolveChain: () => ['provider-1'],
-      transcriptWindow: async (...args) => {
-        calls.push(args);
-        return { events: [] };
-      },
-    },
-  });
-
-  await harness.timeline.load('app-1', 'cursor-1', 240);
-  await harness.timeline.load('app-1', 'cursor-2', 100_000);
-  await harness.timeline.tail('app-1', 100_000, true);
-
-  assert.deepEqual(calls, [
-    ['app-1', ['provider-1'], { cursor: 'cursor-1', limit: 240 }],
-    ['app-1', ['provider-1'], { cursor: 'cursor-2', limit: 1_600 }],
-    ['app-1', ['provider-1'], { cursor: undefined, limit: 100_000, fullText: true }],
-  ]);
-});
-
-test('Mission Control restore preserves progress, child links, cursor, identity, and order', async () => {
-  const progress = [{ type: 'feature', timestamp: '2026-07-28T00:00:00.000Z' }];
-  const restored = [transcript('mission-first'), transcript('mission-second')];
-  const childSessions = [child('mission-app', 'mission-worker', 'running')];
-  const calls: unknown[][] = [];
-  const harness = createHarness({
-    summaries: [summary('mission-app', 'mission-provider', { sessionPurpose: 'mission-control' })],
-    childSessions,
-    loaders: {
-      hydrateMission: async (...args) => {
-        calls.push(args);
-        return { progress, transcripts: restored, olderCursor: 'mission-older' };
-      },
-      resolveChain: () => {
-        throw new Error('plain restore must not run');
-      },
-    },
-  });
-
-  await harness.timeline.load('mission-provider');
-
-  assert.deepEqual(calls, [['mission-app', { cursor: undefined }]]);
-  assert.deepEqual(
-    harness.recorded.map((event) => event.id),
-    ['mission-first', 'mission-second'],
-  );
-  const page = historyPage(harness.emitted);
-  assert.equal(page.appSessionId, 'mission-app');
-  assert.deepEqual(page.progress, progress);
-  assert.deepEqual(page.childSessions, childSessions);
-  assert.equal(page.olderCursor, 'mission-older');
-  assert.equal(page.mode, 'replace');
-});
-
-test('older restore prepends transcripts, and failure emits a terminal empty page', async () => {
-  const event = transcript('older');
-  const loaded = createHarness({
-    summaries: [summary('app-1', 'provider-1')],
-    childSessions: [child('app-1', 'worker-1', 'running')],
-    loaders: {
-      resolveChain: () => ['provider-1'],
-      transcriptWindow: async (_appSessionId, _chain, options) => {
-        assert.deepEqual(options, { cursor: 'cursor-1' });
-        return { events: [event], olderCursor: 'cursor-2' };
-      },
-    },
-  });
-
-  await loaded.timeline.load('provider-1', 'cursor-1');
-
-  const page = historyPage(loaded.emitted);
-  assert.equal(page.mode, 'prepend');
-  assert.deepEqual(page.progress, []);
-  assert.equal(page.childSessions, undefined, 'child links belong to the first page only');
-  assert.equal(page.olderCursor, 'cursor-2');
-  assert.equal(page.loadedCount, 1);
-  assert.equal(page.hasMore, true);
-
-  const failing = createHarness({
-    summaries: [summary('app-1', 'provider-1')],
-    loaders: {
-      transcriptWindow: async () => {
-        throw new Error('read failed');
-      },
-    },
-  });
-
-  await failing.timeline.load('provider-1', 'cursor-1');
-
-  assert.equal(failing.errors.length, 0);
-  assert.equal(failing.emitted.length, 1);
-  const terminal = historyPage(failing.emitted);
-  assert.equal(terminal.mode, 'prepend');
-  assert.deepEqual(terminal.transcripts, []);
-  assert.equal(terminal.olderCursor, undefined);
-  assert.equal(terminal.hasMore, false);
 });
 
 test('history loads serialize per conversation but never block other conversations', async () => {
@@ -527,88 +355,6 @@ test('an open Droid session reads the file its runtime writes before the index k
   );
 });
 
-test('missing live history emits an authoritative empty replace page', async () => {
-  const childSessions = [child('app-live', 'worker-live', 'running')];
-  const harness = createHarness({
-    summaries: [summary('app-live', 'provider-live')],
-    liveAppSessionIds: ['app-live'],
-    childSessions,
-    loaders: { resolveChain: () => [] },
-  });
-
-  await harness.timeline.load('provider-live');
-
-  assert.equal(harness.errors.length, 0);
-  const page = historyPage(harness.emitted);
-  assert.equal(page.mode, 'replace');
-  assert.deepEqual(page.transcripts, []);
-  assert.deepEqual(page.childSessions, childSessions);
-  assert.equal(page.loadedCount, 0);
-  assert.equal(page.hasMore, false);
-});
-
-test('non-live failure emits stable recoverable errors and permits retry', async () => {
-  let fail = true;
-  const harness = createHarness({
-    summaries: [summary('stable-app', 'provider-current')],
-    loaders: {
-      transcriptWindow: async () => {
-        if (fail) throw new Error('temporarily unavailable');
-        return { events: [transcript('retry-success')] };
-      },
-    },
-  });
-
-  await harness.timeline.load('provider-current');
-  assert.equal(harness.emitted[0]?.type, 'session.history.error');
-  assert.deepEqual(harness.errors, [
-    {
-      appSessionId: 'stable-app',
-      providerSessionId: 'provider-current',
-      message: 'temporarily unavailable',
-      recoverable: true,
-    },
-  ]);
-
-  fail = false;
-  await harness.timeline.load('provider-current');
-  assert.equal(harness.emitted.at(-1)?.type, 'session.history');
-});
-
-test('recording failure prevents a history page after a partial write', async () => {
-  const harness = createHarness({
-    summaries: [summary('stable-app', 'provider-current')],
-    loaders: {
-      transcriptWindow: async () => ({
-        events: [transcript('recorded-first'), transcript('recording-fails')],
-      }),
-    },
-    onRecordEvent: (event) => {
-      if (event.id === 'recording-fails') throw new Error('index unavailable');
-    },
-  });
-
-  await harness.timeline.load('provider-current');
-
-  assert.deepEqual(
-    harness.recorded.map((event) => event.id),
-    ['recorded-first'],
-  );
-  assert.equal(
-    harness.emitted.some((event) => event.type === 'session.history'),
-    false,
-  );
-  assert.equal(harness.emitted[0]?.type, 'session.history.error');
-  assert.deepEqual(harness.errors, [
-    {
-      appSessionId: 'stable-app',
-      providerSessionId: 'provider-current',
-      message: 'index unavailable',
-      recoverable: true,
-    },
-  ]);
-});
-
 test('child history loads a canonical replace batch and reports replay failures for retry', async () => {
   let fail = false;
   const events = [transcript('child-first'), transcript('child-second')];
@@ -621,14 +367,7 @@ test('child history loads a canonical replace batch and reports replay failures 
       transcriptWindow: async (appSessionId, chain, options) => {
         assert.deepEqual(
           [appSessionId, chain, options],
-          [
-            'app-1',
-            ['child-old', 'child-provider'],
-            Object.assign(
-              Object.defineProperty({}, 'cursor', { enumerable: true, value: undefined }),
-              { role: 'worker' },
-            ),
-          ],
+          ['app-1', ['child-old', 'child-provider'], { role: 'worker' }],
         );
         if (fail) throw new Error('not flushed');
         return { events, olderCursor: 'v2:0:1:0' };
@@ -648,7 +387,6 @@ test('child history loads a canonical replace batch and reports replay failures 
   assert.equal(page.olderCursor, 'v2:0:1:0');
   assert.equal(page.loadedCount, 2);
   assert.equal(page.hasMore, true);
-  assert.deepEqual(page.progress, []);
   assert.deepEqual(
     page.transcripts.map((event) => [event.appSessionId, event.sourceSessionId, event.role]),
     [
@@ -711,184 +449,5 @@ test('unchanged child refresh windows do not republish, while explicit loads sti
     harness.emitted.filter((event) => event.type === 'session.history').length,
     4,
     'an explicit history load always answers',
-  );
-});
-
-test('a live child with no flushed provider file returns an empty successful history page', async () => {
-  const harness = createHarness({
-    loaders: {
-      resolveChain: () => [],
-      transcriptWindow: async (_appSessionId, chain) => {
-        assert.deepEqual(chain, ['child-provider']);
-        return { events: [] };
-      },
-    },
-  });
-
-  await harness.timeline.loadChildHistory(childHistoryQuery());
-
-  assert.equal(harness.errors.length, 0);
-  assert.deepEqual(harness.emitted, [
-    {
-      type: 'session.history',
-      appSessionId: 'app-1',
-      childSessionId: 'child-logical',
-      progress: [],
-      transcripts: [],
-      mode: 'replace',
-      loadedCount: 0,
-      hasMore: false,
-    },
-  ]);
-});
-
-test('child history older page prepends and reports cursor exhaustion', async () => {
-  const harness = createHarness({
-    loaders: {
-      resolveChain: () => ['child-provider'],
-      transcriptWindow: async (_appSessionId, _chain, options) =>
-        options?.cursor === 'older' ? { events: [transcript('older')] } : { events: [] },
-    },
-  });
-
-  await harness.timeline.loadChildHistory(
-    childHistoryQuery({ role: 'validator', cursor: 'older', limit: 50 }),
-  );
-  await harness.timeline.loadChildHistory(
-    childHistoryQuery({ role: 'validator', cursor: 'done', limit: 50 }),
-  );
-
-  const pages = harness.emitted.filter((event) => event.type === 'session.history');
-  assert.equal(pages.length, 2);
-  const first = historyPage(pages, 0);
-  const second = historyPage(pages, 1);
-  assert.equal(first.mode, 'prepend');
-  assert.equal(first.loadedCount, 1);
-  assert.equal(first.hasMore, false);
-  assert.equal(first.transcripts[0]?.sourceSessionId, 'child-logical');
-  assert.equal(first.transcripts[0]?.role, 'validator');
-  assert.equal(second.mode, 'prepend');
-  assert.equal(second.loadedCount, 0);
-  assert.equal(second.hasMore, false);
-});
-
-test('notice appends keep unique IDs, clock, compact type, source, role, and compaction identity', () => {
-  const times = [100, 101, 102, 103, 200];
-  const harness = createHarness({ now: () => times.shift() ?? 0 });
-
-  harness.timeline.appendStatus('app-1', 'first', 'auto', 'worker-1', 'worker');
-  harness.timeline.appendStatus('app-1', 'second', undefined, 'validator-1', 'validator');
-  harness.timeline.appendProgress('app-1', 'booting');
-  harness.timeline.appendError('app-1', 'it crashed', { errorKind: 'usage_limit', resetsAt: 7 });
-  harness.timeline.appendCompaction('app-1', 42, 'worker-1', 'worker', 'summary-1');
-
-  assert.equal(harness.recorded.length, 5);
-  const [first, second, progress, failure, compaction] = harness.recorded;
-  assert.ok(first && second && progress && failure && compaction);
-  assert.equal(new Set(harness.recorded.map((event) => event.id)).size, 5);
-  // The id carries the same clock reading as the row it identifies.
-  assert.deepEqual(first, {
-    id: 'status-2s-0',
-    appSessionId: 'app-1',
-    sourceSessionId: 'worker-1',
-    role: 'worker',
-    ts: 100,
-    kind: 'status',
-    text: 'first',
-    compactType: 'auto',
-  });
-  assert.equal(second.sourceSessionId, 'validator-1');
-  assert.equal(second.role, 'validator');
-  assert.equal(second.compactType, undefined);
-  // A progress row is live-only; an error row carries the provider's details.
-  assert.equal(progress.transient, true);
-  assert.equal(first.transient, undefined);
-  assert.deepEqual(failure, {
-    id: 'error-2v-3',
-    appSessionId: 'app-1',
-    sourceSessionId: 'app-1',
-    role: 'primary',
-    ts: 103,
-    kind: 'error',
-    text: 'it crashed',
-    isError: true,
-    errorKind: 'usage_limit',
-    resetsAt: 7,
-  });
-  assert.deepEqual(compaction, {
-    id: 'compaction-worker-1-summary-1',
-    appSessionId: 'app-1',
-    sourceSessionId: 'worker-1',
-    role: 'worker',
-    ts: 200,
-    kind: 'compaction',
-    removedCount: 42,
-    compactType: 'auto',
-  });
-  assert.deepEqual(harness.trace.slice(-2), [
-    'record:compaction-worker-1-summary-1',
-    'emit:event.appended',
-  ]);
-});
-
-test('history listing preserves loader ordering and reports loader failures', () => {
-  const sessions = [historyEntry('newer', 2), historyEntry('older', 1)];
-  let fail = false;
-  const harness = createHarness({
-    loaders: {
-      list: () => {
-        if (fail) throw new Error('list failed');
-        return sessions;
-      },
-    },
-  });
-
-  harness.timeline.list();
-  assert.deepEqual(harness.emitted, [{ type: 'history.list', sessions }]);
-
-  fail = true;
-  harness.timeline.list();
-  assert.deepEqual(harness.errors, [{ message: 'list failed' }]);
-});
-
-test('turn slice failure emits session.history.error with turnRange and outline failure falls back to initial window', async () => {
-  const sliceHarness = createHarness({
-    loaders: {
-      resolveChain: () => ['p-1'],
-      turnSlice: async () => {
-        throw new Error('disk read timeout');
-      },
-    },
-  });
-  await sliceHarness.timeline.load('app-1', undefined, undefined, { start: 2, end: 5 });
-  assert.deepEqual(sliceHarness.emitted, [
-    {
-      type: 'session.history.error',
-      appSessionId: 'app-1',
-      message: 'disk read timeout',
-      turnRange: { start: 2, end: 5 },
-    },
-  ]);
-
-  const outlineFallbackHarness = createHarness({
-    loaders: {
-      resolveChain: () => ['p-1'],
-      transcriptWindow: async () => ({
-        events: [delta('a-1', { text: 'hello' })],
-        olderCursor: 'v2:0:5:0',
-      }),
-      attachTurnOutline: async () => {
-        throw new Error('corrupt outline scan');
-      },
-    },
-  });
-  await outlineFallbackHarness.timeline.load('app-1');
-  const page = historyPage(outlineFallbackHarness.emitted, 0);
-  assert.equal(page.mode, 'replace');
-  assert.equal(page.olderCursor, 'v2:0:5:0');
-  assert.equal(page.turnOutline, undefined);
-  assert.deepEqual(
-    page.transcripts.map((ev) => ev.id),
-    ['a-1'],
   );
 });

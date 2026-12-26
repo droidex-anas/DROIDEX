@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
-import { transcriptForVisibleSession } from '../lib/childSessions';
-import { isSpawnEcho } from '../lib/childSessionEvents';
+import { transcriptEventIsVisible } from '../lib/childSessions';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { isCopyableFinalResponse, projectFinalResponseKeys } from './messageFeedState';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 import { buildGroupedFeed, type GroupedFeedOptions } from './chatFeedTurns';
 import {
@@ -113,10 +111,11 @@ function assertMatchesFullBuild(
   projection: ChatFeedProjection,
   projectorInput: ChatFeedProjectorInput,
 ): void {
-  const visible = transcriptForVisibleSession(
-    projectorInput.allTranscript,
-    projectorInput.childSessionId,
-  ).filter((event) => !projectorInput.hideEvent?.(event));
+  const visible = projectorInput.allTranscript.filter(
+    (event) =>
+      transcriptEventIsVisible(event, projectorInput.childSessionId) &&
+      !projectorInput.hideEvent?.(event),
+  );
   const feed = buildGroupedFeed(visible, projectorInput.pending, projectorInput.options);
   assert.deepEqual(projection.visibleTranscript, visible);
   assert.deepEqual(projection.feedItems, feed);
@@ -173,39 +172,6 @@ test('incremental projection rebuilds one safe turn and preserves completed pref
   assert.equal(withNextPrompt.mode, 'incremental');
   assert.equal(withNextPrompt.rebuiltFromVisibleIndex, 2);
   assertMatchesFullBuild(withNextPrompt, nextPromptInput);
-});
-
-test('an appended compaction completion retires its progress line across a steer or a reply', () => {
-  const steer = event('steer', { sourceSessionId: 'user', author: 'user', steered: true, ts: 3 });
-  for (const between of [steer, event('reply', { ts: 3 })]) {
-    const project = createChatFeedProjector();
-    let events = [user('prompt', 1)];
-    project(input(events, undefined));
-    const appended = [
-      event('compacting', {
-        kind: 'status',
-        author: undefined,
-        text: 'Compacting conversation...',
-      }),
-      between,
-      event('compacted', { kind: 'compaction', author: undefined, text: undefined, ts: 4 }),
-    ];
-    let projection: ChatFeedProjection | undefined;
-    for (const [revision, next] of appended.entries()) {
-      const projectorInput = input(
-        [...events, next],
-        appendMutation(revision + 1, events.length, events.length),
-      );
-      events = projectorInput.allTranscript;
-      projection = project(projectorInput);
-      assert.equal(projection.mode, 'incremental');
-      assertMatchesFullBuild(projection, projectorInput);
-    }
-    assert.deepEqual(
-      projection?.feedItems.map((item) => item.key),
-      ['prompt', between.id, 'compacted'],
-    );
-  }
 });
 
 test('cross-turn tool results rewind to the correlated call before rebuilding', () => {
@@ -288,90 +254,6 @@ test('invisible child and sibling appends retain exact visible and feed referenc
   assert.equal(nextChild.visibleTranscript, child.visibleTranscript);
   assert.equal(nextChild.feedItems, child.feedItems);
   assertMatchesFullBuild(nextChild, nextChildInput);
-});
-
-test('a hidden spawn echo stays out of an incrementally growing unfolded child feed', () => {
-  const project = createChatFeedProjector();
-  const hideEcho = (entry: TranscriptEvent) => isSpawnEcho(entry, 'the task');
-  const paneInput = (
-    allTranscript: TranscriptEvent[],
-    mutation: TranscriptMutation | undefined,
-    overrides: Partial<ChatFeedProjectorInput> = {},
-  ): ChatFeedProjectorInput =>
-    input(allTranscript, mutation, {
-      conversationKey: 'session-a:child-a',
-      childSessionId: 'child-a',
-      options: { childSessionCards: true, groupChildSessions: false, foldTurns: false },
-      hideEvent: hideEcho,
-      ...overrides,
-    });
-  const inChild = (id: string, overrides: Partial<TranscriptEvent>): TranscriptEvent =>
-    event(id, { sourceSessionId: 'child-a', role: 'worker', ...overrides });
-  const task = inChild('task', { author: 'user', text: 'the task', ts: 1 });
-  // The echo's prompt arrives as the spawn call's args stream in, so the row is
-  // visible until the completion merge makes it an exact echo of the task.
-  const echoStreaming = inChild('echo', {
-    kind: 'tool_call',
-    author: undefined,
-    text: undefined,
-    toolName: 'Task',
-    toolUseId: 'echo-use',
-    toolArgs: {},
-    ts: 2,
-  });
-  const read = inChild('read', {
-    kind: 'tool_call',
-    author: undefined,
-    text: undefined,
-    toolName: 'Read',
-    toolUseId: 'read-use',
-    toolArgs: { path: '/tmp/file' },
-    ts: 3,
-  });
-  const initialEvents = [task, echoStreaming, read];
-  const initialInput = paneInput(initialEvents, undefined);
-  const initial = project(initialInput);
-  assertMatchesFullBuild(initial, initialInput);
-  assert.ok(initial.visibleTranscript.some((entry) => entry.id === 'echo'));
-
-  const echoComplete = {
-    ...echoStreaming,
-    toolArgs: { subagent_type: 'researcher', prompt: 'the task' },
-  };
-  const completedEvents = [task, echoComplete, read];
-  const completedInput = paneInput(completedEvents, appendMutation(1, initialEvents.length, 1));
-  const completed = project(completedInput);
-  assert.equal(completed.mode, 'incremental');
-  assertMatchesFullBuild(completed, completedInput);
-  assert.ok(!completed.visibleTranscript.some((entry) => entry.id === 'echo'));
-
-  // A spawn the agent makes itself carries a different prompt and stays.
-  const nested = inChild('nested', {
-    kind: 'tool_call',
-    author: undefined,
-    text: undefined,
-    toolName: 'Task',
-    toolUseId: 'nested-use',
-    toolArgs: { subagent_type: 'researcher', prompt: 'a different task' },
-    ts: 4,
-  });
-  const appendedEvents = [...completedEvents, nested];
-  const appendedInput = paneInput(appendedEvents, appendMutation(2, completedEvents.length, 3));
-  const appended = project(appendedInput);
-  assert.equal(appended.mode, 'incremental');
-  assertMatchesFullBuild(appended, appendedInput);
-  assert.ok(appended.visibleTranscript.some((entry) => entry.id === 'nested'));
-
-  // Unfolded even once the agent settles: the pane reads every step verbatim.
-  const settledInput = paneInput(appendedEvents, appendMutation(2, completedEvents.length, 3), {
-    pending: false,
-  });
-  const settled = project(settledInput);
-  assertMatchesFullBuild(settled, settledInput);
-  assert.ok(settled.feedItems.every((item) => item.type !== 'worked'));
-  // Pending cannot shape an unfolded feed, so settlement reuses the projection
-  // outright instead of rebuilding it.
-  assert.equal(settled.feedItems, appended.feedItems);
 });
 
 test('uncertain provenance and semantic option changes use the full-build oracle', () => {
@@ -545,32 +427,6 @@ test('long-history appends rebuild only the final turn', () => {
   assertMatchesFullBuild(next, nextInput);
 });
 
-test('long-history prepends build only the older page and retain the existing feed suffix', () => {
-  const project = createChatFeedProjector();
-  const existing = Array.from({ length: 2_000 }, (_, turn) => [
-    user(`recent-user-${String(turn)}`, turn * 2 + 4_000),
-    event(`recent-answer-${String(turn)}`, { ts: turn * 2 + 4_001 }),
-  ]).flat();
-  const initial = project(input(existing, undefined, { pending: false }));
-  const older = Array.from({ length: 800 }, (_, turn) => [
-    user(`older-user-${String(turn)}`, turn * 2),
-    event(`older-answer-${String(turn)}`, { ts: turn * 2 + 1 }),
-  ]).flat();
-  const prepended = [...older, ...existing];
-  const nextInput = input(prepended, prependMutation(1, existing.length, older.length), {
-    pending: false,
-  });
-
-  const next = project(nextInput);
-
-  assert.equal(next.mode, 'incremental');
-  assert.equal(next.updateKind, 'prepend');
-  assert.equal(next.reusedVisibleEventCount, existing.length);
-  assert.equal(next.feedItems.at(-1), initial.feedItems.at(-1));
-  assert.equal(next.feedItems.at(-500), initial.feedItems.at(-500));
-  assertMatchesFullBuild(next, nextInput);
-});
-
 test('a prepend reuses the suffix only across a safe user-turn boundary', () => {
   const cases = [
     {
@@ -616,43 +472,6 @@ test('a prepend reuses the suffix only across a safe user-turn boundary', () => 
   }
 });
 
-test('plain text growth reuses tool rows and preserves settlement and final-response controls', () => {
-  const project = createChatFeedProjector();
-  const tools = Array.from({ length: 1000 }, (_, index) => [
-    event(`call-${index}`, { kind: 'tool_call', toolName: 'Read', toolUseId: `tool-${index}` }),
-    event(`result-${index}`, { kind: 'tool_result', toolUseId: `tool-${index}` }),
-  ]).flat();
-  const answer = event('answer', { text: 'Done', ts: 2002 });
-  const events = [user('prompt', 0), ...tools, answer];
-  const initial = project(input(events, undefined));
-  const nextInput = input(
-    [...events.slice(0, -1), { ...answer, text: 'Done with the work', endTs: 2003 }],
-    appendMutation(1, events.length, events.length - 1),
-  );
-  const next = project(nextInput);
-  assertMatchesFullBuild(next, nextInput);
-  assert.equal(next.rebuiltFromVisibleIndex, events.length - 1);
-  assert.equal(next.rebuiltFromFeedItemIndex, initial.feedItems.length - 1);
-  assert.equal(next.reusedVisibleEventCount, events.length - 1);
-  assert.equal(next.feedItems[1], initial.feedItems[1]);
-  assert.equal(next.feedItems.at(-1)?.key, initial.feedItems.at(-1)?.key);
-  const controls = projectFinalResponseKeys(null, 'fixture', next.feedItems, next.updateKind);
-  assert.equal(isCopyableFinalResponse('answer', controls, true), false);
-
-  const settledInput = { ...nextInput, pending: false };
-  const settled = project(settledInput);
-  assertMatchesFullBuild(settled, settledInput);
-  assert.equal(settled.feedItems[1].type, 'worked');
-  assert.equal(settled.feedItems.at(-1)?.key, 'answer');
-  const settledControls = projectFinalResponseKeys(
-    controls,
-    'fixture',
-    settled.feedItems,
-    settled.updateKind,
-  );
-  assert.equal(isCopyableFinalResponse('answer', settledControls, false), true);
-});
-
 test('text-tail eligibility never bypasses structural grouping changes', () => {
   const answer = event('answer', { text: 'Request', ts: 3 });
   const cases: {
@@ -684,21 +503,5 @@ test('text-tail eligibility never bypasses structural grouping changes', () => {
     const next = project(nextInput);
     assertMatchesFullBuild(next, nextInput);
     assert.equal(next.rebuiltFromVisibleIndex, 0);
-  }
-});
-
-test('settled merged answers and pinned spec transitions keep the full grouping semantics', () => {
-  for (const specContent of [undefined, 'Done with the work']) {
-    const project = createChatFeedProjector();
-    const answer = event('answer', { text: 'Done', ts: 4 });
-    const events = [user('prompt', 0), event('note', { text: 'Earlier fragment' }), answer];
-    const overrides = { pending: false, options: { ...PRIMARY_OPTIONS, specContent } };
-    project(input(events, undefined, overrides));
-    const nextInput = input(
-      [...events.slice(0, -1), { ...answer, text: 'Done with the work', endTs: 5 }],
-      appendMutation(1, events.length, events.length - 1),
-      overrides,
-    );
-    assertMatchesFullBuild(project(nextInput), nextInput);
   }
 });

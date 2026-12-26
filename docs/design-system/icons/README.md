@@ -73,7 +73,7 @@ Use `StickyNote` for notes and files without a thumbnail. Keep real previews whe
 1. Check the gallery for an icon that already carries the meaning.
 2. Draw the new glyph in the matching file under `packages/icons/src/`, reusing the shared shapes there (`SHEET`, `FOLDER`, `CHAT`, `RING`).
 3. Add its meaning to `packages/icons/tools/meanings.mjs`.
-4. Run `npm --prefix packages/icons run test`. It rebuilds the SVG files and the gallery.
+4. Run `npm --prefix packages/icons run build`. It rebuilds the SVG files and the gallery.
 5. Look at it at 13px and 14px in both themes before using it.
 
 ## Design

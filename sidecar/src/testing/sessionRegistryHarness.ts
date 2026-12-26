@@ -62,9 +62,7 @@ class FakeHistory {
 
 export interface HarnessOptions {
   ordinary?: SessionSummary[];
-  missionControl?: SessionSummary[];
   loadOrdinarySessions?: SessionRegistryDependencies['loadOrdinarySessions'];
-  loadMissionControlSessions?: SessionRegistryDependencies['loadMissionControlSessions'];
   projectSummary?: SessionRegistryDependencies['projectSummary'];
   now?: () => number;
   onLiveProviderReplaced?: (providerSessionId: string) => void;
@@ -77,8 +75,6 @@ export function createHarness(options: HarnessOptions = {}) {
     history,
     loadOrdinarySessions:
       options.loadOrdinarySessions ?? (() => historicalRows(options.ordinary ?? [])),
-    loadMissionControlSessions:
-      options.loadMissionControlSessions ?? (() => historicalRows(options.missionControl ?? [])),
     projectSummary: options.projectSummary ?? ((summary) => copySummary(summary)),
     onSummaryUpdated: (summary) => {
       history.trace.push('publish');
@@ -98,7 +94,7 @@ export function createHarness(options: HarnessOptions = {}) {
 }
 
 export function historicalRows(summaries: SessionSummary[]): HistoricalSession[] {
-  return summaries.map((summary) => ({ summary, progress: [] }));
+  return summaries.map((summary) => ({ summary }));
 }
 
 export function live(summary: SessionSummary): TestLiveSession {
@@ -118,7 +114,7 @@ export function summary(
   });
 }
 
-export function copySummary(value: Readonly<SessionSummary>): SessionSummary {
+function copySummary(value: Readonly<SessionSummary>): SessionSummary {
   return {
     ...value,
     ...(value.compactedFromProviderSessionIds
@@ -139,18 +135,5 @@ function copyFeature(feature: BridgeFeature): BridgeFeature {
     expectedBehavior: [...feature.expectedBehavior],
     verificationSteps: [...feature.verificationSteps],
     ...(feature.fulfills ? { fulfills: [...feature.fulfills] } : {}),
-  };
-}
-
-export function feature(id: string): BridgeFeature {
-  return {
-    id,
-    description: 'Keep nested summary state isolated',
-    status: 'pending',
-    skillName: 'registry',
-    preconditions: ['source-precondition'],
-    expectedBehavior: ['source-behavior'],
-    verificationSteps: ['source-verification'],
-    fulfills: ['source-requirement'],
   };
 }

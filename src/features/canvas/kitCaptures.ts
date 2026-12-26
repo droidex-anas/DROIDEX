@@ -54,10 +54,14 @@ function readCapture(key: string, ref: DesignSystemRef, item: KitCaptureItem): P
         for (const listener of listeners) listener();
       },
     )
-    .finally(() => {
-      if (pendingReads.get(key) === token) pendingReads.delete(key);
-      else if (captures.isHeld(key) && captures.needsRead(key)) return readCapture(key, ref, item);
-    });
+    .finally(
+      // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise
+      () => {
+        if (pendingReads.get(key) === token) pendingReads.delete(key);
+        else if (captures.isHeld(key) && captures.needsRead(key))
+          return readCapture(key, ref, item);
+      },
+    );
 }
 
 function subscribe(listener: () => void): () => void {

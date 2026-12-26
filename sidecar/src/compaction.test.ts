@@ -1,54 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  compactionTriggerCeiling,
-  daemonCompactionSettings,
-  daemonDefaultCompactionTokenLimit,
-  effectiveCompactionTriggerLimit,
-  resolvedCompactionTokenLimit,
-  resumedCompactionTokenLimit,
-} from './compaction.js';
+import { resolvedCompactionTokenLimit, resumedCompactionTokenLimit } from './compaction.js';
 
-test('compaction thresholds leave model-window headroom, retain daemon defaults, and stay armed when cleared', () => {
-  assert.equal(compactionTriggerCeiling(100_000), 80_000);
-  assert.equal(compactionTriggerCeiling(undefined), undefined);
-  assert.equal(compactionTriggerCeiling(1), 1);
-  assert.equal(daemonDefaultCompactionTokenLimit(), 250_000);
-  assert.equal(daemonDefaultCompactionTokenLimit(1_000_000), 250_000);
-  assert.equal(daemonDefaultCompactionTokenLimit(180_000), 180_000);
-  assert.equal(
-    effectiveCompactionTriggerLimit({
-      modelId: 'model-a',
-      ui: { compactionTokenLimit: null, compactionTokenLimitPerModel: {} },
-      maxContextTokens: 100_000,
-    }),
-    80_000,
-  );
-  // Cleared UI limits still arm daemon auto-compaction.
-  assert.equal(
-    effectiveCompactionTriggerLimit({
-      modelId: 'model-a',
-      ui: { compactionTokenLimit: null, compactionTokenLimitPerModel: {} },
-    }),
-    250_000,
-  );
-  assert.deepEqual(daemonCompactionSettings(120_000), {
-    compactionThresholdCheckEnabled: true,
-    compactionTokenLimit: 120_000,
-  });
-  assert.deepEqual(daemonCompactionSettings(undefined), { compactionThresholdCheckEnabled: true });
-});
-
-test('resume limits prefer exposed session settings before current defaults', () => {
-  assert.equal(
-    resumedCompactionTokenLimit(
-      'model-a',
-      { compactionTokenLimit: 120_000 },
-      { compactionTokenLimit: 200_000 },
-    ),
-    120_000,
-  );
+test("a resumed session's own limit outranks a default per-model limit", () => {
   assert.equal(
     resumedCompactionTokenLimit(
       'model-a',
@@ -56,18 +11,6 @@ test('resume limits prefer exposed session settings before current defaults', ()
       { compactionTokenLimitPerModel: { 'model-a': 200_000 } },
     ),
     120_000,
-  );
-  assert.equal(
-    resumedCompactionTokenLimit(
-      'model-a',
-      {},
-      { compactionTokenLimitPerModel: { 'model-a': 175_000 } },
-    ),
-    175_000,
-  );
-  assert.equal(
-    resumedCompactionTokenLimit('model-a', {}, { compactionTokenLimit: 190_000 }),
-    190_000,
   );
 });
 

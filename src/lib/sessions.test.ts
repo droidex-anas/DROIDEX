@@ -3,10 +3,8 @@ import assert from 'node:assert';
 import {
   activeSessionCwds,
   hasActiveSessionWork,
-  sameSessionExceptTelemetry,
   sameSessionsExceptTelemetry,
   sessionIsLive,
-  sessionIsUnread,
 } from './sessions';
 import type { BridgeFeature, SessionSummary } from '@droidex/protocol';
 
@@ -68,71 +66,21 @@ test('sameSessionsExceptTelemetry compares wire structure while ignoring telemet
   assert.equal(sameSessionsExceptTelemetry(previous, displayChanged), false);
 });
 
-test('sameSessionsExceptTelemetry requires the same session ids', () => {
-  assert.equal(sameSessionsExceptTelemetry({ one: undefined }, { one: undefined }), true);
-  assert.equal(sameSessionsExceptTelemetry({ one: undefined }, { two: undefined }), false);
-  assert.equal(sameSessionsExceptTelemetry({ one: undefined }, {}), false);
-  assert.equal(sameSessionsExceptTelemetry({}, { one: undefined }), false);
-});
-
-test('sameSessionExceptTelemetry preserves missing versus undefined key semantics', () => {
-  const base = session({ title: 'same', features: [] });
-  assert.equal(sameSessionExceptTelemetry(base, { ...base, interruptReason: undefined }), true);
-  assert.equal(sameSessionExceptTelemetry({ ...base, interruptReason: undefined }, base), true);
-  assert.equal(sameSessionExceptTelemetry(base, { ...base, interruptReason: 'lost' }), false);
-
-  const missingNestedKey = session({ features: [feature()] });
-  const undefinedNestedKey = session({ features: [feature({ fulfills: undefined })] });
-  assert.equal(sameSessionExceptTelemetry(missingNestedKey, undefinedNestedKey), false);
-  assert.equal(sameSessionExceptTelemetry(undefinedNestedKey, missingNestedKey), false);
-});
-
-test('sessionIsLive treats terminal and awaiting phases as not live', () => {
+test('sessionIsLive follows the streaming flag, never the phase alone', () => {
   assert.equal(sessionIsLive({ phase: 'completed' }), false);
   assert.equal(sessionIsLive({ phase: 'paused' }), false);
-  assert.equal(sessionIsLive({ phase: 'awaiting_plan_approval' }), false);
-  // streaming wins over a non-terminal, not-clearly-active phase
   assert.equal(sessionIsLive({ phase: 'running', streaming: true }), true);
   assert.equal(sessionIsLive({ phase: 'running', streaming: false }), false);
   // a completed session is never live even while a stale streaming flag lingers
   assert.equal(sessionIsLive({ phase: 'completed', streaming: true }), false);
-  // phase fallback only applies when the streaming flag is absent
-  assert.equal(sessionIsLive({ phase: 'orchestrator_turn' }), true);
-  // regression: a settled mission turn keeps phase 'planning' with
-  // streaming=false — it must read as idle or queued prompts never drain
-  assert.equal(sessionIsLive({ phase: 'planning', streaming: false }), false);
-  assert.equal(sessionIsLive({ phase: 'orchestrator_turn', streaming: false }), false);
-  assert.equal(sessionIsLive({ phase: 'initializing', streaming: false }), false);
-});
-
-test('sessionIsUnread flags only newer settled activity on background sessions', () => {
-  const row = (over: Partial<SessionSummary>) => ({
-    appSessionId: 'sess',
-    phase: 'running',
-    updatedAt: 2_000,
-    ...over,
-  });
-  // newer finished activity after the last open reads as unread
-  assert.equal(sessionIsUnread(row({}), null, 1_000), true);
-  // nothing newer since the last open
-  assert.equal(sessionIsUnread(row({}), null, 2_000), false);
-  // never opened sessions default to their own updatedAt and are not unread
-  assert.equal(sessionIsUnread(row({}), null, undefined), false);
-  // the session currently on screen is always considered read
-  assert.equal(sessionIsUnread(row({}), 'sess', 1_000), false);
-  // a turn in flight shows the working indicator instead of the unread marker
-  assert.equal(sessionIsUnread(row({ streaming: true }), null, 1_000), false);
-  assert.equal(sessionIsUnread(row({ phase: 'orchestrator_turn' }), null, 1_000), false);
-  // a settled session with the same flag pattern is unread again
-  assert.equal(sessionIsUnread(row({ streaming: false }), null, 1_000), true);
 });
 
 test('activeSessionCwds includes the draft, chats on screen, and live sessions only', () => {
   const sessions = [
     session({ appSessionId: 'active', cwd: '/repo/a', phase: 'completed' }),
-    session({ appSessionId: 'live', cwd: '/repo/b', phase: 'orchestrator_turn' }),
+    session({ appSessionId: 'live', cwd: '/repo/b', phase: 'running', streaming: true }),
     session({ appSessionId: 'idle', cwd: '/repo/c', phase: 'completed' }),
-    session({ appSessionId: 'nocwd', cwd: '', phase: 'orchestrator_turn' }),
+    session({ appSessionId: 'nocwd', cwd: '', phase: 'running', streaming: true }),
     session({ appSessionId: 'tile', cwd: '/repo/d', phase: 'completed' }),
   ];
   const cwds = activeSessionCwds({

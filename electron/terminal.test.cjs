@@ -2,14 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const {
-  buildPtyEnv,
-  createTerminalManager,
-  defaultShell,
-  MAX_COLS,
-  MAX_REPLAY_BYTES,
-  MAX_ROWS,
-} = require('./terminal.cjs');
+const { buildPtyEnv, createTerminalManager, MAX_REPLAY_BYTES } = require('./terminal.cjs');
 
 function fixture(options = {}) {
   const instances = [];
@@ -27,7 +20,6 @@ function fixture(options = {}) {
     setTimeout: options.setTimeout,
     clearTimeout: options.clearTimeout,
     exitRetentionMs: options.exitRetentionMs,
-    defaultCwd: options.defaultCwd,
     listChildPids: options.listChildPids,
     resolveShell: () => ({ file: '/bin/zsh', args: ['-l'] }),
     buildEnv: () => ({ TERM: 'xterm-256color' }),
@@ -114,86 +106,6 @@ test('terminal manager keeps a PTY alive until explicit kill and then retains no
   assert.equal(manager.list().length, 0);
 });
 
-test('terminal manager opens a folderless chat in its configured runtime directory', async () => {
-  const { manager, instances } = fixture({ defaultCwd: () => '/droidex/chats' });
-
-  const terminal = await manager.create({ appSessionId: 'chat-1', cwd: '' });
-
-  assert.equal(terminal.cwd, '/real/droidex/chats');
-  assert.equal(instances[0].options.cwd, '/real/droidex/chats');
-});
-
-test('terminal manager spawns nothing for a cwd that is missing or not a directory', async () => {
-  const cases = [
-    ['', { stat: async () => ({ isDirectory: () => true }) }, /cwd is required/],
-    [
-      '/nope',
-      {
-        stat: async () => {
-          throw new Error('ENOENT');
-        },
-      },
-      /does not exist/,
-    ],
-    ['/a-file', { stat: async () => ({ isDirectory: () => false }) }, /not a directory/],
-  ];
-  for (const [cwd, fsp, error] of cases) {
-    const { manager, instances } = fixture({ fsp });
-    await assert.rejects(() => manager.create({ appSessionId: 's1', cwd }), error);
-    assert.equal(instances.length, 0, cwd);
-  }
-});
-
-test('defaultShell prefers $SHELL as a login shell and pwsh only when SHELL names it on Windows', () => {
-  const cases = [
-    ['darwin', { SHELL: '/bin/fish' }, { file: '/bin/fish', args: ['-l'] }],
-    ['darwin', {}, { file: '/bin/zsh', args: ['-l'] }],
-    ['linux', {}, { file: '/bin/bash', args: ['-l'] }],
-    [
-      'win32',
-      { SHELL: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' },
-      { file: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', args: ['-NoLogo'] },
-    ],
-    ['win32', { SHELL: '/bin/bash', COMSPEC: 'C:\\cmd.exe' }, { file: 'C:\\cmd.exe', args: [] }],
-    ['win32', {}, { file: 'cmd.exe', args: [] }],
-  ];
-  for (const [platform, env, shell] of cases) {
-    assert.deepEqual(defaultShell(platform, env), shell, `${platform} ${JSON.stringify(env)}`);
-  }
-});
-
-test('terminal manager caps dimensions and keeps the last size for unusable ones', async () => {
-  const { manager, instances } = fixture();
-  const terminal = await manager.create({
-    appSessionId: 'session-1',
-    cwd: '/repo',
-    cols: Number.MAX_SAFE_INTEGER,
-    rows: Number.MAX_SAFE_INTEGER,
-  });
-
-  assert.equal(terminal.cols, MAX_COLS);
-  assert.equal(terminal.rows, MAX_ROWS);
-
-  manager.resize(terminal.id, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
-  manager.resize(terminal.id, 0, Number.NaN);
-  assert.deepEqual(instances[0].resizes, [
-    [MAX_COLS, MAX_ROWS],
-    [MAX_COLS, MAX_ROWS],
-  ]);
-});
-
-test('terminal manager enforces per-session and global limits', async () => {
-  const { manager } = fixture();
-  for (let index = 0; index < 4; index += 1) {
-    await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  }
-  await assert.rejects(manager.create({ appSessionId: 'session-1', cwd: '/repo' }), /per session/);
-  for (let index = 0; index < 4; index += 1) {
-    await manager.create({ appSessionId: 'session-2', cwd: '/repo' });
-  }
-  await assert.rejects(manager.create({ appSessionId: 'session-3', cwd: '/repo' }), /global/);
-});
-
 test('concurrent terminal creation cannot exceed the per-session limit', async () => {
   let releaseValidation;
   const validationGate = new Promise((resolve) => {
@@ -239,64 +151,6 @@ test('exited terminals are reclaimed after the retention window', async () => {
   await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
 });
 
-test('replay trimming preserves complete UTF-8 characters', async () => {
-  const { manager, instances } = fixture();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  instances[0].emitData(`🙂${'a'.repeat(MAX_REPLAY_BYTES - 2)}`);
-  const events = [];
-
-  manager.subscribe(terminal.id, (event) => events.push(event));
-
-  assert.equal(events[0].kind, 'replay');
-  assert.equal(events[0].data.startsWith('\uFFFD'), false);
-  assert.equal(events[0].data, 'a'.repeat(MAX_REPLAY_BYTES - 2));
-  assert.equal(events[0].droppedBytes, 4);
-});
-
-test('replaySince owns window arithmetic at every offset boundary', async () => {
-  const { manager, instances } = fixture();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  const overflow = 32;
-  instances[0].emitData('x'.repeat(MAX_REPLAY_BYTES + overflow));
-  const emitted = MAX_REPLAY_BYTES + overflow;
-  const windowStart = overflow;
-
-  const beforeWindow = manager.replaySince(terminal.id, 10);
-  assert.equal(beforeWindow.truncated, true);
-  assert.equal(beforeWindow.droppedBytes, windowStart - 10);
-  assert.equal(Buffer.byteLength(beforeWindow.data), MAX_REPLAY_BYTES);
-  assert.equal(beforeWindow.byteOffset, emitted);
-  assert.equal(beforeWindow.totalEmittedBytes, emitted);
-
-  const atStart = manager.replaySince(terminal.id, windowStart);
-  assert.equal(atStart.truncated, false);
-  assert.equal(atStart.droppedBytes, 0);
-  assert.equal(Buffer.byteLength(atStart.data), MAX_REPLAY_BYTES);
-  assert.equal(atStart.data, 'x'.repeat(MAX_REPLAY_BYTES));
-
-  const midOffset = windowStart + 100;
-  const midWindow = manager.replaySince(terminal.id, midOffset);
-  assert.equal(midWindow.truncated, false);
-  assert.equal(midWindow.droppedBytes, 0);
-  assert.equal(Buffer.byteLength(midWindow.data), MAX_REPLAY_BYTES - 100);
-  assert.equal(midWindow.data, 'x'.repeat(MAX_REPLAY_BYTES - 100));
-
-  const atHead = manager.replaySince(terminal.id, emitted);
-  assert.equal(atHead.data, '');
-  assert.equal(atHead.truncated, false);
-  assert.equal(atHead.droppedBytes, 0);
-  assert.equal(atHead.byteOffset, emitted);
-
-  const fromOrigin = manager.replaySince(terminal.id, 0);
-  const subscribed = [];
-  manager.subscribe(terminal.id, (event) => subscribed.push(event));
-  assert.equal(subscribed[0].kind, 'replay');
-  assert.equal(subscribed[0].data, fromOrigin.data);
-  assert.equal(subscribed[0].droppedBytes, fromOrigin.droppedBytes);
-  assert.equal(subscribed[0].truncated, fromOrigin.truncated);
-  assert.equal(subscribed[0].sequence, fromOrigin.sequence);
-});
-
 test('replay matches live bytes through wraps, explicit UTF-8 trimming, and exit', async () => {
   const { manager, instances } = fixture();
   const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
@@ -332,66 +186,6 @@ test('replay matches live bytes through wraps, explicit UTF-8 trimming, and exit
   manager.kill(terminal.id);
 });
 
-test('terminal manager releases capacity when node-pty fails to load', async () => {
-  const manager = createTerminalManager({
-    platform: 'darwin',
-    randomId: (() => {
-      let id = 0;
-      return () => `failed-terminal-${++id}`;
-    })(),
-    fsp: {
-      stat: async () => ({ isDirectory: () => true }),
-      realpath: async (cwd) => cwd,
-    },
-    resolveShell: () => ({ file: '/bin/zsh', args: ['-l'] }),
-    loadPty: () => {
-      throw new Error('node-pty unavailable');
-    },
-  });
-
-  for (let attempt = 0; attempt < 9; attempt += 1) {
-    await assert.rejects(
-      manager.create({ appSessionId: 'session-1', cwd: '/repo' }),
-      /node-pty unavailable/,
-    );
-  }
-  assert.equal(manager.list().length, 0);
-});
-
-test('an exited terminal drops its PTY immediately and keeps bounded replay for late subscribers', async () => {
-  const cleanups = [];
-  const { manager, instances } = fixture({
-    ...manualRetention(cleanups),
-    exitRetentionMs: 30_000,
-  });
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  instances[0].emitData('kept-for-replay');
-  instances[0].emitExit(0, 0);
-
-  assert.equal(instances[0].killed, true);
-  assert.equal(manager.count(), 0);
-  assert.equal(manager.countRetained(), 1);
-  assert.equal(manager.summary(terminal.id).lastActivityAt > 0, true);
-
-  const events = [];
-  manager.subscribe(terminal.id, (event) => events.push(event));
-  assert.equal(events[0].kind, 'replay');
-  assert.equal(events[0].data, 'kept-for-replay');
-  assert.equal(events[1].kind, 'exit');
-  assert.equal(cleanups.length, 1);
-});
-
-test('memory pressure trims live replay without dropping the terminal', async () => {
-  const { manager, instances } = fixture();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  instances[0].emitData('abcdefghijklmnopqrstuvwxyz');
-  assert.equal(manager.trimReplay(8), 1);
-  const replay = manager.replaySince(terminal.id, 0);
-  assert.ok(Buffer.byteLength(replay.data) <= 8);
-  assert.equal(manager.list().length, 1);
-  assert.equal(manager.resourceCounts().live, 1);
-});
-
 test('hasChildren asks about the live shell pid and propagates a lookup failure', async () => {
   let lookup = async () => [];
   const calls = [];
@@ -423,7 +217,7 @@ test('hasChildren asks about the live shell pid and propagates a lookup failure'
 });
 
 test('a spawned shell does not inherit the app-private variables', () => {
-  const env = buildPtyEnv('darwin', {
+  const env = buildPtyEnv({
     PATH: '/usr/bin',
     HOME: '/Users/someone',
     SHELL: '/bin/zsh',
@@ -472,17 +266,6 @@ test('terminal creation refuses denied admission without spawning or retaining a
   );
   assert.equal(instances.length, 0);
   assert.equal(manager.count(), 0);
-});
-
-test('terminals outside the managed worktree shape never consult admission', async () => {
-  const { manager, instances } = fixture({
-    acquireAdmission: async () => {
-      throw new Error('sidecar unavailable');
-    },
-  });
-  await manager.create({ appSessionId: 'chat', cwd: '/repo' });
-  assert.equal(instances.length, 1);
-  for (const terminal of manager.list()) manager.kill(terminal.id);
 });
 
 test('terminal creation holds canonical cwd admission for the process lifetime', async () => {

@@ -63,19 +63,7 @@ export function takeComposerDraftHydrationMarks(): ComposerDraftHydrationMarks {
 }
 
 export type ComposerDrafts = Partial<Record<string, ComposerDraft>>;
-export type ComposerDraftPatch = Partial<
-  Pick<
-    ComposerDraft,
-    | 'text'
-    | 'pastedTexts'
-    | 'attachedFiles'
-    | 'images'
-    | 'pastedFiles'
-    | 'activeSkills'
-    | 'visualizeSelected'
-    | 'nextSequence'
-  >
->;
+export type ComposerDraftPatch = Partial<ComposerDraft>;
 
 export function composerDraftKey(appSessionId: string | null, draftTileId: string | null) {
   if (appSessionId) return `chat:${appSessionId}` as const;
@@ -161,16 +149,10 @@ export function rekeyComposerDraft(
   return next;
 }
 
-function composerDraftAttachmentPaths(draft: ComposerDraft): string[] {
-  return [...draft.attachedFiles, ...draft.images, ...draft.pastedFiles].map((item) => item.path);
-}
-
 export function allComposerDraftAttachmentPaths(drafts: ComposerDrafts): string[] {
-  return [
-    ...new Set(
-      Object.values(drafts)
-        .filter((draft): draft is ComposerDraft => draft !== undefined)
-        .flatMap(composerDraftAttachmentPaths),
-    ),
-  ];
+  return Object.values(drafts).flatMap((draft) =>
+    draft
+      ? [...draft.attachedFiles, ...draft.images, ...draft.pastedFiles].map((item) => item.path)
+      : [],
+  );
 }

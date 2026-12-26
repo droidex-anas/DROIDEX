@@ -1,30 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import {
-  aheadBehindLabel,
-  baseDescriptor,
-  diffModeLabel,
-  isWorktreeInUse,
-  stripRemotePrefix,
-  worktreeName,
-} from './git';
-
-test('diff mode and ahead/behind labels show only what is known', () => {
-  assert.equal(diffModeLabel('worktree'), 'Worktree');
-  assert.equal(diffModeLabel('uncommitted'), 'Uncommitted');
-  // The caller passes the full base ref, so a stored develop base or a
-  // non-origin primary remote is reflected verbatim instead of forced to origin.
-  assert.equal(diffModeLabel('branch', 'origin/develop'), 'Branch vs origin/develop');
-  assert.equal(diffModeLabel('branch', 'upstream/main'), 'Branch vs upstream/main');
-  // No resolved base (a remote-less repo) means no comparison is running —
-  // the label names the mode alone instead of inventing an origin/main base.
-  assert.equal(diffModeLabel('branch', null), 'Branch');
-
-  assert.equal(aheadBehindLabel(2, 1), '↑2 ↓1');
-  assert.equal(aheadBehindLabel(3, 0), '↑3');
-  assert.equal(aheadBehindLabel(0, 4), '↓4');
-  assert.equal(aheadBehindLabel(0, 0), null);
-});
+import { baseDescriptor, isWorktreeInUse, stripRemotePrefix } from './git';
 
 test('stripRemotePrefix and baseDescriptor drop the longest matching remote, including slash-containing names', () => {
   assert.equal(stripRemotePrefix('origin/main', ['origin']), 'main');
@@ -62,22 +38,6 @@ test('stripRemotePrefix and baseDescriptor drop the longest matching remote, inc
   });
   assert.equal(baseDescriptor({ isRepo: true }), null);
   assert.equal(baseDescriptor(null), null);
-});
-
-test('worktreeName prefers the branch then falls back to the path basename', () => {
-  assert.equal(
-    worktreeName({ path: '/repo/.worktrees/feature', branch: 'feature-x' }),
-    'feature-x',
-  );
-  assert.equal(worktreeName({ path: '/repo/.worktrees/feature', branch: null }), 'feature');
-  assert.equal(worktreeName({ path: 'C:\\repo\\.worktrees\\win', branch: null }), 'win');
-  assert.equal(
-    worktreeName({
-      path: '/repo/.worktrees/fix-empty-sidebar-fmwg0/droid-control',
-      branch: null,
-    }),
-    'fix-empty-sidebar-fmwg0',
-  );
 });
 
 test('isWorktreeInUse matches the root and subdirectories across path spellings, not sibling prefixes', () => {

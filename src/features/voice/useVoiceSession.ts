@@ -261,16 +261,7 @@ export function useVoiceSession(
 
   // Handing the conversation to another chat, or an unmount, ends it; nothing
   // else runs this, so a live attempt survives unrelated re-renders.
-  useEffect(() => {
-    return () => {
-      const held = negotiationRef.current;
-      teardown();
-      if (held?.offerSent) stopVoice({ appSessionId: held.appSessionId });
-      setWanted(false);
-      setMuted(false);
-      if (appSessionId) dispatch({ type: 'VOICE_ENDED', appSessionId });
-    };
-  }, [appSessionId, dispatch, setWanted, teardown]);
+  useEffect(() => stop, [stop]);
 
   return useMemo(
     () => ({

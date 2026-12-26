@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondPermission, sendToSession } from '../lib/commands';
-import type { Autonomy, PermissionOutcome } from '@droidex/protocol';
 import { AUTONOMY_LABELS } from '../lib/autonomy';
 import { isAppUpdateInstalling, useAppUpdate } from '../lib/appUpdate';
 import { isProjectWorker } from '../lib/listedChats';
@@ -12,19 +11,14 @@ import { SegmentedControl } from './ui/SegmentedControl';
 
 // The same three modes the composer's permission menu names, as the choice
 // that starts implementation.
-const AUTONOMY: { value: Autonomy; outcome: PermissionOutcome }[] = [
-  { value: 'low', outcome: 'proceed_auto_run_low' },
-  { value: 'medium', outcome: 'proceed_auto_run_medium' },
-  { value: 'high', outcome: 'proceed_auto_run_high' },
-];
-const AUTONOMY_SEGMENTS = AUTONOMY.map(({ value }) => ({
+type PlanAutonomy = 'low' | 'medium' | 'high';
+const AUTONOMY_SEGMENTS = (['low', 'medium', 'high'] as const).map((value) => ({
   value,
   label: `Implement with ${AUTONOMY_LABELS[value]}`,
   text: AUTONOMY_LABELS[value],
 }));
 
-// Bottom approval bar shown when a spec (exit_spec_mode) or mission plan
-// (propose_mission) is ready. Replaces the old full-screen popover: the plan
+// Bottom approval bar shown when a spec (exit_spec_mode) is ready. Replaces the old full-screen popover: the plan
 // itself lives in the inline chat card / wiki reader, this only drives the
 // decision (implement vs keep iterating) plus an optional steered comment.
 export default function PlanApprovalInline({ appSessionId }: { appSessionId: string }) {
@@ -36,18 +30,16 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // A Project worker's plan runs at the autonomy its Project set, so there is
   // no level to choose.
   const isWorker = useStoreSelector((current) => isProjectWorker(current.sessions[appSessionId]));
-  const [autonomy, setAutonomy] = useState<Autonomy>('high');
+  const [autonomy, setAutonomy] = useState<PlanAutonomy>('high');
   const [comment, setComment] = useState('');
-  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const requestId = req?.requestId;
   useEffect(() => {
     setComment('');
   }, [requestId]);
 
-  if (!req || (req.kind !== 'spec' && req.kind !== 'mission_plan')) return null;
+  if (req?.kind !== 'spec') return null;
 
-  const isSpec = req.kind === 'spec';
   const text = comment.trim();
 
   const finish = () => {
@@ -58,23 +50,16 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
     });
   };
 
-  // Implement: approve at the chosen autonomy (spec) or proceed once (mission),
-  // then steer the comment into the turn the model is about to start.
+  // Implement: approve at the chosen autonomy, then steer the comment into the turn the model is about to start.
   const implement = () => {
     if (isAppUpdateInstalling()) return;
-    const autonomyOption = AUTONOMY.find((option) => option.value === autonomy);
-    if (isSpec && !autonomyOption) return;
-    const outcome: PermissionOutcome = isSpec
-      ? (autonomyOption?.outcome ?? 'proceed_auto_run_high')
-      : 'proceed_once';
-    respondPermission(req.appSessionId, req.requestId, outcome);
-    if (isSpec) {
-      dispatch({
-        type: 'SESSION_SET_INTERACTION_MODE',
-        appSessionId: req.appSessionId,
-        interactionMode: 'auto',
-      });
-    }
+    const outcome = `proceed_auto_run_${autonomy}` as const;
+    if (!respondPermission(req.appSessionId, req.requestId, outcome)) return;
+    dispatch({
+      type: 'SESSION_SET_INTERACTION_MODE',
+      appSessionId: req.appSessionId,
+      interactionMode: 'auto',
+    });
     if (text) sendToSession(req.appSessionId, text, { steerId: crypto.randomUUID() });
     finish();
   };
@@ -83,7 +68,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // normal message so planning continues with the feedback.
   const iterate = () => {
     if (isAppUpdateInstalling()) return;
-    respondPermission(req.appSessionId, req.requestId, 'cancel');
+    if (!respondPermission(req.appSessionId, req.requestId, 'cancel')) return;
     if (text) sendToSession(req.appSessionId, text);
     finish();
   };
@@ -97,16 +82,15 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
       <DockedCard key={req.requestId}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
           <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
-            {isSpec ? 'Specification ready' : 'Mission plan proposed'}
+            Specification ready
           </span>
           <Button variant="ghost" size="sm" onClick={openWiki}>
-            {isSpec ? 'Read spec' : 'Read plan'}
+            Read spec
           </Button>
         </div>
 
         <div className="px-4 pb-3">
           <textarea
-            ref={inputRef}
             value={comment}
             onChange={(e) => {
               setComment(e.target.value);
@@ -126,7 +110,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 pb-3.5">
-          {isSpec && !isWorker && (
+          {!isWorker && (
             <SegmentedControl
               size="md"
               label="Implementation autonomy"

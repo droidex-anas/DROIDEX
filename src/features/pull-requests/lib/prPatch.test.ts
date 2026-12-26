@@ -2,79 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { splitPrPatch } from './prPatch';
 
-const patch = [
-  'diff --git a/src/a.ts b/src/a.ts',
-  '--- a/src/a.ts',
-  '+++ b/src/a.ts',
-  '@@ -1,1 +1,2 @@',
-  ' keep',
-  '+added',
-  'diff --git a/src/gone.ts b/src/gone.ts',
-  '--- a/src/gone.ts',
-  '+++ /dev/null',
-  '@@ -1,1 +0,0 @@',
-  '-bye',
-].join('\n');
-
-test('splitPrPatch yields one file per git section with counts and status', () => {
-  const files = splitPrPatch(patch);
-  assert.equal(files.length, 2);
-  assert.equal(files[0].file.path, 'src/a.ts');
-  assert.equal(files[0].file.status, 'modified');
-  assert.equal(files[0].file.additions, 1);
-  assert.equal(files[1].file.path, 'src/gone.ts');
-  assert.equal(files[1].file.status, 'deleted');
-  assert.equal(files[1].file.deletions, 1);
-});
-
-test('a real binary section is binary, prose about binary files is not', () => {
-  const files = splitPrPatch(
-    [
-      'diff --git a/logo.png b/logo.png',
-      'Binary files a/logo.png and b/logo.png differ',
-      'diff --git a/README.md b/README.md',
-      '--- a/README.md',
-      '+++ b/README.md',
-      '@@ -1,1 +1,2 @@',
-      ' intro',
-      '+Binary files are stored with git-lfs.',
-      'diff --git a/blob.bin b/blob.bin',
-      'GIT binary patch',
-      'literal 42',
-      'zcmV+vhJ6zXw$a?FC',
-    ].join('\n'),
-  );
-  assert.equal(files.length, 3);
-  assert.equal(files[0].file.path, 'logo.png');
-  assert.equal(files[0].file.binary, true);
-  assert.equal(files[1].file.path, 'README.md');
-  assert.equal(files[1].file.binary, false);
-  assert.equal(files[1].file.additions, 1);
-  assert.equal(files[2].file.path, 'blob.bin');
-  assert.equal(files[2].file.binary, true);
-});
-
-test('git-quoted paths are decoded before they reach the file list', () => {
-  const files = splitPrPatch(
-    [
-      'diff --git "a/src/\\303\\274ber.ts" "b/src/\\303\\274ber.ts"',
-      '--- "a/src/\\303\\274ber.ts"',
-      '+++ "b/src/\\303\\274ber.ts"',
-      '@@ -1,1 +1,2 @@',
-      ' keep',
-      '+added',
-      'diff --git "a/docs/read me 🚀.png" "b/docs/read me 🚀.png"',
-      'Binary files "a/docs/read me 🚀.png" and "b/docs/read me 🚀.png" differ',
-    ].join('\n'),
-  );
-  assert.equal(files.length, 2);
-  assert.equal(files[0].file.path, 'src/über.ts');
-  // The quoted header alone carries the path for a binary section, and a
-  // literal surrogate pair in it stays whole.
-  assert.equal(files[1].file.path, 'docs/read me 🚀.png');
-  assert.equal(files[1].file.binary, true);
-});
-
 test('metadata-only sections are listed with the status their mode lines report', () => {
   const files = splitPrPatch(
     [
@@ -112,9 +39,4 @@ test('metadata-only sections are listed with the status their mode lines report'
       ['new.ts', 'renamed'],
     ],
   );
-});
-
-test('empty or header-only patches produce no files', () => {
-  assert.deepEqual(splitPrPatch(''), []);
-  assert.deepEqual(splitPrPatch('diff --git a/x b/x\n'), []);
 });

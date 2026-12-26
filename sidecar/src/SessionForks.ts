@@ -145,9 +145,6 @@ export class SessionForks {
   private forkableSource(command: SessionForkCommand): SessionSummary {
     const source = this.d.registry.resolveSummary(command.appSessionId);
     if (!source) throw new Error('This chat is no longer available to fork.');
-    if (source.sessionPurpose === 'mission-control') {
-      throw new Error('Missions cannot be forked.');
-    }
     if (command.lineage === 'fork' && this.isStreaming(source)) {
       throw new Error('Wait for the current turn to finish before forking this chat.');
     }

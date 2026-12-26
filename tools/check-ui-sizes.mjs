@@ -9,9 +9,8 @@
 
 import { Linter } from 'eslint';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
 import { EXEMPT_FILES } from './eslint/design-tokens.mjs';
 
@@ -88,7 +87,7 @@ function sizesIn(file, source) {
   return found;
 }
 
-export function runUiSizesCheck(cwd = process.cwd(), baseRef) {
+function runUiSizesCheck(cwd = process.cwd(), baseRef) {
   const git = (...args) =>
     execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
@@ -147,19 +146,7 @@ export function runUiSizesCheck(cwd = process.cwd(), baseRef) {
   };
 }
 
-function isMainModule() {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return resolve(entry) === fileURLToPath(import.meta.url);
-  }
-}
-
-if (isMainModule()) {
-  const { status, stdout, stderr } = runUiSizesCheck(process.cwd(), process.argv[2]);
-  if (stdout) process.stdout.write(stdout);
-  if (stderr) process.stderr.write(stderr);
-  process.exit(status);
-}
+const { status, stdout, stderr } = runUiSizesCheck(process.cwd(), process.argv[2]);
+if (stdout) process.stdout.write(stdout);
+if (stderr) process.stderr.write(stderr);
+process.exit(status);

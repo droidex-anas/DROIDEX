@@ -5,11 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionSummary } from '@droidex/protocol';
 import { isServerEvent } from '@droidex/protocol/wire';
-import {
-  persistTestEvent,
-  persistTestSummaries,
-  readTestSetting,
-} from './testing/historyPersistenceFixture.js';
+import { persistTestSummaries, readTestSetting } from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import { reconciledHistorySessions } from './testing/historyCharacterizationSupport.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
@@ -43,40 +39,6 @@ function summary(appSessionId: string, cwd: string): SessionSummary {
     updatedAt: now,
   });
 }
-
-test('summaryPatchesAndHidden derives patches and hidden ids from one read', () => {
-  const cwd = join(home, 'workspace-combined-read');
-  const index = new HistoryIndex();
-  persistTestSummaries([
-    {
-      ...summary('app-1', cwd),
-      providerSessionId: 'cur-1',
-      compactedFromProviderSessionIds: ['old-1'],
-      tokensIn: 20,
-      contextTokens: 800,
-    },
-  ]);
-  for (let i = 0; i < 2; i++) {
-    persistTestEvent({
-      id: `compaction-app-1-${String(i)}`,
-      appSessionId: 'app-1',
-      sourceSessionId: 'app-1',
-      role: 'primary',
-      kind: 'compaction',
-      ts: i,
-    });
-  }
-  try {
-    const { patches, hiddenProviderSessionIds } = index.summaryPatchesAndHidden();
-    assert.equal(patches.get('app-1')?.providerSessionId, 'cur-1');
-    assert.equal(patches.get('cur-1')?.tokensIn, 20);
-    assert.equal(patches.get('cur-1')?.contextTokens, 800);
-    assert.equal(patches.get('app-1')?.autoCompactions, 2);
-    assert.deepEqual([...hiddenProviderSessionIds], ['old-1']);
-  } finally {
-    index.close();
-  }
-});
 
 test('chat preferences survive canonical history writes and explicit-off overwrites', () => {
   const stored: SessionSummary = {
@@ -270,30 +232,6 @@ test('profile bindings survive restart and provider replacement and cannot switc
     persistTestSummaries([main]);
     assert.throws(
       () => persistTestSummaries([{ ...main, droidProfile: 'alt' }]),
-      /Droid profile.*cannot change/,
-    );
-  } finally {
-    reopened.close();
-  }
-});
-
-test('an Alt 2 binding survives restart and cannot move to Alt', () => {
-  const stored: SessionSummary = {
-    ...summary('alt2-bound-chat', join(home, 'workspace-alt2')),
-    droidProfile: 'alt2',
-  };
-  const first = new HistoryIndex();
-  persistTestSummaries([stored]);
-  first.close();
-
-  const reopened = new HistoryIndex();
-  try {
-    assert.equal(
-      reopened.summaryPatchesAndHidden().patches.get('alt2-bound-chat')?.droidProfile,
-      'alt2',
-    );
-    assert.throws(
-      () => persistTestSummaries([{ ...stored, droidProfile: 'alt' }]),
       /Droid profile.*cannot change/,
     );
   } finally {

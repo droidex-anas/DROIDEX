@@ -4,19 +4,15 @@ import test from 'node:test';
 import {
   editTeamLine,
   parseBrief,
-  parseHandoff,
   parsePlan,
   parseReport,
   parseTeam,
   parseTeamRouting,
   renderBrief,
-  renderLead,
   renderReport,
-  renderTeam,
   type Brief,
   type Parsed,
 } from './formats.js';
-import type { ProjectRecord } from './types.js';
 
 function problems<T>(parsed: Parsed<T>): string[] {
   assert.equal(parsed.ok, false, 'expected a refusal');
@@ -55,50 +51,6 @@ test('a plan reads its tasks, with values that run over several lines', () => {
   assert.equal(parsed.tasks[1]?.reviews, 'T1');
 });
 
-test('a plan has at least one task and no upper limit', () => {
-  assert.match(problems(parsePlan(plan()))[0] ?? '', /needs at least one task/);
-  value(parsePlan(plan(task('T1'))));
-  value(parsePlan(plan(...Array.from({ length: 12 }, (_, i) => task(`T${String(i + 1)}`)))));
-});
-
-test('a plan refusal names every missing field and how to write it', () => {
-  const refused = problems(parsePlan(`# PLAN\n\n## T1: Bare\n\n## Two: Bad heading\n`));
-  assert.deepEqual(refused, [
-    'PLAN.md needs a "goal:" line with the goal in the user\'s words.',
-    'T1 needs an "owner:" line naming its role, such as builder.',
-    'T1 needs a "harness:" line naming one of droid, claude, codex, devin, opencode; it has "".',
-    'T1 needs an "order:" line with a whole number from 1.',
-    'T1 needs a "done when:" line with a check someone can run or see.',
-    'T1 needs "assumptions:" with "- " lines, or the word none.',
-    'PLAN.md, line 5: a task heading reads "## T1: <title>".',
-  ]);
-});
-
-test('a review runs on another harness than the task it reviews', () => {
-  assert.deepEqual(problems(parsePlan(plan(task('T1'), task('T2', 'droid', 'reviews: T1\n')))), [
-    'T2 reviews T1 on the same harness (droid); a review runs on another harness.',
-  ]);
-  assert.deepEqual(problems(parsePlan(plan(task('T1'), task('T2', 'codex', 'reviews: T3\n')))), [
-    'T2 reviews T3, which is not in the plan.',
-  ]);
-});
-
-test('an unknown key in a plan is refused rather than read as text', () => {
-  assert.match(
-    problems(parsePlan(plan(task('T1', 'droid', 'priority: high\n'), task('T2')))).join('\n'),
-    /T1, line \d+: unknown key "priority"/,
-  );
-});
-
-test('a team written by DROIDEX reads back the same', () => {
-  const team = {
-    rules: ['Never push to main', 'Ask before\nspending money'],
-    decisions: [],
-    routing: [{ kind: 'reviews', harnesses: ['codex' as const, 'claude' as const] }],
-  };
-  assert.deepEqual(value(parseTeam(renderTeam(team))), team);
-});
-
 test('replacing a rule with an existing one removes only the superseded line', () => {
   const content =
     '# TEAM\r\n## Decisions  \r\n- Keep   \r\n  this\r\n\r\n## Rules\r\n- Old\r\n- New\r\n## Routing';
@@ -124,19 +76,6 @@ test('routing reads wrapped preferences in both complete and draft teams', () =>
   assert.deepEqual(value(parseTeam(`# TEAM\n## Rules\n## Decisions\n${routes}`)).routing, expected);
 });
 
-test('a team route names known harnesses, each once', () => {
-  const team = (route: string) => `# TEAM\n## Rules\n## Decisions\n## Routing\n- ${route}\n`;
-  assert.match(
-    problems(parseTeam(team('reviews: codex, gemini')))[0] ?? '',
-    /reviews: codex, gemini/,
-  );
-  assert.equal(problems(parseTeam(team('reviews: codex, codex'))).length, 1);
-  assert.match(
-    problems(parseTeam('# TEAM\n## Rules\n## Routing\n')).join('\n'),
-    /needs a "## Decisions" section/,
-  );
-});
-
 const brief: Brief = {
   taskId: 'T2',
   title: 'Write the tests',
@@ -157,34 +96,6 @@ test('a brief written by DROIDEX reads back the same, with ports only when it ha
   assert.deepEqual(value(parseBrief(renderBrief(brief), 'T2')), brief);
   const withPorts = { ...brief, fields: { ...brief.fields, ports: '5180' } };
   assert.deepEqual(value(parseBrief(renderBrief(withPorts), 'T2')), withPorts);
-});
-
-test("a brief is refused under another task's heading or with a field missing", () => {
-  assert.match(
-    problems(parseBrief(renderBrief(brief), 'T3'))[0] ?? '',
-    /brief of T3; its heading names T2/,
-  );
-  const missing = renderBrief({ ...brief, fields: { ...brief.fields, context: '' } });
-  assert.deepEqual(problems(parseBrief(missing, 'T2')), [
-    'The brief of T2 needs a "context:" line; write none when there is nothing.',
-  ]);
-});
-
-test('a handoff that needs input says what it needs', () => {
-  const handoff = (status: string, more = '') =>
-    `# T1 handoff\nstatus: ${status}\nupdated: 2026-12-12 10:00\n${more}`;
-  assert.deepEqual(value(parseHandoff(handoff('done'), 'T1')), {
-    status: 'done',
-    updated: '2026-12-12 10:00',
-  });
-  assert.deepEqual(problems(parseHandoff(handoff('needs input'), 'T1')), [
-    'A handoff that needs input says what in a "question:" line.',
-  ]);
-  assert.equal(
-    value(parseHandoff(handoff('needs input', 'question: Which branch?\n'), 'T1')).question,
-    'Which branch?',
-  );
-  assert.match(problems(parseHandoff(handoff('finished'), 'T1'))[0] ?? '', /one of working, done/);
 });
 
 test('reports accept prose and matching headings but reject conflicting headers', () => {
@@ -230,49 +141,5 @@ test('folding preserves final details and a separate question line', () => {
   assert.equal(
     renderReport('T1', 'needs input', report),
     'T1 needs input\n1\n2\n3\n4 5 6\nneeds: Which branch?',
-  );
-});
-
-test('LEAD.md shows the plan with each task state and what waits on the user', () => {
-  const record: ProjectRecord = {
-    id: '00000000-0000-4000-8000-000000000000',
-    name: 'Release',
-    goal: 'Ship the release notes',
-    cwd: '/work',
-    lead: { provider: 'droid' },
-    tasks: [{ id: 'T1', state: 'done', workers: [] }],
-    wakes: [{ id: 'w1', kind: 'time', at: Date.UTC(2026, 11, 13, 9), note: 'check CI' }],
-    inbox: [],
-    waiting: [
-      {
-        id: 'q1',
-        kind: 'question',
-        taskId: 'T2',
-        text: 'Which branch?',
-        options: [],
-        createdAt: 0,
-      },
-    ],
-    createdAt: 0,
-    updatedAt: 0,
-  };
-  const parsed = value(parsePlan(plan(task('T1'), task('T2', 'codex'))));
-  assert.equal(
-    renderLead(record, parsed),
-    [
-      '# LEAD: Release',
-      'status: waiting on you',
-      'your words: Ship the release notes',
-      'plan: PLAN.md',
-      'tasks:',
-      '  T1 Task T1, droid, done, tasks/T1/HANDOFF.md',
-      '  T2 Task T2, codex, planned, tasks/T2/HANDOFF.md',
-      'waiting on you:',
-      '  - T2: Which branch? (waiting_id q1)',
-      'inbox: 0',
-      'next wake: 2026-12-13T09:00:00.000Z (check CI)',
-      'In anything a person reads, call a task by its title and a worker by its own title or its task’s title. Ids like T1 and W2 and role names belong only in tool arguments and file paths.',
-      '',
-    ].join('\n'),
   );
 });

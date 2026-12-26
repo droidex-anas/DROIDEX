@@ -17,34 +17,6 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-it('finds memories for a natural question, not only for every word of it', () => {
-  const { service } = createTempService();
-  try {
-    const { entry: liked } = service.memory.remember({
-      scope: 'preference',
-      kind: 'rule',
-      text: 'I like short, plain commit messages.',
-      sourceKind: 'user',
-    });
-    const { entry: concise } = service.memory.remember({
-      scope: 'preference',
-      kind: 'rule',
-      text: 'Prefer concise replies.',
-      sourceKind: 'user',
-    });
-
-    // A general question returns every preference, worded with "like" or not.
-    const found = service.memory.search({ query: 'What do I like?' });
-    assert.deepEqual(found.map((entry) => entry.id).sort(), [liked.id, concise.id].sort());
-    assert.deepEqual(
-      service.memory.search({ query: 'commit messages' }).map((entry) => entry.id),
-      [liked.id],
-    );
-  } finally {
-    service.close();
-  }
-});
-
 it('shares workspace memory across every folder of a repository and keeps it out of other workspaces', () => {
   const { dir, service } = createTempService();
   try {

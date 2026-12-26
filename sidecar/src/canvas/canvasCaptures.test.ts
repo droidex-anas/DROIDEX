@@ -32,29 +32,6 @@ async function canvasWithTurn(t: TestContext) {
   return { canvas, canvasId, designId, scope, capture, report };
 }
 
-test('no watching page refuses at once, and a watching page’s PNG of the asked revision is relayed', async (t) => {
-  const { canvas, canvasId, designId, capture, report } = await canvasWithTurn(t);
-
-  await assert.rejects(capture(), {
-    code: 'capture_unavailable',
-    message: /Open this design’s canvas in DROIDEX/,
-  });
-  assert.equal(
-    canvas.events.some((event) => event.type === 'canvas.captureRequest'),
-    false,
-  );
-
-  await canvas.handle({ type: 'canvas.subscribe', requestId: 'req-watch', canvasId });
-  const pending = capture();
-  const request = await captureRequest(canvas.events, 0);
-  assert.deepEqual(
-    [request.canvasId, request.designId, request.revisionId],
-    [canvasId, designId, 'rev_current'],
-  );
-  await report(request.captureId);
-  assert.equal(await pending, png);
-});
-
 test('a render asks for its scale or its SVG, and relays only an answer in that format', async (t) => {
   const { canvas, canvasId, capture, report } = await canvasWithTurn(t);
   await canvas.handle({ type: 'canvas.subscribe', requestId: 'req-watch', canvasId });

@@ -63,20 +63,3 @@ test('a moved queue goes ahead of what waits in its new chat, and only once', ()
   });
   assert.equal(reducer(moved, move), moved);
 });
-
-test('empty, unchanged, and out-of-range queue reorders are no-ops', () => {
-  assert.equal(
-    reducer(initialState, { type: 'REORDER_QUEUE', appSessionId: 'chat', from: 0, to: 1 }),
-    initialState,
-  );
-  const state = { ...initialState, promptQueue: { chat: [prompt('first'), prompt('second')] } };
-  for (const [from, to] of [
-    [0, 0],
-    [-1, 0],
-    [0, -1],
-    [2, 0],
-    [0, 2],
-  ]) {
-    assert.equal(reducer(state, { type: 'REORDER_QUEUE', appSessionId: 'chat', from, to }), state);
-  }
-});

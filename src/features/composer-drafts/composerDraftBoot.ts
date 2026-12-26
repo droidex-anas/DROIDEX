@@ -5,7 +5,7 @@ import { composerDraftHydrationMarks, type ComposerDraftHydrationMarks } from '.
 import { loadComposerDrafts } from './composerDraftStorage';
 import type { ComposerDraft, ComposerDraftPatch, ComposerDrafts } from './composerDrafts';
 
-export function mergeHydratedComposerDrafts(
+function mergeHydratedComposerDrafts(
   current: ComposerDrafts,
   persisted: ComposerDrafts,
   marks: ComposerDraftHydrationMarks,

@@ -5,6 +5,7 @@ import {
   saveCompactionTokenLimitPerModel,
 } from '../lib/compactionSettings';
 import { mergePendingModelSettings, type PendingModelSettings } from '../lib/pendingModelSettings';
+import { withoutKey } from '../lib/records';
 import { reuseUnchangedStatuses } from '../features/providers/providerIdentity';
 import {
   PROVIDER_KINDS,
@@ -15,10 +16,9 @@ import {
   type ProviderKind,
   type ProviderStatus,
   type ProviderUsage,
-  type ReasoningEffort,
   type SkillInfo,
 } from '@droidex/protocol';
-import { sanitizeAgentConfig, type HarnessModel, type MissionRole } from './persistedUiPreferences';
+import type { HarnessModel } from './persistedUiPreferences';
 import type { Action, AppState } from './useStore';
 
 export type AgentSettingsAction =
@@ -35,8 +35,6 @@ export type AgentSettingsAction =
   | { type: 'FACTORY_DEFAULTS'; defaults: FactoryDefaultSettings }
   // Fields left out keep what the harness had; an explicit undefined clears one.
   | { type: 'SET_HARNESS_MODEL'; provider: ProviderKind; model: HarnessModel }
-  | { type: 'SET_AGENT_MODEL'; agent: MissionRole; modelId?: string }
-  | { type: 'SET_AGENT_REASONING'; agent: MissionRole; reasoning: ReasoningEffort | undefined }
   | { type: 'SET_COMPACTION_MODEL_GLOBAL'; compactionModel: string }
   | { type: 'SET_COMPACTION_TOKEN_LIMIT_GLOBAL'; limit?: number }
   | { type: 'SET_COMPACTION_TOKEN_LIMIT_FOR_MODEL'; modelId: string; limit?: number }
@@ -68,11 +66,7 @@ export type AgentSettingsAction =
 export function reduceAgentSettings(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'MODELS_LIST':
-      return {
-        ...state,
-        models: action.models,
-        agentConfig: sanitizeAgentConfig(state.agentConfig, action.models),
-      };
+      return { ...state, models: action.models };
 
     case 'PROVIDER_STATUSES': {
       const providerStatuses = reuseUnchangedStatuses(state.providerStatuses, action.statuses);
@@ -115,24 +109,6 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
       };
 
     case 'FACTORY_DEFAULTS': {
-      const next = sanitizeAgentConfig(
-        {
-          worker: {
-            modelId: state.agentConfig.worker.modelId ?? action.defaults.workerModelId,
-            reasoning: state.agentConfig.worker.modelId
-              ? state.agentConfig.worker.reasoning
-              : (action.defaults.workerReasoningEffort ?? state.agentConfig.worker.reasoning),
-          },
-          validator: {
-            modelId: state.agentConfig.validator.modelId ?? action.defaults.validatorModelId,
-            reasoning: state.agentConfig.validator.modelId
-              ? state.agentConfig.validator.reasoning
-              : (action.defaults.validatorReasoningEffort ?? state.agentConfig.validator.reasoning),
-          },
-        },
-        state.models,
-      );
-
       // Seed Factory defaults only before local compaction settings exist. An
       // explicit clear stores an empty local value and must not resurrect
       // Factory's old per-model/default threshold on the next defaults event.
@@ -140,7 +116,6 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
 
       return {
         ...state,
-        agentConfig: next,
         ...compactionDefaults,
         compactionSettingsRev: state.compactionSettingsRev + 1,
       };
@@ -152,24 +127,6 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
         harnessModels: {
           ...state.harnessModels,
           [action.provider]: { ...state.harnessModels[action.provider], ...action.model },
-        },
-      };
-
-    case 'SET_AGENT_MODEL':
-      return {
-        ...state,
-        agentConfig: {
-          ...state.agentConfig,
-          [action.agent]: { ...state.agentConfig[action.agent], modelId: action.modelId },
-        },
-      };
-
-    case 'SET_AGENT_REASONING':
-      return {
-        ...state,
-        agentConfig: {
-          ...state.agentConfig,
-          [action.agent]: { ...state.agentConfig[action.agent], reasoning: action.reasoning },
         },
       };
 
@@ -224,9 +181,7 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
       if (state.pendingAutonomy[action.appSessionId]?.requestId !== action.requestId) return state;
       return {
         ...state,
-        pendingAutonomy: Object.fromEntries(
-          Object.entries(state.pendingAutonomy).filter(([id]) => id !== action.appSessionId),
-        ),
+        pendingAutonomy: withoutKey(state.pendingAutonomy, action.appSessionId),
       };
     }
 
@@ -276,9 +231,7 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
         return state;
       return {
         ...state,
-        pendingModelUpdates: Object.fromEntries(
-          Object.entries(state.pendingModelUpdates).filter(([id]) => id !== action.appSessionId),
-        ),
+        pendingModelUpdates: withoutKey(state.pendingModelUpdates, action.appSessionId),
       };
     }
 

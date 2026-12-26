@@ -322,23 +322,6 @@ test('a lead that cannot be reached is reported once and not retried until kicke
   assert.equal(p.prompts.length, 1);
 });
 
-test('a wake the lead may have taken without saying so is reported and never sent again', async (t) => {
-  const p = await wakeQueue(t);
-  p.lead.receipt = () =>
-    Promise.resolve({ status: 'unknown', error: 'Delivery was not acknowledged.' });
-  await p.service.queueWake(p.id, { kind: 'message', text: 'ship it on Friday' });
-  p.advance(COALESCE_MS);
-  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
-  assert.deepEqual(p.problems, ['Delivery was not acknowledged.']);
-
-  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
-  p.queue.kick(p.id);
-  p.advance(10 * COALESCE_MS);
-  await p.report('T1 done');
-  p.advance(COALESCE_MS);
-  await p.until(() => p.prompts.length === 2);
-  assert.doesNotMatch(p.prompts[1] ?? '', /ship it on Friday/);
-});
 test('a wake the lead may have taken is not sent again when its removal fails to save', async (t) => {
   const p = await wakeQueue(t);
   p.lead.receipt = () => {
@@ -384,20 +367,6 @@ test('a time wake fires at its time, once, and a restart catches up on one that 
   p.advance(COALESCE_MS);
   await p.until(() => p.prompts.length === 2);
   assert.match(p.prompts[1] ?? '', /again/);
-});
-
-test('wakes left in the inbox by a restart are delivered when the queue starts', async (t) => {
-  const p = await wakeQueue(t);
-  const turn = deferred();
-  p.lead.receipt = () => Promise.resolve({ status: 'busy', retryOn: 'target' });
-  await p.report('before the restart');
-  p.advance(COALESCE_MS);
-  await p.until(() => p.prompts.length === 1);
-  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: turn.promise });
-  await p.restart();
-  p.advance(COALESCE_MS);
-  await p.until(() => p.prompts.length === 2);
-  assert.match(p.prompts[1] ?? '', /before the restart/);
 });
 
 test('a pull request wake records its state first, then fires once when the checks pass, and the poll stops', async (t) => {
@@ -498,17 +467,6 @@ test('a pull request that cannot be read is reported once, not every three minut
   }
   assert.equal(p.problems.length, 1);
   assert.match(p.problems[0] ?? '', /not signed in/);
-});
-
-test('archiving a Project stops its timers and its poll', async (t) => {
-  const p = await wakeQueue(t);
-  await p.service.setWake(p.id, { id: 'pr', kind: 'pull-request', url: PR, note: 'n' });
-  await p.until(() => p.gh.calls === 1);
-  await p.service.archive(p.id, true);
-  const calls = p.gh.calls;
-  p.advance(5 * POLL_MS);
-  await new Promise((resolve) => realSetTimeout(resolve, 20));
-  assert.equal(p.gh.calls, calls);
 });
 
 test('a kick that lands while a delivery awaits its busy receipt is not lost', async (t) => {

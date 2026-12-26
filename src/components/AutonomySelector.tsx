@@ -37,7 +37,6 @@ export default function AutonomySelector({
   value,
   provider,
   pending = false,
-  disabled = false,
   onSelect,
   placement,
 }: {
@@ -46,7 +45,6 @@ export default function AutonomySelector({
   /** The chat's harness, so the chosen mode can say what it means there. */
   provider?: ProviderKind;
   pending?: boolean;
-  disabled?: boolean;
   onSelect: (level: Autonomy) => void;
   placement?: Placement;
 }) {
@@ -69,7 +67,6 @@ export default function AutonomySelector({
     choose(level);
   };
 
-  const inactive = disabled || pending;
   const title = pending
     ? 'Updating autonomy…'
     : `${AUTONOMY_LABELS[value]} — ${AUTONOMY_DESCRIPTIONS[value]}`;
@@ -83,14 +80,14 @@ export default function AutonomySelector({
         onClick={() => {
           setOpen((v) => !v);
         }}
-        disabled={inactive}
+        disabled={pending}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-busy={pending}
         aria-label={`Autonomy: ${AUTONOMY_LABELS[value]}`}
         title={title}
       >
-        <span className={cn('truncate', !inactive && levelTone(value))}>
+        <span className={cn('truncate', !pending && levelTone(value))}>
           {AUTONOMY_LABELS[value]}
         </span>
       </Chip>

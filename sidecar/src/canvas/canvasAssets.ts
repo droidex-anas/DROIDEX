@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod/v3';
 import { canvasError, CanvasCommandError, EXPIRED_TURN } from './canvasError.js';
 import { sanitiseSvg } from './canvasSvg.js';
+import { hasCode, writeNewFile } from './fileSystem.js';
 import type { OwnedAsset } from '@droidex/protocol';
 import { canvasIdentifierSchema } from './schema.js';
 
@@ -168,7 +169,7 @@ export async function saveImageIn(
     try {
       await mkdir(assets);
     } catch (error) {
-      if (!isCode(error, 'EEXIST')) throw error;
+      if (!hasCode(error, 'EEXIST')) throw error;
     }
     const assetsInfo = await lstat(assets);
     if (!assetsInfo.isDirectory() || assetsInfo.isSymbolicLink())
@@ -193,18 +194,8 @@ export async function saveImageIn(
         await existing.close();
       }
     } catch (error) {
-      if (!isCode(error, 'ENOENT')) throw error;
-      const file = await open(
-        temporary,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
-      );
-      try {
-        await file.writeFile(bytes);
-        await file.sync();
-      } finally {
-        await file.close();
-      }
+      if (!hasCode(error, 'ENOENT')) throw error;
+      await writeNewFile(temporary, bytes);
       await rename(temporary, target);
     }
 
@@ -237,7 +228,7 @@ export async function listCanvasAssets(root: string, canvasId: string): Promise<
     try {
       directoryInfo = await lstat(directory);
     } catch (error) {
-      if (isCode(error, 'ENOENT')) return [];
+      if (hasCode(error, 'ENOENT')) return [];
       throw error;
     }
     if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink())
@@ -278,7 +269,7 @@ export async function readImageIn(owner: string, assetId: string): Promise<Owned
     }
     return await readImage(directory, assetId);
   } catch (error) {
-    if (isCode(error, 'ENOENT')) throw canvasError('not_found', MISSING_ASSET);
+    if (hasCode(error, 'ENOENT')) throw canvasError('not_found', MISSING_ASSET);
     if (error instanceof CanvasCommandError) throw error;
     throw canvasError('storage_failed', DAMAGED_ASSET);
   }
@@ -312,22 +303,12 @@ async function saveAssetMetadata(
       throw canvasError('storage_failed', DAMAGED_ASSET);
     return;
   } catch (error) {
-    if (!isCode(error, 'ENOENT')) throw error;
+    if (!hasCode(error, 'ENOENT')) throw error;
   }
 
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
-    const file = await open(
-      temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    );
-    try {
-      await file.writeFile(`${JSON.stringify(asset)}\n`);
-      await file.sync();
-    } finally {
-      await file.close();
-    }
+    await writeNewFile(temporary, `${JSON.stringify(asset)}\n`);
     if (!isWanted()) throw canvasError('scope_expired', EXPIRED_TURN);
     await rename(temporary, target);
   } finally {
@@ -361,10 +342,6 @@ async function syncDirectory(directory: string): Promise<void> {
   } finally {
     await handle.close();
   }
-}
-
-function isCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
 export function imageMediaType(

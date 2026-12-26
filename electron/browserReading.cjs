@@ -486,7 +486,6 @@ function ancestorsOf(lines, index) {
   return chain;
 }
 
-// Shoelace area, so a rotated element still counts as visible.
 function centreOf(quad) {
   return {
     x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4,
@@ -499,6 +498,7 @@ function centrePixelOf(quad) {
   return { x: Math.round(x), y: Math.round(y) };
 }
 
+// Shoelace area, so a rotated element still counts as visible.
 function quadArea(quad) {
   let twice = 0;
   for (let i = 0; i < 8; i += 2) {

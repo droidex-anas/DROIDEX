@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 
+import { DroidInteractionMode } from '@factory/droid-sdk/node';
+
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import type { DroidProfile, Autonomy } from '@droidex/protocol';
@@ -65,8 +67,12 @@ export class DroidProvider implements Provider {
     const extraEnv = botEnv ? { ...launchEnv, ...botEnv } : launchEnv;
     const autonomy = droidBotAutonomy(botTools, asked);
     const gated = asksFirst({ projectRole, botTools });
-    const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
     const guidance = sessionGuidance(sessionPurpose, appDesignSystem, projectRole);
+    const append = droidSessionAppend(
+      sessionPurpose === 'design' ? guidance : undefined,
+      systemPromptAppend,
+      extraEnv?.DROIDEX_OUTPUTS,
+    );
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
     // can ask for permission before the session exists, so the handlers read its
     // autonomy lazily from this holder.
@@ -86,16 +92,7 @@ export class DroidProvider implements Provider {
       mcpServers,
       // Design's guidance and Library memory append ride the process, which every
       // load passes again; a chat's guidance is kept with the session.
-      ...(() => {
-        const trimmedAppend = sessionAppend;
-        const combined = [
-          guidance && sessionPurpose === 'design' ? guidance : undefined,
-          trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
-        ]
-          .filter(Boolean)
-          .join('\n\n');
-        return combined ? { systemPromptAppend: combined } : {};
-      })(),
+      ...(append && { systemPromptAppend: append }),
       ...(guidance && sessionPurpose !== 'design' ? { systemPrompt: guidance } : {}),
       ...droidLaunch,
       droidProfile,
@@ -111,8 +108,6 @@ export class DroidProvider implements Provider {
           droidLaunch?.compactionModel === 'current-model'
             ? undefined
             : droidLaunch?.compactionModel,
-          droidLaunch?.workerModelId,
-          droidLaunch?.validatorModelId,
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
@@ -158,7 +153,11 @@ export class DroidProvider implements Provider {
     const extraEnv = botEnv ? { ...launchEnv, ...botEnv } : launchEnv;
     const autonomy = droidBotAutonomy(botTools, asked);
     const gated = asksFirst({ projectRole, botTools });
-    const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
+    const append = droidSessionAppend(
+      sessionPurpose === 'design' ? DESIGN_SESSION_GUIDANCE : undefined,
+      systemPromptAppend,
+      extraEnv?.DROIDEX_OUTPUTS,
+    );
     // Droid resumes by session id, so the generic resume handle is not needed.
     let providerSession: DroidProviderSession | undefined = undefined;
     const ref = {
@@ -170,16 +169,7 @@ export class DroidProvider implements Provider {
     const session = await this.runtime.loadSession(providerSessionId, {
       cwd,
       mcpServers,
-      ...(() => {
-        const trimmedAppend = sessionAppend;
-        const combined = [
-          sessionPurpose === 'design' ? DESIGN_SESSION_GUIDANCE : undefined,
-          trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
-        ]
-          .filter(Boolean)
-          .join('\n\n');
-        return combined ? { systemPromptAppend: combined } : {};
-      })(),
+      ...(append && { systemPromptAppend: append }),
       droidProfile,
       extraEnv,
       ...(botEnv && { fencedFolder: cwd }),
@@ -201,6 +191,10 @@ export class DroidProvider implements Provider {
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
+      // Mission Control is gone, so an old mission carries on as an ordinary chat.
+      const mode = session.initResult.settings.interactionMode;
+      if (mode && mode !== DroidInteractionMode.Auto && mode !== DroidInteractionMode.Spec)
+        await providerSession.setInteractionMode('auto');
       if (botEnv) await containDroidBotSession(session, botTools);
       else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);
@@ -314,8 +308,13 @@ function storedMessageId(line: string): string | undefined {
   }
 }
 
-function droidSessionAppend(systemPromptAppend?: string, outputsDir?: string): string {
+function droidSessionAppend(
+  designGuidance?: string,
+  systemPromptAppend?: string,
+  outputsDir?: string,
+): string {
   return [
+    designGuidance,
     systemPromptAppend?.trim(),
     outputsDir &&
       `Save final deliverables under ${JSON.stringify(outputsDir)} for DROIDEX Library capture.`,

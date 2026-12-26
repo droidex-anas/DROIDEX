@@ -189,20 +189,6 @@ export default {
           'var(--font-size-code-sm)',
           { lineHeight: 'var(--line-height-code-sm)', letterSpacing: '0px', fontWeight: '400' },
         ],
-        // Temporary Mission Control density exception, documented in
-        // docs/design-system/rules.md. The aliases are size-only so browser-normal
-        // line height stays pixel-identical where the legacy markup did not set
-        // one; explicit line-height cases use the semantic type styles above.
-        'mission-meta': 'var(--font-size-caption)',
-        'mission-label': 'var(--font-size-label)',
-        'mission-body': 'var(--font-size-body)',
-        'mission-title': 'var(--font-size-body-lg)',
-        'mission-detail': 'var(--font-size-subheading)',
-      },
-      letterSpacing: {
-        // Mission panel headers and the collapsed rail's vertical label.
-        panel: '0.09em',
-        rail: '0.15em',
       },
       spacing: {
         // Optically centres spec-list bullets on their first line.
@@ -218,8 +204,6 @@ export default {
         'context-panel': '312px',
         'chat-card': '360px',
         'pr-inbox': '360px',
-        'mission-rail': '248px',
-        'mission-context': '272px',
       },
       // Dialog and palette widths (rules.md "Sizes"), for ui/Dialog and
       // PaletteShell, the transcript's reading column and the composer that

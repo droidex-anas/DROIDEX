@@ -69,10 +69,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return { type: 'SESSION_PROCESSES', appSessionId: ev.appSessionId, processes: ev.processes };
     case 'sessions.processes':
       return { type: 'SESSIONS_PROCESSES', processes: ev.processes };
-    case 'mission.features':
-      return { type: 'SESSION_FEATURES', appSessionId: ev.appSessionId, features: ev.features };
-    case 'mission.progress':
-      return { type: 'SESSION_PROGRESS', appSessionId: ev.appSessionId, entries: ev.entries };
     case 'session.child':
       return {
         type: 'SESSION_CHILD',
@@ -80,29 +76,11 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         runtimeAvailable: ev.runtimeAvailable,
         runtimeGeneration: ev.runtimeGeneration,
       };
-    case 'child.updated':
-      return ev.access === 'ready'
-        ? {
-            type: 'CHILD_UPDATED',
-            parentAppSessionId: ev.parentAppSessionId,
-            childSessionId: ev.childSessionId,
-            requestId: ev.requestId,
-            access: 'ready',
-            runtimeGeneration: ev.runtimeGeneration,
-          }
-        : {
-            type: 'CHILD_UPDATED',
-            parentAppSessionId: ev.parentAppSessionId,
-            childSessionId: ev.childSessionId,
-            requestId: ev.requestId,
-            access: 'history',
-          };
     case 'child.error':
       return {
         type: 'CHILD_ERROR',
         parentAppSessionId: ev.parentAppSessionId,
         childSessionId: ev.childSessionId,
-        requestId: ev.requestId,
         operation: ev.operation,
         message: ev.message,
       };
@@ -174,7 +152,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         type: 'SESSION_HISTORY',
         appSessionId: ev.appSessionId,
         childSessionId: ev.childSessionId,
-        progress: ev.progress,
         transcripts: ev.transcripts,
         childSessions: ev.childSessions,
         pullRequestUpdates: ev.pullRequestUpdates,

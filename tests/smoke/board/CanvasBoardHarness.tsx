@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import Toaster from '../../../src/components/ui/Toaster';
 import type {
-  Annotation,
-  AnnotateCanvasInput,
   EditElementInput,
   ElementEdited,
   LayerChange,
@@ -37,12 +35,7 @@ import {
 } from '../../../src/features/canvas/boardOnScreen';
 import { CanvasColumnTabs } from '../../../src/features/canvas/CanvasColumnTabs';
 import { CanvasBoard, type CanvasBoardHandle } from '../../../src/features/canvas/CanvasBoard';
-import {
-  NO_LANDED_WRITES,
-  NO_PRESENCE,
-  type CanvasPresence,
-  type LandedWrites,
-} from '../../../src/features/canvas/canvasPresence';
+import { NO_PRESENCE } from '../../../src/features/canvas/canvasPresence';
 import {
   picksElements,
   reduceBoardInteraction,
@@ -72,10 +65,7 @@ import type { BoardAdd } from '../../../src/features/canvas/palette/useAddToBoar
 import { PreviewRuns } from '../../../src/features/canvas/previewRuns';
 import { useElementEditor } from '../../../src/features/canvas/useElementEditor';
 import type { FrameActions } from '../../../src/features/canvas/FrameToolbar';
-import {
-  elementVariantPrompt,
-  type VariantChoice,
-} from '../../../src/features/canvas/variantRequests';
+import { type VariantChoice } from '../../../src/features/canvas/variantRequests';
 import { variantSetSource, VariantSets } from '../../../src/features/canvas/variantSets';
 import {
   elementPins,
@@ -98,10 +88,6 @@ import '../../../src/features/canvas/canvasPresence.css';
 
 interface BoardHarness {
   calls: ArrangeFramesInput[];
-  annotateCalls: AnnotateCanvasInput[];
-  /** Saves one annotate the way the sidecar does and reports it on the feed. */
-  answerAnnotate: (index: number) => void;
-  refuseAnnotate: (index: number) => void;
   publish: (designId: string, rect: FrameRect, layoutVersion: number) => void;
   reject: (index: number) => void;
   resolve: (index: number) => void;
@@ -110,27 +96,6 @@ interface BoardHarness {
   focusFrame: (frameId: string) => void;
   select: (designIds: string[]) => void;
   interaction: () => BoardInteraction;
-  previewClicks: string[];
-  buildReady: () => void;
-  /** The agents at work finish: their frames' designs land and they leave. */
-  finishWork: () => void;
-  /**
-   * The write of the agent on a frame lands as `rev_landed`, built, rewriting
-   * the title `?edit=1` maps, and its result names that revision.
-   */
-  landWrite: (designId: string) => void;
-  /** The user's own edit lands as `rev_landed`, the same source, with no agent's result. */
-  editByUser: (designId: string) => void;
-  /** Source reads wait until released; releasing answers them and says how many there were. */
-  holdSourceReads: () => void;
-  releaseSourceReads: () => number;
-  /** A frame leaves the board, and comes back as it was. */
-  takeOff: (designId: string) => void;
-  putBack: (designId: string) => void;
-  /** The agents' calls end and they leave, their frames as they are. */
-  leave: () => void;
-  /** The agents start new calls on the frames they opened on. */
-  returnToWork: () => void;
   /** A frame joins the open board, the way an agent's create lands. */
   arrive: (designId?: string, rect?: FrameRect) => void;
   /** The pane narrows or widens around the board. */
@@ -138,8 +103,6 @@ interface BoardHarness {
   /** Closes the source drawer the way the workspace does, focus included. */
   closeSource: () => void;
   editCalls: EditElementInput[];
-  /** What Design's quick prompt handed the chat's composer. */
-  seeds: { text: string; send: boolean }[];
   /**
    * Answers one edit with the revision it wrote, and builds that revision. A
    * layer's edit lands on `landed`, or else on its own row.
@@ -151,11 +114,8 @@ interface BoardHarness {
   removeCalls: RemoveFramesInput[];
   /** Removes one delete's frames the way the sidecar does, answering `undo_<index>`. */
   answerRemove: (index: number) => void;
-  undoCalls: UndoRemovalInput[];
   /** Puts the frames that Undo names back. */
   answerUndo: (index: number) => void;
-  /** Refuses one Undo because another frame now sits there. */
-  refuseUndo: (index: number) => void;
   /** The designs whose history the toolbar read, in order. */
   historyReads: string[];
   /** Answers one history read with two revisions: `rev_01` on `rev_00`. */
@@ -177,8 +137,6 @@ interface BoardHarness {
   /** The toolbar's dialogs asked for, as `<kind>:<designId>`. */
   dialogs: string[];
   variantCalls: (VariantChoice & { designId: string })[];
-  /** The words of each request for variants of picked elements. */
-  elementVariantRequests: string[];
   /** Settles one variants request, as its send does. */
   answerVariants: (index: number) => void;
   writeCalls: WriteFilesInput[];
@@ -194,6 +152,7 @@ declare global {
   }
 }
 
+const NO_WRITES = new Map();
 const params = new URLSearchParams(location.search);
 const scheme = params.get('scheme') === 'light' ? 'light' : 'dark';
 const spacing = normalizeUiSpacing(params.get('spacing'));
@@ -226,64 +185,6 @@ for (let index = 0; index < extra; index += 1) {
   });
 }
 
-const stamp = { createdAt: 1, updatedAt: 1 };
-// `?marks=1` opens on a board a user and an agent have already drawn on.
-const SEEDED: Annotation[] = [
-  {
-    id: 'agent-box',
-    color: 'red',
-    kind: 'rect',
-    rect: { x: 90, y: 40, width: 420, height: 320 },
-    author: { kind: 'agent', chatId: 'chat_1' },
-    ...stamp,
-  },
-  {
-    id: 'arrow',
-    color: 'blue',
-    kind: 'line',
-    points: [
-      { x: 520, y: 200 },
-      { x: 640, y: 380 },
-    ],
-    arrowStart: false,
-    arrowEnd: true,
-    author: { kind: 'user' },
-    ...stamp,
-  },
-  {
-    id: 'note',
-    color: 'yellow',
-    kind: 'note',
-    rect: { x: 650, y: 80, width: 260, height: 150 },
-    text: 'Tighten the header spacing and try the warmer accent here.',
-    author: { kind: 'user' },
-    ...stamp,
-  },
-  {
-    id: 'label',
-    color: 'green',
-    kind: 'text',
-    rect: { x: 120, y: 380, width: 240, height: 34 },
-    text: 'Keep this layout',
-    author: { kind: 'agent', chatId: 'chat_1' },
-    ...stamp,
-  },
-  {
-    id: 'scribble',
-    color: 'violet',
-    kind: 'path',
-    points: [
-      { x: 700, y: 640 },
-      { x: 760, y: 620 },
-      { x: 830, y: 650 },
-      { x: 900, y: 625 },
-      { x: 960, y: 655 },
-    ],
-    author: { kind: 'user' },
-    ...stamp,
-  },
-];
-const seeded = params.has('marks') ? SEEDED : [];
 // `?edit=1` maps Design A's source to two elements Edit can pick, in the
 // build's order: by file, then by start; `?paths=1` adds a literal `<path>`.
 const PATH_ELEMENT: SourceElement = {
@@ -403,25 +304,15 @@ function built(revisionId: string): CanvasFrame['build'] {
   };
 }
 
-// `?presence=1` opens with two agents at work: Kairo on Design A, which has no
-// design yet, and Lyra rewriting Design B.
-const working = params.has('presence');
-const PRESENCE: CanvasPresence = working
-  ? new Map([
-      ['a', { agent: { key: 'chat_1', name: 'Kairo', color: 'crimson' }, named: false }],
-      ['b', { agent: { key: 'chat_1/worker_1', name: 'Lyra', color: 'green' }, named: true }],
-    ])
-  : NO_PRESENCE;
-
 const initial: CanvasSnapshot = {
   canvasId: 'cv_board',
   sequence: 1,
-  annotationsVersion: seeded.length,
-  annotations: seeded,
+  annotationsVersion: 0,
+  annotations: [],
   frames: PLACED.map((frame): CanvasFrame => {
     // `?variants=1` makes Design B a variant of Design A that its agent has since changed.
     const isVariant = params.has('variants') && frame.designId === 'b';
-    const placed: CanvasFrame = {
+    return {
       ...frame,
       layoutVersion: 3,
       manifestVersion: 1,
@@ -430,19 +321,13 @@ const initial: CanvasSnapshot = {
       variantOf: isVariant ? 'a' : null,
       seededRevisionId: isVariant ? 'rev_00' : null,
       hidden: false,
-      build: params.has('building') ? { status: 'building', generation: 1 } : built('rev_01'),
+      build: built('rev_01'),
     };
-    if (!working || frame.designId !== 'a') return placed;
-    return { ...placed, revisionId: null, build: { status: 'pending', generation: 0 } };
   }),
 };
 const replies: { resolve: () => void; reject: (error: Error) => void }[] = [];
 const calls: ArrangeFramesInput[] = [];
-const annotateCalls: AnnotateCanvasInput[] = [];
-const annotateReplies: { resolve: () => void; reject: (error: Error) => void }[] = [];
-const previewClicks: string[] = [];
 const editCalls: EditElementInput[] = [];
-const seeds: { text: string; send: boolean }[] = [];
 const editReplies: {
   resolve: (edited: ElementEdited) => void;
   reject: (error: Error) => void;
@@ -504,7 +389,6 @@ const dialogs: string[] = [];
 // `?project=1` opens the real Export to project dialog too, on the page's own `window.droidex`.
 const projectExport: { open: ((frame: CanvasFrame) => void) | null } = { open: null };
 const variantCalls: BoardHarness['variantCalls'] = [];
-const elementVariantRequests: string[] = [];
 const variantReplies: PromiseWithResolvers<void>[] = [];
 const writeCalls: WriteFilesInput[] = [];
 const writeReplies: PromiseWithResolvers<WriteReceipt>[] = [];
@@ -554,17 +438,9 @@ const frameActions: FrameActions = {
         element.designId === frame.designId &&
         element.revisionId === frame.revisionId,
     ),
-  makeVariants: (frame, choice, picks) =>
+  makeVariants: (frame, choice) =>
     variantSets.make('cv_board', frame.designId, () => {
       variantCalls.push({ designId: frame.designId, ...choice });
-      if (picks.length > 0)
-        elementVariantRequests.push(
-          elementVariantPrompt(
-            frame.name,
-            picks.map((pin) => pin.element),
-            choice,
-          ),
-        );
       const reply = Promise.withResolvers<void>();
       variantReplies.push(reply);
       return reply.promise;
@@ -594,27 +470,8 @@ function revision(revisionId: string, sequence: number, author: 'user' | 'agent'
   };
 }
 
-// A landed write's revision has an artifact of its own, so its preview mounts afresh.
-const readArtifact = (_canvasId: string, _designId: string, revisionId: string) =>
-  Promise.resolve({
-    artifactId: (revisionId === 'rev_landed' ? 'b' : 'a').repeat(64),
-    html: '<p>Ready</p>',
-  });
-
-// Every revision's source is the same but `rev_landed`'s, whose title (40 to 90) is new.
-const SOURCE = '-'.repeat(200);
-const sourceReads: { held: boolean; waiting: (() => void)[] } = { held: false, waiting: [] };
-const readSource = (_designId: string, revisionId: string) => {
-  const files = {
-    'main.tsx':
-      revisionId === 'rev_landed'
-        ? `${SOURCE.slice(0, 40)}${'T'.repeat(50)}${SOURCE.slice(90)}`
-        : SOURCE,
-  };
-  if (!sourceReads.held) return Promise.resolve(files);
-  return new Promise<typeof files>((resolve) => sourceReads.waiting.push(() => resolve(files)));
-};
-const takenOff = new Map<string, CanvasFrame>();
+const readArtifact = () => Promise.resolve({ artifactId: 'a'.repeat(64), html: '<p>Ready</p>' });
+const readSource = () => Promise.resolve({ 'main.tsx': '-'.repeat(200) });
 // Stable, so the column offers its slot once rather than on every render.
 const offerSlot = (slot: HTMLDivElement) => offerColumnSlot('chat_1', slot);
 // The harness reads no kit, so the Components tab lists nothing and adds nothing.
@@ -622,8 +479,6 @@ const NO_ADD: BoardAdd = { refusal: null, adding: null, failure: null };
 
 function Harness() {
   const [snapshot, setSnapshot] = useState(initial);
-  const [presence, setPresence] = useState(PRESENCE);
-  const [writes, setWrites] = useState<LandedWrites>(NO_LANDED_WRITES);
   const [interaction, setInteraction] = useState(SELECT_MODE);
   const [width, setWidth] = useState(1000);
   const [sourceOpen, setSourceOpen] = useState<string | null>(null);
@@ -649,7 +504,6 @@ function Harness() {
         <button
           type="button"
           data-harness-preview={frame.designId}
-          onPointerDown={() => previewClicks.push(frame.designId)}
           style={{ width: '100%', height: '100%' }}
         >
           {frame.name} preview
@@ -722,29 +576,6 @@ function Harness() {
   };
   window.boardHarness = {
     calls,
-    annotateCalls,
-    answerAnnotate: (index) => {
-      const { upserts, deletes } = annotateCalls[index];
-      setSnapshot((current) =>
-        apply(current, {
-          canvasId: current.canvasId,
-          sequence: current.sequence + 1,
-          frames: [],
-          builds: [],
-          removedDesignIds: [],
-          annotations: {
-            version: current.annotationsVersion + 1,
-            upserted: upserts.map((draft) => ({ ...draft, author: { kind: 'user' }, ...stamp })),
-            removedIds: deletes,
-          },
-        }),
-      );
-      annotateReplies[index].resolve();
-    },
-    refuseAnnotate: (index) =>
-      annotateReplies[index].reject(
-        new CanvasRequestError('revision_conflict', 'Annotations changed'),
-      ),
     publish: (designId, rect, layoutVersion) => {
       setSnapshot((current) => ({
         ...current,
@@ -778,7 +609,6 @@ function Harness() {
       setInteraction({ mode: 'select', selectedFrameIds: designIds, interactedFrameId: null });
     },
     interaction: () => live.current,
-    previewClicks,
     resize: setWidth,
     closeSource: () => {
       const opener = sourceOpen;
@@ -795,60 +625,7 @@ function Harness() {
         ],
       }));
     },
-    buildReady: () =>
-      setSnapshot((current) => ({
-        ...current,
-        frames: current.frames.map((frame) => ({ ...frame, build: built('rev_01') })),
-      })),
-    finishWork: () => {
-      setSnapshot((current) => ({
-        ...current,
-        sequence: current.sequence + 1,
-        frames: current.frames.map((frame) => ({
-          ...frame,
-          revisionId: 'rev_01',
-          build: built('rev_01'),
-        })),
-      }));
-      setPresence(NO_PRESENCE);
-    },
-    landWrite: (designId) => {
-      window.boardHarness.editByUser(designId);
-      const agentKey = PRESENCE.get(designId)?.agent.key;
-      if (agentKey) setWrites(new Map([[designId, { agentKey, revisionId: 'rev_landed' }]]));
-    },
-    editByUser: (designId) => {
-      const landed = shown.current.frames
-        .filter((frame) => frame.designId === designId)
-        .map((frame) => ({ ...frame, revisionId: 'rev_landed', build: built('rev_landed') }));
-      setSnapshot(apply(shown.current, change(landed, [], landed)));
-    },
-    holdSourceReads: () => {
-      sourceReads.held = true;
-    },
-    releaseSourceReads: () => {
-      const waiting = sourceReads.waiting.splice(0);
-      sourceReads.held = false;
-      for (const answer of waiting) answer();
-      return waiting.length;
-    },
-    takeOff: (designId) => {
-      const leaving = shown.current.frames.find((frame) => frame.designId === designId);
-      if (leaving) takenOff.set(designId, leaving);
-      setSnapshot(apply(shown.current, change([], [designId])));
-    },
-    putBack: (designId) => {
-      const returning = takenOff.get(designId);
-      if (returning) setSnapshot(apply(shown.current, change([returning], [], [returning])));
-    },
-    leave: () => {
-      setPresence(NO_PRESENCE);
-    },
-    returnToWork: () => {
-      setPresence(PRESENCE);
-    },
     editCalls,
-    seeds,
     answerEdit: (index, landed) => {
       const { edit } = editCalls[index];
       const { designId } = 'element' in edit ? edit.element : edit.layer;
@@ -884,17 +661,12 @@ function Harness() {
       setSnapshot(apply(shown.current, change([], designIds)));
       removeReplies[index].resolve(undoId);
     },
-    undoCalls,
     answerUndo: (index) => {
       const frames = removedFrames.get(undoCalls[index].undoId) ?? [];
       const restored = change(frames, [], frames);
       setSnapshot(apply(shown.current, restored));
       undoReplies[index].resolve(restored);
     },
-    refuseUndo: (index) =>
-      undoReplies[index].reject(
-        new CanvasRequestError('layout_conflict', 'Another frame now occupies that location.'),
-      ),
     historyReads,
     answerHistory: (index) =>
       historyReplies[index].resolve([
@@ -936,7 +708,6 @@ function Harness() {
       switchReplies[index].reject(new CanvasRequestError('revision_conflict', 'The head moved.')),
     dialogs,
     variantCalls,
-    elementVariantRequests,
     answerVariants: (index) => {
       variantReplies[index].resolve();
     },
@@ -999,7 +770,7 @@ function Harness() {
                     board={boardArea}
                     frames={snapshot.frames}
                     selectedFrameIds={interaction.selectedFrameIds}
-                    agentWorking={presence.size > 0}
+                    agentWorking={false}
                     elements={elements}
                     onRename={frameActions.rename}
                     onSetHidden={(frame, hidden) => {
@@ -1045,18 +816,13 @@ function Harness() {
             }
             snapshot={snapshot}
             interaction={interaction}
-            presence={presence}
-            writes={writes}
+            presence={NO_PRESENCE}
+            writes={NO_WRITES}
             readSource={readSource}
             onInteractionChange={setInteraction}
             renderPreview={renderPreview}
             onArrangeFrames={arrangeFrames}
-            onAnnotate={(input) => {
-              annotateCalls.push(input);
-              return new Promise<void>((resolve, reject) =>
-                annotateReplies.push({ resolve, reject }),
-              );
-            }}
+            onAnnotate={() => new Promise<void>(() => undefined)}
             runs={runs}
             editor={editor}
             onOpenSource={setSourceOpen}
@@ -1080,7 +846,7 @@ function Harness() {
                     clear: () => {
                       unpinElements('chat_1');
                     },
-                    seed: (text, send) => seeds.push({ text, send }),
+                    seed: () => undefined,
                   }
                 : undefined
             }

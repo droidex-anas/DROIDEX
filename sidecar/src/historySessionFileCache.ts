@@ -194,7 +194,6 @@ export function summarizeSessionFile(
     summary: {
       appSessionId: providerSessionId,
       providerSessionId,
-      missionId: classification.missionId,
       provider,
       ...optionalSessionSummaryFields(
         start,
@@ -256,34 +255,16 @@ function botOwnership(
 
 function classifyStoredSession(
   start: StoredSessionStart,
-): Pick<SessionSummary, 'sessionPurpose' | 'interactionMode' | 'role' | 'missionId'> | null {
+): Pick<SessionSummary, 'sessionPurpose' | 'interactionMode' | 'role'> | null {
   if (start.decompSessionType === 'worker') return null;
   if (start.decompSessionType === 'validator') return null;
   // Factory Task-tool children are never standalone conversations.
   if (start.callingSessionId || start.callingToolUseId) return null;
   const mode = sessionInteractionMode(start);
-  const missionControlId = start.decompMissionId;
-  if (start.decompSessionType === 'orchestrator' || missionControlId) {
-    return {
-      sessionPurpose: 'mission-control',
-      interactionMode: 'agi',
-      role: 'primary',
-      missionId: missionControlId,
-    };
-  }
-  if (mode === 'spec') {
-    return {
-      sessionPurpose: 'chat',
-      interactionMode: 'spec',
-      role: 'primary',
-      missionId: undefined,
-    };
-  }
   return {
     sessionPurpose: 'chat',
-    interactionMode: mode === 'agi' ? 'agi' : 'auto',
+    interactionMode: mode === 'spec' ? 'spec' : 'auto',
     role: 'primary',
-    missionId: undefined,
   };
 }
 

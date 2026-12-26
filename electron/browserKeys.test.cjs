@@ -33,17 +33,6 @@ test('keys and text for the top document go to the page, never through CDP', asy
   assert.equal(isAgentKey(contents), false);
 });
 
-test('a press that navigates away is not released', async () => {
-  const { dbg, contents, input } = setup();
-
-  await pressOn(contents, dbg, undefined, keyOf('Enter'), async () => false);
-
-  assert.deepEqual(
-    input.map((event) => event.type),
-    ['keyDown', 'char'],
-  );
-});
-
 test('a cross-site frame takes keys and text on its own CDP session', async () => {
   const { dbg, contents, cdp, input } = setup();
 

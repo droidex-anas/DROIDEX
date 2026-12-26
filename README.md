@@ -168,9 +168,8 @@ for local overrides.
 | `npm run dev` | Start the frontend dev server |
 | `npm run electron` | Build the sidecar and launch DROIDEX |
 | `npm run build` | Create a production build |
-| `npm run test:changed` | Run the tests your changes reach |
-| `npm run test` | Run app and Electron tests |
-| `npm --prefix sidecar run test` | Run sidecar tests |
+| `npm test` | Run the tests your changes reach |
+| `npm run test:all` | Run every unit test |
 | `npm run typecheck` | Check app TypeScript |
 
 The full list lives in the

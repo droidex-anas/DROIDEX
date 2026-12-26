@@ -135,40 +135,6 @@ test('a complete discovery publishes once and stops', async (t) => {
   assert.deepEqual(published[0].scopes, [{ cwd: '/repo/app', executionCwds: ['/repo/app'] }]);
 });
 
-test('a canonical key change hands off instead of retrying under the stale key', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const canonical: string[][] = [];
-  let loads = 0;
-  const cancel = startWorkspaceDiscovery({
-    workspaceCwds: ['/repo/app/.worktrees/feature', '/plain/folder'],
-    key: JSON.stringify(['/repo/app/.worktrees/feature', '/plain/folder']),
-    startDelayMs: null,
-    retryDelayMs: RETRY_MS,
-    canonicalizeCwd: identityCanonicalize,
-    // Incomplete AND non-canonical: the linked worktree resolves to the main
-    // repository while the plain folder reports nothing, so the loop must hand
-    // off via onCanonicalCwds rather than keep polling under the stale key.
-    loadWorktrees: (cwd) => {
-      loads += 1;
-      return Promise.resolve(cwd === '/repo/app/.worktrees/feature' ? [worktree('/repo/app')] : []);
-    },
-    publish: () => {},
-    onCanonicalCwds: (cwds) => canonical.push(cwds),
-  });
-  try {
-    await finishPass();
-    assert.equal(canonical.length, 1);
-    t.mock.timers.tick(WELL_PAST_RETRY_MS);
-    await finishPass();
-  } finally {
-    cancel();
-  }
-  // One discovery pass (both workspaces loaded once), then the hand-off; no
-  // retry under the stale key.
-  assert.equal(loads, 2);
-  assert.deepEqual(canonical, [['/repo/app', '/plain/folder']]);
-});
-
 test('cancel stops the loop and drops an in-flight pass that later resolves or rejects', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const outcome of ['resolve', 'reject'] as const) {
@@ -180,7 +146,6 @@ test('cancel stops the loop and drops an in-flight pass that later resolves or r
       key: JSON.stringify(['/repo/app']),
       startDelayMs: null,
       retryDelayMs: RETRY_MS,
-      canonicalizeCwd: identityCanonicalize,
       canonicalizeCwd: identityCanonicalize,
       loadWorktrees: () => {
         loads += 1;

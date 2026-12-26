@@ -37,4 +37,4 @@ function loadLoginPath() {
   });
 }
 
-module.exports = { loadLoginPath, mergeLoginPath };
+module.exports = { loadLoginPath };

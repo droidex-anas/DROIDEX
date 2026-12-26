@@ -5,14 +5,14 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { CanvasRequestError, canvasMessage } from './client';
 import {
-  MAX_REVISION_PAGE_SIZE,
+  CANVAS_LIMITS,
   type CanvasFrame,
   type RevisionSummary,
   type SwitchRevisionInput,
 } from '@droidex/protocol';
 
 export interface HistoryClient {
-  /** The newest `MAX_REVISION_PAGE_SIZE` revisions of a design on this canvas. */
+  /** The newest `CANVAS_LIMITS.maxRevisionPageSize` revisions of a design on this canvas. */
   listRevisions: (designId: string) => Promise<RevisionSummary[]>;
   switchRevision: (input: SwitchRevisionInput) => Promise<unknown>;
 }
@@ -37,7 +37,7 @@ export function revisionNumber(list: RevisionList, revisionId: string | null): n
 
 const LOADING: RevisionList = { status: 'loading' };
 
-export const CHANGED_SINCE_READ = 'This frame changed since its versions were read. Pick again.';
+const CHANGED_SINCE_READ = 'This frame changed since its versions were read. Pick again.';
 
 export class FrameHistory {
   private target: HistoryTarget | null = null;
@@ -116,7 +116,11 @@ export class FrameHistory {
     let list: RevisionList;
     try {
       const revisions = await this.client.listRevisions(target.designId);
-      list = { status: 'listed', revisions, complete: revisions.length < MAX_REVISION_PAGE_SIZE };
+      list = {
+        status: 'listed',
+        revisions,
+        complete: revisions.length < CANVAS_LIMITS.maxRevisionPageSize,
+      };
     } catch (error) {
       list = { status: 'failed', message: canvasMessage(error) };
     }

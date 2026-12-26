@@ -1,5 +1,6 @@
 import { isRemoteClient } from '../lib/desktop';
 import type { OpenedFiles } from '../lib/openedFiles';
+import { withoutKey } from '../lib/records';
 import { applyOpenReviewAt, clearReviewFocus, type OpenReviewAtAction } from '../lib/reviewFocus';
 import {
   activateUtilityTab,
@@ -13,7 +14,7 @@ import {
 } from '../lib/utilityPanel';
 import type { BrowserState } from '@droidex/protocol';
 import type { DiffScope } from '../types/vcs';
-import { clearDesignMode, setDesignMode, toggleDesignMode } from './designModeState';
+import { setDesignMode, toggleDesignMode } from './designModeState';
 import type { DiffViewMode } from './persistedUiPreferences';
 import type { AppState } from './useStore';
 
@@ -320,9 +321,7 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
             title: samePage ? shown.title : action.browser.title,
           },
         },
-        browserErrors: Object.fromEntries(
-          Object.entries(state.browserErrors).filter(([id]) => id !== appSessionId),
-        ),
+        browserErrors: withoutKey(state.browserErrors, appSessionId),
       };
     }
 
@@ -363,13 +362,9 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
       // browser closed with its chat's runtime leaves the pane open.
       return {
         ...state,
-        browsers: Object.fromEntries(
-          Object.entries(state.browsers).filter(([id]) => id !== action.appSessionId),
-        ),
-        browserErrors: Object.fromEntries(
-          Object.entries(state.browserErrors).filter(([id]) => id !== action.appSessionId),
-        ),
-        designModes: clearDesignMode(state.designModes, action.appSessionId),
+        browsers: withoutKey(state.browsers, action.appSessionId),
+        browserErrors: withoutKey(state.browserErrors, action.appSessionId),
+        designModes: withoutKey(state.designModes, action.appSessionId),
         utilityPanels: action.keepPane
           ? state.utilityPanels
           : {
@@ -392,9 +387,7 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
       if (!action.appSessionId) return { ...state, browserGlobalError: undefined };
       return {
         ...state,
-        browserErrors: Object.fromEntries(
-          Object.entries(state.browserErrors).filter(([id]) => id !== action.appSessionId),
-        ),
+        browserErrors: withoutKey(state.browserErrors, action.appSessionId),
       };
 
     case 'TOGGLE_DESIGN_MODE':

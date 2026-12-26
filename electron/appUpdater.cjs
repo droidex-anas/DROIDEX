@@ -3,7 +3,6 @@ function createAppUpdater(options) {
   const platform = options.platform || process.platform;
   const arch = options.arch || process.arch;
   const installMode = options.installMode || 'automatic';
-  const fetchText = options.fetchText || defaultFetchText;
   let updater = null;
 
   // electron-updater is a large cold require, and Sparkle/dev builds never use
@@ -26,30 +25,21 @@ function createAppUpdater(options) {
       return updateInfo(current, current, false, platform, arch, installMode);
     }
     try {
+      let latest = '';
       if (installMode === 'sparkle') {
         // This appcast read controls only the sidebar hint. Sparkle still owns
         // update presentation, signature verification, download, and install.
         if (checkOptions.interactive === true) {
           options.sparkleUpdater().checkForUpdates(true, true, false);
         }
-        let latest = '';
         try {
-          latest = parseSparkleVersion(await fetchText(options.sparkleFeedUrl));
+          latest = parseSparkleVersion(await defaultFetchText(options.sparkleFeedUrl));
         } catch (error) {
           options.logError?.('Sparkle appcast check failed', error);
         }
-        return updateInfo(
-          current,
-          latest,
-          compareSemverParts(latest, current) > 0,
-          platform,
-          arch,
-          installMode,
-        );
+      } else {
+        latest = String((await loadUpdater().checkForUpdates())?.updateInfo?.version || current);
       }
-      const latest = String(
-        (await loadUpdater().checkForUpdates())?.updateInfo?.version || current,
-      );
       return updateInfo(
         current,
         latest,
@@ -142,4 +132,4 @@ function compareSemverParts(a, b) {
   return 0;
 }
 
-module.exports = { createAppUpdater, compareSemverParts, parseSparkleVersion, readBoundedText };
+module.exports = { createAppUpdater };

@@ -34,12 +34,9 @@ export default function BrowserCard({
   const dispatch = useStoreDispatch();
   // Open shows the pane of the chat on screen, so only that chat's cards offer it.
   const appSessionId = events.at(0)?.appSessionId;
-  const inActiveChat = useStoreSelector((state) => {
-    const active = state.activeAppSessionId;
-    if (!active) return false;
-    const key = active in state.sessions ? state.sessions[active].appSessionId : active;
-    return key === appSessionId;
-  });
+  const inActiveChat = useStoreSelector(
+    (state) => appSessionId !== undefined && state.activeAppSessionId === appSessionId,
+  );
   const browser = useStoreSelector((state) =>
     appSessionId && appSessionId in state.browsers ? state.browsers[appSessionId] : undefined,
   );

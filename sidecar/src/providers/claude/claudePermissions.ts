@@ -290,7 +290,6 @@ const CONFIRMATION_TYPES: Record<PermissionKind, string> = {
   apply_patch: 'apply_patch',
   mcp: 'mcp_tool',
   spec: 'exit_spec_mode',
-  mission_plan: 'propose_mission',
   other: 'other',
 };
 

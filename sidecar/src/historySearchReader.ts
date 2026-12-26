@@ -72,9 +72,7 @@ export class HistorySearchReader {
     const matchQuery = buildTrigramMatchQuery(queryLower);
     if (!matchQuery) return [];
     const rows = this.matchesSince(matchQuery, minTs);
-    const grouped = this.collectMatches(rows, queryLower, new Set(hidden), isStale);
-    if (!grouped) return [];
-    return formatSearchResults(grouped);
+    return formatSearchResults(this.collectMatches(rows, queryLower, new Set(hidden)));
   }
 
   /** The chat a stored transcript belongs to, when DROIDEX has a record of it. */
@@ -92,14 +90,12 @@ export class HistorySearchReader {
     rows: Iterable<unknown>,
     queryLower: string,
     hidden: ReadonlySet<string>,
-    isStale?: () => boolean,
-  ): Map<string, GroupedSearchResult> | null {
+  ): Map<string, GroupedSearchResult> {
     const identities = this.currentCanonicalIdentities();
     const grouped = new Map<string, GroupedSearchResult>();
     const finishedProviders = new Set<string>();
     let activeProvider: string | null = null;
     for (const rawRow of rows) {
-      if (isStale?.()) return null;
       const parsed = isRecord(rawRow) ? parseSearchMatchHeader(rawRow) : null;
       if (!parsed) continue;
       if (

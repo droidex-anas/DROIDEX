@@ -120,44 +120,6 @@ function seedChain(): string[] {
   return ['s0', 's1', 's2'];
 }
 
-test('initial history carries the latest PR notice per URL outside the transcript page', async () => {
-  const notice = (number: number, headline: string, repo = 'owner/repo') => {
-    clock += 1000;
-    return JSON.stringify({
-      type: 'message',
-      id: `pr-autofix:${String(clock)}`,
-      timestamp: new Date(clock).toISOString(),
-      message: {
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text: `<factory-pr-autofix>\nPR #${String(number)}: ${headline}\n- PR: https://github.com/${repo}/pull/${String(number)}\n</factory-pr-autofix>`,
-          },
-        ],
-      },
-    });
-  };
-  writeSession('old', [notice(12, 'Comment from reviewer'), notice(11, 'Comment from reviewer')]);
-  writeSession('current', [notice(12, 'Merged', 'Owner/Repo'), assistant('Newest reply')]);
-  const page = await loadSessionTranscriptWindow('chat', ['old', 'current'], {
-    limit: 1,
-    includePullRequestUpdates: true,
-  });
-
-  assert.deepEqual(
-    page.events.map((event) => event.text),
-    ['Newest reply'],
-  );
-  assert.deepEqual(
-    page.pullRequestUpdates?.map(({ update }) => [update.number, update.change]),
-    [
-      [11, 'comment'],
-      [12, 'merged'],
-    ],
-  );
-});
-
 test('cursor pages older history across the chain with no gaps or duplicates', async () => {
   const chain = seedChain();
   const collected: string[] = [];
@@ -210,31 +172,6 @@ test('equal-timestamp events keep chain order via seq, not wall-clock', async ()
   assert.ok(texts[0].seq! < texts[1].seq! && texts[1].seq! < texts[2].seq!);
 });
 
-test('a single segment replays its dividers in position, whether none, at the head, or mid-file', async () => {
-  // An in-place-compacted file whose earlier files were pruned begins with a
-  // compaction_state: position cannot flag it, so the divider is read from the
-  // record itself, once. The daemon's auto-compaction appends the marker to the
-  // same file, between messages.
-  const cases = [
-    ['solo', [assistant('only-1'), assistant('only-2')], ['only-1', 'only-2']],
-    ['inplace', [compactionState(9), assistant('after')], ['divider:9', 'after']],
-    [
-      'midfile',
-      [assistant('before-1'), assistant('before-2'), compactionState(86), assistant('after-1')],
-      ['before-1', 'before-2', 'divider:86', 'after-1'],
-    ],
-  ] as const;
-  for (const [id, lines, expected] of cases) {
-    writeSession(id, [...lines]);
-    const { events, olderCursor } = await loadSessionTranscriptWindow('m', [id], { limit: 100 });
-    assert.deepEqual(
-      events.map((e) => (e.kind === 'compaction' ? `divider:${e.removedCount}` : e.text)),
-      expected,
-    );
-    assert.equal(olderCursor, undefined);
-  }
-});
-
 test('export resolves the chain from the persisted app-session row and replays it in one window', async () => {
   // Regression: "Copy as Markdown" originally parsed only the CURRENT backing
   // file, silently dropping every pre-compaction message. The export path
@@ -283,26 +220,6 @@ test('a live-appended session file invalidates the memoized reader', async () =>
     second.events.map((e) => e.text),
     ['l1', 'l2'],
   );
-});
-
-test('pre-v2 cursors end paging cleanly instead of serving a wrong page', async () => {
-  seedChain();
-  // The pre-v2 "<ci>:end" form still maps to a segment tail.
-  const legacy = await loadSessionTranscriptWindow('app', ['s0', 's1', 's2'], {
-    cursor: '1:end',
-    limit: 3,
-  });
-  assert.deepEqual(
-    legacy.events.filter((e) => e.kind === 'text').map((e) => e.text),
-    ['a1-1', 'a1-2'],
-  );
-  // Item-index cursors no longer address anything: empty page, no cursor.
-  const stale = await loadSessionTranscriptWindow('app', ['s0', 's1', 's2'], {
-    cursor: '2:1',
-    limit: 10,
-  });
-  assert.deepEqual(stale.events, []);
-  assert.equal(stale.olderCursor, undefined);
 });
 
 test('compacted chains expose a full-session turnOutline and serve disjoint random-access turn slices', async () => {

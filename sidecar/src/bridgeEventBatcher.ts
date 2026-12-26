@@ -4,8 +4,8 @@ import type { SequencedServerEvent, ServerEvent, ServerEventBatch } from '@droid
 
 const DEFAULT_BATCH_WINDOW_MS = 16;
 const DEFAULT_PRESSURED_BATCH_WINDOW_MS = 32;
-const DEFAULT_MAX_PENDING_EVENTS = 512;
-const DEFAULT_MAX_PENDING_ESTIMATED_BYTES = 512 * 1024;
+const MAX_PENDING_EVENTS = 512;
+const MAX_PENDING_ESTIMATED_BYTES = 512 * 1024;
 const IMMEDIATE_EVENT_TYPES = new Set<ServerEvent['type']>([
   'connection',
   'runtime.updated',
@@ -69,8 +69,6 @@ export interface BridgeEventBatcherOptions<Timer = ReturnType<typeof setTimeout>
   generation?: string;
   batchWindowMs?: number;
   pressuredBatchWindowMs?: number;
-  maxPendingEvents?: number;
-  maxPendingEstimatedBytes?: number;
   isUnderPressure?: () => boolean;
   now?: () => number;
   schedule?: (callback: () => void, delayMs: number) => Timer;
@@ -86,8 +84,6 @@ export class BridgeEventBatcher<Timer = ReturnType<typeof setTimeout>> {
   private readonly sendBatch: BridgeEventBatcherOptions<Timer>['sendBatch'];
   private readonly batchWindowMs: number;
   private readonly pressuredBatchWindowMs: number;
-  private readonly maxPendingEvents: number;
-  private readonly maxPendingEstimatedBytes: number;
   private readonly isUnderPressure: () => boolean;
   private readonly now: () => number;
   private readonly schedule: (callback: () => void, delayMs: number) => Timer;
@@ -112,9 +108,6 @@ export class BridgeEventBatcher<Timer = ReturnType<typeof setTimeout>> {
     this.batchWindowMs = options.batchWindowMs ?? DEFAULT_BATCH_WINDOW_MS;
     this.pressuredBatchWindowMs =
       options.pressuredBatchWindowMs ?? DEFAULT_PRESSURED_BATCH_WINDOW_MS;
-    this.maxPendingEvents = options.maxPendingEvents ?? DEFAULT_MAX_PENDING_EVENTS;
-    this.maxPendingEstimatedBytes =
-      options.maxPendingEstimatedBytes ?? DEFAULT_MAX_PENDING_ESTIMATED_BYTES;
     this.isUnderPressure = options.isUnderPressure ?? (() => false);
     this.now = options.now ?? performance.now.bind(performance);
     this.schedule =
@@ -185,8 +178,8 @@ export class BridgeEventBatcher<Timer = ReturnType<typeof setTimeout>> {
     }
 
     if (
-      this.pendingLogicalEvents >= this.maxPendingEvents ||
-      this.pendingEstimatedBytes >= this.maxPendingEstimatedBytes
+      this.pendingLogicalEvents >= MAX_PENDING_EVENTS ||
+      this.pendingEstimatedBytes >= MAX_PENDING_ESTIMATED_BYTES
     ) {
       this.flush();
       return seq;

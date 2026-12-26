@@ -9,7 +9,7 @@ import { mainRowLeadPx, revealActiveTab, scrollTabsSideways } from '../../featur
 import { PaneResizeHandle } from './PaneResizeHandle';
 import { UtilityToolGrid, UtilityToolMenu } from './UtilityToolPicker';
 import { UtilityTabChip } from './UtilityTabChip';
-import { UTILITY_TOOL_OPTIONS } from './utilityToolOptions';
+import { PICKER_TOOLS } from './utilityToolOptions';
 
 const LazyUtilityHome = lazy(async () => ({
   default: (await import('./UtilityHome')).UtilityHome,
@@ -62,7 +62,7 @@ export function UtilityPane({
   const leadPx = expanded && !header && rowLeadPx !== null ? rowLeadPx : undefined;
   const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? null;
   const openSingletons = new Set(panel.tabs.map((tab) => tab.tool));
-  const availableTools = UTILITY_TOOL_OPTIONS.map((option) => option.tool).filter(
+  const availableTools = PICKER_TOOLS.filter(
     (tool) => tool === 'terminal' || !openSingletons.has(tool),
   );
 

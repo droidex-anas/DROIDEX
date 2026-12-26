@@ -38,16 +38,11 @@ import { ArtifactWayOut } from './ArtifactWayOut';
 import { createLibraryArtifact, readLibraryArtifact } from './libraryClient';
 import { libraryDocCopy, libraryDocSource } from './libraryDocSource';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
+import { reportFailure } from './reportFailure';
 import { VersionHistory, versionMoment } from './VersionHistory';
 
 /** Where the document stands: the Library's own page, over another view, or a tab beside a chat. */
 export type DocFrame = 'library' | 'dialog' | 'pane';
-
-function reportFailure(work: Promise<unknown>): void {
-  work.catch((cause: unknown) => {
-    toast.error(cause instanceof Error ? cause.message : 'That did not work. Try again.');
-  });
-}
 
 export function DocStudioView({
   artifact,

@@ -237,10 +237,6 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
     // Scripted sessions have no process to lose.
   }
 
-  sessionByIndex(index: number): ReplayFactorySession | undefined {
-    return this.sessions[index];
-  }
-
   private addSession(
     sessionId: string,
     handlers: RuntimeHandlers,

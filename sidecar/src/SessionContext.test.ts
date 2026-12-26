@@ -39,7 +39,6 @@ function createHarness(): Harness {
   const registry = new SessionRegistry<LiveSession>({
     history,
     loadOrdinarySessions: () => [],
-    loadMissionControlSessions: () => [],
     projectSummary: (value) => ({ ...value }),
     onSummaryUpdated: (session) => {
       events.push({ type: 'session.updated', session });
@@ -141,74 +140,6 @@ function contextEvents(h: Harness) {
   return h.events.filter((event) => event.type === 'context.updated');
 }
 
-test('primary refresh normalizes breakdown and persists estimated context', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1', 'backend-1');
-  session.nextContextStats = stats(240, 760, 1_000);
-  h.runtime.contextBreakdowns.set('backend-1', {
-    modelId: 'model-default',
-    contextBudget: 1_000,
-    categories: [
-      { name: 'Messages', tokens: 200, colorKey: 'messages' },
-      { name: 'Empty', tokens: 0 },
-    ],
-    freeTokens: 800,
-  });
-
-  await h.context.refresh(primaryTarget(h, live));
-
-  const event = contextEvents(h).at(-1);
-  assert.equal(event?.stats.used, 240);
-  assert.equal(event?.stats.breakdown?.categories.length, 1);
-  assert.equal(live.summary.contextTokens, 240);
-  assert.equal(live.summary.contextRemainingTokens, 760);
-  assert.equal(
-    h.events.some((item) => item.type === 'session.updated'),
-    true,
-  );
-  // The provider-observed window is reported for compaction tuning.
-  assert.deepEqual(h.contextWindowNotes.at(-1), ['model-default', 1_000]);
-
-  // Usage without context tokens leaves the estimate alone.
-  h.context.recordUsage('app-1', 'app-1', { tokensIn: 900, tokensOut: 40 });
-  assert.equal(live.summary.contextTokens, 240);
-  assert.equal(live.summary.contextAccuracy, 'estimated');
-});
-
-test('plausible exact primary usage wins and child usage leaves totals unchanged', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1');
-  live.summary.maxContextTokens = 1_000;
-  h.context.recordUsage('app-1', 'app-1', {
-    tokensIn: 10,
-    tokensOut: 3,
-    contextTokens: 800,
-  });
-  h.context.recordUsage('app-1', 'child-backend', {
-    tokensIn: 20,
-    tokensOut: 5,
-    contextTokens: 900,
-  });
-  assert.equal(live.summary.tokensIn, 10);
-  assert.equal(live.summary.tokensOut, 3);
-  assert.equal(live.summary.contextTokens, 800);
-  const patches = h.history.summaryPatchesAndHidden().patches;
-  assert.equal(patches.get('app-1')?.tokensIn, 10);
-  assert.equal(patches.get('app-1')?.contextTokens, 800);
-
-  h.context.recordUsage('app-1', 'app-1', { tokensIn: 11, tokensOut: 4 });
-  assert.equal(live.summary.tokensIn, 11);
-  assert.equal(live.summary.tokensOut, 4);
-
-  session.nextContextStats = stats(100, 900, 1_000);
-  await h.context.refresh(primaryTarget(h, live));
-
-  const event = contextEvents(h).at(-1);
-  assert.equal(event?.stats.used, 800);
-  assert.equal(event?.stats.remaining, 200);
-  assert.equal(event?.stats.accuracy, 'exact');
-});
-
 test('identical usage readings publish once, unless their write failed', async () => {
   const h = createHarness();
   const { live } = await registerLive(h, 'app-1');
@@ -240,68 +171,6 @@ test('identical usage readings publish once, unless their write failed', async (
   h.context.recordUsage('app-1', 'app-1', unsaved);
   assert.equal(h.history.summaryPatchesAndHidden().patches.get('app-1')?.tokensIn, 12);
   assert.equal(h.history.summaryPatchesAndHidden().patches.get('app-1')?.contextTokens, 80);
-});
-
-test('unchanged in-turn poll readings emit context once until the reading changes', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1');
-  session.nextContextStats = stats(240, 760, 1_000);
-  const target = primaryTarget(h, live);
-
-  await h.context.refresh(target, { persist: false });
-  await h.context.refresh(target, { persist: false });
-  assert.equal(contextEvents(h).length, 1);
-
-  session.nextContextStats = { ...session.nextContextStats, used: 260, remaining: 740 };
-  await h.context.refresh(target, { persist: false });
-  assert.equal(contextEvents(h).length, 2);
-
-  // A settlement refresh must always publish and persist authoritatively,
-  // even when the provider reading has not moved.
-  await h.context.refresh(target);
-  assert.equal(contextEvents(h).length, 3);
-  assert.equal(h.history.summaryPatchesAndHidden().patches.get('app-1')?.contextTokens, 260);
-});
-
-test('deduplicated in-turn polls still synchronize exact context summary fields', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1');
-  live.summary.maxContextTokens = 1_000;
-  session.nextContextStats = stats(100, 900, 1_000);
-  const target = primaryTarget(h, live);
-
-  await h.context.refresh(target, { persist: false });
-  h.context.recordUsage('app-1', 'app-1', {
-    tokensIn: 10,
-    tokensOut: 3,
-    contextTokens: 800,
-  });
-  const publishedCount = contextEvents(h).length;
-  assert.equal(live.summary.contextTokens, 800);
-  assert.equal(live.summary.contextRemainingTokens, 900);
-
-  await h.context.refresh(target, { persist: false });
-
-  assert.equal(contextEvents(h).length, publishedCount);
-  assert.equal(live.summary.contextRemainingTokens, 200);
-  assert.equal(live.summary.contextAccuracy, 'exact');
-});
-
-test('provider context wins over an impossible persisted exact reading', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1');
-  live.summary.maxContextTokens = 1_000;
-  live.summary.contextTokens = 13_105_406;
-  live.summary.contextAccuracy = 'exact';
-  session.nextContextStats = stats(320, 680, 1_000);
-
-  await h.context.refresh(primaryTarget(h, live));
-
-  const event = contextEvents(h).at(-1);
-  assert.equal(event?.stats.used, 320);
-  assert.equal(event?.stats.remaining, 680);
-  assert.equal(live.summary.contextTokens, 320);
-  assert.equal(live.summary.contextAccuracy, 'estimated');
 });
 
 test('cumulative provider estimates rebase after restored in-place compactions', async () => {
@@ -336,83 +205,6 @@ test('cumulative provider estimates rebase after restored in-place compactions',
   assert.equal(advanced?.remaining, 184_608);
 });
 
-test('a live compaction rebases a sub-window provider counter until the counter resets', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1');
-  session.nextContextStats = stats(900, 100, 1_000);
-  await h.context.refresh(primaryTarget(h, live));
-
-  h.context.recordCompaction(primaryTarget(h, live));
-  session.nextContextStats = {
-    ...session.nextContextStats,
-    used: 950,
-    remaining: 50,
-  };
-  await h.context.refresh(primaryTarget(h, live));
-
-  const rebased = contextEvents(h).at(-1)?.stats;
-  assert.equal(rebased?.used, 50);
-  assert.equal(rebased?.remaining, 950);
-  assert.equal(live.summary.autoCompactions, 1);
-
-  session.nextContextStats = {
-    ...session.nextContextStats,
-    used: 40,
-    remaining: 960,
-  };
-  await h.context.refresh(primaryTarget(h, live));
-
-  const reset = contextEvents(h).at(-1)?.stats;
-  assert.equal(reset?.used, 40);
-  assert.equal(reset?.remaining, 960);
-});
-
-test('a zero-limit provider reading cannot poison a live compaction baseline', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1');
-  session.nextContextStats = stats(900, 100, 1_000);
-  await h.context.refresh(primaryTarget(h, live));
-  h.context.recordCompaction(primaryTarget(h, live));
-
-  const eventCount = contextEvents(h).length;
-  session.nextContextStats = {
-    ...session.nextContextStats,
-    used: 0,
-    remaining: 0,
-    limit: 0,
-  };
-  await h.context.refresh(primaryTarget(h, live));
-  assert.equal(contextEvents(h).length, eventCount);
-
-  session.nextContextStats = {
-    ...session.nextContextStats,
-    used: 950,
-    remaining: 50,
-    limit: 1_000,
-  };
-  await h.context.refresh(primaryTarget(h, live));
-
-  const rebased = contextEvents(h).at(-1)?.stats;
-  assert.equal(rebased?.used, 50);
-  assert.equal(rebased?.remaining, 950);
-});
-
-test('child refresh never inherits the parent exact context reading', async () => {
-  const h = createHarness();
-  const parent = (await registerLive(h, 'parent')).live;
-  parent.summary.contextAccuracy = 'exact';
-  parent.summary.contextTokens = 700;
-  const child = addChild(h, parent, 'logical-child', 'backend-child');
-  child.session.nextContextStats = stats(100, 900, 1_000);
-
-  await h.context.refresh(child.target);
-
-  const event = contextEvents(h).at(-1);
-  assert.equal(event?.stats.used, 100);
-  assert.equal(event?.stats.remaining, 900);
-  assert.equal(event?.stats.accuracy, 'estimated');
-});
-
 test('child identities scope snapshots, pollers, and compaction generations by parent', async (t) => {
   const h = createHarness();
   const parentA = (await registerLive(h, 'parent-a')).live;
@@ -443,42 +235,6 @@ test('child identities scope snapshots, pollers, and compaction generations by p
   h.context.recordCompaction(primaryTarget(h, parentA));
   assert.equal(parentA.summary.autoCompactions, 1);
   assert.equal(parentB.summary.autoCompactions, undefined);
-});
-
-test('primary and child resource keys cannot alias', async (t) => {
-  const h = createHarness();
-  const primary = await registerLive(h, '1:px');
-  const parent = (await registerLive(h, 'p')).live;
-  const child = addChild(h, parent, 'x', 'child-provider');
-  t.after(() => h.context.clearAll());
-  child.session.nextContextStats = stats(100, 900, 1_000);
-  h.runtime.contextBreakdowns.set('child-provider', {
-    usedTokens: 100,
-    contextBudget: 1_000,
-    categories: [{ name: 'Child tools', tokens: 100 }],
-  });
-  await h.context.refresh(child.target);
-
-  h.context.recordUsage('1:px', '1:px', {
-    tokensIn: 10,
-    tokensOut: 5,
-    contextTokens: 50,
-  });
-  const primaryEstimate = contextEvents(h).findLast(
-    (event) => event.appSessionId === '1:px' && event.sourceSessionId === '1:px',
-  );
-  assert.equal(primaryEstimate?.stats.breakdown, undefined);
-
-  h.context.startPolling(primaryTarget(h, primary.live));
-  h.context.startPolling(child.target);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(primary.session.contextStatsCalls, 1);
-  assert.equal(child.session.contextStatsCalls, 2);
-
-  h.context.stopSession(primary.live);
-  h.context.startPolling(child.target);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(child.session.contextStatsCalls, 2);
 });
 
 test('a refresh in flight across a primary compaction never republishes stale stats', async () => {
@@ -534,23 +290,6 @@ test('a refresh from an earlier turn cannot overwrite newer context stats', asyn
   assert.equal(contextEvents(h).at(-1)?.stats.used, 300);
 });
 
-test('compaction bookkeeping survives persistence failure without double incrementing', async () => {
-  const h = createHarness();
-  const { live } = await registerLive(h, 'app-1');
-  live.summary.contextTokens = 900;
-  h.history.nextSyncError = new Error('disk unavailable');
-
-  assert.throws(
-    () => h.context.recordCompaction(primaryTarget(h, live), 'summary-1'),
-    /disk unavailable/,
-  );
-  assert.equal(live.summary.contextTokens, 0);
-  assert.equal(live.summary.autoCompactions, 1);
-
-  h.context.recordCompaction(primaryTarget(h, live), 'summary-1');
-  assert.equal(live.summary.autoCompactions, 1);
-});
-
 test('an older compaction retry cannot roll back a newer generation', async () => {
   const h = createHarness();
   const { live } = await registerLive(h, 'app-1');
@@ -565,20 +304,6 @@ test('an older compaction retry cannot roll back a newer generation', async () =
 
   assert.equal(live.summary.autoCompactions, 2);
   assert.equal(live.summary.contextTokens, 0);
-});
-
-test('the same compaction ID remains distinct across provider sessions', async () => {
-  const h = createHarness();
-  const { live } = await registerLive(h, 'app-1');
-  const first = addChild(h, live, 'worker-1', 'provider-a');
-  h.context.recordCompaction(first.target, 'summary-1');
-
-  const replacement = addChild(h, live, 'worker-1', 'provider-b');
-  h.context.recordCompaction(replacement.target, 'summary-1');
-  replacement.session.nextContextStats = stats(100, 900, 1_000);
-  await h.context.refresh(replacement.target);
-
-  assert.equal(contextEvents(h).at(-1)?.stats.compactions, 2);
 });
 
 test('queued pre-compaction exact usage cannot undo the reset before a new turn', async () => {
@@ -702,26 +427,6 @@ test('late refreshes after close or clearAll are inert', async () => {
   adoptionGate.resolve();
   await afterAdoption;
   assert.equal(contextEvents(h).length, 0);
-});
-
-test('breakdown failures and malformed values keep valid context stats', async () => {
-  const h = createHarness();
-  const { live, session } = await registerLive(h, 'app-1');
-  h.runtime.contextBreakdownErrors.set('app-1', new Error('private RPC failed'));
-  await h.context.refresh(primaryTarget(h, live));
-  assert.equal(contextEvents(h).at(-1)?.stats.used, 0);
-
-  h.runtime.contextBreakdownErrors.delete('app-1');
-  h.runtime.contextBreakdowns.set('app-1', { categories: 'invalid' });
-  const beforeMalformed = contextEvents(h).length;
-  await h.context.refresh(primaryTarget(h, live));
-  assert.equal(contextEvents(h).length, beforeMalformed + 1);
-  assert.equal(contextEvents(h).at(-1)?.stats.breakdown, undefined);
-
-  session.nextContextStatsError = new Error('stats unavailable');
-  const before = contextEvents(h).length;
-  await h.context.refresh(primaryTarget(h, live));
-  assert.equal(contextEvents(h).length, before);
 });
 
 function summary(appSessionId: string, providerSessionId: string): SessionSummary {

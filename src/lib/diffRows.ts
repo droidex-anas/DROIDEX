@@ -95,95 +95,56 @@ interface AppendRowsOptions {
   expandedFolds: ReadonlySet<string>;
 }
 
-function appendUnifiedLines(
+// `contextLine` names the unchanged line an item shows, or null for a change.
+function appendFolded<Item>(
   out: PositionedDiffRow[],
-  lines: readonly DiffLine[],
-  options: AppendRowsOptions,
+  items: readonly Item[],
+  contextLine: (item: Item) => DiffLine | null,
+  toRow: (item: Item, hunkIndex: number, index: number) => DiffRenderRow,
+  { hunkIndex, positionOffset, anchors, expandedFolds }: AppendRowsOptions,
 ) {
-  const { hunkIndex, positionOffset, anchors, expandedFolds } = options;
-  const position = (lineIndex: number) => positionOffset + 1 + lineIndex;
-  const pushLine = (lineIndex: number) => {
-    out.push({
-      position: position(lineIndex),
-      row: unifiedLineRow(lines[lineIndex], hunkIndex, lineIndex),
-    });
+  const position = (index: number) => positionOffset + 1 + index;
+  const push = (from: number, to: number) => {
+    for (let index = from; index < to; index += 1) {
+      out.push({ position: position(index), row: toRow(items[index], hunkIndex, index) });
+    }
   };
   let index = 0;
-  while (index < lines.length) {
-    if (lines[index].type !== 'ctx') {
-      pushLine(index);
+  while (index < items.length) {
+    const run: DiffLine[] = [];
+    while (index + run.length < items.length) {
+      const line = contextLine(items[index + run.length]);
+      if (!line) break;
+      run.push(line);
+    }
+    if (run.length === 0) {
+      push(index, index + 1);
       index += 1;
       continue;
     }
 
-    let end = index + 1;
-    while (end < lines.length && lines[end].type === 'ctx') end += 1;
-    const run = lines.slice(index, end);
+    const end = index + run.length;
     const id = foldId(run, hunkIndex);
     if (!canFold(run, anchors) || expandedFolds.has(id)) {
-      for (let lineIndex = index; lineIndex < end; lineIndex += 1) pushLine(lineIndex);
+      push(index, end);
     } else {
-      for (let lineIndex = index; lineIndex < index + FOLD_EDGE_LINES; lineIndex += 1) {
-        pushLine(lineIndex);
-      }
+      push(index, index + FOLD_EDGE_LINES);
       out.push({
         position: position(index + FOLD_EDGE_LINES),
         row: { kind: 'fold', id, count: run.length - FOLD_EDGE_LINES * 2 },
       });
-      for (let lineIndex = end - FOLD_EDGE_LINES; lineIndex < end; lineIndex += 1) {
-        pushLine(lineIndex);
-      }
+      push(end - FOLD_EDGE_LINES, end);
     }
     index = end;
   }
 }
 
-function isUnchangedSplitRow(row: SplitRow): row is SplitRow & { left: DiffLine; right: DiffLine } {
-  return row.left !== null && row.left === row.right && row.left.type === 'ctx';
+function unifiedContextLine(line: DiffLine): DiffLine | null {
+  return line.type === 'ctx' ? line : null;
 }
 
-function appendSplitRows(
-  out: PositionedDiffRow[],
-  rows: readonly SplitRow[],
-  options: AppendRowsOptions,
-) {
-  const { hunkIndex, positionOffset, anchors, expandedFolds } = options;
-  const position = (rowIndex: number) => positionOffset + 1 + rowIndex;
-  const pushRow = (rowIndex: number) => {
-    out.push({
-      position: position(rowIndex),
-      row: splitRenderRow(rows[rowIndex], hunkIndex, rowIndex),
-    });
-  };
-  let index = 0;
-  while (index < rows.length) {
-    if (!isUnchangedSplitRow(rows[index])) {
-      pushRow(index);
-      index += 1;
-      continue;
-    }
-
-    let end = index + 1;
-    while (end < rows.length && isUnchangedSplitRow(rows[end])) end += 1;
-    const runRows = rows.slice(index, end);
-    const run = runRows.map((row) => row.left).filter((line): line is DiffLine => line !== null);
-    const id = foldId(run, hunkIndex);
-    if (!canFold(run, anchors) || expandedFolds.has(id)) {
-      for (let rowIndex = index; rowIndex < end; rowIndex += 1) pushRow(rowIndex);
-    } else {
-      for (let rowIndex = index; rowIndex < index + FOLD_EDGE_LINES; rowIndex += 1) {
-        pushRow(rowIndex);
-      }
-      out.push({
-        position: position(index + FOLD_EDGE_LINES),
-        row: { kind: 'fold', id, count: run.length - FOLD_EDGE_LINES * 2 },
-      });
-      for (let rowIndex = end - FOLD_EDGE_LINES; rowIndex < end; rowIndex += 1) {
-        pushRow(rowIndex);
-      }
-    }
-    index = end;
-  }
+function splitContextLine(row: SplitRow): DiffLine | null {
+  return row.left === row.right && row.left?.type === 'ctx' ? row.left : null;
 }
 
 function rowAnchors(row: DiffRenderRow): DiffLineAnchor[] {
@@ -226,8 +187,17 @@ export function buildDiffChunks({
     });
     const rowCount = splitRows ? splitRows[hunkIndex].length : hunk.lines.length;
     const appendOptions = { hunkIndex, positionOffset, anchors, expandedFolds };
-    if (splitRows) appendSplitRows(positionedRows, splitRows[hunkIndex], appendOptions);
-    else appendUnifiedLines(positionedRows, hunk.lines, appendOptions);
+    if (splitRows) {
+      appendFolded(
+        positionedRows,
+        splitRows[hunkIndex],
+        splitContextLine,
+        splitRenderRow,
+        appendOptions,
+      );
+    } else {
+      appendFolded(positionedRows, hunk.lines, unifiedContextLine, unifiedLineRow, appendOptions);
+    }
     positionOffset += rowCount + 1;
   });
 

@@ -40,8 +40,6 @@ export interface DesignPreviewProps {
   ) => Promise<PreviewArtifact | null>;
   /** What a mounted preview did, for the agent that wrote the design. */
   reportPreview: (canvasId: string, report: PreviewReport) => void;
-  /** The content size a mounted preview reports, so the board can fit it. */
-  onResize?: (designId: string, size: { width: number; height: number }) => void;
   /** The element editor, which picks and previews elements in a rendered preview. */
   selections?: PreviewSelections;
 }
@@ -79,7 +77,6 @@ export function DesignPreview({
   loadingPreview,
   readArtifact,
   reportPreview,
-  onResize,
   selections,
 }: DesignPreviewProps) {
   const read = useArtifact(canvasId, frame, revisionId, readArtifact, reportPreview);
@@ -101,7 +98,6 @@ export function DesignPreview({
       loadingPreview={loadingPreview}
       diagnostics={build.status === 'failed' ? build.diagnostics : []}
       reportPreview={reportPreview}
-      onResize={onResize}
       selections={selections}
     />
   );
@@ -170,7 +166,7 @@ function useArtifact(
  * The element is created outside React: the runtime drives it through the webview
  * element API, and removing it on unmount is what releases the guest's processes.
  */
-export function PreviewGuestFrame({
+function PreviewGuestFrame({
   canvasId,
   designId,
   revisionId,
@@ -179,7 +175,6 @@ export function PreviewGuestFrame({
   loadingPreview,
   diagnostics,
   reportPreview,
-  onResize,
   selections,
 }: {
   canvasId: string;
@@ -191,13 +186,10 @@ export function PreviewGuestFrame({
   loadingPreview?: ReactNode;
   diagnostics: CanvasDiagnostic[];
   reportPreview: DesignPreviewProps['reportPreview'];
-  onResize: DesignPreviewProps['onResize'];
   selections?: PreviewSelections;
 }) {
   const motion = useCanvasMotion();
   const host = useRef<HTMLDivElement>(null);
-  const resized = useRef(onResize);
-  resized.current = onResize;
   const reported = useRef(reportPreview);
   reported.current = reportPreview;
   const selected = useRef(selections);
@@ -320,7 +312,6 @@ export function PreviewGuestFrame({
             sizeObserver.observe(guest);
             if (run) detachSelections = selected.current?.attach(designId, revisionId, run) ?? null;
           },
-          onResize: (size) => resized.current?.(designId, size),
           onLayout: (measured) => {
             // A frame being dragged to a new size measures on every tick; report where it settles.
             layout = measured;

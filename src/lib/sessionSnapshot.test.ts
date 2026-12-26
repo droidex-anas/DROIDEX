@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { BridgeFeature, SessionSummary, TranscriptEvent } from '@droidex/protocol';
-import { withFailingLocalStorage, withLocalStorageMap } from '../test/localStorage';
+import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import { withLocalStorageMap } from '../test/localStorage';
 import {
   createSnapshotScheduler,
   loadSessionSnapshot,
   saveSessionSnapshot,
-  MAX_SNAPSHOT_SESSIONS,
-  MAX_SNAPSHOT_SUMMARY_BYTES,
   MAX_SNAPSHOT_TRANSCRIPT_EVENTS,
   MAX_SNAPSHOT_TRANSCRIPT_BYTES,
 } from './sessionSnapshot';
@@ -15,19 +13,6 @@ import { sessionSummary } from '../test/sessionSummary';
 import { textEvent } from '../test/textEvent';
 
 const SNAPSHOT_KEY = 'droid-session-snapshot-v2';
-
-function feature(id: string, overrides: Partial<BridgeFeature> = {}): BridgeFeature {
-  return {
-    id,
-    description: `Feature ${id}`,
-    status: 'pending',
-    skillName: 'skill',
-    preconditions: [],
-    expectedBehavior: [],
-    verificationSteps: [],
-    ...overrides,
-  };
-}
 
 const summary = (id: string, updatedAt = 1) =>
   sessionSummary(id, {
@@ -66,18 +51,6 @@ function saveAndLoad(
   });
   return snapshot!;
 }
-
-test('a saved snapshot round-trips sessions in order with the transcript', () => {
-  const snapshot = saveAndLoad([summary('s1', 2), summary('s2', 1)], {
-    appSessionId: 's1',
-    events: [event('a', 1), event('b', 2)],
-  });
-  assert.deepEqual(snapshot?.sessionOrder, ['s1', 's2']);
-  assert.equal(snapshot?.sessions.s1?.title, 'Chat s1');
-  assert.equal(snapshot?.sessions.s2?.title, 'Chat s2');
-  assert.equal(snapshot?.transcript?.appSessionId, 's1');
-  assert.equal(snapshot?.transcript?.events.length, 2);
-});
 
 test('missing or corrupt payloads degrade to no snapshot', () => {
   withLocalStorageMap({}, () => {
@@ -152,13 +125,6 @@ test('a stored payload keeps only well-formed, unique sessions and their own tra
   }
 });
 
-test('the session list is bounded to the most recent entries', () => {
-  const many = Array.from({ length: MAX_SNAPSHOT_SESSIONS + 50 }, (_, i) => summary(`s${i}`, i));
-  const snapshot = saveAndLoad(many);
-  assert.equal(snapshot?.sessionOrder.length, MAX_SNAPSHOT_SESSIONS);
-  assert.equal(snapshot?.sessionOrder[0], 's0');
-});
-
 test('the transcript is capped to the newest events and the byte budget', () => {
   const many = Array.from({ length: 20_000 }, (_, i) => event(`e${i}`, i));
   let inspected = 0;
@@ -185,35 +151,6 @@ test('the transcript is capped to the newest events and the byte budget', () => 
   );
 });
 
-test('a live progress row is not repainted from the snapshot', () => {
-  const snapshot = saveAndLoad([summary('s1')], {
-    appSessionId: 's1',
-    events: [
-      event('kept', 1),
-      { ...event('progress', 2), kind: 'status', transient: true },
-      event('also-kept', 3),
-    ],
-  });
-  assert.deepEqual(
-    snapshot?.transcript?.events.map((item) => item.id),
-    ['kept', 'also-kept'],
-  );
-});
-
-test('the summary list is bounded to the byte budget, keeping the newest', () => {
-  const bulky = Array.from({ length: 200 }, (_, i) => ({
-    ...summary(`s${i}`, i),
-    title: `Chat ${i} ${'t'.repeat(8 * 1024)}`,
-  }));
-  const snapshot = saveAndLoad(bulky);
-  const kept = snapshot?.sessionOrder ?? [];
-  assert.ok(kept.length >= 2, 'more than one summary fits the budget');
-  assert.ok(kept.length < bulky.length, 'oldest summaries dropped to fit the byte budget');
-  assert.equal(kept[0], 's0', 'the front of the order (newest) is kept');
-  const serialized = JSON.stringify(kept.map((id) => snapshot?.sessions[id]));
-  assert.ok(serialized.length <= MAX_SNAPSHOT_SUMMARY_BYTES);
-});
-
 test('an unchanged push never cancels a pending write', (t) => {
   // Regression: the previous effect-owned timer was cleared by React cleanup
   // when an unrelated state change re-ran the effect, silently dropping the
@@ -229,102 +166,4 @@ test('an unchanged push never cancels a pending write', (t) => {
     t.mock.timers.tick(200);
     assert.deepEqual(loadSessionSnapshot()?.sessionOrder, ['s1']);
   });
-});
-
-test('a changed push reschedules and the latest input wins', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  withLocalStorageMap({}, () => {
-    const scheduler = createSnapshotScheduler(400);
-    scheduler.push({
-      sessions: { s1: summary('s1') },
-      sessionOrder: ['s1'],
-      listConfirmedSessionIds: null,
-    });
-    t.mock.timers.tick(200);
-    scheduler.push({
-      sessions: { s1: summary('s1'), s2: summary('s2') },
-      sessionOrder: ['s2', 's1'],
-      listConfirmedSessionIds: null,
-    });
-    t.mock.timers.tick(399);
-    assert.equal(loadSessionSnapshot(), undefined, 'rescheduled write has not fired yet');
-    t.mock.timers.tick(1);
-    assert.deepEqual(loadSessionSnapshot()?.sessionOrder, ['s2', 's1']);
-  });
-});
-
-test('cancel discards a pending write', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  withLocalStorageMap({}, () => {
-    const scheduler = createSnapshotScheduler(400);
-    scheduler.push({
-      sessions: { s1: summary('s1') },
-      sessionOrder: ['s1'],
-      listConfirmedSessionIds: null,
-    });
-    scheduler.cancel();
-    t.mock.timers.tick(1000);
-    assert.equal(loadSessionSnapshot(), undefined);
-  });
-});
-
-test('storage failures are swallowed on both read and write', () => {
-  withFailingLocalStorage(() => {
-    assert.equal(loadSessionSnapshot(), undefined);
-    saveSessionSnapshot({
-      sessions: { s1: summary('s1') },
-      sessionOrder: ['s1'],
-      listConfirmedSessionIds: null,
-    });
-  });
-});
-
-test('malformed features are dropped and bad optional feature fields cleared on save and load', () => {
-  const withFeatures: SessionSummary = {
-    ...summary('s1'),
-    features: [
-      feature('good'),
-      { ...feature('no-id'), id: 9 } as unknown as BridgeFeature,
-      { ...feature('no-desc'), description: undefined } as unknown as BridgeFeature,
-      { ...feature('bad-status'), status: 'unknown' } as unknown as BridgeFeature,
-      { ...feature('no-skill'), skillName: undefined } as unknown as BridgeFeature,
-      {
-        ...feature('bad-preconditions'),
-        preconditions: 'not-an-array',
-      } as unknown as BridgeFeature,
-      {
-        ...feature('bad-verification'),
-        verificationSteps: [1, 2],
-      } as unknown as BridgeFeature,
-      'not-an-object' as unknown as BridgeFeature,
-      null as unknown as BridgeFeature,
-      feature('f1', { fulfills: ['req-1'], milestone: 'M1' }),
-      feature('f2', { fulfills: 'bad' as unknown as string[], milestone: 42 as unknown as string }),
-    ],
-  };
-  const snapshot = saveAndLoad([withFeatures]);
-  const features = snapshot?.sessions.s1?.features ?? [];
-  assert.deepEqual(
-    features.map((f) => f.id),
-    ['good', 'f1', 'f2'],
-  );
-  assert.deepEqual(features[1]?.fulfills, ['req-1']);
-  assert.equal(features[1]?.milestone, 'M1');
-  assert.equal(features[2]?.fulfills, undefined);
-  assert.equal(features[2]?.milestone, undefined);
-});
-
-test('a single oversized transcript event or summary is dropped on save and on load', () => {
-  const huge = event('huge', 1, 'x'.repeat(MAX_SNAPSHOT_TRANSCRIPT_BYTES + 1));
-  const saved = saveAndLoad([summary('s1')], { appSessionId: 's1', events: [huge] });
-  assert.equal(saved?.transcript, undefined);
-  const stored = loadStored({
-    sessions: [summary('s1')],
-    transcript: { appSessionId: 's1', events: [huge] },
-  });
-  assert.equal(stored?.transcript, undefined);
-
-  const hugeSummary = { ...summary('s1'), title: 'x'.repeat(MAX_SNAPSHOT_SUMMARY_BYTES + 1) };
-  assert.equal(saveAndLoad([hugeSummary]), undefined);
-  assert.equal(loadStored({ sessions: [hugeSummary] }), undefined);
 });

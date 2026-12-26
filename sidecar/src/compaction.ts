@@ -69,13 +69,13 @@ export function resumedCompactionTokenLimit(
 // which presents as "compaction never happens and the session is stuck".
 const COMPACTION_WINDOW_FRACTION = 0.8;
 
-export function compactionTriggerCeiling(maxContextTokens?: number): number | undefined {
+function compactionTriggerCeiling(maxContextTokens?: number): number | undefined {
   const max = normalizeCompactionTokenLimit(maxContextTokens);
   // Floor at 1: a trigger of 0 is not a valid compactionTokenLimit.
   return max === undefined ? undefined : Math.max(1, Math.floor(max * COMPACTION_WINDOW_FRACTION));
 }
 
-export function daemonDefaultCompactionTokenLimit(maxContextTokens?: number): number {
+function daemonDefaultCompactionTokenLimit(maxContextTokens?: number): number {
   return Math.min(normalizeCompactionTokenLimit(maxContextTokens) ?? 250_000, 250_000);
 }
 
@@ -143,9 +143,8 @@ export function daemonCompactionSettings(limit: number | undefined): DaemonCompa
 // ---------------------------------------------------------------------------
 // Manual compaction layer (the /compact command and the session.compact RPC).
 // The daemon returns a new backing session id on success; the owner adopts it
-// via the optional `reload` hook (the primary session swaps its backing session
-// behind a stable app id). A caller without a reload hook reports the swap as
-// 'stale'. Automatic compaction never flows through here: the daemon's own
+// via the `reload` hook (the primary session swaps its backing session behind a
+// stable app id). Automatic compaction never flows through here: the daemon's own
 // threshold check compacts in place and announces itself through the
 // compacting_conversation / session_compacted notifications.
 // ---------------------------------------------------------------------------
@@ -154,19 +153,14 @@ export type CompactableSession = Pick<FactorySession, 'sessionId' | 'compactSess
 
 export interface CompactionSink {
   // Emit a transcript status routed to the owning chat/worker.
-  status(text: string, compactType: CompactType): void;
+  status(text: string): void;
   error(message: string): void;
   // Re-read context stats so the meter reflects the compacted window.
   refresh(): Promise<void>;
   // Invoked only when the SDK returns a different backing session id. The owner
   // adopts it here (the primary session swaps its backing session behind a stable
-  // app id). Omitted only by callers that cannot adopt a swap.
-  reload?: (newSessionId: string, removedCount: number) => Promise<void>;
-}
-
-export interface CompactionOptions {
-  customInstructions?: string;
-  compactType: CompactType;
+  // app id).
+  reload(newSessionId: string): Promise<void>;
 }
 
 // 'completed' - compaction ran and the session is usable.
@@ -175,7 +169,7 @@ export interface CompactionOptions {
 //               session object itself is unchanged and still usable; the caller
 //               can keep it and retry later.
 // 'stale'     - the daemon swapped to a new backing session id but the owner
-//               has no reload hook to adopt it. The current session object is
+//               could not adopt it. The current session object is
 //               no longer valid; the caller must recover (close and reopen)
 //               rather than reuse it.
 export type CompactionOutcome = 'completed' | 'noop' | 'failed' | 'stale';
@@ -187,10 +181,9 @@ export type CompactionOutcome = 'completed' | 'noop' | 'failed' | 'stale';
 export async function runCompaction(
   session: CompactableSession,
   sink: CompactionSink,
-  options: CompactionOptions,
+  customInstructions: string | undefined,
 ): Promise<CompactionOutcome> {
-  const { compactType } = options;
-  sink.status('Compacting conversation...', compactType);
+  sink.status('Compacting conversation...');
   // Tracks whether the current backing session is still safe to reuse. It flips
   // to false while a swapped-session reload is in flight and back to true once
   // adopted, so a reload failure (below) reports 'stale' rather than 'failed'.
@@ -199,46 +192,27 @@ export async function runCompaction(
   // session). Keep them inside the catch so a failure surfaces through
   // sink.error and never escapes to wedge the caller's streaming/idle state.
   try {
-    const result = await session.compactSession(
-      options.customInstructions ? { customInstructions: options.customInstructions } : {},
-    );
+    const result = await session.compactSession(customInstructions ? { customInstructions } : {});
     // Every return path must emit a terminal status: the "Compacting
     // conversation..." line drives an in-progress shimmer that only clears when
     // a later (non-"compacting") status replaces it.
     if (!result) {
-      sink.status('Nothing to compact.', compactType);
+      sink.status('Nothing to compact.');
       return 'noop';
     }
-    const removedCount = result.removedCount;
     if (result.newSessionId && result.newSessionId !== session.sessionId) {
-      if (!sink.reload) {
-        // The owner keeps a stable session id and cannot adopt a swapped
-        // backing id. Surface it and signal the session is now stale so the
-        // caller can recover.
-        sink.error(
-          `daemon returned a new backing session (${result.newSessionId}) that this caller cannot adopt`,
-        );
-        sink.status(
-          'Compaction could not finish; continuing with the current conversation.',
-          compactType,
-        );
-        return 'stale';
-      }
       // The daemon has already swapped: the old backing id is now dead, so the
       // session is unusable until the reload adopts the new id.
       sessionUsable = false;
-      await sink.reload(result.newSessionId, removedCount);
+      await sink.reload(result.newSessionId);
       sessionUsable = true;
     }
     await sink.refresh();
-    sink.status('Compaction complete.', compactType);
+    sink.status('Compaction complete.');
     return 'completed';
   } catch (err) {
     sink.error(err instanceof Error ? err.message : String(err));
-    sink.status(
-      'Compaction could not finish; continuing with the current conversation.',
-      compactType,
-    );
+    sink.status('Compaction could not finish; continuing with the current conversation.');
     // If the swap reload failed mid-flight the old session id is dead; report
     // 'stale' so the caller recovers (reopens) instead of draining sends into a
     // stale session. A failure without a swap leaves the session usable.

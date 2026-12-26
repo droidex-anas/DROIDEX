@@ -127,7 +127,7 @@ export const SAMPLE_CHATS: SessionSummary[] = [
     appSessionId: 'mine-3',
     provider: 'droid',
     title: 'Plan the new sign-in page',
-    phase: 'awaiting_plan_approval',
+    phase: 'paused',
     streaming: false,
     updatedAt: NOW - 20 * MINUTE,
   },

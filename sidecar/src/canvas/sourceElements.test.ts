@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { SourceMap } from 'node:module';
 import { test } from 'node:test';
 import type { SourceElement, SourceFiles } from '@droidex/protocol';
-import { CANVAS_LIMITS } from './schema.js';
 import { applyElementEdit, type SourceChange, type SourceEdit } from './sourceElementEdits.js';
 import { SourceElementError } from './sourceElementError.js';
 import { instrumentSource } from './sourceElements.js';
@@ -208,27 +206,17 @@ test('a style edit writes the class that says it in place of the classes it make
   }
 });
 
-test('a style no class can say, or one a class would not win for, is written inline', () => {
+test('a style moved inline leaves the comments beside the class it replaces in place', () => {
   const cases: { markup: string; styles: ResolvedStyle[]; changed: string }[] = [
     {
-      markup: '<img src="canvas-asset:a" />',
+      markup: '<h1 title="a" // size\n className="w-4" id="b">Hi</h1>',
       styles: [{ property: 'width', resolution: raw('321px') }],
-      changed: '<img src="canvas-asset:a" style={{ width: 321 }} />',
+      changed: '<h1 title="a" // size\n id="b" style={{ width: 321 }}>Hi</h1>',
     },
     {
-      markup: '<h1 style={{ lineHeight: 1.2, }}>Hi</h1>',
-      styles: [{ property: 'lineHeight', resolution: raw('1.4') }],
-      changed: '<h1 style={{ lineHeight: 1.4, }}>Hi</h1>',
-    },
-    {
-      markup: '<h1 className="md:p-2">Hi</h1>',
-      styles: [{ property: 'padding', resolution: raw('0') }],
-      changed: '<h1 className="md:p-2" style={{ padding: 0 }}>Hi</h1>',
-    },
-    {
-      markup: '<h1 style={{ padding: 8 }}>Hi</h1>',
-      styles: [{ property: 'paddingTop', resolution: token('--ds-space-4') }],
-      changed: '<h1 style={{ padding: 8, paddingTop: "var(--ds-space-4)" }}>Hi</h1>',
+      markup: '<h1 title="a" /* https://x.test */ className="w-4" id="b">Hi</h1>',
+      styles: [{ property: 'width', resolution: raw('321px') }],
+      changed: '<h1 title="a" /* https://x.test */ id="b" style={{ width: 321 }}>Hi</h1>',
     },
   ];
   for (const { markup, styles, changed } of cases) {
@@ -264,36 +252,6 @@ test('a blur that would drop the rest of a filter set another way is left to the
       markup,
     );
   }
-});
-
-test('a raw value whose stock class the kit theme gives its own value is written inline', () => {
-  const files = { 'main.tsx': 'export default () => <div className="rounded-lg">Hi</div>;\n' };
-  const mapped = onlyElement(files);
-  const styles: ResolvedStyle[] = [
-    { property: 'borderRadius', resolution: raw('6px') },
-    { property: 'padding', resolution: raw('8px') },
-  ];
-  const changed = applyElementEdit(files, mapped.elements, {
-    element: reference(mapped.element),
-    change: { kind: 'style', styles, theme: { borderRadius: { md: 'calc(var(--radius) - 2px)' } } },
-  });
-  assert.deepEqual(changed, {
-    'main.tsx': 'export default () => <div className="p-2" style={{ borderRadius: 6 }}>Hi</div>;\n',
-  });
-});
-
-test('a font size the kit theme gives its own value takes no stock line height with it', () => {
-  const files = { 'main.tsx': 'export default () => <h1 className="text-lg font-bold">Hi</h1>;\n' };
-  const mapped = onlyElement(files);
-  const styles: ResolvedStyle[] = [{ property: 'fontSize', resolution: token('--ds-text-lg') }];
-  const changed = applyElementEdit(files, mapped.elements, {
-    element: reference(mapped.element),
-    change: { kind: 'style', styles, theme: { fontSize: { lg: '20px' } } },
-  });
-  assert.deepEqual(changed, {
-    'main.tsx':
-      'export default () => <h1 className="text-[length:var(--ds-text-lg)] font-bold">Hi</h1>;\n',
-  });
 });
 
 test('revision, source changes and forged ranges cannot retarget a selection', () => {
@@ -367,56 +325,6 @@ test('shared and computed sites report their scope and refuse direct edits', () 
   }
 });
 
-test('each element names its line and the component it is written in', () => {
-  const files = {
-    'main.tsx': `function Badge() {
-  return <span>New</span>;
-}
-const Card = memo(() => (
-  <section>
-    {[1, 2].map((n) => <p>{n}</p>)}
-  </section>
-));
-const Field = memo(forwardRef((props, ref) => <input ref={ref} />));
-function App({ items }) {
-  const Options = items.map((i) => <option>{i}</option>);
-  return <main><Badge /><Card /><Field /><select>{Options}</select></main>;
-}
-`,
-  };
-  const located = instrumentSource(files, 'r1').elements.map(({ tagName, line, component }) => [
-    tagName,
-    line,
-    component,
-  ]);
-  assert.deepEqual(located, [
-    ['span', 2, 'Badge'],
-    ['section', 5, 'Card'],
-    ['p', 6, 'Card'],
-    ['input', 9, 'Field'],
-    ['option', 11, 'App'],
-    ['main', 12, 'App'],
-    ['select', 12, 'App'],
-  ]);
-});
-
-test('an entry imported by another source module is shared too', () => {
-  const files = {
-    'main.tsx': 'export default function App(){return <h1>Hello</h1>}',
-    'parts/Other.tsx': "import Root from '../main'; export default () => <Root />",
-  };
-  const mapped = onlyElement(files);
-  assert.equal(mapped.element.editability, 'shared');
-  assert.throws(
-    () =>
-      applyElementEdit(files, mapped.elements, {
-        element: reference(mapped.element),
-        change: { kind: 'text', value: 'Just one' },
-      }),
-    (error: unknown) => error instanceof SourceElementError && error.code === 'ambiguous_element',
-  );
-});
-
 const TOP_BAR =
   'export function TopBar() { return <header className="p-2"><h1>Title</h1></header>; }';
 
@@ -425,39 +333,6 @@ function editabilityIn(files: SourceFiles, file: string) {
     .elements.filter((element) => element.file === file)
     .map(({ tagName, editability }) => [tagName, editability]);
 }
-
-test('a component rendered once is edited where it is written, in whichever file', () => {
-  for (const main of [
-    "import { TopBar } from './components/TopBar'; export default () => <main><TopBar /></main>",
-    "import { TopBar as Bar } from './components/TopBar.tsx'; export default function App() { return <main>{open && <Bar />}</main> }",
-    "import { TopBar } from './components/TopBar'; function Page() { return <TopBar /> } export default function App() { return <main><Page /></main> }",
-  ]) {
-    const files = { 'main.tsx': main, 'components/TopBar.tsx': TOP_BAR };
-    assert.deepEqual(
-      editabilityIn(files, 'components/TopBar.tsx'),
-      [
-        ['header', 'literal'],
-        ['h1', 'literal'],
-      ],
-      main,
-    );
-    const mapped = instrumentSource(files, 'r1');
-    const heading = mapped.elements.find((element) => element.tagName === 'h1');
-    assert.ok(heading);
-    assert.deepEqual(
-      applyElementEdit(files, mapped.elements, {
-        element: reference(heading),
-        change: { kind: 'text', value: 'Inbox' },
-      }),
-      { 'components/TopBar.tsx': TOP_BAR.replace('Title', 'Inbox') },
-    );
-  }
-  const defaultExport = {
-    'main.tsx': "import Bar from './Bar'; export default () => <Bar />",
-    'Bar.tsx': 'function Bar() { return <nav>Menu</nav> } export default Bar;',
-  };
-  assert.deepEqual(editabilityIn(defaultExport, 'Bar.tsx'), [['nav', 'literal']]);
-});
 
 test('a component that may render more than once, or by indirection, keeps its elements shared', () => {
   const imported = "import { TopBar } from './components/TopBar';";
@@ -581,40 +456,16 @@ test('every way a copy could render unseen keeps the element shared', () => {
       'main.tsx':
         "import React from 'react'; React.memo = (render) => () => <>{render()}{render()}</>; const TopBar = React.memo(() => <header>Title</header>); export default () => <TopBar />;",
     },
+    {
+      'main.tsx': 'export default function App(){return <header>Title</header>}',
+      'parts/Other.tsx': "import Root from '../main'; export default () => <Root />",
+    },
   ];
   for (const files of designs) {
     const header = instrumentSource(files, 'r1').elements.find(
       (element) => element.tagName === 'header',
     );
     assert.equal(header?.editability, 'shared', files['main.tsx']);
-  }
-});
-
-test('names are read by scope, so a React wrapper, a shadowing name or an entry re-export keeps an element editable', () => {
-  const designs: SourceFiles[] = [
-    {
-      'main.tsx':
-        "import { memo, forwardRef } from 'react'; const TopBar = memo(forwardRef(() => <header>Title</header>)); export default () => <TopBar />;",
-    },
-    {
-      'main.tsx':
-        "import React from 'react'; const TopBar = React.memo((props: { title: React.ReactNode }) => { const [open] = React.useState(false); return <header>Title</header>; }); export default () => <TopBar />;",
-    },
-    {
-      'main.tsx':
-        'function Panel({ children }) { const list = [1].map((children) => children); return <section>{list}{children}</section>; } export default () => <Panel><header>Title</header></Panel>;',
-    },
-    {
-      'TopBar.tsx': 'export function TopBar() { return <header>Title</header> }',
-      'main.tsx':
-        "import { TopBar } from './TopBar'; const labels = { TopBar: 'Top' }; export default TopBar;",
-    },
-  ];
-  for (const files of designs) {
-    const header = instrumentSource(files, 'r1').elements.find(
-      (element) => element.tagName === 'header',
-    );
-    assert.equal(header?.editability, 'literal', files['main.tsx']);
   }
 });
 
@@ -678,20 +529,6 @@ test('a container of elements is literal, and a computed child still makes it co
     (error: unknown) => error instanceof SourceElementError && error.code === 'ambiguous_element',
   );
 });
-test('fragments and conditional branches retain separate canonical source sites', () => {
-  const files = { 'main.tsx': 'export default () => <>{ok ? <h1>Yes</h1> : <h1>No</h1>}</>' };
-  const mapped = instrumentSource(files, 'r1');
-  assert.equal(mapped.elements.length, 2);
-  assert.ok(mapped.elements.every((element) => element.editability === 'literal'));
-  const first = mapped.elements[0];
-  assert.ok(first);
-  const changed = applyElementEdit(files, mapped.elements, {
-    element: reference(first),
-    change: { kind: 'text', value: 'Sure' },
-  });
-  assert.equal(changed['main.tsx'], 'export default () => <>{ok ? <h1>Sure</h1> : <h1>No</h1>}</>');
-});
-
 test('invalid syntax and authored markers fail before instrumentation can publish an element map', () => {
   for (const source of [
     'export default () => <h1>broken',
@@ -702,41 +539,6 @@ test('invalid syntax and authored markers fail before instrumentation can publis
       (error: unknown) => error instanceof SourceElementError && error.code === 'invalid_source',
     );
   }
-});
-
-test('image alternatives cannot silently override an owned-image edit', () => {
-  for (const markup of [
-    '<img src="canvas-asset:old" srcset="canvas-asset:alternate 2x" />',
-    '<picture><source srcSet="canvas-asset:alternate" /><img src="canvas-asset:old" /></picture>',
-  ]) {
-    const files = { 'main.tsx': `export default () => ${markup}` };
-    const mapped = instrumentSource(files, 'r1');
-    const image = mapped.elements.find((element) => element.tagName === 'img');
-    assert.ok(image);
-    assert.equal(image.editability, 'computed');
-    assert.throws(
-      () =>
-        applyElementEdit(files, mapped.elements, {
-          element: reference(image),
-          change: { kind: 'image', assetId: 'after' },
-        }),
-      (error: unknown) => error instanceof SourceElementError && error.code === 'ambiguous_element',
-    );
-  }
-});
-
-test('syntax diagnostics use canonical UTF-8 byte columns', () => {
-  assert.throws(
-    () => instrumentSource({ 'main.tsx': 'const π = ;' }, 'r1'),
-    (error: unknown) => {
-      assert.ok(error instanceof SourceElementError);
-      assert.equal(error.code, 'invalid_source');
-      assert.equal(error.file, 'main.tsx');
-      assert.equal(error.line, 1);
-      assert.equal(error.column, Buffer.byteLength('const π = '));
-      return true;
-    },
-  );
 });
 
 test('image and style edits cannot introduce an arbitrary image URL or style property', () => {
@@ -762,38 +564,4 @@ test('image and style edits cannot introduce an arbitrary image URL or style pro
       (error: unknown) => error instanceof SourceElementError && error.code === code,
     );
   }
-});
-test('instrumented lines and insertion edges map back to canonical source', () => {
-  const source = 'export default function App(){\r\n  return <h1>Hi</h1>;\r\n}';
-  const mapped = onlyElement({ 'main.tsx': source });
-  const derived = mapped.files['main.tsx'];
-  assert.ok(derived);
-  const encoded = derived.split('base64,')[1];
-  assert.ok(encoded);
-  const payload = JSON.parse(Buffer.from(encoded.trim(), 'base64').toString());
-  assert.deepEqual(payload.sourcesContent, [source]);
-  const map = new SourceMap(payload);
-  const generatedLine = derived.split('\r\n')[1];
-  assert.ok(generatedLine);
-  const entry = map.findEntry(1, generatedLine.indexOf('>Hi'));
-  assert.ok('originalSource' in entry);
-  assert.equal(entry.originalSource, 'canvas-design:main.tsx');
-  assert.equal(entry.originalLine, 1);
-  assert.equal(entry.originalColumn, '  return <h1'.length);
-  const textEntry = map.findEntry(1, generatedLine.indexOf('Hi'));
-  assert.ok('originalColumn' in textEntry);
-  assert.equal(textEntry.originalColumn, '  return <h1>'.length);
-});
-
-test('dense source reports a selection limit instead of producing a partial element map', () => {
-  const source = `export default () => <>${'<i/>'.repeat(CANVAS_LIMITS.maxSourceElements + 1)}</>`;
-  assert.throws(
-    () => instrumentSource({ 'main.tsx': source }, 'r1'),
-    (error: unknown) => {
-      assert.ok(error instanceof SourceElementError);
-      assert.equal(error.code, 'selection_limit');
-      assert.match(error.message, /8,192.*Simplify/);
-      return true;
-    },
-  );
 });

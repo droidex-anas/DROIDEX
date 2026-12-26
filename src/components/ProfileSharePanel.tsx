@@ -52,7 +52,6 @@ export function ProfileSharePanel({
   updateBlocked,
   mutationError,
   onPublish,
-  onUpdate,
   onUnpublish,
   onClose,
 }: {
@@ -63,7 +62,6 @@ export function ProfileSharePanel({
   updateBlocked: string;
   mutationError: string;
   onPublish: () => void;
-  onUpdate: () => void;
   onUnpublish: () => void;
   onClose: () => void;
 }) {
@@ -204,7 +202,7 @@ export function ProfileSharePanel({
                   className="flex-1"
                   disabled={busy || updateBlocked !== ''}
                   title={updateBlocked || undefined}
-                  onClick={onUpdate}
+                  onClick={onPublish}
                   icon={
                     <span
                       className={`inline-flex size-icon-md shrink-0 items-center justify-center ${

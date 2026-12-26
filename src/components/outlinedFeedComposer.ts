@@ -115,25 +115,27 @@ export function createOutlinedTailSplitter(): (
   turnHistory: SessionTurnHistory | undefined,
 ) => OutlinedTailSplit {
   let cachedTail: TranscriptEvent[] = [];
-  let cachedFirst: TranscriptEvent | undefined;
-  let cachedLast: TranscriptEvent | undefined;
-  let cachedLength = 0;
   let cachedTailStartIndex = 0;
   let cachedRevision = 0;
+  let sourceRevision = 0;
 
   return function split(
     allTranscript: TranscriptEvent[],
     transcriptMutation: TranscriptMutation | undefined,
     turnHistory: SessionTurnHistory | undefined,
   ): OutlinedTailSplit {
-    if (!turnHistory || turnHistory.outline.length === 0 || turnHistory.loadedRanges.length === 0) {
+    const previousSourceRevision = sourceRevision;
+    sourceRevision = transcriptMutation?.revision ?? 0;
+
+    const whole = (tailRange: TranscriptTurnRange | null): OutlinedTailSplit => {
       cachedTail = allTranscript;
-      cachedFirst = allTranscript[0];
-      cachedLast = allTranscript.at(-1);
-      cachedLength = allTranscript.length;
       cachedTailStartIndex = 0;
-      cachedRevision = transcriptMutation?.revision ?? 0;
-      return { tailTranscript: allTranscript, tailMutation: transcriptMutation, tailRange: null };
+      cachedRevision = sourceRevision;
+      return { tailTranscript: allTranscript, tailMutation: transcriptMutation, tailRange };
+    };
+
+    if (!turnHistory || turnHistory.outline.length === 0 || turnHistory.loadedRanges.length === 0) {
+      return whole(null);
     }
 
     const lastOutlineIndex = turnHistory.outline.length - 1;
@@ -143,20 +145,12 @@ export function createOutlinedTailSplitter(): (
       while (liveTailStart > 0 && allTranscript[liveTailStart - 1].seq === undefined) {
         liveTailStart -= 1;
       }
-      if (liveTailStart === allTranscript.length) {
-        cachedTail = [];
-        cachedFirst = undefined;
-        cachedLast = undefined;
-        cachedLength = 0;
-        cachedTailStartIndex = allTranscript.length;
-        return { tailTranscript: [], tailMutation: undefined, tailRange: null };
-      }
       const liveTail = allTranscript.slice(liveTailStart);
       cachedTail = liveTail;
-      cachedFirst = liveTail[0];
-      cachedLast = liveTail.at(-1);
-      cachedLength = liveTail.length;
       cachedTailStartIndex = liveTailStart;
+      if (liveTail.length === 0) {
+        return { tailTranscript: [], tailMutation: undefined, tailRange: null };
+      }
       cachedRevision = transcriptMutation?.revision ?? cachedRevision + 1;
       return {
         tailTranscript: liveTail,
@@ -172,34 +166,10 @@ export function createOutlinedTailSplitter(): (
     }
 
     const tailTurnRange: TranscriptTurnRange = { start: lastOutlineIndex, end: lastOutlineIndex };
-    if (lastOutlineIndex === 0) {
-      cachedTail = allTranscript;
-      cachedFirst = allTranscript[0];
-      cachedLast = allTranscript.at(-1);
-      cachedLength = allTranscript.length;
-      cachedTailStartIndex = 0;
-      cachedRevision = transcriptMutation?.revision ?? 0;
-      return {
-        tailTranscript: allTranscript,
-        tailMutation: transcriptMutation,
-        tailRange: tailTurnRange,
-      };
-    }
-
     const tailStartSeq = turnHistory.outline[lastOutlineIndex].startSeq;
-    const firstEvent = allTranscript.at(0);
-    if (firstEvent?.seq !== undefined && firstEvent.seq >= tailStartSeq) {
-      cachedTail = allTranscript;
-      cachedFirst = allTranscript[0];
-      cachedLast = allTranscript.at(-1);
-      cachedLength = allTranscript.length;
-      cachedTailStartIndex = 0;
-      cachedRevision = transcriptMutation?.revision ?? 0;
-      return {
-        tailTranscript: allTranscript,
-        tailMutation: transcriptMutation,
-        tailRange: tailTurnRange,
-      };
+    const firstSeq = allTranscript.at(0)?.seq;
+    if (lastOutlineIndex === 0 || (firstSeq !== undefined && firstSeq >= tailStartSeq)) {
+      return whole(tailTurnRange);
     }
 
     // While the tail streams, its prompt stays where it was, so skip the search.
@@ -210,19 +180,16 @@ export function createOutlinedTailSplitter(): (
         ? cachedTailStartIndex
         : lowerBoundBySeq(allTranscript, tailStartSeq);
 
-    const nextLength = allTranscript.length - tailStartIndex;
-    const nextFirst = allTranscript[tailStartIndex];
-    const nextLast = allTranscript.at(-1);
-
     // If an earlier historical slice hydrated before the tail, the tail suffix
     // is unchanged: return the exact previous array & revision so the tail
-    // projector hits its O(1) cache instead of rebuilding.
-    if (
-      nextLength === cachedLength &&
-      nextFirst === cachedFirst &&
-      nextLast === cachedLast &&
-      cachedLength > 0
-    ) {
+    // projector hits its O(1) cache instead of rebuilding. Every row counts, as
+    // a late tool result or text can replace one in the middle.
+    const unchanged =
+      cachedTail.length > 0 &&
+      cachedTail.length === allTranscript.length - tailStartIndex &&
+      cachedTail.at(-1) === allTranscript.at(-1) &&
+      cachedTail.every((event, index) => event === allTranscript[tailStartIndex + index]);
+    if (unchanged) {
       cachedTailStartIndex = tailStartIndex;
       return {
         tailTranscript: cachedTail,
@@ -230,7 +197,7 @@ export function createOutlinedTailSplitter(): (
           kind: 'reset',
           revision: cachedRevision,
           baseRevision: cachedRevision,
-          previousLength: cachedLength,
+          previousLength: cachedTail.length,
           firstChangedIndex: 0,
         },
         tailRange: tailTurnRange,
@@ -241,6 +208,7 @@ export function createOutlinedTailSplitter(): (
     let tailMutation: TranscriptMutation | undefined;
     if (
       transcriptMutation?.kind === 'append' &&
+      transcriptMutation.baseRevision === previousSourceRevision &&
       tailStartIndex === cachedTailStartIndex &&
       transcriptMutation.firstChangedIndex >= tailStartIndex &&
       transcriptMutation.previousLength >= tailStartIndex
@@ -260,15 +228,12 @@ export function createOutlinedTailSplitter(): (
         kind: 'reset',
         revision: cachedRevision,
         baseRevision: 0,
-        previousLength: cachedLength,
+        previousLength: cachedTail.length,
         firstChangedIndex: 0,
       };
     }
 
     cachedTail = tailTranscript;
-    cachedFirst = nextFirst;
-    cachedLast = nextLast;
-    cachedLength = nextLength;
     cachedTailStartIndex = tailStartIndex;
 
     return {
@@ -313,8 +278,6 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
   let cachedPrefixHydrationVersion = -1;
   let cachedPrefixOptsKey = '';
   let cachedPrefixEndTurn = -1;
-  let previousPrefixCount = -1;
-  let previousHydrationVersion = -1;
   let previousPrefixKey = '';
 
   function resetCaches(
@@ -328,8 +291,6 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
     cachedPrefixHydrationVersion = -1;
     cachedPrefixOptsKey = '';
     cachedPrefixEndTurn = -1;
-    previousPrefixCount = -1;
-    previousHydrationVersion = -1;
     previousPrefixKey = '';
   }
 
@@ -423,8 +384,6 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
     const prefixEndTurn = hasTailTurn ? lastOutlineIdx - 1 : lastOutlineIdx;
 
     if (prefixEndTurn < 0) {
-      previousPrefixCount = 0;
-      previousHydrationVersion = hydrationVersion;
       previousPrefixKey = '';
       return {
         items: tailFeedItems,
@@ -478,14 +437,7 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
     const prefixCount = prefix.length;
     const prefixKey = `${String(hydrationVersion)}:${optsKey}:${String(prefixCount)}`;
     const items = tailFeedItems.length > 0 ? [...prefix, ...tailFeedItems] : prefix;
-    const pureTailAppend =
-      tailUpdateKind === 'append' &&
-      previousHydrationVersion === hydrationVersion &&
-      previousPrefixCount === prefixCount &&
-      previousPrefixKey === prefixKey;
-
-    previousPrefixCount = prefixCount;
-    previousHydrationVersion = hydrationVersion;
+    const pureTailAppend = tailUpdateKind === 'append' && previousPrefixKey === prefixKey;
     previousPrefixKey = prefixKey;
 
     return {

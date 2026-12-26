@@ -3,12 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { CompilerFleet, fakeDeadlines } from '../testing/canvasBuildSupport.js';
-import {
-  canvasRoot,
-  deferred,
-  observedFileSystem,
-  quietBuilds,
-} from '../testing/canvasStorageSupport.js';
+import { canvasRoot, observedFileSystem, quietBuilds } from '../testing/canvasStorageSupport.js';
 import { CanvasBuilds } from './CanvasBuilds.js';
 import type { CanvasFileSystem } from './canvasFiles.js';
 import { CanvasWorkspace, type CanvasWorkspaceDeps } from './CanvasWorkspace.js';
@@ -62,15 +57,18 @@ test('remove and retry publish once; Undo restores source, name and location', a
     deletedPaths: [],
   });
   const rect = { x: 120, y: 80, width: 700, height: 600 };
-  await workspace.arrange(scope, {
+  await workspace.frameEdits.arrange(scope, {
     mutationId: 'move-hey',
     frames: [{ designId: original.designId, expectedLayoutVersion: 0, rect }],
   });
   const before = workspace.snapshot(canvasId).sequence;
-  const removed = await workspace.removeFrames(scope, 'remove-hey', [original.designId]);
+  const removed = await workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]);
   assert.deepEqual(workspace.snapshot(canvasId).frames, []);
   assert.equal(workspace.snapshot(canvasId).sequence, before + 1);
-  assert.deepEqual(await workspace.removeFrames(scope, 'remove-hey', [original.designId]), removed);
+  assert.deepEqual(
+    await workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]),
+    removed,
+  );
   assert.equal(workspace.snapshot(canvasId).sequence, before + 1);
   await assert.rejects(workspace.readFiles(canvasId, written), {
     code: 'not_found',
@@ -97,7 +95,7 @@ test('remove and retry publish once; Undo restores source, name and location', a
     { code: 'not_found', message: /Undo/ },
   );
 
-  const restored = await workspace.undoRemoval(scope, 'undo-hey', removed.undoId);
+  const restored = await workspace.frameEdits.undoRemoval(scope, 'undo-hey', removed.undoId);
   assert.equal(restored.frames[0]?.name, 'Hey');
   assert.deepEqual(restored.frames[0]?.rect, rect);
   assert.equal(restored.frames[0]?.revisionId, written.revisionId);
@@ -107,42 +105,13 @@ test('remove and retry publish once; Undo restores source, name and location', a
     'a restored frame comes back with its build',
   );
   assert.equal((await workspace.readFiles(canvasId, written))['main.tsx'], SOURCE);
-  assert.deepEqual(await workspace.undoRemoval(scope, 'undo-hey', removed.undoId), restored);
-  await assert.rejects(workspace.undoRemoval(scope, 'undo-again', removed.undoId), {
+  assert.deepEqual(
+    await workspace.frameEdits.undoRemoval(scope, 'undo-hey', removed.undoId),
+    restored,
+  );
+  await assert.rejects(workspace.frameEdits.undoRemoval(scope, 'undo-again', removed.undoId), {
     code: 'invalid_input',
   });
-});
-
-test('a source read pending across frame removal rejects with the Undo hint', async (t) => {
-  const reached = deferred();
-  const released = deferred();
-  let armed = false;
-  const fs = observedFileSystem(async (operation, path) => {
-    if (armed && operation === 'open' && path.endsWith('/files/main.tsx')) {
-      reached.resolve();
-      await released.promise;
-    }
-  });
-  const { workspace, builds, canvasId, scope } = await opened(t, quietBuilds(), fs);
-  const original = await frame(workspace, scope, 'create-hey');
-  const written = await workspace.write(scope, {
-    mutationId: 'write-hey',
-    designId: original.designId,
-    expectedRevisionId: null,
-    files: { 'main.tsx': SOURCE },
-    deletedPaths: [],
-  });
-  await builds.close();
-  armed = true;
-  const reading = workspace.readFiles(canvasId, written);
-  try {
-    await reached.promise;
-    await workspace.removeFrames(scope, 'remove-hey', [original.designId]);
-    assert.deepEqual(workspace.snapshot(canvasId).frames, []);
-  } finally {
-    released.resolve();
-  }
-  await assert.rejects(reading, { code: 'not_found', message: /Undo/ });
 });
 
 test('Undo survives closing and reopening the workspace', async (t) => {
@@ -155,7 +124,7 @@ test('Undo survives closing and reopening the workspace', async (t) => {
     files: { 'main.tsx': SOURCE },
     deletedPaths: [],
   });
-  const removed = await workspace.removeFrames(scope, 'remove-hey', [original.designId]);
+  const removed = await workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]);
   await builds.close();
   await workspace.close();
   const reopenedBuilds = quietBuilds();
@@ -165,87 +134,9 @@ test('Undo survives closing and reopening the workspace', async (t) => {
     await reopened.close();
   });
   assert.deepEqual(reopened.snapshot(canvasId).frames, []);
-  const change = await reopened.undoRemoval(scope, 'undo-hey', removed.undoId);
+  const change = await reopened.frameEdits.undoRemoval(scope, 'undo-hey', removed.undoId);
   assert.equal(change.frames[0]?.revisionId, written.revisionId);
   assert.equal((await reopened.readFiles(canvasId, written))['main.tsx'], SOURCE);
-});
-
-test('Undo refuses a changed occupant and returns its current rect', async (t) => {
-  const { workspace, canvasId, scope } = await opened(t);
-  const original = await frame(workspace, scope, 'create-original');
-  const other = await frame(workspace, scope, 'create-other');
-  const removed = await workspace.removeFrames(scope, 'remove-original', [original.designId]);
-  const occupied = { ...original.rect };
-  await workspace.arrange(scope, {
-    mutationId: 'occupy-space',
-    frames: [{ designId: other.designId, expectedLayoutVersion: 0, rect: occupied }],
-  });
-  await assert.rejects(workspace.undoRemoval(scope, 'undo-original', removed.undoId), {
-    code: 'layout_conflict',
-    currentRect: occupied,
-  });
-  assert.deepEqual(
-    workspace.snapshot(canvasId).frames.map((entry) => entry.designId),
-    [other.designId],
-  );
-});
-
-test('rename validates names and compares the design manifest version', async (t) => {
-  const { workspace, canvasId, scope } = await opened(t);
-  const original = await frame(workspace, scope, 'create-hey');
-  for (const name of ['bad\u0000name', 'Hey\n']) {
-    await assert.rejects(workspace.renameFrame(scope, 'bad-name', original.designId, name, 0), {
-      code: 'invalid_input',
-    });
-  }
-  const renamed = await workspace.renameFrame(
-    scope,
-    'rename-hey',
-    original.designId,
-    '  Better  ',
-    0,
-  );
-  assert.equal(renamed.frames[0]?.name, 'Better');
-  assert.deepEqual(renamed.builds, [], 'a rename does not send the build again');
-  assert.equal(workspace.snapshot(canvasId).frames[0]?.manifestVersion, 1);
-  assert.deepEqual(
-    await workspace.renameFrame(scope, 'rename-hey', original.designId, '  Better  ', 0),
-    renamed,
-  );
-  await assert.rejects(workspace.renameFrame(scope, 'stale-name', original.designId, 'Older', 0), {
-    code: 'revision_conflict',
-  });
-});
-
-test('hide survives reopening, replays its receipt and compares the manifest version', async (t) => {
-  const { root, deps, workspace, builds, canvasId, scope } = await opened(t);
-  const original = await frame(workspace, scope, 'create-hey');
-  const hide = {
-    mutationId: 'hide-hey',
-    designId: original.designId,
-    hidden: true,
-    expectedManifestVersion: 0,
-  };
-  const hidden = await workspace.frameEdits.setHidden(scope, hide);
-  assert.equal(hidden.frames[0]?.hidden, true);
-  assert.deepEqual(hidden.builds, [], 'a hide does not send the build again');
-  const sequence = workspace.snapshot(canvasId).sequence;
-  assert.deepEqual(await workspace.frameEdits.setHidden(scope, hide), hidden);
-  assert.equal(workspace.snapshot(canvasId).sequence, sequence);
-  const show = { ...hide, mutationId: 'show-hey', hidden: false };
-  await assert.rejects(workspace.frameEdits.setHidden(scope, show), { code: 'revision_conflict' });
-
-  await builds.close();
-  await workspace.close();
-  const reopenedBuilds = quietBuilds();
-  const reopened = await CanvasWorkspace.open(root, reopenedBuilds, deps);
-  t.after(async () => {
-    await reopenedBuilds.close();
-    await reopened.close();
-  });
-  assert.equal(reopened.snapshot(canvasId).frames[0]?.hidden, true);
-  await reopened.frameEdits.setHidden(scope, { ...show, expectedManifestVersion: 1 });
-  assert.equal(reopened.snapshot(canvasId).frames[0]?.hidden, false);
 });
 
 test('reorder restacks the frames, replays its receipt and needs exactly the canvas frames', async (t) => {
@@ -300,7 +191,7 @@ for (const flushFails of [false, true]) {
     });
     const running = await fleet.compile(1);
     armed = flushFails;
-    const removing = workspace.removeFrames(scope, 'remove-hey', [original.designId]);
+    const removing = workspace.frameEdits.removeFrames(scope, 'remove-hey', [original.designId]);
     if (flushFails) await assert.rejects(removing, { code: 'storage_failed' });
     else await removing;
     assert.equal(running.signal.aborted, true);
@@ -318,7 +209,7 @@ test('retiring the oldest Undo retains every source revision across reopen', asy
     deletedPaths: [],
   });
   const revisionIds = [written.revisionId];
-  const removed = await workspace.removeFrames(scope, 'remove-0', [first.designId]);
+  const removed = await workspace.frameEdits.removeFrames(scope, 'remove-0', [first.designId]);
   for (let index = 1; index <= 50; index += 1) {
     const design = await frame(workspace, scope, `create-${String(index)}`);
     const revision = await workspace.write(scope, {
@@ -329,9 +220,9 @@ test('retiring the oldest Undo retains every source revision across reopen', asy
       deletedPaths: [],
     });
     revisionIds.push(revision.revisionId);
-    await workspace.removeFrames(scope, `remove-${String(index)}`, [design.designId]);
+    await workspace.frameEdits.removeFrames(scope, `remove-${String(index)}`, [design.designId]);
   }
-  await assert.rejects(workspace.undoRemoval(scope, 'undo-oldest', removed.undoId), {
+  await assert.rejects(workspace.frameEdits.undoRemoval(scope, 'undo-oldest', removed.undoId), {
     code: 'invalid_input',
   });
   const revisionsDirectory = join(root, canvasId, 'revisions');
@@ -346,49 +237,10 @@ test('retiring the oldest Undo retains every source revision across reopen', asy
     await reopened.close();
   });
   assert.deepEqual((await readdir(revisionsDirectory)).sort(), revisionIds);
-  await assert.rejects(reopened.undoRemoval(scope, 'undo-oldest-reopened', removed.undoId), {
-    code: 'invalid_input',
-  });
-});
-
-test('retiring Undo keeps source a surviving frame references', async (t) => {
-  const { root, workspace, canvasId, scope } = await opened(t);
-  const original = await frame(workspace, scope, 'create-source');
-  const written = await workspace.write(scope, {
-    mutationId: 'write-source',
-    designId: original.designId,
-    expectedRevisionId: null,
-    files: { 'main.tsx': SOURCE },
-    deletedPaths: [],
-  });
-  const copied = await workspace.create(scope, {
-    mutationId: 'create-copy',
-    frames: [
-      {
-        name: 'Copy',
-        width: 720,
-        height: 720,
-        designSystem,
-        seed: { kind: 'revision', canvasId, revision: written },
-      },
-    ],
-  });
-  await workspace.removeFrames(scope, 'remove-source', [original.designId]);
-  for (let index = 0; index < 50; index += 1) {
-    const design = await frame(workspace, scope, `create-extra-${String(index)}`);
-    await workspace.removeFrames(scope, `remove-extra-${String(index)}`, [design.designId]);
-  }
-  const saved = await readdir(join(root, canvasId, 'revisions'));
-  assert.ok(saved.includes(written.revisionId));
-  const copy = copied.frames[0];
-  assert.ok(copy?.revisionId);
-  assert.equal(
-    (
-      await workspace.readFiles(canvasId, {
-        designId: copy.designId,
-        revisionId: copy.revisionId,
-      })
-    )['main.tsx'],
-    SOURCE,
+  await assert.rejects(
+    reopened.frameEdits.undoRemoval(scope, 'undo-oldest-reopened', removed.undoId),
+    {
+      code: 'invalid_input',
+    },
   );
 });

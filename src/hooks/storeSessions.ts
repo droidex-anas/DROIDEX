@@ -1,7 +1,6 @@
 import type { SessionSummary } from '@droidex/protocol';
 import { showChat, showNewChat } from '../features/tabs/tabNavigation';
 import { chatsOnScreen, isChatInView, newDraft, withoutChats } from '../features/tabs/tabStrip';
-import { withoutVoiceSession } from '../features/voice/voiceSessions';
 import { isChatHidden } from '../lib/chatMetadata';
 import { isRemoteClient } from '../lib/desktop';
 import { localSessionsAwaitingCatalog, sessionIsLive, sessionIsUnread } from '../lib/sessions';
@@ -11,7 +10,6 @@ import {
 } from '../lib/inactiveTranscriptCache';
 import { withoutKey } from '../lib/records';
 import { pruneRemovedSessionState } from '../lib/transcriptStoreMemory';
-import { invalidateSelectedChildOpening, releaseInactiveSelectedChild } from './storeChildSession';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { reduceSessionCreated, reduceSessionForked } from './storeSessionArrivals';
 import { withoutChatComposerDrafts } from './storeComposerDrafts';
@@ -63,11 +61,7 @@ function updatedContextStats(
   return nextCompactions > previousCompactions
     ? {
         ...state.contextStats,
-        primary: Object.fromEntries(
-          Object.entries(state.contextStats.primary).filter(
-            ([appSessionId]) => appSessionId !== m.appSessionId,
-          ),
-        ),
+        primary: withoutKey(state.contextStats.primary, m.appSessionId),
       }
     : state.contextStats;
 }
@@ -112,35 +106,19 @@ function reduceSessionClosed(
   state: AppState,
   action: Extract<SessionsAction, { type: 'SESSION_CLOSED' }>,
 ): AppState {
-  const childAccess = withoutKey(state.childAccess, action.appSessionId);
   const childRuntime = withoutKey(state.childRuntime, action.appSessionId);
   const childContext = withoutKey(state.contextStats.child, action.appSessionId);
   return {
     ...state,
-    childAccess,
     childRuntime,
-    pendingPermissions: Object.fromEntries(
-      Object.entries(state.pendingPermissions).filter(([id]) => id !== action.appSessionId),
-    ),
-    pendingQuestions: Object.fromEntries(
-      Object.entries(state.pendingQuestions).filter(([id]) => id !== action.appSessionId),
-    ),
-    pendingSecrets: Object.fromEntries(
-      Object.entries(state.pendingSecrets).filter(([id]) => id !== action.appSessionId),
-    ),
+    pendingPermissions: withoutKey(state.pendingPermissions, action.appSessionId),
+    pendingQuestions: withoutKey(state.pendingQuestions, action.appSessionId),
+    pendingSecrets: withoutKey(state.pendingSecrets, action.appSessionId),
     contextStats: { ...state.contextStats, child: childContext },
-    pendingAutonomy: Object.fromEntries(
-      Object.entries(state.pendingAutonomy).filter(([id]) => id !== action.appSessionId),
-    ),
-    pendingModelUpdates: Object.fromEntries(
-      Object.entries(state.pendingModelUpdates).filter(([id]) => id !== action.appSessionId),
-    ),
-    agentProcesses: Object.fromEntries(
-      Object.entries(state.agentProcesses).filter(([id]) => id !== action.appSessionId),
-    ),
-    voiceSessions: withoutVoiceSession(state.voiceSessions, action.appSessionId),
-    selectedChild:
-      state.selectedChild?.parentAppSessionId === action.appSessionId ? null : state.selectedChild,
+    pendingAutonomy: withoutKey(state.pendingAutonomy, action.appSessionId),
+    pendingModelUpdates: withoutKey(state.pendingModelUpdates, action.appSessionId),
+    agentProcesses: withoutKey(state.agentProcesses, action.appSessionId),
+    voiceSessions: withoutKey(state.voiceSessions, action.appSessionId),
   };
 }
 
@@ -282,7 +260,7 @@ function reduceSetActiveSession(
   // Opening a chat clears its unread state immediately.
   if (action.id) sessionLastSeen[action.id] = now;
   const tabStrip = action.id ? showChat(state, action.id) : showNewChat(state, null);
-  let next = invalidateSelectedChildOpening(releaseInactiveSelectedChild(state));
+  let next = state;
   const enteredView = { activeAppSessionId: action.id, tabStrip };
   // Chats left in other tiles stay on screen; the ones the navigation hides
   // keep their recency rather than falling behind unrelated cold sessions.
@@ -301,7 +279,6 @@ function reduceSetActiveSession(
     draftAutonomy: null,
     draftFastMode: false,
     draftContextWindowTokens: null,
-    selectedChild: null,
     // A pending review-focus request belongs to the session that issued
     // it; never let it fire in another session's panel after a switch.
     reviewFocusPath: action.id === state.activeAppSessionId ? state.reviewFocusPath : null,
@@ -352,7 +329,6 @@ function reduceStartChat(
     return reducer(state, { type: 'START_CHAT', ...newDraft(state, 'chat') });
   }
   const sessionLastSeen = seenOnLeaving(state, Date.now());
-  const next = invalidateSelectedChildOpening(state);
   const draftChat = {
     cwd: action.cwd,
     executionMode: action.executionMode,
@@ -361,7 +337,7 @@ function reduceStartChat(
   };
   const tabStrip = showNewChat(state, draftChat);
   const enteredView = { activeAppSessionId: null, tabStrip };
-  const withVisit = withInactiveTranscriptTileVisits(next, state, enteredView, null);
+  const withVisit = withInactiveTranscriptTileVisits(state, state, enteredView, null);
   const started = {
     ...withVisit,
     draftChat,
@@ -369,8 +345,6 @@ function reduceStartChat(
     draftFastMode: false,
     draftContextWindowTokens: null,
     activeAppSessionId: null,
-    missionControlMode: false,
-    selectedChild: null,
     // Leaving for a fresh draft orphans any pending review-focus request.
     reviewFocusPath: null,
     reviewFocusChange: null,

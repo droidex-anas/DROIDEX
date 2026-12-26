@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadPersistedUiState } from './persistedUiPreferences';
-import { normalizeDiffStyle } from './persistedThemePreferences';
 import { persistStoreChanges } from './storePersistence';
 import { initialState, reducer } from './useStore';
 import {
@@ -55,12 +54,6 @@ test('a changed project list is relayed to other copies, but one they sent is no
   }
 });
 
-test('normalizeDiffStyle accepts current styles and rejects invalid values', () => {
-  assert.equal(normalizeDiffStyle('soft'), 'soft');
-  assert.equal(normalizeDiffStyle('focused'), 'focused');
-  assert.equal(normalizeDiffStyle('unknown'), 'soft');
-});
-
 test('loadPersistedUiState sanitizes persisted shell fields', () => {
   withLocalStorage(
     JSON.stringify({
@@ -70,11 +63,6 @@ test('loadPersistedUiState sanitizes persisted shell fields', () => {
       sidebarWidth: 9000,
       sidebarProjectsCollapsed: true,
       specMode: true,
-      missionControlMode: false,
-      selectedChild: {
-        parentAppSessionId: 'm1',
-        childSessionId: 'stale-child',
-      },
       utilityPanels: {
         m1: {
           open: true,
@@ -120,7 +108,6 @@ test('loadPersistedUiState sanitizes persisted shell fields', () => {
         sidebarWidth: 480,
         sidebarProjectsCollapsed: true,
         specMode: true,
-        missionControlMode: false,
         utilityPanels: {
           m1: {
             open: true,
@@ -146,33 +133,6 @@ test('loadPersistedUiState sanitizes persisted shell fields', () => {
       });
       const cleaned = JSON.parse(globalThis.localStorage.getItem('droid-ui-state-v2') ?? '{}');
       assert.equal('revealEarlierCwds' in cleaned, false);
-    },
-  );
-});
-
-test('loadPersistedUiState drops invalid pull request workspace fields', () => {
-  // [stored state, field, restored value]
-  const cases: Array<
-    [Record<string, unknown>, 'mainView' | 'prWorkspaceCwd' | 'prWorkspaceNumber', unknown]
-  > = [
-    [{ mainView: 'nope' }, 'mainView', undefined],
-    [{ prWorkspaceCwd: 12 }, 'prWorkspaceCwd', undefined],
-    [{ prWorkspaceCwd: '/repo', prWorkspaceNumber: 0 }, 'prWorkspaceNumber', undefined],
-    [{ prWorkspaceCwd: '/repo', prWorkspaceNumber: 1.5 }, 'prWorkspaceNumber', undefined],
-    [{ prWorkspaceCwd: '/repo', prWorkspaceNumber: '3' }, 'prWorkspaceNumber', undefined],
-    // Without the repository it was selected in, a restored number would point at
-    // whichever pull request happens to share it in the fallback repository.
-    [{ prWorkspaceNumber: 3 }, 'prWorkspaceNumber', undefined],
-  ];
-  for (const [stored, field, restored] of cases) {
-    withLocalStorage(JSON.stringify(stored), () => {
-      assert.equal(loadPersistedUiState()[field], restored, JSON.stringify(stored));
-    });
-  }
-  withLocalStorage(
-    JSON.stringify({ prWorkspaceCwd: '/repo', prBacklogIds: [' acme/app#1 ', 'acme/app#1', 4] }),
-    () => {
-      assert.deepEqual(loadPersistedUiState().prBacklogIds, ['acme/app#1']);
     },
   );
 });

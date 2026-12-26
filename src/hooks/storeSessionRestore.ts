@@ -1,7 +1,6 @@
 import type {
   ChildSessionSummary,
   ContextStatsSnapshot,
-  ProgressEntry,
   SessionSummary,
   TranscriptEvent,
   TranscriptTurnOutline,
@@ -23,18 +22,19 @@ import {
   type SessionTurnHistory,
 } from '../lib/transcriptTurnOutline';
 import { detectPureTranscriptPrepend } from '../lib/transcriptMutation';
+import { withoutKey } from '../lib/records';
 import { withUpdatedTranscript } from '../lib/transcriptStoreMemory';
 import { estimateTranscriptCost } from '../lib/transcriptWindow';
 import {
   releaseInactiveChildTranscript,
   withChildHistory,
+  withFailedChildHistory,
   type ChildSessionInfo,
   type ChildSessionStore,
 } from './storeChildSession';
 import { lookupChild } from './storeLookup';
 
 interface SessionRestoreStore extends ChildSessionStore {
-  progress: Record<string, ProgressEntry[]>;
   sessions: Record<string, SessionSummary>;
   contextStats: ChildSessionStore['contextStats'] & {
     primary: Record<string, ContextStatsSnapshot>;
@@ -109,9 +109,7 @@ function withHistoricalCompactionGeneration<S extends SessionRestoreStore>(
   const currentCompactions = session.autoCompactions ?? 0;
   if (restoredCompactions <= currentCompactions) return state;
 
-  const primaryContext = Object.fromEntries(
-    Object.entries(state.contextStats.primary).filter(([id]) => id !== appSessionId),
-  );
+  const primaryContext = withoutKey(state.contextStats.primary, appSessionId);
   return {
     ...state,
     sessions: {
@@ -192,22 +190,13 @@ export function reduceSessionHistoryFailed<S extends SessionRestoreStore>(
     };
   }
   if (action.childSessionId) {
-    const prev = lookupChild(state.childHistory, action.appSessionId, action.childSessionId);
-    const failed = withChildHistory(state, action.appSessionId, action.childSessionId, {
-      status: 'failed',
-      loadedCount: prev?.loadedCount ?? 0,
-      hasMore: prev?.hasMore ?? false,
-      error: action.message,
-      isLoaded: prev?.isLoaded ?? false,
-      isLoadingOlder: false,
-      olderCursor: prev?.olderCursor,
-    });
-    const isSelected =
-      failed.selectedChild?.parentAppSessionId === action.appSessionId &&
-      failed.selectedChild.childSessionId === action.childSessionId;
-    return isSelected
-      ? failed
-      : releaseInactiveChildTranscript(failed, action.appSessionId, action.childSessionId);
+    const failed = withFailedChildHistory(
+      state,
+      action.appSessionId,
+      action.childSessionId,
+      action.message,
+    );
+    return releaseInactiveChildTranscript(failed, action.appSessionId, action.childSessionId);
   }
   const prev = state.sessionRestore[action.appSessionId];
   return {
@@ -225,12 +214,21 @@ export function reduceSessionHistoryFailed<S extends SessionRestoreStore>(
   };
 }
 
+function turnOutlinePatch(
+  state: SessionRestoreStore,
+  appSessionId: string,
+  previous: SessionTurnHistory | undefined,
+  next: SessionTurnHistory | undefined,
+): Pick<SessionRestoreStore, 'historyTurnOutline'> {
+  if (next === previous) return {};
+  return { historyTurnOutline: { ...state.historyTurnOutline, [appSessionId]: next } };
+}
+
 export function reduceSessionHistory<S extends SessionRestoreStore>(
   state: S,
   action: {
     appSessionId: string;
     childSessionId?: string;
-    progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
     childSessions?: ChildSessionSummary[];
     mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
@@ -287,12 +285,7 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
           },
         )
       : historyState;
-    const isSelected =
-      next.selectedChild?.parentAppSessionId === action.appSessionId &&
-      next.selectedChild.childSessionId === action.childSessionId;
-    return isSelected
-      ? next
-      : releaseInactiveChildTranscript(next, action.appSessionId, action.childSessionId);
+    return releaseInactiveChildTranscript(next, action.appSessionId, action.childSessionId);
   }
 
   if (action.mode === 'slice') {
@@ -374,14 +367,7 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
         mergedTranscript.length,
         stillHasMore,
       ),
-      ...(nextTurnHistory !== prevOutline
-        ? {
-            historyTurnOutline: {
-              ...state.historyTurnOutline,
-              [action.appSessionId]: nextTurnHistory,
-            },
-          }
-        : {}),
+      ...turnOutlinePatch(state, action.appSessionId, prevOutline, nextTurnHistory),
     };
     const next = transcriptChanged
       ? withUpdatedTranscript(
@@ -420,14 +406,7 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
         mergedTranscript.length,
         hasMore,
       ),
-      ...(nextTurnHistory !== prevOutline
-        ? {
-            historyTurnOutline: {
-              ...state.historyTurnOutline,
-              [action.appSessionId]: nextTurnHistory,
-            },
-          }
-        : {}),
+      ...turnOutlinePatch(state, action.appSessionId, prevOutline, nextTurnHistory),
     };
     const next = transcriptChanged
       ? withUpdatedTranscript(
@@ -478,11 +457,6 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     // existing turn outline rather than discarding hydrated turn state.
     nextTurnHistory = prevOutline;
   }
-  // An empty restore (e.g. a live session with no persisted history yet)
-  // must not wipe progress already delivered by live events; only adopt the
-  // replayed progress when it actually carries entries.
-  const existingProgress = state.progress[action.appSessionId] ?? [];
-  const mergedProgress = action.progress.length > 0 ? action.progress : existingProgress;
   const historyState: S = {
     ...withHistorySettled(
       state,
@@ -491,17 +465,9 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
       mergedTranscript.length,
       hasMore,
     ),
-    progress: { ...state.progress, [action.appSessionId]: mergedProgress },
     childSessions,
     historyLoaded: { ...state.historyLoaded, [action.appSessionId]: true },
-    ...(nextTurnHistory !== prevOutline
-      ? {
-          historyTurnOutline: {
-            ...state.historyTurnOutline,
-            [action.appSessionId]: nextTurnHistory,
-          },
-        }
-      : {}),
+    ...turnOutlinePatch(state, action.appSessionId, prevOutline, nextTurnHistory),
   };
   const next = transcriptChanged
     ? withUpdatedTranscript(

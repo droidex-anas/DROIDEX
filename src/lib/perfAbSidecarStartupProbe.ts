@@ -103,34 +103,36 @@ async function measureOnce(
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
-  let stdout = '';
-  let settled = false;
-  const port = await new Promise<number>((resolvePort, reject) => {
-    const timeout = setTimeout(() => {
-      if (!settled) reject(new Error('SIDECAR_READY timeout'));
-    }, READY_TIMEOUT_MS);
-    child.stdout.on('data', (chunk) => {
-      stdout += String(chunk);
-      const match = READY_PATTERN.exec(stdout);
-      if (!match || settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      resolvePort(Number(match[1]));
+  try {
+    let stdout = '';
+    let settled = false;
+    const port = await new Promise<number>((resolvePort, reject) => {
+      const timeout = setTimeout(() => {
+        if (!settled) reject(new Error('SIDECAR_READY timeout'));
+      }, READY_TIMEOUT_MS);
+      child.stdout.on('data', (chunk) => {
+        stdout += String(chunk);
+        const match = READY_PATTERN.exec(stdout);
+        if (!match || settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        resolvePort(Number(match[1]));
+      });
+      child.once('error', (error) => {
+        if (!settled) reject(error);
+      });
+      child.once('exit', (code) => {
+        if (!settled) reject(new Error(`exited ${String(code)} before ready: ${stdout}`));
+      });
     });
-    child.once('error', (error) => {
-      if (!settled) reject(error);
-    });
-    child.once('exit', (code) => {
-      if (!settled) reject(new Error(`exited ${String(code)} before ready: ${stdout}`));
-    });
-  });
-  const readyMs = performance.now() - spawnAt;
+    const readyMs = performance.now() - spawnAt;
 
-  await waitForSessionsList(webSocketCtor, port, token, bridgeProtocol);
-  const firstSessionsListMs = performance.now() - spawnAt;
-  child.kill();
-
-  return { readyMs, firstSessionsListMs };
+    await waitForSessionsList(webSocketCtor, port, token, bridgeProtocol);
+    const firstSessionsListMs = performance.now() - spawnAt;
+    return { readyMs, firstSessionsListMs };
+  } finally {
+    child.kill();
+  }
 }
 
 async function waitForSessionsList(

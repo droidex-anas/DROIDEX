@@ -494,8 +494,7 @@ export const SessionRow = memo(function SessionRow({
           data-app-session-id={session.appSessionId}
           aria-current={active ? 'true' : undefined}
           // Dropped on the chat area, a chat splits a tile or takes its place.
-          // Mission Control fills the whole area, so a mission never tiles.
-          draggable={!isEmbedded() && session.sessionPurpose !== 'mission-control'}
+          draggable={!isEmbedded()}
           onDragStart={(e) => {
             startPlaceDrag(e, { kind: 'chat', appSessionId: session.appSessionId, design });
           }}

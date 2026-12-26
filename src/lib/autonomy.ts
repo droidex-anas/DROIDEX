@@ -8,7 +8,7 @@ import { getLocalStorage } from './localStorage';
 
 export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
 
-export const FIRST_RUN_DEFAULT_AUTONOMY: Autonomy = 'medium';
+const FIRST_RUN_DEFAULT_AUTONOMY: Autonomy = 'medium';
 
 export const AUTONOMY_LABELS: Record<Autonomy, string> = {
   off: 'Supervised',
@@ -69,10 +69,4 @@ export function saveDefaultAutonomy(level: Autonomy): void {
   } catch {
     /* ignore */
   }
-}
-
-// Missions drive the product's most autonomous behavior, so starting one
-// requires High autonomy; anything lower is an explicit user choice to make.
-export function missionStartAllowed(level: Autonomy): boolean {
-  return level === 'high';
 }

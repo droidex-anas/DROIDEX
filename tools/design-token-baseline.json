@@ -1,10 +1,1 @@
-{
-  "src/components/MissionControl.tsx": {
-    "border-width": 13,
-    "uppercase": 4
-  },
-  "src/components/MissionControlFeatureDetail.tsx": {
-    "border-width": 2,
-    "uppercase": 2
-  }
-}
+{}

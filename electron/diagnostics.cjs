@@ -5,21 +5,6 @@ const path = require('node:path');
 const { loadBooleanPreference, saveBooleanPreference } = require('./preferenceFile.cjs');
 
 const FEEDBACK_CATEGORIES = new Set(['bug', 'bad_result', 'good_result', 'safety', 'other']);
-const AUTOMATIC_DIAGNOSTICS_DEFAULT = true;
-const MANUAL_FEEDBACK_TAGS = new Set([
-  'report_kind',
-  'report_id',
-  'feedback_category',
-  'installation_id',
-  'app_version',
-  'platform',
-  'arch',
-  'os_version',
-  'electron_version',
-  'chrome_version',
-  'node_version',
-  'packaged',
-]);
 
 function createDiagnostics(options) {
   const dsn = options.dsn || '';
@@ -76,16 +61,18 @@ function createDiagnostics(options) {
   }
 
   function automaticDiagnosticsPreference() {
-    return loadAutomaticDiagnosticsPreference({
+    return loadBooleanPreference({
       filePath: preferenceFilePath(),
       fs: options.fs || fs,
+      fallback: true,
+      invalidMessage: 'Diagnostics preference is invalid. Toggle it again in Settings.',
     });
   }
 
   async function setAutomaticDiagnosticsEnabled(enabled) {
     if (typeof enabled !== 'boolean') throw new Error('Diagnostics preference must be boolean.');
     const fileSystem = options.fs || fs;
-    await saveAutomaticDiagnosticsPreference({
+    await saveBooleanPreference({
       filePath: preferenceFilePath(),
       enabled,
       fs: fileSystem,
@@ -128,10 +115,11 @@ function createDiagnostics(options) {
     const eventId = createEventId(options.eventRandomBytes);
     const attachmentData = normalizeAttachmentData(report.attachmentData);
     const screenshotPng = context.screenshotPng || null;
-    const event = scrubManualFeedbackEvent({
+    const event = {
       event_id: eventId,
       timestamp: (options.now?.() ?? new Date()).toISOString(),
       message: normalized.description,
+      exception: manualFeedbackException(normalized.description),
       level: 'error',
       platform: 'javascript',
       release: `droidex@${options.app.getVersion()}`,
@@ -146,7 +134,7 @@ function createDiagnostics(options) {
       user: { id: userId },
       extra: buildExtra(attachmentData),
       contexts: buildContexts(attachmentData),
-    });
+    };
     await deliverFeedbackEvent(event, {
       dsn,
       fetch: options.fetch,
@@ -204,27 +192,9 @@ function createDiagnostics(options) {
     initialize,
     reportFeedback,
     captureException,
-    installationIdentity,
     automaticDiagnosticsPreference,
     setAutomaticDiagnosticsEnabled,
   };
-}
-
-async function loadAutomaticDiagnosticsPreference(options) {
-  return loadBooleanPreference({
-    filePath: options.filePath,
-    fs: options.fs,
-    fallback: AUTOMATIC_DIAGNOSTICS_DEFAULT,
-    invalidMessage: 'Diagnostics preference is invalid. Toggle it again in Settings.',
-  });
-}
-
-async function saveAutomaticDiagnosticsPreference(options) {
-  return saveBooleanPreference({
-    filePath: options.filePath,
-    enabled: options.enabled,
-    fs: options.fs,
-  });
 }
 
 async function loadOrCreateIdentity(options) {
@@ -296,46 +266,12 @@ function createTechnicalDiagnostics(options) {
 }
 
 function scrubEvent(event) {
-  if (event.tags?.report_kind === 'manual_feedback') return scrubManualFeedbackEvent(event);
   const filteredBreadcrumbs = Array.isArray(event.breadcrumbs)
     ? event.breadcrumbs.filter((b) => filterBreadcrumb(b) !== null)
     : [];
   const sanitized = { ...event, breadcrumbs: filteredBreadcrumbs, request: undefined };
   if (event.user?.id) sanitized.user = { id: event.user.id };
   else delete sanitized.user;
-  return sanitized;
-}
-
-function scrubManualFeedbackEvent(event) {
-  const tags = Object.fromEntries(
-    Object.entries(event.tags || {}).filter(([key]) => MANUAL_FEEDBACK_TAGS.has(key)),
-  );
-  const sanitized = {
-    event_id: event.event_id,
-    timestamp: event.timestamp,
-    message: event.message,
-    level: event.level,
-    platform: event.platform,
-    release: event.release,
-    environment: event.environment,
-    tags,
-    user: event.user?.id ? { id: event.user.id } : undefined,
-  };
-  if (event.level === 'error' && typeof event.message === 'string') {
-    sanitized.exception = manualFeedbackException(event.message);
-  }
-  if (event.extra && typeof event.extra === 'object') {
-    const filtered = Object.fromEntries(
-      Object.entries(event.extra).filter(([key]) => MANUAL_FEEDBACK_EXTRA_KEYS.has(key)),
-    );
-    if (Object.keys(filtered).length > 0) sanitized.extra = sanitizeAttachmentData(filtered);
-  }
-  if (event.contexts && typeof event.contexts === 'object') {
-    const filtered = Object.fromEntries(
-      Object.entries(event.contexts).filter(([key]) => MANUAL_FEEDBACK_CONTEXT_KEYS.has(key)),
-    );
-    if (Object.keys(filtered).length > 0) sanitized.contexts = sanitizeAttachmentData(filtered);
-  }
   return sanitized;
 }
 
@@ -351,22 +287,6 @@ function manualFeedbackException(description) {
   };
 }
 
-function sanitizeAttachmentData(data) {
-  const result = Object.create(null);
-  for (const [key, value] of Object.entries(data)) {
-    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-    if (value === undefined || value === null) continue;
-    if (Array.isArray(value)) {
-      result[key] = value.map(sanitizeAttachmentEntry).filter((v) => v !== null);
-    } else if (typeof value === 'object') {
-      result[key] = sanitizeAttachmentData(value);
-    } else {
-      result[key] = value;
-    }
-  }
-  return result;
-}
-
 function sanitizeAttachmentEntry(entry) {
   if (!entry || typeof entry !== 'object') return null;
   const category = typeof entry.category === 'string' ? entry.category.slice(0, 64) : 'unknown';
@@ -377,8 +297,6 @@ function sanitizeAttachmentEntry(entry) {
 }
 
 const ALLOWED_BREADCRUMB_CATEGORIES = new Set(['app', 'session', 'bridge', 'navigation']);
-const MANUAL_FEEDBACK_EXTRA_KEYS = new Set(['session_log']);
-const MANUAL_FEEDBACK_CONTEXT_KEYS = new Set(['app_state']);
 const ALLOWED_APP_STATE_KEYS = new Set([
   'interactionMode',
   'autonomy',
@@ -508,12 +426,6 @@ async function deliverFeedbackEvent(event, options) {
 
 module.exports = {
   createDiagnostics,
-  createEventId,
-  createReportId,
-  filterBreadcrumb,
-  loadOrCreateIdentity,
-  loadAutomaticDiagnosticsPreference,
   normalizeAttachmentData,
-  normalizeFeedbackReport,
   scrubEvent,
 };

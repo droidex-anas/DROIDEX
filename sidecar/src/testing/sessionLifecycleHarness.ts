@@ -54,10 +54,8 @@ export function createHarness(
   const calls: RecordedCall[] = [];
   const events: ServerEvent[] = [];
   const publicationRegistration: boolean[] = [];
-  const runtimeLoads: number[] = [];
   const forgettingAfterUnregister: boolean[] = [];
   const eventFlowForgettingAfterUnregister: boolean[] = [];
-  const missionForgettingAfterUnregister: boolean[] = [];
   const history = new TestHistory(calls);
   const runtime = new FakeFactoryRuntime(calls);
   let provider: Provider = new DroidProvider(runtime, () => undefined);
@@ -72,16 +70,13 @@ export function createHarness(
   let capacityReleases = 0;
   let closeChildren: (appSessionId: string) => Promise<void> = () => Promise.resolve();
   let killProcesses: (appSessionId: string) => Promise<void> = () => Promise.resolve();
-  let emitSessionList: (closedProviderSessionId: string) => void | Promise<void> = () => {
-    recordEvent({ type: 'sessions.list', ...registry.listSummaries() });
-  };
   let nextEmitFailure: { type: ServerEvent['type']; error: Error } | undefined;
   let now = 10_000;
   let mcpId = 0;
   let mcpConfigs: McpServerConfig[] = [];
   const ignoredCommands = new Map<string, (command: string) => boolean | 'self'>();
   const historical = (): HistoricalSession[] =>
-    ordinarySummaries.map((item) => ({ summary: { ...item }, progress: [] }));
+    ordinarySummaries.map((item) => ({ summary: { ...item } }));
   const recordEvent = (event: ServerEvent): void => {
     if (nextEmitFailure?.type === event.type) {
       const error = nextEmitFailure.error;
@@ -97,12 +92,10 @@ export function createHarness(
   const registry = new SessionRegistry<LiveSession>({
     history,
     loadOrdinarySessions: historical,
-    loadMissionControlSessions: () => [],
     projectSummary: (item) => ({ ...item, ...projection }),
     onSummaryUpdated: (session) => {
       recordEvent({ type: 'session.updated', session });
     },
-    onLiveSetChanged: () => runtimeLoads.push(lifecycle.runtimeLoad().live),
     now: () => {
       now += 1;
       return now;
@@ -258,10 +251,6 @@ export function createHarness(
       eventFlowForgettingAfterUnregister.push(registry.getLive(appSessionId) === undefined);
       record('cleanup', 'eventFlow.forget', appSessionId);
     },
-    forgetMissionControl: (appSessionId) => {
-      missionForgettingAfterUnregister.push(registry.getLive(appSessionId) === undefined);
-      record('cleanup', 'missionControl.forget', appSessionId);
-    },
     forgetPendingSettings: (appSessionId) => {
       record('cleanup', 'pendingSettings.forget', appSessionId);
     },
@@ -287,7 +276,9 @@ export function createHarness(
       record('protocol', 'appendSteer', appSessionId, text, steerId);
     },
     catalogUpdated: () => undefined,
-    emitSessionList: (closedProviderSessionId) => emitSessionList(closedProviderSessionId),
+    emitSessionList: () => {
+      recordEvent({ type: 'sessions.list', ...registry.listSummaries() });
+    },
     ...overrides,
   });
 
@@ -301,10 +292,8 @@ export function createHarness(
     canvasTurns,
     canvasScopes,
     publicationRegistration,
-    runtimeLoads,
     forgettingAfterUnregister,
     eventFlowForgettingAfterUnregister,
-    missionForgettingAfterUnregister,
     capacityReleases: () => capacityReleases,
     setPendingInteractions: (pending: boolean) => {
       pendingInteractions = pending;
@@ -329,9 +318,6 @@ export function createHarness(
     },
     setCompactionLimit: (action: () => Promise<number>) => {
       compactionLimit = action;
-    },
-    setEmitSessionList: (action: (closedProviderSessionId: string) => void | Promise<void>) => {
-      emitSessionList = action;
     },
     setShutdownStarted: (started: boolean) => {
       shutdownStarted = started;

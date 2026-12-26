@@ -11,9 +11,8 @@ import {
   type ComparisonReport,
 } from './abCompare.js';
 import { evaluateProbeGates, mergeGateEvaluations } from './gates.js';
-import { runSoak, sessionSwitchTick } from './lifecycle.js';
+import { runScenario } from './lifecycle.js';
 import { METRIC_CATALOG } from './metricKind.js';
-import { runReplay } from './runner.js';
 import { resolveScenario, SKIPPED_PERF_SCENARIOS } from './scenario.js';
 
 export const DEFAULT_BASELINE_REF = 'origin/main';
@@ -92,15 +91,8 @@ export async function runComparison(options: CompareOptions): Promise<Comparison
   const candidateProbes = runProbes(candidateRoot, candidateRoot);
   const probeMetrics = diffProbes(baselineProbes, candidateProbes);
   const candidateReplays: ComparisonReport['candidateReplays'] = [];
-  for (const name of options.scenarios) {
-    const spec = resolveScenario(name);
-    if (spec.kind === 'soak') candidateReplays.push(await runSoak(spec));
-    else if (spec.kind === 'session-switch') {
-      candidateReplays.push(await runReplay({ spec, onWaitTick: sessionSwitchTick(spec) }));
-    } else {
-      candidateReplays.push(await runReplay({ spec }));
-    }
-  }
+  for (const name of options.scenarios)
+    candidateReplays.push(await runScenario(resolveScenario(name)));
 
   const probeGates = evaluateProbeGates({
     mountedRowsAt10k: metricValue(candidateProbes, 'feed.mountedRowsAt10k'),

@@ -25,6 +25,7 @@ import { DESIGN_SYSTEM_MANIFEST } from './designSystemManifest.js';
 import { readDesignSystem, type DesignSystem } from './designSystems.js';
 import { kitImageFiles, referencedKitAssetIds } from './kitAssets.js';
 import { canvasTailwindOptions } from './designStylesheet.js';
+import { hasCode } from './fileSystem.js';
 import {
   NO_PROJECT_FOLDER,
   projectExportDestination,
@@ -32,8 +33,8 @@ import {
 } from './canvasProjectExport.js';
 import type { ProjectExportAdmission } from './projectExports.js';
 import { libraryExport } from './projectLibraryExport.js';
-import { isInsideProject, MAX_PROJECT_PATH_LENGTH } from './projectPaths.js';
-import type { DesignSystemRef, RevisionRef } from '@droidex/protocol';
+import { isInsideProject } from './projectPaths.js';
+import { type DesignSystemRef, type RevisionRef, MAX_PROJECT_PATH_LENGTH } from '@droidex/protocol';
 import { canvasIdentifierSchema, sourcePathSchema } from './schema.js';
 
 const COLLISION = 'The chosen folder is not empty. Choose an empty folder.';
@@ -278,7 +279,7 @@ export async function writeExport(
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof CanvasCommandError) throw error;
-    if (isCode(error, 'EEXIST')) throw canvasError('invalid_input', COLLISION);
+    if (hasCode(error, 'EEXIST')) throw canvasError('invalid_input', COLLISION);
     throw storageFailure(EXPORT_FAILED, error);
   } finally {
     if (staging) await rm(staging, { recursive: true, force: true });
@@ -393,10 +394,6 @@ function assertDistinctTargets(directory: string, paths: string[]): void {
       parent = dirname(parent);
     }
   }
-}
-
-function isCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
 /** Separate from the renderer WebSocket token; Electron main alone receives it. */

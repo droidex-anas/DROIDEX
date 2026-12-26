@@ -12,12 +12,7 @@ const SESSION_RUNTIME_PROCESS_RETRY_MS = 10_000;
 
 // `streaming` is the authority on whether a turn is in flight; these phases
 // mean the session is holding an unanswered provider request instead.
-const UNANSWERED_PHASES = new Set<SessionPhase>([
-  'intake',
-  'awaiting_plan_approval',
-  'awaiting_run_start',
-  'initializing',
-]);
+const UNANSWERED_PHASES = new Set<SessionPhase>(['intake']);
 
 export interface SessionRetirementFacts {
   appSessionId: string;
@@ -151,7 +146,7 @@ export function retirableSessions(
   return selected.map((candidate) => candidate.appSessionId);
 }
 
-export function nextSessionRetirementAt(
+function nextSessionRetirementAt(
   facts: Iterable<SessionRetirementFacts>,
   now: number,
   idleMs: number,

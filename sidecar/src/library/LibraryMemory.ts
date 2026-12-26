@@ -203,6 +203,13 @@ function patchedText(next: string | null | undefined, current: string | null): s
   return next === null ? null : trimOrNull(next);
 }
 
+/** The Library's order: who the user is first, then rules, then the rest, newest first. */
+const UI_ORDER = `CASE
+  WHEN m.scope IN ('profile', 'preference') THEN 0
+  WHEN m.kind = 'rule' THEN 1
+  ELSE 2
+END ASC, m.updated_at DESC`;
+
 /**
  * The memories every harness shares. `remember` is the only way an entry is
  * written, whoever writes it, so the Library, agents and imports deduplicate
@@ -633,22 +640,10 @@ export class LibraryMemory {
     return row ? rowToMemory(row) : undefined;
   }
 
-  list(status?: MemoryStatus, limit?: number): MemoryEntry[] {
-    const rows = (status
-      ? limit !== undefined
-        ? this.store.db
-            .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC LIMIT ?')
-            .all(status, limit)
-        : this.store.db
-            .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC')
-            .all(status)
-      : limit !== undefined
-        ? this.store.db
-            .prepare('SELECT * FROM memories ORDER BY status ASC, updated_at DESC LIMIT ?')
-            .all(limit)
-        : this.store.db
-            .prepare('SELECT * FROM memories ORDER BY status ASC, updated_at DESC')
-            .all()) as unknown as MemoryRow[];
+  list(status: MemoryStatus): MemoryEntry[] {
+    const rows = this.store.db
+      .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC')
+      .all(status) as unknown as MemoryRow[];
     return rows.map(rowToMemory);
   }
 
@@ -713,13 +708,7 @@ export class LibraryMemory {
             `SELECT m.* FROM memories m
              INNER JOIN memories_fts f ON f.memory_id = m.id
              WHERE memories_fts MATCH ? AND m.status = ?
-             ORDER BY
-               CASE
-                 WHEN m.scope IN ('profile', 'preference') THEN 0
-                 WHEN m.kind = 'rule' THEN 1
-                 ELSE 2
-               END ASC,
-               m.updated_at DESC
+             ORDER BY ${UI_ORDER}
              LIMIT ?`,
           )
           .all(ftsExpr, status, sliceLimit) as unknown as MemoryRow[];
@@ -729,7 +718,7 @@ export class LibraryMemory {
         const like = `%${queryText.toLowerCase()}%`;
         const likeRows = this.store.db
           .prepare(
-            `SELECT * FROM memories
+            `SELECT * FROM memories m
              WHERE status = ?
                AND (
                  LOWER(text) LIKE ?
@@ -739,13 +728,7 @@ export class LibraryMemory {
                  OR LOWER(COALESCE(project_title, '')) LIKE ?
                  OR LOWER(COALESCE(source_label, '')) LIKE ?
                )
-             ORDER BY
-               CASE
-                 WHEN scope IN ('profile', 'preference') THEN 0
-                 WHEN kind = 'rule' THEN 1
-                 ELSE 2
-               END ASC,
-               updated_at DESC
+             ORDER BY ${UI_ORDER}
              LIMIT ?`,
           )
           .all(status, like, like, like, like, like, like, sliceLimit) as unknown as MemoryRow[];
@@ -753,15 +736,9 @@ export class LibraryMemory {
       }
       const rows = this.store.db
         .prepare(
-          `SELECT * FROM memories
+          `SELECT * FROM memories m
            WHERE status = ?
-           ORDER BY
-             CASE
-               WHEN scope IN ('profile', 'preference') THEN 0
-               WHEN kind = 'rule' THEN 1
-               ELSE 2
-             END ASC,
-             updated_at DESC
+           ORDER BY ${UI_ORDER}
            LIMIT ?`,
         )
         .all(status, sliceLimit) as unknown as MemoryRow[];

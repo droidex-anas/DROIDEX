@@ -34,10 +34,7 @@ const TOKEN_PRESETS = [
 const RECOMMENDED_LIMIT = 250_000;
 
 /* ── voice ── */
-// The voices Codex's realtime thread speaks with. A voice session publishes the
-// harness's own list when it opens; this picker only has to name them, and the
-// empty value leaves the choice to the harness.
-// The harness names its own voices, and it only answers while a chat is live,
+// Codex names its own realtime voices, and it only answers while a chat is live,
 // so Settings offers the ones it last reported. A voice chosen before, and no
 // longer offered, stays in the list rather than reading as no choice at all.
 function voiceOptions(known: string[], chosen: string): SelectOption<string>[] {
@@ -349,10 +346,7 @@ export function GeneralSettingsSection() {
 
   return (
     <div>
-      <PageHeader
-        title="General"
-        description="Defaults that apply across chats and Mission Control sessions."
-      />
+      <PageHeader title="General" description="Defaults that apply across chats." />
 
       <SectionHeader title="Composer" />
       <Card className="mb-8">

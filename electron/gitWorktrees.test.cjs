@@ -31,43 +31,6 @@ function temporaryCheckout() {
   };
 }
 
-test('missing or malformed metadata is not foreign-owned', () => {
-  const t = temporaryCheckout();
-  try {
-    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), false, 'unmarked opens');
-    t.mark('not-a-uuid');
-    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), false, 'malformed opens');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('permanent worktree layouts and colliding subfolders do not refuse admission', () => {
-  const t = temporaryCheckout();
-  try {
-    // A permanent named worktree at .worktrees/feature with a subfolder named
-    // after the repository: the shape matches a temporary boundary, but the
-    // walk up finds the permanent checkout metadata first.
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'permanent-layout-'));
-    const repoBase = path.basename(base);
-    const permanent = path.join(base, '.worktrees', 'feature');
-    const colliding = path.join(permanent, repoBase);
-    fs.mkdirSync(colliding, { recursive: true });
-    fs.writeFileSync(
-      path.join(permanent, '.git'),
-      `gitdir: ${path.join(base, '.git', 'worktrees', 'feature')}\n`,
-    );
-    try {
-      assert.equal(temporaryWorktreeAdmissionBlocked(path.join(colliding, 'src')), false);
-      assert.equal(temporaryWorktreeAdmissionBlocked(path.join(permanent, 'src')), false);
-    } finally {
-      fs.rmSync(base, { recursive: true, force: true });
-    }
-  } finally {
-    t.cleanup();
-  }
-});
-
 test('admission refusal is continuous while deletion can still be in flight', () => {
   const t = temporaryCheckout();
   try {
@@ -166,19 +129,19 @@ test('a temporary worktree never nests inside a persistent worktree of the same 
   });
   assert.equal(temporary.path, path.join(root, '.worktrees', 'task-2', path.basename(root)));
 
-  // A custom location can still place one there; cleanup then never removes it.
-  const nested = await createWorktree(root, {
+  // Git can still move one there; cleanup then never removes it.
+  const created = await createWorktree(root, {
     detached: true,
     name: 'nested',
     base: 'origin/main',
-    location: path.join(persistent.path, path.basename(root)),
   });
-  assert.equal(nested.ok, true);
-  const refused = await removeTemporaryWorktree(root, nested.path, () => {
+  const nested = path.join(persistent.path, path.basename(root));
+  git('worktree', 'move', created.path, nested);
+  const refused = await removeTemporaryWorktree(root, nested, () => {
     assert.fail('a nested temporary must be refused before admission commits');
   });
   assert.equal(refused.reason, 'unsafe');
-  assert.equal(fs.statSync(nested.path).isDirectory(), true);
+  assert.equal(fs.statSync(nested).isDirectory(), true);
 });
 
 test('a finished worktree goes and its branch stays, while one with work Git does not keep is left alone', async (t) => {

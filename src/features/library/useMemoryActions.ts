@@ -41,22 +41,34 @@ export function useMemoryActions(
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savingDialog, setSavingDialog] = useState(false);
 
+  // These report their own failure and resolve to whether they worked, so an
+  // editor keeps what was typed when they did not.
   const handleUpdateProfile = async (patch: {
     preferredName?: string;
     howToAddress?: string;
     timezone?: string;
     roleTitle?: string;
     workingStyle?: string;
-  }) => {
-    const next = await updateLibraryProfile(patch);
-    setSnapshot(next);
-    if (options?.toastOnProfileSave) toast.success('Personalisation saved');
+  }): Promise<boolean> => {
+    try {
+      setSnapshot(await updateLibraryProfile(patch));
+      if (options?.toastOnProfileSave) toast.success('Personalisation saved');
+      return true;
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not save your profile.');
+      return false;
+    }
   };
 
-  const handleQuickCreateMemory = async (draft: QuickMemoryInput) => {
-    const next = await createLibraryMemory(draft);
-    setSnapshot(next);
-    toast.success('Memory saved');
+  const handleQuickCreateMemory = async (draft: QuickMemoryInput): Promise<boolean> => {
+    try {
+      setSnapshot(await createLibraryMemory(draft));
+      toast.success('Memory saved');
+      return true;
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not save memory.');
+      return false;
+    }
   };
 
   const handleSaveMemory = async (draft: MemoryEditorDraft, onDone?: () => void) => {
@@ -130,13 +142,15 @@ export function useMemoryActions(
     }
   };
 
-  const handleDeleteGroup = async (target: MemoryGroupTarget, label: string) => {
+  const handleDeleteGroup = async (target: MemoryGroupTarget, label: string): Promise<boolean> => {
     try {
       const next = await deleteLibraryMemoryGroup(target);
       setSnapshot(next);
       toast.success(`Deleted ${label}`);
+      return true;
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Could not delete section.');
+      return false;
     }
   };
 

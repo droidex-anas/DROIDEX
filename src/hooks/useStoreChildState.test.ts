@@ -9,8 +9,8 @@ import { childSummary } from '../test/childSummary';
 const session = (appSessionId: string) =>
   sessionSummary(appSessionId, {
     providerSessionId: `provider-${appSessionId}`,
-    sessionPurpose: 'mission-control',
-    interactionMode: 'agi',
+    sessionPurpose: 'chat',
+    interactionMode: 'auto',
     goal: 'test',
     cwd: '/workspace',
     workspaceKind: 'folder',
@@ -24,36 +24,6 @@ const contextStats = (used: number) => ({
   updatedAt: '2026-07-30T00:00:00.000Z',
 });
 
-test('same-event sibling progress remains distinct by exact child identity', () => {
-  const state = reducer(initialState, {
-    type: 'SESSION_PROGRESS',
-    appSessionId: 'parent',
-    entries: [
-      {
-        id: 'progress-a',
-        timestamp: '2026-07-30T00:00:00.000Z',
-        type: 'worker_started',
-        title: 'Workers started',
-        featureId: 'feature',
-        workerChildSessionId: 'child-a',
-      },
-      {
-        id: 'progress-b',
-        timestamp: '2026-07-30T00:00:00.000Z',
-        type: 'worker_started',
-        title: 'Workers started',
-        featureId: 'feature',
-        workerChildSessionId: 'child-b',
-      },
-    ],
-  });
-
-  assert.deepEqual(
-    state.progress.parent?.map((entry) => entry.workerChildSessionId),
-    ['child-a', 'child-b'],
-  );
-});
-
 test('closing a parent preserves historical parent and child discovery but clears live targeting', () => {
   const parent = session('parent');
   const historicalChild = childSummary('parent', 'child');
@@ -65,15 +35,11 @@ test('closing a parent preserves historical parent and child discovery but clear
       sessionOrder: ['parent'],
       activeAppSessionId: 'parent',
       childSessions: { parent: { child: historicalChild } },
-      childAccess: {
-        parent: { child: { state: 'ready', requestId: 'open', runtimeGeneration: 1 } },
-      },
       childRuntime: { parent: { child: { available: true, runtimeGeneration: 1 } } },
       contextStats: {
         primary: {},
         child: { parent: { child: contextStats(20) }, other: { child: contextStats(30) } },
       },
-      selectedChild: { parentAppSessionId: 'parent', childSessionId: 'child' },
       historyLoaded: true,
     },
     { type: 'SESSION_CLOSED', appSessionId: 'parent' },
@@ -83,11 +49,9 @@ test('closing a parent preserves historical parent and child discovery but clear
   assert.deepEqual(state.sessionOrder, ['parent']);
   assert.equal(state.activeAppSessionId, 'parent');
   assert.equal(state.childSessions.parent?.child, historicalChild);
-  assert.equal(state.childAccess.parent, undefined);
   assert.equal(state.childRuntime.parent, undefined);
   assert.equal(state.contextStats.child.parent, undefined);
   assert.equal(state.contextStats.child.other?.child?.used, 30);
-  assert.equal(state.selectedChild, null);
 });
 
 test('a chat is marked as having agents working only while one is running', () => {
@@ -131,12 +95,7 @@ test('child batches preserve published state and sequential lifecycle transition
       update('untouched', 'three', 1, true),
     ],
   });
-  for (const record of [
-    state.childSessions,
-    state.childRuntime,
-    state.childAccess,
-    state.contextStats.child,
-  ]) {
+  for (const record of [state.childSessions, state.childRuntime, state.contextStats.child]) {
     for (const parent of Object.values(record)) Object.freeze(parent);
     Object.freeze(record);
   }

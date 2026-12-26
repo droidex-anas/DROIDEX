@@ -4,13 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { pinScratchProfile } from '../testing/canvasStorageSupport.js';
-import { COMPONENTS_JSON, LIBRARY, project } from '../testing/shadcnLibraryFixture.js';
+import { LIBRARY, project } from '../testing/shadcnLibraryFixture.js';
 import { ownedCanvasRuntimeDir, startCanvasRuntime, stopCanvasRuntime } from './canvasRuntime.js';
 import { kitPrimitives } from './designSystemBrief.js';
-import { MAX_LIBRARY_COMPONENTS, TAILWIND_4_REFUSAL } from './designSystemLibrary.js';
 import { importProjectDesignSystem } from './designSystemProject.js';
 import { exportDesignSystem } from './designSystemExport.js';
-import { MAX_LIBRARY_SKIPS } from '@droidex/protocol';
 import { saveDesignSystem } from './designSystems.js';
 import { buildDesignStylesheet } from './designStylesheet.js';
 import { KitPreviews } from './kitPreviews.js';
@@ -129,86 +127,6 @@ test('copied rules and components read the kit tokens, even where --border and -
   assert.match(built.css, /color-mix\(in srgb, var\(--ds-primary\) 50%, transparent\)/);
 });
 
-test('components are read by the parser, not their comments, strings or types, in every export form', async (t) => {
-  const base = Object.fromEntries(
-    Object.entries(LIBRARY).filter(([path]) => !path.startsWith('components/')),
-  );
-  const files = {
-    ...base,
-    'components/ui/badge.tsx': `// Example: import { Foo } from 'outside-package'
-import type { Theme } from "next-themes"
-const label = "import x from 'elsewhere'"
-
-  export function Badge({ theme }: { theme?: Theme }) {
-    return <span>{label}{theme}</span>
-  }
-`,
-    'components/ui/alert-dialog.tsx': `export default function () {
-  return <div role="alertdialog" />
-}
-`,
-    'components/ui/toggle.tsx': `export {
-  default as AlertDialogRoot,
-  type Missing,
-} from "@/components/ui/alert-dialog"
-`,
-  };
-  const imported = await importProjectDesignSystem(await project(t, files), SHADCN, KIT);
-  assert.equal(imported.status, 'imported');
-  const { system, diagnostics } = imported;
-  const primitives = kitPrimitives(system);
-  for (const name of ['AlertDialog', 'AlertDialogRoot', 'Badge'])
-    assert.ok(primitives.includes(name), name);
-  assert.match(
-    system.files['index.tsx'],
-    /^export \{ default as AlertDialog \} from '\.\/components\/ui\/alert-dialog';$/m,
-  );
-  assert.match(system.files['components/ui/toggle.tsx'], /from "\.\/alert-dialog"/);
-  assert.ok(!diagnostics.some((diagnostic) => diagnostic.file === 'components/ui/badge.tsx'));
-  assert.deepEqual(await previews.check(system), []);
-
-  const unnamed = { ...base };
-  unnamed['components/ui/hidden.tsx'] = 'const Hidden = () => <div />\n';
-  const refused = await importProjectDesignSystem(await project(t, unnamed), SHADCN, KIT);
-  assert.equal(refused.status, 'refused');
-  assert.equal(
-    refused.diagnostics[0].message,
-    'No component in @/components/ui exports anything the kit recognises, starting with components/ui/hidden.tsx.',
-  );
-});
-
-test('a library past the component bound keeps the first by name and lists the rest, up to its bound', async (t) => {
-  // Without the two components left out, every one past the bound is a part.
-  const files = Object.fromEntries(
-    Object.entries(LIBRARY).filter(([path]) => !/\/(?:sonner|notice)\.tsx$/.test(path)),
-  );
-  const over = MAX_LIBRARY_SKIPS + 2;
-  const parts = MAX_LIBRARY_COMPONENTS - 3 + over;
-  for (let index = 0; index < parts; index += 1)
-    files[`components/ui/part-${String(index).padStart(3, '0')}.tsx`] =
-      `export function Part${String(index)}() {\n  return <div />\n}\n`;
-  const imported = await importProjectDesignSystem(await project(t, files), SHADCN, KIT);
-  assert.equal(imported.status, 'imported');
-  const copied = Object.keys(imported.system.files).filter((path) =>
-    path.startsWith('components/'),
-  );
-  assert.equal(copied.length, MAX_LIBRARY_COMPONENTS);
-  assert.ok(copied.includes('components/ui/button.tsx'));
-  assert.match(imported.diagnostics[0].message, /leaves out part-\d+(?:, part-\d+)*\.$/);
-  const { project: source } = imported.system.provenance as Extract<
-    typeof imported.system.provenance,
-    { project: unknown }
-  >;
-  const firstOver = parts - over;
-  assert.equal(source.library?.skippedCount, over);
-  assert.equal(source.library?.skipped.length, MAX_LIBRARY_SKIPS);
-  assert.deepEqual(source.library?.skipped[0], {
-    file: `components/ui/part-${String(firstOver).padStart(3, '0')}.tsx`,
-    reason: 'over_limit',
-    detail: null,
-  });
-});
-
 test('a library import records each file it leaves out or keeps in part, once and without a host path', async (t) => {
   const files = {
     ...LIBRARY,
@@ -288,111 +206,4 @@ test('a library import records each file it leaves out or keeps in part, once an
     /^The demos in catalog\.json are taken from the component demos of shadcn\/ui/,
   );
   assert.match(notice, /MIT License/);
-});
-
-test('aliases map as TypeScript reads them, and theme values the kit cannot keep whole are reported', async (t) => {
-  const files: Record<string, string> = {
-    ...LIBRARY,
-    'tsconfig.json':
-      '{ "compilerOptions": { "paths": { "@/*": ["./*"], "@/components/*": ["./custom/*"] } } }',
-    'custom/ui/card.tsx': LIBRARY['components/ui/card.tsx'],
-    // A Tailwind 3 project may still name Tailwind 4's at-rules in a comment.
-    'package.json': JSON.stringify({ devDependencies: { tailwindcss: '^3.4.17' } }),
-    'app/globals.css': `/* Tailwind 4 moves these into @theme. */\n${LIBRARY['app/globals.css']}`,
-    'tailwind.config.ts': LIBRARY['tailwind.config.ts'].replace(
-      'extend: {',
-      'fontSize: { sm: ["0.8rem", { lineHeight: "1.8rem" }] },\n    extend: {',
-    ),
-  };
-  const imported = await importProjectDesignSystem(await project(t, files), SHADCN, KIT);
-  assert.equal(imported.status, 'imported');
-  assert.deepEqual(kitPrimitives(imported.system), ['Card', 'CardTitle']);
-  const theme = JSON.parse(imported.system.files['tailwind.theme.json']) as Record<
-    string,
-    Record<string, string>
-  >;
-  assert.equal(theme.fontSize.sm, '0.8rem');
-  assert.ok(
-    imported.diagnostics.some(
-      ({ message, line }) =>
-        line === 8 && message.startsWith('theme.fontSize.sm keeps only its first value'),
-    ),
-  );
-
-  const computed = {
-    ...LIBRARY,
-    'tailwind.config.ts': 'export default { theme: { extend: shared } }\n',
-  };
-  const unread = await importProjectDesignSystem(await project(t, computed), SHADCN, KIT);
-  assert.equal(unread.status, 'imported');
-  assert.ok(
-    unread.diagnostics.some(({ message }) => message.startsWith('theme.extend is computed')),
-  );
-});
-
-test('a library the canvas cannot build a kit from is refused, saying why', async (t) => {
-  const tailwind4 = {
-    ...LIBRARY,
-    'components.json': JSON.stringify({
-      ...COMPONENTS_JSON,
-      tailwind: { config: '', css: 'app/globals.css' },
-    }),
-    'app/globals.css': '@import "tailwindcss";\n',
-  };
-  const unmapped = { ...LIBRARY, 'tsconfig.json': '{ "compilerOptions": {} }' };
-  const tailwind = (options: object) => ({
-    ...LIBRARY,
-    'components.json': JSON.stringify({
-      ...COMPONENTS_JSON,
-      tailwind: { ...COMPONENTS_JSON.tailwind, ...options },
-    }),
-  });
-  const nested = `${'{ a: '.repeat(40)}"x"${' }'.repeat(40)}`;
-  const refusals: [
-    Record<string, string>,
-    typeof SHADCN | { path: string; kind: 'css' | 'shadcn' }[],
-    string,
-  ][] = [
-    [tailwind4, SHADCN, TAILWIND_4_REFUSAL],
-    [{ ...LIBRARY, 'app/globals.css': '@import "tailwindcss";\n' }, SHADCN, TAILWIND_4_REFUSAL],
-    [
-      {
-        ...LIBRARY,
-        'package.json': JSON.stringify({ devDependencies: { tailwindcss: '^4.1.0' } }),
-      },
-      SHADCN,
-      TAILWIND_4_REFUSAL,
-    ],
-    [
-      tailwind({ prefix: 'tw-' }),
-      SHADCN,
-      'components.json sets tailwind.prefix to "tw-", and a kit\'s classes take no prefix. Import a library that sets none.',
-    ],
-    [
-      tailwind({ cssVariables: false }),
-      SHADCN,
-      "components.json sets tailwind.cssVariables to false, and a kit's tokens are the stylesheet's CSS variables. Import a library that keeps them.",
-    ],
-    [
-      { ...LIBRARY, 'tailwind.config.ts': `export default { theme: { colors: ${nested} } }\n` },
-      SHADCN,
-      'tailwind.config.ts nests its theme deeper than the canvas reads. Flatten its theme to import the library.',
-    ],
-    [
-      { ...LIBRARY, 'app/globals.css': ':root {\n  --primary: 0 0% 9%;\n' },
-      SHADCN,
-      'Fix this stylesheet at line 1: Unclosed block.',
-    ],
-    [unmapped, SHADCN, "tsconfig.json's paths do not say where @/components/ui points."],
-    [
-      LIBRARY,
-      [...SHADCN, { path: 'app/globals.css', kind: 'css' }],
-      'Name components.json alone: it names every file a shadcn/ui kit reads.',
-    ],
-  ];
-  for (const [files, sources, message] of refusals) {
-    const result = await importProjectDesignSystem(await project(t, files), sources, KIT);
-    assert.equal(result.status, 'refused');
-    assert.equal(result.diagnostics[0].message, message);
-  }
 });

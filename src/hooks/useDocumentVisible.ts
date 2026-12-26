@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isUserAway } from './useUserAway';
 
 export function subscribeVisibilityChange(callback: () => void): () => void {
   document.addEventListener('visibilitychange', callback);
@@ -21,6 +22,7 @@ export function useDocumentVisible(): boolean {
 
 // Poll on interval while visible, backing off by unfocusedStride when another
 // window has focus (document.hidden stays false on macOS), and wake on focus.
+// While nobody is there it stops: every git poll starts a dozen or more processes.
 export function startFocusedPoll(
   intervalMs: number,
   unfocusedStride: number,
@@ -46,7 +48,7 @@ export function startFocusedPoll(
     pollNow();
   };
   const tick = () => {
-    if (document.hidden) return;
+    if (document.hidden || isUserAway()) return;
     if (typeof document.hasFocus === 'function' && !document.hasFocus()) {
       skipped += 1;
       if (skipped < unfocusedStride) return;

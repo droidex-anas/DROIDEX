@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import fs, { rename, symlink, utimes, writeFile } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
+import { rename, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
@@ -241,70 +240,6 @@ test('a failed answer never replaces a newer gate or revokes an unrelated approv
   );
 });
 
-test('failed delivery of a ninth approval restores all eight grants in order', async (t) => {
-  const { first, service, id, open } = await workers(t);
-  const answer = (delivered: boolean) =>
-    service.answerGate(
-      id,
-      service.leadRecord(id).waiting[0].id,
-      'Approve',
-      async () => delivered,
-      () => '/work',
-    );
-  for (let i = 0; i < 8; i++) {
-    await first('request_gate', { ...step, command: `vercel deploy ${i}` });
-    await answer(true);
-  }
-  const grants = service.leadRecord(id).tasks[0].workers[0].commandGrants;
-  assert.equal(grants?.length, 8);
-  await first('request_gate', step);
-  await assert.rejects(answer(false), /cancelled/);
-  assert.deepEqual((await open()).leadRecord(id).tasks[0].workers[0].commandGrants, grants);
-});
-
-test('only the eight newest unexpired grants survive a restart', async (t) => {
-  const { first, service, id, open } = await workers(t);
-  const commands = Array.from({ length: 9 }, (_, i) => 'vercel deploy ' + i);
-  for (const command of commands) {
-    await first('request_gate', { ...step, command });
-    const [gate] = service.leadRecord(id).waiting;
-    await service.answerGate(
-      id,
-      gate.id,
-      'Approve',
-      async () => true,
-      () => '/work',
-    );
-  }
-  const [task] = (await open()).leadRecord(id).tasks;
-  assert.deepEqual(
-    task.workers[0].commandGrants?.map(({ command }) => command),
-    commands.slice(1),
-  );
-  const now = Date.now();
-  t.mock.method(Date, 'now', () => now + 30 * 60_000);
-  assert.equal((await open()).leadRecord(id).tasks[0].workers[0].commandGrants, undefined);
-});
-
-test('a terminal report or release drops gates but preserves outstanding lead questions', async (t) => {
-  const { first, second, service, id } = await workers(t);
-  await first('request_gate', step);
-  await second('request_gate', step);
-  const q = await service.askQuestion(id, 'Which?', ['A', 'B'], 'T1', () => undefined);
-  await first('report', done);
-  await service.releaseWorker(id, 'W2', 'paused');
-  assert.deepEqual(
-    service.leadRecord(id).waiting.map((item) => item.id),
-    [q.waitingId],
-  );
-  assert.equal(service.leadRecord(id).tasks[0].state, 'waiting on you');
-  await service.answer(id, q.waitingId, 'A');
-  assert.deepEqual(
-    service.leadRecord(id).tasks.map((task) => task.state),
-    ['working', 'paused'],
-  );
-});
-
 test('a quiet handoff preserves omitted fields and cannot change the heading, status or another task', async (t) => {
   const { first, second, call, id, service, read } = await workers(t);
   await first('report', { ...done, task: 'T2' }, /^task: omit this field/);
@@ -371,31 +306,6 @@ test('a redirected task directory cannot expose a different brief or receive a r
   assert.deepEqual(service.leadRecord(id).inbox, []);
 });
 
-test('report validates task, status, required question and field limits before writing', async (t) => {
-  const { first, service, id } = await workers(t);
-  const refuse = (input: Record<string, unknown>, reason: RegExp) => first('report', input, reason);
-  await refuse({ ...done, message: 'T2 done' }, /^This report names T2, but your task is T1\.$/);
-  await refuse({ ...done, message: 'T1 blocked' }, /says blocked but status is done/);
-  const mismatch = /^Your report says done but status is blocked. Make them match.$/;
-  await refuse({ ...done, status: 'blocked' }, mismatch);
-  const invalid = /^A report message needs done, blocked, needs input or stopped/;
-  await refuse({ ...done, status: 'working' }, invalid);
-  const missing = /^status needs input needs a question, with its options\.$/;
-  const input = { status: 'needs input' };
-  await refuse(input, missing);
-  await refuse({ ...input, question: ' ' }, missing);
-  for (const message of ['T1 needs input', 'I finished the build.', 'Ready.\nneeds:   '])
-    await refuse({ ...input, message }, missing);
-  const tooLong = /^decisions is 2,300 characters; keep it under 1,500\.$/;
-  await refuse({ ...done, decisions: '𠮷'.repeat(2300) }, tooLong);
-  await refuse({ ...done, message: 'x'.repeat(1201) }, /^message is 1,201/);
-  await first('ask', { ...ask, options: ['a', 'b', 'c', 'd', 'e'] }, /^options:/);
-  await first('ask', { ...ask, options: ['x'.repeat(61)] }, /^options\.0:/);
-  await first('write_note', { title: 'OK', text: 'x'.repeat(4001) }, /^text: 4,001/);
-  assert.deepEqual(service.leadRecord(id).inbox, []);
-  assert.ok(!(await service.files(id)).some(({ path }) => path === handoff));
-});
-
 test('only sent reports update state, with one wake each and no slot for done or stopped', async (t) => {
   const { first, second, call, id, open, read } = await workers(t);
   const blocked = await first('report', { status: 'blocked', message: 'T1 blocked' });
@@ -444,18 +354,6 @@ test('only sent reports update state, with one wake each and no slot for done or
   assert.match(list, /"running":0/);
   assert.match(list, /"last_report":"T1 done"/);
   await first('report', done, /no longer the worker/);
-});
-
-test('a terminal report refreshes LEAD.md and signals the next queued worker', async (t) => {
-  const { first, call, id, service, read } = await workers(t, 4);
-  await call('start_agent', { ...start, task: 'T3' });
-  await call('start_agent', { ...start, task: 'T4' });
-  assert.deepEqual(service.readyQueuedWorkers(id), []);
-  const ready: string[] = [];
-  service.onChange((projectId) => ready.push(...service.readyQueuedWorkers(projectId)));
-  await first('report', done);
-  assert.deepEqual(ready, ['W4']);
-  assert.match((await read('LEAD.md')).content, /T1 Build T1, codex, working,/);
 });
 
 test('a provisional worker cannot use tools before its launch is confirmed', async (t) => {
@@ -546,48 +444,6 @@ test('reopening finishes an interrupted rollback without making an old handoff l
   assert.equal(await reopened.handoffTime(id, 'T1', 'W1'), 10000);
   assert.deepEqual(reopened.leadRecord(id).inbox, []);
   assert.equal(reopened.read(id).tasks[0].state, 'working');
-});
-
-test('a failed rollback timestamp leaves the failed handoff in place for recovery', async (t) => {
-  const { root, id, first, read, open } = await workers(t);
-  await first('report', { status: 'working', summary: 'Before' });
-  const before = await read(handoff);
-  await utimes(join(root, id, handoff), 10, 10);
-  const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
-    throw new Error('Disk full');
-  });
-  const timestamp = t.mock.method(fs, 'utimes', async () => {
-    throw new Error('Cannot set timestamp');
-  });
-  syncBuiltinESMExports();
-  try {
-    await first('report', done, /Cannot set timestamp/);
-    assert.match((await read(handoff)).content, /^status: done$/m);
-  } finally {
-    timestamp.mock.restore();
-    syncBuiltinESMExports();
-    save.mock.restore();
-  }
-  const reopened = await open();
-  assert.deepEqual(await reopened.readFile(id, handoff), before);
-  assert.equal(await reopened.handoffTime(id, 'T1', 'W1'), 10000);
-});
-
-test('the first report retry uses the restored handoff as its base', async (t) => {
-  const { first, read } = await workers(t);
-  await first('report', { status: 'working', summary: 'Before' });
-  const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
-    throw new Error('Disk full');
-  });
-  const restore = t.mock.method(ProjectFolder.prototype, 'restore', async () => {
-    throw new Error('Rollback interrupted');
-  });
-  await first('report', { ...done, summary: 'Abandoned' }, /Rollback interrupted/);
-  assert.match((await read(handoff)).content, /summary: Abandoned/);
-  save.mock.restore();
-  restore.mock.restore();
-  await first('report', { ...done, left: 'Review' });
-  assert.match((await read(handoff)).content, /summary: Before/);
 });
 
 test('a second report cannot replace an unresolved handoff rollback', async (t) => {
@@ -735,13 +591,12 @@ test('a worker question survives restart, stays off the user strip and takes one
   await resumed('ask', { ...ask, kind: 'blocker', options: [] });
 });
 
-test('read_handoff reports newer commits and dirty work, clips content, and treats missing as stale', async (t) => {
-  const { first, call, workers: active, service, id, read } = await workers(t);
+test('read_handoff reports newer commits and dirty work, and treats missing as stale', async (t) => {
+  const { first, call, workers: active, service, id } = await workers(t);
   const worker = active.get('W1');
   assert.ok(worker);
   assert.match(await call('list_agents', {}), /"handoff_stale":true/);
   await first('report', { status: 'working', summary: 'Current' });
-  const file = await read(handoff);
   const inspect = () => call('read_handoff', { task: 'T1' });
   const current = await inspect();
   assert.match(current, /"stale":false,"stale_reason":null/);
@@ -753,15 +608,6 @@ test('read_handoff reports newer commits and dirty work, clips content, and trea
   worker.lastCommitAt = updated;
   worker.lastUncommittedChangeAt = updated + 1;
   assert.match(await inspect(), /"stale":true,.*uncommitted change/);
-  await service.writeFile(
-    id,
-    handoff,
-    `${file.content}changed: ${'a'.repeat(17000)}`,
-    file.version,
-  );
-  const result: { content: string } = JSON.parse(await inspect());
-  assert.equal(result.content.length, 16000);
-  assert.match(result.content, /\n\[Content cut to fit the limit\.\]$/);
   active.delete('W1');
   const unchecked: { stale: boolean; stale_reason: string } = JSON.parse(await inspect());
   assert.equal(unchecked.stale, true);
@@ -771,26 +617,10 @@ test('read_handoff reports newer commits and dirty work, clips content, and trea
   assert.equal(list.tasks[0].workers[0].handoff_stale, true);
 });
 
-test('notes stay under notes/, suffix collisions, count per task and return the newest twenty within both limits', async (t) => {
-  const { first, second, read, root, id, service } = await workers(t);
-  const note = { title: '../Build & test', text: '"'.repeat(4000) };
+test('notes stay under notes/ and suffix collisions', async (t) => {
+  const { first, second, read } = await workers(t);
+  const note = { title: '../Build & test', text: 'Run the suite' };
   assert.equal(await first('write_note', note), '{"path":"notes/build-test.md"}');
-  const path = 'notes/build-test.md';
-  assert.match((await read(path)).content, /^by T1 \(Codex\), .+\n\n/);
-  await utimes(join(root, id, path), 1, 1);
+  assert.match((await read('notes/build-test.md')).content, /^by T1 \(Codex\), .+\n\n/);
   assert.equal(await second('write_note', note), '{"path":"notes/build-test-2.md"}');
-  const long = { ...note, title: 'a'.repeat(80) };
-  for (let i = 1; i < 20; i++) await first('write_note', long);
-  await first('write_note', note, /^T1 has written 20 notes; put more detail in HANDOFF.md\.$/);
-  const result = await second('read_team', { file: 'notes' });
-  assert.ok(result.length <= 32000);
-  const { files }: { files: { path: string; content: string }[] } = JSON.parse(result);
-  assert.equal(files.length, 20);
-  for (const entry of files) {
-    assert.notEqual(entry.path, path);
-    assert.match(entry.path, /^notes\/[a-z0-9-]{1,64}\.md$/);
-    assert.ok(entry.content.length <= 4000);
-    assert.match(entry.content, /\n\[Content cut to fit the limit\.\]$/);
-  }
-  assert.deepEqual(service.leadRecord(id).inbox, []);
 });

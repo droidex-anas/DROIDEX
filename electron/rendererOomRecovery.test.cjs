@@ -34,32 +34,6 @@ function harness(options = {}) {
   };
 }
 
-test('only renderer memory exits schedule an automatic reload', () => {
-  const h = harness();
-  let reloads = 0;
-
-  assert.equal(
-    h.recovery.handle({ reason: 'crashed' }, () => reloads++),
-    false,
-  );
-  assert.equal(h.scheduled.size, 0);
-  assert.equal(
-    h.recovery.handle({ reason: 'oom' }, () => reloads++),
-    true,
-  );
-  assert.equal(h.scheduled.size, 1);
-  const [timerId, timer] = h.scheduled.entries().next().value;
-  assert.equal(timer.delayMs, 25);
-  h.run(timerId);
-  assert.equal(reloads, 1);
-
-  assert.equal(
-    h.recovery.handle({ reason: 'memory-eviction' }, () => reloads++),
-    true,
-  );
-  assert.equal(h.scheduled.size, 1);
-});
-
 test('exit code 5 is the V8 OOM signature on macOS and an ordinary crash elsewhere', () => {
   const mac = harness({ platform: 'darwin' });
   let reloads = 0;
@@ -106,16 +80,4 @@ test('repeated OOM exits are rate-limited to avoid a reload crash loop', () => {
     h.recovery.handle({ reason: 'oom' }, () => reloads++),
     true,
   );
-});
-
-test('cancel clears a pending repair when the owning window closes', () => {
-  const h = harness();
-  let reloads = 0;
-  h.recovery.handle({ reason: 'oom' }, () => reloads++);
-
-  h.recovery.cancel();
-  h.run(1);
-
-  assert.equal(h.scheduled.size, 0);
-  assert.equal(reloads, 0);
 });

@@ -62,54 +62,8 @@ test('a queued edit is ready only after attachment restore settles', async () =>
   assert.deepEqual(h.operations, ['restore']);
 });
 
-test('a failed restore transfers nothing and never reaches rollback or commit', async () => {
-  const h = harness();
-  h.api.restoreAttachments = async () => {
-    h.operations.push('restore');
-    throw new Error('laptop unavailable');
-  };
-  await assert.rejects(
-    restoreQueuedPromptAttachments({
-      appSessionId: 'chat',
-      prompt: prompt(),
-      api: h.api,
-      readState: () => h.state,
-    }),
-    /laptop unavailable/,
-  );
-  assert.deepEqual(h.operations, ['restore']);
-});
-
 test('a queue removal winning during restore is inverted with a pin-restoring commit', async () => {
   const h = harness({ promptQueue: { chat: [] } });
-  const result = await restoreQueuedPromptAttachments({
-    appSessionId: 'chat',
-    prompt: prompt(),
-    api: h.api,
-    readState: () => h.state,
-  });
-  assert.equal(result, 'unavailable');
-  assert.deepEqual(h.operations, ['restore', 'commit']);
-});
-
-test('a delivery winning during restore pins the transcript attachment again', async () => {
-  const h = harness({
-    promptQueue: { chat: [] },
-    transcripts: {
-      chat: [
-        {
-          id: 'sent',
-          appSessionId: 'chat',
-          sourceSessionId: 'user',
-          role: 'primary',
-          ts: 1,
-          kind: 'text',
-          text: 'edit me',
-          files: [image],
-        },
-      ],
-    },
-  });
   const result = await restoreQueuedPromptAttachments({
     appSessionId: 'chat',
     prompt: prompt(),

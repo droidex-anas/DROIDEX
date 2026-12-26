@@ -36,7 +36,10 @@ async function loadMermaid(scheme: ColorScheme): Promise<Mermaid> {
   if (mermaidScheme !== scheme) {
     mermaid.initialize({
       startOnLoad: false,
-      securityLevel: 'loose',
+      // Mermaid otherwise leaves an error drawing at the end of the page.
+      suppressErrorRendering: true,
+      // Agents write these diagrams, so a link in one must not run script.
+      securityLevel: 'strict',
       theme: scheme === 'dark' ? 'dark' : 'neutral',
       themeVariables: {
         fontFamily: 'ui-sans-serif, system-ui, sans-serif',
@@ -214,6 +217,12 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
       cancelled = true;
     };
   }, [code, scheme, visible]);
+
+  // The strict level drops the target that sends a link to the browser.
+  useEffect(() => {
+    for (const link of hostRef.current?.querySelectorAll('a') ?? [])
+      link.setAttribute('target', '_blank');
+  }, [rendered]);
 
   if (rendered?.svg === null) return <CodeCard code={code} className="language-mermaid" />;
 

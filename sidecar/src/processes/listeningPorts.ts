@@ -2,7 +2,7 @@ import type { CommandRunner } from './processTree.js';
 
 // `lsof -F pn` prints one field per line: `p<pid>` starts a process block and
 // each `n<addr>` names a socket; only `:port` at the end matters here.
-export function parseLsofListeners(stdout: string): Map<number, number[]> {
+function parseLsofListeners(stdout: string): Map<number, number[]> {
   const ports = new Map<number, number[]>();
   let pid = 0;
   for (const line of stdout.split('\n')) {

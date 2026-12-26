@@ -9,17 +9,13 @@ const githubPrConversation = require('./githubPrConversation.cjs');
 const editorApps = require('./editorApps.cjs');
 const { macAppIcon } = require('./macAppIcons.cjs');
 const { openProject } = require('./projectLauncher.cjs');
-function prWorkspaceRequestDir(value) {
-  if (typeof value !== 'string') return null;
-  return value.trim() ? value : null;
-}
 
 async function withPrWorkspace(dir, failureShape, operation) {
-  const requested = prWorkspaceRequestDir(dir);
-  if (!requested) return { ok: false, reason: 'invalid', ...failureShape };
+  if (typeof dir !== 'string' || !dir.trim())
+    return { ok: false, reason: 'invalid', ...failureShape };
   // PR numbers are repository-local, so operations refresh the root instead
   // of reusing a seconds-old answer after a workspace symlink is retargeted.
-  const probe = await probeRepoRoot(requested, { refresh: true });
+  const probe = await probeRepoRoot(dir, { refresh: true });
   if (!probe.root) {
     if (!probe.notRepository) {
       return {
@@ -40,6 +36,12 @@ async function withPrWorkspace(dir, failureShape, operation) {
 }
 
 function registerSourceControlIpc({ desktopIpc }) {
+  const handlePr = (channel, failureShape, operation) => {
+    desktopIpc.handle(channel, (payload) =>
+      withPrWorkspace(payload?.dir, failureShape, (root) => operation(root, payload.options)),
+    );
+  };
+
   desktopIpc.handle('repo-status', ({ dir }) => {
     return repoStatus(dir);
   });
@@ -122,54 +124,21 @@ function registerSourceControlIpc({ desktopIpc }) {
     githubVcs.cancelSetup();
     return { ok: true };
   });
-  desktopIpc.handle('github-detect-pr', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, { pr: null }, (requestDir) =>
-      githubVcs.detectPr(requestDir, options),
-    );
-  });
-  desktopIpc.handle('github-list-prs', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, { viewerLogin: null, prs: [] }, (requestDir) =>
-      githubVcs.listPrs(requestDir, options),
-    );
-  });
-  desktopIpc.handle('github-view-pr', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, { pr: null }, (requestDir) =>
-      githubVcs.viewPr(requestDir, options),
-    );
-  });
-  desktopIpc.handle('github-pr-diff', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, { diff: '' }, (requestDir) =>
-      githubVcs.prDiff(requestDir, options),
-    );
-  });
-  desktopIpc.handle('github-pr-checks', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, { checks: [] }, (requestDir) =>
-      githubVcs.prChecks(requestDir, options),
-    );
-  });
-  desktopIpc.handle('github-pr-comments', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, { comments: [] }, (requestDir) =>
-      githubPrConversation.prComments(requestDir, options),
-    );
-  });
-  desktopIpc.handle('github-create-pr', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, {}, (requestDir) => githubVcs.createPr(requestDir, options));
-  });
-  desktopIpc.handle('github-post-comment', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, {}, (requestDir) => githubVcs.postComment(requestDir, options));
-  });
-  desktopIpc.handle('github-merge-pr', async (payload = {}) => {
-    const { dir, options } = payload || {};
-    return withPrWorkspace(dir, {}, (requestDir) => githubVcs.mergePr(requestDir, options));
-  });
+  handlePr('github-detect-pr', { pr: null }, (root, options) => githubVcs.detectPr(root, options));
+  handlePr('github-list-prs', { viewerLogin: null, prs: [] }, (root, options) =>
+    githubVcs.listPrs(root, options),
+  );
+  handlePr('github-view-pr', { pr: null }, (root, options) => githubVcs.viewPr(root, options));
+  handlePr('github-pr-diff', { diff: '' }, (root, options) => githubVcs.prDiff(root, options));
+  handlePr('github-pr-checks', { checks: [] }, (root, options) =>
+    githubVcs.prChecks(root, options),
+  );
+  handlePr('github-pr-comments', { comments: [] }, (root, options) =>
+    githubPrConversation.prComments(root, options),
+  );
+  handlePr('github-create-pr', {}, (root, options) => githubVcs.createPr(root, options));
+  handlePr('github-post-comment', {}, (root, options) => githubVcs.postComment(root, options));
+  handlePr('github-merge-pr', {}, (root, options) => githubVcs.mergePr(root, options));
 }
 
 module.exports = { registerSourceControlIpc };

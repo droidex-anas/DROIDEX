@@ -4,7 +4,6 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   AutonomyLevel,
-  DecompSessionType,
   McpServerConfigSchema,
   McpServerStatus,
   McpServerType,
@@ -16,16 +15,11 @@ import type { HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { providerSessionsDir } from './droidexPaths.js';
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
-import {
-  assistantTextDelta,
-  fakeFactorySessionWithAuto,
-  FakeFactorySession,
-} from './testing/fakeFactoryRuntime.js';
+import { assistantTextDelta, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
-  deferred,
   errorEvents,
   historicalSummary,
   providerCloses,
@@ -136,32 +130,13 @@ test('create maps purpose and interaction mode independently onto provider optio
   }[] = [
     {
       command: { interactionMode: 'spec', modelId: 'spec-model', reasoningEffort: 'high' },
-      options: { interactionMode: 'spec', specModeModelId: 'spec-model', workerModelId: undefined },
+      options: { interactionMode: 'spec', specModeModelId: 'spec-model' },
       created: { sessionPurpose: 'chat', interactionMode: 'spec' },
     },
     {
       command: { sessionPurpose: 'design' },
-      options: { decompSessionType: undefined },
-      created: { sessionPurpose: 'design', interactionMode: 'auto', missionId: undefined },
-    },
-    {
-      command: { interactionMode: 'agi' },
-      options: { decompSessionType: undefined },
-      created: { sessionPurpose: 'chat', interactionMode: 'agi', missionId: undefined },
-    },
-    {
-      command: {
-        sessionPurpose: 'mission-control',
-        interactionMode: 'agi',
-        workerModel: 'worker',
-        validatorModel: 'validator',
-      },
-      options: {
-        decompSessionType: DecompSessionType.Orchestrator,
-        workerModelId: 'worker',
-        validatorModelId: 'validator',
-      },
-      created: { sessionPurpose: 'mission-control' },
+      options: {},
+      created: { sessionPurpose: 'design', interactionMode: 'auto' },
     },
   ];
 
@@ -184,184 +159,6 @@ test('create maps purpose and interaction mode independently onto provider optio
     } finally {
       await h.dispose();
     }
-  }
-});
-
-test("a session's live model catalog replaces the help-text catalog and is cached", async () => {
-  const h = createSessionManagerTestContext();
-  const session = fakeFactorySessionWithAuto('live-catalog', h.calls);
-  h.runtime.createQueue.push(session);
-
-  try {
-    await h.create(chatCommand('live-catalog'));
-
-    const catalogs = h.events.filter(
-      (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
-        event.type === 'catalog.updated' && event.catalog === 'models',
-    );
-    assert.equal(catalogs.length, 1, 'cold refresh publishes one complete catalog');
-    const catalog = catalogs[0];
-    assert.ok(catalog?.type === 'catalog.updated');
-    assert.deepEqual(
-      (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
-      ['auto'],
-    );
-    const cached = JSON.parse(
-      readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
-    ) as { sessionModels: { id: string }[] };
-    assert.deepEqual(
-      cached.sessionModels.map((model) => model.id),
-      ['auto'],
-    );
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('Factory settings changes refresh models without holding provider status hostage', async () => {
-  let triggerSettings = (): void => {
-    throw new Error('Factory settings watch was not installed');
-  };
-  let watchCloseCalls = 0;
-  const h = createSessionManagerTestContext({
-    initialModels: [],
-    startFactorySettingsWatcher: (options) => {
-      triggerSettings = options.onSettingsChanged;
-      return {
-        close: () => {
-          watchCloseCalls += 1;
-        },
-      };
-    },
-  });
-  const helpPath = path.join(h.home, 'droid-help.txt');
-  writeFileSync(
-    helpPath,
-    'Available Models:\n  base-a  Base A (default)\n\nCustom Models:\n  custom:one  Custom one\n',
-  );
-  const droidPath = path.join(h.home, 'droid');
-  writeFileSync(droidPath, `#!/bin/sh\ncat "${helpPath}"\n`, { mode: 0o700 });
-  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
-
-  const scratch = fakeFactorySessionWithAuto('settings-catalog', h.calls);
-  const scratchRequested = deferred();
-  const failureRequested = deferred();
-  const retryRequested = deferred();
-  const scratchOpen = deferred<FakeFactorySession>();
-  const createSession = h.runtime.createSession.bind(h.runtime);
-  let intercepting = true;
-  let failNextScratch = false;
-  let scratchFailure = Promise.resolve();
-  h.runtime.createSession = (options) => {
-    if (intercepting) {
-      intercepting = false;
-      scratchRequested.resolve();
-      return scratchOpen.promise;
-    }
-    if (failNextScratch) {
-      failNextScratch = false;
-      failureRequested.resolve();
-      const failure = Promise.reject(new Error('transient scratch failure'));
-      scratchFailure = failure.catch(() => undefined);
-      return failure;
-    }
-    retryRequested.resolve();
-    return createSession(options);
-  };
-
-  let disposed = false;
-  try {
-    triggerSettings();
-    await scratchRequested.promise;
-    let settled = false;
-    const refresh = h.handle({ type: 'provider.refresh' }).then(() => {
-      settled = true;
-    });
-    await h.waitForIdle();
-    assert.equal(settled, true, 'provider status must not wait for the scratch catalog session');
-    await refresh;
-
-    scratchOpen.resolve(scratch);
-    await h.waitForIdle();
-    const catalog = h.events.findLast(
-      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
-    );
-    assert.ok(catalog?.type === 'catalog.updated');
-    assert.deepEqual(
-      (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
-      ['auto', 'custom:one'],
-    );
-    const statuses = h.events.filter((event) => event.type === 'provider.status');
-    assert.ok(statuses.length >= 2, 'catalog completion republishes provider status');
-    const status = statuses.at(-1);
-    assert.ok(status?.type === 'provider.status');
-    const droid = status.statuses.find((entry) => entry.provider === 'droid');
-    assert.deepEqual(
-      droid?.models.map((model) => model.id),
-      ['auto', 'custom:one'],
-    );
-
-    failNextScratch = true;
-    triggerSettings();
-    await failureRequested.promise;
-    await scratchFailure;
-    await h.waitForIdle();
-    h.runtime.createQueue.push(fakeFactorySessionWithAuto('settings-retry', h.calls));
-    await h.handle({ type: 'catalog.models' });
-    await retryRequested.promise;
-    await h.waitForIdle();
-    assert.equal(h.runtime.createCalls.length, 1);
-    const retryCache = JSON.parse(
-      readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
-    ) as { sessionInvalidated: boolean };
-    assert.equal(retryCache.sessionInvalidated, false);
-
-    await h.dispose();
-    disposed = true;
-    assert.equal(watchCloseCalls, 1);
-  } finally {
-    if (!disposed) await h.dispose();
-  }
-});
-
-test('App response formats enrich the provider prompt and unsupported ones never reach it', async () => {
-  const h = createSessionManagerTestContext();
-
-  try {
-    await h.create(
-      chatCommand('app-format-create', {
-        goal: '/visualize compare renderer timings',
-        responseFormat: 'app-create',
-      }),
-    );
-
-    const createPrompt = h.provider.session('provider-1').prompts[0];
-    assert.match(createPrompt, /^DROIDEX App request:\n\/visualize compare renderer timings/);
-
-    await h.handle({
-      type: 'session.send',
-      appSessionId: 'provider-1',
-      text: '/visualize turn this into a timeline',
-      responseFormat: 'app-create',
-    });
-    await h.provider.waitForPrompts('provider-1', 2);
-    assert.match(
-      h.provider.session('provider-1').prompts[1],
-      /^DROIDEX App request:\n\/visualize turn this into a timeline/,
-    );
-
-    await assert.rejects(
-      h.handle({
-        type: 'session.send',
-        appSessionId: 'provider-1',
-        text: 'keep going',
-        responseFormat: 'future-app-format',
-      } as never),
-      /Unsupported response format: future-app-format/,
-    );
-    assert.equal(h.provider.session('provider-1').prompts.length, 2);
-  } finally {
-    await h.dispose();
   }
 });
 
@@ -421,38 +218,6 @@ for (const outcome of ['resume', 'close', 'shutdown'] as const) {
     }
   });
 }
-
-test('resuming an AGI chat preserves its explicit non-Mission-Control purpose', async () => {
-  const h = createSessionManagerTestContext();
-
-  try {
-    h.fixture.seedHistorySummaries([
-      { ...historicalSummary('app-agi-chat', 'provider-agi-chat'), interactionMode: 'agi' },
-    ]);
-    writeProviderConversation(h.home, 'provider-agi-chat', 'AGI chat');
-    h.runtime.loadQueue.set('provider-agi-chat', [
-      new FakeFactorySession('provider-agi-chat', {}, h.calls, {
-        settings: { interactionMode: 'agi' },
-        mission: { state: 'running', features: [] },
-      }),
-    ]);
-
-    await h.handle({ type: 'session.resume', appSessionId: 'app-agi-chat' });
-
-    const resumed = h.events.find((event) => event.type === 'session.created')?.session;
-    assert.equal(resumed?.sessionPurpose, 'chat');
-    assert.equal(resumed?.interactionMode, 'agi');
-    assert.equal(resumed?.missionId, undefined);
-    assert.deepEqual(resumed?.features, []);
-    assert.equal(resumed?.phase, 'paused');
-    assert.equal(
-      h.events.some((event) => event.type === 'mission.features'),
-      false,
-    );
-  } finally {
-    await h.dispose();
-  }
-});
 
 test('mixed stable and provider identities preserve output across turns', async () => {
   const h = createSessionManagerTestContext();

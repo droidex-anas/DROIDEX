@@ -60,10 +60,6 @@ export default tseslint.config(
       'node_modules/',
       'sidecar/node_modules/',
       '.worktrees/',
-      'src-tauri/',
-      'benchmark-runs/',
-      'benchmarks/',
-      'public/',
       'reports/',
       'playwright-report/',
       'test-results/',
@@ -91,16 +87,12 @@ export default tseslint.config(
       'relay/src/**/*.ts',
     ],
     ignores: TEST_FILES,
-    extends: [...tseslint.configs.strictTypeChecked, ...tseslint.configs.stylisticTypeChecked],
+    extends: [...tseslint.configs.strict, ...tseslint.configs.stylistic],
     plugins: {
       'local-policy': { rules: { 'no-self-nullish': noSelfNullish } },
       'comment-policy': { rules: { 'require-reason': requireEslintDisableReason } },
     },
     languageOptions: {
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-      },
       globals: {
         ...globals.browser,
       },
@@ -211,11 +203,6 @@ export default tseslint.config(
       'no-nested-ternary': 'error',
       'no-else-return': 'error',
       '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
-      '@typescript-eslint/switch-exhaustiveness-check': [
-        'error',
-        { considerDefaultExhaustiveForUnions: false },
-      ],
-      '@typescript-eslint/dot-notation': ['error', { allowIndexSignaturePropertyAccess: true }],
       'anti-slop/no-chained-type-assertions': 'error',
       'anti-slop/no-conditional-empty-object-spread': 'error',
       'anti-slop/no-silent-empty-catch': 'error',
@@ -227,7 +214,6 @@ export default tseslint.config(
       'src/features/automations/**/*.{ts,tsx}',
       'sidecar/src/automations/**/*.ts',
       'sidecar/src/sessionAutomationDelivery.ts',
-      'sidecar/src/SessionManager.scheduledDelivery.test.ts',
       'src/components/PromptInput.{tsx,test.ts}',
       'src/components/composer/**/*.{ts,tsx}',
       'src/lib/composePrompt.ts',

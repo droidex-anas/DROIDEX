@@ -193,11 +193,8 @@ export default function SidebarCustomizeMenu({
   // Pointer intent for the cascade. The last horizontal movement says whether
   // the pointer is heading for the open flyout (rightward) or browsing rows.
   const hoverRow = (id: Submenu) => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = null;
-    if (switchTimer.current) clearTimeout(switchTimer.current);
+    clearTimers();
     if (submenu === null || submenu === id) {
-      switchTimer.current = null;
       setSubmenu(id);
       return;
     }
@@ -207,19 +204,13 @@ export default function SidebarCustomizeMenu({
       setSubmenu(id);
     }, delay);
   };
-  const settleOnFlyout = () => {
-    if (switchTimer.current) clearTimeout(switchTimer.current);
-    switchTimer.current = null;
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = null;
-  };
   // Backing out of the cascade also drops a row switch still waiting on its
   // delay, or the flyout just left behind reopens by itself.
-  const closeSubmenu = () => {
+  const closeSubmenu = useCallback(() => {
     if (switchTimer.current) clearTimeout(switchTimer.current);
     switchTimer.current = null;
     setSubmenu(null);
-  };
+  }, []);
   // An open flyout is its own Escape layer above the popover's, so Escape
   // backs out one level and returns focus to the row that opened it.
   const menuRef = useRef<HTMLDivElement>(null);
@@ -239,11 +230,9 @@ export default function SidebarCustomizeMenu({
     if (submenu === null) return;
     return pushEscapeLayer(() => {
       menuRef.current?.querySelector<HTMLElement>(`[data-submenu="${submenu}"] > button`)?.focus();
-      if (switchTimer.current) clearTimeout(switchTimer.current);
-      switchTimer.current = null;
-      setSubmenu(null);
+      closeSubmenu();
     });
-  }, [submenu]);
+  }, [submenu, closeSubmenu]);
   // Activity orders its own sections and shows them all.
   const inbox = preferences.view === 'activity';
   const filtered = preferences.filter !== DEFAULT_SIDEBAR_PREFERENCES.filter;
@@ -324,7 +313,7 @@ export default function SidebarCustomizeMenu({
         open={submenu}
         onOpen={setSubmenu}
         onHover={hoverRow}
-        onSettle={settleOnFlyout}
+        onSettle={clearTimers}
         onChange={(view) => {
           set('view', view);
         }}
@@ -338,7 +327,7 @@ export default function SidebarCustomizeMenu({
           open={submenu}
           onOpen={setSubmenu}
           onHover={hoverRow}
-          onSettle={settleOnFlyout}
+          onSettle={clearTimers}
           onChange={(order) => {
             set('order', order);
           }}
@@ -352,7 +341,7 @@ export default function SidebarCustomizeMenu({
         open={submenu}
         onOpen={setSubmenu}
         onHover={hoverRow}
-        onSettle={settleOnFlyout}
+        onSettle={clearTimers}
         showValue={false}
         onChange={(limit) => {
           set('limit', limit);
@@ -389,7 +378,7 @@ export default function SidebarCustomizeMenu({
             open={submenu}
             onOpen={setSubmenu}
             onHover={hoverRow}
-            onSettle={settleOnFlyout}
+            onSettle={clearTimers}
             showValue={false}
             marked={filtered}
             onChange={(filter) => {

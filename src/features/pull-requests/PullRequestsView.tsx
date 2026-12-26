@@ -7,27 +7,20 @@ import { INLINE_CARD_DURATION_S } from '../../components/inlineCardMotion';
 import { EASE_SMOOTH_OUT } from '../../lib/motion';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useGithubSetup } from '../../hooks/useGithubSetup';
-import { comparablePath } from '../../lib/pathComparison';
 import { PrDetail } from './components/PrDetail';
 import { PrInbox } from './components/PrInbox';
 import { PrWorkspaceEmpty } from './components/PrWorkspaceEmpty';
 import { usePullRequestList } from './hooks/usePullRequestList';
 import { prBacklogId } from './lib/prBacklog';
 import {
-  applyQuickFilter,
+  boardPullRequests,
   INITIAL_PR_BOARD_STATE,
   resolvePrRepoScope,
   resolveQueuePosition,
-  sortBoardPullRequests,
   type PrBoardState,
 } from './lib/prBoard';
 import { prChatSeed } from './lib/prChatSeed';
-import {
-  filterPullRequests,
-  searchPullRequests,
-  selectedInboxPullRequest,
-  type InboxPullRequest,
-} from './lib/prInbox';
+import { selectedInboxPullRequest, type InboxPullRequest } from './lib/prInbox';
 import { droidReviewSeed } from './lib/prReview';
 import {
   formatAnnotationsForPrompt,
@@ -129,25 +122,10 @@ export function PullRequestsView() {
   );
   const backlogIds = useMemo(() => new Set(state.prBacklogIds), [state.prBacklogIds]);
 
-  const orderedQueue = useMemo(() => {
-    const scoped = effectiveBoardState.repoScope
-      ? list.prs.filter(
-          (pr) => comparablePath(pr.cwd) === comparablePath(effectiveBoardState.repoScope ?? ''),
-        )
-      : list.prs;
-    return searchPullRequests(
-      sortBoardPullRequests(
-        applyQuickFilter(
-          filterPullRequests(scoped, effectiveBoardState.tab, list.viewerLogin, backlogIds),
-          effectiveBoardState.quickFilter,
-          list.viewerLogin,
-        ),
-        effectiveBoardState.sort,
-        list.viewerLogin,
-      ),
-      effectiveBoardState.query,
-    );
-  }, [backlogIds, effectiveBoardState, list.prs, list.viewerLogin]);
+  const orderedQueue = useMemo(
+    () => boardPullRequests(list.prs, effectiveBoardState, list.viewerLogin, backlogIds),
+    [backlogIds, effectiveBoardState, list.prs, list.viewerLogin],
+  );
 
   if (!canList) return <PrWorkspaceEmpty cwd={inbox.listingCwds[0] ?? null} setup={setup} />;
 

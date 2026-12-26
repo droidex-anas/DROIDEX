@@ -8,49 +8,6 @@ import test from 'node:test';
 import { UsageWorkerClient } from './UsageWorkerClient.js';
 import type { UsageWorkerSnapshot } from './UsageWorkerProtocol.js';
 
-test('usage worker does not start for construction or close before first demand', async () => {
-  let created = 0;
-  const client = new UsageWorkerClient({
-    workerFactory: () => {
-      created += 1;
-      throw new Error('worker should not start');
-    },
-  });
-
-  assert.equal(created, 0);
-  await client.close();
-  assert.equal(created, 0);
-});
-
-test('usage worker owns the ledger and returns an empty snapshot', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'droidex-usage-worker-'));
-  const client = new UsageWorkerClient({
-    workerData: {
-      databasePath: join(directory, 'usage.sqlite'),
-      roots: [],
-      openCodeRoots: [],
-      droidSettingsRoots: [],
-      timeZone: 'UTC',
-    },
-  });
-  try {
-    const snapshot = await readySnapshot(client);
-    assert.equal(snapshot.totals.events, 0);
-    assert.equal(snapshot.timeZone, 'UTC');
-    assert.deepEqual(snapshot.sync, {
-      status: 'ready',
-      sources: { jsonl: 'ready', openCode: 'ready', droid: 'ready' },
-    });
-    assert.deepEqual(await client.recordDroidexSessions(['app-1', 'app-1', 'app-2']), {
-      insertedSessions: 2,
-    });
-    assert.equal((await client.snapshot()).sessions, 2);
-  } finally {
-    await client.close();
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
 test('usage worker ingests structured harness sources into the shared snapshot', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-usage-worker-opencode-'));
   const openCodeRoot = join(directory, 'opencode');
@@ -155,12 +112,6 @@ test('usage worker isolates source failures and keeps snapshots available', asyn
     assert.deepEqual(snapshot.sync, {
       status: 'error',
       sources: { jsonl: 'ready', openCode: 'error', droid: 'ready' },
-    });
-    await assert.rejects(client.reconcile(), (error: unknown) => {
-      assert.ok(error instanceof Error);
-      assert.equal(error.message, 'One or more usage sources failed to reconcile.');
-      assert.equal(error.message.includes(directory), false);
-      return true;
     });
     assert.equal((await client.snapshot()).totals.events, 0);
   } finally {

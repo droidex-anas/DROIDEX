@@ -25,7 +25,6 @@ import type {
   FactoryDefaultSettings,
   SessionHistoryEntry,
   SessionSummary,
-  ProgressEntry,
   ReasoningEffort,
   TranscriptEvent,
   TranscriptTurnOutline,
@@ -41,16 +40,10 @@ import type {
   SessionFileSnapshot,
 } from './sessionFileCache.js';
 import { SessionFileMirror } from './sessionFileMirror.js';
-import { readSessionRawWindow, type StoredMessageLine } from './sessionTranscript.js';
+import { readSessionRawWindow } from './sessionTranscript.js';
+import type { StoredMessageLine } from './sessionTranscriptParser.js';
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
 import { persistedChildSessionFromRow } from './persistedChildSessionRowDecoder.js';
-import {
-  loadMissionControlSession,
-  missionSessionId,
-  projectMissionProgress,
-  readMissionState,
-  resolveMissionDir,
-} from './historyMissions.js';
 import { shouldIncludeCwd, type HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { parseJsonLines, readJson } from './jsonFiles.js';
 import {
@@ -100,20 +93,11 @@ const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
 export interface HistoricalSession {
   summary: SessionSummary;
-  progress: ProgressEntry[];
 }
 
 interface SummaryPatchesAndHidden {
   patches: Map<string, Partial<SessionSummary>>;
   hiddenProviderSessionIds: Set<string>;
-}
-
-export interface HydratedSessionHistory {
-  progress: ProgressEntry[];
-  transcripts: TranscriptEvent[];
-  // Opaque cursor for the next (older) page of orchestrator scrollback across
-  // the compaction chain; undefined once the oldest segment has been loaded.
-  olderCursor?: string;
 }
 
 export type FactoryDefaults = FactoryDefaultSettings;
@@ -271,9 +255,13 @@ export class HistoryIndex {
         !shouldIncludeCwd(summary.cwd, workspaceCwds, options.includePlainChats)
       )
         continue;
-      rows.push({ summary, progress: [] });
+      rows.push({ summary });
     }
     return rows.sort((a, b) => b.summary.updatedAt - a.summary.updatedAt);
+  }
+
+  changedChats(result: SessionFileReconciliation): number {
+    return this.sessionFiles.changedChats(result);
   }
 
   applySessionFileReconciliation(result: SessionFileReconciliation): boolean {
@@ -472,10 +460,6 @@ function summaryPatchesFromRows(
       fastMode: fastModeValue(row.fast_mode),
       contextWindowTokens: contextWindowTokensValue(row.context_window_tokens),
       compactionModel: stringValue(row.compaction_model),
-      workerModelId: stringValue(row.worker_model_id),
-      workerReasoningEffort: reasoningValue(row.worker_reasoning_effort),
-      validatorModelId: stringValue(row.validator_model_id),
-      validatorReasoningEffort: reasoningValue(row.validator_reasoning_effort),
       autonomy: normalizeAutonomy(row.autonomy),
       tokensIn: numberValue(row.tokens_in),
       tokensOut: numberValue(row.tokens_out),
@@ -591,7 +575,6 @@ export function applyCachedSummary(
     updatedAt: Math.max(summary.updatedAt, defined.updatedAt ?? 0),
     appSessionId: defined.appSessionId ?? summary.appSessionId,
     providerSessionId: defined.providerSessionId ?? summary.providerSessionId,
-    missionId: defined.missionId ?? summary.missionId,
     sessionPurpose: defined.sessionPurpose ?? summary.sessionPurpose,
     interactionMode: defined.interactionMode ?? summary.interactionMode,
     role: defined.role ?? summary.role,
@@ -617,51 +600,6 @@ function definedPatch(patch: Partial<SessionSummary>): Partial<SessionSummary> {
   return Object.fromEntries(
     Object.entries<unknown>(patch).filter(([, value]) => value !== undefined),
   );
-}
-
-export async function hydrateHistoricalSession(
-  missionId: string,
-  opts: { cursor?: string; limit?: number } = {},
-): Promise<HydratedSessionHistory> {
-  const dir = resolveMissionDir(missionId);
-  const state = readMissionState(dir);
-  const appSessionId = missionSessionId(state, dir);
-
-  // The orchestrator backing session is rekeyed on every compaction, so the
-  // full conversation is spread across a CHAIN of session files. Resolve that
-  // chain (oldest -> newest) from the persisted app-session row; replaying only
-  // the latest segment is what made compacted chats lose their scrollback.
-  const chain = resolveSessionChain(appSessionId, appSessionId);
-  const window = await loadSessionTranscriptWindow(appSessionId, chain, opts);
-
-  // Older pages only extend the orchestrator scrollback; progress was already delivered with the newest page.
-  if (opts.cursor) {
-    return { progress: [], transcripts: window.events, olderCursor: window.olderCursor };
-  }
-
-  const { storedProgress } = loadMissionControlSession(dir);
-  const children = readCanonicalHistory([], (db) => readChildSessionRows(db, appSessionId));
-  const progress = projectMissionProgress(storedProgress, children);
-  if (window.olderCursor) {
-    try {
-      const outlined = await attachSessionTurnOutline(
-        appSessionId,
-        chain,
-        window.events,
-        window.olderCursor,
-        'primary',
-      );
-      return {
-        progress,
-        transcripts: outlined.events,
-        olderCursor: outlined.olderCursor,
-        ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
-      };
-    } catch (error) {
-      console.error('Failed to attach history turn outline:', error);
-    }
-  }
-  return { progress, transcripts: window.events, olderCursor: window.olderCursor };
 }
 
 // The provider session ids (oldest -> newest) the persisted app-session row
@@ -757,7 +695,6 @@ export function readFactoryDefaults(home = homedir()): FactoryDefaults {
   if (!existsSync(path)) return {};
   const settings = objectValue(readJson(path)) ?? {};
   const session = objectValue(settings.sessionDefaultSettings) ?? {};
-  const missionControlSettings = objectValue(settings.missionModelSettings) ?? {};
   return {
     modelId: firstNonEmpty(stringValue(session.model), stringValue(session.modelId)),
     reasoningEffort: reasoningValue(session.reasoningEffort),
@@ -773,14 +710,6 @@ export function readFactoryDefaults(home = homedir()): FactoryDefaults {
     interactionMode: sessionInteractionModeValue(stringValue(session.interactionMode)),
     specModelId: stringValue(session.specModeModel),
     specReasoningEffort: reasoningValue(session.specModeReasoningEffort),
-    missionOrchestratorModelId: stringValue(settings.missionOrchestratorModel),
-    missionOrchestratorReasoningEffort: reasoningValue(settings.missionOrchestratorReasoningEffort),
-    workerModelId: stringValue(missionControlSettings.workerModel),
-    workerReasoningEffort: reasoningValue(missionControlSettings.workerReasoningEffort),
-    validatorModelId: stringValue(missionControlSettings.validationWorkerModel),
-    validatorReasoningEffort: reasoningValue(
-      missionControlSettings.validationWorkerReasoningEffort,
-    ),
   };
 }
 
@@ -828,7 +757,7 @@ function sessionPurpose(value?: string): SessionSummary['sessionPurpose'] | unde
 function sessionInteractionModeValue(
   value?: string,
 ): SessionSummary['interactionMode'] | undefined {
-  if (value === 'auto' || value === 'spec' || value === 'agi') return value;
+  if (value === 'auto' || value === 'spec') return value;
   return undefined;
 }
 

@@ -22,7 +22,7 @@ import {
 import { FakeHistoryIndex, writeProviderConversation } from './historyCharacterizationSupport.js';
 import { sessionSummary } from './sessionSummaryFixture.js';
 
-/* eslint-disable @typescript-eslint/dot-notation -- ProcessEnv requires indexed access under strict TypeScript. */
+/* oxlint-disable typescript/dot-notation -- ProcessEnv requires indexed access under strict TypeScript. */
 
 const INITIAL_MODELS: Protocol.ModelInfo[] = [
   {
@@ -66,7 +66,6 @@ export interface SessionManagerTestContext {
     session(id: string): FakeFactorySession;
     deferNextStream(id: string): StreamGate;
     deferNextCompaction(id: string): StreamGate;
-    deferNextContextStats(id: string): StreamGate;
     deferNextUpdateSettings(id: string): StreamGate;
     waitForPrompts(id: string, count: number): Promise<void>;
     emitNotification(id: string, note: Record<string, unknown>): void;
@@ -101,14 +100,6 @@ export interface NativeBrowserTestContext {
   readonly events: Protocol.ServerEvent[];
   handle(command: Protocol.ClientCommand): Promise<void>;
   dispose(): Promise<void>;
-}
-
-export function deferred<T = void>() {
-  let resolve: (value: T | PromiseLike<T>) => void = () => undefined;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 export function createSessionManagerTestContext(
@@ -263,7 +254,6 @@ export function createSessionManagerTestContext(
       session: providerSession,
       deferNextStream: (id) => providerSession(id).deferNextStream(),
       deferNextCompaction: (id) => providerSession(id).deferNextCompaction(),
-      deferNextContextStats: (id) => providerSession(id).deferNextContextStats(),
       deferNextUpdateSettings: (id) => providerSession(id).deferNextUpdateSettings(),
       waitForPrompts: (id, count) => providerSession(id).waitForPrompts(count),
       emitNotification: (id, note) => {
@@ -585,8 +575,6 @@ function writeDefaults(home: string, defaults?: Protocol.FactoryDefaultSettings)
       compactionModel: defaults.compactionModel,
       compactionTokenLimit: defaults.compactionTokenLimit,
       compactionTokenLimitPerModel: defaults.compactionTokenLimitPerModel,
-      missionOrchestratorModel: defaults.missionOrchestratorModelId,
-      missionOrchestratorReasoningEffort: defaults.missionOrchestratorReasoningEffort,
       sessionDefaultSettings: {
         model: defaults.modelId,
         reasoningEffort: defaults.reasoningEffort,
@@ -595,12 +583,6 @@ function writeDefaults(home: string, defaults?: Protocol.FactoryDefaultSettings)
         interactionMode: defaults.interactionMode,
         specModeModel: defaults.specModelId,
         specModeReasoningEffort: defaults.specReasoningEffort,
-      },
-      missionModelSettings: {
-        workerModel: defaults.workerModelId,
-        workerReasoningEffort: defaults.workerReasoningEffort,
-        validationWorkerModel: defaults.validatorModelId,
-        validationWorkerReasoningEffort: defaults.validatorReasoningEffort,
       },
     }),
   );

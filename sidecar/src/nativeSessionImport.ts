@@ -51,7 +51,8 @@ const MIN_SESSION_FILE_BYTES = 64;
 
 const STAT_CONCURRENCY = 32;
 const SUMMARIZE_CONCURRENCY = 16;
-const MAX_SUMMARY_CACHE_ENTRIES = 4_096;
+// Above one filtered scan of every provider, so a scan cannot evict its own entries.
+const MAX_SUMMARY_CACHE_ENTRIES = 8_192;
 
 interface CachedSummaryEntry {
   mtimeMs: number;
@@ -179,7 +180,7 @@ const CODEX_BOILERPLATE_PREFIXES = [
 ];
 
 const CODEX_RETAINED_LINE_RE =
-  /^[d+]s+(?:Retained source order:|user:|assistant:|tools+S+s+(?:call|result):)/;
+  /^\[\d+\]\s+(?:Retained source order:|user:|assistant:|tool\s+\S+\s+(?:call|result):)/;
 
 const OPENCODE_NON_USER_PREFIXES = [
   '<system-reminder>',
@@ -899,7 +900,7 @@ async function summarizeClaudeSessionFileUncached(
     firstNonEmpty(acc.customTitle, acc.summaryTitle) ?? deriveTitle(openingText ?? '', fallback);
   const preview = openingText ? derivePreview(openingText) : undefined;
 
-  // Always list the filename ID so locateClaudeSessionFile and dedupe match the file on disk
+  // Always list the filename ID so claudeSessionFiles and dedupe match the file on disk
   // even for resumed/forked transcripts whose records carry an earlier sessionId.
   return {
     provider: 'claude',
@@ -938,11 +939,11 @@ async function listClaudeNativeSessions(
   return out;
 }
 
-async function lookupClaudeSessionById(
+// Every copy of a session, newest first: a moved project leaves one under each folder.
+async function claudeSessionFiles(
   projectsDir: string,
   nativeSessionId: string,
-): Promise<NativeSessionCandidate[]> {
-  if (!existsSync(projectsDir) || nativeSessionId.startsWith('agent-')) return [];
+): Promise<ScannedFile[]> {
   const targetName = `${nativeSessionId}.jsonl`;
   let projectDirs;
   try {
@@ -968,30 +969,19 @@ async function lookupClaudeSessionById(
       }
     })
   ).filter((item): item is ScannedFile => item !== null);
-  if (matchedFiles.length === 0) return [];
-  matchedFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const file of matchedFiles) {
+  return matchedFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+async function lookupClaudeSessionById(
+  projectsDir: string,
+  nativeSessionId: string,
+): Promise<NativeSessionCandidate[]> {
+  if (nativeSessionId.startsWith('agent-')) return [];
+  for (const file of await claudeSessionFiles(projectsDir, nativeSessionId)) {
     const candidate = await summarizeClaudeSessionFile(file);
     if (candidate) return [candidate];
   }
   return [];
-}
-
-function locateClaudeSessionFile(projectsDir: string, nativeSessionId: string): string | null {
-  if (!existsSync(projectsDir)) return null;
-  const targetName = `${nativeSessionId}.jsonl`;
-  let projectDirs;
-  try {
-    projectDirs = readdirSync(projectsDir, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-  for (const dirEntry of projectDirs) {
-    if (!dirEntry.isDirectory()) continue;
-    const candidatePath = join(projectsDir, dirEntry.name, targetName);
-    if (existsSync(candidatePath)) return candidatePath;
-  }
-  return null;
 }
 
 function convertClaudeToolResultContent(content: unknown): string {
@@ -1084,21 +1074,27 @@ async function importClaudeTranscript(
   projectsDir: string,
   nativeSessionId: string,
 ): Promise<ImportedProviderTranscript> {
-  const filePath = locateClaudeSessionFile(projectsDir, nativeSessionId);
-  if (!filePath) throw new Error(`Claude Code session "${nativeSessionId}" was not found on disk.`);
-  const st = await stat(filePath);
+  const copies = await claudeSessionFiles(projectsDir, nativeSessionId);
+  let file = copies.at(0);
+  // The newest copy that holds a conversation, as the session list offers it.
+  for (const copy of copies) {
+    if (!(await summarizeClaudeSessionFile(copy))) continue;
+    file = copy;
+    break;
+  }
+  if (!file) throw new Error(`Claude Code session "${nativeSessionId}" was not found on disk.`);
 
   let cwd = '';
   let customTitle: string | undefined;
   let summaryTitle: string | undefined;
   let firstUserText: string | undefined;
   let modelId: string | undefined;
-  let latestTs = Math.round(st.mtimeMs);
+  let latestTs = Math.round(file.mtimeMs);
   const messages = new BoundedTranscriptBuffer();
 
   let messageSeq = 0;
   await forEachJsonlLine(
-    filePath,
+    file.path,
     (line) => {
       const record = parseJsonLine(line);
       if (!record) return;
@@ -1556,7 +1552,7 @@ async function findCodexFileInDir(
   return null;
 }
 
-async function locateCodexSessionFileAsync(
+async function locateCodexSessionFile(
   sessionsDir: string,
   threadId: string,
 ): Promise<string | null> {
@@ -1601,7 +1597,7 @@ async function lookupCodexSessionById(
   sessionsDir: string,
   threadId: string,
 ): Promise<NativeSessionCandidate[]> {
-  const filePath = await locateCodexSessionFileAsync(sessionsDir, threadId);
+  const filePath = await locateCodexSessionFile(sessionsDir, threadId);
   if (!filePath) return [];
   try {
     const st = await stat(filePath);
@@ -1615,36 +1611,6 @@ async function lookupCodexSessionById(
   } catch {
     return [];
   }
-}
-
-function locateCodexSessionFile(sessionsDir: string, threadId: string): string | null {
-  if (!existsSync(sessionsDir)) return null;
-  const suffix = `-${threadId}.jsonl`;
-  const exact = `${threadId}.jsonl`;
-  let found: string | null = null;
-
-  const walk = (dir: string, depth: number): void => {
-    if (depth > 4 || found) return;
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    entries.sort((a, b) => b.name.localeCompare(a.name));
-    for (const entry of entries) {
-      if (found) break;
-      const entryPath = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(entryPath, depth + 1);
-      } else if (entry.isFile() && (entry.name.endsWith(suffix) || entry.name === exact)) {
-        found = entryPath;
-        return;
-      }
-    }
-  };
-  walk(sessionsDir, 0);
-  return found;
 }
 
 function codexMessageLine(
@@ -1816,9 +1782,7 @@ async function importCodexTranscript(
   sessionsDir: string,
   threadId: string,
 ): Promise<ImportedProviderTranscript> {
-  const filePath =
-    (await locateCodexSessionFileAsync(sessionsDir, threadId)) ??
-    locateCodexSessionFile(sessionsDir, threadId);
+  const filePath = await locateCodexSessionFile(sessionsDir, threadId);
   if (!filePath) throw new Error(`Codex session "${threadId}" was not found on disk.`);
   const st = await stat(filePath);
 
@@ -1998,6 +1962,25 @@ function openCodeCandidateFromRow(row: Record<string, unknown>): NativeSessionCa
   };
 }
 
+const OPENCODE_SESSION_SELECT = `
+  SELECT s.id, s.title, s.directory, s.time_updated,
+         (SELECT p.data
+          FROM part p
+          JOIN message m ON m.id = p.message_id
+          WHERE p.session_id = s.id
+            AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
+          ORDER BY p.time_created ASC, p.id ASC
+          LIMIT 1) AS first_user_part,
+         (SELECT m.data
+          FROM message m
+          WHERE m.session_id = s.id
+            AND json_valid(m.data)
+            AND json_extract(m.data, '$.role') = 'assistant'
+          ORDER BY m.time_created DESC
+          LIMIT 1) AS last_assistant_msg
+  FROM session s
+`;
+
 function listOpenCodeNativeSessions(
   dbPath: string,
   scanCap: number,
@@ -2016,22 +1999,7 @@ function listOpenCodeNativeSessions(
       .prepare(
         `
         SELECT * FROM (
-          SELECT s.id, s.title, s.directory, s.time_updated,
-                 (SELECT p.data
-                  FROM part p
-                  JOIN message m ON m.id = p.message_id
-                  WHERE p.session_id = s.id
-                    AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
-                  ORDER BY p.time_created ASC, p.id ASC
-                  LIMIT 1) AS first_user_part,
-                 (SELECT m.data
-                  FROM message m
-                  WHERE m.session_id = s.id
-                    AND json_valid(m.data)
-                    AND json_extract(m.data, '$.role') = 'assistant'
-                  ORDER BY m.time_created DESC
-                  LIMIT 1) AS last_assistant_msg
-          FROM session s
+          ${OPENCODE_SESSION_SELECT}
           WHERE s.parent_id IS NULL
             AND typeof(s.id) = 'text'
             AND length(s.id) BETWEEN 1 AND 256
@@ -2073,22 +2041,7 @@ function lookupOpenCodeSessionById(
     const row = db
       .prepare(
         `
-        SELECT s.id, s.title, s.directory, s.time_updated,
-               (SELECT p.data
-                FROM part p
-                JOIN message m ON m.id = p.message_id
-                WHERE p.session_id = s.id
-                  AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
-                ORDER BY p.time_created ASC, p.id ASC
-                LIMIT 1) AS first_user_part,
-               (SELECT m.data
-                FROM message m
-                WHERE m.session_id = s.id
-                  AND json_valid(m.data)
-                  AND json_extract(m.data, '$.role') = 'assistant'
-                ORDER BY m.time_created DESC
-                LIMIT 1) AS last_assistant_msg
-        FROM session s
+        ${OPENCODE_SESSION_SELECT}
         WHERE s.id = ?
           AND s.parent_id IS NULL
           AND s.time_updated IS NOT NULL
@@ -2495,12 +2448,8 @@ function compareDroidFiles(
 }
 
 function adjacentSettingsMtimeMs(jsonlPath: string): number {
-  const settingsPath = jsonlPath.endsWith('.jsonl')
-    ? `${jsonlPath.slice(0, -'.jsonl'.length)}.settings.json`
-    : '';
-  if (!settingsPath) return 0;
   try {
-    return statSync(settingsPath).mtimeMs;
+    return statSync(`${jsonlPath.slice(0, -'.jsonl'.length)}.settings.json`).mtimeMs;
   } catch {
     return 0;
   }

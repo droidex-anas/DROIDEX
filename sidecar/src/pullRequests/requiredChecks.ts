@@ -263,134 +263,84 @@ function evaluateAuthoritativeHeadChecks(
   }
   const requiredSpecs = [...specMap.values()];
 
-  if (requiredSpecs.length === 0) {
-    if (latest.length === 0) {
-      return {
-        status: 'empty',
-        head,
-        requiredConfigured: false,
-        passed: 0,
-        failed: 0,
-        pending: 0,
-        total: 0,
-        failing: [],
-        missing: [],
-        checks: [],
-        note: 'no required checks configured; status check rollup is empty',
-      };
-    }
-    let passed = 0;
-    let failed = 0;
-    let pending = 0;
-    let unrecognized = false;
-    const failing: string[] = [];
-    const missing: string[] = [];
-    const checks: RequiredCheck[] = [];
-    for (const node of latest) {
-      const check = classifyHeadContext(node);
-      checks.push(check);
-      if (check.bucket === 'fail') {
-        failed += 1;
-        if (failing.length < 10) failing.push(check.name);
-      } else if (check.bucket === 'pending') {
-        pending += 1;
-        if (check.state === 'EXPECTED' && missing.length < 10) missing.push(check.name);
-      } else if (check.bucket === 'pass' || check.bucket === 'skipping') {
-        passed += 1;
-      } else {
-        unrecognized = true;
-      }
-    }
-    const status =
-      failed > 0
-        ? 'failed'
-        : pending > 0
-          ? 'pending'
-          : !unrecognized && passed > 0 && passed === latest.length
-            ? 'passed'
-            : 'unknown';
+  const requiredConfigured = requiredSpecs.length > 0;
+  if (!requiredConfigured && latest.length === 0) {
     return {
-      status,
-      head,
-      requiredConfigured: false,
-      passed,
-      failed,
-      pending,
-      total: latest.length,
-      failing,
-      missing,
-      checks,
-      note: 'no required checks configured',
+      ...unknownChecks(head, 'no required checks configured; status check rollup is empty'),
+      status: 'empty',
+      requiredConfigured,
     };
   }
 
+  const groups = requiredConfigured
+    ? requiredSpecs.map((spec) => requiredGroup(spec, latest))
+    : latest.map((node) => ({
+        name: nodeName(node),
+        checks: [classifyHeadContext(node)],
+        appEvidence: true,
+      }));
   let passed = 0;
   let failed = 0;
   let pending = 0;
-  let unrecognized = false;
   const failing: string[] = [];
   const missing: string[] = [];
-  const checks: RequiredCheck[] = [];
-
-  for (const spec of requiredSpecs) {
-    // Only checks GitHub marks as required for this PR can satisfy a configured rule;
-    // when a ruleset pins an integration_id, CheckRuns must also match that GitHub App.
-    const requiredMatches = latest.filter(
-      (node) => nodeName(node) === spec.context && node.isRequired === true,
-    );
-    // A commit status carries no GitHub App identity, so for a pinned rule it can
-    // block (fail or pending) but only a CheckRun from the pinned app can satisfy it.
-    const pinned = spec.integrationId !== undefined;
-    const matches = pinned
-      ? requiredMatches.filter(
-          (node) => node.__typename === 'StatusContext' || nodeAppId(node) === spec.integrationId,
-        )
-      : requiredMatches;
-    const appEvidence = !pinned || matches.some((node) => node.__typename === 'CheckRun');
-
-    if (matches.length === 0) {
-      pending += 1;
-      if (missing.length < 10) missing.push(spec.context);
-      checks.push({ name: spec.context, state: 'MISSING', bucket: 'pending' });
-      continue;
-    }
-    const classified = matches.map(classifyHeadContext);
-    checks.push(...classified);
-    if (classified.some((c) => c.bucket === 'fail')) {
+  for (const { name, checks, appEvidence } of groups) {
+    if (checks.some((check) => check.bucket === 'fail')) {
       failed += 1;
-      if (failing.length < 10) failing.push(spec.context);
-    } else if (classified.some((c) => c.bucket === 'pending')) {
+      if (failing.length < 10) failing.push(name);
+    } else if (checks.some((check) => check.bucket === 'pending')) {
       pending += 1;
-      if (classified.some((c) => c.state === 'EXPECTED') && missing.length < 10) {
-        missing.push(spec.context);
-      }
-    } else if (!appEvidence || classified.some((c) => c.bucket === 'unknown')) {
-      unrecognized = true;
-    } else {
+      const absent = checks.some(({ state }) => state === 'EXPECTED' || state === 'MISSING');
+      if (absent && missing.length < 10) missing.push(name);
+    } else if (appEvidence && !checks.some((check) => check.bucket === 'unknown')) {
       passed += 1;
     }
   }
 
-  const total = requiredSpecs.length;
-  const status =
-    failed > 0
-      ? 'failed'
-      : pending > 0
-        ? 'pending'
-        : !unrecognized && passed > 0 && passed === total
-          ? 'passed'
-          : 'unknown';
+  let status: RequiredChecksEvaluation['status'] = 'unknown';
+  if (failed > 0) status = 'failed';
+  else if (pending > 0) status = 'pending';
+  else if (passed === groups.length) status = 'passed';
   return {
     status,
     head,
-    requiredConfigured: true,
+    requiredConfigured,
     passed,
     failed,
     pending,
-    total,
+    total: groups.length,
     failing,
     missing,
-    checks,
+    checks: groups.flatMap((group) => group.checks),
+    ...(!requiredConfigured && { note: 'no required checks configured' }),
+  };
+}
+
+interface CheckGroup {
+  name: string;
+  checks: RequiredCheck[];
+  /** Whether a pinned rule was answered by a check run of its own GitHub App. */
+  appEvidence: boolean;
+}
+
+function requiredGroup(spec: RequiredCheckSpec, latest: readonly HeadContextNode[]): CheckGroup {
+  // Only checks GitHub marks as required for this PR can satisfy a configured rule;
+  // when a ruleset pins an integration_id, CheckRuns must also match that GitHub App.
+  // A commit status carries no GitHub App identity, so for a pinned rule it can
+  // block (fail or pending) but only a CheckRun from the pinned app can satisfy it.
+  const pinned = spec.integrationId !== undefined;
+  const matches = latest.filter(
+    (node) =>
+      nodeName(node) === spec.context &&
+      node.isRequired === true &&
+      (!pinned || node.__typename === 'StatusContext' || nodeAppId(node) === spec.integrationId),
+  );
+  return {
+    name: spec.context,
+    checks: matches.length
+      ? matches.map(classifyHeadContext)
+      : [{ name: spec.context, state: 'MISSING', bucket: 'pending' }],
+    appEvidence: !pinned || matches.some((node) => node.__typename === 'CheckRun'),
   };
 }
 

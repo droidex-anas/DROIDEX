@@ -1,5 +1,4 @@
-// Electron main-process performance gauges. Accessors are injected so the
-// collector is unit-testable without Electron or node-pty.
+// Electron main-process performance gauges.
 
 function createPerformanceMetricsCollector({
   countPtys,
@@ -8,26 +7,20 @@ function createPerformanceMetricsCollector({
   terminalCounts,
   powerTier,
   onSample,
-} = {}) {
+}) {
   const cpuBaseline = process.cpuUsage();
 
   function collect() {
-    const webContentsList = typeof listWebContents === 'function' ? listWebContents() : [];
+    const webContentsList = listWebContents();
     const cpu = process.cpuUsage(cpuBaseline);
     const memory = process.memoryUsage();
     const metrics = {
       timestamp: Date.now(),
       webContentsTotal: webContentsList.length,
-      ptys: typeof countPtys === 'function' ? countPtys() : 0,
-      nativeBrowsers:
-        typeof nativeBrowserCounts === 'function'
-          ? nativeBrowserCounts()
-          : { sessions: 0, live: 0 },
-      terminals:
-        typeof terminalCounts === 'function'
-          ? terminalCounts()
-          : { live: 0, retained: 0, total: 0 },
-      powerTier: typeof powerTier === 'function' ? powerTier() : 'interactive',
+      ptys: countPtys(),
+      nativeBrowsers: nativeBrowserCounts(),
+      terminals: terminalCounts(),
+      powerTier: powerTier(),
       memory: {
         rssBytes: memory.rss,
         heapUsedBytes: memory.heapUsed,
@@ -38,7 +31,7 @@ function createPerformanceMetricsCollector({
         systemMs: Math.round(cpu.system / 1000),
       },
     };
-    if (typeof onSample === 'function') onSample(metrics);
+    onSample(metrics);
     return metrics;
   }
 

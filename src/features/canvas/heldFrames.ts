@@ -106,7 +106,6 @@ export class HeldFrames {
 
   /** Watches the board during a hold so overlays mounting mid-drag (e.g. agent presence) follow too. */
   private observeFollowers(board: HTMLElement): void {
-    if (typeof MutationObserver === 'undefined') return;
     const observer = new MutationObserver(() => {
       this.followers = null;
       if (this.board === board && this.lastOffsets.size > 0) {
@@ -139,16 +138,16 @@ export class HeldFrames {
     return targets;
   }
 
-  /** Resolves following overlays, caching only while a MutationObserver can invalidate them. */
+  /** Resolves following overlays, cached until the hold's MutationObserver sees one change. */
   private resolveFollowers(board: HTMLElement, targets: Map<string, HTMLElement>): HeldFollower[] {
-    if (this.followers && this.followerObserver !== null) return this.followers;
+    if (this.followers) return this.followers;
     const followers: HeldFollower[] = [];
     for (const element of board.querySelectorAll<HTMLElement>('[data-follows-frame]')) {
       const ids = element.dataset.followsFrame?.split(' ');
       const designId = ids?.find((id) => targets.has(id));
       if (designId !== undefined) followers.push({ element, designId });
     }
-    if (this.followerObserver !== null) this.followers = followers;
+    this.followers = followers;
     return followers;
   }
 

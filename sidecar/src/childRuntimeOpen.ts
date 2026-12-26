@@ -203,11 +203,6 @@ function trackChildProcess(
   parentAppSessionId: string,
   loaded: FactorySession,
 ): () => void {
-  const childPid = host.d.runtime.processIdOf(loaded);
-  if (childPid !== undefined)
-    host.d.agentProcesses.track(parentAppSessionId, childPid, () =>
-      host.d.runtime.isProcessAlive(loaded),
-    );
   const trackedPids = new Set<number>();
   const stopRoots = subscribeDroidBackgroundProcesses(loaded, (roots) => {
     const live = roots.filter((root) => root.isAlive());
@@ -337,7 +332,6 @@ async function bindLoadedChildRuntime(input: {
   const defaults = host.d.resolveDefaultSettings(
     parent.lease.summary,
     parentDroidSession(parent.lease).initResult,
-    child.role,
   );
   const settings = {
     modelId: actual.modelId ?? child.modelId,

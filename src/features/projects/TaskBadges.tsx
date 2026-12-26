@@ -11,6 +11,7 @@ import type { ChatMetadata, ChatMetadataMap } from '../../lib/chatMetadata';
 import { prKind, prKindLabel } from '../../lib/github';
 import { describeLink } from '../../lib/linkPresentation';
 import { openExternal } from '../../lib/onboarding';
+import { pullNumber } from '../../lib/tools';
 import { shortModelName } from '../../components/ModelIcon';
 import { PrStateIcon } from '../../components/environment/GithubIcons';
 import { LinkPreviewCard } from '../../components/transcript/LinkPreviewCard';
@@ -30,10 +31,6 @@ export function StatusLine({ status }: { status: StatusWords }) {
       ? 'text-warning'
       : 'text-muted';
   return <span className={`min-w-0 truncate ${tone}`}>{status.text}</span>;
-}
-
-function pullRequestNumber(url: string): string | undefined {
-  return /\/pull\/(\d+)/.exec(url)?.[1];
 }
 
 /** A pull request's own hover card, the one its link shows everywhere in the app. */
@@ -59,7 +56,7 @@ export function PullRequestChip({
   url: string;
   read?: { state: string | undefined; isDraft: boolean; checks?: PrChecksRollup | null };
 }) {
-  const number = pullRequestNumber(url);
+  const number = pullNumber(url);
   const kind = read?.state ? prKind({ ...read, state: read.state }) : undefined;
   const shown = number ? `#${number}` : 'PR';
   return (

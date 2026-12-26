@@ -7,7 +7,6 @@ type Disk = Record<string, Record<string, Record<string, 'file' | 'directory'>>>
 declare global {
   interface Window {
     filesDisk: Disk;
-    filesFailing: string[];
     filesHeld: string[];
     filesListCalls: string[];
     releaseFiles: () => Promise<void>;
@@ -16,13 +15,11 @@ declare global {
 }
 
 // A fake desktop Files API backed by an in-page disk keyed by workspace root.
-// `filesFailing` rejects every matching call; `filesHeld` parks
-// listings of `<root>:<relative>` until `releaseFiles()`, which settles once
+// `filesHeld` parks listings of `<root>:<relative>` until `releaseFiles()`, which settles once
 // the app has handled every listing and rendered the result.
 export async function openFiles(page: Page, disk: Disk) {
   await page.addInitScript((initialDisk: Disk) => {
     window.filesDisk = initialDisk;
-    window.filesFailing = [];
     window.filesHeld = [];
     window.filesListCalls = [];
     const parked: (() => void)[] = [];
@@ -34,15 +31,11 @@ export async function openFiles(page: Page, disk: Disk) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       await new Promise((resolve) => requestAnimationFrame(resolve));
     };
-    const failIfFailing = (call: string) => {
-      if (window.filesFailing.includes(call)) throw new Error(`${call} failed`);
-    };
     const list = async (root: string, relative: string) => {
       const call = `${root}:${relative}`;
       if (window.filesHeld.includes(call)) {
         await new Promise<void>((resume) => parked.push(resume));
       }
-      failIfFailing(call);
       const children = window.filesDisk[root][relative] ?? {};
       const entries = Object.entries(children).map(([name, kind]) => ({
         name,
@@ -61,7 +54,6 @@ export async function openFiles(page: Page, disk: Disk) {
     };
     const files = {
       filesAuthorizeRoot: async (root: string) => {
-        failIfFailing(`authorize:${root}`);
         return root;
       },
       filesList: (root: string, relative: string) => {
@@ -137,7 +129,6 @@ export async function openFiles(page: Page, disk: Disk) {
           emit({
             type: 'session.history',
             appSessionId: command.appSessionId,
-            progress: [],
             transcripts: [],
           });
         }

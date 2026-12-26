@@ -34,42 +34,53 @@ export const SESSION_FILE_REASONING_EFFORTS: Record<ReasoningEffort, true> = {
 
 export function parseCachedSessionSummary(raw: unknown): SessionSummary | null | undefined {
   if (raw === null) return null;
-  const text = stringValue(raw);
-  if (text === undefined) return undefined;
-  try {
-    const cached = objectValue(JSON.parse(text));
-    if (!cached) return undefined;
-    const { cacheVersion, summary } = cached;
-    if (cacheVersion !== SESSION_FILE_SUMMARY_CACHE_VERSION || !isSessionSummary(summary))
-      return undefined;
-    return summary;
-  } catch {
-    return undefined;
-  }
+  const cached = readCachedSummary(raw);
+  return cached?.cacheVersion === SESSION_FILE_SUMMARY_CACHE_VERSION ? cached.summary : undefined;
 }
 
 // Upgrade a valid summary cached by an earlier DROIDEX version so retained
 // app-owned chats whose raw transcripts are gone survive a cache version bump.
 export function migrateCachedSessionSummary(raw: unknown): SessionSummary | undefined {
+  const cached = readCachedSummary(raw);
+  if (!cached) return undefined;
+  const { cacheVersion, summary } = cached;
+  return typeof cacheVersion === 'number' &&
+    Number.isSafeInteger(cacheVersion) &&
+    cacheVersion >= 1 &&
+    cacheVersion < SESSION_FILE_SUMMARY_CACHE_VERSION
+    ? summary
+    : undefined;
+}
+
+function readCachedSummary(
+  raw: unknown,
+): { cacheVersion: unknown; summary: SessionSummary } | undefined {
   const text = stringValue(raw);
   if (text === undefined) return undefined;
   try {
     const cached = objectValue(JSON.parse(text));
-    if (!cached) return undefined;
-    const { cacheVersion, summary } = cached;
-    if (
-      typeof cacheVersion !== 'number' ||
-      !Number.isSafeInteger(cacheVersion) ||
-      cacheVersion < 1 ||
-      cacheVersion >= SESSION_FILE_SUMMARY_CACHE_VERSION ||
-      !isSessionSummary(summary)
-    ) {
-      return undefined;
-    }
-    return summary;
+    const summary = withoutMission(objectValue(cached?.summary));
+    return cached && isSessionSummary(summary)
+      ? { cacheVersion: cached.cacheVersion, summary }
+      : undefined;
   } catch {
     return undefined;
   }
+}
+
+// Mission Control wrote its own purpose and mode. Its chats open as ordinary
+// ones. Remove this when upgrades from 1.8.0 and earlier are no longer supported.
+function withoutMission(
+  summary: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (summary?.interactionMode !== 'agi' && summary?.sessionPurpose !== 'mission-control')
+    return summary;
+  return {
+    ...summary,
+    sessionPurpose: summary.sessionPurpose === 'mission-control' ? 'chat' : summary.sessionPurpose,
+    interactionMode: summary.interactionMode === 'agi' ? 'auto' : summary.interactionMode,
+    features: [],
+  };
 }
 
 export function serializeCachedSessionSummary(summary: SessionSummary | null): string | null {
@@ -95,21 +106,10 @@ function hasRequiredSummaryFields(summary: Record<string, unknown>): boolean {
     // session file rather than published without one.
     oneOf(provider, PROVIDER_KINDS) &&
     oneOf(sessionPurpose, SESSION_PURPOSES) &&
-    oneOf(interactionMode, ['auto', 'spec', 'agi']) &&
+    oneOf(interactionMode, ['auto', 'spec']) &&
     oneOf(role, ['primary', 'user']) &&
     oneOf(autonomy, ['off', 'low', 'medium', 'high']) &&
-    oneOf(phase, [
-      'intake',
-      'planning',
-      'awaiting_plan_approval',
-      'awaiting_run_start',
-      'initializing',
-      'running',
-      'orchestrator_turn',
-      'paused',
-      'completed',
-      'failed',
-    ]) &&
+    oneOf(phase, ['intake', 'running', 'paused', 'completed', 'failed']) &&
     finiteNumbers(summary, ['tokensIn', 'tokensOut', 'contextTokens', 'createdAt', 'updatedAt']) &&
     Array.isArray(features) &&
     features.every(isBridgeFeature)
@@ -122,17 +122,11 @@ function hasOptionalSummaryFields(summary: Record<string, unknown>): boolean {
     optionalString(summary, [
       'providerSessionId',
       'resumeId',
-      'missionId',
       'modelId',
       'compactionModel',
-      'workerModelId',
-      'validatorModelId',
-      'proposal',
       'contextUpdatedAt',
     ]) &&
     optionalRecordKeyOf(summary, 'reasoningEffort', SESSION_FILE_REASONING_EFFORTS) &&
-    optionalRecordKeyOf(summary, 'workerReasoningEffort', SESSION_FILE_REASONING_EFFORTS) &&
-    optionalRecordKeyOf(summary, 'validatorReasoningEffort', SESSION_FILE_REASONING_EFFORTS) &&
     optionalRecordOneOf(summary, 'contextAccuracy', ['exact', 'estimated']) &&
     optionalRecordOneOf(summary, 'workspaceKind', ['folder', 'none']) &&
     optionalRecordOneOf(summary, 'canvasTools', ['v2', 'none']) &&
@@ -162,7 +156,7 @@ function optionalRecordOneOf(
   key: string,
   choices: readonly string[],
 ): boolean {
-  return optionalOneOf(value[key], choices);
+  return value[key] === undefined || oneOf(value[key], choices);
 }
 
 function isBridgeFeature(value: unknown): value is BridgeFeature {
@@ -207,10 +201,6 @@ function stringArray(value: unknown): value is string[] {
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
   return typeof value === 'string' && allowed.some((item) => item === value);
-}
-
-function optionalOneOf(value: unknown, allowed: readonly string[]): boolean {
-  return value === undefined || oneOf(value, allowed);
 }
 
 function optionalRecordKeyOf<T extends string>(

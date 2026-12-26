@@ -1,0 +1,29 @@
+name: Save dependencies
+
+# A pull request can reuse a cache only from its own branch or its base. CI saves
+# main's install; this saves an integration branch's, or the first run of every
+# pull request into it would install everything again in each job.
+on:
+  push:
+    branches: ['integration/**', '*/integration', ui/design-system]
+    paths:
+      - package-lock.json
+      - sidecar/package-lock.json
+      - .github/actions/setup/action.yml
+      - .github/workflows/save-dependencies.yml
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    name: Save dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          sidecar: true

@@ -4,39 +4,28 @@ import { bridge } from './bridge';
 import {
   exportSessionMarkdown,
   removeUnusedTemporaryWorktree,
-  sendToSession,
-  setBackgroundWork,
-  setHistoryIndexingIdle,
   settleNeedsYou,
   withdrawSteer,
 } from './commands';
 import { resetRuntimeHealthForTests, setTransportHealth } from './runtimeHealth';
 import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 
-// Drives request/reply commands through the bridge singleton with an in-memory
-// double; a send uses the ordered lane.
+// Drives request/reply commands through the bridge singleton with an in-memory double.
 function fakeBridge(): {
   sent: ClientCommand[];
-  lanes: Array<'ordered' | 'connected-only'>;
-  setConnected: (connected: boolean) => void;
   emit: (event: ServerEvent) => void;
   restore: () => void;
 } {
   const listeners = new Set<(event: ServerEvent) => void>();
   const sent: ClientCommand[] = [];
-  const lanes: Array<'ordered' | 'connected-only'> = [];
-  let connected = true;
   const originalSend = bridge.send.bind(bridge);
   const originalSendIfConnected = bridge.sendIfConnected.bind(bridge);
   const originalSubscribe = bridge.subscribe.bind(bridge);
   bridge.send = (command: ClientCommand): void => {
     sent.push(command);
-    lanes.push('ordered');
   };
   bridge.sendIfConnected = (command: ClientCommand): boolean => {
-    if (!connected) return false;
     sent.push(command);
-    lanes.push('connected-only');
     return true;
   };
   bridge.subscribe = (listener: (event: ServerEvent) => void): (() => void) => {
@@ -47,10 +36,6 @@ function fakeBridge(): {
   };
   return {
     sent,
-    lanes,
-    setConnected: (next) => {
-      connected = next;
-    },
     emit: (event) => {
       for (const listener of [...listeners]) listener(event);
     },
@@ -67,41 +52,6 @@ function exportRequestId(sent: ClientCommand[]): string {
   assert.ok(command?.type === 'session.exportMarkdown');
   return command.requestId;
 }
-
-test('history indexing idle samples are ephemeral and use the connected-only lane', () => {
-  const fake = fakeBridge();
-  try {
-    assert.equal(setHistoryIndexingIdle(true), true);
-    assert.deepEqual(fake.sent, [{ type: 'history.indexingIdle', isIdle: true }]);
-    assert.deepEqual(fake.lanes, ['connected-only']);
-    fake.setConnected(false);
-    assert.equal(setHistoryIndexingIdle(false), false);
-    assert.equal(fake.sent.length, 1);
-  } finally {
-    fake.restore();
-  }
-});
-
-test('background work tier samples are ephemeral and use the connected-only lane', () => {
-  const fake = fakeBridge();
-  try {
-    assert.equal(setBackgroundWork('hidden', 'app-1', ['app-1', 'app-2']), true);
-    assert.deepEqual(fake.sent, [
-      {
-        type: 'app.backgroundWork',
-        tier: 'hidden',
-        focusedAppSessionId: 'app-1',
-        visibleAppSessionIds: ['app-1', 'app-2'],
-      },
-    ]);
-    assert.deepEqual(fake.lanes, ['connected-only']);
-    fake.setConnected(false);
-    assert.equal(setBackgroundWork('hidden', 'app-1', ['app-1']), false);
-    assert.equal(fake.sent.length, 1);
-  } finally {
-    fake.restore();
-  }
-});
 
 test('lost withdrawal requests can be reasked and only the current receipt restores the full prompt', async () => {
   const fake = fakeBridge();
@@ -148,79 +98,6 @@ test('exportSessionMarkdown resolves the markdown for its own request id only', 
     fake.emit({ type: 'session.markdownExported', requestId, ok: true, markdown: '# yes' });
 
     assert.equal(await pending, '# yes');
-  } finally {
-    fake.restore();
-  }
-});
-
-test('exportSessionMarkdown rejects only on its own unsupported-command error, with the code attached', async () => {
-  // Version skew: a foreign unsupported command failing concurrently (or one
-  // without a request id) must not reject an unrelated in-flight export, and
-  // the rejection carries the code so callers can skip a duplicate toast.
-  const fake = fakeBridge();
-  try {
-    const pending = exportSessionMarkdown('app-1', 'Chat');
-    const requestId = exportRequestId(fake.sent);
-
-    let settled = false;
-    const watched = pending.then(
-      () => {
-        settled = true;
-      },
-      () => {
-        settled = true;
-      },
-    );
-    fake.emit({
-      type: 'error',
-      code: 'bridge.unsupported_command',
-      requestId: 'someone-else',
-      message: 'foreign',
-    });
-    fake.emit({ type: 'error', code: 'bridge.unsupported_command', message: 'no id' });
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-    assert.equal(settled, false);
-
-    fake.emit({
-      type: 'error',
-      code: 'bridge.unsupported_command',
-      requestId,
-      message: 'restart now',
-    });
-    await watched;
-    await assert.rejects(pending, (error: unknown) => {
-      assert.ok(error instanceof Error);
-      assert.equal(error.message, 'restart now');
-      assert.equal((error as { code?: unknown }).code, 'bridge.unsupported_command');
-      return true;
-    });
-  } finally {
-    fake.restore();
-  }
-});
-
-test('a send carries the pinned Canvas references beside the text, and omits them when none', () => {
-  const fake = fakeBridge();
-  const canvasContext = {
-    designs: [{ designId: 'dsg_hey', revisionId: 'rev_01' }],
-    elements: [],
-    designSystem: { id: 'droidex', version: 1, mode: 'light' as const },
-  };
-  try {
-    sendToSession('app-1', 'restyle this', { steerId: 'steer-1', canvasContext });
-    sendToSession('app-1', 'and this');
-    assert.deepEqual(fake.sent, [
-      {
-        type: 'session.send',
-        appSessionId: 'app-1',
-        text: 'restyle this',
-        steerId: 'steer-1',
-        canvasContext,
-      },
-      { type: 'session.send', appSessionId: 'app-1', text: 'and this' },
-    ]);
   } finally {
     fake.restore();
   }

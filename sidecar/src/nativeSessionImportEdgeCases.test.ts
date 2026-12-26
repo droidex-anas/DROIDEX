@@ -491,44 +491,10 @@ test('native listing filters unsafe IDs across providers, handles >256 KiB Codex
   }
 });
 
-test('Droid duplicate ranking respects limit, OpenCode fallback keeps all text parts, and >16 MiB prompts import cleanly', async () => {
+test('OpenCode fallback keeps all text parts, and >16 MiB prompts import cleanly', async () => {
   const { sources, cleanup } = createFixtureRoot();
   try {
-    // 1. Droid: Alt A (t=30) + Main B (t=20) + Main A (t=10) with limit: 1 must return Main B, not older Main A.
-    const mainSlug = join(sources.droidMainSessionsDir, '-Users-dev-repo');
-    const altSlug = join(sources.droidAltRoots[0]!.root, '-Users-dev-repo');
-    const makeDroid = (id: string, title: string) => [
-      { type: 'session_start', id, cwd: '/Users/dev/repo', title },
-      {
-        type: 'message',
-        id: 'm1',
-        message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
-      },
-      {
-        type: 'message',
-        id: 'm2',
-        message: { role: 'assistant', content: [{ type: 'text', text: 'Yo' }] },
-      },
-    ];
-    writeJsonl(join(altSlug, 'dup-a.jsonl'), makeDroid('dup-a', 'Alt A'), 1_775_800_030_000);
-    writeJsonl(join(mainSlug, 'only-b.jsonl'), makeDroid('only-b', 'Main B'), 1_775_800_020_000);
-    writeJsonl(join(mainSlug, 'dup-a.jsonl'), makeDroid('dup-a', 'Main A'), 1_775_800_010_000);
-
-    const top1 = await listNativeSessions({ provider: 'droid', limit: 1 }, sources);
-    assert.deepEqual(
-      top1.map((c) => [c.nativeSessionId, c.title]),
-      [['only-b', 'Main B']],
-    );
-    const top2 = await listNativeSessions({ provider: 'droid', limit: 2 }, sources);
-    assert.deepEqual(
-      top2.map((c) => [c.nativeSessionId, c.title]),
-      [
-        ['only-b', 'Main B'],
-        ['dup-a', 'Main A'],
-      ],
-    );
-
-    // 2. OpenCode fallback user message (>4,000 rows deep) with multiple text parts preserves all parts.
+    // OpenCode fallback user message (>4,000 rows deep) with multiple text parts preserves all parts.
     const db = createOpenCodeDb(sources.opencodeDbPath);
     try {
       db.prepare(
@@ -569,6 +535,59 @@ test('Droid duplicate ranking respects limit, OpenCode fallback keeps all text p
         );
       }
       db.exec('COMMIT');
+
+      // Claude and Codex single-prompt sessions exceeding MAX_JSONL_LINE_BYTES (16 MiB) both list and import.
+      const huge17MiB = 'a'.repeat(16 * 1024 * 1024 + 4_096);
+      writeJsonl(
+        join(sources.claudeProjectsDir, '-Users-dev-repo', 'claude-17mb.jsonl'),
+        [
+          {
+            type: 'user',
+            uuid: 'u-big',
+            sessionId: 'claude-17mb',
+            cwd: '/Users/dev/repo',
+            timestamp: '2026-04-01T10:00:00.000Z',
+            message: { role: 'user', content: `Giant Claude prompt\n${huge17MiB}` },
+          },
+        ],
+        1_775_800_060_000,
+      );
+      const claudeListed = await listNativeSessions({ provider: 'claude' }, sources);
+      assert.equal(claudeListed[0]?.nativeSessionId, 'claude-17mb');
+      const claudeImported = await buildImportedProviderTranscript(
+        { provider: 'claude', nativeSessionId: 'claude-17mb' },
+        sources,
+      );
+      assert.equal(claudeImported.title, 'Giant Claude prompt');
+      assert.match(claudeImported.lines[1] ?? '', /Giant Claude prompt/);
+      assert.match(claudeImported.lines[1] ?? '', /[truncated]/);
+
+      const codexBigId = '019d0000-0000-7000-8000-000000000170';
+      writeJsonl(
+        join(sources.codexSessionsDir, '2026', '04', `rollout-${codexBigId}.jsonl`),
+        [
+          { type: 'session_meta', payload: { id: codexBigId, cwd: '/Users/dev/repo' } },
+          {
+            type: 'response_item',
+            timestamp: '2026-04-01T10:00:00.000Z',
+            payload: {
+              type: 'message',
+              role: 'user',
+              content: [{ type: 'input_text', text: `Giant Codex prompt\n${huge17MiB}` }],
+            },
+          },
+        ],
+        1_775_800_065_000,
+      );
+      const codexListed = await listNativeSessions({ provider: 'codex' }, sources);
+      assert.equal(codexListed[0]?.nativeSessionId, codexBigId);
+      const codexImported = await buildImportedProviderTranscript(
+        { provider: 'codex', nativeSessionId: codexBigId },
+        sources,
+      );
+      assert.equal(codexImported.title, 'Giant Codex prompt');
+      assert.match(codexImported.lines[1] ?? '', /Giant Codex prompt/);
+      assert.match(codexImported.lines[1] ?? '', /[truncated]/);
     } finally {
       db.close();
     }
@@ -583,59 +602,6 @@ test('Droid duplicate ranking respects limit, OpenCode fallback keeps all text p
       parsedFallback.message?.content?.[0]?.text,
       'Part one context\n\nPart two instructions',
     );
-
-    // 3. Claude and Codex single-prompt sessions exceeding MAX_JSONL_LINE_BYTES (16 MiB) both list and import.
-    const huge17MiB = 'a'.repeat(16 * 1024 * 1024 + 4_096);
-    writeJsonl(
-      join(sources.claudeProjectsDir, '-Users-dev-repo', 'claude-17mb.jsonl'),
-      [
-        {
-          type: 'user',
-          uuid: 'u-big',
-          sessionId: 'claude-17mb',
-          cwd: '/Users/dev/repo',
-          timestamp: '2026-04-01T10:00:00.000Z',
-          message: { role: 'user', content: `Giant Claude prompt\n${huge17MiB}` },
-        },
-      ],
-      1_775_800_060_000,
-    );
-    const claudeListed = await listNativeSessions({ provider: 'claude' }, sources);
-    assert.equal(claudeListed[0]?.nativeSessionId, 'claude-17mb');
-    const claudeImported = await buildImportedProviderTranscript(
-      { provider: 'claude', nativeSessionId: 'claude-17mb' },
-      sources,
-    );
-    assert.equal(claudeImported.title, 'Giant Claude prompt');
-    assert.match(claudeImported.lines[1] ?? '', /Giant Claude prompt/);
-    assert.match(claudeImported.lines[1] ?? '', /[truncated]/);
-
-    const codexBigId = '019d0000-0000-7000-8000-000000000170';
-    writeJsonl(
-      join(sources.codexSessionsDir, '2026', '04', `rollout-${codexBigId}.jsonl`),
-      [
-        { type: 'session_meta', payload: { id: codexBigId, cwd: '/Users/dev/repo' } },
-        {
-          type: 'response_item',
-          timestamp: '2026-04-01T10:00:00.000Z',
-          payload: {
-            type: 'message',
-            role: 'user',
-            content: [{ type: 'input_text', text: `Giant Codex prompt\n${huge17MiB}` }],
-          },
-        },
-      ],
-      1_775_800_065_000,
-    );
-    const codexListed = await listNativeSessions({ provider: 'codex' }, sources);
-    assert.equal(codexListed[0]?.nativeSessionId, codexBigId);
-    const codexImported = await buildImportedProviderTranscript(
-      { provider: 'codex', nativeSessionId: codexBigId },
-      sources,
-    );
-    assert.equal(codexImported.title, 'Giant Codex prompt');
-    assert.match(codexImported.lines[1] ?? '', /Giant Codex prompt/);
-    assert.match(codexImported.lines[1] ?? '', /[truncated]/);
   } finally {
     cleanup();
   }

@@ -51,7 +51,7 @@ const AT_IT: Record<Doing, BotMood> = {
   typing: 'working',
 };
 
-export const GLAD_MS = 60_000;
+const GLAD_MS = 60_000;
 
 /** Until when the job it finished last keeps it smiling. */
 export function gladUntil({ activity }: BotSnapshot): number {

@@ -1,18 +1,8 @@
 import assert from 'node:assert/strict';
 
-import type {
-  Autonomy,
-  ChildSessionSummary,
-  ServerEvent,
-  SessionRole,
-  SessionSummary,
-} from '@droidex/protocol';
+import type { ChildSessionSummary, ServerEvent, SessionRole } from '@droidex/protocol';
 import { FakeFactorySession } from './fakeFactoryRuntime.js';
 import type { SessionManagerTestContext } from './sessionManagerTestContext.js';
-
-export function latestSessionList(events: ServerEvent[]): SessionSummary[] {
-  return events.filter((event) => event.type === 'sessions.list').at(-1)?.sessions ?? [];
-}
 
 // History reads cross worker and threadpool boundaries, so one event-loop
 // turn no longer drains the pipeline that publishes them. Wait for the
@@ -29,21 +19,15 @@ export async function waitForEvent(
   assert.fail('expected event never arrived');
 }
 
-export async function createMission(
-  h: SessionManagerTestContext,
-  options: {
-    workerModel?: string;
-    validatorModel?: string;
-  } = {},
-): Promise<void> {
+/** A chat to own child agents. The held-out tests import it by this name. */
+export async function createMission(h: SessionManagerTestContext): Promise<void> {
   await h.create({
-    sessionPurpose: 'mission-control',
+    sessionPurpose: 'chat',
     clientRef: 'child-settings',
     title: 'Child settings',
     goal: 'go',
-    interactionMode: 'agi',
+    interactionMode: 'auto',
     autonomy: 'low',
-    ...options,
   });
   await h.waitForIdle();
 }
@@ -66,12 +50,10 @@ export async function openChildForParent(
     providerSessionId: string;
     role: Exclude<SessionRole, 'primary'>;
     modelId: string;
-    initAutonomy?: Autonomy;
   },
 ): Promise<FakeFactorySession> {
   const child = new FakeFactorySession(input.providerSessionId, {}, h.calls);
   child.setInitModel(input.modelId);
-  if (input.initAutonomy !== undefined) child.setInitAutonomy(input.initAutonomy);
   h.history.seedChildSessions([
     {
       parentAppSessionId,

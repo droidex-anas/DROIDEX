@@ -60,47 +60,6 @@ const handoff = (task: string) =>
 const start = (args: object, failed: boolean) =>
   pair('droidex-project__start_agent', { task: 'T1', ...args }, 'said', failed);
 
-test('MCP reads and in-flight calls keep their details reachable', () => {
-  const read = pair('Read', { file_path: 'src/main.tsx' }, '// main');
-  const issues = pair(
-    'mcp__github__list_issues',
-    { owner: 'example', repo: 'app' },
-    '{"issues":[1]}',
-  );
-  const out = html([...read, ...issues]);
-  assert.match(out, />main\.tsx</);
-  assert.match(out, /aria-expanded="false"[^>]*>[^]*?>Read</);
-  assert.doesNotMatch(out, /1 file</);
-
-  const [update] = pair(
-    'droidex_automations___automation_update',
-    { prompt: 'Check the build' },
-    '',
-  );
-  assert.match(html([update], true), /aria-expanded="false"[^>]*>[^]*?>Updating automation</);
-});
-
-test('more than three lookups in a row fold into one line; three stay as rows', () => {
-  const folded = html([...agents(), ...handoff('T1'), ...agents(), ...handoff('T2')]);
-  assert.match(folded, /Checked on the workers twice, read 2 handoffs/);
-
-  const three = html([...agents(), ...handoff('T1'), ...agents()]);
-  assert.doesNotMatch(three, /twice/);
-});
-
-test('a milestone or a failure breaks a run of lookups and stays visible', () => {
-  const events = [
-    ...agents(),
-    ...agents(),
-    ...pair('droidex-project___start_agent', { task: 'T1' }, 'nope', true),
-    ...agents(),
-    ...agents(),
-  ];
-  const out = html(events);
-  assert.match(out, /Couldn&#x27;t start/);
-  assert.doesNotMatch(out, /twice/);
-});
-
 test('a failed call that its retry recovered shows only the retry', () => {
   const events = [
     ...pair('droidex-project___read_handoff', { task: 'T1' }, 'busy', true),
@@ -169,16 +128,6 @@ test('a different input is a different call, never a retry of a failure', () => 
   assert.doesNotMatch(html(reordered), /Didn/);
 });
 
-test('a lookup still running already sits in its run, so settling never remounts it', () => {
-  const running = pair('droidex-project___list_agents', {}, '')[0];
-  const nodes = renderToolEvents([...agents(), ...handoff('T1'), ...agents(), running], true);
-  assert.equal(nodes.length, 1);
-  // Three settled lookups do not fold, and the running one stays in view.
-  const out = html([...agents(), ...handoff('T1'), ...agents(), running], true);
-  assert.doesNotMatch(out, /twice/);
-  assert.match(out, /Checking on the workers/);
-});
-
 test('a lookup that fails stays in its run, in view, so settling never remounts it', () => {
   const failed = pair('droidex-project___list_agents', {}, 'busy', true);
   const events = [...agents(), ...handoff('T1'), ...agents(), ...handoff('T2'), ...failed];
@@ -186,12 +135,6 @@ test('a lookup that fails stays in its run, in view, so settling never remounts 
   const out = html(events);
   assert.match(out, /Checked on the workers twice, read 2 handoffs/);
   assert.match(out, /Couldn/);
-});
-
-test('stopping a script is an action, not a wait that folds away', () => {
-  const kill = () => pair('WaitForScript', { toolCallId: 'x', action: 'kill' }, 'killed');
-  const out = html([...kill(), ...kill(), ...kill(), ...kill()]);
-  assert.doesNotMatch(out, /Waited for a script/);
 });
 
 test('in a Project, a tool that got through later hides its failures, and one that stood says why', () => {

@@ -77,7 +77,6 @@ import {
 } from './childRuntimeOpen.js';
 import { RuntimeRetirementTimer } from './runtimeRetirementTimer.js';
 import { ChildProviderCleanup } from './childProviderCleanup.js';
-import { childTokenStream, publishedStreamFidelity } from './childStreamFidelity.js';
 import { isSettledChildStatus, type SettledAgent } from './childWaveWake.js';
 import { dequeueQueuedChild, prepareChildInterrupt } from './childTurnCancellation.js';
 import { ChildSettingsTransactions } from './childSettingsTransactions.js';
@@ -518,7 +517,7 @@ export class ChildSessions {
       isCurrent() &&
       !child.runtime &&
       child.transcriptAvailable &&
-      publishedStreamFidelity(child.streamFidelity) === 'state';
+      (child.streamFidelity ?? 'state') === 'state';
     return {
       isCurrent,
       containsProvider: (providerSessionId) =>
@@ -961,11 +960,10 @@ export class ChildSessions {
     setChildStatus(child, 'running', startedTurnAt);
     try {
       this.d.eventFlow.beginTurn(parent.parentAppSessionId, runtime.session.sessionId);
-      const tokenStream = childTokenStream();
-      child.streamFidelity = tokenStream.fidelity;
+      child.streamFidelity = 'token';
       this.commit(child);
       this.d.context.startPolling(this.contextTarget(parent, child, runtime));
-      for await (const event of runtime.session.stream(text, tokenStream.options)) {
+      for await (const event of runtime.session.stream(text, { includePartialMessages: true })) {
         if (!this.isCurrentTurn(parent, child, runtime, turnGeneration)) break;
         this.d.eventFlow.applyStreamEvent(
           parent.parentAppSessionId,
@@ -1132,7 +1130,6 @@ export class ChildSessions {
       settings = this.d.resolveDefaultSettings(
         summary,
         parentDroidSession(parent.lease).initResult,
-        role,
       );
     }
     if (!settings.modelId) throw new Error(`No accepted model is available for ${role}.`);

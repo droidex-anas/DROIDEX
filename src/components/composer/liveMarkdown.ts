@@ -23,6 +23,7 @@ import {
 import {
   buildMarkdownDecorations,
   caretOf,
+  type EditorSyntaxNode,
   type MarkdownDecorations,
 } from './liveMarkdownDecorations';
 import { markdownHref } from '../../lib/linkPresentation';
@@ -41,7 +42,7 @@ function needsHeadingSpace(beforeCaret: string, typed: string): boolean {
 }
 
 function insideCode(view: EditorView, pos: number): boolean {
-  let node: LinkNode | null = syntaxTree(view.state).resolveInner(pos, -1);
+  let node: EditorSyntaxNode | null = syntaxTree(view.state).resolveInner(pos, -1);
   while (node) {
     if (node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'InlineCode') {
       return true;
@@ -93,19 +94,10 @@ const markdownDecorations = StateField.define<MarkdownDecorations>({
   ],
 });
 
-// The structural slice of a lezer SyntaxNode that the tree walks here need.
-interface LinkNode {
-  name: string;
-  from: number;
-  to: number;
-  parent: LinkNode | null;
-  getChild(type: string): LinkNode | null;
-}
-
 // The href a click at `pos` would open: inside a bare URL, or inside the label
 // of a [label](destination) link whose destination is a real URL.
 export function linkHrefAt(state: EditorState, pos: number): string | null {
-  let node: LinkNode | null = syntaxTree(state).resolveInner(pos, 1);
+  let node: EditorSyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
   while (node) {
     if (node.name === 'InlineCode' || node.name === 'FencedCode') return null;
     if (node.name === 'URL') return docHref(state, node.from, node.to);
@@ -227,7 +219,7 @@ interface ComposerInsetClock {
   clearTimeout(handle: number): void;
 }
 
-export class ComposerInsetRedraws {
+class ComposerInsetRedraws {
   private active = false;
   private frame: number | null = null;
   private timer: number | null = null;
@@ -340,8 +332,6 @@ function headingLevel(typeName: string): number | null {
   const match = /^(?:ATX|Setext)Heading(\d)$/.exec(typeName);
   return match ? Number(match[1]) : null;
 }
-
-type EditorSyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 // The heading folding service from CodeMirror's markdown support, kept without
 // that package's nested HTML language and completion support.

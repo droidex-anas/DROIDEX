@@ -4,7 +4,8 @@ import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { SessionVoice } from './providers/SessionVoice.js';
-import { canvasRoot, deferred, quietBuilds } from './testing/canvasStorageSupport.js';
+import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
+import { deferred } from './testing/deferred.js';
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import {
   createCommand,
@@ -201,30 +202,3 @@ for (const pendingRunning of [false, true]) {
     }
   });
 }
-
-test('fresh create forwards owned MCP server names to the provider', async () => {
-  const h = createHarness([], undefined, {
-    startLocalMcpServers: () =>
-      Promise.resolve({
-        servers: [],
-        configs: [],
-        ownedMcpServerNames: ['droidex-canvas'],
-      }),
-  });
-  const session = new FakeFactorySession('owned-mcp-create', {}, h.calls);
-  const provider = delegatingProvider(h, session, () => undefined);
-  const inputs: Parameters<typeof provider.create>[0][] = [];
-  h.setProvider({
-    ...provider,
-    create: (input) => {
-      inputs.push(input);
-      return provider.create(input);
-    },
-  });
-  try {
-    await h.lifecycle.create({ ...createCommand(), goal: '' });
-    assert.deepEqual(inputs[0]?.ownedMcpServerNames, ['droidex-canvas']);
-  } finally {
-    await h.lifecycle.closeAll();
-  }
-});
