@@ -1,3 +1,5 @@
+import { isRecord } from '@droidex/protocol';
+
 export type AutomationPermissionAutonomy = 'off' | 'low' | 'medium' | 'high';
 
 /** The single MCP server name DROIDEX registers for automation tools. */
@@ -182,8 +184,4 @@ function recordValue(value: unknown): Record<string, unknown> | null {
 
 function stringValue(value: unknown): string {
   return typeof value === 'string' ? value : '';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

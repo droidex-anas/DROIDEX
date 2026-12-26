@@ -11,12 +11,13 @@ import {
   normalizeAutomationInput,
 } from './automationInput.js';
 import { nextAutomationRun } from './schedule.js';
-import type {
-  Automation,
-  AutomationInput,
-  AutomationProposal,
-  AutomationRun,
-  AutomationRunStatus,
+import {
+  isRecord,
+  type Automation,
+  type AutomationInput,
+  type AutomationProposal,
+  type AutomationRun,
+  type AutomationRunStatus,
 } from '@droidex/protocol';
 import type { AutomationStore } from './types.js';
 
@@ -282,8 +283,4 @@ function finiteNumberOrNull(value: unknown): number | null {
 
 function stringOrNull(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
