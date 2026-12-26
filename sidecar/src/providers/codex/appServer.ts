@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { errMsg } from '../../errors.js';
 import { CODEX_APPS_SERVER, codexServers } from './codexMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
+import { skillSwitches } from '../../skills/skillSwitches.js';
 import {
   applyBackgroundPriority,
   backgroundInvocation,
@@ -397,4 +398,10 @@ export function outsideServersOff(
   if (switchedOff.some(({ name }) => name === CODEX_APPS_SERVER))
     overrides['features.apps'] = false;
   return Object.keys(overrides).length ? { config: overrides } : {};
+}
+
+/** Config that leaves out the skills switched off for Codex. The user's own disabled ones stay so. */
+export function skillsOff(cwd: string | undefined): Record<string, unknown> {
+  const names = skillSwitches.offFor('codex', cwd);
+  return names.length ? { 'skills.config': names.map((name) => ({ name, enabled: false })) } : {};
 }

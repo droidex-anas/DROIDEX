@@ -3,7 +3,7 @@ import type { ProviderKind, SessionPurpose } from '@droidex/protocol';
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
-import { sharedServersOff } from './providers/droid/droidMcpOff.js';
+import { sharedServersOff } from './providers/droid/droidOff.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';

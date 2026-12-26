@@ -1,4 +1,5 @@
 import type { ProviderKind } from './providers.js';
+import type { SkillCatalog } from './skills.js';
 
 export type McpServerType = 'http' | 'sse' | 'stdio';
 
@@ -144,8 +145,28 @@ interface McpRequest {
   cwd?: string;
 }
 
+/**
+ * Skills are the other thing a harness loads into a chat, so they share the
+ * servers' commands. Each is answered with a catalog that has only `skills`.
+ */
+export type SkillCommand =
+  | (McpRequest & { type: 'mcp.list'; skills: true })
+  /**
+   * Copies the skill in this folder to `~/.agents/skills`, if it is still the copy
+   * listed with this id. It never replaces one there.
+   */
+  | (McpRequest & { type: 'mcp.add'; skillPath: string; copyId: string })
+  /** Which harnesses' DROIDEX chats get the skill. No harness's own settings change. */
+  | (McpRequest & {
+      type: 'mcp.toggle';
+      skillName: string;
+      harnesses: ProviderKind[];
+      enabled: boolean;
+    });
+
 /** Every command but a plain list is answered with an overview. */
 export type McpClientCommand =
+  | SkillCommand
   /**
    * Droid's own catalog, or an `overview` of every harness's servers. `refresh`
    * asks the harnesses again instead of repeating their last answer.
@@ -193,5 +214,7 @@ export type McpServerEvent =
       chatsBehind?: number;
       /** How many of those chats are already scheduled to reopen. */
       chatsPendingRestart?: number;
+      /** The answer to a `SkillCommand`, which lists no servers. */
+      skills?: SkillCatalog;
     }
   | { type: 'mcp.error'; requestId: string; message: string };

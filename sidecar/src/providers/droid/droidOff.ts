@@ -6,6 +6,7 @@ import type { ProviderKind } from '@droidex/protocol';
 import { readFactoryMcpServers } from '../../FactoryMcpConfig.js';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
+import { skillSwitches } from '../../skills/skillSwitches.js';
 
 export function sharedServersOff(kind: ProviderKind, cwd: string | undefined): Set<string> {
   const off = mcpSwitches.sharedOff(kind);
@@ -21,18 +22,23 @@ export function sharedServersOff(kind: ProviderKind, cwd: string | undefined): S
 }
 
 /**
- * A settings file for one Droid session that turns off the servers switched off
- * for Droid, or undefined when none are. Droid reads it above the user's own
- * settings and writes to neither. The file is named by its content, so a running
- * session's never changes under it.
+ * A settings file for one Droid session that turns off the servers and skills
+ * switched off for Droid, or undefined when none are. Droid reads it above the
+ * user's own settings, whose disabled skills stay disabled, and writes to
+ * neither. The file is named by its content, so a running session's never
+ * changes under it.
  */
-export function droidMcpOffSettings(cwd?: string): string | undefined {
+export function droidOffSettings(cwd?: string): string | undefined {
   const names = [...sharedServersOff('droid', cwd)];
-  if (names.length === 0) return undefined;
+  const disabledSkills = skillSwitches.offFor('droid', cwd).sort();
+  if (names.length === 0 && disabledSkills.length === 0) return undefined;
   // Droid takes only a complete entry, so each names a command that never runs.
   const off = { type: 'stdio', command: 'true', args: [], disabled: true };
   const settings = JSON.stringify({
-    mcp: { mcpServers: Object.fromEntries(names.sort().map((name) => [name, off])) },
+    ...(names.length
+      ? { mcp: { mcpServers: Object.fromEntries(names.sort().map((name) => [name, off])) } }
+      : {}),
+    ...(disabledSkills.length ? { disabledSkills } : {}),
   });
   const folder = join(droidexUserDataDir(), 'droid-mcp-off');
   const hash = createHash('sha256').update(settings).digest('hex').slice(0, 16);

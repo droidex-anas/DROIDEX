@@ -293,6 +293,8 @@ The token figures estimate what a server adds before the model asks for a
 tool. A + marks missing sizes independently for the current and previous totals.
 The baseline excludes servers already disabled in the harness.
 
+[Skills](skills.md) are switched off per chat in the same way.
+
 ## Known gaps
 
 - Unread, settled and the Activity view's other marks live in the window, so

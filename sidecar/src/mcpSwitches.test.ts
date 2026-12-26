@@ -10,7 +10,7 @@ import { mcpSwitches } from './mcpSwitches.js';
 import { outsideServersOff } from './providers/codex/appServer.js';
 import { devinMcpOff } from './providers/devin/devinMcpOff.js';
 import { parseDevinMcpList } from './providers/devin/devinMcpServers.js';
-import { droidMcpOffSettings } from './providers/droid/droidMcpOff.js';
+import { droidOffSettings } from './providers/droid/droidOff.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import {
   createHarness,
@@ -127,7 +127,7 @@ test("Droid and Devin read what is off from files of DROIDEX's own, never the us
   }));
   await mcpSwitches.set(targets, false);
   try {
-    const droid = JSON.parse(readFileSync(droidMcpOffSettings(config) ?? '', 'utf8'));
+    const droid = JSON.parse(readFileSync(droidOffSettings(config) ?? '', 'utf8'));
     assert.equal(droid.mcp.mcpServers.linear.disabled, true);
 
     const { env } = devinMcpOff({ XDG_CONFIG_HOME: config });
@@ -140,7 +140,7 @@ test("Droid and Devin read what is off from files of DROIDEX's own, never the us
     await mcpSwitches.set(targets, true);
     rmSync(config, { recursive: true, force: true });
   }
-  assert.equal(droidMcpOffSettings(), undefined);
+  assert.equal(droidOffSettings(), undefined);
   assert.deepEqual(devinMcpOff({}), { args: [], env: {} });
 });
 

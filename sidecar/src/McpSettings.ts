@@ -15,6 +15,7 @@ import {
   type McpStatusSummary,
   type McpToolInfo,
   type ServerEvent,
+  type SkillCommand,
 } from '@droidex/protocol';
 import { connectors } from './connectors/Connectors.js';
 import { readFactoryMcpServers } from './FactoryMcpConfig.js';
@@ -50,6 +51,11 @@ export class McpSettings {
     let unsubscribe: (() => void) | undefined;
     const { requestId, cwd } = command;
     try {
+      if ('skills' in command || 'skillName' in command || 'skillPath' in command) {
+        const { handleSkillCommand } = await import('./skills/SkillSettings.js');
+        await handleSkillCommand(command, this.emit);
+        return;
+      }
       if (command.type === 'mcp.toggle') {
         const { targets, enabled, restartOpenChats } = command;
         if (targets.length)
@@ -102,7 +108,10 @@ export class McpSettings {
 
   /** A sign-in can take minutes, so the page may have been left and opened again since. */
   private async changeConnector(
-    command: Exclude<McpCommand, { type: 'mcp.list' | 'mcp.toggle' } | { server: unknown }>,
+    command: Exclude<
+      McpCommand,
+      SkillCommand | { type: 'mcp.list' | 'mcp.toggle' } | { server: unknown }
+    >,
   ): Promise<void> {
     const { requestId } = command;
     const openUrl = (authUrl: string, serverName: string) => {
