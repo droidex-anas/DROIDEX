@@ -399,17 +399,6 @@ export class FakeFactorySession implements FactorySession {
     return Promise.resolve({ success: true });
   }
 
-  toggleMcpServer(
-    params: Parameters<FactorySession['toggleMcpServer']>[0],
-  ): ReturnType<FactorySession['toggleMcpServer']> {
-    this.calls.push({
-      target: 'provider',
-      method: 'toggleMcpServer',
-      args: [this.sessionId, params],
-    });
-    return Promise.resolve({ success: true });
-  }
-
   authenticateMcpServer(
     params: Parameters<FactorySession['authenticateMcpServer']>[0],
   ): ReturnType<FactorySession['authenticateMcpServer']> {

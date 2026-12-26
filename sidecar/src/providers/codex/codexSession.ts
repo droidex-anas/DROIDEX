@@ -370,7 +370,7 @@ export class CodexSession implements ProviderSession {
     const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.role);
     // Given again on resume too: Codex applies config overrides per load.
     const threadConfig = {
-      ...outsideServersOff(config, contained).config,
+      ...outsideServersOff(config, contained, this.cwd).config,
       ...(botRole ? BOT_THREAD_CONFIG : {}),
     };
     const settings = {

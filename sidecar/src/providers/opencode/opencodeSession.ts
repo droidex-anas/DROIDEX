@@ -61,7 +61,7 @@ export function createOpenCodeClient(
     cwd,
     command: invocation.execPath,
     args: invocation.execArgs,
-    env: openCodeEnvironment(process.env, policy, extraEnv, version, instructions),
+    env: openCodeEnvironment(process.env, policy, extraEnv, version, { instructions, cwd }),
     windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     filterJsonRpcStdout: true,
     clientCapabilities: {

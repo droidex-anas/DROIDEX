@@ -9,6 +9,8 @@ const sentry: McpServerInfo = {
   serverType: 'http',
   toolCount: 0,
   hasAuthTokens: true,
+  owner: 'shared',
+  loads: [{ harness: 'droid', enabled: true }],
 };
 
 // A fake sidecar that can be restarted: the old socket closes and the bridge's
@@ -94,6 +96,7 @@ async function openMcpSettings(page: Page) {
           servers: [sentry],
           tools: [],
           summary: { total: 1, connected: 1, connecting: 0, failed: 0, disabled: 0 },
+          groups: [{ owner: 'droidex', state: 'ready' }],
         });
       });
     },
@@ -106,7 +109,7 @@ async function openMcpSettings(page: Page) {
   const sentBefore = mcpCommands.length;
   return {
     refresh,
-    toggle: page.getByRole('switch', { name: 'Disable sentry' }),
+    toggle: page.getByRole('switch', { name: 'sentry in Droid' }),
     notice: page.getByText(/restarted before confirming/),
     mcpCommandsSince: () => mcpCommands.slice(sentBefore).map((command) => command.type),
     restartOnNextMcpCommand: () => {

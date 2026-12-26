@@ -1,6 +1,5 @@
 import {
   McpAuthRequiredNotificationSchema,
-  SettingsLevel,
   type McpServerConfig,
   type McpServerStatusInfo,
   type McpStatusSummary as FactoryMcpStatusSummary,
@@ -16,7 +15,10 @@ import type {
   McpToolInfo,
   ServerEvent,
 } from '@droidex/protocol';
+import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { errMsg } from './errors.js';
+import { McpOverview } from './McpOverview.js';
+import { mcpSwitches } from './mcpSwitches.js';
 
 type McpCommand = Extract<ClientCommand, { type: `mcp.${string}` }>;
 type Emit = (event: ServerEvent) => void;
@@ -29,37 +31,52 @@ const wait = (delayMs: number): Promise<void> =>
   });
 
 export class McpSettings {
+  private readonly overview: McpOverview;
+
   constructor(
     private readonly createSession: (cwd?: string) => Promise<FactorySession>,
     private readonly loadConfiguredServers: (cwd?: string) => McpServerConfig[],
     private readonly configuration: McpConfiguration,
     private readonly emit: Emit,
     private readonly settleWait: (delayMs: number) => Promise<void> = wait,
-  ) {}
+  ) {
+    this.overview = new McpOverview(emit);
+  }
 
   async handle(command: McpCommand): Promise<void> {
     let session: FactorySession | undefined;
     let unsubscribe: (() => void) | undefined;
+    const { requestId, cwd } = command;
     try {
-      if (command.type === 'mcp.add') await this.configuration.add(command.server, command.cwd);
-      if (command.type === 'mcp.remove')
-        await this.configuration.remove(command.serverName, command.cwd);
-
-      session = await this.createSession(command.cwd);
       if (command.type === 'mcp.toggle') {
-        await session.toggleMcpServer({
-          serverName: requireName(command.serverName),
-          enabled: command.enabled,
-          settingsLevel: SettingsLevel.User,
-        });
+        const { targets, enabled, restartOpenChats } = command;
+        if (targets.length)
+          await mcpSwitches.set(this.overview.resolveTargets(targets, cwd), enabled);
+        if (restartOpenChats) mcpSwitches.chats?.restartBehind();
+        await this.overview.list(requestId, cwd);
+        return;
+      }
+      if (command.type === 'mcp.list') {
+        if (command.overview) await this.overview.list(requestId, cwd, command.refresh);
+        else await this.listDroidCatalog(requestId, cwd);
+        return;
+      }
+      if (command.type === 'mcp.add') await this.configuration.add(command.server, cwd);
+      if (command.type === 'mcp.remove') {
+        const userServer = readFactoryMcpServers(cwd).servers.some(
+          ({ config, project }) => !project && config.name === command.serverName,
+        );
+        if (!userServer) throw new Error('Only servers from your user settings can be removed.');
+        await this.configuration.remove(command.serverName, cwd);
       }
       if (command.type === 'mcp.authenticate') {
+        session = await this.createSession(cwd);
         unsubscribe = session.onNotification((notification) => {
           const parsed = McpAuthRequiredNotificationSchema.safeParse(notification);
           if (!parsed.success) return;
           this.emit({
             type: 'mcp.authRequested',
-            requestId: command.requestId,
+            requestId,
             providerSessionId: session?.sessionId,
             serverName: parsed.data.serverName,
             authUrl: parsed.data.authUrl,
@@ -68,22 +85,25 @@ export class McpSettings {
         });
         await session.authenticateMcpServer({ serverName: requireName(command.serverName) });
       }
-      // The Droid catalog reports what a server is, not where it lives; the
-      // configuration the same session was started with holds the endpoints.
-      const hosts = configuredHosts(this.loadConfiguredServers(command.cwd));
-      const needsSettlement = await this.emitCatalog(
-        session,
-        command.requestId,
-        command.cwd,
-        hosts,
-      );
-      if (needsSettlement)
-        await this.emitSettledCatalog(session, command.requestId, command.cwd, hosts);
+      await this.overview.list(requestId, cwd, true);
     } catch (error) {
-      this.emit({ type: 'mcp.error', requestId: command.requestId, message: errMsg(error) });
+      this.emit({ type: 'mcp.error', requestId, message: errMsg(error) });
     } finally {
       unsubscribe?.();
       await session?.close().catch(() => undefined);
+    }
+  }
+
+  private async listDroidCatalog(requestId: string, cwd: string | undefined): Promise<void> {
+    const session = await this.createSession(cwd);
+    try {
+      // The Droid catalog reports what a server is, not where it lives; the
+      // configuration the same session was started with holds the endpoints.
+      const hosts = configuredHosts(this.loadConfiguredServers(cwd));
+      if (await this.emitCatalog(session, requestId, cwd, hosts))
+        await this.emitSettledCatalog(session, requestId, cwd, hosts);
+    } finally {
+      await session.close().catch(() => undefined);
     }
   }
 

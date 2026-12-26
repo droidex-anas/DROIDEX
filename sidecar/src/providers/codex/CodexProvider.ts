@@ -119,7 +119,7 @@ export class CodexProvider implements Provider {
       const response = await client.request<{ thread: { id: string } }>('thread/fork', {
         threadId: resumeId,
         excludeTurns: true,
-        ...outsideServersOff(config),
+        ...outsideServersOff(config, false, cwd ?? tmpdir()),
         ...(forkPointId ? { lastTurnId: forkPointId } : {}),
       });
       const providerSessionId = randomUUID();

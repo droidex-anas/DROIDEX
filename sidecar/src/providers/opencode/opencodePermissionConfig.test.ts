@@ -1,30 +1,54 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { mcpSwitches } from '../../mcpSwitches.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
-test("DROIDEX's OpenCode chats never connect to the servers outside agents reach it through", () => {
+test("DROIDEX's OpenCode chats never connect to servers switched off or the ones outside agents reach it through", async () => {
+  await mcpSwitches.set([{ owner: 'opencode', harness: 'opencode', name: 'tracker' }], false);
   const userConfig = {
     mcp: {
       'droidex-chats': { type: 'remote', url: 'http://127.0.0.1:1/sessions' },
       tracker: { type: 'local', command: ['tracker-mcp'] },
     },
   };
-  for (const policy of ['session', 'projectLead', 'projectRescue'] as const) {
+  // OpenCode 2 ignores an entry that only carries the flag.
+  const whole = { type: 'local', command: ['true'], enabled: false };
+  for (const [policy, version] of [
+    ['session', '2.5.1'],
+    ['projectLead', '2.5.1'],
+    ['projectRescue', '1.18.30'],
+  ] as const) {
     const env = openCodeEnvironment(
       { PATH: '/bin', OPENCODE_CONFIG_CONTENT: JSON.stringify(userConfig) },
       policy,
+      undefined,
+      version,
     );
     const { mcp } = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
       mcp: Record<string, Record<string, unknown>>;
     };
-    assert.deepEqual(mcp, {
-      'droidex-chats': { type: 'remote', url: 'http://127.0.0.1:1/sessions', enabled: false },
-      tracker: { type: 'local', command: ['tracker-mcp'] },
-      // OpenCode takes a lone enabled flag for a server another config file defines.
-      'droidex-secrets': { enabled: false },
-    });
+    assert.deepEqual(
+      mcp,
+      version === '2.5.1'
+        ? { 'droidex-chats': whole, 'droidex-secrets': whole, tracker: whole }
+        : {
+            'droidex-chats': { type: 'remote', url: 'http://127.0.0.1:1/sessions', enabled: false },
+            'droidex-secrets': { enabled: false },
+            tracker: { type: 'local', command: ['tracker-mcp'], enabled: false },
+          },
+    );
   }
+  const nested = openCodeEnvironment(
+    {
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: { servers: userConfig.mcp } }),
+    },
+    'session',
+    undefined,
+    '2.5.1',
+  );
+  assert.deepEqual(JSON.parse(nested.OPENCODE_CONFIG_CONTENT).mcp.servers.tracker, whole);
+  await mcpSwitches.set([{ owner: 'opencode', harness: 'opencode', name: 'tracker' }], true);
 });
 
 test('only OpenCode 1.x uses singular permission and agent keys', () => {

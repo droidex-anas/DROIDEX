@@ -6,6 +6,8 @@ import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { errMsg } from '../../errors.js';
+import { CODEX_APPS_SERVER, codexServers } from './codexMcpServers.js';
+import { mcpSwitches } from '../../mcpSwitches.js';
 import {
   applyBackgroundPriority,
   backgroundInvocation,
@@ -307,6 +309,7 @@ function wireMessage(line: string): WireMessage | undefined {
 export interface CodexConfig {
   developer_instructions?: string | null;
   mcp_servers?: Record<string, unknown> | null;
+  plugins?: Record<string, unknown> | null;
 }
 
 /**
@@ -363,16 +366,35 @@ export async function executionRuleFiles(client: AppServerClient, cwd: string): 
 // Codex in the terminal to come with the user's config, and through them a
 // chat could pass as that terminal agent. A read-only chat loses every server
 // the user configured, since DROIDEX's own tools reach it as dynamic tools.
+// Every chat also loses the servers switched off for Codex in DROIDEX.
 // Each is turned off only where Codex defines it: turning off a server it does
 // not know leaves an entry with no transport, which fails the thread.
 export function outsideServersOff(
   config: CodexConfig | undefined,
   everyServer = false,
-): { config: Record<string, boolean> } | Record<string, never> {
+  cwd?: string,
+): { config: Record<string, unknown> } | Record<string, never> {
   const defined = config?.mcp_servers ?? {};
-  const off = everyServer
+  const switchedOff = mcpSwitches.offFor('codex', cwd ? () => codexServers(cwd) : undefined);
+  const names = everyServer
     ? Object.keys(defined)
-    : [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].filter((name) => name in defined);
-  if (!off.length) return {};
-  return { config: Object.fromEntries(off.map((name) => [`mcp_servers.${name}.enabled`, false])) };
+    : [
+        OUTSIDE_SECRETS_SERVER,
+        OUTSIDE_CHATS_SERVER,
+        ...switchedOff.flatMap(({ name, plugin }) => (plugin ? [] : [name])),
+      ].filter((name) => name in defined);
+  const overrides: Record<string, unknown> = Object.fromEntries(
+    names.map((name) => [`mcp_servers.${name}.enabled`, false]),
+  );
+  const plugins: Record<string, { mcp_servers: Record<string, { enabled: false }> }> = {};
+  for (const { name, plugin } of switchedOff) {
+    if (!plugin || !(plugin in (config?.plugins ?? {}))) continue;
+    plugins[plugin] ??= { mcp_servers: {} };
+    plugins[plugin].mcp_servers[name] = { enabled: false };
+  }
+  if (Object.keys(plugins).length) overrides.plugins = plugins;
+  // Codex adds the ChatGPT apps itself, as a feature rather than a configured server.
+  if (switchedOff.some(({ name }) => name === CODEX_APPS_SERVER))
+    overrides['features.apps'] = false;
+  return Object.keys(overrides).length ? { config: overrides } : {};
 }

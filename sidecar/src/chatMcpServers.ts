@@ -1,0 +1,61 @@
+import type { ProviderKind, SessionPurpose } from '@droidex/protocol';
+
+import { normalizeMcpServerName } from './automations/permissionPolicy.js';
+import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
+import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
+import { sharedServersOff } from './providers/droid/droidMcpOff.js';
+import { mcpSwitches } from './mcpSwitches.js';
+import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
+import type { StartedLocalMcpResources } from './SessionLifecycle.js';
+import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
+
+/**
+ * A chat's servers without the ones switched off for its harness. A Bot session
+ * keeps its whole set and a Project its own tools, because neither can do its
+ * job without them, and a Canvas chat keeps Canvas.
+ */
+export async function withoutSwitchedOff(
+  mcp: StartedLocalMcpResources,
+  kind: ProviderKind,
+  purpose: SessionPurpose | undefined,
+  cwd?: string,
+): Promise<StartedLocalMcpResources> {
+  if (mcp.botTools) return mcp;
+  const isOn = ({ name }: { name: string }) => {
+    const own = normalizeMcpServerName(name);
+    if (own === PROJECT_MCP_SERVER_NAME) return true;
+    if (own === CANVAS_MCP_SERVER_NAME && purpose === 'design') return true;
+    return !mcpSwitches.isOff({ owner: 'droidex', harness: kind, name });
+  };
+  const names = mcp.ownedMcpServerNames ?? [];
+  const sharedOff = sharedServersOff(kind, cwd);
+  const isServerOn = (_: unknown, index: number) =>
+    index >= names.length || isOn({ name: names[index] });
+  await Promise.all(
+    mcp.servers
+      .filter((server, index) => !isServerOn(server, index))
+      .map((server) => server.close().catch(() => undefined)),
+  );
+  return {
+    ...mcp,
+    servers: mcp.servers.filter(isServerOn),
+    configs: mcp.configs.filter((config) =>
+      names.includes(config.name) ? isOn(config) : !sharedOff.has(config.name),
+    ),
+    ...(mcp.inAppServers ? { inAppServers: mcp.inAppServers.filter(isOn) } : {}),
+    ...(mcp.ownedMcpServerNames
+      ? { ownedMcpServerNames: names.filter((name) => isOn({ name })) }
+      : {}),
+    // Outside a Bot session this says when to suggest a task, with the chats server's tool.
+    ...(isOn({ name: SESSIONS_MCP_SERVER_NAME }) ? {} : { guidance: undefined }),
+  };
+}
+
+/** The Library's memory header names its tools, so a chat without them gets no header. */
+export const hasLibrary = (kind: ProviderKind) =>
+  !mcpSwitches.isOff({ owner: 'droidex', harness: kind, name: LIBRARY_MCP_SERVER_NAME });
+
+/** The design system note asks for a Canvas tool, so it goes with Canvas. */
+export const hasCanvas = (kind: ProviderKind, purpose: SessionPurpose | undefined) =>
+  purpose === 'design' ||
+  !mcpSwitches.isOff({ owner: 'droidex', harness: kind, name: CANVAS_MCP_SERVER_NAME });
