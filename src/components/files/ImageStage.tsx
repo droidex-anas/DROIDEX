@@ -32,11 +32,17 @@ export function ImageStage({
   onDownload?: () => Promise<void>;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = failedSrc === src;
-  const zoom = useImageZoom({ stageRef, contentRef, imageRef, src, vector, enabled: !failed });
+  const zoom = useImageZoom({
+    stageRef,
+    contentRef: imageRef,
+    imageRef,
+    src,
+    vector,
+    enabled: !failed,
+  });
   const canCopy = !/^blob:/i.test(src);
   const { copied, copy } = useCopyImage(src);
   const several = pages !== undefined && pages.srcs.length > 1;
@@ -73,32 +79,25 @@ export function ImageStage({
             detail="It may have been moved or deleted."
           />
         ) : (
-          <div
+          // The checkerboard shows only through a picture's own transparency.
+          <img
             key={src}
-            ref={contentRef}
+            ref={imageRef}
+            src={src}
+            alt={label}
+            draggable={false}
             {...zoom.contentHandlers}
-            className={`flex max-h-full max-w-full touch-none items-center justify-center ${
+            className={`image-checkerboard block max-h-full max-w-full touch-none select-none rounded-md object-contain shadow-sm ${
               vector ? 'size-full' : ''
             } ${zoom.contentCursor}`}
             style={zoom.contentStyle}
             onDoubleClick={(event) => {
               zoom.toggleAt(event.clientX, event.clientY);
             }}
-          >
-            {/* The checkerboard sits behind the picture only, where it shows transparency. */}
-            <img
-              ref={imageRef}
-              src={src}
-              alt={label}
-              draggable={false}
-              className={`image-checkerboard block max-h-full max-w-full select-none rounded-md object-contain shadow-sm ${
-                vector ? 'size-full' : ''
-              }`}
-              onError={() => {
-                setFailedSrc(src);
-              }}
-            />
-          </div>
+            onError={() => {
+              setFailedSrc(src);
+            }}
+          />
         )}
       </div>
       {(!failed || several) && (
