@@ -40,15 +40,7 @@ type PreviewState =
       payload: FilePreviewPayload;
     };
 
-export function normalizePreviewBytes(data: unknown): Uint8Array {
-  if (data instanceof Uint8Array) return data;
-  if (Array.isArray(data)) return new Uint8Array(data);
-  if (data && typeof data === 'object') {
-    const obj = data as { data?: unknown };
-    if (Array.isArray(obj.data)) return new Uint8Array(obj.data as number[]);
-  }
-  return new Uint8Array(0);
-}
+const EMPTY_BYTES = new Uint8Array();
 
 function extensionOf(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
@@ -201,8 +193,7 @@ export function FilePreviewBody({
   onReveal?: () => void;
 }) {
   const canPreview = payload.previewable && !payload.oversize;
-  const data = canPreview ? payload.data : undefined;
-  const bytes = useMemo(() => normalizePreviewBytes(data), [data]);
+  const bytes = (canPreview ? payload.data : undefined) ?? EMPTY_BYTES;
 
   if (!canPreview) {
     return (

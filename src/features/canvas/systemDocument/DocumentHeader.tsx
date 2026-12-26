@@ -10,13 +10,11 @@ import { Tooltip } from '../../../components/ui/Tooltip';
 import { pushToast } from '../../../lib/toast';
 import { canvasClient } from '../canvasClient';
 import { canvasMessage, CanvasRequestError } from '../client';
-import type { DesignSystemDocumentView } from '@droidex/protocol';
+import { MAX_KIT_NAME_LENGTH, type DesignSystemDocumentView } from '@droidex/protocol';
 import { InlineField } from './InlineField';
 import { UnsavedMark } from './UnsavedMark';
 import { useIsMounted } from './useIsMounted';
 import { VersionMenu } from './VersionMenu';
-
-const MAX_NAME_LENGTH = 120;
 
 /**
  * What the header keeps as its row narrows. It drops, in order, the back and
@@ -118,7 +116,7 @@ export function DocumentHeader({
             value={name}
             label="Design system name"
             check={(text) =>
-              text.length > 0 && text.length <= MAX_NAME_LENGTH
+              text.length > 0 && text.length <= MAX_KIT_NAME_LENGTH
                 ? null
                 : 'A name is 1 to 120 characters.'
             }

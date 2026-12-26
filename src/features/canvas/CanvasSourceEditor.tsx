@@ -13,8 +13,8 @@ interface CanvasSourceEditorProps {
   text: string;
   /** This file's build issues, keyed by the 1-based line they name. */
   issues: Map<number, SourceIssue[]>;
-  /** A line to reveal and put the caret on, bumped by the issue list. */
-  reveal: { line: number; nonce: number } | null;
+  /** A line to reveal and put the caret on, a new object each time the issue list asks. */
+  reveal: { line: number } | null;
   onChange: (text: string) => void;
   /** Cmd/Ctrl+S from inside the editor. */
   onSave: () => void;

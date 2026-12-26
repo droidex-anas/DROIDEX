@@ -10,7 +10,7 @@ async function copyImage(src: string): Promise<void> {
 }
 
 /** Copy plus a short check-mark beat; failures are honest toast errors, never URL fallback. */
-export function useCopyImage(src: string): { copied: boolean; copy: () => Promise<boolean> } {
+export function useCopyImage(src: string): { copied: boolean; copy: () => Promise<void> } {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -28,10 +28,8 @@ export function useCopyImage(src: string): { copied: boolean; copy: () => Promis
         timer.current = null;
         setCopied(false);
       }, 1200);
-      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not copy the image');
-      return false;
     }
   }, [src]);
   return { copied, copy };

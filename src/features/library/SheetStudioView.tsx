@@ -42,6 +42,7 @@ import { SpreadsheetGrid } from '../../components/documents/SpreadsheetGrid';
 import { parseCsvToGrid, serializeGridToCsv, type CellAlign, type CellFormat } from './sheetEngine';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
+import { reportFailure } from './reportFailure';
 
 interface SheetStudioViewProps {
   artifact: ArtifactRecord;
@@ -104,10 +105,6 @@ export function SheetStudioView({
     };
   }, []);
 
-  const activeArtifactIdRef = useRef(artifact.id);
-  activeArtifactIdRef.current = artifact.id;
-  const artifactGenerationRef = useRef(0);
-  const hydratedArtifactId = useRef(artifact.id);
   const hydratedVersion = useRef(detail.version);
   const [baseline, setBaseline] = useState(() => ({
     title: artifact.title,
@@ -134,27 +131,6 @@ export function SheetStudioView({
   }, []);
 
   useEffect(() => {
-    if (hydratedArtifactId.current !== artifact.id) {
-      artifactGenerationRef.current += 1;
-      hydratedArtifactId.current = artifact.id;
-      hydratedVersion.current = detail.version;
-      const loaded = detail.artifact.id === artifact.id ? (detail.content ?? '') : '';
-      const nextBaseline = { title: artifact.title, serialized: loaded };
-      baselineRef.current = nextBaseline;
-      setBaseline(nextBaseline);
-      titleEditSeqRef.current = 0;
-      setTitle(artifact.title);
-      setGrid(parseCsvToGrid(loaded, undefined, undefined, delimiter));
-      gridEditVersionRef.current = 0;
-      savedGridEditVersionRef.current = 0;
-      setGridEditVersion(0);
-      setSavedGridEditVersion(0);
-      setSaving(false);
-      setConfirmLeave(false);
-      setConfirmDelete(false);
-      setLastSavedAt(null);
-      return;
-    }
     const titleWasClean = latestTitleRef.current.trim() === baselineRef.current.title.trim();
     if (titleWasClean && latestTitleRef.current !== artifact.title) {
       setTitle(artifact.title);
@@ -164,10 +140,10 @@ export function SheetStudioView({
       baselineRef.current = nextBaseline;
       setBaseline(nextBaseline);
     }
-  }, [artifact.id, artifact.title, delimiter, detail]);
+  }, [artifact.title]);
 
   useEffect(() => {
-    if (detail.artifact.id !== artifact.id || hydratedVersion.current === detail.version) return;
+    if (hydratedVersion.current === detail.version) return;
     hydratedVersion.current = detail.version;
     const loaded = detail.content ?? '';
     const hasUnsavedGridEdits = gridEditVersionRef.current !== savedGridEditVersionRef.current;
@@ -177,22 +153,12 @@ export function SheetStudioView({
     const nextBaseline = { ...baselineRef.current, serialized: loaded };
     baselineRef.current = nextBaseline;
     setBaseline(nextBaseline);
-  }, [artifact.id, delimiter, detail]);
+  }, [delimiter, detail]);
 
   const gridDirty = gridEditVersion !== savedGridEditVersion;
   const dirty = gridDirty || title.trim() !== baseline.title.trim();
 
-  const isSameArtifactSession = useCallback(
-    (saveArtifactId: string, saveGen: number) =>
-      mountedRef.current &&
-      activeArtifactIdRef.current === saveArtifactId &&
-      artifactGenerationRef.current === saveGen,
-    [],
-  );
-
   const commitSave = useCallback(async (): Promise<boolean> => {
-    const saveArtifactId = artifact.id;
-    const saveGen = artifactGenerationRef.current;
     const cleanTitle = title.trim() || 'Untitled sheet';
     const editVersionAtStart = gridEditVersionRef.current;
     const gridChanged = editVersionAtStart !== savedGridEditVersionRef.current;
@@ -211,11 +177,11 @@ export function SheetStudioView({
     setSaving(true);
     try {
       await onSave({
-        id: saveArtifactId,
+        id: artifact.id,
         title: cleanTitle,
         ...(contentChanged ? { content: nextSerialized } : {}),
       });
-      if (!isSameArtifactSession(saveArtifactId, saveGen)) return false;
+      if (!mountedRef.current) return false;
       const nextBaseline = {
         title: cleanTitle,
         serialized: contentChanged ? nextSerialized : baselineRef.current.serialized,
@@ -227,24 +193,20 @@ export function SheetStudioView({
       setLastSavedAt(Date.now());
       return true;
     } catch (cause) {
-      if (isSameArtifactSession(saveArtifactId, saveGen)) {
+      if (mountedRef.current) {
         toast.error(cause instanceof Error ? cause.message : 'Could not save sheet.');
       }
       return false;
     } finally {
-      if (isSameArtifactSession(saveArtifactId, saveGen)) {
-        setSaving(false);
-      }
+      if (mountedRef.current) setSaving(false);
     }
-  }, [artifact.id, delimiter, grid, isSameArtifactSession, onSave, title]);
+  }, [artifact.id, delimiter, grid, onSave, title]);
 
   const handleSaveAndLeave = async () => {
-    const saveArtifactId = artifact.id;
-    const saveGen = artifactGenerationRef.current;
     const startGridVersion = gridEditVersionRef.current;
     const startTitleSeq = titleEditSeqRef.current;
     const saved = await commitSave();
-    if (!saved || !isSameArtifactSession(saveArtifactId, saveGen)) return;
+    if (!saved || !mountedRef.current) return;
     const hasNewEdits =
       gridEditVersionRef.current !== startGridVersion ||
       titleEditSeqRef.current !== startTitleSeq ||
@@ -316,10 +278,8 @@ export function SheetStudioView({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const importArtifactId = artifact.id;
-    const importGen = artifactGenerationRef.current;
     const text = await file.text();
-    if (!isSameArtifactSession(importArtifactId, importGen)) return;
+    if (!mountedRef.current) return;
     const importDelimiter: ',' | '\t' | undefined = /\.tsv$/i.test(file.name)
       ? '\t'
       : /\.csv$/i.test(file.name)
@@ -457,7 +417,7 @@ export function SheetStudioView({
             <Menu.Item
               icon={artifact.pinned ? PinOff : Pin}
               onSelect={() => {
-                void onSave({ id: artifact.id, pinned: !artifact.pinned });
+                reportFailure(onSave({ id: artifact.id, pinned: !artifact.pinned }));
               }}
             >
               {artifact.pinned ? 'Unpin' : 'Pin to top'}
@@ -466,7 +426,7 @@ export function SheetStudioView({
             <Menu.Item
               icon={artifact.archived ? ArchiveRestore : Archive}
               onSelect={() => {
-                void onSave({ id: artifact.id, archived: !artifact.archived });
+                reportFailure(onSave({ id: artifact.id, archived: !artifact.archived }));
               }}
             >
               {artifact.archived ? 'Restore from archive' : 'Archive'}
@@ -539,7 +499,7 @@ export function SheetStudioView({
               variant="danger"
               size="sm"
               onClick={() => {
-                void onDelete(artifact.id).then(onBack);
+                reportFailure(onDelete(artifact.id).then(onBack));
               }}
             >
               Delete

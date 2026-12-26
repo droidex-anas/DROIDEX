@@ -15,10 +15,6 @@ export class KitCaptureCache {
     private readonly maxEntries = 1024,
   ) {}
 
-  get retainedChars(): number {
-    return this.retained;
-  }
-
   /** The URL, null on absence or read failure, undefined when it is not here. */
   get(key: string): string | null | undefined {
     const url = this.urls.get(key);

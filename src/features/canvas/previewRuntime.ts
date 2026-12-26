@@ -95,7 +95,8 @@ export type PreviewLostReason = 'poll_timeout' | 'not_ready' | 'guest_gone';
 /** What one preview reports upward. Never a session or provider object. */
 export interface PreviewObserver {
   onReady(): void;
-  onResize(size: { width: number; height: number }): void;
+  /** The content size the guest measured. */
+  onResize?(size: { width: number; height: number }): void;
   /** The rendered design measured against its frame, each time that changes. */
   onLayout?(layout: PreviewLayout): void;
   onDiagnostics(diagnostics: CanvasDiagnostic[]): void;
@@ -392,20 +393,10 @@ class GuestRun implements PreviewRun {
         this.options.observer.onReady();
         return;
       case 'resize':
-        this.options.observer.onResize({ width: event.width, height: event.height });
+        this.options.observer.onResize?.({ width: event.width, height: event.height });
         return;
       case 'layout':
-        this.options.observer.onLayout?.({
-          viewportWidth: event.viewportWidth,
-          viewportHeight: event.viewportHeight,
-          contentLeft: event.contentLeft,
-          contentWidth: event.contentWidth,
-          contentHeight: event.contentHeight,
-          overflowX: event.overflowX,
-          overflowY: event.overflowY,
-          clippedBottom: event.clippedBottom,
-          clippedText: event.clippedText,
-        });
+        this.options.observer.onLayout?.(event.layout);
         return;
       case 'diagnostics':
         this.options.observer.onDiagnostics(event.diagnostics);

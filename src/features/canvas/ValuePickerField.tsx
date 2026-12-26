@@ -197,13 +197,13 @@ export function OptionList({
     [],
   );
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(() => {
-    const current = currentOption(options, value);
-    return Math.max(
+  const current = currentOption(options, value);
+  const [active, setActive] = useState(() =>
+    Math.max(
       options.findIndex((option) => option === current),
       0,
-    );
-  });
+    ),
+  );
   const needle = query.trim().toLowerCase();
   const shown = options.filter((option) =>
     `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(needle),
@@ -270,7 +270,7 @@ export function OptionList({
           <p className="px-2 py-1.5 text-caption text-muted">Nothing by that name.</p>
         )}
         {shown.map((option, index) => {
-          const isCurrent = option === currentOption(options, value);
+          const isCurrent = option === current;
           return (
             <button
               key={option.value}

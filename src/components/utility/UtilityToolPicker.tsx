@@ -3,7 +3,7 @@ import type { UtilityTool } from '../../lib/utilityPanel';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import type { LazySurface } from '../../lib/lazySurfaces';
 import { Menu } from '../ui/Menu';
-import { utilityToolOption } from './utilityToolOptions';
+import { UTILITY_TOOL_OPTIONS } from './utilityToolOptions';
 
 const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
   review: 'review',
@@ -37,7 +37,7 @@ export function UtilityToolGrid({
   return (
     <div role="menu" aria-label="Utility tools" className="grid w-full grid-cols-2 gap-2">
       {tools.map((tool) => {
-        const option = utilityToolOption(tool);
+        const option = UTILITY_TOOL_OPTIONS[tool];
         const Icon = option.icon;
         return (
           <button
@@ -78,7 +78,7 @@ export function UtilityToolMenu({
   return (
     <Menu open={open} onClose={onClose} anchorRef={anchorRef} label="Open utility tool">
       {tools.map((tool) => {
-        const option = utilityToolOption(tool);
+        const option = UTILITY_TOOL_OPTIONS[tool];
         return (
           <Menu.Item
             key={tool}

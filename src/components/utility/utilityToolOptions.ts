@@ -14,86 +14,35 @@ import {
 import type { UtilityTool } from '../../lib/utilityPanel';
 
 export interface UtilityToolOption {
-  tool: UtilityTool;
   label: string;
   // Left out where no icon says it clearly: the word alone names the tool.
   icon?: IconComponent;
-  shortcut: string;
+  shortcut?: string;
 }
 
-export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
-  { tool: 'review', label: 'Review', icon: Changes, shortcut: '⌘⇧R' },
-  { tool: 'terminal', label: 'Terminal', icon: SquareTerminal, shortcut: '⌃`' },
-  { tool: 'browser', label: 'Browser', icon: Browser, shortcut: '⌘⇧B' },
-  { tool: 'files', label: 'Files', icon: Files, shortcut: '⌘⇧E' },
-];
+// What the picker offers: the four tools a session always has.
+export const PICKER_TOOLS: UtilityTool[] = ['review', 'terminal', 'browser', 'files'];
 
-// Opened from an agent row, never from the picker: the tool grid stays the
-// four tools a session always has.
-const AGENTS_TOOL_OPTION: UtilityToolOption = {
-  tool: 'agents',
-  label: 'Subagents',
-  shortcut: '',
+export const UTILITY_TOOL_OPTIONS: Record<UtilityTool, UtilityToolOption> = {
+  review: { label: 'Review', icon: Changes, shortcut: '⌘⇧R' },
+  terminal: { label: 'Terminal', icon: SquareTerminal, shortcut: '⌃`' },
+  browser: { label: 'Browser', icon: Browser, shortcut: '⌘⇧B' },
+  files: { label: 'Files', icon: Files, shortcut: '⌘⇧E' },
+  // Opened from an agent row.
+  agents: { label: 'Subagents' },
+  // Opened by an artifact card's Open or the design entry point: Canvas belongs
+  // to a chat that has designs, not to every chat.
+  canvas: { label: 'Canvas', icon: DesignCanvas },
+  // Opened from the line under a chat's last reply, or the pane's opening
+  // screen, while its commands keep processes running.
+  background: { label: 'Background', icon: Background },
+  // Opened by `/side`, `/btw`, or a chat's own side-chat action.
+  side: { label: 'Side chat', icon: SideChat },
+  // Opened from a pull request link: the pane shows one PR, so it only exists
+  // once a link names one.
+  'pull-request': { label: 'Pull request', icon: GitPullRequest },
+  // Opened from a doc in a chat, which it shows beside it.
+  document: { label: 'Doc', icon: FileText },
+  // Opened from an attachment or a picture in a chat, which it shows beside it.
+  file: { label: 'File', icon: File },
 };
-
-// Opened by an artifact card's Open or the design entry point, never from the
-// picker: Canvas belongs to a chat that has designs, not to every chat.
-const CANVAS_TOOL_OPTION: UtilityToolOption = {
-  tool: 'canvas',
-  label: 'Canvas',
-  icon: DesignCanvas,
-  shortcut: '',
-};
-
-// Opened from the line under a chat's last reply, or the pane's opening screen,
-// while its commands keep processes running.
-const BACKGROUND_TOOL_OPTION: UtilityToolOption = {
-  tool: 'background',
-  label: 'Background',
-  icon: Background,
-  shortcut: '',
-};
-
-// Opened by `/side`, `/btw`, or a chat's own side-chat action.
-const SIDE_TOOL_OPTION: UtilityToolOption = {
-  tool: 'side',
-  label: 'Side chat',
-  icon: SideChat,
-  shortcut: '',
-};
-
-// Opened from a pull request link, never from the picker: the pane shows one
-// PR, so it only exists once a link names one.
-const PULL_REQUEST_TOOL_OPTION: UtilityToolOption = {
-  tool: 'pull-request',
-  label: 'Pull request',
-  icon: GitPullRequest,
-  shortcut: '',
-};
-
-// Opened from a doc in a chat, which it shows beside it.
-const DOCUMENT_TOOL_OPTION: UtilityToolOption = {
-  tool: 'document',
-  label: 'Doc',
-  icon: FileText,
-  shortcut: '',
-};
-
-// Opened from an attachment or a picture in a chat, which it shows beside it.
-const FILE_TOOL_OPTION: UtilityToolOption = {
-  tool: 'file',
-  label: 'File',
-  icon: File,
-  shortcut: '',
-};
-
-export function utilityToolOption(tool: UtilityTool): UtilityToolOption {
-  if (tool === 'agents') return AGENTS_TOOL_OPTION;
-  if (tool === 'background') return BACKGROUND_TOOL_OPTION;
-  if (tool === 'side') return SIDE_TOOL_OPTION;
-  if (tool === 'canvas') return CANVAS_TOOL_OPTION;
-  if (tool === 'pull-request') return PULL_REQUEST_TOOL_OPTION;
-  if (tool === 'document') return DOCUMENT_TOOL_OPTION;
-  if (tool === 'file') return FILE_TOOL_OPTION;
-  return UTILITY_TOOL_OPTIONS.find((option) => option.tool === tool) ?? UTILITY_TOOL_OPTIONS[0];
-}
