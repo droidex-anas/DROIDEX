@@ -163,16 +163,6 @@ class CanvasDispatch {
             command.page,
           ),
         };
-      case 'canvas.diffRevisions':
-        return {
-          kind: 'revisionDiff',
-          diff: await workspace.history.diffRevisions(
-            command.canvasId,
-            command.designId,
-            command.from,
-            command.to,
-          ),
-        };
       case 'canvas.attachment': {
         const outdated = workspace.outdatedCanvas(command.appSessionId);
         return {

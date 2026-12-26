@@ -35,7 +35,6 @@ export const CANVAS_LIMITS = {
   maxPinnedImages: 8,
   maxInstancePathLength: 512,
   maxRevisionPageSize: 50,
-  maxRevisionDiffBytes: 262_144,
   maxStylesPerEdit: 64,
   buildSlots: 2,
   buildDeadlineMs: 15_000,

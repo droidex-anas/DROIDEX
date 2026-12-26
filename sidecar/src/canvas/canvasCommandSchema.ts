@@ -93,16 +93,6 @@ export const canvasCommandSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z
-    .object({
-      type: z.literal('canvas.diffRevisions'),
-      ...request,
-      canvasId: canvasIdentifierSchema,
-      designId: canvasIdentifierSchema,
-      from: canvasIdentifierSchema,
-      to: canvasIdentifierSchema,
-    })
-    .strict(),
-  z
     .object({ type: z.literal('canvas.subscribe'), ...request, canvasId: canvasIdentifierSchema })
     .strict(),
   z
