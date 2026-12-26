@@ -160,6 +160,32 @@ test('delegation, standing rules and commitments reject stale revisions independ
   );
 });
 
+test('the effect ledger reserves once and replays the persisted receipt by exact input', async (t) => {
+  const directory = await history(t);
+  const bot = await BotService.open(directory, () => {});
+  const key = { actionId: 'send:c_release_notes:home:3', fingerprint: 'original-input' };
+  const reservations = await Promise.all([
+    bot.reserveEffect(key, { deliveryId: 'first' }),
+    bot.reserveEffect(key, { deliveryId: 'second' }),
+  ]);
+  assert.deepEqual(
+    reservations.map(({ created }) => created),
+    [true, false],
+  );
+  assert.deepEqual(reservations[1]?.intent.destination, { deliveryId: 'first' });
+  await bot.recordEffect(key, 'queued', 'unknown');
+  const receipt = await bot.recordEffect(key, 'unknown', 'delivered', { deliveryId: 'first' });
+
+  const batches: number[] = [];
+  const restored = await BotService.open(directory, (batch) => batches.push(batch.seq));
+  assert.deepEqual(await restored.reserveEffect(key), { intent: receipt, created: false });
+  await assert.rejects(restored.reserveEffect({ ...key, fingerprint: 'altered-input' }), {
+    code: 'refused',
+  });
+  await assert.rejects(restored.recordEffect(key, 'queued', 'failed'), { code: 'stale' });
+  assert.deepEqual(batches, []);
+});
+
 test('wired quota admission shares one reading only while there is room, across a restart, and handles Droid pools and grants', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
   t.mock.timers.setTime(100_000);

@@ -90,6 +90,7 @@ import { useWorkspaceScopes } from './hooks/useWorkspaceScopes';
 import { useCanvasDocumentExpansion } from './hooks/useCanvasDocumentExpansion';
 import { useWorkspaceSessionList } from './hooks/useWorkspaceSessionList';
 import { useHistoryIndexingIdle } from './hooks/useHistoryIndexingIdle';
+import { useLoopsRestWhileAway } from './hooks/useUserAway';
 import { useBackgroundWorkTier } from './hooks/useBackgroundWorkTier';
 import { useSessionHistory } from './hooks/useSessionHistory';
 import { sideChatPanel } from './lib/sideChats';
@@ -280,6 +281,7 @@ export default function App() {
   const onboard = useOnboarding();
   useDiagnosticsContext();
   useHistoryIndexingIdle();
+  useLoopsRestWhileAway();
   useBackgroundWorkTier();
   const [forceWizard, setForceWizard] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);

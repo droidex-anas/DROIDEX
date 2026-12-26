@@ -637,6 +637,27 @@ test('workspace scoping applies after canonical source precedence and persisted 
   assert.equal(listedIn('/workspace-on-disk'), false);
 });
 
+test('direct historical mutations survive reads at a stable history revision', async () => {
+  const { history, registry } = createHarness({
+    ordinary: [
+      summary('moved', { cwd: '/repo/.worktrees/feature' }),
+      summary('compacted', {
+        providerSessionId: 'provider-current',
+        compactedFromProviderSessionIds: ['provider-old'],
+      }),
+    ],
+  });
+  history.revision = 1;
+
+  await registry.prepareCwdReanchor('/repo/.worktrees/feature', '/repo')();
+  await registry.replaceProvider('provider-old', 'provider-next');
+
+  assert.equal(registry.resolveSummary('moved')?.cwd, '/repo');
+  for (const alias of ['provider-next', 'provider-current', 'provider-old']) {
+    assert.equal(registry.resolveSummary(alias)?.providerSessionId, 'provider-next', alias);
+  }
+});
+
 test('unregister flushes persistence before exposing the session as closed', async () => {
   const { history, registry } = createHarness();
   history.flush = async () => {

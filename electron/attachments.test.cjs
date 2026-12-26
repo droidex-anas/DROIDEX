@@ -157,6 +157,34 @@ test('commit pins sent history and release only removes an unsent prompt pin', a
   assert.ok(fs.existsSync(shared), 'another prompt pin still owns the shared object');
 });
 
+test('restore moves a queued pin back to a draft ref without leaking on discard or resend', async (t) => {
+  const store = tempDir(t);
+  const discarded = await attachments.save(store, pngDataUrl('edit-discard'), 'owner');
+  const resent = await attachments.save(store, pngDataUrl('edit-resend'), 'owner');
+  await attachments.commitAttachments(store, [discarded, resent], 'owner');
+
+  await attachments.restoreAttachments(store, [discarded, resent], 'editor');
+  const restored = manifest(store).objects;
+  assert.deepEqual(
+    [path.basename(discarded), path.basename(resent)].map((name) => [
+      restored[name].state,
+      restored[name].refs,
+      restored[name].pins,
+    ]),
+    [
+      ['draft', 1, 0],
+      ['draft', 1, 0],
+    ],
+  );
+
+  await attachments.discard(store, discarded, 'editor');
+  assert.ok(!fs.existsSync(discarded), 'discarding the edit consumes its only reference');
+
+  await attachments.commitAttachments(store, [resent], 'editor');
+  const committed = manifest(store).objects[path.basename(resent)];
+  assert.deepEqual([committed.state, committed.refs, committed.pins], ['sent', 0, 1]);
+});
+
 test('restore and commit inversion preserves shared and auto-sent pins byte-for-byte', async (t) => {
   const store = tempDir(t);
   const shared = await attachments.save(store, pngDataUrl('shared-queued'), 'first');

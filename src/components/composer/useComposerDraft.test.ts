@@ -3,7 +3,10 @@ import test from 'node:test';
 import { act, createElement, useReducer } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ComposerDraftKey } from '../../features/composer-drafts/composerDrafts';
-import { rekeyComposerDraftStaging } from '../../features/composer-drafts/composerDraftStaging';
+import {
+  composerDraftStagingEntry,
+  rekeyComposerDraftStaging,
+} from '../../features/composer-drafts/composerDraftStaging';
 import { activeDraftTileId } from '../../features/tabs/tabNavigation';
 import {
   initialState,
@@ -321,4 +324,12 @@ test('a paste in flight across draft promotion settles into the created chat', a
   assert.equal(harness.state().composerDrafts['chat:created']?.pastedFiles.length, 1);
   assert.equal(harness.state().composerDrafts[draftKey], undefined);
   assert.deepEqual(discarded, []);
+});
+
+test('draft staging rekeys preserve the same in-flight sequence owner', () => {
+  const key = 'draft:tile-staging' as const;
+  const before = composerDraftStagingEntry(key, 2);
+  assert.equal(before.nextSequence, 2);
+  rekeyComposerDraftStaging(key, 'chat:created-staging');
+  assert.equal(composerDraftStagingEntry('chat:created-staging'), before);
 });

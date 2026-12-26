@@ -147,6 +147,9 @@ export class DevinSession extends AcpSession {
       onTurnStart: () => {
         this.terminals.startTurn();
       },
+      onTurnEnd: () => {
+        this.terminals.publishPending();
+      },
       beforePrompt: async (autoFix, signal, canSend) => {
         // A revocation can queue while a failed Auto-fix restore is being repaired.
         for (;;) {

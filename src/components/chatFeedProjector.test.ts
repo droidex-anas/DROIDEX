@@ -199,6 +199,63 @@ test('cross-turn tool results rewind to the correlated call before rebuilding', 
   assertMatchesFullBuild(projection, resultInput);
 });
 
+test('invisible child and sibling appends retain exact visible and feed references', () => {
+  const primaryProject = createChatFeedProjector();
+  const initial = [
+    user('user-1', 1),
+    event('answer-1', { ts: 2 }),
+    event('child-a-1', {
+      sourceSessionId: 'child-a',
+      role: 'worker',
+      ts: 3,
+    }),
+  ];
+  const primaryInput = input(initial, undefined);
+  const primary = primaryProject(primaryInput);
+  const childAppend = event('child-a-2', {
+    sourceSessionId: 'child-a',
+    role: 'worker',
+    ts: 4,
+  });
+  const nextPrimaryInput = input(
+    [...initial, childAppend],
+    appendMutation(1, initial.length, initial.length),
+  );
+  const nextPrimary = primaryProject(nextPrimaryInput);
+
+  assert.equal(nextPrimary.mode, 'incremental');
+  assert.equal(nextPrimary.visibleTranscript, primary.visibleTranscript);
+  assert.equal(nextPrimary.feedItems, primary.feedItems);
+  assertMatchesFullBuild(nextPrimary, nextPrimaryInput);
+
+  const childProject = createChatFeedProjector();
+  const childInput = input(initial, undefined, {
+    conversationKey: 'session-a:child-a',
+    childSessionId: 'child-a',
+    options: { ...PRIMARY_OPTIONS, groupChildSessions: false },
+  });
+  const child = childProject(childInput);
+  const siblingAppend = event('child-b-1', {
+    sourceSessionId: 'child-b',
+    role: 'validator',
+    ts: 5,
+  });
+  const nextChildInput = input(
+    [...initial, siblingAppend],
+    appendMutation(1, initial.length, initial.length),
+    {
+      conversationKey: 'session-a:child-a',
+      childSessionId: 'child-a',
+      options: { ...PRIMARY_OPTIONS, groupChildSessions: false },
+    },
+  );
+  const nextChild = childProject(nextChildInput);
+
+  assert.equal(nextChild.visibleTranscript, child.visibleTranscript);
+  assert.equal(nextChild.feedItems, child.feedItems);
+  assertMatchesFullBuild(nextChild, nextChildInput);
+});
+
 test('uncertain provenance and semantic option changes use the full-build oracle', () => {
   const project = createChatFeedProjector();
   const initialEvents = [user('user-1', 1), event('answer-1', { ts: 2 })];

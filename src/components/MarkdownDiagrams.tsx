@@ -36,6 +36,8 @@ async function loadMermaid(scheme: ColorScheme): Promise<Mermaid> {
   if (mermaidScheme !== scheme) {
     mermaid.initialize({
       startOnLoad: false,
+      // Mermaid otherwise leaves an error drawing at the end of the page.
+      suppressErrorRendering: true,
       // Agents write these diagrams, so a link in one must not run script.
       securityLevel: 'strict',
       theme: scheme === 'dark' ? 'dark' : 'neutral',
