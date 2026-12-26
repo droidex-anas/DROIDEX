@@ -226,6 +226,16 @@ test('fileDiff rejects a Git failure instead of reporting a successful empty pat
   await assert.rejects(fileDiff(dir, { mode: 'unstaged', path: 'example.txt' }), /Command failed/);
 });
 
+test('diffFiles rejects a Git failure instead of reporting no changes', async () => {
+  const dir = await makeRepo();
+  for (const mode of ['commit', 'last_turn', 'unstaged'])
+    assert.deepEqual((await diffFiles(dir, { mode })).files, [], `${mode} without commits`);
+  await write(dir, 'example.txt', 'original\n');
+  await commitAll(dir, 'base');
+  await write(dir, '.git/index', 'broken');
+  await assert.rejects(diffFiles(dir, { mode: 'unstaged' }), /index file/);
+});
+
 test('validBranchName accepts normal names and rejects option-like or malformed ones', () => {
   for (const name of ['main', 'feature/foo', 'fix/issue-27/part.2', 'v1.0', 'HEAD-2']) {
     assert.equal(validBranchName(name), true, name);
