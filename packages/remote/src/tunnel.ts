@@ -11,12 +11,16 @@ const RAW_CHUNK_CHARS = 15_000;
 // deflate enough to beat the tunnel's base64 framing cost.
 const COMPRESS_ABOVE_CHARS = 256;
 const PACKET_CHARS = 4 * 1024 * 1024;
-// What may be on its way before the receiver confirms it. Bytes keep large
-// transfers under the 256 KiB at which older relays close a slow receiver. The
-// count lets small live updates follow each other without waiting a round trip,
-// and stays under the 16 waiting frames at which older laptops drop a browser.
+// What may be on its way before the receiver confirms it. Bytes bound large
+// transfers. The count lets small live updates follow each other without waiting
+// a round trip, and stays under the 16 waiting frames at which older laptops drop
+// a browser.
 const WINDOW_BYTES = 220 * 1024;
 const WINDOW_CHUNKS = 12;
+// Relays from before 1.8.1 number the frames they forward and close a receiver
+// with 16 frames or 256 KiB unconfirmed, counted over all of a laptop's browsers.
+// This goes when the receipts for those relays do.
+const COUNTING_RELAY_WINDOW_CHUNKS = 4;
 // Every frame costs both ends a wake-up and counts against the relay's daily
 // allowance, so small updates leave together and are confirmed together. The
 // first after a pause still leaves at once.
@@ -121,6 +125,8 @@ export class Tunnel {
       /** Called whenever the send queue empties, so a paused producer can resume. */
       drained?: () => void;
       budget: SendBudget;
+      /** Whether this is an older relay, which limits the frames it has waiting. */
+      relayCountsFrames?: boolean;
       /** Largest packet accepted from the other side, before and after inflation. */
       maxReceiveChars: number;
     },
@@ -176,7 +182,11 @@ export class Tunnel {
   private confirm(chars: number): void {
     this.unconfirmedChunks++;
     this.unconfirmedChars += chars;
-    if (this.unconfirmedChunks >= ACK_AFTER_CHUNKS || this.unconfirmedChars >= ACK_AFTER_CHARS)
+    if (
+      this.options.relayCountsFrames ||
+      this.unconfirmedChunks >= ACK_AFTER_CHUNKS ||
+      this.unconfirmedChars >= ACK_AFTER_CHARS
+    )
       this.acknowledge();
     else
       this.ackTimer ??= setTimeout(() => {
@@ -276,7 +286,8 @@ export class Tunnel {
   }
 
   private fits(bytes: number): boolean {
-    return this.inFlight.length < WINDOW_CHUNKS && this.inFlightBytes + bytes <= WINDOW_BYTES;
+    const chunks = this.options.relayCountsFrames ? COUNTING_RELAY_WINDOW_CHUNKS : WINDOW_CHUNKS;
+    return this.inFlight.length < chunks && this.inFlightBytes + bytes <= WINDOW_BYTES;
   }
 
   private async packOutbox(): Promise<void> {

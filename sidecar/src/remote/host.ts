@@ -350,6 +350,7 @@ export async function createRemoteHost(options: {
         },
         drained: () => peer.session?.resume(),
         budget,
+        relayCountsFrames: relay.countsFrames,
         maxReceiveChars: MAX_BROWSER_PACKET_CHARS,
       });
       return;
