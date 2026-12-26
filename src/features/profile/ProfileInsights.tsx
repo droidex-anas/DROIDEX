@@ -6,6 +6,7 @@ import { dateFromDayKey, heatFill } from './activityCalendar';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { formatTokens, formatUsd } from './usageFormat';
 
+// A handful of entries without a count does not qualify a total of billions.
 const MATERIAL_GAP_SHARE = 0.01;
 
 function hasMaterialTokenGap(usage: ProfileUsageSnapshot): boolean {
