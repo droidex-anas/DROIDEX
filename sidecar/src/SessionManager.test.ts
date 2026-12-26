@@ -406,7 +406,9 @@ for (const outcome of ['resume', 'close', 'shutdown'] as const) {
       if (outcome === 'resume') {
         assert.equal(restored?.sessionPurpose, 'design');
         assert.equal(h.runtime.loadCalls.length, 1);
-        assert.equal(h.runtime.loadCalls[0]?.handlers.systemPromptAppend, DESIGN_SESSION_GUIDANCE);
+        assert.ok(
+          h.runtime.loadCalls[0]?.handlers.systemPromptAppend?.startsWith(DESIGN_SESSION_GUIDANCE),
+        );
       } else {
         assert.equal(restored, undefined);
         assert.equal(h.runtime.loadCalls.length, 0);

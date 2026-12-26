@@ -30,6 +30,7 @@ import {
 } from '../../processes/subprocessPriority.js';
 import { claudeServers } from './claudeMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import {
   BOT_HOME_TOOLS,
@@ -181,7 +182,12 @@ const BOT_BUILT_IN_TOOLS = {
 function roleScope(
   input: ClaudeSessionInput,
 ): Pick<Options, 'tools' | 'mcpServers' | 'strictMcpConfig' | 'settingSources'> {
-  const { mcpServers } = input;
+  // A Project session has no job without its Project tools, and a lead has no
+  // tool search to find them with, so they are always in view.
+  const project = input.mcpServers[PROJECT_MCP_SERVER_NAME];
+  const mcpServers = input.projectRole
+    ? { ...input.mcpServers, [PROJECT_MCP_SERVER_NAME]: { ...project, alwaysLoad: true } }
+    : input.mcpServers;
   const botRole = botToolRole(input.botTools);
   // A Bot session loads no settings file: their hooks, plugins, helpers and
   // permission rules act outside its tool scope, and a child can start from

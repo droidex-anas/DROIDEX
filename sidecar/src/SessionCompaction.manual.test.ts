@@ -4,10 +4,12 @@ import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
 import type { PermissionOutcome, ServerEvent, SessionSummary } from '@droidex/protocol';
+import { projectToolSet } from './projects/projectSessionTools.js';
 import type { ProviderQuestionAnswers } from './providers/interactions.js';
 import { SessionCompaction } from './SessionCompaction.js';
 import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionSummaryPatch } from './SessionRegistry.js';
+import { PROJECT_GUIDES } from './sessionGuidance.js';
 import { createCompactionTestLiveSession } from './testing/compactionTestSupport.js';
 import {
   FakeFactoryRuntime,
@@ -256,6 +258,30 @@ test('Design compaction keeps native guidance on live replacement', async () => 
     DESIGN_SESSION_GUIDANCE,
   );
   assert.equal(live.summary.sessionPurpose, 'design');
+});
+
+test('a compacted Project lead keeps its guidance and still has no built-in tools', async () => {
+  const h = createHarness();
+  const { live, session } = addLive(h);
+  live.summary.projectTools = projectToolSet('lead');
+  Object.assign(live, { told: { systemPromptAppend: 'The tools this chat has.' } });
+  const replacement = new FakeFactorySession('lead-compacted', {}, h.calls);
+  const listed = (id: string, source: string) => ({ id, source });
+  replacement.nextTools = [
+    listed('Execute', 'builtin'),
+    listed('droidex-project___start_agent', 'mcp'),
+  ] as typeof replacement.nextTools;
+  h.runtime.loadQueue.set('lead-compacted', [replacement]);
+  session.nextCompactResult = { newSessionId: 'lead-compacted', removedCount: 1 };
+  await h.compaction.compact(live.summary.appSessionId);
+  assert.equal(live.droid, replacement);
+  assert.deepEqual(
+    replacement.settings.flatMap(({ disabledToolIds }) => disabledToolIds ?? []),
+    ['Execute'],
+  );
+  const append = h.runtime.loadCalls.at(-1)?.handlers.systemPromptAppend ?? '';
+  assert.ok(append.startsWith(PROJECT_GUIDES.lead));
+  assert.ok(append.endsWith('The tools this chat has.'));
 });
 
 test('a failed provider close retains ownership until a successful retry', async () => {

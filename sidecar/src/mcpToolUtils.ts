@@ -22,6 +22,8 @@ const LOADED_UP_FRONT = new Set(['task_suggest']);
 
 /** How long a changed tool list waits for a client that may never read it again. */
 const LIST_READ_TIMEOUT_MS = 3_000;
+const LIST_NOT_READ =
+  'The harness has not read the new tool list yet. If these tools are missing from your next step, tell the user they did not load.';
 
 export const reasoningSchema = reasoningEffortSchema;
 export { autonomySchema };
@@ -103,7 +105,7 @@ export function rawArgsServer(
   info: { name: string; version: string },
   listTools: () => readonly DroidTool[],
   refuseUnknown: (toolName: string) => UnknownToolAnswer,
-  { instructions, nextAnswer }: { instructions?: string; nextAnswer?: () => Promise<unknown> } = {},
+  { instructions, nextAnswer }: { instructions?: string; nextAnswer?: () => Promise<boolean> } = {},
 ): McpServer {
   const server = new McpServer(info, {
     capabilities: { tools: { listChanged: true } },
@@ -136,7 +138,8 @@ export function rawArgsServer(
         // The model steps on this call's result, so the new list has to land first.
         const listRead = nextAnswer?.();
         await sendNotification({ method: 'notifications/tools/list_changed' });
-        await listRead;
+        if ((await listRead) === false && typeof result === 'string')
+          return { content: [{ type: 'text', text: `${result}\n${LIST_NOT_READ}` }] };
       }
       return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
     },
@@ -235,7 +238,10 @@ export class RawArgsMcpServer extends SdkMcpServer {
         nextAnswer: () =>
           once(this.requests, 'answered', {
             signal: AbortSignal.timeout(LIST_READ_TIMEOUT_MS),
-          }).catch(() => undefined),
+          }).then(
+            () => true,
+            () => false,
+          ),
       },
     );
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });

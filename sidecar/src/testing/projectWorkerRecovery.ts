@@ -5,7 +5,7 @@ import { LiveRuntimeJournal, liveRuntimeJournalPath } from '../liveRuntimeJourna
 import { portRangeEnv } from '../projects/portRanges.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
 import { readFullTranscript } from './sessionTranscriptSupport.js';
-import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../deferredTools.js';
+import { launchGuidance, toolGuide } from '../toolGuide.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import { RESTART_CONTINUE_PROMPT } from '../sessionAdoption.js';
 import { createSessionManagerTestContext, historicalSummary } from './sessionManagerTestContext.js';
@@ -78,23 +78,34 @@ export function projectWorkerRecovery() {
       const forwarded = 'Forwarded from project chat (user message msg-1):\n\nKeep the examples.';
       await h.handle({ type: 'session.send', appSessionId, text: forwarded });
 
-      // Devin shows its model no server's description, so its first prompt carries them.
-      const tools = ['droidex-project', 'droidex-canvas'].map((name) => ({
-        name,
-        description: MCP_SERVER_DESCRIPTIONS.get(name) ?? '',
-      }));
+      // The role guide goes with every prompt and the tool guide with the first. Devin
+      // names a chat after how its first prompt starts, so there it comes last.
       const audience = { annotations: { audience: ['assistant'] } };
-      const described =
-        provider === 'devin' ? [{ type: 'text', text: toolGuidance(tools), ...audience }] : [];
+      const tools = launchGuidance(
+        toolGuide({
+          ownedMcpServerNames: ['droidex-project', 'droidex-canvas'],
+          projectRole: 'worker',
+        }),
+      );
+      assert.ok(tools);
+      const guides = (index: number) => {
+        const first = index === 0 ? tools : undefined;
+        return provider === 'devin'
+          ? { before: PROJECT_WORKER_GUIDE, after: first }
+          : { before: [PROJECT_WORKER_GUIDE, first].filter(Boolean).join('\n\n') };
+      };
       assert.deepEqual(
         (await requests())
           .filter(({ method }) => method === 'session/prompt')
           .map(({ params }) => params?.prompt),
-        [RESTART_CONTINUE_PROMPT, forwarded].map((text, index) => [
-          { type: 'text', text: PROJECT_WORKER_GUIDE, ...audience },
-          { type: 'text', text },
-          ...(index === 0 ? described : []),
-        ]),
+        [RESTART_CONTINUE_PROMPT, forwarded].map((text, index) => {
+          const { before, after } = guides(index);
+          return [
+            { type: 'text', text: before, ...audience },
+            { type: 'text', text },
+            ...(after ? [{ type: 'text', text: after, ...audience }] : []),
+          ];
+        }),
       );
       const visible = await readFullTranscript(
         appSessionId,

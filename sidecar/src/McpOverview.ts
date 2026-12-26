@@ -25,10 +25,12 @@ import { mcpHarnesses, type Harnesses } from './providers/mcpHarnesses.js';
 import {
   definitionsOf,
   estimateTokens,
+  sentAsLine,
   type HarnessMcp,
   type ListedMcpServer,
 } from './providers/mcpListing.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
+import { SERVER_RULES } from './toolGuide.js';
 
 const HARNESS_LIMIT_MS = 45_000;
 
@@ -209,6 +211,7 @@ async function ownServers(cwd: string | undefined, harnesses: Harnesses): Promis
     };
     const about = [
       MCP_SERVER_DESCRIPTIONS.get(name),
+      SERVER_RULES.get(name),
       name === SESSIONS_MCP_SERVER_NAME ? guidance : '',
     ].join('\n');
     return {
@@ -236,8 +239,13 @@ async function ownServers(cwd: string | undefined, harnesses: Harnesses): Promis
   ];
 }
 
-const startEstimate = (harness: HarnessMcp, server: ListedMcpServer, about = '') =>
-  estimateTokens(harness.sentAtStart(server, about));
+/** Every chat reads of a server in the tool guide, and some harnesses repeat its description. */
+function startEstimate(harness: HarnessMcp, server: ListedMcpServer, guide: string): number {
+  const line = sentAsLine(server, guide);
+  if (harness.sentAtStart === sentAsLine) return estimateTokens(line);
+  const description = MCP_SERVER_DESCRIPTIONS.get(server.name) ?? '';
+  return estimateTokens(line + harness.sentAtStart(server, description));
+}
 
 function serverInfo({ owner, server, loads, fixed }: FoundServer): McpServerInfo {
   const { name, label, plugin, status, origin, serverType, url, error, requiresAuth, tools } =

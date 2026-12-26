@@ -1,5 +1,6 @@
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 
+import { MCP_SERVER_DESCRIPTIONS } from '../deferredTools.js';
 import { RawArgsMcpServer } from '../mcpToolUtils.js';
 import type { ProjectService } from './ProjectService.js';
 import { leadTools, type LeadToolPort } from './leadTools.js';
@@ -53,8 +54,13 @@ export function createProjectMcpServer(
 // shared raw-args listener; an unknown tool name hears the Project refusal.
 class ProjectMcpServer extends RawArgsMcpServer {
   constructor(caller: ProjectRole, tools: SdkMcpServer['tools']) {
-    super({ name: PROJECT_MCP_SERVER_NAME, tools }, (toolName) =>
-      projectToolRefusal(caller, toolName),
+    super(
+      {
+        name: PROJECT_MCP_SERVER_NAME,
+        tools,
+        instructions: MCP_SERVER_DESCRIPTIONS.get(PROJECT_MCP_SERVER_NAME),
+      },
+      (toolName) => projectToolRefusal(caller, toolName),
     );
   }
 }

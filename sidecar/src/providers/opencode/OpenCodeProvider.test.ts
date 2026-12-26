@@ -339,11 +339,11 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
     tokensOut: 20,
   });
   assert.ok(catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'));
-  assert.deepEqual(background, []);
+  assert.deepEqual(background, [{ failedMcpServers: [] }]);
   assert.equal(await session.steer(), false);
 
   await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
-  assert.deepEqual(background, [{ sessionTitle: 'OpenCode refined title' }]);
+  assert.deepEqual(background.at(-1), { sessionTitle: 'OpenCode refined title' });
 });
 
 test('applies model before dynamic effort, clears remembered effort, and rolls back failures', async (t) => {
@@ -737,6 +737,29 @@ test('a launch failure falls back to the next executable candidate', async (t) =
   const events = await collect(session.stream('hello'));
   assert.deepEqual(events.at(-1), { done: true });
   assert.ok((await requests(cwd)).some((request) => request.method === 'session/new'));
+});
+
+test('a chat is told its tools once, and again only when they change or a compaction drops them', async (t) => {
+  const cwd = await fixture(t);
+  const told = (systemPromptAppend: string) => ({ ...openInput(cwd), systemPromptAppend });
+  const first = await new OpenCodeProvider().create(told('Tools A.'));
+  const sessionId = first.providerSessionId;
+  for (const prompt of ['one', 'two']) await collect(first.stream(prompt));
+  first['handleNotification']({
+    sessionId,
+    update: { sessionUpdate: 'compaction_update', compactionId: 'c', status: 'completed' },
+  });
+  await collect(first.stream('three'));
+  await first.close();
+  for (const tools of ['Tools A.', 'Tools B.']) {
+    const resumed = await new OpenCodeProvider().resume(sessionId, told(tools));
+    await collect(resumed.stream('again'));
+    await resumed.close();
+  }
+  const heard = (await requests(cwd))
+    .filter(({ method }) => method === 'session/prompt')
+    .map(({ params }) => JSON.stringify(params?.prompt).match(/Tools ./)?.[0]);
+  assert.deepEqual(heard, ['Tools A', undefined, 'Tools A', undefined, 'Tools B']);
 });
 
 test('checkpoint forks stay idle and seed their first non-command prompt', async (t) => {

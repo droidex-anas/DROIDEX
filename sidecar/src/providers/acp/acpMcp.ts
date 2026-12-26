@@ -1,10 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 import type { AgentCapabilities, McpServer } from '@agentclientprotocol/sdk/unstable';
+import { BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
+
+const ROLE_SERVERS = new Set([PROJECT_MCP_SERVER_NAME, BOT_MCP_SERVER_NAME]);
 
 export interface StartedAcpMcp {
   servers: McpServer[];
   ownedServerAliases: ReadonlyMap<string, string>;
+  /** The servers the chat opened without, because the harness cannot take them. */
+  missing: string[];
 }
 
 interface StartAcpMcpOptions {
@@ -20,17 +26,26 @@ interface StartAcpMcpOptions {
 export async function startAcpMcp(options: StartAcpMcpOptions): Promise<StartedAcpMcp> {
   const ownedNames = new Set(options.ownedServerNames ?? []);
   const entries = options.configs.map((config) => ({ config, owned: ownedNames.has(config.name) }));
-  for (const server of options.servers) entries.push({ config: await server.start(), owned: true });
   const names = new Set<string>();
-  // A server the user configured is skipped when the harness cannot take it, so
-  // it never stops the chat. DROIDEX's own must all be there.
+  const missing: string[] = [];
+  for (const server of options.servers)
+    try {
+      entries.push({ config: await server.start(), owned: true });
+    } catch (error) {
+      if (ROLE_SERVERS.has(server.name)) throw error;
+      console.warn(`${options.label} opened without ${server.name}:`, error);
+      missing.push(server.name);
+    }
+  // A server the harness cannot take never stops an ordinary chat, which opens
+  // without it and says so. A Project or Bot chat has no job without its own.
   const usable = entries.filter(({ config, owned }) => {
     const problem = names.has(config.name)
       ? `Duplicate ${options.label} MCP server: ${config.name}`
       : unsupportedTransport(options, config);
-    if (problem && owned) throw new Error(problem);
+    if (problem && owned && ROLE_SERVERS.has(config.name)) throw new Error(problem);
     if (problem) {
       console.warn(problem);
+      missing.push(config.name);
       return false;
     }
     names.add(config.name);
@@ -38,6 +53,7 @@ export async function startAcpMcp(options: StartAcpMcpOptions): Promise<StartedA
   });
   const ownedServerAliases = new Map<string, string>();
   return {
+    missing,
     ownedServerAliases,
     servers: usable.map(({ config, owned }) => {
       const alias = Boolean(options.aliasOwned && owned);

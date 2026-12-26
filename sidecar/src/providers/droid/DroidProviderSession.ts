@@ -72,6 +72,8 @@ export class DroidProviderSession implements ProviderSession {
   private pendingSwitch: HarnessModelSwitch | undefined;
   // The refusal Droid gave this turn, if any.
   private limitDetail: string | undefined;
+  // The servers Droid could not start, held until a turn can report them.
+  private failedMcpServers: string[] | undefined;
   private readonly stopListening: () => void;
   private readonly permissions: SessionAutonomy;
   private readonly backgroundProcesses: DroidBackgroundProcesses;
@@ -160,6 +162,9 @@ export class DroidProviderSession implements ProviderSession {
           return;
         case 'usage_limit':
           this.limitDetail = notice.detail;
+          return;
+        case 'mcp':
+          this.failedMcpServers = notice.failed;
       }
     });
     // A process that ends on its own takes every later request with it, so
@@ -245,6 +250,10 @@ export class DroidProviderSession implements ProviderSession {
         })) {
           if (this.pendingSwitch && event.type !== 'settings_updated')
             yield this.reportSwitch(this.pendingSwitch);
+          if (this.failedMcpServers) {
+            yield { failedMcpServers: this.failedMcpServers };
+            this.failedMcpServers = undefined;
+          }
           // Droid can stream the refusal as an error and still end the turn
           // with a result.
           if (event.type === 'error' && droidErrorDetails(event.message).errorKind)
