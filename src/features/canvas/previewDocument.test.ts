@@ -41,21 +41,21 @@ const selected = {
 };
 
 test('every bounded event shape is accepted', () => {
+  const layout = {
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    contentLeft: 0,
+    contentWidth: 1200,
+    contentHeight: 900,
+    overflowX: 0,
+    overflowY: 0,
+    clippedBottom: 0,
+    clippedText: 1,
+  };
   const events = [
+    { event: 'layout', ...layout },
     { event: 'ready' },
     { event: 'resize', width: 1024, height: 768 },
-    {
-      event: 'layout',
-      viewportWidth: 1440,
-      viewportHeight: 900,
-      contentLeft: 0,
-      contentWidth: 1200,
-      contentHeight: 900,
-      overflowX: 0,
-      overflowY: 0,
-      clippedBottom: 0,
-      clippedText: 1,
-    },
     { event: 'diagnostics', diagnostics: [{ code: 'preview_error', message: 'Boom' }] },
     { event: 'selection', sequence: 1, element: selected },
     { event: 'selection', sequence: 2, element: null },
@@ -63,7 +63,10 @@ test('every bounded event shape is accepted', () => {
 
   const snapshot = readPreviewSnapshot(answer({ events, dropped: 3 }), instance);
 
-  assert.deepEqual(snapshot, { events, dropped: 3 });
+  assert.deepEqual(snapshot, {
+    events: [{ event: 'layout', layout }, ...events.slice(1)],
+    dropped: 3,
+  });
 });
 
 test('a snapshot from another instance is refused', () => {

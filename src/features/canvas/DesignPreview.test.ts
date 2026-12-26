@@ -16,7 +16,6 @@ test('a mounted fallback says the latest change did not build, over the older re
       html: '<!doctype html><body>x</body>',
       diagnostics: [{ code: 'syntax_error', message: 'Unexpected token' }],
       reportPreview: () => undefined,
-      onResize: undefined,
     }),
   );
 
@@ -35,7 +34,6 @@ test('a mounted fallback says the latest change did not build, over the older re
         html: '<!doctype html><body>x</body>',
         diagnostics: [],
         reportPreview: () => undefined,
-        onResize: undefined,
       }),
     ).includes('Latest change'),
     false,
@@ -55,7 +53,6 @@ test('a host with no preview source says previews are laptop-only', () => {
       html: '<!doctype html><body>x</body>',
       diagnostics: [],
       reportPreview: () => undefined,
-      onResize: undefined,
     }),
   );
 
