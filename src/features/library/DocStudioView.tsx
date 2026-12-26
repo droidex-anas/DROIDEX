@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -18,12 +18,7 @@ import type {
   ArtifactVersionRecord,
 } from '@droidex/protocol';
 import { DocPage, DocStatus } from '../../components/documents/DocPage';
-import {
-  namedAs,
-  openDocSession,
-  useDocState,
-  type DocCopy,
-} from '../../components/documents/docSession';
+import { namedAs, type DocCopy } from '../../components/documents/docSession';
 import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { PanelHeader } from '../../components/ui/PanelHeader';
@@ -36,18 +31,13 @@ import { toast } from '../../lib/toast';
 import { viewRowLeadPx } from '../tabs/tabStrip';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { createLibraryArtifact, readLibraryArtifact } from './libraryClient';
-import { libraryDocCopy, libraryDocKey, libraryDocSource } from './libraryDocSource';
+import { libraryDocCopy } from './libraryDocSource';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
+import { reportFailure, useLibraryDoc } from './useLibraryDoc';
 import { VersionHistory, versionMoment } from './VersionHistory';
 
 /** Where the document stands: the Library's own page, over another view, or a tab beside a chat. */
 export type DocFrame = 'library' | 'dialog' | 'pane';
-
-function reportFailure(work: Promise<unknown>): void {
-  work.catch((cause: unknown) => {
-    toast.error(cause instanceof Error ? cause.message : 'That did not work. Try again.');
-  });
-}
 
 export function DocStudioView({
   artifact,
@@ -77,10 +67,8 @@ export function DocStudioView({
   paneControls?: ReactNode;
 }) {
   const { id } = artifact;
-  const [session] = useState(() =>
-    openDocSession(libraryDocKey(id), libraryDocSource(id), libraryDocCopy(detail)),
-  );
-  const { title, text, theirs } = useDocState(session);
+  const { session, doc, savedBefore, attachment } = useLibraryDoc(artifact, detail);
+  const { title, text, theirs } = doc;
   const windowLead = useStoreSelector(viewRowLeadPx);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -96,26 +84,7 @@ export function DocStudioView({
     setConfirmDelete(false);
   });
 
-  // An agent, or this document open elsewhere, can save while it is on screen.
-  useEffect(() => {
-    const stored = session.stored();
-    if (stored.stamp === String(detail.version) && stored.title === artifact.title) return;
-    session.refresh().catch(() => undefined);
-  }, [session, artifact.title, detail.version]);
-
   const name = namedAs(title);
-
-  const addToChat = async () => {
-    if (!(await session.flush())) {
-      toast.error('Save this doc before adding it to a chat.');
-      return;
-    }
-    const stored = session.stored();
-    onAddToChat(
-      { ...artifact, title: stored.title, currentVersion: Number(stored.stamp) },
-      stored.text,
-    );
-  };
 
   const show = async (version: ArtifactVersionRecord) => {
     const request = ++showRequest.current;
@@ -130,10 +99,7 @@ export function DocStudioView({
 
   const restore = async ({ version }: ArtifactVersionRecord) => {
     // What is on the page becomes a version of its own first.
-    if (!(await session.flush())) {
-      toast.error('Save this doc before restoring an older version.');
-      return;
-    }
+    await savedBefore('restoring an older version');
     await onUpdate({ id, restoreVersion: version });
     await session.refresh();
     setEarlier(null);
@@ -155,7 +121,11 @@ export function DocStudioView({
           icon={ChatPlus}
           aria-label="Add to chat"
           onClick={() => {
-            reportFailure(addToChat());
+            reportFailure(
+              attachment().then((added) => {
+                onAddToChat(...added);
+              }),
+            );
           }}
         >
           {frame === 'pane' ? undefined : 'Add to chat'}
@@ -224,8 +194,7 @@ export function DocStudioView({
             icon={Download}
             onSelect={() => {
               reportFailure(
-                session.flush().then((saved) => {
-                  if (!saved) throw new Error('Save this doc before downloading it.');
+                savedBefore('downloading it').then(() => {
                   triggerDownload(downloadUrl, `${name.replace(/\s+/g, '-')}.md`);
                 }),
               );

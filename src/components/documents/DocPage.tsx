@@ -62,41 +62,7 @@ export function DocPage({
         void session.flush();
       }}
     >
-      {doc.theirs && (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-elevated px-3 py-2"
-        >
-          <span className="text-body text-primary">
-            This doc was changed elsewhere while you edited it.
-          </span>
-          <div className="flex items-center gap-2">
-            <SegmentedControl
-              label="Version shown"
-              size="sm"
-              options={[
-                { value: 'mine', label: 'Yours' },
-                { value: 'theirs', label: 'Theirs' },
-              ]}
-              value={theirs ? 'theirs' : 'mine'}
-              onChange={(shown) => {
-                setShowsTheirs(shown === 'theirs');
-              }}
-            />
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                if (theirs) session.takeTheirs();
-                else session.keepMine();
-                setShowsTheirs(false);
-              }}
-            >
-              {theirs ? 'Keep theirs' : 'Keep yours'}
-            </Button>
-          </div>
-        </div>
-      )}
+      <DocConflict session={session} showsTheirs={theirs !== null} onShowTheirs={setShowsTheirs} />
       <div className="relative min-h-0 flex-1">
         {other && (
           <div className={SCROLLER_CLASS}>
@@ -180,6 +146,54 @@ export function DocPage({
         </div>
       </div>
       {selectionHost && createPortal(<DocSelectionBar editorRef={editorRef} />, selectionHost)}
+    </div>
+  );
+}
+
+/** Asks which copy to keep once a newer one was saved over the one being edited. */
+export function DocConflict({
+  session,
+  showsTheirs,
+  onShowTheirs,
+}: {
+  session: DocSession;
+  showsTheirs: boolean;
+  onShowTheirs: (shown: boolean) => void;
+}) {
+  if (!useDocState(session).theirs) return null;
+  return (
+    <div
+      role="alert"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-elevated px-3 py-2"
+    >
+      <span className="text-body text-primary">
+        This was changed elsewhere while you edited it.
+      </span>
+      <div className="flex items-center gap-2">
+        <SegmentedControl
+          label="Version shown"
+          size="sm"
+          options={[
+            { value: 'mine', label: 'Yours' },
+            { value: 'theirs', label: 'Theirs' },
+          ]}
+          value={showsTheirs ? 'theirs' : 'mine'}
+          onChange={(shown) => {
+            onShowTheirs(shown === 'theirs');
+          }}
+        />
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => {
+            if (showsTheirs) session.takeTheirs();
+            else session.keepMine();
+            onShowTheirs(false);
+          }}
+        >
+          {showsTheirs ? 'Keep theirs' : 'Keep yours'}
+        </Button>
+      </div>
     </div>
   );
 }
