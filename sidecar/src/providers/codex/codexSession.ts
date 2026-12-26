@@ -6,15 +6,16 @@ import { isDeepStrictEqual } from 'node:util';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
-import type {
-  Autonomy,
-  BotToolRole,
-  BotToolSet,
-  DesignSystemRef,
-  SessionPurpose,
-  SessionSummary,
-  ProviderMention,
-  SkillInfo,
+import {
+  isRecord,
+  type Autonomy,
+  type BotToolRole,
+  type BotToolSet,
+  type DesignSystemRef,
+  type SessionPurpose,
+  type SessionSummary,
+  type ProviderMention,
+  type SkillInfo,
 } from '@droidex/protocol';
 
 import type { ProviderInteractions } from '../interactions.js';
@@ -58,7 +59,6 @@ import { canApproveWorkspaceEdits } from './codexEditPermissions.js';
 import {
   CodexEventMapper,
   errorOf,
-  isObject,
   MAPPED_NOTIFICATIONS,
   mcpServerStatus,
   turnOf,
@@ -417,8 +417,7 @@ export class CodexSession implements ProviderSession {
         .request('thread/memoryMode/set', { threadId: this.threadId, mode: 'disabled' })
         .catch(() => undefined);
     }
-    this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
-    this.childThreads.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
+    this.publishModel();
     this.catalog ??= new CodexCatalog(this.client, [this.cwd]);
     // Never awaited: the limits only add detail to a later refusal.
     void this.usage.read().catch(() => undefined);
@@ -644,11 +643,7 @@ export class CodexSession implements ProviderSession {
       if (settings.fastMode !== undefined) model.fastMode = settings.fastMode;
       const previous = this.model;
       this.model = model;
-      this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
-      this.childThreads.setModel({
-        ...this.model,
-        modelId: this.model.modelId ?? this.threadModel,
-      });
+      this.publishModel();
       try {
         // Not swallowed: a turn Codex starts for a spoken request runs on what
         // the thread has, so a rejected write means the selection the chat shows
@@ -657,14 +652,16 @@ export class CodexSession implements ProviderSession {
       } catch (error) {
         this.model = previous;
         this.effortCleared = previousEffortCleared;
-        this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
-        this.childThreads.setModel({
-          ...this.model,
-          modelId: this.model.modelId ?? this.threadModel,
-        });
+        this.publishModel();
         throw error;
       }
     });
+  }
+
+  private publishModel(): void {
+    const model = { ...this.model, modelId: this.model.modelId ?? this.threadModel };
+    this.mapper.setModel(model);
+    this.childThreads.setModel(model);
   }
 
   private changeThreadSettings<T>(change: () => Promise<T>): Promise<T> {
@@ -857,7 +854,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private isForAnotherThread(params: unknown): boolean {
-    if (!this.threadId || !isObject(params)) return false;
+    if (!this.threadId || !isRecord(params)) return false;
     const { threadId } = params as { threadId?: unknown };
     return typeof threadId === 'string' && threadId !== this.threadId;
   }
@@ -947,7 +944,7 @@ export class CodexSession implements ProviderSession {
         // Typed and steered root prompts are already owned by the timeline.
         if (
           method === 'item/completed' &&
-          isObject(params) &&
+          isRecord(params) &&
           threadItem(params).type === 'userMessage'
         )
           return;
@@ -1005,7 +1002,7 @@ export class CodexSession implements ProviderSession {
       // A retrying error is a hiccup the turn recovers from on its own.
       if (failure.willRetry) return;
       const activeTurnId = this.turn ? this.turnId : this.delegatedTurnId;
-      if (isObject(params) && typeof params.turnId === 'string' && params.turnId !== activeTurnId)
+      if (isRecord(params) && typeof params.turnId === 'string' && params.turnId !== activeTurnId)
         return;
       // Resetting the queue must not let another steer reuse the failed turn.
       this.failedTurnId = activeTurnId;
@@ -1098,7 +1095,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private settleDeliveredSteer(params: unknown): void {
-    if (!isObject(params) || !isObject(params.item)) return;
+    if (!isRecord(params) || !isRecord(params.item)) return;
     const { type, clientId } = params.item;
     if (type !== 'userMessage' || typeof clientId !== 'string') return;
     const resolve = this.steers.get(clientId);

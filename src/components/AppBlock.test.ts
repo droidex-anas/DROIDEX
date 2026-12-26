@@ -239,23 +239,29 @@ test('a failed App renders a compact recovery surface instead of a blank canvas'
 test('the host accepts height updates only for the mounted app instance', () => {
   assert.equal(
     appBlockHeightFromMessage(
-      { type: 'droidex:app-height', instanceId: 'app-3', height: 420.4 },
+      { type: 'droidex:app-height', instanceId: 'app-3', bridgeToken: 'token', height: 420.4 },
       'app-3',
+      'token',
     ),
     421,
   );
   assert.equal(
     appBlockHeightFromMessage(
-      { type: 'droidex:app-height', instanceId: 'other', height: 420 },
+      { type: 'droidex:app-height', instanceId: 'other', bridgeToken: 'token', height: 420 },
       'app-3',
+      'token',
     ),
     undefined,
   );
   assert.equal(
-    appBlockHeightFromMessage({ type: 'other', instanceId: 'app-3', height: 420 }, 'app-3'),
+    appBlockHeightFromMessage(
+      { type: 'other', instanceId: 'app-3', bridgeToken: 'token', height: 420 },
+      'app-3',
+      'token',
+    ),
     undefined,
   );
-  assert.equal(appBlockHeightFromMessage(null, 'app-3'), undefined);
+  assert.equal(appBlockHeightFromMessage(null, 'app-3', 'token'), undefined);
   // A message without the initial document token is rejected.
   assert.equal(
     appBlockHeightFromMessage(
@@ -296,11 +302,13 @@ test('the math bridge accepts only bounded requests for the mounted App', () => 
       {
         type: 'droidex:render-math',
         instanceId: 'app-4',
+        bridgeToken: 'token',
         requestId: 'math-1',
         latex: String.raw`y = \beta_0 + \beta_1 x`,
         displayMode: true,
       },
       'app-4',
+      'token',
     ),
     {
       requestId: 'math-1',
@@ -313,11 +321,13 @@ test('the math bridge accepts only bounded requests for the mounted App', () => 
       {
         type: 'droidex:render-math',
         instanceId: 'other',
+        bridgeToken: 'token',
         requestId: 'math-1',
         latex: 'x',
         displayMode: false,
       },
       'app-4',
+      'token',
     ),
     undefined,
   );
@@ -326,11 +336,13 @@ test('the math bridge accepts only bounded requests for the mounted App', () => 
       {
         type: 'droidex:render-math',
         instanceId: 'app-4',
+        bridgeToken: 'token',
         requestId: 'math-1',
         latex: 'x'.repeat(20_001),
         displayMode: false,
       },
       'app-4',
+      'token',
     ),
     undefined,
   );

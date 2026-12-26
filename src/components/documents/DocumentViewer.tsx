@@ -5,40 +5,33 @@ import { useMemo, useRef } from 'react';
 import { Markdown } from '../Markdown';
 import { cn } from '../ui/cn';
 import {
-  DOC_FONT_CLASS,
-  DOC_WIDTH_CLASS,
   extractMarkdownHeadings,
-  useDocPreferences,
-  type MarkdownHeadingItem,
-} from './docPreferences';
+  headingElement,
+  type MarkdownHeading,
+} from '../../lib/markdownHeadings';
+import { DOC_FONT_CLASS, DOC_WIDTH_CLASS, useDocPreferences } from './docPreferences';
 import { DocumentViewControls } from './DocumentViewControls';
 
 interface DocumentViewerProps {
   markdown: string;
   notice?: string | null;
-  className?: string;
 }
 
-export function DocumentViewer({ markdown, notice, className }: DocumentViewerProps) {
+export function DocumentViewer({ markdown, notice }: DocumentViewerProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const { prefs, canZoomOut, canZoomIn, zoomOut, zoomIn, resetZoom, cycleWidth, cycleFontStyle } =
     useDocPreferences();
 
   const headings = useMemo(() => extractMarkdownHeadings(markdown), [markdown]);
 
-  const handleSelectHeading = (heading: MarkdownHeadingItem) => {
+  const handleSelectHeading = (heading: MarkdownHeading) => {
     const container = scrollerRef.current;
-    if (!container || !heading.slug) return;
-    const escaped =
-      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-        ? CSS.escape(heading.slug)
-        : heading.slug.replace(/"/g, '\\"');
-    const target = container.querySelector<HTMLElement>(`[id="${escaped}"]`);
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!container) return;
+    headingElement(container, heading)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (
-    <div className={cn('flex h-full min-h-0 flex-col bg-bg', className)}>
+    <div className="flex h-full min-h-0 flex-col bg-bg">
       <div className="flex h-10 shrink-0 select-none items-center justify-between gap-2 bg-bg/90 px-3 [container-type:inline-size] frosted">
         <DocumentViewControls
           scale={prefs.scale}
@@ -53,8 +46,6 @@ export function DocumentViewer({ markdown, notice, className }: DocumentViewerPr
           onCycleFontStyle={cycleFontStyle}
           headings={headings}
           onSelectHeading={handleSelectHeading}
-          showOutline
-          showFontStyle
           tooltipPlacement="bottom"
         />
         {headings.length > 0 && (

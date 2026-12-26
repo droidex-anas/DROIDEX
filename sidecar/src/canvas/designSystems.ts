@@ -11,12 +11,14 @@ import {
   type DesignSystemRef,
   type DesignSystemVersionRef,
   type SavedBy,
+  DOCUMENT_LIMITS,
 } from '@droidex/protocol';
 import {
   coverSchema,
   designSystemProvenanceSchema,
   savedBySchema,
   swatchesSchema,
+  documentSectionsSchema,
 } from '@droidex/protocol/wire';
 import { readdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -28,8 +30,6 @@ import { DROIDEX_KIT } from './presets/droidexKit.js';
 import { announceDesignSystemChange } from './designSystemChanges.js';
 import { convertLegacyVersion, legacySummary } from './designSystemConversion.js';
 import {
-  DOCUMENT_LIMITS,
-  documentSectionsSchema,
   kitModes,
   largestNote,
   withNoteAuthors,
@@ -434,7 +434,7 @@ function documentHeader(
   };
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

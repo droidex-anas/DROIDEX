@@ -5,42 +5,53 @@ import { pushEscapeLayer } from './ui/escapeStack';
 import { wrapTabFocus } from '../lib/focusTrap';
 import { Button } from './ui/Button';
 import { SpecRenderer } from './SpecRenderer';
-import { SpecOutline, useSpecOutline } from './SpecOutline';
+import { SpecOutline } from './SpecOutline';
+import {
+  extractMarkdownHeadings,
+  headingElement,
+  type MarkdownHeading,
+} from '../lib/markdownHeadings';
 import { EASE_SMOOTH_OUT } from '../lib/motion';
 
 // Dialog motion (docs/design-system/feel.md): 180ms smooth-out in, 120ms
 // ease-in out.
 
-function useActiveHeading(scrollRef: React.RefObject<HTMLDivElement | null>, headingIds: string[]) {
-  const [activeId, setActiveId] = useState<string | null>(null);
+function useActiveHeading(
+  scrollRef: React.RefObject<HTMLDivElement | null>,
+  outline: MarkdownHeading[],
+) {
+  const [activeLine, setActiveLine] = useState<number | null>(null);
 
   useEffect(() => {
     const container = scrollRef.current;
-    if (!container || headingIds.length === 0) return;
+    if (!container || outline.length === 0) return;
 
+    const lines = new Map<Element, number>();
     const observer = new IntersectionObserver(
       (entries) => {
         const visible = entries
           .filter((e) => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible.length > 0) {
-          setActiveId(visible[0].target.id);
+          setActiveLine(lines.get(visible[0].target) ?? null);
         }
       },
       { root: container, rootMargin: '-80px 0px -70% 0px', threshold: 0 },
     );
 
-    headingIds.forEach((id) => {
-      const el = container.querySelector(`#${CSS.escape(id)}`);
-      if (el) observer.observe(el);
-    });
+    for (const heading of outline) {
+      const el = headingElement(container, heading);
+      if (!el) continue;
+      lines.set(el, heading.line);
+      observer.observe(el);
+    }
 
     return () => {
       observer.disconnect();
     };
-  }, [scrollRef, headingIds]);
+  }, [scrollRef, outline]);
 
-  return activeId;
+  return activeLine;
 }
 
 export function SpecModal({
@@ -64,15 +75,14 @@ export function SpecModal({
   const hidden = reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 };
   const shown = reduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 };
 
-  const outline = useSpecOutline(open ? content : '');
-  const headingIds = useMemo(() => outline.map((h) => h.id), [outline]);
-  const activeId = useActiveHeading(scrollRef, headingIds);
+  const outline = useMemo(() => extractMarkdownHeadings(open ? content : ''), [open, content]);
+  const activeLine = useActiveHeading(scrollRef, outline);
 
   const scrollTo = useCallback(
-    (id: string) => {
+    (heading: MarkdownHeading) => {
       const container = scrollRef.current;
       if (!container) return;
-      const el = container.querySelector(`#${CSS.escape(id)}`);
+      const el = headingElement(container, heading);
       if (el) {
         // 'instant' also overrides the container's CSS smooth scrolling.
         el.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'start' });
@@ -177,7 +187,7 @@ export function SpecModal({
               {/* Outline */}
               <SpecOutline
                 headings={outline}
-                activeId={activeId}
+                activeLine={activeLine}
                 onSelect={scrollTo}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}

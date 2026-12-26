@@ -5,7 +5,6 @@ import {
   MAX_BUILD_DIAGNOSTICS,
   MAX_KIT_CAPTURE_BASE64_LENGTH,
   MAX_TILE_BASE64_LENGTH,
-  utf8ByteLength,
 } from '../constants.js';
 import {
   appSessionIdSchema,
@@ -200,29 +199,6 @@ export const revisionSummarySchema = z.discriminatedUnion('state', [
   }),
 ]);
 
-const diffFileSchema = z.object({
-  path: boundedStr(CANVAS_LIMITS.maxSourcePathLength),
-  diff: z.string().max(CANVAS_LIMITS.maxRevisionDiffBytes),
-  truncated: z.boolean(),
-  kind: z.enum(['added', 'removed', 'modified']),
-});
-
-export const revisionDiffSchema = z.object({
-  from: wireId,
-  to: wireId,
-  files: z
-    .array(diffFileSchema)
-    .max(CANVAS_LIMITS.maxSourceFilesPerDesign * 2)
-    .refine((files) => {
-      let bytes = 0;
-      for (const file of files) {
-        bytes += utf8ByteLength(file.diff);
-        if (bytes > CANVAS_LIMITS.maxRevisionDiffBytes) return false;
-      }
-      return true;
-    }),
-});
-
 export const editTokenSchema = z.union([
   z.object({ name: tokenNameSchema, value: tokenValueSchema }).strict(),
   z.object({ name: tokenNameSchema, light: tokenValueSchema, dark: tokenValueSchema }).strict(),
@@ -281,7 +257,6 @@ export const canvasReplySchema = z.discriminatedUnion('kind', [
     kind: z.literal('revisions'),
     revisions: z.array(revisionSummarySchema).max(CANVAS_LIMITS.maxRevisionPageSize),
   }),
-  z.object({ kind: z.literal('revisionDiff'), diff: revisionDiffSchema }),
   z.object({ kind: z.literal('designSystems'), systems: z.array(kitSummarySchema) }),
   z.object({ kind: z.literal('designSystem'), system: kitDocumentSchema }),
   z.object({ kind: z.literal('designSystemVersionContent'), content: kitVersionContentSchema }),

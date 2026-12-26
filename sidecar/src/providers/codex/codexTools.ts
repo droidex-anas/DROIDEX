@@ -6,6 +6,7 @@ import {
   automationToolDisplayTitle,
 } from '../../automations/permissionPolicy.js';
 import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
+import { errMsg } from '../../errors.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
 import { toolInputFailure } from '../../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
@@ -185,7 +186,7 @@ export class CodexToolBridge {
         return reply(toolInputFailure(error, call.arguments), false);
       if (entry.serverName === CANVAS_MCP_SERVER_NAME && error instanceof z.ZodError)
         return reply(canvasToolFailure(error), false);
-      return reply(`Invalid tool arguments: ${message(error)}`, false);
+      return reply(`Invalid tool arguments: ${errMsg(error)}`, false);
     }
   }
 }
@@ -230,14 +231,10 @@ async function run(tool: DroidTool, input: Record<string, unknown>): Promise<Too
     }
     return { contentItems, success: result.isError !== true };
   } catch (error) {
-    return reply(message(error), false);
+    return reply(errMsg(error), false);
   }
 }
 
 function reply(text: string, success: boolean): ToolReply {
   return { contentItems: [{ type: 'inputText', text }], success };
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

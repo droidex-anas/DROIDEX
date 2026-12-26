@@ -1,5 +1,6 @@
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { identity } from './DroidSettingsFile.js';
 import { isPathInside } from './isPathInside.js';
 
 const SETTINGS_SUFFIX = '.settings.json';
@@ -61,14 +62,10 @@ export async function readDroidSettingsDirectoryPage(
   return { nextDirectory, files, moreFiles };
 }
 
-export async function safeDroidSettingsDirectory(
+export async function safeDirectory(
   root: string,
   relativeDirectory: string,
 ): Promise<string | null> {
-  return await safeDirectory(root, relativeDirectory);
-}
-
-async function safeDirectory(root: string, relativeDirectory: string): Promise<string | null> {
   const candidate = join(root, relativeDirectory);
   const before = await lstat(candidate);
   if (!before.isDirectory() || before.isSymbolicLink()) return null;
@@ -112,8 +109,4 @@ function heapDown(heap: string[], start: number): void {
       index = largest;
     }
   }
-}
-
-function identity(stats: { dev: number | bigint; ino: number | bigint }): string {
-  return `${String(stats.dev)}:${String(stats.ino)}`;
 }

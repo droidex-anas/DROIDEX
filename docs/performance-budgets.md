@@ -27,8 +27,8 @@ npm run perf:canvas -- --runs 3
 
 `perf:compare` uses a git worktree of the baseline ref and this branch’s
 probes against that tree’s own production modules. Baseline probe output is
-cached in `sidecar/src/perf/baselines/origin-main.json` with the measured
-commit and the A/B metrics it covers. A SHA or metric-set mismatch is a stale
+cached on this machine, outside Git, with the measured commit and the A/B
+metrics it covers. A SHA or metric-set mismatch is a stale
 cache, not a silent reuse.
 
 For terminal output buffering only, create a baseline worktree and run the

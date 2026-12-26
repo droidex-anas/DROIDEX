@@ -1,6 +1,5 @@
-import { lazy, startTransition, Suspense, useState } from 'react';
-import { formatFileSize } from '../../lib/fileSize';
-import { lineCount, lineCountLabel } from '../../lib/pastedText';
+import { lazy, startTransition, Suspense, useMemo, useState } from 'react';
+import { lineCount, lineCountLabel, pastedTextSize } from '../../lib/pastedText';
 import { firstLine } from '../../lib/firstLine';
 import { ChipRemoveButton } from './ChipRemoveButton';
 import { CHIP_SURFACE } from './chipSurface';
@@ -25,9 +24,15 @@ export function PastedTextChip({
   onRemove?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const opening = firstLine(text);
-  // One endless line, such as minified code, is measured by its size.
-  const amount = lineCount(text) === 1 ? formatFileSize(text.length) : lineCountLabel(text);
+  // A paste can be megabytes, and the composer draws its chips on every key.
+  const { opening, amount } = useMemo(
+    () => ({
+      opening: firstLine(text),
+      // One endless line, such as minified code, is measured by its size.
+      amount: lineCount(text) === 1 ? pastedTextSize(text) : lineCountLabel(text),
+    }),
+    [text],
+  );
   return (
     <>
       <span className="group/chip relative block w-60 max-w-full shrink-0">

@@ -10,13 +10,13 @@ import {
 } from '../testing/canvasMcpSupport.js';
 import {
   CANVAS_PNG,
-  deferred,
   holdManifestWrite,
   noteDraft,
   observedFileSystem,
   pinScratchProfile,
   userScopeFor,
 } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { saveLibraryItem } from './canvasLibrary.js';
 import { canvasMcpInstructions, createCanvasMcpServer } from './canvasMcpServer.js';
 import { instrumentSource } from './sourceElements.js';

@@ -1,21 +1,18 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { McpServerConfigSchema, type McpServerConfig } from '@factory/droid-sdk';
 
 import { BrowserSessionManager } from '../browser/BrowserSessionManager.js';
 import { HistoryPersistence } from '../HistoryPersistence.js';
-import { SessionManager, type SessionManagerDependencies } from '../SessionManager.js';
 import { hotPathMetrics } from '../telemetry/hotPathMetrics.js';
 import { evaluateReplayGates } from './gates.js';
 import type { ReplayReport } from './report.js';
 import { ReplayFactoryRuntime } from './replayRuntime.js';
-import type { ReplayTickHelpers } from './runner.js';
+import { createPerfManager, runReplay, type ReplayTickHelpers } from './runner.js';
 import type { PerfScenarioSpec } from './scenario.js';
 import type { ServerEvent } from '@droidex/protocol';
-import { NO_PROVIDER_PROBES } from '../providers/providerProbes.js';
 
-export function sessionSwitchTick(spec: PerfScenarioSpec): (helpers: ReplayTickHelpers) => void {
+function sessionSwitchTick(spec: PerfScenarioSpec): (helpers: ReplayTickHelpers) => void {
   let remaining = spec.switchCount;
   let next = 0;
   return (helpers) => {
@@ -26,6 +23,14 @@ export function sessionSwitchTick(spec: PerfScenarioSpec): (helpers: ReplayTickH
     helpers.send({ type: 'session.loadHistory', appSessionId, limit: 40 });
     remaining -= 1;
   };
+}
+
+/** Runs a scenario the way its kind asks for. */
+export function runScenario(spec: PerfScenarioSpec): Promise<ReplayReport> {
+  if (spec.kind === 'soak') return runSoak(spec);
+  if (spec.kind === 'session-switch')
+    return runReplay({ spec, onWaitTick: sessionSwitchTick(spec) });
+  return runReplay({ spec });
 }
 
 export async function runSoak(spec: PerfScenarioSpec): Promise<ReplayReport> {
@@ -44,39 +49,9 @@ export async function runSoak(spec: PerfScenarioSpec): Promise<ReplayReport> {
   const browsers = new BrowserSessionManager({
     emit: () => undefined,
   });
-  const dependencies: SessionManagerDependencies = {
-    runtime,
-    history,
-    browsers,
-    createLocalMcpResource: () => stubMcpResource(),
-    mcpConfiguration: {
-      add: () => Promise.resolve(),
-      remove: () => Promise.resolve(),
-    },
-    loadConfiguredMcpServers: () => [],
-    nextChildSessionId: (() => {
-      let sequence = 0;
-      return () => `soak-child-${String(++sequence)}`;
-    })(),
-    streamingCoalesceMs: spec.coalesceMs,
-  };
-  const manager = new SessionManager(
-    (event) => {
-      events.push(event);
-    },
-    {
-      dependencies,
-      providerProbes: NO_PROVIDER_PROBES,
-      initialModels: [
-        {
-          id: 'model-default',
-          displayName: 'Default',
-          isCustom: false,
-          maxContextTokens: 1_000_000,
-        },
-      ],
-    },
-  );
+  const manager = createPerfManager(runtime, history, browsers, spec.coalesceMs, (event) => {
+    events.push(event);
+  });
   hotPathMetrics.reset();
   hotPathMetrics.enable();
   hotPathMetrics.enableEventLoop();
@@ -140,16 +115,4 @@ export async function runSoak(spec: PerfScenarioSpec): Promise<ReplayReport> {
     else process.env.HOME = previousHome;
     rmSync(home, { recursive: true, force: true });
   }
-}
-
-function stubMcpResource(): { start(): Promise<McpServerConfig>; close(): Promise<void> } {
-  const config = McpServerConfigSchema.parse({
-    type: 'http',
-    name: 'perf-soak-stub',
-    url: 'http://127.0.0.1/soak',
-  });
-  return {
-    start: () => Promise.resolve(config),
-    close: () => Promise.resolve(),
-  };
 }

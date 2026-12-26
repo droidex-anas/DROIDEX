@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useStoreApi } from '../hooks/useStore';
 import { Trash } from '@droidex/icons';
 import { worktreeName } from '../lib/git';
@@ -33,23 +33,20 @@ export function WorktreeCleanupControls({
   const [scanning, setScanning] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [candidates, setCandidates] = useState<TemporaryWorktreeCandidate[] | null>(null);
-  const scanRequest = useRef(0);
 
   const scan = async () => {
     if (scanning || removing || disabled) return;
-    const requestId = ++scanRequest.current;
     setScanning(true);
     try {
       const temporary = temporaryWorktreeCandidates(repositories, getSessionCwds());
       const safe = await safeTemporaryWorktrees(temporary);
-      if (requestId !== scanRequest.current) return;
       if (safe.length === 0) {
         toast.info('No finished temporary worktrees to clean up.');
         return;
       }
       setCandidates(safe);
     } finally {
-      if (requestId === scanRequest.current) setScanning(false);
+      setScanning(false);
     }
   };
 

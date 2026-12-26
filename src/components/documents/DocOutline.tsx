@@ -2,7 +2,7 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { cn } from '../ui/cn';
 import { Popover } from '../ui/Popover';
 import { Tooltip } from '../ui/Tooltip';
-import { extractMarkdownHeadings } from './docPreferences';
+import { extractMarkdownHeadings } from '../../lib/markdownHeadings';
 import { HeadingList } from './HeadingList';
 
 const MAX_MARKS = 8;
