@@ -23,7 +23,6 @@ import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
 import { harnessNames } from './providers/providerKind.js';
 import { mcpHarnesses, type Harnesses } from './providers/mcpHarnesses.js';
 import {
-  addressOf,
   definitionsOf,
   estimateTokens,
   type HarnessMcp,
@@ -80,8 +79,11 @@ export class McpOverview {
     ]);
   }
 
-  /** Resolve private addresses only from the definition the user selected. */
-  withAddresses(targets: readonly McpSwitchTarget[], cwd: string | undefined): SwitchedOffServer[] {
+  /** Validate each switch against the current catalog and its owning source. */
+  resolveTargets(
+    targets: readonly McpSwitchTarget[],
+    cwd: string | undefined,
+  ): SwitchedOffServer[] {
     const rows = [...this.found.values()].flat();
     return targets.map((target) => {
       const { owner, harness, name, plugin, project } = target;
@@ -101,7 +103,6 @@ export class McpOverview {
         row.server.status === 'disabled'
       )
         throw new Error('This server changed. Refresh MCP servers and try again.');
-      const url = addressOf(row.server.url);
       const newChatsOnly = owner === 'droidex' && this.harnesses?.[harness].ownNewChatsOnly;
       return {
         owner,
@@ -110,7 +111,6 @@ export class McpOverview {
         ...(newChatsOnly ? { newChatsOnly } : {}),
         ...(project ? { project } : {}),
         ...(plugin ? { plugin } : {}),
-        ...(url ? { url } : {}),
       };
     });
   }

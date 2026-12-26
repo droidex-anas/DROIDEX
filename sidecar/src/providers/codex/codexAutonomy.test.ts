@@ -658,6 +658,49 @@ test('Codex contains a downgrade during turn start and closes if interruption fa
   }
 });
 
+test('voice starts on a replacement after listing voices, unless hung up during admission', async () => {
+  const open = async () => {
+    const { client } = fakeClient((method) => {
+      if (method === 'thread/start') return { thread: { id: 'thread-1' }, model: 'model' };
+      if (method === 'thread/realtime/listVoices') return { voices: {} };
+    });
+    const session = codexSession(client, 'app-1');
+    await session.open();
+    return session;
+  };
+  const original = await open();
+  const replacement = await open();
+  let current = original;
+  const relay = new SessionVoice({
+    liveSession: () => current,
+    ensureRunning: async (id) => {
+      await relay.closeSession(id);
+      current = replacement;
+      return current;
+    },
+    emit: (event) => {
+      if (event.type === 'voice.error') assert.fail(event.message);
+    },
+    appendTranscript: () => undefined,
+    liveChanged: () => undefined,
+    userSpoke: () => undefined,
+  });
+  const start = (attempt: string) =>
+    relay.handle({ type: 'voice.start', appSessionId: 'app-1', sdp: 'offer', attempt });
+  try {
+    await relay.handle({ type: 'voice.voices', appSessionId: 'app-1' });
+    await start('first');
+    assert.equal(replacement.voice.isLive(), true);
+    const pending = start('second');
+    await relay.handle({ type: 'voice.stop', appSessionId: 'app-1' });
+    await pending;
+    assert.equal(replacement.voice.isLive(), false);
+  } finally {
+    await original.close();
+    await replacement.close();
+  }
+});
+
 test('closing a Codex voice session proceeds when its stop misses the deadline', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(console, 'warn', () => undefined);

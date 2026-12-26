@@ -216,14 +216,16 @@ Code, Devin and OpenCode. The top switch covers all the places that load that
 definition and any other verified matches for its connection. Only the sidecar
 compares connection details. Matching labels alone never link two switches.
 Switching leaves harness configuration files unchanged. Add and Remove are
-separate actions. Remove applies only to user-defined Droid servers.
+separate actions. Remove applies only to user-defined Droid servers. Every shared
+remote server offers Sign in, because the page does not connect to find out
+whether one needs it.
 
 A server that is off does not start in a DROIDEX chat, and the model gets none
 of its tools, its name or its instructions:
 
 | Harness | How a chat goes without a server |
 | --- | --- |
-| Claude Code | `deniedMcpServers` in the chat's settings, by name and by address, since Claude Code loads a second server at the same address once the first is denied |
+| Claude Code | `deniedMcpServers` in the chat's settings, by exact server name. Another server at the same address, such as one from a plugin or the account, is separate and can still load |
 | Codex | `enabled: false` in the thread's config; `features.apps` for the ChatGPT apps |
 | Droid | a settings file of DROIDEX's own, passed for the one session |
 | OpenCode | a disabled entry in the config passed to its server |
@@ -234,8 +236,9 @@ its Project tools and Bot its whole set. Without the Library a chat gets no
 memory header, and without Canvas no design system note.
 
 A change applies to new chats. The page counts open chats still using their
-old servers. Restart schedules them to reopen with their history on the next
-typed or spoken turn. They stay in the count until they reopen. Codex keeps
+old servers. A project's server only counts chats in that folder or below it.
+Restart schedules them to reopen with their history on the next typed or spoken
+turn. They stay in the count until they reopen. Codex keeps
 DROIDEX's original tool declarations on resume, so changing these tools only
 affects new Codex chats and does not schedule a restart.
 

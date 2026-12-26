@@ -3447,3 +3447,32 @@ test('marking chats for restart keeps them behind until voice opens the replacem
     await h.lifecycle.closeAll();
   }
 });
+
+test('project switches only schedule restarts in the project and its subfolders', async () => {
+  const h = createHarness([
+    summary('root', 'p1', { cwd: '/repo' }),
+    summary('child', 'p2', { cwd: '/repo/src' }),
+    summary('sibling', 'p3', { cwd: '/repo-other' }),
+  ]);
+  const target = { owner: 'shared', harness: 'droid', project: '/repo', name: 'db' } as const;
+  try {
+    for (const [chat, provider] of [
+      ['root', 'p1'],
+      ['child', 'p2'],
+      ['sibling', 'p3'],
+    ]) {
+      queueLoad(h, provider);
+      await h.lifecycle.resume(chat);
+    }
+    await mcpSwitches.set([target], false);
+    const chats = mcpSwitches.chats;
+    assert.ok(chats);
+    chats.restartBehind();
+    assert.deepEqual(chats.behind(), { chatsBehind: 2, chatsPendingRestart: 2 });
+    const sibling = requireLive(h, 'sibling');
+    assert.equal(await h.lifecycle.prepareTurn('sibling'), sibling);
+  } finally {
+    await mcpSwitches.set([target], true);
+    await h.lifecycle.closeAll();
+  }
+});

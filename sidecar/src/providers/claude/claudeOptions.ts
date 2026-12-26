@@ -154,24 +154,20 @@ export function sessionOptions(
 /**
  * The servers of the user's own Claude Code settings this chat goes without: the
  * ones an agent outside DROIDEX reaches it through, and the ones switched off.
- * Claude hides a second server at the same address, so an address is denied as
- * well, unless a server this chat was given lives there.
+ * A server this chat was given replaces the user's own one of the same name. Only
+ * the name is denied, because separate servers and accounts can share an address.
  */
 function deniedServers(
   given: ClaudeSessionInput['mcpServers'],
   cwd: string,
 ): NonNullable<Settings['deniedMcpServers']> {
-  const isGiven = (url: string) =>
-    Object.values(given).some((server) => 'url' in server && server.url.startsWith(url));
   return [
     { serverName: OUTSIDE_SECRETS_SERVER },
     { serverName: OUTSIDE_CHATS_SERVER },
     ...mcpSwitches
       .offFor('claude', () => claudeServers(cwd))
-      .flatMap(({ name, url }) => [
-        ...(Object.hasOwn(given, name) ? [] : [{ serverName: name }]),
-        ...(url && !isGiven(url) ? [{ serverUrl: `${url}*` }] : []),
-      ]),
+      .filter(({ name }) => !Object.hasOwn(given, name))
+      .map(({ name }) => ({ serverName: name })),
   ];
 }
 

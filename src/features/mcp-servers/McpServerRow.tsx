@@ -202,6 +202,7 @@ function Details({
   const places = everywhere(servers, server);
   // Added through DROIDEX, or with Droid's own command: the same file either way.
   const isAdded = server.owner === 'shared';
+  const canSignIn = isAdded && (server.serverType === 'http' || server.serverType === 'sse');
   const canRemove =
     isAdded && server.source === 'user' && !server.isManaged && server.status !== 'failed';
   const label = serverLabel(server);
@@ -244,9 +245,9 @@ function Details({
           {server.tools.map(({ name }) => name).join(', ')}
         </p>
       )}
-      {(canRemove || (isAdded && server.requiresAuth)) && (
+      {(canRemove || canSignIn) && (
         <div className="flex flex-wrap gap-2">
-          {server.requiresAuth && (
+          {canSignIn && (
             <Button
               size="sm"
               onClick={() => {

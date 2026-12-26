@@ -10,6 +10,7 @@ import { withoutSwitchedOff } from './chatMcpServers.js';
 import { McpServerStatus, McpServerType, SettingsLevel } from '@factory/droid-sdk';
 
 import { McpSettings } from './McpSettings.js';
+import { sessionOptions } from './providers/claude/claudeOptions.js';
 import type { ServerEvent } from '@droidex/protocol';
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 
@@ -107,6 +108,7 @@ exit 1
   );
   const request = { cwd, requestId: 'overview' };
   const target = { owner: 'shared', harness: 'claude', project: cwd, name: 'db' } as const;
+  const ownTarget = { owner: 'claude', harness: 'claude', name: 'db' } as const;
   await settings.handle({ ...request, type: 'mcp.list', overview: true });
   try {
     await settings.handle({ ...request, type: 'mcp.toggle', targets: [target], enabled: false });
@@ -125,7 +127,7 @@ exit 1
     assert.equal(native.connectionId, find('another', 'opencode')?.connectionId);
     assert.equal(native.loads?.[0]?.enabled, true);
     assert.equal(find('db', 'shared')?.source, 'project');
-    assert.equal(mcpSwitches.sharedOff('claude')[0]?.url, 'https://shared.example/db');
+    assert.deepEqual(mcpSwitches.sharedOff('claude'), [target]);
     assert.deepEqual(mcpSwitches.offFor('claude'), []);
     const chat = await withoutSwitchedOff(
       { configs: loadFactoryMcpServers(cwd), servers: [] },
@@ -134,10 +136,40 @@ exit 1
       cwd,
     );
     assert.deepEqual(chat.configs, []);
+    // An address here would also deny other servers and accounts that share it.
+    await settings.handle({ ...request, type: 'mcp.toggle', targets: [ownTarget], enabled: false });
+    assert.deepEqual(claudeDenies(cwd), ['droidex-secrets', 'droidex-chats', 'db']);
     await settings.handle({ ...request, type: 'mcp.remove', serverName: 'db' });
     const removal = events.at(-1);
     assert.ok(removal?.type === 'mcp.error' && /user settings/.test(removal.message));
   } finally {
-    await mcpSwitches.set([target], true);
+    await mcpSwitches.set([target, ownTarget], true);
   }
 });
+
+/** The names a Claude Code chat denies, or the whole rule where it is not by name. */
+function claudeDenies(cwd: string): unknown[] {
+  const { settings } = sessionOptions(
+    {
+      appSessionId: 'app',
+      executable: '/unused',
+      cwd,
+      autonomy: 'high',
+      interactionMode: 'auto',
+      models: [],
+      mcpServers: {},
+      interactions: {
+        requestApproval: async () => 'cancel',
+        requestQuestion: async () => ({ cancelled: true, answers: [] }),
+        isActive: () => true,
+        cancelPending: () => undefined,
+      },
+    },
+    new AbortController(),
+    () => false,
+    () => undefined,
+    () => 'high',
+  );
+  assert.ok(typeof settings === 'object');
+  return (settings.deniedMcpServers ?? []).map((rule) => rule.serverName ?? rule);
+}

@@ -1,19 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { PROVIDER_KINDS, type McpSwitchTarget, type ProviderKind } from '@droidex/protocol';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 
 import { droidexUserDataDir } from './droidexPaths.js';
+import { isPathInside } from './usage/isPathInside.js';
 import { writeFileAtomically } from './projects/atomicWrite.js';
 
 /** A server switched off in one harness's DROIDEX chats. */
 export interface SwitchedOffServer extends McpSwitchTarget {
-  /**
-   * The address without its query, for a harness that hides a second server at
-   * the same address: with only the first turned off by name, it would load the other.
-   */
-  url?: string;
   newChatsOnly?: boolean;
 }
 
@@ -36,7 +32,6 @@ const storeSchema = z.object({
       harness: z.enum(PROVIDER_KINDS),
       name: z.string().min(1),
       plugin: z.string().optional(),
-      url: z.string().optional(),
     }),
   ),
 });
@@ -56,7 +51,7 @@ const sameTarget = (a: McpSwitchTarget, b: McpSwitchTarget) =>
 class McpSwitches {
   private entries?: SwitchedOffServer[];
   private writes: Promise<void> = Promise.resolve();
-  private readonly changes = new Map<ProviderKind, number>();
+  private readonly changes = new Map<ProviderKind, Map<string | undefined, number>>();
   /** What the settings page needs of the running chats, once their lifecycle is up. */
   chats?: OpenChats;
 
@@ -82,15 +77,19 @@ class McpSwitches {
   }
 
   async set(targets: readonly SwitchedOffServer[], enabled: boolean): Promise<void> {
+    const changed = targets.filter((target) => this.isOff(target) === enabled);
+    if (!changed.length) return;
     const rest = this.load().filter(
-      (entry) => !targets.some((target) => sameTarget(entry, target)),
+      (entry) => !changed.some((target) => sameTarget(entry, target)),
     );
-    const next = enabled ? rest : [...rest, ...targets];
+    const next = enabled ? rest : [...rest, ...changed];
     this.entries = next;
-    for (const harness of new Set(
-      targets.filter((target) => !target.newChatsOnly).map((target) => target.harness),
-    ))
-      this.changes.set(harness, this.changesTo(harness) + 1);
+    for (const { harness, project, newChatsOnly } of changed) {
+      if (newChatsOnly) continue;
+      const revisions = this.changes.get(harness) ?? new Map<string | undefined, number>();
+      revisions.set(project, (revisions.get(project) ?? 0) + 1);
+      this.changes.set(harness, revisions);
+    }
     const write = this.writes.then(() =>
       writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2)),
     );
@@ -98,9 +97,15 @@ class McpSwitches {
     await write;
   }
 
-  /** Counts the changes to a harness, so a chat can tell it opened before the last one. */
-  changesTo(harness: ProviderKind): number {
-    return this.changes.get(harness) ?? 0;
+  /** A chat inherits global switches and those in its working directory and ancestors. */
+  changesTo(harness: ProviderKind, cwd: string | undefined): number {
+    const folder = cwd && resolve(cwd);
+    let count = 0;
+    for (const [project, revision] of this.changes.get(harness) ?? []) {
+      if (project === undefined || project === folder || (folder && isPathInside(project, folder)))
+        count += revision;
+    }
+    return count;
   }
 
   private load(): SwitchedOffServer[] {

@@ -455,7 +455,7 @@ export class SessionLifecycle {
         ({ summary, mcpChange }) =>
           !summary.botTools &&
           mcpChange !== undefined &&
-          mcpChange < mcpSwitches.changesTo(requireProviderKind(summary.provider)),
+          mcpChange < mcpSwitches.changesTo(requireProviderKind(summary.provider), summary.cwd),
       );
   }
 
@@ -464,7 +464,7 @@ export class SessionLifecycle {
     kind: ProviderKind,
     cwd: string | undefined,
   ): Promise<StartedLocalMcpResources> {
-    const mcpChange = mcpSwitches.changesTo(kind);
+    const mcpChange = mcpSwitches.changesTo(kind, cwd);
     const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
     return { ...(await withoutSwitchedOff(mcp, kind, ref.purpose, cwd)), mcpChange };
   }

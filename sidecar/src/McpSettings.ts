@@ -51,7 +51,7 @@ export class McpSettings {
       if (command.type === 'mcp.toggle') {
         const { targets, enabled, restartOpenChats } = command;
         if (targets.length)
-          await mcpSwitches.set(this.overview.withAddresses(targets, cwd), enabled);
+          await mcpSwitches.set(this.overview.resolveTargets(targets, cwd), enabled);
         if (restartOpenChats) mcpSwitches.chats?.restartBehind();
         await this.overview.list(requestId, cwd);
         return;

@@ -54,44 +54,42 @@ interface VoiceConversation {
 export class SessionVoice {
   private readonly subscriptions = new Map<string, VoiceSubscription>();
   private readonly conversations = new Map<string, VoiceConversation>();
-  // The chats a conversation is wanted on. A start that is still opening reads
-  // this after every await, so a hang-up in between is honoured.
-  private readonly wanted = new Set<string>();
+  // Admission can close the previous subscription. Only a newer request or a
+  // hang-up cancels a start that has not yet reached its provider.
+  private readonly pendingStarts = new Map<
+    string,
+    Extract<VoiceCommand, { type: 'voice.start' }>
+  >();
 
   constructor(private readonly d: SessionVoiceDependencies) {}
 
   async handle(cmd: VoiceCommand): Promise<void> {
-    if (cmd.type === 'voice.start') this.wanted.add(cmd.appSessionId);
-    if (cmd.type === 'voice.stop') this.wanted.delete(cmd.appSessionId);
+    const { appSessionId } = cmd;
     try {
-      if (cmd.type === 'voice.start') {
-        // The chat has to be running before it can be talked to, and idle
-        // retirement may have released it. Resuming takes long enough for the
-        // user to change their mind, so what they want now is what decides.
-        const captured = await this.d.ensureRunning(cmd.appSessionId);
-        if (!this.wanted.has(cmd.appSessionId)) return;
-        if (!captured || this.d.liveSession(cmd.appSessionId) !== captured || captured.isClosed)
-          throw new Error('The chat closed or changed while voice was starting. Try again.');
-      }
-      const voice = this.voiceFor(cmd.appSessionId);
       switch (cmd.type) {
-        case 'voice.start':
-          this.conversations.set(cmd.appSessionId, { open: new Map(), lastFinal: new Map() });
+        case 'voice.start': {
+          this.pendingStarts.set(appSessionId, cmd);
+          const session = await this.d.ensureRunning(appSessionId);
+          if (this.pendingStarts.get(appSessionId) !== cmd) return;
+          if (!session || this.d.liveSession(appSessionId) !== session || session.isClosed)
+            throw new Error('The chat closed or changed while voice was starting. Try again.');
+          this.pendingStarts.delete(appSessionId);
+          const voice = this.voiceFor(appSessionId);
+          this.conversations.set(appSessionId, { open: new Map(), lastFinal: new Map() });
           await voice.start({
             sdp: cmd.sdp,
             attempt: cmd.attempt,
             voice: cmd.voice,
             narration: cmd.narration,
           });
-          // Hung up while it was opening: the conversation exists now, so it
-          // is closed rather than left with nobody holding it.
-          if (!this.wanted.has(cmd.appSessionId)) await voice.stop();
           return;
+        }
         case 'voice.stop':
-          await voice.stop();
+          this.pendingStarts.delete(appSessionId);
+          if (this.d.liveSession(appSessionId)) await this.voiceFor(appSessionId).stop();
           return;
         case 'voice.voices': {
-          const { voices, defaultVoice } = await voice.listVoices();
+          const { voices, defaultVoice } = await this.voiceFor(appSessionId).listVoices();
           this.d.emit({
             type: 'voice.voices',
             appSessionId: cmd.appSessionId,
@@ -102,7 +100,8 @@ export class SessionVoice {
         }
       }
     } catch (error) {
-      this.emitError(cmd.appSessionId, errMsg(error));
+      if (this.pendingStarts.get(appSessionId) === cmd) this.pendingStarts.delete(appSessionId);
+      this.emitError(appSessionId, errMsg(error));
       if (cmd.type === 'voice.start') throw error;
     }
   }
@@ -121,7 +120,6 @@ export class SessionVoice {
     if (!subscription) return;
     this.subscriptions.delete(appSessionId);
     this.conversations.delete(appSessionId);
-    this.wanted.delete(appSessionId);
     subscription.unsubscribe();
     const wasLive = subscription.session.voice?.isLive() ?? false;
     try {
