@@ -618,6 +618,14 @@
   max-width: 44rem;
   margin-inline: auto;
 }
+.bot-sheet-grip > span {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+@media (hover: hover) {
+  .bot-sheet-grip:hover > span {
+    background: color-mix(in srgb, var(--text) 40%, transparent);
+  }
+}
 .bot-measure,
 .bot-gutter {
   padding-inline: var(--bot-gutter);

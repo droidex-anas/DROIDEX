@@ -131,9 +131,9 @@ function Sheet({ reading }: { reading: Reading }) {
                   // Letting go of a drag clicks it too, with the sheet still on its way.
                   if (above.get() === REST[rest]) settle(rest === 'tall' ? 'half' : 'tall');
                 }}
-                className="group absolute inset-x-0 top-0 mx-auto flex h-control-sm w-24 cursor-grab justify-center rounded-md pt-2 active:cursor-grabbing"
+                className="bot-sheet-grip absolute inset-x-0 top-0 mx-auto flex h-control-sm w-24 cursor-grab justify-center rounded-md pt-2 active:cursor-grabbing"
               >
-                <span className="h-1 w-9 rounded-full bg-text/20 transition-colors duration-quick ease-out group-hover:bg-text/40" />
+                <span className="h-1 w-9 rounded-full transition-colors duration-quick ease-out" />
               </button>
             </motion.div>
             <div className="bot-gutter pointer-events-none relative flex items-center gap-3 pb-3 pt-6">
