@@ -10,6 +10,7 @@ import {
   type UsageWorkerValue,
   usageWorkerError,
 } from './UsageWorkerProtocol.js';
+import { asError } from '../errors.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -197,8 +198,4 @@ function defaultWorkerUrl(): URL {
     import.meta.url.endsWith('.ts') ? './usageWorkerLoader.mjs' : './usageWorker.mjs',
     import.meta.url,
   );
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

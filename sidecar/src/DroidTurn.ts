@@ -49,17 +49,9 @@ export function completeTurnFromParsed(
 export function completeTurnFromNotification(
   tracker: StreamStateTracker,
   raw: unknown,
-  expectedTurnId?: string,
 ): Extract<DroidStreamEvent, { type: 'result' }> | undefined {
   const completed = parseTurnCompleted(raw);
-  if (!completed) return undefined;
-  if (
-    expectedTurnId !== undefined &&
-    completed.turnId !== undefined &&
-    completed.turnId !== expectedTurnId
-  )
-    return undefined;
-  return completeTurnFromParsed(tracker, completed);
+  return completed && completeTurnFromParsed(tracker, completed);
 }
 
 // Returns the request IDs named by a queued_messages_discarded frame, or

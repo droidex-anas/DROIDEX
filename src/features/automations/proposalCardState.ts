@@ -1,4 +1,9 @@
-import type { TranscriptEvent, AutomationProposal, AutomationSchedule } from '@droidex/protocol';
+import {
+  isRecord,
+  type TranscriptEvent,
+  type AutomationProposal,
+  type AutomationSchedule,
+} from '@droidex/protocol';
 import { normalizeAutonomy } from '../../lib/autonomy';
 import { isReasoningEffort } from '../../lib/reasoningEffort';
 import { cronExpressionIssue, deviceTimeZone, isTimeZone, validTime } from './schedule';
@@ -147,10 +152,6 @@ function previewSchedule(value: unknown): AutomationSchedule | null {
     default:
       return null;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isEpochMs(value: unknown): value is number {

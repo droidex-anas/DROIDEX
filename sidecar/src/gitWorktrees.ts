@@ -83,7 +83,6 @@ export function sanitizeSegment(value: string): string {
     .normalize('NFKD')
     .toLowerCase()
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(new RegExp(`[${escapeRegExp(sep)}]+`, 'g'), '-')
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^[.-]+|[.-]+$/g, '')
     .replace(/-+/g, '-');
@@ -219,8 +218,4 @@ export async function removeManagedWorktree(target: string): Promise<void> {
   await git(main, ['worktree', 'remove', canonicalTarget]);
   await git(main, ['worktree', 'prune']);
   await rmdir(dirname(canonicalTarget)).catch(() => undefined);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

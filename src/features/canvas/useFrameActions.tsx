@@ -12,7 +12,7 @@ import { ExportToProjectDialog } from './ExportToProjectDialog';
 import type { HistoryClient } from './frameHistory';
 import type { FrameActions } from './FrameToolbar';
 import {
-  MAX_REVISION_PAGE_SIZE,
+  CANVAS_LIMITS,
   type CanvasFrame,
   type FrameRect,
   type RevisionRef,
@@ -50,7 +50,7 @@ export function useFrameActions(
   const history = useMemo(
     (): HistoryClient => ({
       listRevisions: (designId) =>
-        canvas.revisions.list(canvasId, designId, { limit: MAX_REVISION_PAGE_SIZE }),
+        canvas.revisions.list(canvasId, designId, { limit: CANVAS_LIMITS.maxRevisionPageSize }),
       switchRevision: (input) => canvas.revisions.switchTo(appSessionId, canvasId, input),
     }),
     [appSessionId, canvasId],

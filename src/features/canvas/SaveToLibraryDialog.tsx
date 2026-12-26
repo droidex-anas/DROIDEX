@@ -10,7 +10,7 @@ import { toast } from '../../lib/toast';
 import { canvasClient } from './canvasClient';
 import { canvasMessage, CanvasRequestError } from './client';
 import { frameTile, LIBRARY_THUMBNAIL_WIDTH_PX } from './frameTile';
-import { MAX_FRAME_NAME_LENGTH, type RevisionRef } from '@droidex/protocol';
+import { CANVAS_LIMITS, type RevisionRef } from '@droidex/protocol';
 
 export function SaveToLibraryDialog({
   canvasId,
@@ -73,7 +73,7 @@ export function SaveToLibraryDialog({
             <Input
               ref={nameRef}
               value={name}
-              maxLength={MAX_FRAME_NAME_LENGTH}
+              maxLength={CANVAS_LIMITS.maxFrameNameLength}
               disabled={pending}
               onChange={(event) => {
                 setName(event.target.value);
