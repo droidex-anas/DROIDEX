@@ -238,8 +238,8 @@ section.s { padding-block: 56px 8px; scroll-margin-top: 64px; }
 .trail > * { grid-area: 1 / 1; }
 .row-btn:hover .trail .meta, .row-btn:focus-within .trail .meta { opacity: 0; }
 .trail .meta { transition: opacity .12s; }
-.upd { margin-top: auto; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
-.upd .pillu { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--radius-full); background: var(--update); color: var(--on-update); font: 500 11px/16px var(--font-sans); letter-spacing: 0.06px; }
+.upd { margin-top: auto; display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 2px 0 var(--space-3); border-radius: var(--radius-md); background: var(--elevated); }
+.upd .btn { background: var(--update); color: var(--on-update); }
 @media (max-width: 1000px) { .app { grid-template-columns: 232px minmax(0, 1fr); } .app .ctx { display: none; } }
 @media (max-width: 640px) { .app { grid-template-columns: minmax(0, 1fr); height: 600px; } .app .side { display: none; } .app .feed, .composer { margin-inline: 0; } .app .feed { padding-inline: var(--space-4); } .composer { margin: 0 var(--space-3) var(--space-3); } }
 
@@ -443,7 +443,7 @@ footer { padding-block: 64px 40px; display: flex; align-items: center; gap: var(
         <div class="divider"></div>
         <div class="sec-h"><span>lumen</span><span class="num">1</span></div>
         <button class="row-btn hit" type="button"><span class="ico"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8c3.25 0 4.5 1.25 4.5 4.5v5c0 3.25-1.25 4.5-4.5 4.5h-.7L13 20.1c-.7.65-1.3.65-2 0L8.7 18H8c-3.25 0-4.5-1.25-4.5-4.5v-5C3.5 5.25 4.75 4 8 4Z"></path><path d="M8 9h8m-8 4h5"></path></svg></span><span class="lab">Release notes draft</span><span class="trail"><span class="meta">3d</span></span></button>
-        <div class="upd"><span class="pillu">Update ready</span><span class="cap">v1.4.1</span></div>
+        <div class="upd"><span>1.4.1 is ready</span><button class="btn sm" type="button">Restart to update</button></div>
       </aside>
 
       <div class="main">

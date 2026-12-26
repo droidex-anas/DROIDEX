@@ -111,7 +111,6 @@ export default {
       boxShadow: {
         sm: 'var(--shadow-sm)',
         lg: 'var(--shadow-lg)',
-        'focus-update': 'var(--shadow-focus-update)',
       },
       // The design-system type scale (docs/design-system/README.md "Type"):
       // one class sets size, line height, tracking and weight. All sizes and

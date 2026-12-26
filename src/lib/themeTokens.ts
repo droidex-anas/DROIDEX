@@ -31,7 +31,7 @@ const SKILL_COLORS = {
   light: '#1d4ed8',
 } as const;
 
-// The sidebar's update pill is a system signal, not chrome, so it keeps a fixed
+// The sidebar's update line is a system signal, not chrome, so it keeps a fixed
 // blue in both schemes the way the status colors do: a monochrome accent must
 // never tint "an update is waiting" into the surrounding UI.
 const UPDATE_COLORS = {
