@@ -7,21 +7,23 @@ import { COUNT_KEYS, completeSum, count } from './tokenCounts.js';
 import type { UsageEvent, UsageTokenCounts } from './types.js';
 
 const ADAPTER_NAME = 'droid-settings';
-const ADAPTER_VERSION = 2;
+const ADAPTER_VERSION = 3;
 const MAX_DATE_MS = 8_640_000_000_000_000;
 const AUDIT_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 
 class MalformedSettingsError extends Error {}
 
-interface FileState {
+interface FileVerification {
   contentHash: string;
   fileIdentity: string;
   fileSize: number;
   mtimeMs: number;
   verifiedAtMs: number;
-  generation: number;
-  rawBaselines: UsageTokenCounts;
-  totals: UsageTokenCounts;
+}
+
+interface FileState extends FileVerification {
+  mode: 'total' | 'byModel';
+  highWater: Record<string, UsageTokenCounts>;
 }
 
 interface FileMetadata {
@@ -40,12 +42,14 @@ interface StatMetadata {
 }
 
 interface FileObservation extends FileMetadata {
-  contentHash: string;
-  tsMs: number;
   model: string | null;
-  rawTotals: UsageTokenCounts;
   totals: UsageTokenCounts;
+  byModel: Record<string, unknown> | null;
   verifiedAtMs: number;
+}
+
+export interface DroidSettingsStore extends OpaqueUsageSourceStore {
+  replaceUsageSource: OpaqueUsageSourceStore['ingestUsageSource'];
 }
 
 export type DroidSettingsFileResult =
@@ -53,7 +57,7 @@ export type DroidSettingsFileResult =
   | { kind: 'malformed' | 'oversized' | 'retry' | 'unavailable' };
 
 export async function ingestDroidSettingsFile(
-  store: OpaqueUsageSourceStore,
+  store: DroidSettingsStore,
   root: string,
   candidate: string,
   maxFileBytes: number,
@@ -66,6 +70,7 @@ export async function ingestDroidSettingsFile(
     const previous = restoreFileState(cursor, metadata.sourcePath);
     if (
       !forceRead &&
+      cursor?.adapterVersion === ADAPTER_VERSION &&
       previous &&
       unchanged(metadata, previous) &&
       !auditDue(previous.verifiedAtMs)
@@ -75,38 +80,67 @@ export async function ingestDroidSettingsFile(
     const observation = await readStableObservation(metadata, maxFileBytes);
     if (observation === 'oversized') return { kind: 'oversized' };
     if (observation === null) return { kind: 'retry' };
-    const countersReset =
-      previous !== null && decreased(observation.rawTotals, previous.rawBaselines);
-    const generation = countersReset ? previous.generation + 1 : (previous?.generation ?? 0);
-    const counts = countersReset ? observation.totals : delta(observation.totals, previous?.totals);
-    const rawBaselines = countersReset
-      ? observation.rawTotals
-      : mergeKnown(previous?.rawBaselines, observation.rawTotals);
-    const totals = countersReset
-      ? observation.totals
-      : mergeKnown(previous?.totals, observation.totals);
-    const event = hasUsage(counts) ? droidEvent(observation, counts, generation) : null;
-    const committed = store.ingestUsageSource({
+    const replaceHistory = cursor !== null && previous === null;
+    const mode = previous?.mode ?? (observation.byModel ? 'byModel' : 'total');
+    const counters: [string, UsageTokenCounts][] = [];
+    if (mode === 'byModel' && observation.byModel) {
+      for (const [model, value] of Object.entries(observation.byModel)) {
+        const counts = object(value);
+        if (!counts || !boundedText(model, 160)) {
+          throw new MalformedSettingsError('Droid settings model usage is invalid.');
+        }
+        counters.push([model, normalizeCounts(droidRawCounts(counts))]);
+      }
+      counters.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+    } else if (mode === 'total') {
+      counters.push(['total', observation.totals]);
+    }
+    // A byModel file caught mid-rewrite without its breakdown commits an
+    // empty batch, so the cursor advances instead of re-reading forever.
+    const contentHash = hash(
+      JSON.stringify([mode === 'total' ? observation.model : null, counters]),
+    );
+    const highWater = new Map(Object.entries(previous?.highWater ?? {}));
+    const events: UsageEvent[] = [];
+    for (const [key, current] of counters) {
+      const baseline = highWater.get(key);
+      const counts = delta(current, baseline);
+      if (hasUsage(counts)) {
+        const model = mode === 'byModel' ? key : observation.model;
+        events.push(droidEvent(observation, counts, model, key, contentHash));
+      }
+      highWater.set(
+        key,
+        mapCounts(current, (field, value) => {
+          const prior = baseline?.[field] ?? null;
+          if (value === null || prior === null) return value ?? prior;
+          return Math.max(prior, value);
+        }),
+      );
+    }
+    const batch = {
       expectedCursor: cursor,
       nextCursor: {
         sourcePath: observation.sourcePath,
-        sourceId: sourceId(observation.sourcePath),
+        sourceId: observation.sessionId,
         adapterName: ADAPTER_NAME,
         adapterVersion: ADAPTER_VERSION,
         state: JSON.stringify({
-          contentHash: observation.contentHash,
+          contentHash,
           fileIdentity: observation.fileIdentity,
           fileSize: observation.fileSize,
           mtimeMs: observation.mtimeMs,
           verifiedAtMs: observation.verifiedAtMs,
-          generation,
-          rawBaselines,
-          totals,
-        }),
+          mode,
+          highWater: Object.fromEntries(highWater),
+        } satisfies FileState),
       },
-      reset: false,
-      events: event ? [event] : [],
-    });
+      reset: cursor !== null && cursor.adapterVersion !== ADAPTER_VERSION,
+      events,
+    };
+    const committed = replaceHistory
+      ? store.replaceUsageSource(batch)
+      : store.ingestUsageSource(batch);
     return {
       kind: 'processed',
       discovered: cursor === null,
@@ -171,18 +205,15 @@ async function readObservation(
       throw new MalformedSettingsError('Droid settings metadata is invalid.');
     }
     const model = boundedText(record.model, 160);
-    const rawTotals = droidRawCounts(usage);
-    const totals = normalizeCounts(rawTotals);
+    const byModel = object(usage.byModel);
     return {
       ...metadata,
       fileIdentity: identity(after),
       fileSize: after.size,
       mtimeMs: tsMs,
-      contentHash: hash(canonicalMetadata(model, rawTotals)),
-      tsMs,
       model,
-      rawTotals,
-      totals,
+      totals: normalizeCounts(droidRawCounts(usage)),
+      byModel: byModel && Object.keys(byModel).length > 0 ? byModel : null,
       verifiedAtMs: timestamp(Date.now()) ?? tsMs,
     };
   } finally {
@@ -209,18 +240,20 @@ async function readMetadata(root: string, candidate: string): Promise<FileMetada
 function droidEvent(
   observation: FileObservation,
   counts: UsageTokenCounts,
-  generation: number,
+  model: string | null,
+  counterKey: string,
+  contentHash: string,
 ): UsageEvent {
   return {
-    dedupeKey: `droid-settings:${hash(`${observation.sourcePath}\0${String(generation)}\0${observation.contentHash}`)}`,
+    dedupeKey: `droid-settings:${hash(`${observation.sourcePath}\0${counterKey}\0${contentHash}`)}`,
     harnessId: 'droid',
     harnessDisplayName: 'Droid',
-    sourceId: sourceId(observation.sourcePath),
+    sourceId: observation.sessionId,
     sessionId: observation.sessionId,
     project: null,
     sessionStartedAtMs: null,
-    tsMs: observation.tsMs,
-    model: observation.model,
+    tsMs: observation.mtimeMs,
+    model,
     serviceTier: null,
     ...counts,
     providerCostMicrousd: null,
@@ -249,17 +282,6 @@ function normalizeCounts(raw: UsageTokenCounts): UsageTokenCounts {
   };
 }
 
-function canonicalMetadata(model: string | null, counts: UsageTokenCounts): string {
-  return JSON.stringify([
-    model,
-    counts.inputTokens,
-    counts.outputTokens,
-    counts.cacheWriteTokens,
-    counts.cacheReadTokens,
-    counts.reasoningTokens,
-  ]);
-}
-
 function unchanged(current: FileMetadata, previous: FileState): boolean {
   return (
     current.fileIdentity === previous.fileIdentity &&
@@ -284,27 +306,22 @@ function auditDue(verifiedAtMs: number): boolean {
 }
 
 function delta(current: UsageTokenCounts, previous?: UsageTokenCounts): UsageTokenCounts {
-  if (!previous) return current;
-  return mapCounts(current, (key, value) => tokenDelta(value, previous[key]));
-}
-
-function mergeKnown(
-  previous: UsageTokenCounts | undefined,
-  current: UsageTokenCounts,
-): UsageTokenCounts {
-  if (!previous) return current;
-  return mapCounts(current, (key, value) => value ?? previous[key]);
-}
-
-function tokenDelta(current: number | null, previous: number | null): number | null {
-  if (current === null) return null;
-  return previous === null ? current : current - previous;
-}
-
-function decreased(current: UsageTokenCounts, previous: UsageTokenCounts): boolean {
-  return COUNT_KEYS.some(
-    (key) => current[key] !== null && previous[key] !== null && current[key] < previous[key],
+  const counts = mapCounts(current, (key, value) =>
+    value === null ? null : Math.max(0, value - (previous?.[key] ?? 0)),
   );
+  if (counts.inputTokens !== null) {
+    if (counts.cacheReadTokens !== null) {
+      counts.cacheReadTokens = Math.min(counts.cacheReadTokens, counts.inputTokens);
+    }
+    if (counts.cacheWriteTokens !== null) {
+      const remainingInput = counts.inputTokens - (counts.cacheReadTokens ?? 0);
+      counts.cacheWriteTokens = Math.min(counts.cacheWriteTokens, remainingInput);
+    }
+  }
+  if (counts.outputTokens !== null && counts.reasoningTokens !== null) {
+    counts.reasoningTokens = Math.min(counts.reasoningTokens, counts.outputTokens);
+  }
+  return counts;
 }
 
 function mapCounts(
@@ -322,41 +339,55 @@ function mapCounts(
 
 function restoreFileState(cursor: OpaqueUsageCursor | null, sourcePath: string): FileState | null {
   if (!cursor) return null;
-  if (
-    cursor.adapterVersion !== ADAPTER_VERSION ||
-    cursor.sourceId !== sourceId(sourcePath) ||
-    cursor.adapterName !== ADAPTER_NAME
-  ) {
+  if (cursor.sourceId !== sourceId(sourcePath) || cursor.adapterName !== ADAPTER_NAME) {
     throw cursorError(sourcePath);
   }
   const value = parseObject(cursor.state);
-  const rawTotals = object(value?.rawBaselines);
-  const totals = object(value?.totals);
-  const restoredRaw = rawTotals ? restoreCounts(rawTotals) : null;
-  const restored = totals ? restoreCounts(totals) : null;
   if (
-    typeof value?.contentHash === 'string' &&
-    /^[a-f0-9]{64}$/.test(value.contentHash) &&
-    typeof value.fileIdentity === 'string' &&
-    value.fileIdentity.length <= 128 &&
-    validNonnegativeInteger(value.fileSize) &&
-    validTimestamp(value.mtimeMs) &&
-    validTimestamp(value.verifiedAtMs) &&
-    Number.isSafeInteger(value.generation) &&
-    Number(value.generation) >= 0 &&
-    restoredRaw &&
-    restored
+    typeof value?.contentHash !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(value.contentHash) ||
+    typeof value.fileIdentity !== 'string' ||
+    value.fileIdentity.length > 128 ||
+    !validNonnegativeInteger(value.fileSize) ||
+    !validTimestamp(value.mtimeMs) ||
+    !validTimestamp(value.verifiedAtMs)
   ) {
-    return {
-      contentHash: value.contentHash,
-      fileIdentity: value.fileIdentity,
-      fileSize: Number(value.fileSize),
-      mtimeMs: Number(value.mtimeMs),
-      verifiedAtMs: Number(value.verifiedAtMs),
-      generation: Number(value.generation),
-      rawBaselines: restoredRaw,
-      totals: restored,
-    };
+    throw cursorError(sourcePath);
+  }
+  const verification = {
+    contentHash: value.contentHash,
+    fileIdentity: value.fileIdentity,
+    fileSize: Number(value.fileSize),
+    mtimeMs: Number(value.mtimeMs),
+    verifiedAtMs: Number(value.verifiedAtMs),
+  };
+  if (cursor.adapterVersion === 2 && validNonnegativeInteger(value.generation)) {
+    if (Number(value.generation) > 0) return null;
+    const totals = object(value.totals);
+    const baseline = totals && restoreCounts(totals);
+    if (baseline) return { ...verification, mode: 'total', highWater: { total: baseline } };
+  }
+  if (
+    cursor.adapterVersion === ADAPTER_VERSION &&
+    (value.mode === 'total' || value.mode === 'byModel')
+  ) {
+    const highWater = object(value.highWater);
+    if (highWater) {
+      const entries = Object.entries(highWater);
+      if (
+        entries.length > 0 &&
+        (value.mode !== 'total' || (entries.length === 1 && entries[0]?.[0] === 'total'))
+      ) {
+        const countsByKey: [string, UsageTokenCounts][] = [];
+        for (const [key, entry] of entries) {
+          const counts = object(entry);
+          const restored = counts && restoreCounts(counts);
+          if (!boundedText(key, 160) || !restored) throw cursorError(sourcePath);
+          countsByKey.push([key, restored]);
+        }
+        return { ...verification, mode: value.mode, highWater: Object.fromEntries(countsByKey) };
+      }
+    }
   }
   throw cursorError(sourcePath);
 }

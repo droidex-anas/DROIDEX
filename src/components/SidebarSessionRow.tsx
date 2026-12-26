@@ -20,6 +20,8 @@ import { opensInNewTab } from '../lib/shortcuts';
 import { isEmbedded } from '../lib/embed';
 import { endPlaceDrag, startPlaceDrag } from '../features/tabs/tileDrag';
 import type { RowMenuAnchor } from '../hooks/useSidebarRowActions';
+import { useLongPress } from '../hooks/useLongPress';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
 import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
@@ -52,8 +54,12 @@ const AutomationSessionBadge = lazy(async () => {
 // of adding a filled square on top of the row's own hover tint. The slot lets
 // the pointer through to the row while the control is hidden.
 export const HOVER_SLOT = 'pointer-events-none absolute top-1/2 -translate-y-1/2';
-export const HOVER_ACTION =
-  'flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted opacity-0 pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
+const ROW_ACTION =
+  'flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
+export const HOVER_ACTION = `${ROW_ACTION} pointer-events-none opacity-0`;
+// The "..." trigger also rests visible where nothing can hover, with a 44px
+// hit area on a phone around its 24px glyph.
+const MENU_ACTION = `${ROW_ACTION} pointer-events-auto can-hover:pointer-events-none can-hover:opacity-0 phone:before:absolute phone:before:-inset-2.5`;
 
 // The 24px hover target is centred on the glyph inside the row's 12px inset.
 export const hoverInset = 'calc(var(--size-icon-md) / 2)';
@@ -61,8 +67,10 @@ export const hoverInset = 'calc(var(--size-icon-md) / 2)';
 // The agent asked for something, and the chat does not move until the user answers.
 const ASKING: ReadonlySet<ActivityStatus> = new Set(['approval', 'input', 'plan', 'reply']);
 
-// Hover-swapped slots hide while the row's own hover controls take their place.
-export const HIDE_ON_HOVER = 'group-hover:invisible group-focus-within:invisible';
+// Hover-swapped slots hide while the row's own hover controls take their
+// place, and for good where nothing hovers and the "..." trigger rests there.
+export const HIDE_ON_HOVER =
+  'invisible can-hover:visible group-hover:invisible group-focus-within:invisible';
 
 function HarnessMark({
   provider,
@@ -234,6 +242,13 @@ export const SessionRow = memo(function SessionRow({
   const rowButtonRef = useRef<HTMLButtonElement>(null);
   const actionsButtonRef = useRef<HTMLButtonElement>(null);
   const wasRenaming = useRef(false);
+  const { touch } = useViewportLayout();
+  const longPress = useLongPress((point) => {
+    onMenu(session.appSessionId, {
+      anchorRef: rowButtonRef,
+      anchorPoint: { x: point.clientX, y: point.clientY },
+    });
+  });
   // One callback keeps the object ref (hover checks) and the offscreen
   // observer registration in step with the row element's lifetime.
   const setRowRef = useCallback((row: HTMLDivElement | null) => {
@@ -471,6 +486,7 @@ export const SessionRow = memo(function SessionRow({
       <Tooltip
         variant="card"
         placement="right-start"
+        disabled={touch}
         className="block"
         label={
           <Suspense fallback={null}>
@@ -494,8 +510,9 @@ export const SessionRow = memo(function SessionRow({
           data-app-session-id={session.appSessionId}
           aria-current={active ? 'true' : undefined}
           // Dropped on the chat area, a chat splits a tile or takes its place.
-          // Mission Control fills the whole area, so a mission never tiles.
-          draggable={!isEmbedded() && session.sessionPurpose !== 'mission-control'}
+          // Mission Control fills the whole area, so a mission never tiles. A
+          // finger's hold opens the row's menu instead.
+          draggable={!touch && !isEmbedded() && session.sessionPurpose !== 'mission-control'}
           onDragStart={(e) => {
             startPlaceDrag(e, { kind: 'chat', appSessionId: session.appSessionId, design });
           }}
@@ -511,14 +528,8 @@ export const SessionRow = memo(function SessionRow({
           onAuxClick={(e) => {
             if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
           }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            onMenu(session.appSessionId, {
-              anchorRef: rowButtonRef,
-              anchorPoint: { x: e.clientX, y: e.clientY },
-            });
-          }}
-          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center'} gap-2.5 rounded-md px-3 text-left ${
+          {...longPress}
+          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center phone:min-h-control-touch'} gap-2.5 rounded-md px-3 text-left ${
             actionable ? '' : fill
           }`}
         >
@@ -652,7 +663,7 @@ export const SessionRow = memo(function SessionRow({
             e.stopPropagation();
             onMenu(session.appSessionId, { anchorRef: actionsButtonRef });
           }}
-          className={HOVER_ACTION}
+          className={MENU_ACTION}
         >
           <Ellipsis className="size-icon-md" />
         </button>

@@ -7,6 +7,7 @@ import {
   unpinnedContextWindow,
 } from '../../lib/contextWindow';
 import useContextWindow from '../../hooks/useContextWindow';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import ContextWindowMenu from '../ContextWindowMenu';
 import EffortSlider from '../effortSlider/EffortSlider';
 import { CARD_SLIDER_STYLE, effortSliderLevels } from '../effortSlider/effortSliderCard';
@@ -37,6 +38,9 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
   const { contextWindowTokens, providerWindow, setContextWindow } =
     useContextWindow(scopedAppSessionId);
   const panelRef = useRef<HTMLDivElement>(null);
+  // A sheet on a phone sets the width; on touch focus stays on the sheet
+  // rather than the slider, as every layer does (openingFocus.ts).
+  const { phone, touch } = useViewportLayout();
   const efforts = effortsFor(activeModel, effReasoning);
   const levels = useMemo(() => effortSliderLevels(efforts), [efforts]);
   // An unset effort is provider-managed; the slider sits on the model's default.
@@ -46,7 +50,11 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
   const showsContextWindow = offersContextWindow(provider);
 
   return (
-    <div ref={panelRef} style={{ width: WIDTH_PX }} className="max-w-full px-2.5 pt-1 pb-3">
+    <div
+      ref={panelRef}
+      style={phone ? undefined : { width: WIDTH_PX }}
+      className="max-w-full px-2.5 pt-1 pb-3"
+    >
       {(showsFastMode || showsContextWindow) && (
         <div className="flex h-control-md items-center gap-2">
           {showsFastMode && (
@@ -79,7 +87,7 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
           levels={levels}
           value={value}
           ultracode={runsUltracode(ultracode, activeModel)}
-          autoFocus
+          autoFocus={!touch}
           onCommit={(next) => {
             if (isReasoningEffort(next)) updateReasoning(next);
           }}

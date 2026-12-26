@@ -11,8 +11,8 @@ const RAW_CHUNK_CHARS = 15_000;
 // deflate enough to beat the tunnel's base64 framing cost.
 const COMPRESS_ABOVE_CHARS = 256;
 const PACKET_CHARS = 4 * 1024 * 1024;
-// The relay closes a receiver holding 16 frames or 256 KiB it has not yet
-// acknowledged; four full chunks stay under both.
+// The most a receiver can leave waiting at the relay: older relays close one
+// that holds 256 KiB, and four full chunks stay under that.
 const WINDOW_CHUNKS = 4;
 const MAX_QUEUED_CHARS = 64 * 1024 * 1024;
 
@@ -22,13 +22,28 @@ export interface SendLimits {
 }
 
 // Below the relay's per-socket limits: the host may send 1 MiB and 480 frames
-// a second, a browser 256 KiB and 120.
+// a second. A browser takes its own from the relay's greeting; this is what the
+// first relays allowed.
 export const HOST_SEND_LIMITS: SendLimits = { bytesPerSecond: 800 * 1024, framesPerSecond: 400 };
 export const BROWSER_SEND_LIMITS: SendLimits = { bytesPerSecond: 200 * 1024, framesPerSecond: 100 };
 
 export type TunnelFrame =
   | { type: 'chunk'; seq: number; end: boolean; zip: boolean; data: string }
   | { type: 'ack'; seq: number };
+
+/** What a browser may send, given the `limits` a relay greeted it with. */
+export function browserSendLimits(greeting: unknown): SendLimits {
+  if (
+    !isRecord(greeting) ||
+    typeof greeting.bytesPerSecond !== 'number' ||
+    typeof greeting.framesPerSecond !== 'number'
+  )
+    return BROWSER_SEND_LIMITS;
+  return {
+    bytesPerSecond: greeting.bytesPerSecond * 0.8,
+    framesPerSecond: greeting.framesPerSecond * 0.8,
+  };
+}
 
 /** Sliding one-second budget shared by every tunnel on one relay socket. */
 export class SendBudget {

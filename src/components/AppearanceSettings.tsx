@@ -63,7 +63,7 @@ function SliderRow({
   return (
     <SettingRow label={label} description={description}>
       {/* As wide as a select, so every control on the page starts on one line. */}
-      <div className="flex w-52 shrink-0 items-center gap-2">
+      <div className="flex w-52 shrink-0 items-center gap-2 phone:w-full">
         <input
           type="range"
           min={min}

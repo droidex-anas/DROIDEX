@@ -89,7 +89,7 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 // With no Projects yet, starting one is a row among the sidebar's own
 // destinations; a heading over nothing would hold a band of empty space.
-export function SidebarNewProject() {
+export function SidebarNewProject({ onNavigate }: { onNavigate?: () => void }) {
   const { projects, loaded, error } = useProjects();
   const [creating, setCreating] = useState(false);
   const [expected] = useState(lastSidebarProjectRows);
@@ -102,6 +102,8 @@ export function SidebarNewProject() {
         label="New project"
         onClick={() => {
           setCreating(true);
+          // The dialog opens over the page; a phone's drawer does not wait behind it.
+          onNavigate?.();
         }}
       />
       <NewProject
@@ -115,7 +117,7 @@ export function SidebarNewProject() {
 }
 
 // The sidebar's Projects: the live ones, then the archived ones folded away.
-export function SidebarProjects() {
+export function SidebarProjects({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
   const { projects, loaded, error } = useProjects();
   const [lastRows] = useState(lastSidebarProjectRows);
@@ -153,6 +155,7 @@ export function SidebarProjects() {
     if (newTab) dispatch({ type: 'OPEN_TAB', page: { kind: 'project', projectId } });
     dispatch({ type: 'OPEN_PROJECT', projectId });
     closeBotChat();
+    onNavigate?.();
   };
 
   const toggleMenu = (projectId: string, anchor: HTMLElement, anchorPoint?: AnchorPoint) => {
@@ -312,8 +315,9 @@ export function SidebarProjects() {
                   aria-label="New project"
                   onClick={() => {
                     setCreating(true);
+                    onNavigate?.();
                   }}
-                  className="-m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted -outline-offset-2 transition-colors hover:text-primary"
+                  className="touch-target -m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted -outline-offset-2 transition-colors hover:text-primary"
                 >
                   <Plus className="size-icon-md" />
                 </button>

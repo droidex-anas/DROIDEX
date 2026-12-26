@@ -3,7 +3,7 @@ import type { RemoteUsageSnapshot, UsageTotalField } from '../../../packages/rem
 // A total is labelled a minimum (≥) only when more than this share of events
 // did not report it. A smaller gap is named in Usage details instead, so a
 // handful of unreported entries does not qualify a total of billions.
-export const MATERIAL_GAP_SHARE = 0.01;
+const MATERIAL_GAP_SHARE = 0.01;
 
 export interface UsageGap {
   missingEvents: number;
@@ -21,7 +21,7 @@ function gap(missingEvents: number, events: number): UsageGap {
   };
 }
 
-export function fieldGap(usage: GapSource, field: UsageTotalField): UsageGap {
+function fieldGap(usage: GapSource, field: UsageTotalField): UsageGap {
   const coverage = Object.hasOwn(usage.coverage, field) ? usage.coverage[field] : undefined;
   if (!coverage) return gap(0, usage.totals.events);
   return gap(coverage.events - coverage.known, coverage.events);

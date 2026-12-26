@@ -35,11 +35,22 @@ export interface UsageEvent extends UsageTokenCounts {
   pricingVersion: string | null;
 }
 
+/**
+ * Claude parser/update-path state: present (and true) only when the message
+ * finalized with a non-null stop_reason. Streamed partials omit it, so a
+ * replayed partial can never undo a terminal snapshot.
+ */
+export interface ClaudeUsageEvent extends UsageEvent {
+  claudeTerminal?: true;
+}
+
+/** Reads the Claude terminal flag off an event whose type does not carry it. */
+export function isClaudeTerminalEvent(event: UsageEvent): boolean {
+  return 'claudeTerminal' in event && event.claudeTerminal === true;
+}
+
 export interface UsageSourcePosition {
   sourceId: string;
-  recordStartByte: number;
-  /** First byte after the record's terminating newline. */
-  recordEndByte: number;
 }
 
 export interface UsageReducerSession {
@@ -71,8 +82,11 @@ export interface CodexUsageParserState {
 
 export type UsageParserState = ClaudeUsageParserState | CodexUsageParserState;
 
-export interface UsageParseResult<State extends UsageParserState = UsageParserState> {
-  events: UsageEvent[];
+export interface UsageParseResult<
+  State extends UsageParserState = UsageParserState,
+  Event extends UsageEvent = UsageEvent,
+> {
+  events: Event[];
   state: State;
 }
 

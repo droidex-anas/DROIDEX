@@ -28,6 +28,8 @@ import { useStoreApi, useStoreDispatch } from './useStore';
 interface AppKeyboardShortcutsOptions {
   enabled: boolean;
   embedded: boolean;
+  /** A phone layout: one tile, and no Design. */
+  phone: boolean;
   shortcutBindings: ShortcutBindings;
   openUtilityTool: (tool: UtilityTool) => void;
   toggleUtilityPane: () => void;
@@ -36,6 +38,7 @@ interface AppKeyboardShortcutsOptions {
 export function useAppKeyboardShortcuts({
   enabled,
   embedded,
+  phone,
   shortcutBindings,
   openUtilityTool,
   toggleUtilityPane,
@@ -55,8 +58,11 @@ export function useAppKeyboardShortcuts({
             if (next) dispatch(next);
           };
     const tabStrip = () => store.getState().tabStrip;
+    // Design and Canvas stay on the laptop's own wide window.
+    const designReachable = !isRemoteClient() && !phone;
     const splitNewChat = (preferred: TileEdge) =>
       tabAction(() => {
+        if (phone) return null;
         const grid = activeGrid(tabStrip());
         const split = grid ? nextSplit(grid, preferred) : null;
         return {
@@ -76,7 +82,7 @@ export function useAppKeyboardShortcuts({
         dispatch({ type: 'TOGGLE_SIDEBAR' });
       },
       toggleUtilityPane,
-      toggleProduct: isRemoteClient()
+      toggleProduct: !designReachable
         ? null
         : () => {
             const mode = activeProduct(store.getState()) === 'chat' ? 'design' : 'chat';
@@ -92,7 +98,7 @@ export function useAppKeyboardShortcuts({
         dispatch({ type: 'TOGGLE_SETTINGS' });
       },
       newTab: tabAction(() => ({ type: 'OPEN_NEW_TAB', product: activeProduct(store.getState()) })),
-      newDesignTab: isRemoteClient()
+      newDesignTab: !designReachable
         ? null
         : tabAction(() => ({ type: 'OPEN_NEW_TAB', product: 'design' })),
       closeTab: tabAction(() => ({ type: 'CLOSE_TAB', tabId: tabStrip().activeTabId })),
@@ -159,5 +165,14 @@ export function useAppKeyboardShortcuts({
       window.removeEventListener('keydown', handler);
       stopForwarding?.();
     };
-  }, [dispatch, embedded, enabled, openUtilityTool, shortcutBindings, store, toggleUtilityPane]);
+  }, [
+    dispatch,
+    embedded,
+    enabled,
+    phone,
+    openUtilityTool,
+    shortcutBindings,
+    store,
+    toggleUtilityPane,
+  ]);
 }

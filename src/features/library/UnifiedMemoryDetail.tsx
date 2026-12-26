@@ -529,7 +529,7 @@ function MemoryDetailRow({
           <span className="tabular-nums">{formatMemoryUpdatedShort(entry.updatedAt)}</span>
         </div>
       </div>
-      <div className="pointer-events-none flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-out group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+      <div className="can-hover:pointer-events-none flex shrink-0 items-center gap-0.5 can-hover:opacity-0 transition-opacity duration-150 ease-out group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
         <Tooltip label="Edit memory" placement="top">
           <Button
             variant="ghost"

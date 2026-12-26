@@ -1,50 +1,35 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MotionConfig, motion } from 'framer-motion';
-import { Check, Download, Flame, Link, ShieldCheck } from '@droidex/icons';
-import type { PublicProfileSnapshot } from '../../packages/remote/src/profile';
-import { Badge } from '../../src/components/ui/Badge';
+import { Check, Download, Link, ShieldCheck } from '@droidex/icons';
+import type {
+  PublicProfileRanking,
+  PublicProfileSnapshot,
+} from '../../packages/remote/src/profile';
 import { Button } from '../../src/components/ui/Button';
+import { StatusText } from '../../src/components/ui/StatusText';
 import { pixelCreature } from '../../src/lib/pixelCreature';
 import { ProfileAvatar, profileSeed } from '../../src/features/profile/ProfileAvatar';
-import { ProfileBanner } from '../../src/features/profile/ProfileBanner';
+import { ProfileActivity } from '../../src/features/profile/ProfileActivity';
+import { ProfileAura } from '../../src/features/profile/ProfileAura';
+import { ProfileStats } from '../../src/features/profile/ProfileStats';
+import {
+  agentMark,
+  modelMark,
+  UsageRanking,
+  type RankedRow,
+} from '../../src/features/profile/UsageRanking';
+import { modelDisplayName } from '../../src/features/profile/modelDisplayName';
+import { formatDays, formatTokens } from '../../src/features/profile/usageFormat';
 import { downloadProfileCard } from '../../src/features/profile/profileCard';
 import { dateFromDayKey } from '../../src/features/profile/activityCalendar';
-import { ActivityHeatmap } from './ActivityHeatmap';
-import { EASE_OUT, GateHeader } from './GateLayout';
+import { GateHeader } from './GateLayout';
+import './gates.css';
 
 const GET_DROIDEX_URL = 'https://github.com/droidex-anas/droidex-releases#readme';
 const COPIED_MS = 1400;
-const AVATAR_SIZE = 136;
-// Follows the avatar's own corner (26% of its size) out by the plate's 6px padding.
-const AVATAR_PLATE_RADIUS = AVATAR_SIZE * 0.26 + 6;
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-const integer = new Intl.NumberFormat();
+const NOTHING_USED = 'Nothing measured yet.';
 
-export function GetDroidexButton({
-  variant,
-  size,
-  className,
-}: {
-  variant: 'primary' | 'ghost';
-  size: 'sm' | 'lg';
-  className?: string;
-}) {
-  return (
-    <Button
-      variant={variant}
-      size={size}
-      className={className}
-      onClick={() => {
-        window.location.assign(GET_DROIDEX_URL);
-      }}
-    >
-      Get DROIDEX
-    </Button>
-  );
-}
-
-function dayCount(count: number) {
-  return `${integer.format(count)} ${count === 1 ? 'day' : 'days'}`;
+export function getDroidex() {
+  window.location.assign(GET_DROIDEX_URL);
 }
 
 function formatDay(day: string) {
@@ -55,10 +40,6 @@ function formatDay(day: string) {
   });
 }
 
-function rise(index: number) {
-  return { animationDelay: `${String(index * 60)}ms` };
-}
-
 export function PublicProfilePage({ profile }: { profile: PublicProfileSnapshot }) {
   const seed = profileSeed(profile);
   const { color } = pixelCreature(seed);
@@ -67,7 +48,7 @@ export function PublicProfilePage({ profile }: { profile: PublicProfileSnapshot 
   const [error, setError] = useState('');
   const isMinimum = profile.tokensReported && !profile.tokensComplete;
   const tokens = (value: number) =>
-    profile.tokensReported ? `${isMinimum ? '≥ ' : ''}${compact.format(value)}` : 'Unknown';
+    profile.tokensReported ? `${isMinimum ? '≥ ' : ''}${formatTokens(value)}` : 'Not reported';
 
   useEffect(() => {
     if (!copied) return;
@@ -103,167 +84,93 @@ export function PublicProfilePage({ profile }: { profile: PublicProfileSnapshot 
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="fixed inset-0 overflow-y-auto bg-bg text-primary">
-        <GateHeader label="Profile">
-          <GetDroidexButton variant="ghost" size="sm" />
-        </GateHeader>
+    <div className="fixed inset-0 flex flex-col overflow-y-auto bg-bg text-primary">
+      <GateHeader label="Profile">
+        <Button variant="ghost" size="sm" onClick={getDroidex}>
+          Get DROIDEX
+        </Button>
+      </GateHeader>
 
-        <main className="remote-gate-bottom mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 pt-2 md:px-8">
-          <div className="droid-rise overflow-hidden rounded-2xl">
-            <ProfileBanner
-              days={profile.days}
-              end={dateFromDayKey(profile.generatedDay)}
-              color={color}
-              height={168}
-            />
+      <main className="remote-gate-bottom mx-auto flex w-full max-w-page-reading flex-col gap-6 px-4">
+        <header className="relative flex flex-col items-center pb-2 pt-7 text-center">
+          <ProfileAura seed={seed} />
+          <ProfileAvatar seed={seed} size={72} />
+          <h1 className="relative mt-6 max-w-full truncate text-heading text-primary">
+            {profile.displayName}
+          </h1>
+          <p className="relative mt-1 flex max-w-full items-center gap-2 text-body text-muted">
+            <span className="truncate">@{profile.username}</span>
+            <StatusText icon={ShieldCheck} title="Signed on this person’s laptop">
+              Verified
+            </StatusText>
+          </p>
+          <div className="relative mt-4 flex gap-2">
+            <Button variant="primary" icon={copied ? Check : Link} onClick={copyLink}>
+              {copied ? 'Copied' : 'Copy link'}
+            </Button>
+            <Button icon={Download} loading={rendering} onClick={() => void saveCard()}>
+              Save image
+            </Button>
           </div>
-
-          <div className="flex flex-col gap-6 px-1 md:flex-row md:gap-8 md:px-2">
-            <aside
-              className="droid-rise flex flex-col items-start md:w-64 md:shrink-0"
-              style={rise(1)}
-            >
-              <div className="-mt-20 bg-bg p-1.5" style={{ borderRadius: AVATAR_PLATE_RADIUS }}>
-                <ProfileAvatar seed={seed} size={AVATAR_SIZE} />
-              </div>
-              <h1 className="mt-4 break-words text-title text-primary">{profile.displayName}</h1>
-              <p className="mt-1 flex flex-wrap items-center gap-2 text-body-lg text-secondary">
-                @{profile.username}
-                <Badge tone="success" icon={ShieldCheck} title="Signed on this person’s laptop">
-                  Verified
-                </Badge>
-              </p>
-              {profile.currentStreak > 0 && (
-                <p className="mt-3 flex items-center gap-1.5 text-label tabular-nums text-secondary">
-                  <Flame className="size-icon-sm" style={{ color }} aria-hidden="true" />
-                  {dayCount(profile.currentStreak)} streak
-                </p>
-              )}
-              <div className="mt-5 flex w-full gap-2">
-                <Button
-                  variant="primary"
-                  className="flex-1"
-                  icon={copied ? Check : Link}
-                  onClick={copyLink}
-                >
-                  {copied ? 'Copied' : 'Copy link'}
-                </Button>
-                <Button
-                  className="flex-1"
-                  icon={Download}
-                  loading={rendering}
-                  onClick={() => void saveCard()}
-                >
-                  Save card
-                </Button>
-              </div>
-              {error && (
-                <p role="alert" className="mt-2 text-caption text-danger">
-                  {error}
-                </p>
-              )}
-              <p className="mt-4 text-caption tabular-nums text-muted">
-                Tracking since{' '}
-                {dateFromDayKey(profile.trackingDay).toLocaleDateString(undefined, {
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </p>
-            </aside>
-
-            <div className="flex min-w-0 flex-1 flex-col gap-3 md:pt-4">
-              <dl className="droid-rise grid grid-cols-2 gap-2 md:grid-cols-4" style={rise(2)}>
-                <Stat
-                  value={tokens(profile.lifetimeTokens)}
-                  label={isMinimum ? 'Measured tokens' : 'Lifetime tokens'}
-                />
-                <Stat value={integer.format(profile.sessions)} label="DROIDEX sessions" />
-                <Stat value={tokens(profile.peakDayTokens)} label="Peak day" />
-                <Stat value={dayCount(profile.longestStreak)} label="Longest streak" />
-              </dl>
-              <ActivityHeatmap
-                days={profile.days}
-                endDay={profile.generatedDay}
-                trackingDay={profile.trackingDay}
-                color={color}
-                tokensReported={profile.tokensReported}
-              />
-              <div className="droid-rise grid gap-3 md:grid-cols-2" style={rise(4)}>
-                <Ranking title="Top harnesses" rows={profile.harnesses} color={color} />
-                <Ranking title="Top models" rows={profile.models} color={color} />
-              </div>
-            </div>
-          </div>
-
-          <footer className="flex items-start gap-2 px-1 pb-6 text-caption text-muted md:px-2">
-            <ShieldCheck className="mt-0.5 size-icon-sm shrink-0" aria-hidden="true" />
-            <p className="tabular-nums">
-              Published {formatDay(profile.generatedDay)}. Public totals only: no prompts,
-              responses, chats, files, paths, costs, device data or workspace details.
-              {!profile.tokensReported &&
-                ' Token totals are unavailable because the indexed sessions did not report them.'}
-              {isMinimum &&
-                ' Some harness logs omit token counts, so totals marked ≥ are measured minimums.'}
+          {error && (
+            <p role="alert" className="relative mt-2 text-caption text-danger">
+              {error}
             </p>
-          </footer>
-        </main>
-      </div>
-    </MotionConfig>
-  );
-}
+          )}
+        </header>
 
-function Stat({ value, label }: { value: ReactNode; label: string }) {
-  return (
-    <div className="flex flex-col-reverse rounded-lg bg-surface px-4 py-3">
-      <dt className="mt-0.5 text-caption text-muted">{label}</dt>
-      <dd className="text-heading tabular-nums text-primary">{value}</dd>
+        <ProfileStats
+          stats={[
+            {
+              label: isMinimum ? 'Measured tokens' : 'Lifetime tokens',
+              value: tokens(profile.lifetimeTokens),
+            },
+            { label: 'Peak day', value: tokens(profile.peakDayTokens) },
+            { label: 'Chats', value: profile.sessions.toLocaleString() },
+            { label: 'Longest streak', value: formatDays(profile.longestStreak) },
+            { label: 'Current streak', value: formatDays(profile.currentStreak) },
+          ]}
+        />
+        <ProfileActivity
+          activity={{ days: profile.days, reported: profile.tokensReported }}
+          today={profile.generatedDay}
+          color={color}
+          status="These agents did not report how many tokens they used."
+        />
+        <section aria-label="Most used" className="grid grid-cols-2 gap-6 phone:grid-cols-1">
+          <UsageRanking
+            title="Agents"
+            color={color}
+            empty={NOTHING_USED}
+            rows={profile.harnesses.map((row) => rankedRow(row, row.name, agentMark(row.name)))}
+          />
+          <UsageRanking
+            title="Models"
+            color={color}
+            empty={NOTHING_USED}
+            rows={profile.models.map((row) =>
+              rankedRow(row, modelDisplayName(row.name), modelMark(row.name)),
+            )}
+          />
+        </section>
+
+        <p className="pb-6 pt-2 text-center text-caption text-pretty tabular-nums text-muted">
+          Published {formatDay(profile.generatedDay)}, counted since{' '}
+          {formatDay(profile.trackingDay)}. Totals only, never prompts, replies, files, paths or
+          costs.
+          {isMinimum && ' Some agents leave token counts out, so totals marked ≥ are minimums.'}
+        </p>
+      </main>
     </div>
   );
 }
 
-function Ranking({
-  title,
-  rows,
-  color,
-}: {
-  title: string;
-  rows: { name: string; sessions: number }[];
-  color: string;
-}) {
-  const top = Math.max(1, ...rows.map((row) => row.sessions));
-  return (
-    <section className="rounded-2xl bg-surface p-4">
-      <h2 className="px-1 text-body-strong text-primary">{title}</h2>
-      {rows.length === 0 ? (
-        <p className="mt-2 px-1 text-caption text-muted">Nothing measured yet.</p>
-      ) : (
-        <ol className="mt-3 flex flex-col gap-3 px-1">
-          {rows.map((row, index) => (
-            <li key={row.name}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="truncate text-body text-secondary" title={row.name}>
-                  {row.name}
-                </span>
-                <span className="shrink-0 text-caption tabular-nums text-muted">
-                  {integer.format(row.sessions)} {row.sessions === 1 ? 'session' : 'sessions'}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-elevated">
-                <motion.div
-                  className="h-full rounded-full"
-                  style={{
-                    background: `color-mix(in srgb, ${color} ${String(index === 0 ? 85 : 50)}%, var(--elevated))`,
-                  }}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${String((row.sessions / top) * 100)}%` }}
-                  transition={{ duration: 0.7, ease: EASE_OUT, delay: 0.3 + index * 0.06 }}
-                />
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
+function rankedRow(row: PublicProfileRanking, name: string, mark: ReactNode): RankedRow {
+  return {
+    id: row.name,
+    name,
+    mark,
+    amount: row.sessions,
+    amountText: `${row.sessions.toLocaleString()} ${row.sessions === 1 ? 'chat' : 'chats'}`,
+  };
 }

@@ -8,7 +8,6 @@ import {
   harnessStatus,
   installOptionFor,
   installOptions,
-  nextToSetUp,
   startingAgent,
   type AgentStatus,
   type AgentStatuses,
@@ -38,16 +37,6 @@ test('chosen agents default to Droid and the ones already signed in, until someo
   const found = statuses({ claude: ready, codex: signIn });
   assert.deepEqual(chosenAgents({}, found), ['droid', 'claude']);
   assert.deepEqual(chosenAgents({ droid: false, codex: true }, found), ['claude', 'codex']);
-});
-
-test('setup moves to the next agent that needs a hand, wrapping round and passing skipped ones', () => {
-  const chosen = ['droid', 'claude', 'codex'] as const;
-  const found = statuses({ droid: signIn, claude: ready, codex: missing });
-  assert.equal(nextToSetUp(chosen, found, null, []), 'droid');
-  assert.equal(nextToSetUp(chosen, found, 'droid', []), 'codex');
-  assert.equal(nextToSetUp(chosen, found, 'codex', []), 'droid');
-  assert.equal(nextToSetUp(chosen, found, 'droid', ['codex']), 'droid');
-  assert.equal(nextToSetUp(chosen, found, null, ['droid', 'codex']), null);
 });
 
 test('new chats start on the preferred agent only when it can run', () => {

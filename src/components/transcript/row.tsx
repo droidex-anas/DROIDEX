@@ -30,7 +30,7 @@ export function RowToggle({
       type="button"
       aria-expanded={open}
       onClick={onToggle}
-      className={`group w-full text-left ${LINE}`}
+      className={`group touch-target w-full text-left ${LINE}`}
     >
       {children}
     </button>
@@ -254,7 +254,7 @@ export function RowBody({
 }) {
   return (
     <Expand open={open}>
-      <div className={BODY_INSET[under]}>
+      <div className={`${BODY_INSET[under]} phone:pl-3`}>
         {scroll ? <ToolScroll active={open}>{children}</ToolScroll> : children}
       </div>
     </Expand>
@@ -285,7 +285,7 @@ export function ToolPanel({
       className={cn(
         'overflow-hidden rounded-lg',
         PANEL_TONE[tone],
-        !flush && 'px-3.5 py-2.5',
+        !flush && 'px-3.5 py-2.5 phone:px-3',
         className,
       )}
     >

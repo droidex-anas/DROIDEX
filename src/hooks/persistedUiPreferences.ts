@@ -32,7 +32,13 @@ export type LiveEnterBehavior = 'steer' | 'queue';
 export type DiffViewMode = 'unified' | 'split';
 // Where a side chat opens when none is on screen: the utility pane or a floating window.
 export type SideChatDefaultPlacement = 'docked' | 'floating';
-export type MainView = 'session' | 'pull-requests' | 'automations' | 'project' | 'library';
+export type MainView =
+  | 'session'
+  | 'pull-requests'
+  | 'automations'
+  | 'project'
+  | 'library'
+  | 'profile';
 export type LibraryView = 'grid' | 'list';
 
 interface AgentModelConfig {
@@ -93,6 +99,7 @@ const MAIN_VIEWS: readonly MainView[] = [
   'automations',
   'project',
   'library',
+  'profile',
 ];
 const isDiffScope = (value: unknown): value is DiffScope =>
   DIFF_SCOPES.some((item) => item === value);

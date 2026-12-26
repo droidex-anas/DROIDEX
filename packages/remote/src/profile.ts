@@ -25,10 +25,12 @@ const RESERVED_HANDLE_PATTERN = [
 ].join('|');
 
 // Public handles and product routes share the droidex.vercel.app top-level namespace.
-export const HANDLE_PATTERN = new RegExp(
-  `^(?!(?:${RESERVED_HANDLE_PATTERN})$)[a-z][a-z0-9-]{2,29}$`,
-);
+/** HANDLE_PATTERN for an input's `pattern`, which browsers anchor and compile with the `v` flag. */
+export const HANDLE_INPUT_PATTERN = `(?!(?:${RESERVED_HANDLE_PATTERN})$)[a-z][a-z0-9\\-]{2,29}`;
+export const HANDLE_PATTERN = new RegExp(`^${HANDLE_INPUT_PATTERN}$`);
 export const MAX_PROFILE_PAYLOAD_LENGTH = 20 * 1024;
+
+export { isProfilePhoto, MAX_PROFILE_PHOTO_CHARS } from './photo';
 
 const MAX_DATE_MS = 8_640_000_000_000_000;
 

@@ -10,6 +10,7 @@ import ModelCatalogList, { effortsFor, stepEffort, stepModel } from './ModelCata
 import ModelCategoryFilter from './ModelCategoryFilter';
 import useModelFilter from './useModelFilter';
 import useModelPicker from './useModelPicker';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 export type { ExactChildSettingsTarget } from '../lib/exactChildSettings';
 
@@ -53,6 +54,9 @@ export default function ModelSelectorPopover({
   } = picker;
   const { query, setQuery, cat, setCat, catOptions, filterOpen, setFilterOpen, models } =
     useModelFilter(catalog, provider);
+  // A sheet on a phone sets the width; on touch the keyboard waits for a tap
+  // on the search instead of covering the list.
+  const { phone, touch } = useViewportLayout();
 
   const active = AGENTS.find((a) => a.kind === selectedAgent) ?? {
     kind: selectedAgent,
@@ -96,7 +100,10 @@ export default function ModelSelectorPopover({
   ]);
 
   return (
-    <div style={{ width: WIDTH_PX }} className="flex min-h-0 max-w-full flex-1 flex-col">
+    <div
+      style={phone ? undefined : { width: WIDTH_PX }}
+      className="flex min-h-0 max-w-full flex-1 flex-col"
+    >
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-1.5">
           <div className="flex items-center justify-between gap-3 px-2 pt-1">
@@ -145,7 +152,7 @@ export default function ModelSelectorPopover({
               <Search className="size-icon-sm shrink-0 text-muted" />
               <Input
                 variant="embedded"
-                autoFocus
+                autoFocus={!touch}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -154,7 +161,7 @@ export default function ModelSelectorPopover({
                 aria-label="Search models"
               />
             </div>
-            {catOptions.length > 0 && (
+            {catOptions.length > 0 && !phone && (
               <ModelCategoryFilter
                 options={catOptions}
                 selected={cat}
