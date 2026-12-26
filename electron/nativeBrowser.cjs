@@ -388,6 +388,17 @@ function createNativeBrowserManager(options) {
     return { url, title: contents?.getTitle(), ...historyOf(entry) };
   }
 
+  function passkeyRefused(contents) {
+    const browserSessionId = guests.sessionIdFor(contents);
+    const entry = nativeBrowsers.get(browserSessionId);
+    if (!entry) return;
+    interruptions.refusePasskey(entry);
+    options.sendToRenderer('native-browser-passkey-refused', {
+      browserSessionId,
+      url: contents.getURL(),
+    });
+  }
+
   function emitNativeBrowserLoaded(entry, url, { isSamePage = false } = {}) {
     const event = { browserSessionId: entry.browserSessionId, url, ...historyOf(entry) };
     options.sendToRenderer('native-browser-loaded', event);
@@ -511,6 +522,7 @@ function createNativeBrowserManager(options) {
       preview.watch(urls.normalizeNativeBrowserSessionId(browserSessionId), Boolean(watching)),
     forgetWatchers: preview.forget,
     captureDesignSelection: page.captureDesignSelection,
+    passkeyRefused,
     handleCredentialCapture: credentials.handleCapture,
     logins: credentials.logins,
     cookieStore: (profile) => options.session.fromPartition(profiles.partitionOf(profile)).cookies,

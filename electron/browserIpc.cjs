@@ -65,6 +65,9 @@ function registerBrowserIpc({
       .catch(() => undefined)
       .then((screenshot) => send({ type: 'shot', pick, screenshot }));
   });
+  ipcMain.on('native-browser-passkey-refused', (event) => {
+    nativeBrowserManager.passkeyRefused(event.sender);
+  });
   ipcMain.on('native-browser-credential-capture', (event, payload) => {
     nativeBrowserManager
       .handleCredentialCapture(event.sender, payload)

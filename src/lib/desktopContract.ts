@@ -674,6 +674,10 @@ export interface DroidexApi {
   onNativeBrowserDesignEvent: (handler: (event: NativeBrowserDesignEvent) => void) => () => void;
   onNativeBrowserLoaded: (handler: (event: NativeBrowserLoaded) => void) => () => void;
   onNativeBrowserLoadFailed: (handler: (event: NativeBrowserLoadFailed) => void) => () => void;
+  /** A page asked for a passkey, which Electron has no prompt for. */
+  onNativeBrowserPasskeyRefused: (
+    handler: (event: { browserSessionId: string; url: string }) => void,
+  ) => () => void;
   onNativeBrowserWorking: (handler: (event: NativeBrowserWorking) => void) => () => void;
   onNativeBrowserAgentPoint: (handler: (event: NativeBrowserAgentPoint) => void) => () => void;
   onNativeBrowserAgentTouch: (handler: (event: NativeBrowserAgentTouch) => void) => () => void;

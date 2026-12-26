@@ -117,6 +117,14 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
       tell(entry, `No pop-up window opened for ${redactUrl(url)}: the browser has one page.`);
   }
 
+  function refusePasskey(entry) {
+    if (isAgents(entry))
+      tell(
+        entry,
+        'The page asked for a passkey, which this browser does not have. Use another way.',
+      );
+  }
+
   // An agent's download goes to a folder of its own that macOS clears in time.
   function watchDownloads(session) {
     session.on('will-download', (_event, item, contents) => {
@@ -186,6 +194,7 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
     watch,
     watchDownloads,
     refusePopup,
+    refusePasskey,
     becameDownload,
     told,
     toldLate,

@@ -10,15 +10,18 @@ const {
 
 // Electron has no passkey prompt, so a page asking for one waited for good.
 // Turning the feature off hides it from sites that check; this answers the rest
-// at once, as a browser does when the user cancels.
+// at once, as a browser does when the user cancels, and the app says why. A
+// site that only offers passkeys among its suggestions has not asked for one.
 contextBridge.executeInMainWorld({
-  func: () => {
+  args: [() => ipcRenderer.send('native-browser-passkey-refused')],
+  func: (tellApp) => {
     const container = globalThis.CredentialsContainer?.prototype;
     if (!container) return;
     for (const name of ['get', 'create']) {
       const native = container[name];
       container[name] = function (options) {
         if (!options?.publicKey) return native.call(this, options);
+        if (options.mediation !== 'conditional') tellApp();
         return Promise.reject(
           new DOMException('Passkeys are not available in this browser.', 'NotAllowedError'),
         );

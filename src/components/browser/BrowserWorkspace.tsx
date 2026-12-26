@@ -22,6 +22,7 @@ import {
 } from './browserViewport';
 import { EmptyState } from '../ui/EmptyState';
 import { PageNotice } from './PageNotice';
+import { PasskeyNote } from './PasskeyNote';
 import { ImportSignInsButton } from '../../features/sign-ins/ImportSignInsButton';
 import { ProfileMenu } from '../../features/sign-ins/ProfileMenu';
 import { NativeBrowserSurface } from './NativeBrowserSurface';
@@ -469,6 +470,7 @@ export default function BrowserWorkspace({
               }}
             />
           )}
+          {browser && <PasskeyNote browserSessionId={browser.browserSessionId} url={activeUrl} />}
           {pageProblem && (
             <PageNotice
               message={pageProblem}
