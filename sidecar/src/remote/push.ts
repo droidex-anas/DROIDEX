@@ -11,12 +11,12 @@ import {
 import { isRecord } from '../../../packages/remote/src/crypto.js';
 import type { Stored } from './hostState.js';
 
-export interface PushIdentity {
+interface PushIdentity {
   privateKey: JsonWebKey;
   publicKey: string;
 }
 
-export interface PushSubscriptionData {
+interface PushSubscriptionData {
   endpoint: string;
   keys: { p256dh: string; auth: string };
 }
@@ -172,7 +172,7 @@ async function sendRemotePush(
 }
 
 /** An agent needs the user, or a new device waits for approval. */
-export type PushKind = 'attention' | 'pairing';
+type PushKind = 'attention' | 'pairing';
 
 export function createPushNotifications(
   getState: () => Stored,

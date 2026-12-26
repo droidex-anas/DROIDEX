@@ -94,7 +94,7 @@ export type RemoteDesktopEvent = (typeof REMOTE_DESKTOP_EVENTS)[number];
 // because the answer depends on which browser asks: only a remembered device
 // sees and decides waiting devices. (A waiting browser cannot reach these at
 // all: until approved it may only authenticate.)
-export const REMOTE_HOST_METHODS = [
+const REMOTE_HOST_METHODS = [
   'getRemoteState',
   'decideRemoteRequest',
   'editProfile',
@@ -103,14 +103,14 @@ export const REMOTE_HOST_METHODS = [
 ] as const;
 export type RemoteHostMethod = (typeof REMOTE_HOST_METHODS)[number];
 
-export const REMOTE_HOST_EVENTS = ['onRemoteState'] as const;
+const REMOTE_HOST_EVENTS = ['onRemoteState'] as const;
 export type RemoteHostEvent = (typeof REMOTE_HOST_EVENTS)[number];
 
 // The web client deploys at once while laptops update later; both sides must
 // speak the same tunnel protocol, so a browser stops at a mismatch.
 export const REMOTE_PROTOCOL_VERSION = 2;
 
-export interface RemoteAuth {
+interface RemoteAuth {
   type: 'auth';
   publicKey: JsonWebKey;
   signature: string;
