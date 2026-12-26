@@ -91,7 +91,9 @@ export class DroidProviderSession implements ProviderSession {
     const level = this.permissions.latestAutonomy;
     // A step Droid runs without asking never reaches DROIDEX's own review. At
     // medium that is any command the model itself rates as medium risk.
-    return mapAutonomy(this.gated || (this.autoFix && level === 'high') ? 'off' : level);
+    return mapAutonomy(
+      this.gated || (this.autoFix && (level === 'high' || level === 'bypass')) ? 'off' : level,
+    );
   }
 
   constructor(

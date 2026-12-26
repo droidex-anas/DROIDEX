@@ -1037,12 +1037,12 @@ export default function PromptInput({
     override: state.draftAutonomy,
     appDefault: state.defaultAutonomy,
   });
-  // The Design composer keeps only the autonomy control of a chat that is
-  // not at High yet, so the user can still raise it.
+  // The Design composer hides the autonomy control only at its default High level,
+  // keeping it visible to raise lower levels or to see and lower Bypass.
+  const activeAutonomy = state.pendingAutonomy?.autonomy ?? activeSession?.autonomy;
   const showsAutonomy =
     !designComposer ||
-    (activeSession !== null &&
-      (state.pendingAutonomy?.autonomy ?? activeSession.autonomy) !== 'high');
+    (activeSession !== null ? activeAutonomy !== 'high' : draftAutonomy === 'bypass');
   // A single chat carries its own model/reasoning; only fall back to the global
   // default while composing a brand-new chat that has no session yet.
   const chatScoped = !!activeSession;
@@ -1903,6 +1903,7 @@ export default function PromptInput({
     if (activeSession) {
       return (
         <AutonomySelector
+          key={activeSession.appSessionId}
           placement={`${pickerSide}-start`}
           compact={phone}
           scope="session"
@@ -1928,6 +1929,7 @@ export default function PromptInput({
     }
     return (
       <AutonomySelector
+        key="draft"
         placement={`${pickerSide}-start`}
         compact={phone}
         scope="draft"

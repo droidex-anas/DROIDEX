@@ -1,4 +1,4 @@
-import { permissionTarget } from '../../automations/permissionPolicy.js';
+import { isAutomationMutationTool, permissionTarget } from '../../automations/permissionPolicy.js';
 // How DROIDEX's autonomy levels and approval cards meet Claude Code's
 // permission callback. Nothing here may resolve to null or undefined: the SDK
 // treats that as "the host answered out of band" and parks the tool call for
@@ -16,7 +16,7 @@ import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcp
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 
 export function claudePermissionMode(autonomy: Autonomy): PermissionMode {
-  if (autonomy === 'high') return 'bypassPermissions';
+  if (autonomy === 'high' || autonomy === 'bypass') return 'bypassPermissions';
   if (autonomy === 'medium') return 'auto';
   if (autonomy === 'low') return 'acceptEdits';
   return 'default';
@@ -59,6 +59,11 @@ interface ToolCall {
 /** The folder of each command by its tool-use ID, which only the hook is told. */
 export type CommandFolders = Map<string, string>;
 
+function requiresOwnedAutomationReview(toolName: string): boolean {
+  const { serverName, toolName: mcpToolName } = mcpTarget(toolName);
+  return isAutomationMutationTool(serverName, mcpToolName);
+}
+
 export function claudeAutoFixHook(
   interactions: ProviderInteractions,
   folders?: CommandFolders,
@@ -72,8 +77,12 @@ export function claudeAutoFixHook(
         if (kind === 'exec') folders?.set(event.tool_use_id, cwd);
         const raw = { toolName, input, cwd };
         if (!interactions.isBlockedDuringAutoFix?.(kind, raw)) {
-          // Full access otherwise skips canUseTool entirely.
-          if (!interactions.requiresApprovalReview?.(kind, raw)) return Promise.resolve({});
+          // Full access and bypass otherwise skip canUseTool entirely.
+          if (
+            !requiresOwnedAutomationReview(toolName) &&
+            !interactions.requiresApprovalReview?.(kind, raw)
+          )
+            return Promise.resolve({});
           return Promise.resolve({
             hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
           });
@@ -113,8 +122,10 @@ export function claudeCanUseTool(
     const kind = permissionKind(call.toolName);
     return (
       !isPlanning() &&
+      !requiresOwnedAutomationReview(call.toolName) &&
       !interactions.requiresApprovalReview?.(kind, call) &&
       (level === 'high' ||
+        level === 'bypass' ||
         (level === 'low' && !options.matchedAskRule && (kind === 'edit' || kind === 'create')))
     );
   };

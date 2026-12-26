@@ -17,6 +17,10 @@ const PERMISSION_KIND: Record<string, PermissionKind> = {
   exit_spec_mode: 'spec',
 };
 
+export function droidPermissionKind(type: unknown): PermissionKind {
+  return typeof type === 'string' ? (PERMISSION_KIND[type] ?? 'other') : 'other';
+}
+
 interface ConfirmationDetail {
   type?: string;
   [k: string]: unknown;

@@ -433,10 +433,10 @@ const HOME_TOOLS = [
           'The full path of the folder it works in, open in their sidebar. Leave it out for a chat without a folder.',
         ),
       autonomy: autonomySchema
-        .exclude(['high'])
+        .exclude(['high', 'bypass'])
         .optional()
         .describe(
-          'How far it goes without asking the user, medium when left out. Only they set high, in the chat.',
+          'How far it goes without asking the user, medium when left out. Only they set high or bypass, in the chat.',
         ),
     },
   ),

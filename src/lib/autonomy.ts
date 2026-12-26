@@ -1,12 +1,12 @@
 import type { Autonomy, ProviderKind } from '@droidex/protocol';
 import { getLocalStorage } from './localStorage';
 
-// The four autonomy levels are the app's four permission modes, in one
+// The five autonomy levels are the app's permission modes, in one
 // vocabulary every harness speaks. The persisted app default lives in
 // localStorage, initializes on first run, and is edited only from Settings;
 // per-draft and per-session values never rewrite it.
 
-export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
+export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high', 'bypass'];
 
 const FIRST_RUN_DEFAULT_AUTONOMY: Autonomy = 'medium';
 
@@ -15,6 +15,7 @@ export const AUTONOMY_LABELS: Record<Autonomy, string> = {
   low: 'Auto-accept edits',
   medium: 'Auto',
   high: 'Full access',
+  bypass: 'Bypass permissions',
 };
 
 export const AUTONOMY_DESCRIPTIONS: Record<Autonomy, string> = {
@@ -22,33 +23,59 @@ export const AUTONOMY_DESCRIPTIONS: Record<Autonomy, string> = {
   low: 'Auto-approve edits, ask before other actions.',
   medium: 'Supported providers approve routine actions; others still ask.',
   high: 'Allow commands and edits without prompts.',
+  bypass: 'Skip all permission checks and safety prompts.',
 };
 
 // What the chosen mode means on the chat's own harness, where the harness
 // makes it mean something in particular. Absent when it means nothing extra,
 // so the menu never invents a consequence to fill the line.
+const DEVIN_EDITS_CONSEQUENCE =
+  'Devin accepts file edits in both modes; it has no mode that asks before edits.';
+const OPENCODE_EDITS_CONSEQUENCE =
+  'OpenCode auto-approves file edits; commands and other actions still ask.';
+
+const AUTONOMY_CONSEQUENCES: Partial<Record<ProviderKind, Partial<Record<Autonomy, string>>>> = {
+  claude: {
+    medium: "Auto uses Claude Code's classifier.",
+  },
+  devin: {
+    off: DEVIN_EDITS_CONSEQUENCE,
+    low: DEVIN_EDITS_CONSEQUENCE,
+  },
+  opencode: {
+    off: 'OpenCode asks before file edits and commands.',
+    low: OPENCODE_EDITS_CONSEQUENCE,
+    medium: OPENCODE_EDITS_CONSEQUENCE,
+    high: 'OpenCode auto-approves file edits and commands; mode switches still ask.',
+    bypass:
+      'OpenCode auto-approves file edits, commands, and other tool calls; mode switches still ask.',
+  },
+  droid: {
+    high: "Droid's safety checks can still ask.",
+    bypass: "Skips Droid's permission and safety checks; plans and missions still ask.",
+  },
+};
+
 export function autonomyConsequence(
   provider: ProviderKind | undefined,
   level: Autonomy,
 ): string | undefined {
-  if (provider === 'claude' && level === 'medium') return "Auto uses Claude Code's classifier.";
+  if (!provider) return undefined;
   if (provider === 'codex') return 'Approvals update now; native sandbox changes on the next turn.';
-  if (provider === 'devin' && (level === 'off' || level === 'low'))
-    return 'Devin accepts file edits in both modes; it has no mode that asks before edits.';
-  if (provider === 'opencode' && level === 'off')
-    return 'OpenCode asks before file edits and commands.';
-  if (provider === 'opencode' && (level === 'low' || level === 'medium'))
-    return 'OpenCode auto-approves file edits; commands and other actions still ask.';
-  if (provider === 'opencode' && level === 'high')
-    return 'OpenCode auto-approves file edits and commands; mode switches still ask.';
-  if (provider === 'droid' && level === 'high') return "Droid's safety checks can still ask.";
-  return undefined;
+  return AUTONOMY_CONSEQUENCES[provider]?.[level];
 }
 
 const DEFAULT_AUTONOMY_STORAGE_KEY = 'droid-default-autonomy';
 
 export function normalizeAutonomy(value: unknown): Autonomy | undefined {
-  if (value === 'off' || value === 'low' || value === 'medium' || value === 'high') return value;
+  if (
+    value === 'off' ||
+    value === 'low' ||
+    value === 'medium' ||
+    value === 'high' ||
+    value === 'bypass'
+  )
+    return value;
   return undefined;
 }
 
