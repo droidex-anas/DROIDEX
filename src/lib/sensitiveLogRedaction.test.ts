@@ -29,11 +29,11 @@ test('sanitizeForLog redacts sensitive fields, bearer tokens, and secret assignm
     'Authorization: Bearer [REDACTED] FACTORY_API_KEY=[REDACTED]',
   );
 
-  const event: Record<string, unknown> = { type: 'mission.progress' };
+  const event: Record<string, unknown> = { type: 'session.updated' };
   event.self = event;
 
   assert.deepEqual(sanitizeForLog(event), {
-    type: 'mission.progress',
+    type: 'session.updated',
     self: '[Circular]',
   });
 });

@@ -27,7 +27,6 @@ import {
   notifyDaemonCompaction,
   providerCloses,
   sessionUpdates,
-  type SessionCreateInput,
   type SessionManagerTestContext,
 } from './testing/sessionManagerTestContext.js';
 
@@ -455,9 +454,6 @@ async function openPausedChild(
   return child;
 }
 
-const mission = (clientRef: string): SessionCreateInput =>
-  chatCommand(clientRef, { sessionPurpose: 'mission-control', interactionMode: 'agi', goal: 'go' });
-
 test('shutdown marks later parents before blocked earlier cleanup', async () => {
   const h = createSessionManagerTestContext();
   let releaseFirstClose = (): void => undefined;
@@ -465,9 +461,9 @@ test('shutdown marks later parents before blocked earlier cleanup', async () => 
     const first = new FakeFactorySession('parent-a', {}, h.calls);
     const second = new FakeFactorySession('parent-b', {}, h.calls);
     h.runtime.createQueue.push(first, second);
-    await h.create(mission('parent-a'));
+    await h.create(chatCommand('parent-a', { goal: 'go' }));
     await first.waitForPrompts(1);
-    await h.create(mission('parent-b'));
+    await h.create(chatCommand('parent-b', { goal: 'go' }));
     await second.waitForPrompts(1);
     await h.waitForIdle();
 

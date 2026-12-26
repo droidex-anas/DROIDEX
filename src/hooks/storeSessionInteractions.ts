@@ -45,13 +45,12 @@ function withoutPendingRequest<T extends { requestId: string }>(
 // for that plan (SPEC_SET) is kept while its content is unchanged.
 function withShownPlan(state: AppState, appSessionId: string): AppState {
   const shown = state.pendingPermissions[appSessionId]?.[0];
-  if (!shown?.plan || (shown.kind !== 'spec' && shown.kind !== 'mission_plan')) return state;
+  if (!shown?.plan || shown.kind !== 'spec') return state;
   const specs: Partial<AppState['sessionSpecs']> = state.sessionSpecs;
   const existingSpec = specs[appSessionId];
   return {
     ...state,
-    specPlans:
-      shown.kind === 'spec' ? { ...state.specPlans, [appSessionId]: shown.plan } : state.specPlans,
+    specPlans: { ...state.specPlans, [appSessionId]: shown.plan },
     sessionSpecs:
       existingSpec?.content === shown.plan
         ? state.sessionSpecs

@@ -49,7 +49,6 @@ import { reduceVoice, type VoiceAction, type VoiceSessions } from '../features/v
 import { removeCustomTheme, upsertCustomTheme, type ThemePreset } from '../lib/theme';
 import { loadCustomThemes, loadTheme, type ThemeConfig } from './persistedThemePreferences';
 import {
-  loadAgentConfig,
   loadCompactionModel,
   loadDefaultVoice,
   loadKnownVoices,
@@ -64,7 +63,6 @@ import {
   loadShortcutBindings,
   loadSideChatPlacement,
   loadWorkspaceCwds,
-  type AgentConfig,
   type DiffViewMode,
   type HarnessModels,
   type LiveEnterBehavior,
@@ -82,7 +80,6 @@ import type {
   TranscriptEvent,
   TranscriptTurnOutline,
   TranscriptTurnRange,
-  ProgressEntry,
   PermissionRequest,
   SessionQuestion,
   NeedsYouItem,
@@ -294,7 +291,6 @@ export interface AppState {
   // Most-recently inactive first. This is cache eviction order only; unread
   // state stays owned by sessionLastSeen.
   inactiveTranscriptOrder: string[];
-  progress: Record<string, ProgressEntry[]>;
   childSessions: Record<string, Record<string, ChildSessionInfo>>;
   agentsWorkingByParent: Partial<Record<string, true>>;
   historyLoaded: Record<string, boolean>;
@@ -414,7 +410,6 @@ export interface AppState {
   // User-saved theme presets (built-ins live in lib/theme). Persisted to
   // localStorage; the active one is referenced by theme.presetId.
   customThemes: ThemePreset[];
-  missionControlMode: boolean;
   draftChat: {
     cwd: string;
     executionMode: ChatExecutionMode;
@@ -462,14 +457,12 @@ export interface AppState {
   // session ends with the window that held it.
   voiceSessions: VoiceSessions;
 
-  // Mission Control view
+  // The subagent shown in place of its chat
   selectedChild: ChildSelection | null;
 
-  // Models, the model each harness starts a new chat on, and Mission Control's
-  // worker/validator picks (its primary uses its harness's entry).
+  // Models, and the model each harness starts a new chat on.
   models: ModelInfo[];
   harnessModels: HarnessModels;
-  agentConfig: AgentConfig;
 
   // What each provider can do for the user right now, as last reported by the
   // sidecar, and the provider the next new session is created on. The draft
@@ -581,8 +574,6 @@ export type Action =
   | SuggestionsEvent
   // A chat shown through Design opens as a design from then on.
   | { type: 'MARK_DESIGN_CHAT'; appSessionId: string }
-  | { type: 'SESSION_FEATURES'; appSessionId: string; features: SessionSummary['features'] }
-  | { type: 'SESSION_PROGRESS'; appSessionId: string; entries: ProgressEntry[] }
   | {
       type: 'SESSION_CHILD';
       child: ChildSessionSummary;
@@ -626,7 +617,6 @@ export type Action =
       type: 'SESSION_HISTORY';
       appSessionId: string;
       childSessionId?: string;
-      progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
       pullRequestUpdates?: TimedPullRequestUpdate[];
@@ -787,7 +777,6 @@ export const initialState: AppState = {
     : {},
   transcriptViewportPinned: {},
   inactiveTranscriptOrder: [],
-  progress: {},
   childSessions: {},
   agentsWorkingByParent: {},
   historyLoaded: {},
@@ -837,7 +826,6 @@ export const initialState: AppState = {
   importSessionOpen: false,
   theme: loadTheme(initialCustomThemes),
   customThemes: initialCustomThemes,
-  missionControlMode: persistedUiState.missionControlMode ?? false,
   draftChat: restoresNewChat ? activeTabDraft(restoredTabStrip) : null,
   defaultAutonomy: loadDefaultPermissionMode(),
   toolActivity: loadToolActivity(),
@@ -877,7 +865,6 @@ export const initialState: AppState = {
   skills: [],
   skillsProviderSessionId: undefined,
   harnessModels: loadHarnessModels(),
-  agentConfig: loadAgentConfig(),
   pendingCompose: {},
   heldComposeOrigins: {},
   lastCreatedSessionRequest: null,
@@ -885,10 +872,6 @@ export const initialState: AppState = {
   sideChats: {},
   sideChatDefaultPlacement: loadSideChatPlacement(),
 };
-
-function progressKey(entry: ProgressEntry): string {
-  return `${entry.timestamp}|${entry.type}|${entry.featureId ?? ''}|${entry.workerChildSessionId ?? ''}|${entry.title ?? ''}`;
-}
 
 // An archived or deleted chat leaves every tab, and cannot be reopened. The
 // tab or tile showing it closes, as a browser tab does when its page goes away.
@@ -1074,8 +1057,6 @@ type InlineReducerAction = ActionOf<
   | 'CONSUME_COMPOSER_SEED'
   | 'SESSIONS_PROCESSES'
   | 'SESSION_PROCESSES'
-  | 'SESSION_FEATURES'
-  | 'SESSION_PROGRESS'
   | 'SESSION_CHILD'
   | 'CONTEXT_UPDATED'
   | 'SESSION_ERROR'
@@ -1280,7 +1261,7 @@ function reduceConsumeComposerSeed(
   action: ActionOf<'CONSUME_COMPOSER_SEED'>,
 ): AppState {
   // The composer consumes each seed once; it must not linger, or remounting
-  // the composer (e.g. toggling Mission Control) would re-apply stale text.
+  // the composer would re-apply stale text.
   const seed = state.composerSeeds.find((pending) => pending.id === action.id);
   if (!seed) return state;
   const next = { ...state, composerSeeds: state.composerSeeds.filter((s) => s !== seed) };
@@ -1406,20 +1387,6 @@ function reduceContextUpdated(state: AppState, action: ActionOf<'CONTEXT_UPDATED
   };
 }
 
-function reduceSessionProgress(state: AppState, action: ActionOf<'SESSION_PROGRESS'>): AppState {
-  const mid = action.appSessionId;
-  const prev = state.progress[mid] ?? [];
-  const seen = new Set(prev.map(progressKey));
-  const next = [...prev];
-  for (const entry of action.entries) {
-    const key = progressKey(entry);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    next.push(entry);
-  }
-  return { ...state, progress: { ...state.progress, [mid]: next } };
-}
-
 function reduceMarkAllSessionsRead(
   state: AppState,
   action: ActionOf<'MARK_ALL_SESSIONS_READ'>,
@@ -1538,13 +1505,6 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
       return { ...state, agentProcesses: action.processes };
     case 'SESSION_PROCESSES':
       return reduceSessionProcesses(state, action);
-    case 'SESSION_FEATURES':
-      return updateExistingSession(state, action.appSessionId, (s) => ({
-        ...s,
-        features: action.features,
-      }));
-    case 'SESSION_PROGRESS':
-      return reduceSessionProgress(state, action);
     case 'SESSION_CHILD':
       return reduceSessionChildren(state, [action]);
     case 'CONTEXT_UPDATED':

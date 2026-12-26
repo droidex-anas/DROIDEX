@@ -162,6 +162,8 @@ test('a chat promoted into its own tab does not alias the draft tile it leaves b
     ...initialState,
     mainView: 'session',
     sessions: { a: sessionSummary('a') },
+    // A design never shares a tab, so it leaves the split tile it was sent from.
+    chatMetadata: { design: { design: true } },
   };
   state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'a' });
   state = reducer(state, {
@@ -172,16 +174,16 @@ test('a chat promoted into its own tab does not alias the draft tile it leaves b
   });
   const tileId = activeDraftTileId(state);
   assert.ok(tileId);
-  state = reducer(state, write(`draft:${tileId}`, { text: 'mission draft' }));
+  state = reducer(state, write(`draft:${tileId}`, { text: 'design draft' }));
   for (const action of sendCompose('c2')) state = reducer(state, action);
   state = reducer(state, {
     type: 'SESSION_CREATED',
     clientRef: 'c2',
-    session: { ...sessionSummary('mission'), sessionPurpose: 'mission-control' },
+    session: { ...sessionSummary('design'), sessionPurpose: 'design' },
   });
 
   assert.equal(state.composerDraftAliases[`draft:${tileId}`], undefined);
-  assert.equal(state.composerDrafts['chat:mission'], undefined);
+  assert.equal(state.composerDrafts['chat:design'], undefined);
 });
 
 test('closing a draft tile removes only its draft, while archive keeps a chat draft', () => {

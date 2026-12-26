@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 
 import {
   attachSessionTurnOutline,
-  hydrateHistoricalSession,
   loadSessionHistory,
   loadOpenTranscriptWindow,
   loadSessionTranscriptWindow,
@@ -12,7 +11,6 @@ import {
 import type {
   QuestionAnswer,
   ChildSessionSummary,
-  ProgressEntry,
   ProviderKind,
   ServerEvent,
   SessionRole,
@@ -42,7 +40,6 @@ type TimelineError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface SessionTimelineLoaders {
   list: typeof loadSessionHistory;
-  hydrateMission: typeof hydrateHistoricalSession;
   resolveChain: typeof resolveSessionChain;
   transcriptWindow: typeof loadSessionTranscriptWindow;
   attachTurnOutline?: typeof attachSessionTurnOutline;
@@ -80,7 +77,6 @@ export interface SessionTimelineDependencies {
 interface SessionHistoryPage {
   appSessionId: string;
   childSessionId?: string;
-  progress: ProgressEntry[];
   transcripts: TranscriptEvent[];
   childSessions?: ChildSessionSummary[];
   mode: 'replace' | 'prepend' | 'refresh' | 'slice';
@@ -185,7 +181,6 @@ export class SessionTimeline {
   constructor(private readonly dependencies: SessionTimelineDependencies) {
     this.loaders = dependencies.loaders ?? {
       list: loadSessionHistory,
-      hydrateMission: hydrateHistoricalSession,
       resolveChain: resolveSessionChain,
       transcriptWindow: loadSessionTranscriptWindow,
       attachTurnOutline: attachSessionTurnOutline,
@@ -261,25 +256,15 @@ export class SessionTimeline {
         this.record(transcripts);
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts,
           mode: 'slice',
           turnRange: slice.turnRange,
         });
         return;
       }
-      const history: {
-        progress: ProgressEntry[];
-        transcripts: TranscriptEvent[];
-        olderCursor?: string;
-        turnOutline?: TranscriptTurnOutline[];
-        pullRequestUpdates?: TimedPullRequestUpdate[];
-      } =
-        summary?.sessionPurpose === 'mission-control'
-          ? await this.loaders.hydrateMission(appSessionId, historyWindowOptions(cursor, limit))
-          : await this.loadStandard(appSessionId, providerSessionId, cursor, limit, {
-              includePullRequestUpdates: !cursor && summary?.provider === 'droid',
-            });
+      const history = await this.loadStandard(appSessionId, providerSessionId, cursor, limit, {
+        includePullRequestUpdates: !cursor && summary?.provider === 'droid',
+      });
       // Parser events already carry this session's identity; only a loader
       // row stamped otherwise (never the transcript chain) needs the copy.
       const transcripts = history.transcripts.map((event) =>
@@ -289,7 +274,6 @@ export class SessionTimeline {
       if (cursor) {
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts,
           mode: 'prepend',
           ...(history.olderCursor ? { olderCursor: history.olderCursor } : {}),
@@ -298,7 +282,6 @@ export class SessionTimeline {
       }
       this.emitHistory({
         appSessionId,
-        progress: history.progress,
         transcripts,
         childSessions: this.dependencies.getChildSessions(appSessionId),
         mode: 'replace',
@@ -321,7 +304,6 @@ export class SessionTimeline {
       if (cursor) {
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts: [],
           mode: 'prepend',
         });
@@ -330,7 +312,6 @@ export class SessionTimeline {
       if (this.dependencies.registry.getLive(appSessionId)) {
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts: [],
           childSessions: this.dependencies.getChildSessions(appSessionId),
           mode: 'replace',
@@ -443,7 +424,6 @@ export class SessionTimeline {
       this.emitHistory({
         appSessionId,
         childSessionId,
-        progress: [],
         transcripts,
         mode: mode ?? (cursor ? 'prepend' : 'replace'),
         ...(window.olderCursor ? { olderCursor: window.olderCursor } : {}),
@@ -853,7 +833,6 @@ export class SessionTimeline {
     limit?: number,
     { includePullRequestUpdates }: { includePullRequestUpdates?: boolean } = {},
   ): Promise<{
-    progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
     olderCursor?: string;
     turnOutline?: TranscriptTurnOutline[];
@@ -877,7 +856,6 @@ export class SessionTimeline {
         );
         return {
           ...news,
-          progress: [],
           transcripts: outlined.events,
           ...(outlined.olderCursor ? { olderCursor: outlined.olderCursor } : {}),
           ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
@@ -888,7 +866,6 @@ export class SessionTimeline {
     }
     return {
       ...news,
-      progress: [],
       transcripts: window.events,
       ...(window.olderCursor ? { olderCursor: window.olderCursor } : {}),
     };
@@ -914,7 +891,6 @@ export class SessionTimeline {
       type: 'session.history',
       appSessionId: page.appSessionId,
       ...(page.childSessionId ? { childSessionId: page.childSessionId } : {}),
-      progress: page.progress,
       transcripts: page.transcripts,
       ...(page.childSessions ? { childSessions: page.childSessions } : {}),
       mode: page.mode,

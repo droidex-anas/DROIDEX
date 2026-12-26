@@ -12,27 +12,15 @@ import type {
 } from './wire/providers.js';
 import type { modelSwitchSchema } from './wire/transcript.js';
 
-export type SessionPhase =
-  | 'intake'
-  | 'planning'
-  | 'awaiting_plan_approval'
-  | 'awaiting_run_start'
-  | 'initializing'
-  | 'running'
-  | 'orchestrator_turn'
-  | 'paused'
-  | 'completed'
-  | 'failed';
-
-export type FeatureStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+export type SessionPhase = 'intake' | 'running' | 'paused' | 'completed' | 'failed';
 
 export type SessionRole = 'primary' | 'worker' | 'validator';
 
 // 'bot' is a Bot Home segment. Bot children are chats started by the Bot.
-export const SESSION_PURPOSES = ['chat', 'design', 'mission-control', 'bot'] as const;
+export const SESSION_PURPOSES = ['chat', 'design', 'bot'] as const;
 export type SessionPurpose = (typeof SESSION_PURPOSES)[number];
 
-export type SessionInteractionMode = 'auto' | 'spec' | 'agi';
+export type SessionInteractionMode = 'auto' | 'spec';
 
 export type ResponseFormat = 'app-create';
 
@@ -58,16 +46,8 @@ export type ReasoningEffort =
 // window its provider chooses.
 export type ContextWindowTokens = 200000 | 1000000;
 
+// What Mission Control kept on a summary. It is gone, so the list is always empty.
 export type BridgeFeature = z.infer<typeof bridgeFeatureSchema>;
-
-export interface ProgressEntry {
-  type: string;
-  timestamp: string;
-  title?: string;
-  message?: string;
-  featureId?: string;
-  workerChildSessionId?: string;
-}
 
 export type ChildRole = 'worker' | 'validator';
 
@@ -168,7 +148,6 @@ export interface SessionSummary {
   appSessionId: string;
   providerSessionId?: string;
   compactedFromProviderSessionIds?: string[];
-  missionId?: string;
   // Fixed when the session is copied from another; absent for an original.
   lineage?: SessionLineage;
   // Agent runtime this session is bound to, fixed at creation.
@@ -211,10 +190,6 @@ export interface SessionSummary {
   // which is what `maxContextTokens` then reports.
   contextWindowTokens?: ContextWindowTokens;
   compactionModel?: string;
-  workerModelId?: string;
-  workerReasoningEffort?: ReasoningEffort;
-  validatorModelId?: string;
-  validatorReasoningEffort?: ReasoningEffort;
   autonomy: Autonomy;
   phase: SessionPhase;
   streaming?: boolean; // true while a turn is actively generating
@@ -224,7 +199,6 @@ export interface SessionSummary {
   // The steers sent while a turn ran that the model has not taken in yet, in
   // the order they were sent, as the chat shows them.
   pendingSteers?: { id: string; text: string; canWithdraw: boolean }[];
-  proposal?: string; // markdown plan from propose_mission
   features: BridgeFeature[];
   tokensIn: number;
   tokensOut: number;

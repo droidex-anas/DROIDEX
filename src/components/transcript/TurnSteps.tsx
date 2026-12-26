@@ -2,7 +2,6 @@ import { CircleCheckFilled, CircleDashed } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { memo, useMemo } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { lookupRecord } from '../../hooks/storeLookup';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { useSessionLive } from '../../hooks/useSessionLive';
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
@@ -87,16 +86,10 @@ export default memo(function TurnSteps({
   // Design reads the plan from its status line instead.
   plan?: boolean;
 }) {
-  // Mission control owns its own feature progress. A Project can show its new
-  // lead's chat a moment before the chat itself arrives.
-  const missionControl = useStoreSelector(
-    (state) => lookupRecord(state.sessions, appSessionId)?.sessionPurpose === 'mission-control',
-  );
   const live = useSessionLive(appSessionId);
-  const showPlan = plan && !missionControl;
   const selectSteps = useMemo(
-    () => createPlanStepsSelector(showPlan ? appSessionId : null),
-    [appSessionId, showPlan],
+    () => createPlanStepsSelector(plan ? appSessionId : null),
+    [appSessionId, plan],
   );
   const steps = useStoreSelector(selectSteps);
   const hidden = !live || steps.every((step) => step.status === 'completed');

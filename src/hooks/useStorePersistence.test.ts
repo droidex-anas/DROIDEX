@@ -63,7 +63,6 @@ test('loadPersistedUiState sanitizes persisted shell fields', () => {
       sidebarWidth: 9000,
       sidebarProjectsCollapsed: true,
       specMode: true,
-      missionControlMode: false,
       selectedChild: {
         parentAppSessionId: 'm1',
         childSessionId: 'stale-child',
@@ -113,7 +112,6 @@ test('loadPersistedUiState sanitizes persisted shell fields', () => {
         sidebarWidth: 480,
         sidebarProjectsCollapsed: true,
         specMode: true,
-        missionControlMode: false,
         utilityPanels: {
           m1: {
             open: true,

@@ -39,7 +39,6 @@ function createHarness(): Harness {
   const registry = new SessionRegistry<LiveSession>({
     history,
     loadOrdinarySessions: () => [],
-    loadMissionControlSessions: () => [],
     projectSummary: (value) => ({ ...value }),
     onSummaryUpdated: (session) => {
       events.push({ type: 'session.updated', session });

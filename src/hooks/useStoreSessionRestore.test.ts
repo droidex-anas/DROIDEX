@@ -35,7 +35,6 @@ function applyHistory(
   return reducer(state, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts,
     mode: 'replace',
     hasMore: Boolean(options.olderCursor),
@@ -302,7 +301,6 @@ test('child replace reconciles only its logical source and removes a superseded 
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
     childSessionId: 'child-a',
-    progress: [],
     transcripts: [
       childEv('child-a', 'persisted-prompt', 10, 'run checks', 'user'),
       childEv('child-a', 'persisted-output', 20, 'saved output'),
@@ -368,7 +366,6 @@ test('native child history keeps newer live suffixes and distinct items under ca
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
     childSessionId: 'child-a',
-    progress: [],
     transcripts: [
       native('saved-commentary', 'commentary', 'Working on', 'snapshot', 10),
       native('saved-final', 'final', 'Complete answer', 'snapshot', 12),
@@ -430,7 +427,6 @@ test('child refresh preserves earlier history and an in-flight page while updati
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
     childSessionId: 'child-a',
-    progress: [],
     mode: 'refresh',
     olderCursor: 'newest-page-cursor',
     transcripts: [
@@ -467,7 +463,6 @@ test('child refresh preserves earlier history and an in-flight page while updati
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
     childSessionId: 'child-a',
-    progress: [],
     mode: 'prepend',
     olderCursor: 'earlier-cursor',
     transcripts: [childEv('child-a', 'earliest', 0)],
@@ -492,7 +487,6 @@ test('a child refresh that starts after the loaded history replaces it and pages
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
     childSessionId: 'child-a',
-    progress: [],
     mode: 'refresh',
     olderCursor: 'before-latest-page',
     transcripts: [childEv('child-a', 'latest', 900)],
@@ -509,19 +503,6 @@ test('a child refresh that starts after the loaded history replaces it and pages
   );
   assert.equal(refreshed.childHistory.m1['child-a'].olderCursor, 'before-latest-page');
   assert.equal(refreshed.childHistory.m1['child-a'].hasMore, true);
-});
-
-test('#29 an empty replace keeps live progress instead of clearing it', () => {
-  // A live session with no persisted history answers with an empty replace; that
-  // must not wipe progress already delivered by live events.
-  const seeded = withLive([], {
-    progress: { m1: [{ type: 'feature', timestamp: '2026-01-01T00:00:00Z', title: 'work' }] },
-  });
-
-  const next = applyHistory(seeded, []);
-
-  assert.equal(next.progress.m1.length, 1);
-  assert.equal(next.progress.m1[0].title, 'work');
 });
 
 test('a failed child older-history load releases the inactive child window it had pinned', () => {

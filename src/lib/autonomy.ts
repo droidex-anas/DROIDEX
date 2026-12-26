@@ -70,9 +70,3 @@ export function saveDefaultAutonomy(level: Autonomy): void {
     /* ignore */
   }
 }
-
-// Missions drive the product's most autonomous behavior, so starting one
-// requires High autonomy; anything lower is an explicit user choice to make.
-export function missionStartAllowed(level: Autonomy): boolean {
-  return level === 'high';
-}

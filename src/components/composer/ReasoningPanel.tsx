@@ -33,7 +33,7 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
     setFastMode,
     scopedAppSessionId,
     updateReasoning,
-  } = useModelPicker({ appSessionId, singleAgent: true });
+  } = useModelPicker({ appSessionId });
   const { contextWindowTokens, providerWindow, setContextWindow } =
     useContextWindow(scopedAppSessionId);
   const panelRef = useRef<HTMLDivElement>(null);

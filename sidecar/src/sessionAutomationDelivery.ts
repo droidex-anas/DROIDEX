@@ -227,9 +227,6 @@ function isBusy(live: LiveSession, d: SessionLifecycleDependencies): boolean {
     live.turn.pendingSends.length > 0 ||
     d.hasPendingInteractions(live.summary.appSessionId) ||
     d.hasActiveSettingsChanges(live.summary.appSessionId) ||
-    live.summary.phase === 'initializing' ||
-    live.summary.phase === 'intake' ||
-    live.summary.phase === 'awaiting_plan_approval' ||
-    live.summary.phase === 'awaiting_run_start'
+    live.summary.phase === 'intake'
   );
 }

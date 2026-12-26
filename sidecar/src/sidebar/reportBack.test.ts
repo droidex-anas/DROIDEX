@@ -230,7 +230,6 @@ test('blocked and queued turns do not report, and unloaded rows do not end repor
   blocked.add('question');
   finish('question', 'answer');
   finish('queued', 'intermediate', { queuedSends: 1 });
-  finish('plan', 'proposal', { phase: 'awaiting_plan_approval' });
   const notLoaded = finish('unloaded', 'old');
   unloaded.add('unloaded');
   await advance(3_000);

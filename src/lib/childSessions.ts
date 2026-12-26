@@ -1,9 +1,4 @@
-import {
-  childSessionName,
-  type ChildStatus,
-  type ProgressEntry,
-  type TranscriptEvent,
-} from '@droidex/protocol';
+import { childSessionName, type ChildStatus, type TranscriptEvent } from '@droidex/protocol';
 import type { ChildAccess, ChildSessionInfo } from '../hooks/storeChildSession';
 import { childSessionInfo } from './childSessionEvents';
 
@@ -148,31 +143,6 @@ export function transcriptEventIsVisible(
 
 export function shouldOpenSelectedChild(access: ChildAccess | undefined): boolean {
   return access === undefined;
-}
-
-export function childSessionIdForFeature(
-  progress: ProgressEntry[],
-  featureId: string,
-): string | undefined {
-  for (let i = progress.length - 1; i >= 0; i--) {
-    const entry = progress[i];
-    if (entry.featureId === featureId && entry.workerChildSessionId) {
-      return entry.workerChildSessionId;
-    }
-  }
-  return undefined;
-}
-
-export function childSelectionForFeature(
-  progress: ProgressEntry[],
-  childSessions: ChildSessionInfo[],
-  featureId: string,
-): string | null {
-  const childSessionId = childSessionIdForFeature(progress, featureId);
-  return childSessionId &&
-    childSessions.some((childSession) => childSession.childSessionId === childSessionId)
-    ? childSessionId
-    : null;
 }
 
 // Spawn order. One yet to start is the next to, so it takes its place at the end

@@ -66,30 +66,21 @@ test('sameSessionsExceptTelemetry compares wire structure while ignoring telemet
   assert.equal(sameSessionsExceptTelemetry(previous, displayChanged), false);
 });
 
-test('sessionIsLive treats terminal and awaiting phases as not live', () => {
+test('sessionIsLive follows the streaming flag, never the phase alone', () => {
   assert.equal(sessionIsLive({ phase: 'completed' }), false);
   assert.equal(sessionIsLive({ phase: 'paused' }), false);
-  assert.equal(sessionIsLive({ phase: 'awaiting_plan_approval' }), false);
-  // streaming wins over a non-terminal, not-clearly-active phase
   assert.equal(sessionIsLive({ phase: 'running', streaming: true }), true);
   assert.equal(sessionIsLive({ phase: 'running', streaming: false }), false);
   // a completed session is never live even while a stale streaming flag lingers
   assert.equal(sessionIsLive({ phase: 'completed', streaming: true }), false);
-  // phase fallback only applies when the streaming flag is absent
-  assert.equal(sessionIsLive({ phase: 'orchestrator_turn' }), true);
-  // regression: a settled mission turn keeps phase 'planning' with
-  // streaming=false — it must read as idle or queued prompts never drain
-  assert.equal(sessionIsLive({ phase: 'planning', streaming: false }), false);
-  assert.equal(sessionIsLive({ phase: 'orchestrator_turn', streaming: false }), false);
-  assert.equal(sessionIsLive({ phase: 'initializing', streaming: false }), false);
 });
 
 test('activeSessionCwds includes the draft, chats on screen, and live sessions only', () => {
   const sessions = [
     session({ appSessionId: 'active', cwd: '/repo/a', phase: 'completed' }),
-    session({ appSessionId: 'live', cwd: '/repo/b', phase: 'orchestrator_turn' }),
+    session({ appSessionId: 'live', cwd: '/repo/b', phase: 'running', streaming: true }),
     session({ appSessionId: 'idle', cwd: '/repo/c', phase: 'completed' }),
-    session({ appSessionId: 'nocwd', cwd: '', phase: 'orchestrator_turn' }),
+    session({ appSessionId: 'nocwd', cwd: '', phase: 'running', streaming: true }),
     session({ appSessionId: 'tile', cwd: '/repo/d', phase: 'completed' }),
   ];
   const cwds = activeSessionCwds({

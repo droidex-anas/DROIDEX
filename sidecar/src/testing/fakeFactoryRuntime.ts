@@ -3,12 +3,10 @@ import {
   ContextStatsAccuracy,
   FactoryDroidMessageRole,
   InitializeSessionResultSchema,
-  MissionSnapshotSchema,
   ReasoningEffort as SdkReasoningEffort,
   type DroidResultMessage,
   type DroidStreamEvent,
   type MessageOptions,
-  type MissionFeature,
   type UpdateSessionSettingsRequestParams,
 } from '@factory/droid-sdk/node';
 
@@ -74,12 +72,8 @@ export interface FakeFactorySessionInit {
   settings?: {
     modelId?: string;
     reasoningEffort?: ReasoningEffort;
-    interactionMode?: 'auto' | 'spec' | 'agi';
+    interactionMode?: 'auto' | 'spec';
     autonomyLevel?: Autonomy | AutonomyLevel;
-  };
-  mission?: {
-    state?: string;
-    features?: MissionFeature[];
   };
 }
 
@@ -647,16 +641,6 @@ function buildInitResult(
         : { interactionMode: settings.interactionMode }),
       ...(settings.autonomyLevel === undefined ? {} : { autonomyLevel: settings.autonomyLevel }),
     },
-    ...(init.mission === undefined
-      ? {}
-      : {
-          mission: MissionSnapshotSchema.parse({
-            state: init.mission.state ?? 'running',
-            features: init.mission.features ?? [],
-            progressLog: [],
-            workerSessionIds: [],
-          }),
-        }),
   });
 }
 

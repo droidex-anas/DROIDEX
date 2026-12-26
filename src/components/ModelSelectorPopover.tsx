@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { Search } from '@droidex/icons';
 import { Input } from './ui/Field';
-import type { AgentKind } from '../hooks/persistedUiPreferences';
 import {
   childSettingsReadinessLabel,
   type ExactChildSettingsTarget,
@@ -13,29 +12,17 @@ import useModelPicker from './useModelPicker';
 
 const WIDTH_PX = 380;
 
-const AGENT_KINDS = ['primary', 'worker', 'validator'] as const;
-const AGENTS: Record<AgentKind, { label: string; hint: string }> = {
-  primary: { label: 'Primary', hint: 'Runs the session' },
-  worker: { label: 'Worker', hint: 'Executes each feature' },
-  validator: { label: 'Validator', hint: 'Verifies the work' },
-};
-
-// The model picker for Mission Control's roles and for an exact child: each
-// row carries its effort, since neither has the chat's reasoning chip.
+// The model picker for one subagent: each row carries its effort, since a
+// subagent has no reasoning chip of its own.
 export default function ModelSelectorPopover({
   appSessionId,
-  singleAgent = false,
   childTarget,
 }: {
   appSessionId: string | null;
-  singleAgent?: boolean;
-  childTarget?: ExactChildSettingsTarget;
+  childTarget: ExactChildSettingsTarget;
 }) {
-  const picker = useModelPicker({ appSessionId, singleAgent, childTarget });
+  const picker = useModelPicker({ appSessionId, childTarget });
   const {
-    agent,
-    setAgent,
-    selectedAgent,
     provider,
     childMode,
     childReady,
@@ -44,7 +31,6 @@ export default function ModelSelectorPopover({
     hasRealModels,
     showsReasoning,
     selectedRowId,
-    selectedLabel,
     activeModel,
     effReasoning,
     updateModel,
@@ -52,8 +38,6 @@ export default function ModelSelectorPopover({
   } = picker;
   const { query, setQuery, cat, setCat, catOptions, filterOpen, setFilterOpen, models } =
     useModelFilter(catalog, provider);
-
-  const active = AGENTS[selectedAgent];
 
   // Arrow keys: ↑/↓ walk the filtered list, ←/→ step the selected model's effort.
   useEffect(() => {
@@ -65,7 +49,7 @@ export default function ModelSelectorPopover({
       if (horizontal && inSearch) return;
       e.preventDefault();
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        if (childTarget && !childReady) return;
+        if (!childReady) return;
         const next = stepModel(models, selectedRowId, e.key === 'ArrowDown');
         if (next) updateModel(next);
         return;
@@ -81,7 +65,6 @@ export default function ModelSelectorPopover({
   }, [
     activeModel,
     childReady,
-    childTarget,
     selectedRowId,
     effReasoning,
     filterOpen,
@@ -95,45 +78,13 @@ export default function ModelSelectorPopover({
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-1.5">
           <div className="flex items-center justify-between gap-3 px-2 pt-1">
-            <span className="shrink-0 text-label text-secondary">
-              {childTarget ? childTarget.label : singleAgent ? 'Model' : 'Models'}
+            <span className="shrink-0 text-label text-secondary">{childTarget.label}</span>
+            <span className="truncate text-caption text-muted">
+              {childTarget.readiness === 'ready'
+                ? `${childTarget.role === 'worker' ? 'Worker' : 'Validator'} model`
+                : childSettingsReadinessLabel(childTarget.readiness)}
             </span>
-            {childTarget ? (
-              <span className="truncate text-caption text-muted">
-                {childTarget.readiness === 'ready'
-                  ? `${active.label} model`
-                  : childSettingsReadinessLabel(childTarget.readiness)}
-              </span>
-            ) : (
-              <span
-                className="min-w-0 truncate text-body text-primary"
-                title={singleAgent ? 'Used for this chat' : active.hint}
-              >
-                {selectedLabel}
-              </span>
-            )}
           </div>
-
-          {!singleAgent && !childTarget && (
-            <div className="flex shrink-0 gap-1 rounded-md bg-elevated p-0.5 dark:bg-bg/60">
-              {AGENT_KINDS.map((kind) => {
-                const on = kind === agent;
-                return (
-                  <button
-                    key={kind}
-                    onClick={() => {
-                      setAgent(kind);
-                    }}
-                    className={`h-control-sm flex-1 truncate rounded-md px-2 text-label transition-colors ${
-                      on ? 'bg-raised text-primary' : 'text-muted hover:text-secondary'
-                    }`}
-                  >
-                    {AGENTS[kind].label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
 
           <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-control-md min-w-0 flex-1 items-center gap-2 rounded-md bg-field px-2 dark:bg-bg/50">

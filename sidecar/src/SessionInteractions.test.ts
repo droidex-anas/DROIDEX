@@ -620,7 +620,6 @@ test('an approved Spec plan leaves Spec on the provider before the callback sett
     const transition = h.events.filter((event) => event.type === 'session.updated').at(-1);
     assert.equal(transition?.session.interactionMode, 'auto');
     assert.equal(transition?.session.sessionPurpose, 'chat');
-    assert.equal(transition?.session.missionId, undefined);
     assert.equal(transition?.session.phase, 'running');
   } finally {
     await h.dispose();

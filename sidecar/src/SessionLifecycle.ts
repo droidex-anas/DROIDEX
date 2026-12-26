@@ -57,9 +57,7 @@ import {
   buildCreatedSessionSummary,
   buildResumedProviderSummary,
   buildResumedSession,
-  createDefaultsModeForCommand,
   createInteractionModeForCommand,
-  createMissionAgentDefaultsForMode,
   createModelDefaultsForProvider,
   requireAutonomyForCommand,
   resumeHandle,
@@ -357,7 +355,6 @@ export interface SessionLifecycleDependencies {
   // Settles every approval, question and secret card the chat is waiting on.
   cancelPending: (appSessionId: string) => void;
   forgetEventFlow: (appSessionId: string) => void;
-  forgetMissionControl: (appSessionId: string) => void;
   forgetPendingSettings: (appSessionId: string) => void;
   closeBrowserSession: (appSessionId: string) => Promise<void>;
   // Ends a live voice conversation before the provider session it runs on is
@@ -566,7 +563,6 @@ export class SessionLifecycle {
     kind: ProviderKind;
     interactionMode: ReturnType<typeof createInteractionModeForCommand>;
     primary: ReturnType<typeof createModelDefaultsForProvider>;
-    agents: ReturnType<typeof createMissionAgentDefaultsForMode>;
     defaults: FactoryDefaultSettings;
     compactionModel: string;
     compactionTokenLimit: number;
@@ -577,7 +573,6 @@ export class SessionLifecycle {
           command: input.command,
           interactionMode: input.interactionMode,
           primary: input.primary,
-          agents: input.agents,
           defaults: input.defaults,
           compactionModel: input.compactionModel,
           compactionTokenLimit: input.compactionTokenLimit,
@@ -604,7 +599,6 @@ export class SessionLifecycle {
     interactionMode: ReturnType<typeof createInteractionModeForCommand>;
     autonomy: ReturnType<typeof requireAutonomyForCommand>;
     primary: ReturnType<typeof createModelDefaultsForProvider>;
-    agents: ReturnType<typeof createMissionAgentDefaultsForMode>;
     defaults: FactoryDefaultSettings;
     compactionModel: string;
     compactionTokenLimit: number;
@@ -656,11 +650,9 @@ export class SessionLifecycle {
     // A Bot chat runs what Bot chose. The login's saved choices are for the user's own chats.
     const defaults = botTools ? {} : await this.savedDefaults(command.droidProfile);
     const interactionMode = createInteractionModeForCommand(command, defaults);
-    const defaultsMode = createDefaultsModeForCommand(command, interactionMode);
-    const primary = createModelDefaultsForProvider(kind, defaultsMode, command, defaults);
+    const primary = createModelDefaultsForProvider(kind, interactionMode, command, defaults);
     // A Claude chat keeps the exact version it starts on, so a release never moves it.
     if (kind === 'claude') Object.assign(primary, modelToRun(d.providerStatus?.(kind), primary));
-    const agents = createMissionAgentDefaultsForMode(defaultsMode, command, defaults);
     const compactionModel = command.compactionModel ?? defaults.compactionModel ?? 'current-model';
     const compactionTokenLimit = await d.compaction.resolveLimit({
       modelId: primary.modelId,
@@ -681,7 +673,6 @@ export class SessionLifecycle {
       defaults,
       interactionMode,
       primary,
-      agents,
       compactionModel,
       compactionTokenLimit,
     };
@@ -719,7 +710,6 @@ export class SessionLifecycle {
       interactionMode: launch.interactionMode,
       primary: launch.primary,
       compactionModel: launch.compactionModel,
-      agents: launch.agents,
       // A Bot session runs at what its provider holds it to: Droid keeps it at Off.
       autonomy: botTools ? providerSession.autonomy : launch.autonomy,
       provider: launch.kind,
@@ -1220,19 +1210,6 @@ export class SessionLifecycle {
       session: liveSession.summary,
     });
     d.emit({ type: 'session.updated', session: liveSession.summary });
-    if (
-      projectedSummary.sessionPurpose === 'mission-control' &&
-      projectedSummary.features.length > 0
-    ) {
-      d.emit({
-        type: 'mission.features',
-        appSessionId,
-        ...(projectedSummary.missionId !== undefined
-          ? { missionId: projectedSummary.missionId }
-          : {}),
-        features: projectedSummary.features,
-      });
-    }
     this.refreshContext(liveSession);
   }
 
@@ -1912,7 +1889,6 @@ export class SessionLifecycle {
       return false;
     if (liveSession.turn.interrupting || liveSession.turn.interruptingToSend) return false;
     if (liveSession.compacting || liveSession.autoCompacting) return false;
-    if (liveSession.summary.sessionPurpose === 'mission-control') return true;
     if (liveSession.turn.streaming || liveSession.turn.pendingSends.length > 0) return true;
     void this.continueTurn(liveSession.summary.appSessionId, prompt, notice);
     return true;
@@ -2232,9 +2208,6 @@ export class SessionLifecycle {
         await run(liveSession.releaseWorkerPorts);
     }
     if (unregistered) {
-      await run(() => {
-        d.forgetMissionControl(liveSession.summary.appSessionId);
-      });
       await run(() => {
         d.forgetPendingSettings(liveSession.summary.appSessionId);
       });
@@ -2783,7 +2756,6 @@ export class SessionLifecycle {
         this.dependencies.forgetInteractions(liveSession.summary.appSessionId);
         this.dependencies.forgetEventFlow(liveSession.summary.appSessionId);
         await this.dependencies.forgetProviderTranscript(liveSession.summary.appSessionId);
-        this.dependencies.forgetMissionControl(liveSession.summary.appSessionId);
         this.dependencies.forgetPendingSettings(liveSession.summary.appSessionId);
       }
     }
@@ -3009,7 +2981,7 @@ export class SessionLifecycle {
       // even if the app closes mid-turn. The renderer suppresses unread while
       // streaming; completion advances the timestamp again for review.
       d.registry.updateSummary(stableAppSessionId, {
-        phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
+        phase: 'running',
         interruptReason: undefined,
         ...liveSession.turn.summaryFields(!!liveSession.session.withdrawSteer),
       });
@@ -3136,9 +3108,7 @@ export class SessionLifecycle {
     turnSettled: boolean,
     refusedFrom?: SessionSummary,
   ): void {
-    const { phase, sessionPurpose } = liveSession.summary;
-    const restore =
-      refusedFrom && phase === (sessionPurpose === 'mission-control' ? 'planning' : 'running');
+    const restore = refusedFrom && liveSession.summary.phase === 'running';
     this.dependencies.registry.updateSummary(
       liveSession.summary.appSessionId,
       {

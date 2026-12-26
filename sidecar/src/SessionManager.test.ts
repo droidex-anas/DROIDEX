@@ -4,7 +4,6 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   AutonomyLevel,
-  DecompSessionType,
   McpServerConfigSchema,
   McpServerStatus,
   McpServerType,
@@ -131,32 +130,13 @@ test('create maps purpose and interaction mode independently onto provider optio
   }[] = [
     {
       command: { interactionMode: 'spec', modelId: 'spec-model', reasoningEffort: 'high' },
-      options: { interactionMode: 'spec', specModeModelId: 'spec-model', workerModelId: undefined },
+      options: { interactionMode: 'spec', specModeModelId: 'spec-model' },
       created: { sessionPurpose: 'chat', interactionMode: 'spec' },
     },
     {
       command: { sessionPurpose: 'design' },
-      options: { decompSessionType: undefined },
-      created: { sessionPurpose: 'design', interactionMode: 'auto', missionId: undefined },
-    },
-    {
-      command: { interactionMode: 'agi' },
-      options: { decompSessionType: undefined },
-      created: { sessionPurpose: 'chat', interactionMode: 'agi', missionId: undefined },
-    },
-    {
-      command: {
-        sessionPurpose: 'mission-control',
-        interactionMode: 'agi',
-        workerModel: 'worker',
-        validatorModel: 'validator',
-      },
-      options: {
-        decompSessionType: DecompSessionType.Orchestrator,
-        workerModelId: 'worker',
-        validatorModelId: 'validator',
-      },
-      created: { sessionPurpose: 'mission-control' },
+      options: {},
+      created: { sessionPurpose: 'design', interactionMode: 'auto' },
     },
   ];
 
@@ -238,38 +218,6 @@ for (const outcome of ['resume', 'close', 'shutdown'] as const) {
     }
   });
 }
-
-test('resuming an AGI chat preserves its explicit non-Mission-Control purpose', async () => {
-  const h = createSessionManagerTestContext();
-
-  try {
-    h.fixture.seedHistorySummaries([
-      { ...historicalSummary('app-agi-chat', 'provider-agi-chat'), interactionMode: 'agi' },
-    ]);
-    writeProviderConversation(h.home, 'provider-agi-chat', 'AGI chat');
-    h.runtime.loadQueue.set('provider-agi-chat', [
-      new FakeFactorySession('provider-agi-chat', {}, h.calls, {
-        settings: { interactionMode: 'agi' },
-        mission: { state: 'running', features: [] },
-      }),
-    ]);
-
-    await h.handle({ type: 'session.resume', appSessionId: 'app-agi-chat' });
-
-    const resumed = h.events.find((event) => event.type === 'session.created')?.session;
-    assert.equal(resumed?.sessionPurpose, 'chat');
-    assert.equal(resumed?.interactionMode, 'agi');
-    assert.equal(resumed?.missionId, undefined);
-    assert.deepEqual(resumed?.features, []);
-    assert.equal(resumed?.phase, 'paused');
-    assert.equal(
-      h.events.some((event) => event.type === 'mission.features'),
-      false,
-    );
-  } finally {
-    await h.dispose();
-  }
-});
 
 test('mixed stable and provider identities preserve output across turns', async () => {
   const h = createSessionManagerTestContext();

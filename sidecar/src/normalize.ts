@@ -1,13 +1,10 @@
 // Converts @factory/droid-sdk stream events into bridge protocol shapes.
-import type { DroidStreamEvent, ProgressLogEntry } from '@factory/droid-sdk';
-import { bridgeFeature } from './missionFeatures.js';
+import type { DroidStreamEvent } from '@factory/droid-sdk';
 import { droidErrorDetails } from './providers/droid/droidErrors.js';
 import type {
   SessionRole,
-  BridgeFeature,
   ChildSpawnLink,
   ModelSwitch,
-  ProgressEntry,
   ReasoningEffort,
   TranscriptEvent,
 } from '@droidex/protocol';
@@ -31,35 +28,6 @@ export { extractCompactionNotification, extractNotification } from './normalizeN
 let seq = 0;
 const nextId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
 
-interface NormalizedProgressEntry extends ProgressEntry {
-  workerProviderSessionId?: string;
-  spawnId?: string;
-}
-
-function progressMessage(entry: Record<string, unknown>): string | undefined {
-  if (typeof entry.message === 'string') return entry.message;
-  if (typeof entry.summary === 'string') return entry.summary;
-  return undefined;
-}
-
-function mapProgress(entries: ProgressLogEntry[]): NormalizedProgressEntry[] {
-  return entries.map((e) => {
-    const any = e as Record<string, unknown>;
-    const workerProviderSessionId =
-      typeof any.workerSessionId === 'string' ? any.workerSessionId : undefined;
-    const spawnId = typeof any.spawnId === 'string' ? any.spawnId : undefined;
-    return {
-      type: typeof any.type === 'string' ? any.type : 'entry',
-      timestamp: typeof any.timestamp === 'string' ? any.timestamp : new Date().toISOString(),
-      title: typeof any.title === 'string' ? any.title : undefined,
-      message: progressMessage(any),
-      featureId: typeof any.featureId === 'string' ? any.featureId : undefined,
-      ...(workerProviderSessionId ? { workerProviderSessionId } : {}),
-      ...(spawnId ? { spawnId } : {}),
-    };
-  });
-}
-
 function transcript(
   appSessionId: string,
   sourceSessionId: string,
@@ -73,14 +41,6 @@ function transcript(
 export interface NormalizedEvent {
   transcript?: TranscriptEvent;
   toolProvenance?: ToolProvenance;
-  features?: BridgeFeature[];
-  progress?: NormalizedProgressEntry[];
-  missionState?: string;
-  missionChild?: {
-    event: 'started' | 'completed';
-    providerSessionId: string;
-    exitCode?: number;
-  };
   childSession?: ChildSessionSignal;
   // Child rows share the parent's connection. Claude attributes them to their
   // spawn; Codex names the native child thread. Both resolve to a logical child.
@@ -382,24 +342,6 @@ export function normalizeStreamEvent(
         sourceProviderSessionId,
         role,
       );
-    case 'mission_features_changed':
-      return { features: ev.features.map(bridgeFeature) };
-    case 'mission_progress_entry':
-      return { progress: mapProgress(ev.progressLog) };
-    case 'mission_state_changed':
-      return { missionState: ev.state };
-    case 'mission_worker_started':
-      return {
-        missionChild: { event: 'started', providerSessionId: ev.workerSessionId },
-      };
-    case 'mission_worker_completed':
-      return {
-        missionChild: {
-          event: 'completed',
-          providerSessionId: ev.workerSessionId,
-          exitCode: ev.exitCode,
-        },
-      };
     case 'result':
       return { done: true };
     default:

@@ -387,7 +387,6 @@ test('child history loads a canonical replace batch and reports replay failures 
   assert.equal(page.olderCursor, 'v2:0:1:0');
   assert.equal(page.loadedCount, 2);
   assert.equal(page.hasMore, true);
-  assert.deepEqual(page.progress, []);
   assert.deepEqual(
     page.transcripts.map((event) => [event.appSessionId, event.sourceSessionId, event.role]),
     [

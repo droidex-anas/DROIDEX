@@ -31,7 +31,6 @@ export function createSessionTimelineHarness(options: SessionTimelineHarnessOpti
   const liveAppSessionIds = new Set(options.liveAppSessionIds ?? []);
   const loaders: SessionTimelineLoaders = {
     list: () => [],
-    hydrateMission: () => Promise.resolve({ progress: [], transcripts: [] }),
     resolveChain: (_appSessionId, providerSessionId) => [providerSessionId],
     transcriptWindow: () => Promise.resolve({ events: [] }),
     openTranscriptWindow: () => Promise.resolve({ events: [] }),

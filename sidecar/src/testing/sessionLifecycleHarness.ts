@@ -56,7 +56,6 @@ export function createHarness(
   const publicationRegistration: boolean[] = [];
   const forgettingAfterUnregister: boolean[] = [];
   const eventFlowForgettingAfterUnregister: boolean[] = [];
-  const missionForgettingAfterUnregister: boolean[] = [];
   const history = new TestHistory(calls);
   const runtime = new FakeFactoryRuntime(calls);
   let provider: Provider = new DroidProvider(runtime, () => undefined);
@@ -77,7 +76,7 @@ export function createHarness(
   let mcpConfigs: McpServerConfig[] = [];
   const ignoredCommands = new Map<string, (command: string) => boolean | 'self'>();
   const historical = (): HistoricalSession[] =>
-    ordinarySummaries.map((item) => ({ summary: { ...item }, progress: [] }));
+    ordinarySummaries.map((item) => ({ summary: { ...item } }));
   const recordEvent = (event: ServerEvent): void => {
     if (nextEmitFailure?.type === event.type) {
       const error = nextEmitFailure.error;
@@ -93,7 +92,6 @@ export function createHarness(
   const registry = new SessionRegistry<LiveSession>({
     history,
     loadOrdinarySessions: historical,
-    loadMissionControlSessions: () => [],
     projectSummary: (item) => ({ ...item, ...projection }),
     onSummaryUpdated: (session) => {
       recordEvent({ type: 'session.updated', session });
@@ -253,10 +251,6 @@ export function createHarness(
       eventFlowForgettingAfterUnregister.push(registry.getLive(appSessionId) === undefined);
       record('cleanup', 'eventFlow.forget', appSessionId);
     },
-    forgetMissionControl: (appSessionId) => {
-      missionForgettingAfterUnregister.push(registry.getLive(appSessionId) === undefined);
-      record('cleanup', 'missionControl.forget', appSessionId);
-    },
     forgetPendingSettings: (appSessionId) => {
       record('cleanup', 'pendingSettings.forget', appSessionId);
     },
@@ -300,7 +294,6 @@ export function createHarness(
     publicationRegistration,
     forgettingAfterUnregister,
     eventFlowForgettingAfterUnregister,
-    missionForgettingAfterUnregister,
     capacityReleases: () => capacityReleases,
     setPendingInteractions: (pending: boolean) => {
       pendingInteractions = pending;

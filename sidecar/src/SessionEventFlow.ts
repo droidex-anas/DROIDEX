@@ -320,16 +320,7 @@ function normalizedSideEffects(
   const harnessModelSwitch = primaryScope ? normalized.harnessModelSwitch : undefined;
   const sessionTitle = primaryScope ? normalized.sessionTitle : undefined;
   const failedMcpServers = primaryScope ? normalized.failedMcpServers : undefined;
-  if (
-    !normalized.features &&
-    !normalized.progress &&
-    !normalized.missionState &&
-    !normalized.missionChild &&
-    !normalized.childSession &&
-    !harnessModelSwitch &&
-    !sessionTitle &&
-    !failedMcpServers
-  )
+  if (!normalized.childSession && !harnessModelSwitch && !sessionTitle && !failedMcpServers)
     return undefined;
   let childSession = normalized.childSession;
   // Admission and the UI must share the exact accepted spawn event identity.
@@ -339,10 +330,6 @@ function normalizedSideEffects(
     childSession = { ...childSession, toolUseId: spawnId };
   }
   return {
-    ...(normalized.features ? { features: normalized.features } : {}),
-    ...(normalized.progress ? { progress: normalized.progress } : {}),
-    ...(normalized.missionState ? { missionState: normalized.missionState } : {}),
-    ...(normalized.missionChild ? { missionChild: normalized.missionChild } : {}),
     ...(childSession ? { childSession } : {}),
     ...(harnessModelSwitch ? { harnessModelSwitch } : {}),
     ...(sessionTitle ? { sessionTitle } : {}),

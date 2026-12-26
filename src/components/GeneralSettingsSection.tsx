@@ -346,10 +346,7 @@ export function GeneralSettingsSection() {
 
   return (
     <div>
-      <PageHeader
-        title="General"
-        description="Defaults that apply across chats and Mission Control sessions."
-      />
+      <PageHeader title="General" description="Defaults that apply across chats." />
 
       <SectionHeader title="Composer" />
       <Card className="mb-8">

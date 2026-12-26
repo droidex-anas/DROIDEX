@@ -129,7 +129,6 @@ export async function openFiles(page: Page, disk: Disk) {
           emit({
             type: 'session.history',
             appSessionId: command.appSessionId,
-            progress: [],
             transcripts: [],
           });
         }

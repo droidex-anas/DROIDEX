@@ -575,8 +575,6 @@ function writeDefaults(home: string, defaults?: Protocol.FactoryDefaultSettings)
       compactionModel: defaults.compactionModel,
       compactionTokenLimit: defaults.compactionTokenLimit,
       compactionTokenLimitPerModel: defaults.compactionTokenLimitPerModel,
-      missionOrchestratorModel: defaults.missionOrchestratorModelId,
-      missionOrchestratorReasoningEffort: defaults.missionOrchestratorReasoningEffort,
       sessionDefaultSettings: {
         model: defaults.modelId,
         reasoningEffort: defaults.reasoningEffort,
@@ -585,12 +583,6 @@ function writeDefaults(home: string, defaults?: Protocol.FactoryDefaultSettings)
         interactionMode: defaults.interactionMode,
         specModeModel: defaults.specModelId,
         specModeReasoningEffort: defaults.specReasoningEffort,
-      },
-      missionModelSettings: {
-        workerModel: defaults.workerModelId,
-        workerReasoningEffort: defaults.workerReasoningEffort,
-        validationWorkerModel: defaults.validatorModelId,
-        validationWorkerReasoningEffort: defaults.validatorReasoningEffort,
       },
     }),
   );

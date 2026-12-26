@@ -117,14 +117,13 @@ import {
   visibleSessionTarget,
   type VisibleSessionTarget,
 } from '../lib/childSessions';
-import { Zap, SlidersHorizontal } from '@droidex/icons';
+import { Zap } from '@droidex/icons';
 import { ComposerSendButton } from './composer/ComposerSendButton';
 import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
 import { restoreQueuedPromptAttachments } from './composer/restoreQueuedPromptAttachments';
 import AddMenu from './composer/AddMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
-import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
 import { useFocusAfterChipRemoved } from './composer/useFocusAfterChipRemoved';
 import type { ComposerHandle } from './composer/ComposerEditor';
@@ -147,7 +146,7 @@ import { Chip } from './ui/Chip';
 import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
-import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
+import { AUTONOMY_LABELS } from '../lib/autonomy';
 import { isProjectWorker } from '../lib/listedChats';
 import {
   buildVisibleChildSettingsTarget,
@@ -219,8 +218,6 @@ const EMPTY_COMPOSER_MENU: ComposerMenuModel = { entries: [], rows: [] };
 
 // A span of the draft a picked row is written over.
 type DraftRange = Pick<ComposerTrigger, 'start' | 'end'>;
-
-const ACCENT = 'var(--accent)';
 
 // Where the draft sits in its field (read by liveMarkdownTheme). The + and the
 // send hold the field's bottom corners in every layout, so the first send only
@@ -380,29 +377,19 @@ function isInsideEditableTableCell(target: EventTarget | null): boolean {
 function resolveVisibleTargetKey(
   visibleTarget: ReturnType<typeof visibleSessionTarget>,
   activeAppSessionId: string | undefined,
-  missionControlMode: boolean,
 ): string {
   if (visibleTarget.kind === 'child') {
     return `child:${visibleTarget.parentAppSessionId}:${visibleTarget.childSessionId}`;
   }
   if (activeAppSessionId) return `primary:${activeAppSessionId}`;
-  return missionControlMode ? 'mission-draft' : 'chat-draft';
+  return 'chat-draft';
 }
 
 function resolvePromptPlaceholder(options: {
-  missionPreview: boolean;
-  hasActiveSession: boolean;
-  hasTargetChild: boolean;
   isSpecMode: boolean;
   designComposer: boolean;
   placeholder: string | undefined;
 }): string {
-  if (options.missionPreview) {
-    if (!options.hasActiveSession) return 'Describe the mission objective…';
-    return options.hasTargetChild
-      ? 'Steer the selected child session…'
-      : 'Direct the orchestrator…';
-  }
   if (options.isSpecMode) return 'Describe what to build in spec mode...';
   if (options.placeholder !== undefined) return options.placeholder;
   return options.designComposer
@@ -428,15 +415,12 @@ function ReadOnlyAutonomy({ label, tooltip }: { label: string; tooltip: string }
 
 function resolveModelPickerTitle(
   childSettingsTarget: ReturnType<typeof buildVisibleChildSettingsTarget>,
-  missionPreview: boolean,
   modelLabel: string,
 ): string {
   if (childSettingsTarget) {
     return `${childSettingsTarget.label} · ${childSettingsReadinessLabel(childSettingsTarget.readiness)}`;
   }
-  return missionPreview
-    ? 'Configure orchestrator / worker / validator models'
-    : `Model: ${modelLabel}`;
+  return `Model: ${modelLabel}`;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- focused selector unit tests exercise this pure ordering contract
@@ -496,7 +480,6 @@ export default function PromptInput({
     (current) => ({
       activeSession: appSessionId ? current.sessions[appSessionId] : null,
       activeDraftTileId: appSessionId ? null : activeDraftTileId(current),
-      agentConfig: current.agentConfig,
       harnessModel:
         current.harnessModels[
           (appSessionId ? current.sessions[appSessionId] : null)?.provider ??
@@ -533,7 +516,6 @@ export default function PromptInput({
           ? current.lastCreatedSessionRequest
           : null,
       liveEnterBehavior: current.liveEnterBehavior,
-      missionControlMode: current.missionControlMode,
       models: current.models,
       pendingAutonomy: appSessionId ? current.pendingAutonomy[appSessionId] : undefined,
       pendingActiveModelUpdate: appSessionId
@@ -747,18 +729,15 @@ export default function PromptInput({
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.
   const draftProvider = effectiveProvider(state.draftProvider, state.providerStatuses);
-  // Mission Control and compaction are Droid's own subsystems, and only some
-  // providers can plan. A chat hides the controls its provider cannot work.
+  // Only some providers can plan. A chat hides the controls its provider cannot work.
   const composerProvider = activeSession?.provider ?? draftProvider;
-  const droidComposer = composerProvider === 'droid';
   const specComposer = supportsSpecMode(composerProvider);
   // For an existing chat session the mode is whatever the session actually is
   // (so a chat reopened in spec mode shows Spec); only fall back to the global
   // compose flag while drafting a brand-new chat.
-  const isSpecMode =
-    specComposer && activeSession?.sessionPurpose !== 'mission-control'
-      ? activeSession?.interactionMode === 'spec' || (!activeSession && state.specMode)
-      : false;
+  const isSpecMode = specComposer
+    ? activeSession?.interactionMode === 'spec' || (!activeSession && state.specMode)
+    : false;
   const visibleTarget: VisibleSessionTarget = useStoreSelector(
     (current) =>
       visibleSessionTarget(
@@ -803,11 +782,7 @@ export default function PromptInput({
     compactionTokenLimit: state.compactionTokenLimit,
   };
   const isLive = visibleTarget.kind === 'child' ? visibleTarget.canInterrupt : primaryIsLive;
-  const visibleTargetKey = resolveVisibleTargetKey(
-    visibleTarget,
-    activeSession?.appSessionId,
-    state.missionControlMode,
-  );
+  const visibleTargetKey = resolveVisibleTargetKey(visibleTarget, activeSession?.appSessionId);
   const visibleTargetKeyRef = useRef(visibleTargetKey);
   useLayoutEffect(() => {
     visibleTargetKeyRef.current = visibleTargetKey;
@@ -852,7 +827,6 @@ export default function PromptInput({
   const { slashCommands, openSideChat, findFastCommand, fastMode } = useComposerSlashCommands({
     appSessionId,
     activeSessionId: activeSession?.appSessionId ?? null,
-    canToggleSessionSpec: activeSession?.sessionPurpose !== 'mission-control',
     composerProvider,
     isSpecMode,
     primaryActionsEnabled,
@@ -1118,9 +1092,9 @@ export default function PromptInput({
     }
     seedToSend.current = composerSeed.send ? text : null;
     setVisualizeSelected(false);
-    // Consume the seed so a later remount (e.g. toggling Mission Control, which
-    // unmounts this input) does not re-apply stale text over the user's edits,
-    // and guard by seed id so a double-invoked effect cannot duplicate the text.
+    // Consume the seed so a later remount does not re-apply stale text over the
+    // user's edits, and guard by seed id so a double-invoked effect cannot
+    // duplicate the text.
     dispatch({ type: 'CONSUME_COMPOSER_SEED', id: composerSeed.id });
   }, [composerSeed, input, dispatch, setRecalled, setVisualizeSelected, submitSettled]);
 
@@ -1137,9 +1111,6 @@ export default function PromptInput({
     editor.select(pos, pos);
   }, [input, editorReady]);
 
-  const missionPreview =
-    droidComposer &&
-    (activeSession ? activeSession.sessionPurpose === 'mission-control' : state.missionControlMode);
   const designComposer = state.designComposer;
   const draftAutonomy: Autonomy = draftSessionAutonomy({
     design: designComposer,
@@ -1152,17 +1123,9 @@ export default function PromptInput({
     !designComposer ||
     (activeSession !== null &&
       (state.pendingAutonomy?.autonomy ?? activeSession.autonomy) !== 'high');
-  const [missionAutonomyGateOpen, setMissionAutonomyGateOpen] = useState(false);
-  // The gate's premise is gone once the draft is at High (e.g. raised through
-  // the selector while the gate is showing).
-  useEffect(() => {
-    if (missionAutonomyGateOpen && missionStartAllowed(draftAutonomy))
-      setMissionAutonomyGateOpen(false);
-  }, [missionAutonomyGateOpen, draftAutonomy]);
-
   // A single chat carries its own model/reasoning; only fall back to the global
   // default while composing a brand-new chat that has no session yet.
-  const chatScoped = !missionPreview && !!activeSession;
+  const chatScoped = !!activeSession;
   const chatModelSettings = activeSession
     ? displayedModelSettings(activeSession, state.pendingActiveModelUpdate)
     : undefined;
@@ -1355,23 +1318,9 @@ export default function PromptInput({
     setSubmitSettled((count) => count + 1);
   };
 
-  const draftModeForSubmit = (autonomyOverride?: Autonomy): DraftMode => {
-    if (missionPreview) {
-      return {
-        kind: 'mission',
-        agents: state.agentConfig,
-        autonomy: autonomyOverride ?? draftAutonomy,
-        openAutonomyGate: () => {
-          setMissionAutonomyGateOpen(true);
-        },
-      };
-    }
-    return { kind: 'chat', interactionMode: isSpecMode ? 'spec' : 'auto' };
-  };
-
   // Re-entry guard: submit still awaits in-flight image encodes before the
   // input is cleared, so a second Enter during that window would resend.
-  const handleSubmit = async (mode: SubmitMode = 'queue', autonomyOverride?: Autonomy) => {
+  const handleSubmit = async (mode: SubmitMode = 'queue') => {
     if (submittingRef.current) return;
     submittingRef.current = true;
     // Only a send without a chat creates one, so only it needs a place held.
@@ -1433,7 +1382,7 @@ export default function PromptInput({
               originHoldId,
               options: {
                 cwd: state.draftChat?.cwd,
-                mode: draftModeForSubmit(autonomyOverride),
+                interactionMode: isSpecMode ? 'spec' : 'auto',
                 compactionModel: state.compactionModel,
                 compactionSettingsInput,
                 draftAutonomy,
@@ -1820,12 +1769,9 @@ export default function PromptInput({
     partitionImagePaths(attachedFiles);
   // The "Start in" repo/worktree/branch row only applies while drafting a brand
   // new chat; it renders as the top section of the composer card.
-  const showStartIn = !activeSession && !missionPreview && (!!cwd || designComposer);
+  const showStartIn = !activeSession && (!!cwd || designComposer);
   const enterSteers = state.liveEnterBehavior === 'steer';
   const promptPlaceholder = resolvePromptPlaceholder({
-    missionPreview,
-    hasActiveSession: Boolean(activeSession),
-    hasTargetChild: targetChildSessionId !== null,
     isSpecMode,
     designComposer,
     placeholder,
@@ -2003,9 +1949,6 @@ export default function PromptInput({
 
   // The side the composer's pickers open on: toward the room it has.
   const pickerSide = centered ? 'bottom' : 'top';
-  // Mission Control picks a model per role and an exact child its own, each
-  // with its effort beside it, so neither has the chat's reasoning chip.
-  const editsRoles = missionPreview || childSettingsTarget !== undefined;
   // Quotes stand on their own line above a one-line draft; everything else
   // attached opens the field up.
   const hasTiles = chipCount > pastedTexts.filter((pasted) => pasted.quoted).length;
@@ -2091,13 +2034,13 @@ export default function PromptInput({
         aria-haspopup="dialog"
         aria-expanded={modelsOpen}
         onPointerEnter={() => {
-          void (editsRoles ? loadModelSelectorPopover() : loadChatModelPopover());
+          void (childSettingsTarget ? loadModelSelectorPopover() : loadChatModelPopover());
         }}
         onClick={() => {
           showModels((open) => !open);
         }}
         className="max-w-52"
-        title={resolveModelPickerTitle(childSettingsTarget, missionPreview, selectedModelLabel)}
+        title={resolveModelPickerTitle(childSettingsTarget, selectedModelLabel)}
       >
         {(() => {
           if (childSettingsTarget) {
@@ -2111,14 +2054,6 @@ export default function PromptInput({
                   size={14}
                 />
                 <span className="truncate">{childSettingsTarget.label}</span>
-              </>
-            );
-          }
-          if (missionPreview) {
-            return (
-              <>
-                <SlidersHorizontal className="size-icon-sm shrink-0" />
-                <span>Models</span>
               </>
             );
           }
@@ -2162,15 +2097,11 @@ export default function PromptInput({
           // A pick resizes the chip and the reasoning chip beside it; the end
           // of the row they share stays put, so the open picker does too.
           alignRef={modelControlsRef}
-          label={missionPreview ? 'Models' : 'Model'}
+          label="Model"
           placement={`${pickerSide}-end`}
         >
-          {editsRoles ? (
-            <ModelSelectorPopover
-              appSessionId={appSessionId}
-              singleAgent={!missionPreview}
-              childTarget={childSettingsTarget}
-            />
+          {childSettingsTarget ? (
+            <ModelSelectorPopover appSessionId={appSessionId} childTarget={childSettingsTarget} />
           ) : (
             <ChatModelPopover appSessionId={appSessionId} />
           )}
@@ -2219,13 +2150,6 @@ export default function PromptInput({
     </div>
   );
   const modeLabel = (() => {
-    if (missionPreview) {
-      return (
-        <div className="mb-2 px-1 text-label" style={{ color: ACCENT }}>
-          Mission preview
-        </div>
-      );
-    }
     if (!isSpecMode) return null;
     return <div className="mb-2 px-1 text-label text-warning">Spec mode</div>;
   })();
@@ -2413,34 +2337,6 @@ export default function PromptInput({
             </Suspense>
           )}
 
-          {!questionCoversField && missionAutonomyGateOpen && missionPreview && !activeSession && (
-            <div className="mx-3 mt-3 flex items-center gap-3 rounded-lg bg-bg/60 px-3 py-2.5">
-              <p className="flex-1 min-w-0 text-caption text-secondary">
-                Missions run unattended, so they need{' '}
-                <span className="text-primary font-medium">High autonomy</span> to start.
-              </p>
-              <button
-                onClick={() => {
-                  dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: 'high' });
-                  setMissionAutonomyGateOpen(false);
-                  void handleSubmit('queue', 'high');
-                }}
-                className="shrink-0 h-control-sm px-2.5 rounded-md text-label text-bg transition-opacity hover:opacity-90"
-                style={{ background: ACCENT }}
-              >
-                Set High and start
-              </button>
-              <button
-                onClick={() => {
-                  setMissionAutonomyGateOpen(false);
-                }}
-                className="shrink-0 h-control-sm px-2 rounded-md text-label text-muted hover:text-primary transition-colors"
-              >
-                Not now
-              </button>
-            </div>
-          )}
-
           <div
             className="relative min-w-0"
             style={fieldStyle}
@@ -2536,7 +2432,7 @@ export default function PromptInput({
             className="composer-model-controls flex min-w-36 flex-1 items-center justify-end gap-1"
           >
             {modelControl ?? modelPicker}
-            {!editsRoles && (
+            {!childSettingsTarget && (
               <ReasoningChip
                 appSessionId={appSessionId}
                 model={chipModel}

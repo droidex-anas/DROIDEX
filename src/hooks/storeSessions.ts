@@ -352,7 +352,6 @@ function reduceStartChat(
     draftFastMode: false,
     draftContextWindowTokens: null,
     activeAppSessionId: null,
-    missionControlMode: false,
     selectedChild: null,
     // Leaving for a fresh draft orphans any pending review-focus request.
     reviewFocusPath: null,

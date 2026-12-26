@@ -103,7 +103,6 @@ export class ChildSettingsTransactions {
         modelId = this.operations.resolveDefaultSettings(
           parent.lease.summary,
           parentDroidSession(parent.lease).initResult,
-          child.role,
         ).modelId;
       if (!modelId) throw new Error(`No Factory default is available for ${child.role}.`);
       if (!this.isTransaction(target)) return;
