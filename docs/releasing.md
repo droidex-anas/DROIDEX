@@ -252,7 +252,8 @@ the last release.
 Set it up once: create the GitHub environment `remote-production`, limited to
 `main`, with the secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (the
 `droidex-remote` project) and `CLOUDFLARE_API_TOKEN`. Until then the workflow
-builds, warns about the missing secret and deploys nothing.
+fails at its first step and names what is missing. After adding them, run it once
+by hand with target `both`.
 
 `tests/integration/phone.spec.ts` opens the main screens at phone sizes on every
 pull request, so a desktop change that breaks the phone fails CI.
