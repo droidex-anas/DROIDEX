@@ -11,6 +11,15 @@ export function cutRange(text: string, node: ts.Node): { start: number; end: num
     : { start, end: node.end };
 }
 
+/** Where removing an attribute starts: with the space before it, but after any comment and the newline a `//` one needs. */
+export function attributeStart(attribute: ts.JsxAttribute): number {
+  const text = attribute.getSourceFile().text;
+  const comments = text.slice(attribute.getFullStart(), attribute.getStart()).trimEnd();
+  const start = attribute.getFullStart() + comments.length;
+  const lastLine = comments.slice(comments.lastIndexOf('\n') + 1);
+  return lastLine.includes('//') ? text.indexOf('\n', start) + 1 : start;
+}
+
 /** Whether the node has its lines to itself, with only indentation before it and nothing after. */
 export function standsAlone(text: string, node: ts.Node): boolean {
   const lineEnd = text.indexOf('\n', node.end);

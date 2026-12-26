@@ -10,6 +10,7 @@ import type { KitTheme } from './kitTailwindTheme.js';
 import type { SourceReplacement } from './sourceElementEdits.js';
 import { SourceElementError } from './sourceElementError.js';
 import { ambiguous, classLiterals } from './sourceElements.js';
+import { attributeStart } from './sourceLines.js';
 import {
   STYLE_PROPERTIES,
   styleName,
@@ -111,7 +112,7 @@ function removePresentation(
         'ambiguous_element',
         `This shape's ${dead.name.getText()} is worked out in code. Ask the agent to change it.`,
       );
-    return [{ start: dead.getFullStart(), end: dead.end, replacement: '' }];
+    return [{ start: attributeStart(dead), end: dead.end, replacement: '' }];
   });
 }
 
@@ -320,7 +321,7 @@ function writeClasses(
     return [{ start: end, end, replacement: ` className="${texts.join('')}"` }];
   }
   if (texts.every((text) => text.trim() === ''))
-    return [{ start: classAttribute.getFullStart(), end: classAttribute.end, replacement: '' }];
+    return [{ start: attributeStart(classAttribute), end: classAttribute.end, replacement: '' }];
   const kept = texts.map((text) => text.trim() !== '');
   const edits: SourceReplacement[] = [];
   slots.forEach(({ literal, raw }, index) => {
@@ -377,7 +378,7 @@ function writeStyle(opening: Opening, source: ts.SourceFile, style: InlineStyle)
     added.length > 0 || originals.some((entry) => entry.removed || entry.value !== null);
   if (!changed) return [];
   if (style.entries.every((entry) => entry.removed))
-    return [{ start: style.attribute.getFullStart(), end: style.attribute.end, replacement: '' }];
+    return [{ start: attributeStart(style.attribute), end: style.attribute.end, replacement: '' }];
   if (object.properties.length === 0)
     return [
       { start: object.getStart(source), end: object.end, replacement: `{ ${added.join(', ')} }` },
