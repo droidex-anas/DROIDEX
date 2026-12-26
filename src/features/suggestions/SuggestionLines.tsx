@@ -7,6 +7,7 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { hideSuggestedTask, restoreSuggestedTask } from '../../lib/commands';
+import { workspaceName } from '../../lib/workspaces';
 import { isStuck, taskPrompt, whyOpen } from './taskWords';
 import { useSuggestedTasks } from './useSuggestedTasks';
 
@@ -78,13 +79,17 @@ function LineText({ children }: { children: string }) {
 const SHOWN_IN_USE =
   'opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100';
 
-function TaskLine({
+/** One open task, and the way to hide it. */
+export function TaskLine({
   cwd,
   task,
+  inPanel = false,
   onPick,
 }: {
   cwd: string;
   task: SuggestedTask;
+  /** In a narrow list of every repository's, so the repository and the reason go below the title. */
+  inPanel?: boolean;
   onPick: (event: MouseEvent) => void;
 }) {
   // A hidden line keeps its place, so the next one never slides under the pointer.
@@ -131,15 +136,30 @@ function TaskLine({
         autoFocus={takesFocus}
         // A narrow list has no room for the reason beside the title.
         title={`${task.title}. ${whyOpen(task)}`}
-        label={<LineText>{task.title}</LineText>}
+        label={
+          inPanel ? (
+            <>
+              <span className="block truncate">
+                <LineText>{task.title}</LineText>
+              </span>
+              <span className="block truncate text-caption text-muted">
+                {workspaceName(cwd)} · {whyOpen(task)}
+              </span>
+            </>
+          ) : (
+            <LineText>{task.title}</LineText>
+          )
+        }
         // The title keeps its room before the note does.
-        labelClassName="grow-0 basis-auto"
+        labelClassName={inPanel ? 'py-1.5' : 'grow-0 basis-auto'}
         trailing={
-          <span
-            className={`min-w-0 flex-1 truncate text-right text-caption ${isStuck(task) ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
-          >
-            {whyOpen(task)}
-          </span>
+          !inPanel && (
+            <span
+              className={`min-w-0 flex-1 truncate text-right text-caption ${isStuck(task) ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
+            >
+              {whyOpen(task)}
+            </span>
+          )
         }
         // The cross at the end stands clear of both.
         className="pr-9 group-hover:before:bg-raised-hover"

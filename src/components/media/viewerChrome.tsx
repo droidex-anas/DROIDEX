@@ -6,6 +6,15 @@ import { ChevronLeft, ChevronRight, X } from '@droidex/icons';
    window's traffic lights, and they punch a no-drag hole so the title-bar drag
    region underneath cannot swallow their clicks. */
 
+// Clear of a phone's status bar, corners and home indicator.
+const CLOSE_PLACE = {
+  top: 'max(1rem, var(--safe-top, env(safe-area-inset-top)))',
+  right: 'max(1rem, var(--safe-right, env(safe-area-inset-right)))',
+};
+const TOOLBAR_PLACE = {
+  bottom: 'max(1.5rem, var(--safe-bottom, env(safe-area-inset-bottom)))',
+};
+
 const stopBackdropClose = (event: { stopPropagation: () => void }) => {
   event.stopPropagation();
 };
@@ -20,7 +29,8 @@ export function ViewerCloseButton({ onClose }: { onClose: () => void }) {
       }}
       aria-label="Close"
       title="Close (Esc)"
-      className="no-drag fixed right-4 top-4 flex size-control-md items-center justify-center rounded-lg bg-raised/90 text-secondary shadow-sm frosted-md transition-colors duration-150 hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary focus-visible:outline-none"
+      style={CLOSE_PLACE}
+      className="no-drag fixed flex size-control-md items-center justify-center rounded-lg bg-raised/90 text-secondary shadow-sm frosted-md transition-colors duration-150 hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary focus-visible:outline-none"
     >
       <X className="size-icon-md" />
     </button>
@@ -34,7 +44,8 @@ export function ViewerToolbar({ label, children }: { label: string; children: Re
       aria-label={label}
       onClick={stopBackdropClose}
       onDoubleClick={stopBackdropClose}
-      className="no-drag fixed bottom-6 left-1/2 flex h-11 -translate-x-1/2 items-center gap-1 rounded-lg bg-raised/90 px-1.5 shadow-lg frosted-md"
+      style={TOOLBAR_PLACE}
+      className="no-drag fixed left-1/2 flex h-11 -translate-x-1/2 items-center gap-1 rounded-lg bg-raised/90 px-1.5 shadow-lg frosted-md"
     >
       {children}
     </div>

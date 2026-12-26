@@ -33,6 +33,7 @@ const LOGIN_JOB: BotActivityRow = {
   title: 'Fix the login that drops people out',
   sourceMessageId: 'm1',
   status: 'running',
+  working: true,
   preview: 'Two agents on it. The fix is written and tests are running.',
   criteria: [
     {
@@ -88,6 +89,7 @@ const LOGIN_DETAIL: BotActivityDetail = {
       autonomy: 'low',
       settingsRevision: 0,
       state: 'idle',
+      done: true,
       title: 'Test the refresh first',
     },
   ],
@@ -221,6 +223,46 @@ const SNAPSHOT: BotSnapshot = {
   activity: [LOGIN_JOB],
 };
 
+/** Long enough to open in the reading sheet at its full height. */
+export const LONG_REPLY = `Found it. People get logged out because the refresh starts after the token has expired, so the first request of the minute fails and the app takes that as a sign-out.
+
+## What happens now
+
+1. The access token lasts an hour, and nothing looks at it until a request fails.
+2. Every open tab notices at once and asks for a new one. The server takes the first and turns the others down.
+3. A tab that was turned down clears the session, and that signs out the rest.
+
+It shows up most in the morning, when a laptop wakes with eight tabs open.
+
+## What I’d change
+
+- **Refresh early.** A minute before the token expires, on a timer that also runs when the computer wakes.
+- **Refresh once.** The first tab takes a lock and the others wait for its answer.
+- **Keep the session when a refresh fails.** Only a clear “no” from the server signs you out; a dropped connection tries again.
+
+The core of it is small:
+
+\`\`\`ts
+const lock = await navigator.locks.request('refresh', async () => {
+  if (!expiresWithin(session, 60_000)) return session;
+  return refresh(session);
+});
+\`\`\`
+
+## What it touches
+
+| File | Change |
+| --- | --- |
+| \`refresh.ts\` | The timer and the lock |
+| \`session.ts\` | What counts as signed out |
+| \`refresh.test.ts\` | Eight tabs, a laptop waking, no connection |
+
+## Before it goes out
+
+The tests cover the three cases above. I’d still leave it on staging overnight, since the bug needs a real hour to show itself. If the morning is quiet, it can go out with the next release.
+
+Two things I left alone: the “remember me” box, which has its own expiry, and the old mobile endpoint, which nothing has called since October.`;
+
 const MESSAGES: BotHomeMessage[] = [
   {
     kind: 'user',
@@ -237,6 +279,7 @@ const MESSAGES: BotHomeMessage[] = [
     text: 'On it. One agent traces the refresh, another writes a test that fails first.',
     segment: HOME,
   },
+  { kind: 'bot', id: 'b3', at: NOW - 2.5 * HOUR, text: LONG_REPLY, segment: HOME },
   {
     kind: 'user',
     id: 'm2',

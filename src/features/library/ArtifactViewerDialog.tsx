@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Dialog, DialogTitle } from '../../components/ui/Dialog';
 import { bridge } from '../../lib/bridge';
 import { toast } from '../../lib/toast';
@@ -13,7 +13,7 @@ import {
 } from './stagedLibraryArtifacts';
 
 /* An artifact opened over a chat or a Project. Closing it leaves the reader
-   where they were, and asks first when a sheet has unsaved edits. */
+   where they were. */
 export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
   const { draftKey, onAddToChat, onUpdated } = opened;
   const [artifact, setArtifact] = useState(opened.artifact);
@@ -21,8 +21,6 @@ export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
   const close = () => {
     closeArtifact(opened);
   };
-  // Until the artifact's view is ready there is nothing to ask about.
-  const closeRef = useRef<() => void>(null);
 
   const refresh = useCallback(async () => {
     const { artifact: updated, content } = await readLibraryArtifact(id);
@@ -42,17 +40,12 @@ export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
   }, [refresh]);
 
   return (
-    <Dialog
-      size="full"
-      onClose={() => {
-        (closeRef.current ?? close)();
-      }}
-    >
+    <Dialog size="full" onClose={close}>
       <DialogTitle className="sr-only">{artifact.title}</DialogTitle>
       <div className="-m-6 min-h-0 flex-1 overflow-hidden rounded-2xl bg-bg">
         <ArtifactWorkspaceView
           artifact={artifact}
-          closeRef={closeRef}
+          overView
           onBack={close}
           onUpdate={async (patch) => {
             await updateLibraryArtifact(patch);

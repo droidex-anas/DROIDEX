@@ -18,13 +18,14 @@ import { BotLinks } from './BotLinks';
 import { BotPanel } from './BotPanel';
 import { BotThread } from './BotThread';
 import { useWelcomeCover } from '../botChatOpen';
-import { closePanel, useBotUi, type PanelPage } from './botUi';
+import { closePanel, closeReading, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
 import { CHAT_DRAFT, useAddFiles } from './draft';
 import { useOpenPage } from './LivePage';
 import { closePageWindow } from './pageControl';
 import { PageWindow } from './PageWindow';
+import { ReadingSheet } from './ReadingSheet';
 import { doingOf } from './doing';
 import { threadEntries } from './thread';
 import BotWelcome from '../welcome/BotWelcome';
@@ -93,21 +94,28 @@ function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () 
 }
 
 function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
-  const { panel, dialog, pageWindow, settled } = useBotUi();
+  const { panel, dialog, pageWindow, settled, inApp } = useBotUi();
   const welcome = useWelcomeCover();
   const met = useBotStatus().met;
   const meetsHere = !met && welcome === null;
   const messages = useBot((state) => state.homeMessages);
   const doing = useBot(doingOf);
   const page = useOpenPage(snapshot.home.activeAppSessionId);
+  const app = inApp?.since ?? null;
   const { activity: jobs, decisions } = snapshot;
   const entries = useMemo(
-    () => threadEntries({ messages, jobs, decisions, settled, page, doing }),
-    [messages, jobs, decisions, settled, page, doing],
+    () => threadEntries({ messages, jobs, decisions, settled, page, app, doing }),
+    [messages, jobs, decisions, settled, page, app, doing],
   );
 
-  // Left from under it, such as by a notification, the window does not wait for your return.
-  useEffect(() => closePageWindow, []);
+  // Left from under them, such as by a notification, neither waits for your return.
+  useEffect(
+    () => () => {
+      closePageWindow();
+      closeReading();
+    },
+    [],
+  );
 
   const drop = useComposerFileDrop(useAddFiles(CHAT_DRAFT));
   const root = useRef<HTMLDivElement>(null);
@@ -135,7 +143,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
           {...drop}
           inert={!met}
           onPointerDown={onChatPress}
-          className="bot-pane relative flex min-w-0 flex-1 flex-col"
+          className="bot-pane relative min-w-0 flex-1"
         >
           <BotTopRow covered={narrow && panelOpen} />
           {/* The chat runs up under the bot's face and fades out before the window's edge. */}
@@ -148,6 +156,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
           {met && <BotFace talking={doing === 'typing'} />}
           <BotLinks chat={snapshot.home.activeAppSessionId}>
             <BotThread snapshot={snapshot} entries={entries} besidePanel={panel.open} />
+            <ReadingSheet />
           </BotLinks>
           <BotComposer snapshot={snapshot} entries={entries} met={met} besidePanel={panel.open} />
         </div>
@@ -181,12 +190,12 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
 const CHAT_MIN_PX = 440;
 
 /**
- * As wide as DROIDEX's context panel; what there is to read or watch takes about
- * half. On a phone it takes the whole width, 0 being a chat not laid out yet.
+ * What there is to read or watch takes about half. On a phone it takes the
+ * whole width, 0 being a chat not laid out yet.
  */
 function panelWidthFor(page: PanelPage, width: number): number {
   if (width > 0 && width < CHAT_MIN_PX) return width;
-  if (page.kind === 'about') return 312;
+  if (page.kind === 'about') return 360;
   if (page.kind === 'job') return 400;
   return Math.round(Math.min(720, Math.max(400, width * 0.52)));
 }

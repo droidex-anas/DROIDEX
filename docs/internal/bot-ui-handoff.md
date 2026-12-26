@@ -81,7 +81,7 @@ On mount: `open()`, then `readHome()`.
 | Action | Method | Refusals to expect |
 |---|---|---|
 | Send | `sendHomeMessage(text)` | rejects `invalid-command` if blank or too long |
-| Give Bot a suggested task (section 8) | `bot.home.send` with `task: { workspace, key }` | `not-found` "That task is no longer suggested." Nothing was sent then |
+| Give Bot a suggested task (section 8) | `sendHomeMessage(text, task)`, with `task` `{ workspace, key }` | `not-found` "That task is no longer suggested." Nothing was sent then |
 | Take back a message still in `home.queued` | `withdrawHomeMessage(messageId)` | `refused` "It is too late to take that message back." |
 | Stop | `stopHome()` | none; also fine when nothing runs |
 | React | `reactToMessage({ messageId, reaction })`, `null` removes | `not-found` for a message Bot did not write |
@@ -101,8 +101,9 @@ On mount: `open()`, then `readHome()`.
 | One row per commitment, newest change first | `snapshot.activity[]`, already sorted |
 | Row | `title`, `status`, `preview`, `blocker { text, decisionId, chat? }`, `changedAt`, `working?`, `criteria`, `outputs[]` (file refs: call `listFiles()` and match `ref` in `files` for the title, type and availability), `actions`, `revision`, `sourceMessageId` |
 | Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `planned[]?`, `pullRequests[]`, `decisions[]` |
+| Timeline event | `at`, `kind`, `text`, `chat?`, `command?` (what a `decision` would run, in full, which can be a whole script) |
 | Agent lined up | `planned[]`: `chat`, `title`, `kind`, `after[]` (the chats it still waits for). It starts by itself, and is in `children` from then on |
-| Child | `title`, `state`, `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
+| Child | `title`, `state`, `done?` (it handed in its work: an `idle` child without it still has some), `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
 | Pull request | `url`, `head`, `state` (`open`, `merged`, `closed`, `unknown`), `ci` (`passed`, `failed`, `pending`, `unknown`), `owner?` |
 | Criterion | `text`, `evidence` (`ci`, `pr`, `review`, `artifact`, `answer`), `state` (`missing` until Bot proves it, `verified`, `stale`), `fact? { summary, boundTo, readAt }`, `addedAfterDispatch?`. With `boundTo: 'own-check'`, `summary` is what Bot saw when it checked the result itself |
 
@@ -335,22 +336,10 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 - Send `suggestions.showBotTasks` when the panel opens, after a reconnect, and when `settings.tasksForgottenAt` changes while it is open. `suggestions.botTasks { tasks }` answers and comes again on every change, always the whole list: at most five, best first.
 - A task is the ordinary `SuggestedTask` with its `workspace`. `key` is unique only together with that, so use both. `sources[0].title` says where it comes from. When that is Bot's name, its `appSessionId` is a session of Bot's, so do not link it.
 - Hide with `suggestions.hideTask { cwd: workspace, key }`, undo with `suggestions.restoreTask { workspace, key }`.
-- Give it to Bot with `bot.home.send { requestId, text, task: { workspace, key } }`. `text` is what the conversation shows, such as "Do this: <title>". Leave the brief out, since Bot gets it with the message. The task leaves the list, and comes back if the user takes the message back in time.
+- Give it to Bot with `client.sendHomeMessage(text, { workspace, key })`, which sends `bot.home.send` with `task`. `text` is what the conversation shows, such as "Do this: <title>". Leave the brief out, since Bot gets it with the message. The task leaves the list, and comes back if the user takes the message back in time.
 - Empty: `tasks: []`. With `settings.tasks` off it is always empty, so say then that suggested tasks are off.
 
-## 9. What the screens do not show yet
-
-Written on 26 December 2026. Take a line out once it is built. The files are in `src/components/bots/chat/` unless they have a path.
-
-1. **Computer use in Bot's chat.** `state.homeLive` has the `computer_use` calls and their results, and the chat only says "Working on it" (`doing.ts`, `DoingBubble.tsx`). Draw the card an ordinary chat has, `src/components/agent-screen/ComputerCard.tsx`. Its live picture (`computerUse.picture`, sent from `src/lib/commands.ts`) now answers for Bot's sessions too. An agent's own page has the same rows in `chats[chat]` while it is open.
-2. **A job nobody is on now.** `standingOf` in `jobs.ts` calls every `running` job Working, so its mark keeps turning while it waits for Bot, a check or a pull request. Return `waiting` when `job.working` is not true. That covers the card, the list, the tag and the job page. `suggestions.ts` also reads `status === 'running'`. The buttons already go by `row.actions`, which no longer offers Pause where nothing runs, nor Stop on a closed job, so they need no change.
-3. **Agents lined up.** Show `planned` on the job page, below the agents at work, each with what it starts after.
-4. **The merge card's title** in `DecisionItem.tsx` says "Merge to main".
-5. **Any folder.** `CustomizeTab.tsx` needs the switch for `anyFolder`, shown once it is on.
-6. **Suggestions** (section 8): the switch in Settings, the guess in Bot's composer, the tasks in Bot's panel, and `task` in `client.ts sendHomeMessage`. The fixed lines in `suggestions.ts` would stand beside a real guess, so drop them where one shows. `suggestions.botTasks` needs its case in `src/hooks/storeEvents.ts adaptEvent`.
-7. **Bot's own card after two minutes** (section 4). `holdsTurn` in `doing.ts` takes every listed step of Bot's own for one that holds its turn, so once a card stays behind, "Working on it" never shows again until it is answered. Check `state === 'open'` there too.
-
-## 10. Acceptance checklist
+## 9. Acceptance checklist
 
 1. With a `bot.json` it cannot read, its chat says why, the file stays as it is and the rest of the app works.
 2. First open shows the name Bot and an empty conversation on a signed-in harness.

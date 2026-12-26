@@ -23,6 +23,10 @@ A `size-1.5` dot in the row's icon column says what a line is before it is read.
 - The dot is never the only sign. A task's reason, such as "Blocked in Nightly build", shows on hover and on keyboard focus, in `warning` when it is stuck and `text-muted` otherwise.
 - Never fill the line, add a chip or draw a coloured edge.
 
+## In Bot's panel
+
+`TaskLine inPanel` is one task in a narrow list from every repository. The repository and the reason go on a second line below the title, in `text-muted`. A press sends the task to Bot instead of filling the composer, and the line then reads "Handed over".
+
 ## Behaviour
 
 - A press puts the prompt in the composer and moves the keyboard there. A second press replaces the first prompt only if it was not edited.

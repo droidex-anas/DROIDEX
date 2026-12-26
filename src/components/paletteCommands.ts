@@ -1,5 +1,12 @@
 import { useMemo, type ComponentType } from 'react';
-import { Download, GitPullRequest, Settings, SquarePen, SquareTerminal } from '@droidex/icons';
+import {
+  Download,
+  FileText,
+  GitPullRequest,
+  Settings,
+  SquarePen,
+  SquareTerminal,
+} from '@droidex/icons';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { activeProduct } from '../features/tabs/tabStrip';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
@@ -19,12 +26,14 @@ export interface PaletteCommand {
 export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): PaletteCommand[] {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
-  const hasActiveSession = useStoreSelector((current) => current.activeAppSessionId !== null);
+  const chatShown = useStoreSelector(
+    (current) => current.activeAppSessionId !== null && current.mainView === 'session',
+  );
   const shortcutBindings = useStoreSelector((current) => current.shortcutBindings);
   const { phone } = useViewportLayout();
 
   return useMemo(() => {
-    // An embedded app has no tabs, and a terminal needs a session. A phone
+    // An embedded app has no tabs, and a terminal or a doc opens beside a chat. A phone
     // shows one tab and has no terminal.
     const commands: PaletteCommand[] = [];
     if (!isEmbedded() && !phone) {
@@ -37,13 +46,22 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
         },
       });
     }
-    if (hasActiveSession && !phone) {
+    if (chatShown && !phone) {
       commands.push({
         label: 'New Terminal',
         icon: SquareTerminal,
         shortcut: formatChord('Ctrl+`'),
         run: () => {
           onOpenTool('terminal');
+        },
+      });
+    }
+    if (chatShown) {
+      commands.push({
+        label: 'New Doc',
+        icon: FileText,
+        run: () => {
+          onOpenTool('document');
         },
       });
     }
@@ -83,7 +101,7 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
       },
     );
     return commands;
-  }, [dispatch, store, hasActiveSession, shortcutBindings, onOpenTool, phone]);
+  }, [dispatch, store, chatShown, shortcutBindings, onOpenTool, phone]);
 }
 
 // Shorter than this, a query is as likely the start of a chat's title.

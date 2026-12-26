@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CircleCheckFilled, Copy, Download } from '@droidex/icons';
 import { claimOpeningFocus } from '../../lib/openedFiles';
 import { useCopyImage } from '../media/copyImage';
@@ -6,6 +6,7 @@ import { downloadImage } from '../media/downloadImage';
 import { useImageZoom, zoomForKey } from '../media/useImageZoom';
 import { usePreloadedNeighbours, type ViewerPages } from '../media/viewerChrome';
 import { FloatingBar } from '../ui/FloatingBar';
+import { landPicture } from './pictureFlight';
 import { PreviewProblem } from './PreviewStatus';
 import { StageAction, StagePager, StageZoom } from './stageControls';
 import './imageStage.css';
@@ -32,16 +33,27 @@ export function ImageStage({
   onDownload?: () => Promise<void>;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = failedSrc === src;
-  const zoom = useImageZoom({ stageRef, contentRef, imageRef, src, vector, enabled: !failed });
+  const zoom = useImageZoom({
+    stageRef,
+    contentRef: imageRef,
+    imageRef,
+    src,
+    vector,
+    enabled: !failed,
+  });
   const canCopy = !/^blob:/i.test(src);
   const { copied, copy } = useCopyImage(src);
   const several = pages !== undefined && pages.srcs.length > 1;
 
   usePreloadedNeighbours(pages);
+
+  // Before paint, so a picture moved here from the full view is never seen twice.
+  useLayoutEffect(() => {
+    if (opening !== undefined && imageRef.current) void landPicture(imageRef.current, opening);
+  }, [opening]);
 
   // Arrows to step, + and − to zoom.
   useEffect(() => {
@@ -73,32 +85,25 @@ export function ImageStage({
             detail="It may have been moved or deleted."
           />
         ) : (
-          <div
+          // The checkerboard shows only through a picture's own transparency.
+          <img
             key={src}
-            ref={contentRef}
+            ref={imageRef}
+            src={src}
+            alt={label}
+            draggable={false}
             {...zoom.contentHandlers}
-            className={`flex max-h-full max-w-full touch-none items-center justify-center ${
+            className={`image-checkerboard block max-h-full max-w-full touch-none select-none rounded-md object-contain shadow-sm ${
               vector ? 'size-full' : ''
             } ${zoom.contentCursor}`}
             style={zoom.contentStyle}
             onDoubleClick={(event) => {
               zoom.toggleAt(event.clientX, event.clientY);
             }}
-          >
-            {/* The checkerboard sits behind the picture only, where it shows transparency. */}
-            <img
-              ref={imageRef}
-              src={src}
-              alt={label}
-              draggable={false}
-              className={`image-checkerboard block max-h-full max-w-full select-none rounded-md object-contain shadow-sm ${
-                vector ? 'size-full' : ''
-              }`}
-              onError={() => {
-                setFailedSrc(src);
-              }}
-            />
-          </div>
+            onError={() => {
+              setFailedSrc(src);
+            }}
+          />
         )}
       </div>
       {(!failed || several) && (

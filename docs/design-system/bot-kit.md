@@ -25,6 +25,7 @@ Each part stands under the name you import it by and the file it is in. **Not in
 - **Start from the shell.** Every card is a `BotCard` with `BotCardHeader`, `BotCardRow`, `BotCardBody` and `BotCardActions` (`src/components/bots/kit/BotCard.tsx`). They hold the lines: 20 from the edge, 12 after the mark.
 - **State is a mark, not a word.** `MoodMark` says what the Bot is up to, `StatusIcon` where a job or an agent stands. A word joins it only when you have to act.
 - **Texts keep the shapes of Messages.** Use `BubbleShell` and its tail, and never draw a bubble by hand.
+- **Texts stay whole, and open in the sheet.** A bubble never folds. `ReadingSheet` opens a text of any length from behind the field, from the Open button beside its bubble, and a long paste opens there too. Send anything else to read there with `read()`, not to a dialog.
 - **Your side has the accent.** Set `accentStyle` once around the chat and use `bot-accent-fill` inside it. No other part of a card takes the accent.
 - **The chat never shows a tool call.** What the Bot does shows as typing, a job card or its browser.
 - **One thing to press first.** A card has one filled button. Approve and merge are `success`, deny is `danger`, and later is `ghost`.

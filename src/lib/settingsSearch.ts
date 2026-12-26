@@ -83,6 +83,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'tab',
     'predict',
   ]),
+  e('Suggestions', 'Predictions in Bot’s chat', ['ghost text', 'next message']),
   e('Suggestions', 'Prediction model', ['guess', 'small model']),
   e('Suggestions', 'Learn your habits', ['learned habits', 'writing style']),
   e('Suggestions', 'Suggested tasks', [

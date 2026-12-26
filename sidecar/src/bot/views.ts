@@ -26,7 +26,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { awaitedDelivery } from './childDeliveries.js';
+import { awaitedDelivery, isDone } from './childDeliveries.js';
 import { hasStopped, isWaiting } from './childSupervision.js';
 import { childrenOf } from './commitments.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
@@ -176,6 +176,7 @@ export function activityDetail(
           settingsRevision,
           ...(pending && { pending: childSettings(pending) }),
           state: childState(bot, intent, child.appSessionId, isWorking),
+          ...(isDone(bot.intents, child.appSessionId) && { done: true as const }),
           title: child.title,
           branch: pushBranch(child),
         },
@@ -209,7 +210,7 @@ export function childState(
   isWorking: (chat: string) => boolean,
 ): ChildState {
   if (intent.state === 'queued') return 'starting';
-  if (intent.state === 'cancelled') return 'stopped';
+  if (intent.state === 'cancelled') return isDone(bot.intents, chat) ? 'finished' : 'stopped';
   if (!isActiveChildIntent(intent)) return 'failed';
   if (isWaiting(bot, chat)) return 'waiting';
   return isWorking(chat) ? 'running' : 'idle';
@@ -224,9 +225,8 @@ function timeline(bot: Bot, { commitmentId, criteria }: BotCommitment): Timeline
     if (decision.commitmentId !== commitmentId) return [];
     const { subject, settlement } = decision;
     const chat = 'chat' in subject ? { chat: subject.chat } : {};
-    const question = asked(decision);
     return [
-      { at: decision.createdAt, kind: 'decision', text: question, ...chat },
+      { at: decision.createdAt, kind: 'decision', ...request(decision), ...chat },
       ...(settlement
         ? [{ at: settlement.at, kind: 'decision' as const, text: settled(settlement), ...chat }]
         : []),
@@ -236,6 +236,21 @@ function timeline(bot: Bot, { commitmentId, criteria }: BotCommitment): Timeline
     fact ? [{ at: fact.readAt, kind: 'evidence', text: `${text}: ${fact.summary}` }] : [],
   );
   return [...events, ...decisions, ...evidence].sort((left, right) => left.at - right.at);
+}
+
+/** What was asked for, in a line, with its command apart. */
+function request(
+  decision: BotRecord['decisions'][number],
+): Pick<TimelineEntry, 'text' | 'command'> {
+  const { subject } = decision;
+  if (subject.kind === 'native-permission')
+    return {
+      text: `An agent asks ${decision.command ? 'to run a command' : 'for your OK'}`,
+      command: subject.target,
+    };
+  if (subject.kind === 'gate-request' && subject.command)
+    return { text: `An agent asks to ${subject.action}`, command: subject.command };
+  return { text: asked(decision) };
 }
 
 function settled({ by, choice }: NonNullable<BotRecord['decisions'][number]['settlement']>) {

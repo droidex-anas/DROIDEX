@@ -2,6 +2,7 @@
 // gate, a rule the bot wants to remember.
 
 import { useState, type ReactNode } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import type { BotDecisionState, BotLook } from '@droidex/protocol';
 import { Memory, ShieldCheck, type IconComponent } from '@droidex/icons';
 import { PR_STATE_BADGE } from '../../../features/pull-requests/lib/prStateBadge';
@@ -9,6 +10,7 @@ import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
 import { BotAvatar } from '../BotAvatar';
+import { Unfold } from '../chat/Unfold';
 import { BotCard, BotCardActions, BotCardBody, BotCardHeader } from './BotCard';
 import type { ApprovalRequest, BotPullRequest } from './contract';
 import { CHECK_STATUS, StatusIcon, StatusNote, type BotStatus, type StatusTone } from './status';
@@ -137,7 +139,10 @@ export interface ApprovalAnswer {
   onPick: () => void;
 }
 
-/** An action the bot can't take without you: what it is, the exact command, and your answer. */
+/**
+ * An action the bot can't take without you: what it is, the exact command, and
+ * your answer. Once it is settled only its first line stays, and opens the rest.
+ */
 export function ApprovalCard({
   request,
   from,
@@ -156,6 +161,7 @@ export function ApprovalCard({
   // One nobody waits on anymore can still be answered: the yes counts for the next try.
   const late = open && state === 'stale';
   const { label, tone } = DECISION_BADGE[late ? 'open' : state];
+  const [unfolded, setUnfolded] = useState(false);
   return (
     <BotCard label={`${title}: ${action}`}>
       <BotCardHeader
@@ -167,42 +173,61 @@ export function ApprovalCard({
         }
         title={title}
         meta={<Badge tone={tone}>{label}</Badge>}
+        fold={
+          open
+            ? undefined
+            : {
+                open: unfolded,
+                onToggle: () => {
+                  setUnfolded(!unfolded);
+                },
+              }
+        }
       />
-      <BotCardBody>
-        {from && <div className="mb-2 flex gap-2 text-body text-secondary">{from}</div>}
-        <p className="whitespace-pre-line text-pretty break-words text-prose text-primary">
-          {action}
-        </p>
-        {command && (
-          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-elevated px-3.5 py-2.5 text-code text-secondary">
-            {command}
-          </pre>
+      <AnimatePresence initial={false}>
+        {(open || unfolded) && (
+          // Its buttons go with it as it folds.
+          <Unfold key="request" arriving>
+            <BotCardBody>
+              {from && <div className="mb-2 flex gap-2 text-body text-secondary">{from}</div>}
+              <p className="whitespace-pre-line text-pretty break-words text-prose text-primary">
+                {action}
+              </p>
+              {command && (
+                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-elevated px-3.5 py-2.5 text-code text-secondary">
+                  {command}
+                </pre>
+              )}
+              {reason && (
+                <p className="mt-2 whitespace-pre-line text-pretty text-body text-muted">
+                  {reason}
+                </p>
+              )}
+              {late && (
+                <p className="mt-2 text-pretty text-body text-muted">
+                  It went on without your answer. A yes still counts for the next 30 minutes, once
+                  and for this exact command.
+                </p>
+              )}
+            </BotCardBody>
+            {open && (
+              <BotCardActions>
+                {answers.map(({ label: answer, variant, onPick }, index) => (
+                  <Button
+                    key={answer}
+                    variant={variant}
+                    loading={state === 'settling' && index === 0}
+                    disabled={state === 'settling'}
+                    onClick={onPick}
+                  >
+                    {answer}
+                  </Button>
+                ))}
+              </BotCardActions>
+            )}
+          </Unfold>
         )}
-        {reason && (
-          <p className="mt-2 whitespace-pre-line text-pretty text-body text-muted">{reason}</p>
-        )}
-        {late && (
-          <p className="mt-2 text-pretty text-body text-muted">
-            It went on without your answer. A yes still counts for the next 30 minutes, once and for
-            this exact command.
-          </p>
-        )}
-      </BotCardBody>
-      {open && (
-        <BotCardActions>
-          {answers.map(({ label: answer, variant, onPick }, index) => (
-            <Button
-              key={answer}
-              variant={variant}
-              loading={state === 'settling' && index === 0}
-              disabled={state === 'settling'}
-              onClick={onPick}
-            >
-              {answer}
-            </Button>
-          ))}
-        </BotCardActions>
-      )}
+      </AnimatePresence>
     </BotCard>
   );
 }

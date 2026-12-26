@@ -1,17 +1,11 @@
 import { selectedChats } from '../features/tabs/tabStrip';
 import { gridTiles } from '../features/tabs/tileGrid';
-import { comparablePath } from './pathComparison';
+import { isPathInside } from './pathComparison';
 import { activeSessionCwds } from './sessions';
 import { sessionWorkingDirectoryForSource } from './sessionWorkingDirectory';
 import { utilityTerminalCwds } from './utilityPanel';
 import type { GitWorktree } from '../types/vcs';
 import type { AppState } from '../hooks/useStore';
-
-function pathInside(root: string, path: string): boolean {
-  const comparableRoot = comparablePath(root);
-  const comparable = comparablePath(path);
-  return comparable === comparableRoot || comparable.startsWith(`${comparableRoot}/`);
-}
 
 type TabPage = AppState['tabStrip']['tabs'][number]['page'];
 
@@ -36,9 +30,9 @@ export function cleanupActiveCwds(
     if (!transcript || transcript.length === 0) return session;
     const repository = repositories.find(
       (candidate) =>
-        pathInside(candidate.root, session.cwd) ||
+        isPathInside(candidate.root, session.cwd) ||
         candidate.worktrees.some(
-          (worktree) => worktree.path && pathInside(worktree.path, session.cwd),
+          (worktree) => worktree.path && isPathInside(worktree.path, session.cwd),
         ),
     );
     if (!repository) return session;

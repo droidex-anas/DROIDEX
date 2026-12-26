@@ -12,10 +12,10 @@ import { BotNewsTeller } from './BotNewsTeller';
 import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
 import { reactBot } from './botReactions';
 import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
-import { BOT_ID, readBotUi, setBotUi } from './chat/botUi';
+import { BOT_ID, readBotUi, setBotUi, type BotUi } from './chat/botUi';
 import { sameLook } from './chat/curatedLooks';
 import { rememberBot, rememberUsage } from './lastKnown';
-import { doingOf, isOnPage, STEADY_MS, type Doing } from './chat/doing';
+import { appSteps, doingOf, isOnPage, STEADY_MS, type Doing } from './chat/doing';
 import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
 const READ_KEY = 'droidex-bot-read-up-to';
@@ -91,6 +91,27 @@ function followPage(state: BotClientState) {
     setBotUi({ browsing: { since: Date.now(), live: true } });
 }
 
+/** Keeps the steps it took in apps this turn: words of its own clear the live rows before them. */
+function followApp({ snapshot, homeLive }: BotClientState) {
+  const { inApp } = readBotUi();
+  if (!snapshot?.home.busy) {
+    if (inApp?.live) setBotUi({ inApp: { ...inApp, live: false } });
+    return;
+  }
+  const latest = appSteps(homeLive);
+  const {
+    since,
+    steps,
+  }: Omit<NonNullable<BotUi['inApp']>, 'live'> = inApp?.live
+    ? inApp
+    : { since: Date.now(), steps: [] };
+  // Most changes are to its words, which leave these rows as they were.
+  if (latest.every((step) => steps.includes(step))) return;
+  const renewed = new Set(latest.map(({ id }) => id));
+  const earlier = steps.filter(({ id }) => !renewed.has(id));
+  setBotUi({ inApp: { since, live: true, steps: [...earlier, ...latest] } });
+}
+
 function followStatus(): () => void {
   let quota: BotSnapshot['quota'] | undefined;
   let usage: AccountUsage[] = [];
@@ -153,6 +174,7 @@ function followStatus(): () => void {
       seen = bot.getState();
       follow(doingOf(seen));
       followPage(seen);
+      followApp(seen);
       // Its live rows change nothing else of this.
       if (seen.snapshot !== snapshot || seen.homeMessages !== homeMessages) publish();
     }),

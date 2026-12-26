@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ArtifactRecord, ProjectView, SessionSummary } from '@droidex/protocol';
+import type { ArtifactRecord, SessionSummary } from '@droidex/protocol';
 import { artifactSearchText } from '../../features/library/artifactSearchText';
 import { searchLibraryArtifacts } from '../../features/library/libraryClient';
 import { useProjects } from '../../features/projects/client';
-import { projectChatIds } from '../../features/projects/projectActivity';
+import { projectOfChat } from '../../features/projects/projectOfChat';
 import { useStoreApi } from '../../hooks/useStore';
-import { comparablePath } from '../../lib/pathComparison';
+import { isPathInside } from '../../lib/pathComparison';
 
 export type LibraryScope = 'project' | 'recent';
 
@@ -15,30 +15,6 @@ const MAX_ROWS = 80;
 const FOLDER_SCAN_ROWS = 1000;
 const SEARCH_DELAY_MS = 120;
 const NO_ROWS: readonly ArtifactRecord[] = [];
-
-function isInside(root: string | null | undefined, path: string | null | undefined): boolean {
-  if (!root || !path) return false;
-  const base = comparablePath(root);
-  const target = comparablePath(path);
-  return target === base || target.startsWith(`${base}/`);
-}
-
-/** The project a chat belongs to: the one that started it, or the one whose folder it works in. */
-function projectOfChat(
-  projects: readonly ProjectView[],
-  appSessionId: string | null,
-  cwd: string | null,
-): ProjectView | undefined {
-  const byChat =
-    appSessionId &&
-    projects.find(
-      (project) =>
-        projectChatIds(project).includes(appSessionId) ||
-        project.earlierLeads?.some((lead) => lead.appSessionId === appSessionId),
-    );
-  if (byChat) return byChat;
-  return projects.find((project) => isInside(project.cwd, cwd) || isInside(project.folder, cwd));
-}
 
 /**
  * The files the picker offers a chat: its project's or the whole Library's
@@ -81,11 +57,11 @@ export function useAttachableArtifacts({
     if (!waiting) return;
     const sessions: Partial<Record<string, SessionSummary>> = store.getState().sessions;
     const belongsToFolder = (item: ArtifactRecord) => {
-      if (isInside(cwd, item.sourcePath)) return true;
+      if (isPathInside(cwd, item.sourcePath)) return true;
       if (!item.appSessionId) return false;
       if (item.appSessionId === appSessionId) return true;
       const chat = sessions[item.appSessionId];
-      return isInside(cwd, chat?.cwd) || isInside(chat?.cwd, cwd);
+      return isPathInside(cwd, chat?.cwd) || isPathInside(chat?.cwd, cwd);
     };
     const timer = window.setTimeout(
       () => {
