@@ -7,8 +7,8 @@ import { useCallback, useRef, useState } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
 import { TitleSweep } from '../../components/ui/TitleSweep';
-import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
-import { chatDisplayTitle } from '../../lib/chatMetadata';
+import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
+import { chatTitles } from './canvasChats';
 import { useCanvases } from './useCanvases';
 import { useOpenCanvas } from './useOpenCanvas';
 
@@ -103,18 +103,4 @@ export function AttachedChatsMenu({
       </Menu>
     </>
   );
-}
-
-/**
- * The chats this window can name and switch to. A chat the session list does
- * not hold is another window's, so it stays listed but unreachable rather than
- * silently missing from a canvas that counts it.
- */
-function chatTitles(state: AppState, appSessionIds: string[]): Record<string, string> {
-  const titles: Record<string, string> = {};
-  for (const id of appSessionIds) {
-    if (id in state.sessions)
-      titles[id] = chatDisplayTitle(state.sessions[id], state.chatMetadata[id]);
-  }
-  return titles;
 }
