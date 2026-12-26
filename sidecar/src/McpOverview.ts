@@ -15,6 +15,8 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import { BOT_MCP_SERVER_NAME } from './bot/botMcpServer.js';
+import { connectorsAsServers } from './connectors/connectorListing.js';
+import { connectors } from './connectors/Connectors.js';
 import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
 import { errMsg } from './errors.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
@@ -65,7 +67,7 @@ export class McpOverview {
     const run = ++this.run;
     if (!isListed) this.found = new Map();
     this.groups = new Map(
-      (['droidex', ...PROVIDER_KINDS] as const).map((owner) => [
+      (['droidex', 'connector', ...PROVIDER_KINDS] as const).map((owner) => [
         owner,
         { owner, state: 'loading' },
       ]),
@@ -77,8 +79,59 @@ export class McpOverview {
       ownServers(cwd, harnesses).then((servers) => {
         this.settle(run, { owner: 'droidex', state: 'ready' }, servers);
       }),
+      this.settleConnectors(run, harnesses, refresh),
       ...PROVIDER_KINDS.map((kind) => this.listOne(run, kind, harnesses)),
     ]);
+  }
+
+  /** Shows the connectors as they are now on the page that is open. */
+  async listConnectors(): Promise<void> {
+    await this.settleConnectors(this.run, (this.harnesses ??= await mcpHarnesses()), false);
+  }
+
+  /** Open chats keep the connectors they opened with; one harness does even after a restart. */
+  async noteConnectorsChanged(): Promise<void> {
+    const harnesses = (this.harnesses ??= await mcpHarnesses());
+    mcpSwitches.noteChanged(
+      PROVIDER_KINDS.map((harness) => ({
+        harness,
+        newChatsOnly: harnesses[harness].ownNewChatsOnly,
+      })),
+    );
+  }
+
+  private async settleConnectors(
+    run: number,
+    harnesses: Harnesses,
+    refresh: boolean,
+  ): Promise<void> {
+    try {
+      if (refresh) await connectors.check();
+      const listed = connectorsAsServers(await connectors.list());
+      this.settle(
+        run,
+        { owner: 'connector', state: 'ready' },
+        listed.map(
+          ({ server, description }): FoundServer => ({
+            owner: 'connector',
+            server,
+            loads: PROVIDER_KINDS.map((harness) => ({
+              harness,
+              ...(server.requiresAuth
+                ? {}
+                : {
+                    startTokens: estimateTokens(
+                      harnesses[harness].sentAtStart(server, description),
+                    ),
+                  }),
+              ...ownNote(harnesses[harness]),
+            })),
+          }),
+        ),
+      );
+    } catch (error) {
+      this.settle(run, { owner: 'connector', state: 'failed', message: errMsg(error) }, []);
+    }
   }
 
   /** Validate each switch against the current catalog and its owning source. */
@@ -105,7 +158,8 @@ export class McpOverview {
         row.server.status === 'disabled'
       )
         throw new Error('This server changed. Refresh MCP servers and try again.');
-      const newChatsOnly = owner === 'droidex' && this.harnesses?.[harness].ownNewChatsOnly;
+      const isGivenByDroidex = owner === 'droidex' || owner === 'connector';
+      const newChatsOnly = isGivenByDroidex && this.harnesses?.[harness].ownNewChatsOnly;
       return {
         owner,
         harness,
@@ -117,8 +171,7 @@ export class McpOverview {
     });
   }
 
-  private publish(): void {
-    const { requestId } = this;
+  publish(requestId = this.requestId): void {
     const connections = new Map<string, number>();
     const servers = [...this.groups.keys()].flatMap((owner) =>
       (this.found.get(owner) ?? []).map((row) => {
@@ -220,9 +273,7 @@ async function ownServers(cwd: string | undefined, harnesses: Harnesses): Promis
       loads: PROVIDER_KINDS.map((harness) => ({
         harness,
         startTokens: startEstimate(harnesses[harness], server, about),
-        note: harnesses[harness].ownNewChatsOnly
-          ? 'new chats only, even after a restart'
-          : undefined,
+        ...ownNote(harnesses[harness]),
       })),
     };
   });
@@ -238,6 +289,9 @@ async function ownServers(cwd: string | undefined, harnesses: Harnesses): Promis
     locked(BOT_MCP_SERVER_NAME, 'Only in Bot’s own chats, which cannot run without it.'),
   ];
 }
+
+const ownNote = ({ ownNewChatsOnly }: HarnessMcp): { note?: string } =>
+  ownNewChatsOnly ? { note: 'new chats only, even after a restart' } : {};
 
 /** Every chat reads of a server in the tool guide, and some harnesses repeat its description. */
 function startEstimate(harness: HarnessMcp, server: ListedMcpServer, guide: string): number {
@@ -282,7 +336,8 @@ function serverLoad(
   const isOn = fixed !== undefined || !mcpSwitches.isOff({ owner, harness, name, plugin, project });
   return {
     harness,
-    enabled: status !== 'failed' && !isOffInHarness && isOn,
+    // A connector out of reach for now is still given to chats, and says so when it is used.
+    enabled: (status !== 'failed' || owner === 'connector') && !isOffInHarness && isOn,
     ...(startTokens === undefined ? {} : { startTokens }),
     ...(measured ? { measured } : {}),
     ...(reason ? { fixed: reason } : {}),

@@ -134,6 +134,8 @@ export interface PermissionRequest {
   canAlwaysAllow: boolean;
   /** The Mac app it is about, and the level there that settles it for good. */
   app?: { bundleId: string; name: string; level: ComputerUseLevel };
+  /** The connected service it would change, such as "Notion". */
+  connector?: string;
   /** It asks for that level, not for one step. */
   access?: { reason: string };
   diff?: string;

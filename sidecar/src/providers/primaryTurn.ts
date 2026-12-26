@@ -1,5 +1,6 @@
 import { isDesignPrompt } from '../browser/designPromptPacks.js';
 import type { ServerEvent, SessionSummary, ProviderMention } from '@droidex/protocol';
+import { withMissingConnectors } from '../connectors/chatConnectors.js';
 import type { NormalizedEvent } from '../normalize.js';
 import type { LiveOperationTarget, SessionContext } from '../SessionContext.js';
 import type { SessionEventFlow } from '../SessionEventFlow.js';
@@ -262,7 +263,8 @@ export async function runPrimaryTurn(
         // source is that turn's, and whoever finishes last closes it.
         if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
         liveSession.turn.recordReportEvent(ownership, normalized);
-        d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
+        const event = withMissingConnectors(normalized, liveSession.connectors);
+        d.eventFlow.apply(appSessionId, appSessionId, 'primary', event);
         if (normalized.transcript?.kind === 'error') {
           reportedError = true;
           reportedUsageLimit ||= normalized.transcript.errorKind === 'usage_limit';

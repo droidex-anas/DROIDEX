@@ -27,7 +27,7 @@ interface OpenChats {
 const storeSchema = z.object({
   off: z.array(
     z.object({
-      owner: z.enum(['droidex', 'shared', ...PROVIDER_KINDS]),
+      owner: z.enum(['droidex', 'connector', 'shared', ...PROVIDER_KINDS]),
       project: z.string().optional(),
       harness: z.enum(PROVIDER_KINDS),
       name: z.string().min(1),
@@ -52,6 +52,7 @@ class McpSwitches {
   private entries?: SwitchedOffServer[];
   private writes: Promise<void> = Promise.resolve();
   private readonly changes = new Map<ProviderKind, Map<string | undefined, number>>();
+  private readonly watchers = new Set<() => void>();
   /** What the settings page needs of the running chats, once their lifecycle is up. */
   chats?: OpenChats;
 
@@ -76,6 +77,18 @@ class McpSwitches {
     return this.load().some((entry) => sameTarget(entry, target));
   }
 
+  /** Calls `stop` once this server is off, which may be at once. Returns how to stop watching. */
+  whenOff(target: McpSwitchTarget, stop: () => void): () => void {
+    const check = () => {
+      if (this.isOff(target)) stop();
+    };
+    this.watchers.add(check);
+    check();
+    return () => {
+      this.watchers.delete(check);
+    };
+  }
+
   async set(targets: readonly SwitchedOffServer[], enabled: boolean): Promise<void> {
     const changed = targets.filter((target) => this.isOff(target) === enabled);
     if (!changed.length) return;
@@ -84,17 +97,23 @@ class McpSwitches {
     );
     const next = enabled ? rest : [...rest, ...changed];
     this.entries = next;
+    for (const check of this.watchers) check();
+    this.noteChanged(changed);
+    const write = this.writes.then(() =>
+      writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2)),
+    );
+    this.writes = write.catch(() => undefined);
+    await write;
+  }
+
+  /** The open chats of these harnesses were given other servers than a new one is. */
+  noteChanged(changed: readonly Pick<SwitchedOffServer, 'harness' | 'project' | 'newChatsOnly'>[]) {
     for (const { harness, project, newChatsOnly } of changed) {
       if (newChatsOnly) continue;
       const revisions = this.changes.get(harness) ?? new Map<string | undefined, number>();
       revisions.set(project, (revisions.get(project) ?? 0) + 1);
       this.changes.set(harness, revisions);
     }
-    const write = this.writes.then(() =>
-      writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2)),
-    );
-    this.writes = write.catch(() => undefined);
-    await write;
   }
 
   /** A chat inherits global switches and those in its working directory and ancestors. */

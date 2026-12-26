@@ -21,7 +21,7 @@ export interface ListedMcpServer {
   url?: string;
   error?: string;
   requiresAuth?: boolean;
-  tools?: { name: string; description?: string }[];
+  tools?: { name: string; description?: string; asksFirst?: boolean }[];
   /** The tools in full, where known: what a harness that defers none of them sends. */
   definitions?: string;
   startTokens?: number;

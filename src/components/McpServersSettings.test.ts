@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { McpServerInfo } from '@droidex/protocol';
 import { everywhere, startTokens, tokenCount } from '../features/mcp-servers/mcpServers.js';
+import { McpServerRow } from '../features/mcp-servers/McpServerRow.js';
 import { McpServersSection } from './McpServersSettings.js';
 
 const base = { source: 'user', isManaged: false, status: 'connected' } as const;
@@ -49,6 +50,13 @@ function render(overrides: Partial<Parameters<typeof McpServersSection>[0]> = {}
       isLoading: false,
       isMutating: false,
       isRestarting: false,
+      connectors: {
+        isWaiting: () => false,
+        connect: () => Promise.resolve(true),
+        signIn: () => Promise.resolve(true),
+        disconnect: () => Promise.resolve(true),
+        cancel: () => undefined,
+      },
       onRefresh: () => undefined,
       onAdd: () => undefined,
       onRestart: () => undefined,
@@ -74,6 +82,23 @@ test('a server no chat can go without has its reason and no switch', () => {
   const html = render({ servers: [project] });
   assert.match(html, /Only in Projects, which cannot run without it\./);
   assert.doesNotMatch(html, /role="switch"/);
+});
+
+test('a sign-in that failed says why on the closed row', () => {
+  const html = renderToStaticMarkup(
+    createElement(McpServerRow, {
+      server: { ...github, name: 'droidex-notion', owner: 'connector', requiresAuth: true },
+      servers: [],
+      actions: {
+        onSwitch: () => undefined,
+        onRemove: () => undefined,
+        onAuthenticate: () => undefined,
+      },
+      problem: 'Access was not allowed.',
+    }),
+  );
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /role="alert"[^>]*>Access was not allowed\./);
 });
 
 test('open chats with their old servers can be restarted', () => {

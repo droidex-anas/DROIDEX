@@ -1,5 +1,6 @@
 import type { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { runCompaction } from './compaction.js';
+import { connectorInteractions } from './connectors/chatConnectors.js';
 import type { FactoryRuntime, FactorySession } from './DroidRuntime.js';
 import type { ServerEvent, SessionSummary } from '@droidex/protocol';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
@@ -191,7 +192,10 @@ export class SessionCompactionExecution {
     const oldSession = liveSession.session;
     const target = this.effects.primaryTarget(liveSession);
     const replacement = await this.dependencies.runtime.loadSession(providerSessionId, {
-      ...droidInteractionHandlers(ref, this.dependencies.interactionsFor(ref)),
+      ...droidInteractionHandlers(
+        ref,
+        connectorInteractions(this.dependencies.interactionsFor(ref), liveSession.connectors),
+      ),
       cwd: liveSession.summary.cwd,
       mcpServers: liveSession.mcpConfigs,
       extraEnv: liveSession.extraEnv,

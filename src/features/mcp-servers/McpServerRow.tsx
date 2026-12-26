@@ -21,9 +21,13 @@ import { Collapse } from '../../components/ui/Collapse';
 import { cn } from '../../components/ui/cn';
 import { RowCaret } from '../../components/ui/Row';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
+import { ConnectorMark } from './connectors/ConnectorMark';
 import {
+  connectorHost,
   everywhere,
+  isConnector,
   isOwn,
+  isPreset,
   OWN_SERVERS,
   serverLabel,
   switchTarget,
@@ -65,10 +69,13 @@ export function McpServerRow({
   server,
   servers,
   actions,
+  problem,
 }: {
   server: McpServerInfo;
   servers: readonly McpServerInfo[];
   actions: McpServerActions;
+  /** Why the last thing the user asked of it failed. It shows without opening the row. */
+  problem?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const label = serverLabel(server);
@@ -118,23 +125,19 @@ export function McpServerRow({
             {tokenRange(loads)}
           </span>
         </button>
-        {switchable.length > 0 ? (
-          <Switch
-            label={`${label}${only ? ` in ${PROVIDER_LABELS[only.harness]}` : ' everywhere'}`}
-            checked={isOn}
-            onChange={(enabled) => {
-              actions.onSwitch(
-                switchable.map((place) => switchTarget(place.server, place.harness)),
-                enabled,
-              );
-            }}
-          />
-        ) : (
-          <span className="flex w-10 shrink-0 justify-center text-muted">
-            <Lock className="size-icon-sm" aria-hidden="true" />
-          </span>
-        )}
+        <RowControl
+          server={server}
+          label={`${label}${only ? ` in ${PROVIDER_LABELS[only.harness]}` : ' everywhere'}`}
+          isOn={isOn}
+          switchable={switchable}
+          actions={actions}
+        />
       </div>
+      {problem && (
+        <p role="alert" className="text-pretty pb-3 pl-11 pr-4 text-caption text-warning">
+          {problem}
+        </p>
+      )}
       <Collapse open={isOpen}>
         <Details server={server} servers={servers} actions={actions} />
       </Collapse>
@@ -142,10 +145,61 @@ export function McpServerRow({
   );
 }
 
+function RowControl({
+  server,
+  label,
+  isOn,
+  switchable,
+  actions,
+}: {
+  server: McpServerInfo;
+  label: string;
+  isOn: boolean;
+  switchable: ReturnType<typeof everywhere>;
+  actions: McpServerActions;
+}) {
+  if (isConnector(server) && server.requiresAuth)
+    return (
+      <Button
+        size="sm"
+        onClick={() => {
+          actions.onAuthenticate(server.name);
+        }}
+      >
+        Sign in
+      </Button>
+    );
+  if (switchable.length > 0)
+    return (
+      <Switch
+        label={label}
+        checked={isOn}
+        onChange={(enabled) => {
+          actions.onSwitch(
+            switchable.map((place) => switchTarget(place.server, place.harness)),
+            enabled,
+          );
+        }}
+      />
+    );
+  return (
+    <span className="flex w-10 shrink-0 justify-center text-muted">
+      <Lock className="size-icon-sm" aria-hidden="true" />
+    </span>
+  );
+}
+
 function ServerIcon({ server }: { server: McpServerInfo }) {
+  if (isConnector(server)) return <ConnectorMark host={connectorHost(server)} />;
   if (isOwn(server) && server.name === 'droidex-bot') return <BotGlyph look={BOT_LOOK} />;
   const Icon = (isOwn(server) ? OWN_ICONS[server.name] : undefined) ?? Mcp;
   return <Icon className="size-icon-md" aria-hidden="true" />;
+}
+
+function about(server: McpServerInfo): string | undefined {
+  if (isOwn(server)) return OWN_SERVERS[server.name]?.about;
+  if (isConnector(server)) return server.status === 'connected' ? 'Connected' : undefined;
+  return server.origin;
 }
 
 /** The line under the name: what it is or where it is from, then how it stands. */
@@ -153,9 +207,12 @@ function Summary({ server, fixed }: { server: McpServerInfo; fixed?: string }) {
   const loads = server.loads ?? [];
   const off = loads.filter((load) => !load.enabled);
   const parts = [
-    isOwn(server) ? OWN_SERVERS[server.name]?.about : server.origin,
+    about(server),
     server.status === 'connected' && server.toolCount
       ? `${String(server.toolCount)} ${server.toolCount === 1 ? 'tool' : 'tools'}`
+      : '',
+    server.status === 'connected' && asksFirst(server).length > 0
+      ? `${String(asksFirst(server).length)} ask you first`
       : '',
     fixed,
     !fixed && off.length > 0 && off.length < loads.length
@@ -182,6 +239,8 @@ function Summary({ server, fixed }: { server: McpServerInfo; fixed?: string }) {
   );
 }
 
+const asksFirst = ({ tools = [] }: McpServerInfo) => tools.filter((tool) => tool.asksFirst);
+
 function statusProblem({ status, requiresAuth }: McpServerInfo): string | undefined {
   if (requiresAuth) return 'Needs sign-in';
   if (status === 'failed') return 'Could not connect';
@@ -204,11 +263,15 @@ function Details({
   const isAdded = server.owner === 'shared';
   const canSignIn = isAdded && (server.serverType === 'http' || server.serverType === 'sse');
   const canRemove =
-    isAdded && server.source === 'user' && !server.isManaged && server.status !== 'failed';
+    isConnector(server) ||
+    (isAdded && server.source === 'user' && !server.isManaged && server.status !== 'failed');
   const label = serverLabel(server);
   return (
     <div className="space-y-4 pb-4 pl-11 pr-4 pt-1">
       {server.error && <p className="text-pretty text-caption text-warning">{server.error}</p>}
+      {isConnector(server) && !isPreset(server) && (
+        <p className="text-caption text-muted">{server.origin}</p>
+      )}
       {places.length > 1 && (
         <div>
           {places.map((place) => (
@@ -240,11 +303,7 @@ function Details({
           ))}
         </div>
       )}
-      {server.tools && server.tools.length > 0 && (
-        <p className="text-pretty text-caption text-muted">
-          {server.tools.map(({ name }) => name).join(', ')}
-        </p>
-      )}
+      <ToolNames server={server} />
       {(canRemove || canSignIn) && (
         <div className="flex flex-wrap gap-2">
           {canSignIn && (
@@ -265,13 +324,32 @@ function Details({
                 actions.onRemove(server.name);
               }}
             >
-              Remove
+              {isConnector(server) ? 'Disconnect' : 'Remove'}
             </Button>
           )}
         </div>
       )}
     </div>
   );
+}
+
+/** A connector's tools go by what they need from the user, since DROIDEX is what asks. */
+function ToolNames({ server }: { server: McpServerInfo }) {
+  const { tools = [] } = server;
+  if (!tools.length) return null;
+  const names = (listed: typeof tools) => listed.map(({ name }) => name).join(', ');
+  if (!isConnector(server))
+    return <p className="text-pretty text-caption text-muted">{names(tools)}</p>;
+  const groups = [
+    { title: 'Run on their own', listed: tools.filter((tool) => !tool.asksFirst) },
+    { title: 'Ask you first', listed: asksFirst(server) },
+  ].filter(({ listed }) => listed.length > 0);
+  return groups.map(({ title, listed }) => (
+    <div key={title}>
+      <p className="text-label text-secondary">{title}</p>
+      <p className="mt-1 text-pretty text-caption text-muted">{names(listed)}</p>
+    </div>
+  ));
 }
 
 // What sets one place apart from the others with the same server.

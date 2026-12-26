@@ -3,6 +3,7 @@ import type { FactorySession, SessionInitResult } from './DroidRuntime.js';
 import type { PersistedChildSession, PersistedChildSpawnLink } from './history.js';
 import { publishedStreamFidelity } from './childStreamFidelity.js';
 import { isSettledChildStatus } from './childWaveWake.js';
+import type { ChatConnectors } from './connectors/chatConnectors.js';
 import type { ChildSessionSignal } from './providers/childSessionSignal.js';
 import type {
   Autonomy,
@@ -38,6 +39,7 @@ export interface ChildParentLease {
   // Opening a child runtime is supported only through the parent's SDK session.
   droid?: FactorySession;
   mcpConfigs: McpServerConfig[];
+  readonly connectors?: ChatConnectors;
   readonly extraEnv?: Readonly<Record<string, string>>;
   readonly turn: Pick<PrimaryTurnState, 'closeMode'>;
 }

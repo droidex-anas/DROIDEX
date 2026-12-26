@@ -9,9 +9,10 @@ test('the tool guide names only the servers a chat was given and stays short wit
   const ordinary = [...MCP_SERVER_DESCRIPTIONS.keys()].filter(
     (name) => name !== 'droidex-project' && name !== 'droidex-bot',
   );
-  const whole = guideFor(...ordinary);
+  const connected = ['droidex-notion', 'droidex-linear', 'droidex-gmail'];
+  const whole = guideFor(...ordinary, ...connected);
   assert.ok(Buffer.byteLength(whole) < 3_500, `${Buffer.byteLength(whole)} bytes`);
-  for (const name of ordinary) assert.ok(whole.includes(name), name);
+  for (const name of [...ordinary, ...connected]) assert.ok(whole.includes(name), name);
 
   const without = guideFor(...ordinary.filter((name) => name !== 'droidex-sessions'));
   assert.doesNotMatch(without, /session_|check_limits|sidebar/);

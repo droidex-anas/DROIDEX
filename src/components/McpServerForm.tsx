@@ -174,7 +174,7 @@ export function AddMcpServerDialog({
 }
 
 // Field's layout for a multi-line value: label above, hint below.
-function TextAreaField({
+export function TextAreaField({
   label,
   hint,
   value,

@@ -1,13 +1,13 @@
-import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk/node';
+import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import {
   permissionTarget,
   automationToolDisplayTitle,
 } from '../../automations/permissionPolicy.js';
-import { MCP_SERVER_DESCRIPTIONS } from '../../deferredTools.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
-import { toolInputFailure } from '../../mcpToolUtils.js';
+import { toolInputFailure, type ServedTool } from '../../mcpToolUtils.js';
+import { serverDescription } from '../../onDemandMcpServer.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
@@ -22,7 +22,7 @@ interface CodexTool {
   type: 'function';
   name: string;
   description: string;
-  inputSchema: ReturnType<typeof zodToJsonSchema>;
+  inputSchema: ReturnType<typeof zodToJsonSchema> | NonNullable<ServedTool['jsonSchema']>;
   deferLoading: boolean;
 }
 
@@ -42,7 +42,7 @@ interface ToolReply {
 export interface CodexToolSession {
   appSessionId: string;
   interactions: ProviderInteractions;
-  /** The prompts of the running turn, so its approvals end with it. */
+  /** What the running turn waits on, so its approvals and calls end with it. */
   prompts: OpenPrompts;
   threadId: () => string | undefined;
   /** The turn a call may still run in; undefined while none is, or it is being stopped. */
@@ -60,7 +60,7 @@ export class CodexToolBridge {
   readonly declarations: CodexNamespace[];
   private readonly tools = new Map<
     string,
-    { serverName: string; tool: DroidTool; input: z.ZodObject<Record<string, z.ZodTypeAny>> }
+    { serverName: string; tool: ServedTool; input: z.ZodType<Record<string, unknown>> }
   >();
 
   constructor(
@@ -74,20 +74,25 @@ export class CodexToolBridge {
       if (namespaces.has(namespace))
         throw new Error(`Reserved in-app MCP namespace collision: ${namespace}`);
       namespaces.add(namespace);
-      const tools = server.tools.map((tool) => {
+      const tools = server.tools.map((tool: ServedTool) => {
         if (!TOOL_NAME.test(tool.name)) throw new Error(`Invalid Codex tool name: ${tool.name}`);
         const shape = z.object(tool.inputSchema ?? {});
         const input =
           server.name === CANVAS_MCP_SERVER_NAME || isChatTool(server.name, tool.name)
             ? shape.strict()
             : shape;
-        this.tools.set(`${namespace}/${tool.name}`, { serverName: server.name, tool, input });
+        this.tools.set(`${namespace}/${tool.name}`, {
+          serverName: server.name,
+          tool,
+          input: tool.jsonSchema ? z.record(z.unknown()) : input,
+        });
         return {
           type: 'function' as const,
           name: tool.name,
           description: tool.description ?? '',
           inputSchema: withoutTupleItems(
-            zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
+            tool.jsonSchema ??
+              zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
           ),
           // A Project session has no job without these, so they are always in view.
           deferLoading: server.name !== PROJECT_MCP_SERVER_NAME,
@@ -97,7 +102,7 @@ export class CodexToolBridge {
         type: 'namespace',
         name: namespace,
         // The only text the model sees before it looks a deferred tool up.
-        description: MCP_SERVER_DESCRIPTIONS.get(server.name) ?? '',
+        description: serverDescription(server),
         tools,
       };
     });
@@ -120,8 +125,8 @@ export class CodexToolBridge {
         input,
         this.session.interactions.sessionFolder?.(),
       ) ?? libraryToolDisplay(serverName, tool.name);
-    const outcome = await this.session.prompts.ask(id, threadId, (signal) =>
-      this.session.interactions.requestApproval({
+    return this.session.prompts.ask(id, threadId, async (signal) => {
+      const outcome = await this.session.interactions.requestApproval({
         signal,
         request: {
           appSessionId: this.session.appSessionId,
@@ -135,23 +140,24 @@ export class CodexToolBridge {
         confirmationType: 'mcp_tool',
         mcpTools: [permissionTarget({ serverName, toolName: tool.name }, input)],
         ...(signature ? { signature } : {}),
-      }),
-    );
-    if (
-      !this.session.isLive() ||
-      this.session.threadId() !== threadId ||
-      this.session.turnId() !== turnId
-    )
-      return reply('This DROIDEX turn ended before the tool ran.', false);
-    if (!outcome.startsWith('proceed')) return reply('The user declined this tool.', false);
-    return await run(tool, input);
+      });
+      if (
+        signal.aborted ||
+        !this.session.isLive() ||
+        this.session.threadId() !== threadId ||
+        this.session.turnId() !== turnId
+      )
+        return reply('This DROIDEX turn ended before the tool ran.', false);
+      if (!outcome.startsWith('proceed')) return reply('The user declined this tool.', false);
+      return await run(tool, input, signal);
+    });
   }
 
   /** The tool a call names and its parsed input, or the reply that refuses it. */
   private resolve(
     params: unknown,
     threadId: string | undefined,
-  ): ToolReply | { serverName: string; tool: DroidTool; input: Record<string, unknown> } {
+  ): ToolReply | { serverName: string; tool: ServedTool; input: Record<string, unknown> } {
     const call = objectValue(params);
     if (!call || !threadId || call.threadId !== threadId || !this.session.isLive())
       return reply('This DROIDEX chat is no longer available.', false);
@@ -210,9 +216,13 @@ export function withoutTupleItems<T>(schema: T): T {
   return node as T;
 }
 
-async function run(tool: DroidTool, input: Record<string, unknown>): Promise<ToolReply> {
+async function run(
+  tool: ServedTool,
+  input: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<ToolReply> {
   try {
-    const result = await tool.handler(input);
+    const result = await tool.handler(input, signal);
     if (typeof result === 'string') return reply(result, true);
     // A picture goes to Codex as a picture: a screenshot it cannot see is no answer.
     const contentItems: ToolReply['contentItems'] = [];

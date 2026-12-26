@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import { COMPUTER_USE_CONFIRMATION } from '../computerUse/computerUsePolicy.js';
+import { CONNECTOR_CONFIRMATION } from '../connectors/connectorPolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
 import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
@@ -53,6 +54,7 @@ const userOnly = new Set([
   'start_mission_run',
   'switch_mode',
   COMPUTER_USE_CONFIRMATION,
+  CONNECTOR_CONFIRMATION,
 ]);
 const shells = new Set(['exec', 'bash', 'execute', 'commandexecution', 'shell']);
 
@@ -300,6 +302,8 @@ export function watchesCi(approval: GateApproval): boolean {
 
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
+  // Auto-fix has a pull request to mend, and nobody watches it to answer for the user.
+  if (approval.confirmationType === CONNECTOR_CONFIRMATION) return true;
   if (watchesCi(approval)) return true;
   return gatePrompts(approval).some((prompt) => {
     const { kind } = classifyGatePrompt(prompt, {
