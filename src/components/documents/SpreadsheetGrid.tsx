@@ -1,7 +1,15 @@
 // Unified A1 interactive spreadsheet grid shared across Library SheetStudioView
 // (editable) and right-sidebar CSV/TSV/XLSX FilePreviewPane (read-only).
 
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { CircleCheckFilled, Copy, Plus } from '@droidex/icons';
 import {
@@ -26,6 +34,8 @@ interface SpreadsheetGridProps {
 }
 
 const VIRTUAL_OVERSCAN = 8;
+/** What `bottomPadding` (pb-20) leaves for the bar that floats over the sheet. */
+const FLOATING_BAR_PX = 80;
 
 export function SpreadsheetGrid({
   grid,
@@ -93,30 +103,22 @@ export function SpreadsheetGrid({
     overscan: VIRTUAL_OVERSCAN,
     scrollMargin: headerHeight,
     scrollPaddingStart: headerHeight,
-    scrollPaddingEnd: 4,
+    scrollPaddingEnd: bottomPadding ? FLOATING_BAR_PX : rowHeight,
     // Paint visible rows on the first frame, before the scroller is measured.
     initialRect: { width: 0, height: rowHeight * 24 },
     // Keep the editing row mounted even if the user scrolls it out of the viewport,
     // so the active input retains its text and focus.
     rangeExtractor: (range) => {
       const indexes = defaultRangeExtractor(range);
-      if (!editing || safeRow < 0 || safeRow >= rowCount || indexes.includes(safeRow)) {
-        return indexes;
-      }
+      if (!editing || indexes.includes(safeRow)) return indexes;
       return [...indexes, safeRow].sort((a, b) => a - b);
     },
   });
 
-  const prevSizesRef = useRef({ rowHeight, headerHeight });
-  useEffect(() => {
-    if (
-      prevSizesRef.current.rowHeight !== rowHeight ||
-      prevSizesRef.current.headerHeight !== headerHeight
-    ) {
-      prevSizesRef.current = { rowHeight, headerHeight };
-      virtualizer.measure();
-    }
-  }, [rowHeight, headerHeight, virtualizer]);
+  // The virtualizer keeps the sizes it worked out until told they changed.
+  useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
 
   useEscapeLayer(editing, () => {
     if (activeValue !== valueBeforeEditRef.current)
@@ -130,35 +132,17 @@ export function SpreadsheetGrid({
     }
   }, [editing, safeRow, safeCol]);
 
-  const scrollCellIntoView = (row: number, col: number) => {
-    virtualizer.scrollToIndex(row, { align: 'auto' });
-
-    const scroller = gridRef.current;
-    const headerRow = headerRowRef.current;
-    if (!scroller || !headerRow) return;
-    const cornerTh = headerRow.children[0];
-    const colTh = headerRow.children[col + 1];
-    if (!(cornerTh instanceof HTMLElement) || !(colTh instanceof HTMLElement)) return;
-
-    const stickyWidth = cornerTh.offsetWidth;
-    const cellLeft = colTh.offsetLeft;
-    const cellRight = cellLeft + colTh.offsetWidth;
-    const visibleLeft = scroller.scrollLeft + stickyWidth;
-    const visibleRight = scroller.scrollLeft + scroller.clientWidth;
-
-    if (cellLeft < visibleLeft) {
-      scroller.scrollLeft = Math.max(0, cellLeft - stickyWidth);
-    } else if (cellRight > visibleRight) {
-      scroller.scrollLeft = cellRight - scroller.clientWidth;
-    }
-  };
-
   const moveSelection = (dRow: number, dCol: number) => {
     closeCell();
     const nextRow = Math.max(0, Math.min(Math.max(0, rowCount - 1), safeRow + dRow));
     const nextCol = Math.max(0, Math.min(Math.max(0, colCount - 1), safeCol + dCol));
     setSelected({ row: nextRow, col: nextCol });
-    scrollCellIntoView(nextRow, nextCol);
+    virtualizer.scrollToIndex(nextRow);
+    // Its row may not be mounted yet, so the column scrolls by its header.
+    headerRowRef.current?.children[nextCol + 1]?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+    });
   };
 
   const copyActiveCell = () => {
@@ -238,11 +222,7 @@ export function SpreadsheetGrid({
   const totalCols = colCount + 1 + (hasAddCol ? 1 : 0);
   const ariaRowCount = rowCount + 1 + (hasAddRow ? 1 : 0);
   const virtualItems = virtualizer.getVirtualItems();
-  const topSpacerHeight = virtualItems.length > 0 ? virtualItems[0].index * rowHeight : 0;
-  const bottomSpacerHeight =
-    virtualItems.length > 0
-      ? Math.max(0, rowCount - 1 - virtualItems[virtualItems.length - 1].index) * rowHeight
-      : 0;
+  const lastMounted = virtualItems.at(-1)?.index ?? -1;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
@@ -297,7 +277,7 @@ export function SpreadsheetGrid({
       <div
         ref={gridRef}
         className={cn(
-          'scrollbar-gutter-auto min-h-0 flex-1 overflow-auto bg-bg focus:outline-none',
+          'scrollbar-gutter-auto min-h-0 flex-1 scroll-pl-11 overflow-auto bg-bg focus:outline-none',
           bottomPadding && 'pb-20',
         )}
         tabIndex={0}
@@ -346,32 +326,14 @@ export function SpreadsheetGrid({
             </tr>
           </thead>
           <tbody className="divide-y divide-divider">
-            {topSpacerHeight > 0 && (
-              <tr key="spacer-top" aria-hidden="true">
-                <td
-                  colSpan={totalCols}
-                  className="border-0 p-0"
-                  style={{ height: topSpacerHeight }}
-                />
-              </tr>
-            )}
             {virtualItems.map((virtualRow, listIndex) => {
               const rowIndex = virtualRow.index;
               const row = grid[rowIndex];
-              const prevRowIndex = listIndex > 0 ? virtualItems[listIndex - 1].index : rowIndex - 1;
-              const gapRows = rowIndex - prevRowIndex - 1;
+              const gapRows = rowIndex - (virtualItems[listIndex - 1]?.index ?? -1) - 1;
 
               return (
                 <Fragment key={rowIndex}>
-                  {gapRows > 0 && (
-                    <tr aria-hidden="true">
-                      <td
-                        colSpan={totalCols}
-                        className="border-0 p-0"
-                        style={{ height: gapRows * rowHeight }}
-                      />
-                    </tr>
-                  )}
+                  <UnmountedRows count={gapRows} rowHeight={rowHeight} />
                   <tr aria-rowindex={rowIndex + 2} className="divide-x divide-divider">
                     <td
                       className={cn(
@@ -458,15 +420,7 @@ export function SpreadsheetGrid({
                 </Fragment>
               );
             })}
-            {bottomSpacerHeight > 0 && (
-              <tr key="spacer-bottom" aria-hidden="true">
-                <td
-                  colSpan={totalCols}
-                  className="border-0 p-0"
-                  style={{ height: bottomSpacerHeight }}
-                />
-              </tr>
-            )}
+            <UnmountedRows count={rowCount - 1 - lastMounted} rowHeight={rowHeight} />
             {hasAddRow && (
               <tr aria-rowindex={rowCount + 2}>
                 <td colSpan={totalCols} className="bg-bg px-3 py-2 text-left">
@@ -482,5 +436,15 @@ export function SpreadsheetGrid({
         </table>
       </div>
     </div>
+  );
+}
+
+/** Holds the height of the rows that are not in the page. */
+function UnmountedRows({ count, rowHeight }: { count: number; rowHeight: number }) {
+  if (count <= 0) return null;
+  return (
+    <tr aria-hidden="true">
+      <td className="border-0 p-0" style={{ height: count * rowHeight }} />
+    </tr>
   );
 }
