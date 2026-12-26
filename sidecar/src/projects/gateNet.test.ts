@@ -206,6 +206,8 @@ test('only deletions with a target beyond the worktree boundary need a gate', ()
     'cd ~/Downloads && ls | grep dmg | xargs rm',
     'grep -rl draft ~/notes | xargs rm',
     `bash -c 'rm -rf "$HOME/Downloads/old"'`,
+    `eval 'rm -rf ~/Downloads/old'`,
+    'clean="rm -rf ~/Downloads/old"; eval "$clean"',
     'rsync -a --delete ./out/ ~/Documents/site/',
     'rsync -a --remove-source-files ~/photos/ ./photos/',
     'src=host:/photos/; rsync -a --remove-source-files "$src" ./photos/',
