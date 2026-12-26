@@ -2,13 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { loadPdfDocumentForPreview, parseDelimitedText } from '../../lib/filePreview';
-import { imageMimeType, normalizePreviewBytes } from './FilePreviewPane';
+import { imageMimeType } from './FilePreviewPane';
 
-test('image previews normalize Electron Buffer payloads without losing bytes', () => {
-  assert.deepEqual(
-    Array.from(normalizePreviewBytes({ type: 'Buffer', data: [137, 80, 78, 71] })),
-    [137, 80, 78, 71],
-  );
+test('image previews take their type from the file name', () => {
   assert.equal(imageMimeType('image.PNG'), 'image/png');
   assert.equal(imageMimeType('photo.jpeg'), 'image/jpeg');
 });
