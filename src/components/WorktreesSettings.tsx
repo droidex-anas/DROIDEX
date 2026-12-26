@@ -446,7 +446,6 @@ export function WorktreesSettings() {
                               dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
                             } else {
                               dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-                              dispatch({ type: 'SELECT_CHILD', selection: null });
                             }
                             dispatch({ type: 'TOGGLE_SETTINGS' });
                           }}

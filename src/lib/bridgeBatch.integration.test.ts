@@ -252,14 +252,8 @@ test('[R1] Renderer command round trip', async () => {
       },
     },
   });
-  const {
-    createSession,
-    interruptVisibleSession,
-    loadChildHistory,
-    openChild,
-    reanchorSessionsForWorktreeRemoval,
-    updateChildSettings,
-  } = await import('./commands.js');
+  const { createSession, interruptSession, loadChildHistory, reanchorSessionsForWorktreeRemoval } =
+    await import('./commands.js');
   const { bridge } = await import('./bridge.js');
   const seen: ServerEvent[] = [];
   const unsubscribe = bridge.subscribe((event) => seen.push(event));
@@ -272,16 +266,8 @@ test('[R1] Renderer command round trip', async () => {
     interactionMode: 'auto',
     autonomy: 'low',
   });
-  updateChildSettings({
-    parentAppSessionId: 'r1',
-    childSessionId: 'worker-r1',
-    modelId: 'model-r1',
-    reasoningEffort: 'high',
-  });
-  openChild('r1', 'validator-r1', 'open-validator-r1');
   loadChildHistory('r1', 'validator-r1', 'cursor-r1', 240);
-  interruptVisibleSession('r1', 'worker-r1');
-  interruptVisibleSession('r1');
+  interruptSession('r1');
   await bridge.start();
   const socket = required(FakeWebSocket.instances.at(-1));
   let seq = 0;
@@ -293,7 +279,7 @@ test('[R1] Renderer command round trip', async () => {
   assert.equal(withoutPageId(socket.url), 'ws://127.0.0.1:43123?token=r1-token&bridgeProtocol=17');
   assert.deepEqual(socket.sent, []);
   socket.open();
-  assert.equal(socket.sent.length, 6);
+  assert.equal(socket.sent.length, 3);
   assert.deepEqual(JSON.parse(socket.sent[0]), {
     type: 'session.create',
     clientRef: 'r1-create',
@@ -304,36 +290,18 @@ test('[R1] Renderer command round trip', async () => {
     autonomy: 'low',
   });
   assert.deepEqual(JSON.parse(socket.sent[1]), {
-    type: 'child.updateSettings',
-    parentAppSessionId: 'r1',
-    childSessionId: 'worker-r1',
-    modelId: 'model-r1',
-    reasoningEffort: 'high',
-  });
-  assert.deepEqual(JSON.parse(socket.sent[2]), {
-    type: 'child.open',
-    parentAppSessionId: 'r1',
-    childSessionId: 'validator-r1',
-    requestId: 'open-validator-r1',
-  });
-  assert.deepEqual(JSON.parse(socket.sent[3]), {
     type: 'child.loadHistory',
     parentAppSessionId: 'r1',
     childSessionId: 'validator-r1',
     cursor: 'cursor-r1',
     limit: 240,
   });
-  assert.deepEqual(JSON.parse(socket.sent[4]), {
-    type: 'child.interrupt',
-    parentAppSessionId: 'r1',
-    childSessionId: 'worker-r1',
-  });
-  assert.deepEqual(JSON.parse(socket.sent[5]), {
+  assert.deepEqual(JSON.parse(socket.sent[2]), {
     type: 'session.interrupt',
     appSessionId: 'r1',
   });
   const reanchoring = reanchorSessionsForWorktreeRemoval('/repo/.worktrees/feature', '/repo');
-  const reanchorCommand = JSON.parse(socket.sent[6] ?? '') as {
+  const reanchorCommand = JSON.parse(socket.sent[3] ?? '') as {
     type: string;
     requestId: string;
     fromCwd: string;

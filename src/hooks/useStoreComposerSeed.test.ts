@@ -21,27 +21,6 @@ test('each seed is bound to its chat as it arrives and waits there in order', ()
   assert.deepEqual(seedsFor(state, 'b'), ['note for b']);
 });
 
-test('a sent seed goes to its chat, leaving a child picked while it waited', () => {
-  let state: AppState = { ...initialState, activeAppSessionId: 'other' };
-  state = reducer(state, {
-    type: 'SEED_COMPOSER',
-    appSessionId: 'owner',
-    text: 'make this bolder',
-    send: true,
-  });
-  state = { ...state, selectedChild: { parentAppSessionId: 'owner', childSessionId: 'child' } };
-  const sent = reducer(state, {
-    type: 'CONSUME_COMPOSER_SEED',
-    id: state.composerSeeds[0]?.id ?? -1,
-  });
-  assert.equal(sent.selectedChild, null);
-
-  // A note leaves the child where it is.
-  let noted = reducer(state, { type: 'SEED_COMPOSER', appSessionId: 'owner', text: 'a note' });
-  noted = reducer(noted, { type: 'CONSUME_COMPOSER_SEED', id: noted.composerSeeds[1]?.id ?? -1 });
-  assert.equal(noted.selectedChild, state.selectedChild);
-});
-
 test("a draft's seeds wait in its tile and go to the chat it becomes", () => {
   const draft = (state: AppState) =>
     state.composerSeeds.filter((seed) => seed.draftTileId === activeDraftTileId(state));

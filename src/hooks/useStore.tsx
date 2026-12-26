@@ -194,13 +194,10 @@ import {
 import { settleComposerDraftLifecycle } from '../features/composer-drafts/composerDraftLifecycle';
 import { SIDEBAR_DEFAULT_WIDTH_PX, clampSidebarWidth } from '../lib/sidebarWidth';
 import {
-  invalidateSelectedChildOpening,
   reduceChildSession,
   releaseInactiveChildTranscript,
-  type ChildAccess,
   type ChildHistoryState,
   type ChildRuntimeState,
-  type ChildSelection,
   type ChildSessionAction,
   type ChildSessionInfo,
   type SessionRestore,
@@ -311,7 +308,6 @@ export interface AppState {
   // each logical child owns an independent persisted-history cursor and
   // viewport lifecycle.
   childHistory: Record<string, Record<string, ChildHistoryState>>;
-  childAccess: Record<string, Record<string, ChildAccess>>;
   childRuntime: Record<string, Record<string, ChildRuntimeState>>;
   // Pending permission requests are scoped to the session that asked, so a
   // request from one chat never appears (or gets answered) in another.
@@ -456,9 +452,6 @@ export interface AppState {
   // Live voice conversations, keyed by appSessionId. Never persisted: a voice
   // session ends with the window that held it.
   voiceSessions: VoiceSessions;
-
-  // The subagent shown in place of its chat
-  selectedChild: ChildSelection | null;
 
   // Models, and the model each harness starts a new chat on.
   models: ModelInfo[];
@@ -785,7 +778,6 @@ export const initialState: AppState = {
   historyTurnOutline: {},
   sessionRestore: {},
   childHistory: {},
-  childAccess: {},
   childRuntime: {},
   pendingPermissions: {},
   pendingQuestions: {},
@@ -841,7 +833,6 @@ export const initialState: AppState = {
   browserGlobalError: undefined,
   designModes: {},
   voiceSessions: {},
-  selectedChild: null,
   models: [],
   providerStatuses: [],
   draftProvider: loadDraftProvider(),
@@ -927,12 +918,7 @@ export function reducer(state: AppState, action: Action): AppState {
   const childSessionId = panel.tabs.find(
     (tab) => tab.id === panel.activeTabId && tab.tool === 'agents',
   )?.agentId;
-  if (
-    !childSessionId ||
-    (next.selectedChild?.parentAppSessionId === parentAppSessionId &&
-      next.selectedChild.childSessionId === childSessionId)
-  )
-    return next;
+  if (!childSessionId) return next;
   return releaseInactiveChildTranscript(next, parentAppSessionId, childSessionId);
 }
 
@@ -957,11 +943,9 @@ const SIDE_CHAT_ACTIONS = [
 ] as const satisfies readonly SideChatAction['type'][];
 
 const CHILD_SESSION_ACTIONS = [
-  'CHILD_UPDATED',
   'CHILD_ERROR',
   'CHILD_HISTORY_LOADING',
   'CHILD_HISTORY_LOADING_OLDER',
-  'SELECT_CHILD',
 ] as const satisfies readonly ChildSessionAction['type'][];
 
 const QUEUE_ACTIONS = [
@@ -1218,10 +1202,7 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
     };
   }
   // A lost bridge never answers a fork either.
-  const next = Object.keys(state.pendingForks).reduce(
-    withFailedSideChatStart,
-    invalidateSelectedChildOpening(state),
-  );
+  const next = Object.keys(state.pendingForks).reduce(withFailedSideChatStart, state);
   return {
     ...next,
     pendingForks: {},
@@ -1229,8 +1210,6 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
     promptPredictions: {},
     connection: action.status,
     connectionError: action.message,
-    selectedChild: null,
-    childAccess: {},
     childRuntime: {},
     agentProcesses: {},
     // A lost bridge never settles in-flight changes, so fall back to the last confirmed values.
@@ -1264,12 +1243,7 @@ function reduceConsumeComposerSeed(
   // the composer would re-apply stale text.
   const seed = state.composerSeeds.find((pending) => pending.id === action.id);
   if (!seed) return state;
-  const next = { ...state, composerSeeds: state.composerSeeds.filter((s) => s !== seed) };
-  // A prompt sent with a chat's marks goes out as it is consumed, to that
-  // chat and never to a child open in it, which would get it without them.
-  return seed.send && state.selectedChild?.parentAppSessionId === seed.appSessionId
-    ? reduceChildSession(next, { type: 'SELECT_CHILD', selection: null })
-    : next;
+  return { ...state, composerSeeds: state.composerSeeds.filter((s) => s !== seed) };
 }
 
 function reduceSetPendingCompose(

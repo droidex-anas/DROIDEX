@@ -177,7 +177,6 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
           title={`Open ${name}`}
           onClick={() => {
             dispatch({ type: 'SET_ACTIVE_SESSION', id: source });
-            dispatch({ type: 'SELECT_CHILD', selection: null });
           }}
           className="inline-link -my-0.5 flex h-control-sm min-w-control-sm items-center rounded-md text-body-strong text-primary"
         >

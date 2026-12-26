@@ -8,13 +8,7 @@ import type {
   ComposerDraftPastedText,
 } from '../../features/composer-drafts/composerDrafts';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
-import {
-  childRuntimeSubmitTarget,
-  commitChildPromptAfterBaseline,
-  visibleSessionCanCompact,
-  type VisibleSessionTarget,
-} from '../../lib/childSessions';
-import { compactSession, sendDesignPrompt, sendToChild, sendToSession } from '../../lib/commands';
+import { compactSession, sendDesignPrompt, sendToSession } from '../../lib/commands';
 import {
   composePrompt,
   isHarnessCommandPrompt,
@@ -35,7 +29,6 @@ import {
 } from '../../lib/promptQueue';
 import { withPastedTexts } from '../../lib/pastedText';
 import { commitPrimaryPromptAfterBaseline } from '../../lib/promptSend';
-import { canRunAgents } from '../../lib/runtimeHealth';
 import { sideChatPromptFromCommand } from '../../lib/sideChats';
 import { toast } from '../../lib/toast';
 import {
@@ -70,8 +63,6 @@ export type SubmitMode = 'queue' | 'steer';
 type PromptDestination =
   | {
       appSessionId: string;
-      visibleTarget: VisibleSessionTarget;
-      readVisibleTarget: () => VisibleSessionTarget;
       workingDirectory: string | null;
       isLive: boolean;
     }
@@ -158,10 +149,6 @@ export async function submitComposerPrompt({
   const { images: imageAttachments, documents: fileAttachments, canvasImages } = attachments;
   const { sideChatReplies } = references;
   const { appSessionId } = destination;
-  const visibleTarget: VisibleSessionTarget =
-    appSessionId === null ? { kind: 'primary' } : destination.visibleTarget;
-  const targetChild = visibleTarget.kind === 'child' ? visibleTarget.child : undefined;
-  const targetChildSessionId = targetChild?.childSessionId ?? null;
   const text = input.trim();
   // The app's own commands run at once, before any attachment settles, and
   // never reach the harness; anything staged beside them stays for the
@@ -207,7 +194,7 @@ export async function submitComposerPrompt({
   // picked while it settles is the next prompt's. Crops still being taken of
   // them are waited for with the attachments.
   const marksPromise = withDesignShots(
-    appSessionId !== null && !targetChildSessionId ? stagedDesignMarks(appSessionId) : [],
+    appSessionId !== null ? stagedDesignMarks(appSessionId) : [],
   );
   const [readyImages, readyFiles, marks] = await Promise.all([
     readyImagesPromise,
@@ -279,22 +266,13 @@ export async function submitComposerPrompt({
       fileCount: allFiles.length + stagedArtifacts.length + pastedTexts.length,
     });
   if (compacts) {
-    if (!visibleSessionCanCompact(visibleTarget)) return;
     if (appSessionId !== null) compactSession(appSessionId);
     clearAfterSubmit();
     return;
   }
 
-  if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
-
   const libraryAttachments = toLibraryAttachmentRefs(stagedArtifacts);
   if (libraryAttachments.length > 0) {
-    if (targetChildSessionId) {
-      toast.error(
-        'Library file attachments are only supported in primary chats, not worker or validator child sessions.',
-      );
-      return;
-    }
     if (libraryAttachments.length > MAX_LIBRARY_ATTACHMENTS) {
       toast.error(
         `A message can carry ${String(MAX_LIBRARY_ATTACHMENTS)} Library files, and this one has ${String(libraryAttachments.length)}. Remove some to send it.`,
@@ -381,7 +359,7 @@ export async function submitComposerPrompt({
     return;
   }
 
-  const { workingDirectory, isLive, readVisibleTarget } = destination;
+  const { workingDirectory, isLive } = destination;
   const localPrompt = () => ({
     text: displayText,
     skills: skillNames,
@@ -476,16 +454,14 @@ export async function submitComposerPrompt({
 
   // Model is working and the user chose to queue: stage the prompt locally.
   // It is held client-side and delivered automatically when the turn finishes.
-  if (isLive && mode === 'queue' && !targetChildSessionId) {
+  if (isLive && mode === 'queue') {
     if (await queuePrompt()) clearAfterSubmit();
     return;
   }
 
   // A steer into the chat's own turn is pending under this id until the model
-  // takes it in. A child runs on Droid, which cannot take a steer yet, so its
-  // prompt waits behind the turn like any other send.
-  const steerId =
-    isLive && mode === 'steer' && !targetChildSessionId ? crypto.randomUUID() : undefined;
+  // takes it in.
+  const steerId = isLive && mode === 'steer' ? crypto.randomUUID() : undefined;
   const appendTranscript = () => {
     // A steer shows as pending at once, until the sidecar's own list of
     // pending steers takes over.
@@ -505,8 +481,8 @@ export async function submitComposerPrompt({
         event: {
           id: `local-${String(Date.now())}`,
           appSessionId,
-          sourceSessionId: targetChildSessionId ?? 'user',
-          role: targetChild?.role ?? 'primary',
+          sourceSessionId: 'user',
+          role: 'primary',
           ts: Date.now(),
           kind: 'text',
           text: displayText,
@@ -520,17 +496,14 @@ export async function submitComposerPrompt({
   };
   const sendCommand = () => {
     try {
-      if (targetChildSessionId)
-        sendToChild(appSessionId, targetChildSessionId, composed, responseFormat);
-      else
-        sendToSession(appSessionId, composed, {
-          ...typed,
-          responseFormat,
-          mentions,
-          steerId,
-          canvasContext,
-          ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
-        });
+      sendToSession(appSessionId, composed, {
+        ...typed,
+        responseFormat,
+        mentions,
+        steerId,
+        canvasContext,
+        ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
+      });
       turnStarting.armTimeout();
     } catch (err) {
       turnStarting.stop();
@@ -538,26 +511,6 @@ export async function submitComposerPrompt({
       console.error('[PromptInput] sendToSession failed:', err);
     }
   };
-
-  const childRuntimeTarget = childRuntimeSubmitTarget(visibleTarget);
-  if (childRuntimeTarget && workingDirectory) {
-    const showTurnStarting = !isLive;
-    if (showTurnStarting) turnStarting.start();
-    const committed = await commitChildPromptAfterBaseline({
-      capturedTarget: childRuntimeTarget,
-      capturedComposerRevision: draft.revision(),
-      waitForBaseline: () => markGitTurnStart(workingDirectory, appSessionId),
-      currentTarget: readVisibleTarget,
-      currentComposerRevision: draft.revision,
-      canCommit: () => !isAppUpdateInstalling() && canRunAgents(),
-      pin: pinOwnedAttachments,
-      appendTranscript,
-      resetComposer: clearAfterSubmit,
-      sendCommand,
-    });
-    if (!committed && showTurnStarting) turnStarting.stop();
-    return;
-  }
 
   const showTurnStarting = !isLive;
   if (showTurnStarting) turnStarting.start();

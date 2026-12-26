@@ -33,7 +33,6 @@ export function useComposerSlashCommands({
   activeSessionId,
   composerProvider,
   isSpecMode,
-  primaryActionsEnabled,
   selectVisualize,
   openFeedbackReport,
   openModels,
@@ -43,7 +42,6 @@ export function useComposerSlashCommands({
   activeSessionId: string | null;
   composerProvider: ProviderKind;
   isSpecMode: boolean;
-  primaryActionsEnabled: boolean;
   selectVisualize: () => void;
   openFeedbackReport: (category: FeedbackCategory) => void;
   openModels: () => void;
@@ -137,7 +135,7 @@ export function useComposerSlashCommands({
       icon: FoldVertical,
       supersedesHarnessCommand: true,
       run: () => {
-        if (primaryActionsEnabled && activeSessionId !== null) compactSession(activeSessionId);
+        if (activeSessionId !== null) compactSession(activeSessionId);
       },
     },
     {

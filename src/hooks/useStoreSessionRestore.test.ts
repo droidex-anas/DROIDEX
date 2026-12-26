@@ -457,7 +457,6 @@ test('child refresh preserves earlier history and an in-flight page while updati
     refreshed.transcripts.m1.find((event) => event.id === sibling.id),
     sibling,
   );
-  assert.equal(refreshed.selectedChild, seeded.selectedChild);
 
   const prepended = reducer(refreshed, {
     type: 'SESSION_HISTORY',

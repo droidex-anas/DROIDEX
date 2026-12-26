@@ -20,7 +20,7 @@ export function effortsFor(model: ModelInfo | undefined, fallback?: ReasoningEff
   return effort === undefined ? [] : [effort];
 }
 
-export function stepEffort(
+function stepEffort(
   efforts: ReasoningEffort[],
   current: ReasoningEffort | undefined,
   delta: number,
@@ -58,9 +58,6 @@ function ModelCatalogList({
   query,
   onSelectModel,
   onSelectReasoning,
-  disabled,
-  reasoningLocked,
-  showReasoning = true,
 }: {
   models: ModelInfo[];
   hasRealModels: boolean;
@@ -71,10 +68,6 @@ function ModelCatalogList({
   query: string;
   onSelectModel: (modelId: string) => void;
   onSelectReasoning: (reasoning: ReasoningEffort) => void;
-  disabled: boolean;
-  reasoningLocked: boolean;
-  /** False where the provider publishes no efforts, so no row offers one. */
-  showReasoning?: boolean;
 }) {
   const latest = useRef({ selectedModelId, onSelectModel, onSelectReasoning });
   latest.current = { selectedModelId, onSelectModel, onSelectReasoning };
@@ -84,7 +77,7 @@ function ModelCatalogList({
     if (effort) cur.onSelectReasoning(effort);
   }, []);
 
-  const rowProps = { pick, provider, disabled, reasoningLocked, showReasoning };
+  const rowProps = { pick, provider };
 
   return (
     <VirtualModelListbox
@@ -112,9 +105,6 @@ const ModelRow = memo(function ModelRow({
   reasoning,
   pick,
   provider,
-  disabled,
-  reasoningLocked,
-  showReasoning,
 }: {
   model: ModelInfo;
   selected: boolean;
@@ -122,32 +112,28 @@ const ModelRow = memo(function ModelRow({
   reasoning?: ReasoningEffort;
   pick: Pick;
   provider: ProviderKind;
-  disabled: boolean;
-  reasoningLocked: boolean;
-  showReasoning: boolean;
 }) {
   const { id, displayName: label, costTier, costSummary } = model;
   // A model whose harness offers no effort for it gets no stepper, the way the
   // composer badge and the context panel already drop the pill for it.
-  const offersReasoning = showReasoning && offersReasoningEffort(model);
+  const offersReasoning = offersReasoningEffort(model);
   const efforts = effortsFor(model, reasoning);
   // A chat with no effort of its own runs at its model's default.
   const shown = selected
     ? (reasoning ?? model.defaultReasoningEffort)
     : (model.defaultReasoningEffort ?? efforts.at(-1));
   const current = shown === undefined ? -1 : efforts.indexOf(shown);
-  const canStep = efforts.length > 1 && !reasoningLocked;
+  const canStep = efforts.length > 1;
   // The one level with a state of its own: the active row's dots and word go
   // purple and the dots pick up the shimmer.
   const ultra = selected && shown === 'ultra';
-  const lockTitle = reasoningLocked ? 'Change the child model to adjust reasoning.' : undefined;
 
   const arrow = (delta: -1 | 1) => (
     <button
       type="button"
       tabIndex={-1}
       aria-label={delta < 0 ? 'Lower reasoning effort' : 'Raise reasoning effort'}
-      disabled={disabled || !canStep}
+      disabled={!canStep}
       onClick={(e) => {
         e.stopPropagation();
         pick(id, stepEffort(efforts, shown, delta));
@@ -165,7 +151,6 @@ const ModelRow = memo(function ModelRow({
       role="option"
       tabIndex={selected ? 0 : -1}
       aria-selected={selected}
-      aria-disabled={disabled || undefined}
       // A click must not focus the row: the popover steps effort from a window
       // keydown, and the first arrow after a focusing click would otherwise
       // draw the browser's focus ring on the row.
@@ -173,20 +158,16 @@ const ModelRow = memo(function ModelRow({
         e.preventDefault();
       }}
       onClick={() => {
-        if (!disabled) pick(id);
+        pick(id);
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
-        if (!disabled) pick(id);
+        pick(id);
       }}
       title={label}
       className={`flex items-center gap-2.5 h-control-md rounded-md px-2 select-none focus-visible:-outline-offset-2 ${
-        disabled
-          ? 'relative cursor-not-allowed opacity-50'
-          : selected
-            ? 'relative cursor-default'
-            : `cursor-pointer ${rowFill(false)}`
+        selected ? 'relative cursor-default' : `cursor-pointer ${rowFill(false)}`
       }`}
     >
       <span
@@ -217,7 +198,7 @@ const ModelRow = memo(function ModelRow({
       {offersReasoning && (
         <>
           {arrow(-1)}
-          <span className="flex gap-1 shrink-0" title={lockTitle}>
+          <span className="flex gap-1 shrink-0">
             {efforts.map((effort, i) => {
               const filled = i <= current;
               return (
@@ -227,14 +208,11 @@ const ModelRow = memo(function ModelRow({
                   tabIndex={-1}
                   aria-label={`${label}: ${effort}`}
                   aria-pressed={effort === shown}
-                  disabled={disabled || reasoningLocked}
                   onClick={(e) => {
                     e.stopPropagation();
                     pick(id, effort);
                   }}
-                  className={`h-2.5 w-2.5 rounded-xs ${dotFill(filled, selected, ultra)} ${
-                    disabled || reasoningLocked ? 'cursor-not-allowed' : ''
-                  }`}
+                  className={`h-2.5 w-2.5 rounded-xs ${dotFill(filled, selected, ultra)}`}
                   style={{
                     transition: 'background .2s, transform .25s cubic-bezier(.34,1.56,.64,1)',
                     transitionDelay: `${String(i * 25)}ms`,

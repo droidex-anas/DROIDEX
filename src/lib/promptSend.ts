@@ -1,8 +1,7 @@
 /**
  * Primary send commit: wait for the git baseline, validate and pin first, then
  * echo, clear, and send. An aborted send must not leave a false bubble or lose
- * the composer's contents. Child sends keep the same commit order in
- * `commitChildPromptAfterBaseline`.
+ * the composer's contents.
  */
 export async function commitPrimaryPromptAfterBaseline({
   waitForBaseline,

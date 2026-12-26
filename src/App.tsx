@@ -24,8 +24,6 @@ import {
   listFactoryDefaults,
   listModels,
   importChatOrganization,
-  openChild,
-  newChildOpenRequestId,
   updateCli,
 } from './lib/commands';
 import { isEmbedded } from './lib/embed';
@@ -34,8 +32,6 @@ import { isRemoteClient, terminalHasChildren } from './lib/desktop';
 import { hasNativeBrowser } from './lib/nativeBrowser';
 import { BrowserHost } from './components/browser/BrowserHost';
 import { chatOrganization } from './lib/chatMetadata';
-import { shouldOpenSelectedChild } from './lib/childSessions';
-import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
@@ -182,18 +178,6 @@ function expandedPaneWidth(contentRowWidth: number, chatColumnWidth: number | nu
   return Math.max(contentRowWidth - chatColumnWidth, Math.round(contentRowWidth / 2));
 }
 
-// selectedChild can outlive its childAccess entry after failed/closed cleanup
-// (withoutChildAccess deletes the parent key). Record indexing types that as
-// always present; this runtime-safe lookup returns undefined instead of throwing.
-function childAccessForSelection(
-  childAccess: Record<string, Record<string, ChildAccess>>,
-  parentAppSessionId: string,
-  childSessionId: string,
-): ChildAccess | undefined {
-  if (!Object.hasOwn(childAccess, parentAppSessionId)) return undefined;
-  return childAccess[parentAppSessionId][childSessionId];
-}
-
 function selectShellState(current: AppState) {
   const activeSession = current.activeAppSessionId
     ? current.sessions[current.activeAppSessionId]
@@ -201,7 +185,6 @@ function selectShellState(current: AppState) {
   return {
     activeSession,
     activeTabSplit: activeGrid(current.tabStrip) !== null,
-    childAccess: current.childAccess,
     commandPaletteOpen: current.commandPaletteOpen,
     hasSessionContent: Boolean(
       activeSession && (current.transcripts[activeSession.appSessionId] ?? []).length > 0,
@@ -209,7 +192,6 @@ function selectShellState(current: AppState) {
     mainView: current.mainView,
     activeProjectId: current.activeProjectId,
     rightPanelOpen: current.rightPanelOpen,
-    selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
     importSessionOpen: current.importSessionOpen,
     specWikiOpen: current.specWikiAppSessionId !== null,
@@ -695,22 +677,6 @@ export default function App() {
   }, [embedded, store]);
 
   useSessionHistory(embedded ? null : (activeSession?.appSessionId ?? null));
-
-  useEffect(() => {
-    if (embedded || !activeSession) return;
-    const selection = state.selectedChild;
-    if (!selection) return;
-    if (selection.parentAppSessionId !== activeSession.appSessionId) return;
-    const access = childAccessForSelection(
-      state.childAccess,
-      selection.parentAppSessionId,
-      selection.childSessionId,
-    );
-    if (!shouldOpenSelectedChild(access)) return;
-    const requestId = newChildOpenRequestId();
-    dispatch({ type: 'SELECT_CHILD', selection, requestId });
-    openChild(selection.parentAppSessionId, selection.childSessionId, requestId);
-  }, [activeSession, embedded, state.selectedChild, state.childAccess, dispatch]);
 
   useAppKeyboardShortcuts({
     enabled: !showWizard,

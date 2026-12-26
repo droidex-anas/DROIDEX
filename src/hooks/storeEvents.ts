@@ -76,29 +76,11 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         runtimeAvailable: ev.runtimeAvailable,
         runtimeGeneration: ev.runtimeGeneration,
       };
-    case 'child.updated':
-      return ev.access === 'ready'
-        ? {
-            type: 'CHILD_UPDATED',
-            parentAppSessionId: ev.parentAppSessionId,
-            childSessionId: ev.childSessionId,
-            requestId: ev.requestId,
-            access: 'ready',
-            runtimeGeneration: ev.runtimeGeneration,
-          }
-        : {
-            type: 'CHILD_UPDATED',
-            parentAppSessionId: ev.parentAppSessionId,
-            childSessionId: ev.childSessionId,
-            requestId: ev.requestId,
-            access: 'history',
-          };
     case 'child.error':
       return {
         type: 'CHILD_ERROR',
         parentAppSessionId: ev.parentAppSessionId,
         childSessionId: ev.childSessionId,
-        requestId: ev.requestId,
         operation: ev.operation,
         message: ev.message,
       };

@@ -314,7 +314,6 @@ test('agent history stays intact while visible and releases when the reader leav
     hasMore: false,
   };
   const loaded = reducer(state, history);
-  assert.equal(loaded.selectedChild, null);
   assert.equal(loaded.childHistory.active['child-a'].isLoaded, true);
   assert.deepEqual(
     loaded.transcripts.active.filter((event) => event.sourceSessionId === 'child-a'),
@@ -332,7 +331,6 @@ test('agent history stays intact while visible and releases when the reader leav
   for (const action of departures) {
     const next = reducer(loaded, action);
     const retained = next.transcripts.active.filter((event) => event.sourceSessionId === 'child-a');
-    assert.equal(next.selectedChild, null);
     assert.deepEqual(
       next.transcripts.active.filter((event) => event.role === 'primary'),
       primary,
@@ -343,13 +341,6 @@ test('agent history stays intact while visible and releases when the reader leav
   }
   const closed = reducer(loaded, { type: 'SET_UTILITY_PANEL_OPEN', open: false });
   assert.equal(reducer(closed, history).childHistory.active['child-a'].isLoaded, false);
-  const selected = {
-    ...loaded,
-    selectedChild: { parentAppSessionId: 'active', childSessionId: 'child-a' },
-  };
-  const paneClosed = reducer(selected, { type: 'SET_UTILITY_PANEL_OPEN', open: false });
-  assert.equal(paneClosed.transcripts.active, selected.transcripts.active);
-  assert.equal(paneClosed.childHistory.active['child-a'].isLoaded, true);
 });
 
 test('authoritative session removal releases orphaned per-session state', () => {

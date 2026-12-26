@@ -2,7 +2,7 @@ import { selectedChats } from '../features/tabs/tabStrip';
 import { gridTiles } from '../features/tabs/tileGrid';
 import { comparablePath } from './pathComparison';
 import { activeSessionCwds } from './sessions';
-import { sessionWorkingDirectoryForSource } from './sessionWorkingDirectory';
+import { sessionWorkingDirectory } from './sessionWorkingDirectory';
 import { utilityTerminalCwds } from './utilityPanel';
 import { pathWithin } from './workspaces';
 import type { GitWorktree } from '../types/vcs';
@@ -41,7 +41,7 @@ export function cleanupActiveCwds(
         ),
     );
     if (!repository) return session;
-    const cwd = sessionWorkingDirectoryForSource(session.cwd, transcript, repository.worktrees);
+    const cwd = sessionWorkingDirectory(session.cwd, transcript, repository.worktrees);
     inferredCwds.set(session.appSessionId, cwd);
     return cwd === session.cwd ? session : { ...session, cwd };
   });

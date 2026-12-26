@@ -110,8 +110,6 @@ test('missing Library attachment aborts send, marks chip error, and preserves th
       },
       destination: {
         appSessionId: 'session-1',
-        visibleTarget: { kind: 'primary' },
-        readVisibleTarget: () => ({ kind: 'primary' }),
         workingDirectory: null,
         isLive: false,
       },

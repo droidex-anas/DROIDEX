@@ -54,7 +54,7 @@ export function resolveReasoningEffortDisplay(
     : undefined;
 }
 
-export function compatibleReasoningForModel(
+function compatibleReasoningForModel(
   model: ModelInfo | undefined,
   currentReasoning: ReasoningEffort | undefined,
 ): ReasoningEffort | undefined {
