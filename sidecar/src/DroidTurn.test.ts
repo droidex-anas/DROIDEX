@@ -130,21 +130,22 @@ test('scoped hand-back and drainedRequestIds settle only the named steer', async
 test('completeTurnFromNotification accepts every SDK AgentTurnCompletionReason value', () => {
   for (const reason of Object.values(AgentTurnCompletionReason)) {
     const tracker = new StreamStateTracker({ sessionId: 's', startedAt: 0 });
-    const result = completeTurnFromNotification(
-      tracker,
-      { type: 'agent_turn_completed', turnId: 't1', reason, turnAssistantMessageCount: 1 },
-      't1',
-    );
+    const result = completeTurnFromNotification(tracker, {
+      type: 'agent_turn_completed',
+      turnId: 't1',
+      reason,
+      turnAssistantMessageCount: 1,
+    });
     assert.ok(result, `expected completion result for reason ${reason}`);
     assert.equal(result.type, 'result');
   }
   const tracker = new StreamStateTracker({ sessionId: 's', startedAt: 0 });
   assert.equal(
-    completeTurnFromNotification(
-      tracker,
-      { type: 'agent_turn_completed', turnId: 't1', reason: 'not_a_real_reason' },
-      't1',
-    ),
+    completeTurnFromNotification(tracker, {
+      type: 'agent_turn_completed',
+      turnId: 't1',
+      reason: 'not_a_real_reason',
+    }),
     undefined,
   );
 });
