@@ -545,3 +545,42 @@ test('the first sessions.list serves discovered rows, and a warm cache publishes
     'Edited elsewhere',
   );
 });
+
+test('a SQLite write or delete failure leaves the in-memory cache unchanged', (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const path = '/sessions/cache-failure.jsonl';
+  const onDisk = new Map<string, SessionFileStat>([['cache-failure', fileStat(path)]]);
+  const cache = new SessionFileCache(
+    db,
+    () => ({ files: onDisk, unreadablePaths: new Set(), isComplete: true }),
+    (providerSessionId) => summaryFor(providerSessionId, path),
+    (candidate) => (candidate === path ? (onDisk.get('cache-failure') ?? null) : null),
+  );
+  const failWrites = (operation: 'INSERT' | 'DELETE') =>
+    db.exec(`
+      CREATE TRIGGER fail_session_file_${operation.toLowerCase()}
+      BEFORE ${operation} ON session_file_cache
+      BEGIN
+        SELECT RAISE(ABORT, 'sqlite busy');
+      END
+    `);
+
+  failWrites('INSERT');
+  assert.throws(() => cache.reconcileChanges(), /sqlite busy/);
+  assert.equal(cache.size, 0, 'the in-memory cache holds nothing the database never stored');
+  assert.deepEqual(cache.summaries(), []);
+  db.exec('DROP TRIGGER fail_session_file_insert');
+
+  assert.equal(cache.reconcileChanges().changed, 1);
+  onDisk.clear();
+  failWrites('DELETE');
+  assert.throws(() => cache.reconcileChanges(), /sqlite busy/);
+  assert.equal(cache.size, 1, 'a failed full-reconcile delete keeps the cached row');
+  assert.throws(
+    () => cache.reconcilePathChanges([{ providerSessionId: 'cache-failure', path }]),
+    /sqlite busy/,
+  );
+  assert.equal(cache.size, 1, 'a failed targeted delete keeps the cached row');
+  assert.equal(cache.summaries()[0]?.appSessionId, 'cache-failure');
+});
