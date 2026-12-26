@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ProviderKind, SkillCatalog } from '@droidex/protocol';
+import type { ProviderKind, SkillCatalog, SkillCopy } from '@droidex/protocol';
 
 import { bridge } from '../../lib/bridge';
 import { listEverySkill, shareSkill, switchSkill } from '../../lib/commands';
@@ -14,12 +14,12 @@ const UNCONFIRMED_CHANGE =
 export interface SkillRequests {
   catalog?: SkillCatalog;
   isLoading: boolean;
-  /** The folder being copied to the shared one. */
+  /** The id of the copy being shared. */
   copying?: string;
   error?: string;
   refresh: () => void;
   onSwitch: (skillName: string, harnesses: ProviderKind[], enabled: boolean) => void;
-  onShare: (skillName: string, skillPath: string) => void;
+  onShare: (skillName: string, copy: SkillCopy) => void;
 }
 
 /** The skills on disk for this folder, and the two changes the page can make. */
@@ -110,12 +110,12 @@ export function useSkills(cwd: string | undefined): SkillRequests {
         { isChange: true },
       );
     },
-    onShare: (skillName, skillPath) => {
+    onShare: (skillName, { id, places }) => {
       setError(undefined);
-      setCopying(skillPath);
+      setCopying(id);
       start(
         (requestId) => {
-          shareSkill(requestId, skillPath, cwd);
+          shareSkill(requestId, { skillPath: places[0].path, copyId: id }, cwd);
         },
         { isChange: true, done: `Copied ${skillName} to ${SHARED_FOLDER}` },
       );

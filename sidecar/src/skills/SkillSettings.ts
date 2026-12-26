@@ -27,7 +27,7 @@ async function answerCommand(
   let found = await readSkills(cwd);
   if (command.type !== 'mcp.list') {
     if (command.type === 'mcp.add') {
-      await shareSkill(found.skills, command.skillPath);
+      await shareSkill(found.skills, command.skillPath, command.copyId);
     } else {
       const { skillName, harnesses, enabled } = command;
       const skill = found.skills.find(({ name }) => name === skillName);

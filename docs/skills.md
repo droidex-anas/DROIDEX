@@ -29,7 +29,7 @@ original where it is. With several copies, each has its own button, because they
 differ in files other than `SKILL.md`. Nothing is copied, and the page says why, when:
 
 - the shared folder already has that name, even as an empty folder made a moment ago
-- the skill is not the same folder it was when the page found it
+- another folder or a changed `SKILL.md` has taken its place since the page listed it
 - the skill has a link to something outside its own folder
 - `~/.agents` or `~/.agents/skills` is itself a link, since the copy would land elsewhere
 

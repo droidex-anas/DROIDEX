@@ -12,8 +12,8 @@ const shared: SkillEntry = {
   name: 'ship',
   differs: true,
   copies: [
-    { places: [{ path: '~/.agents/skills/ship', scope: 'shared' }] },
-    { places: [{ path: '~/.claude/skills/ship', scope: 'user', owner: 'claude' }] },
+    { id: 'shared', places: [{ path: '~/.agents/skills/ship', scope: 'shared' }] },
+    { id: 'own', places: [{ path: '~/.claude/skills/ship', scope: 'user', owner: 'claude' }] },
   ],
   loads: [
     { harness: 'droid', from: ['~/.agents/skills/ship'], enabled: false },
@@ -30,6 +30,7 @@ const own: SkillEntry = {
   name: 'notes',
   copies: [
     {
+      id: 'notes',
       places: [{ path: '~/.claude/skills/notes', scope: 'user', owner: 'claude' }],
     },
   ],

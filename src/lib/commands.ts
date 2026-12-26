@@ -155,8 +155,12 @@ export const switchSkill = (
   bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
 };
 /** Copies the skill in this folder to the one every harness can share. */
-export const shareSkill = (requestId: string, skillPath: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.add', requestId, skillPath, ...(cwd ? { cwd } : {}) });
+export const shareSkill = (
+  requestId: string,
+  copy: { skillPath: string; copyId: string },
+  cwd?: string,
+) => {
+  bridge.send({ type: 'mcp.add', requestId, ...copy, ...(cwd ? { cwd } : {}) });
 };
 export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
   bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });

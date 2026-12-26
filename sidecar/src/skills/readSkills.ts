@@ -126,15 +126,17 @@ export const isPlainName = (name: string) => PLAIN_NAME.test(name);
 
 const namesOf = (loads: readonly FoundLoad[]) => [...new Set(loads.map(({ name }) => name))];
 
-/** How the switches name a skill: only in its project where that is all the harness uses. */
+/** How the switches name a skill: each name only in its project where that is all the harness uses. */
 export function switchesOf({ loads }: FoundSkill, harness: ProviderKind): SwitchedOffSkill[] {
   const used = loads.get(harness) ?? [];
-  const projects = used.map(({ project }) => project);
-  // The outermost holds the others: a chat's project folders are inside each other.
-  const project = projects.includes(undefined)
-    ? undefined
-    : projects.reduce((outer, dir) => ((dir?.length ?? 0) < (outer?.length ?? 0) ? dir : outer));
-  return namesOf(used).map((name) => ({ harness, name, ...(project ? { project } : {}) }));
+  return namesOf(used).map((name) => {
+    const projects = used.filter((load) => load.name === name).map(({ project }) => project);
+    // The outermost holds the others: a chat's project folders are inside each other.
+    const project = projects.includes(undefined)
+      ? undefined
+      : projects.reduce((outer, dir) => ((dir?.length ?? 0) < (outer?.length ?? 0) ? dir : outer));
+    return { harness, name, ...(project ? { project } : {}) };
+  });
 }
 
 function entryOf(
@@ -145,7 +147,10 @@ function entryOf(
   return {
     name,
     description: copies.find(({ skill }) => skill.description)?.skill.description ?? '',
-    copies: copies.map(({ places }) => ({ places: [...places.values()] })),
+    copies: copies.map(({ skill, places }) => ({
+      id: copyIdOf(skill),
+      places: [...places.values()],
+    })),
     differs: new Set(copies.map(({ skill }) => skill.hash)).size > 1,
     loads: [...loads].map(([harness, used]) => {
       const off = skillSwitches.offFor(harness, cwd);
@@ -183,9 +188,14 @@ async function skillsUnder(folder: string, depth = 1): Promise<SkillOnDisk[]> {
 }
 
 export async function folderIdentity(path: string): Promise<string> {
-  const { dev, ino } = await stat(path, { bigint: true });
-  return `${String(dev)}:${String(ino)}`;
+  // A new folder can be given the number of one that was deleted, but not its birth time.
+  const { dev, ino, birthtimeNs } = await stat(path, { bigint: true });
+  return [dev, ino, birthtimeNs].join(':');
 }
+
+/** What the page names a copy by: the same folder, with the same SKILL.md. */
+export const copyIdOf = ({ realPath, identity, hash }: SkillOnDisk): string =>
+  createHash('sha256').update([realPath, identity, hash].join('\0')).digest('hex');
 
 async function skillAt(path: string, isNested: boolean): Promise<SkillOnDisk | undefined> {
   const file = join(path, 'SKILL.md');

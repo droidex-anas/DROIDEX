@@ -5,15 +5,19 @@ import { basename, dirname, join } from 'node:path';
 import { homeRelative } from '../providers/mcpListing.js';
 import { sharedSkillsFolder } from '../providers/skillListing.js';
 import { isPathInside } from '../usage/isPathInside.js';
-import { folderIdentity, isPlainName, type FoundSkill } from './readSkills.js';
+import { copyIdOf, folderIdentity, isPlainName, type FoundSkill } from './readSkills.js';
 
-/** Copies the skill found at this path to `~/.agents/skills/<name>`, where it replaces nothing. */
-export async function shareSkill(skills: readonly FoundSkill[], path: string): Promise<void> {
+/** Copies the skill listed at this path to `~/.agents/skills/<name>`, where it replaces nothing. */
+export async function shareSkill(
+  skills: readonly FoundSkill[],
+  path: string,
+  copyId: string,
+): Promise<void> {
   // Only a skill DROIDEX found itself is copied, never any folder a page names.
   const source = skills
     .flatMap(({ name, copies }) => copies.map((copy) => ({ name, copies, ...copy })))
     .find(({ places }) => [...places.values()].some((place) => place.path === path));
-  if (!source) throw new Error(MOVED);
+  if (!source || copyIdOf(source.skill) !== copyId) throw new Error(CHANGED);
   const { name, skill } = source;
   if (!isPlainName(name) || name.includes(':'))
     throw new Error(`“${name}” cannot be a folder’s name, so it was not copied.`);
@@ -29,7 +33,7 @@ export async function shareSkill(skills: readonly FoundSkill[], path: string): P
     const isSame =
       (await realpath(skill.realPath)) === skill.realPath &&
       (await folderIdentity(skill.realPath)) === skill.identity;
-    if (!isSame) throw new Error(MOVED);
+    if (!isSame) throw new Error(CHANGED);
     await requireOwnLinks(copy);
     await publish(copy, join(await ownSharedFolder(), name));
   } finally {
@@ -37,7 +41,8 @@ export async function shareSkill(skills: readonly FoundSkill[], path: string): P
   }
 }
 
-const MOVED = 'This skill has moved. Refresh and try again.';
+const CHANGED =
+  'This skill changed after it was listed, so it was not copied. Check it and try again.';
 
 const isInShared = ({ scope }: { scope: string }) => scope === 'shared';
 

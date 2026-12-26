@@ -45,20 +45,32 @@ function workspace(t: TestContext) {
     Object.assign(process.env, before);
     rmSync(root, { recursive: true, force: true });
   });
+  const ask = async (
+    command: Omit<SkillCommand, 'requestId'>,
+    cwd = repo,
+  ): Promise<SkillCatalog> => {
+    let answer: SkillCatalog | undefined;
+    await handleSkillCommand({ ...command, requestId: 'r', cwd } as SkillCommand, (event) => {
+      if (event.type === 'mcp.catalog') answer = event.skills;
+    });
+    assert.ok(answer);
+    return answer;
+  };
   return {
     home,
     repo,
+    ask,
+    /** Copies a skill as the page does, from the list it shows. */
+    async copy(skillPath: string, listed?: SkillCatalog) {
+      const { skills } = listed ?? (await ask(LIST));
+      const copyId = skills
+        .flatMap(({ copies }) => copies)
+        .find(({ places }) => places.some(({ path }) => path === skillPath))?.id;
+      return ask({ type: 'mcp.add', skillPath, copyId } as SkillCommand);
+    },
     skill(folder: string, name: string, about: string) {
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, 'SKILL.md'), `---\nname: ${name}\ndescription: ${about}\n---\n`);
-    },
-    async ask(command: Omit<SkillCommand, 'requestId'>, cwd = repo): Promise<SkillCatalog> {
-      let answer: SkillCatalog | undefined;
-      await handleSkillCommand({ ...command, requestId: 'r', cwd } as SkillCommand, (event) => {
-        if (event.type === 'mcp.catalog') answer = event.skills;
-      });
-      assert.ok(answer);
-      return answer;
     },
   };
 }
@@ -187,17 +199,34 @@ test('a skill that is off is left out per chat, and only where its project is', 
   await assert.rejects(toggle('ship', false, ['devin']), /changed/);
 });
 
-test('copying to the shared folder replaces nothing and takes nothing from outside the skill', async (t) => {
+test('names a harness knows one skill by are switched off each in its own reach', async (t) => {
   const { home, repo, skill, ask } = workspace(t);
+  const sibling = join(dirname(repo), 'sibling');
+  skill(join(home, '.claude/skills/personal-lint'), 'lint', 'Mine');
+  for (const project of [repo, sibling])
+    skill(join(project, '.claude/skills/repo-lint'), 'lint', 'Repo');
+
+  await ask({
+    type: 'mcp.toggle',
+    skillName: 'lint',
+    harnesses: ['claude'],
+    enabled: false,
+  } as SkillCommand);
+  assert.deepEqual(skillSwitches.offFor('claude', repo), ['personal-lint', 'repo-lint']);
+  assert.deepEqual(skillSwitches.offFor('claude', sibling), ['personal-lint']);
+});
+
+test('copying to the shared folder replaces nothing and takes nothing from outside the skill', async (t) => {
+  const { home, repo, skill, ask, copy } = workspace(t);
   const shared = join(home, '.agents/skills');
-  const copy = (skillPath: string) => ask({ type: 'mcp.add', skillPath } as SkillCommand);
   skill(join(home, '.claude/skills/notes'), 'notes', 'Mine');
   mkdirSync(join(home, '.claude/skills/notes/bin'));
   writeFileSync(join(home, '.claude/skills/notes/bin/run'), 'run');
   symlinkSync('bin/run', join(home, '.claude/skills/notes/latest'));
 
   // A list asked for during the copy waits for it, so it is never out of date.
-  const [, catalog] = await Promise.all([copy('~/.claude/skills/notes'), ask(LIST)]);
+  const listed = await ask(LIST);
+  const [, catalog] = await Promise.all([copy('~/.claude/skills/notes', listed), ask(LIST)]);
   assert.deepEqual(
     find(catalog, 'notes').copies.map(({ places }) => places[0].scope),
     ['shared', 'user'],
@@ -218,13 +247,13 @@ test('copying to the shared folder replaces nothing and takes nothing from outsi
   await assert.rejects(copy(join(repo, '.claude/skills/leak')), /outside its folder/);
   skill(join(repo, '.claude/skills/up'), '../../up', 'Repo');
   await assert.rejects(copy(join(repo, '.claude/skills/up')), /cannot be a folder/);
-  await assert.rejects(copy('~'), /has moved/);
+  await assert.rejects(copy('~'), /changed after it was listed/);
   assert.deepEqual(readdirSync(shared).sort(), ['notes', 'plan']);
   assert.equal(existsSync(join(home, '.agents/up')), false);
 });
 
 test('a copy is given up when its source or its place changes under it', async (t) => {
-  const { home, skill, ask } = workspace(t);
+  const { home, skill, ask, copy } = workspace(t);
   const [shared, mine] = [join(home, '.agents/skills'), join(home, '.claude/skills')];
   const { cp } = fsPromises;
   let meanwhile = () => {};
@@ -237,24 +266,29 @@ test('a copy is given up when its source or its place changes under it', async (
     t.mock.restoreAll();
     syncBuiltinESMExports();
   });
-  const copy = (name: string) =>
-    ask({ type: 'mcp.add', skillPath: `~/.claude/skills/${name}` } as SkillCommand);
-
   skill(join(mine, 'notes'), 'notes', 'Mine');
   skill(join(home, 'other'), 'notes', 'Not a skill');
   meanwhile = () => {
     renameSync(join(mine, 'notes'), join(home, 'moved'));
     symlinkSync(join(home, 'other'), join(mine, 'notes'));
   };
-  await assert.rejects(copy('notes'), /has moved/);
+  await assert.rejects(copy('~/.claude/skills/notes'), /changed after it was listed/);
+  assert.deepEqual(readdirSync(shared), []);
+
+  // Replaced before the click rather than during the copy.
+  meanwhile = () => {};
+  skill(join(mine, 'plan'), 'plan', 'Mine');
+  const listed = await ask(LIST);
+  rmSync(join(mine, 'plan'), { recursive: true });
+  skill(join(mine, 'plan'), 'plan', 'Mine');
+  await assert.rejects(copy('~/.claude/skills/plan', listed), /changed after it was listed/);
   assert.deepEqual(readdirSync(shared), []);
 
   // Even an empty folder is someone's.
-  skill(join(mine, 'plan'), 'plan', 'Mine');
   meanwhile = () => {
     mkdirSync(join(shared, 'plan'));
   };
-  await assert.rejects(copy('plan'), /Nothing was copied/);
+  await assert.rejects(copy('~/.claude/skills/plan'), /Nothing was copied/);
   assert.deepEqual(readdirSync(shared), ['plan']);
   assert.deepEqual(readdirSync(join(shared, 'plan')), []);
 
@@ -262,6 +296,6 @@ test('a copy is given up when its source or its place changes under it', async (
   meanwhile = () => {};
   rmSync(shared, { recursive: true });
   symlinkSync(join(home, 'other'), shared);
-  await assert.rejects(copy('plan'), /not a folder of its own/);
+  await assert.rejects(copy('~/.claude/skills/plan'), /not a folder of its own/);
   assert.deepEqual(readdirSync(join(home, 'other')), ['SKILL.md']);
 });

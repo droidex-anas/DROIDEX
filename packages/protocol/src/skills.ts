@@ -14,6 +14,8 @@ export interface SkillPlace {
 
 /** One skill on disk. It has several places where some of them are links to it. */
 export interface SkillCopy {
+  /** Changes when another skill takes its place, so a copy is made only of what was listed. */
+  id: string;
   places: SkillPlace[];
 }
 

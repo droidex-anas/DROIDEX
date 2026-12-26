@@ -151,8 +151,11 @@ interface McpRequest {
  */
 export type SkillCommand =
   | (McpRequest & { type: 'mcp.list'; skills: true })
-  /** Copies the skill in this folder to `~/.agents/skills`. It never replaces one there. */
-  | (McpRequest & { type: 'mcp.add'; skillPath: string })
+  /**
+   * Copies the skill in this folder to `~/.agents/skills`, if it is still the copy
+   * listed with this id. It never replaces one there.
+   */
+  | (McpRequest & { type: 'mcp.add'; skillPath: string; copyId: string })
   /** Which harnesses' DROIDEX chats get the skill. No harness's own settings change. */
   | (McpRequest & {
       type: 'mcp.toggle';

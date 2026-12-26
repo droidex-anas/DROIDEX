@@ -142,11 +142,11 @@ function ShareButton({
     <Button
       size="sm"
       variant="raised"
-      loading={actions.copying === path}
+      loading={actions.copying === copy.id}
       disabled={actions.copying !== undefined}
       aria-label={`Copy ${skill.name} to shared, from ${path}`}
       onClick={() => {
-        actions.onShare(skill.name, path);
+        actions.onShare(skill.name, copy);
       }}
     >
       Copy to shared
