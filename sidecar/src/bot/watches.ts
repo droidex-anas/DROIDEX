@@ -13,6 +13,7 @@ import {
 } from '../pullRequests/prSnapshot.js';
 import type { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { readPrStatus, type RequiredChecksEvaluation } from '../pullRequests/requiredChecks.js';
+import { mergesElsewhere } from '../projects/mergeBases.js';
 import { objectValue } from '../values.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
@@ -112,13 +113,17 @@ export class BotWatches {
       const repo = await this.readRepo(cwd, root);
       if (!repo) return;
       const listed = await this.run([
-        ...['pr', 'list', '-R', repo, `--head=${branch}`, '--state', 'open'],
-        ...['--json', 'url,isCrossRepository'],
+        ...['pr', 'list', '-R', repo, `--head=${branch}`, '--state', 'all'],
+        ...['--json', 'url,state,isCrossRepository'],
       ]);
-      const open = JSON.parse(listed) as { url: string; isCrossRepository: boolean }[];
-      const own = open.filter(({ isCrossRepository }) => !isCrossRepository);
-      // Of several, only Home can say which one is meant.
-      if (own.length === 1) await this.followPr(child, own[0].url);
+      const own = (JSON.parse(listed) as ListedPr[]).filter((pr) => !pr.isCrossRepository);
+      const open = own.filter(({ state }) => state === 'OPEN');
+      // The newest comes first.
+      const merged = own.find(({ state }) => state === 'MERGED');
+      // Of several open ones, only Home can say which one is meant.
+      if (open.length === 1) await this.followPr(child, open[0].url);
+      else if (open.length === 0 && merged && mayFollowMerged(child) && !this.sawMerge(merged.url))
+        await this.followPr(child, merged.url);
     } catch (error) {
       console.error(`Bot could not look for the pull request of ${child.appSessionId}`, error);
     }
@@ -138,6 +143,11 @@ export class BotWatches {
     return { pr };
   }
 
+  /** Whether this goes into another branch than its repository's default one, so that the user need not approve it. */
+  mergesElsewhere(pr: string): Promise<boolean> {
+    return mergesElsewhere(this.run, [{ pr }]);
+  }
+
   /** Merges what the user approved, while its repository is still granted and the approval holds. */
   async mergePr(subject: MergeSubject, requireCurrent: () => void): Promise<MergeOutcome> {
     await this.requireGrantedRepo(subject.pr);
@@ -147,6 +157,14 @@ export class BotWatches {
 
   private watchedPr({ appSessionId }: BotChildLaunch): string | undefined {
     return this.service.peek((bot) => watchedPr(bot, appSessionId));
+  }
+
+  /** Whether a watch on this pull request already ended with its merge, which happens once. */
+  private sawMerge(url: string): boolean {
+    const pr = canonicalPrUrl(url);
+    return this.service.peek(({ watches }) =>
+      watches.some((item) => item.kind === 'pr' && item.pr === pr && item.endedReason === 'merged'),
+    );
   }
 
   /** Watches the PR a writer opened or continues. Home hears which one, or why it is not watched. */
@@ -353,7 +371,8 @@ export class BotWatches {
     const found = await readPrSnapshot(this.run, pr).catch((error: unknown) => {
       throw new Error(pollError(error));
     });
-    if (found.state !== 'OPEN') throw new Error('That pull request is no longer open.');
+    if (found.state !== 'OPEN' && !(found.state === 'MERGED' && mayFollowMerged(child)))
+      throw new Error('That pull request is no longer open.');
     if (canonicalPrRepo(found.url) !== repo || found.isCrossRepository || found.headRepo !== repo)
       throw new Error(
         'That pull request comes from a fork, which the writer child cannot push to.',
@@ -392,6 +411,17 @@ export class BotWatches {
       isOpening,
     );
   }
+}
+
+interface ListedPr {
+  url: string;
+  state: string;
+  isCrossRepository: boolean;
+}
+
+/** A merged pull request of a writer's own branch is surely its own. One of a branch it continues may be older work. */
+function mayFollowMerged({ continues }: BotChildLaunch): boolean {
+  return continues === undefined;
 }
 
 function firstTime(at: string | undefined, repeat: BotReminderRepeat | undefined): number {

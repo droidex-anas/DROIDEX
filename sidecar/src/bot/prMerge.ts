@@ -2,13 +2,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import { isMergeable, whatItSaid, type GhRunner } from '../pullRequests/prSnapshot.js';
 import type { BotService } from './BotService.js';
-import type { BotDecision } from './botStore.js';
+import { isOpenCommitment, isPaused, type BotDecision } from './botStore.js';
 import { awaitsUser, decisionIdFor } from './decisions.js';
 import type { BotWatches } from './watches.js';
 
-// Merging a pull request once the user approves it. Home puts the card up;
-// DROIDEX merges with the user's own GitHub login, at the head the card showed
-// and no other, so no child needs a way to merge.
+// Merging a pull request for Home. Into a default branch the user approves it
+// first, on a card. DROIDEX merges with the user's own GitHub login, at the head
+// that was read or that the card showed and no other.
 
 export type MergeSubject = Extract<BotDecision['subject'], { kind: 'merge' }>;
 
@@ -21,16 +21,24 @@ export type MergeOutcome =
   | { result: 'merged' }
   | { result: 'not-merged' | 'merge-unconfirmed'; said: string };
 
-/** Home tool `pr_merge`: one card for a pull request at its present head. `turnId` is the calling turn's delivery. */
-export async function askToMerge(
-  service: BotService,
-  watches: BotWatches,
+interface MergeContext {
+  service: BotService;
+  watches: BotWatches;
+}
+
+/**
+ * Home tool `pr_merge`. A pull request merges at once at its present head, or
+ * gets one card for that when it goes into a default branch or GitHub does not
+ * say. `turnId` is the calling turn's delivery.
+ */
+export async function mergeOrAsk(
+  { service, watches }: MergeContext,
   { commitmentId, pr }: MergeInput,
   turnId: string,
   requireCurrent: () => void,
-): Promise<string> {
+): Promise<MergeOutcome | { decisionId: string; next: string }> {
   const { snapshot, requiredChecks } = await watches.readEvidencePr(pr, requireCurrent);
-  const { url, number, title, baseRefName: base, headRefOid: head } = snapshot;
+  const { url, number, title, state, baseRefName: base, headRefOid: head } = snapshot;
   if (!base || !title) throw new Error('GitHub did not say what it merges. Try again.');
   const subject: MergeSubject = { kind: 'merge', pr: url, number, title, base, head };
   const { open, before } = service.peek(({ decisions, policyRevision }) => {
@@ -40,14 +48,32 @@ export async function askToMerge(
     return { open: cards.find((card) => awaitsUser(card, policyRevision)), before: cards.length };
   });
   const isSame = open?.commitmentId === commitmentId && isDeepStrictEqual(open.subject, subject);
-  // Its head, title or base moved since, and the user should approve what is there now.
-  if (open && !isSame) await service.closeQuestion(open.id, requireCurrent);
+  // The user should approve what is there now, or nothing once it is merged.
+  if (open && (!isSame || state === 'MERGED')) await service.closeQuestion(open.id, requireCurrent);
+  // As a repeated call finds it.
+  if (state === 'MERGED') return { result: 'merged' };
   if (!isMergeable(snapshot) || !['passed', 'empty'].includes(requiredChecks.status))
     throw new Error('It is not ready to merge. pr_status says what it waits for.');
-  if (open && isSame) return open.id;
+  if (await watches.mergesElsewhere(url)) {
+    if (open && isSame) await service.closeQuestion(open.id, requireCurrent);
+    return watches.mergePr(subject, () => {
+      requireCurrent();
+      const isOpen = service.peek(
+        (bot) =>
+          !isPaused(bot, commitmentId) &&
+          bot.commitments.some(
+            (item) => item.commitmentId === commitmentId && isOpenCommitment(item),
+          ),
+      );
+      if (!isOpen) throw new Error('The user paused or closed the work first.');
+    });
+  }
+  const next = 'The card is up. What came of it arrives as an update.';
+  if (open && isSame) return { decisionId: open.id, next };
   // Counting the cards before it keeps one that was withdrawn from passing for the new one.
   const id = decisionIdFor(turnId, url, before);
-  return (await service.openDecision({ id, commitmentId, subject }, requireCurrent)).id;
+  const card = await service.openDecision({ id, commitmentId, subject }, requireCurrent);
+  return { decisionId: card.id, next };
 }
 
 /** What the card showed of the pull request, and its state, as GitHub has them now. */
@@ -73,7 +99,7 @@ export async function mergePullRequest(
     usual = await gh(['repo', 'view', repo, '--json', method, '--jq', `.${method}`]);
     const now = await readShown(gh, pr);
     if (now.head !== head || now.base !== base || now.title !== title)
-      throw new Error('Its head, base or title changed after the user saw the card. Ask again.');
+      throw new Error('Its head, base or title changed before it could merge. Ask again.');
     requireCurrent();
   } catch (error) {
     return { result: 'not-merged', said: whatItSaid(error) };
@@ -89,7 +115,7 @@ export async function mergePullRequest(
   const isAsShown = after.head === head && after.base === base;
   if (after.state === 'MERGED' && isAsShown) return { result: 'merged' };
   if (after.state === 'MERGED')
-    return { result: 'merge-unconfirmed', said: 'It was merged, but not as the card showed it.' };
+    return { result: 'merge-unconfirmed', said: 'It was merged, but with another head or base.' };
   if (refusal !== undefined) return { result: 'not-merged', said: refusal };
   return { result: 'merge-unconfirmed', said: 'GitHub took it and has not merged it yet.' };
 }

@@ -129,6 +129,7 @@ export function createHarness(
       return Promise.resolve();
     },
     releaseRuntimeForCapacity: () => Promise.resolve(false),
+    holdRuntime: (_id, deliver) => deliver(),
     provider: () => provider,
     canvasTurns,
     projectExports: new ProjectExports(),

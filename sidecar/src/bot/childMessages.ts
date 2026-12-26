@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BotReceiptState } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { errMsg } from '../errors.js';
 import { objectValue } from '../values.js';
 import { botAnswerDeliveryId } from './answeredBy.js';
 import { childMessage } from './botGuidance.js';
@@ -15,7 +16,13 @@ import {
   type BotChildLaunch,
   type BotIntent,
 } from './botStore.js';
-import { askQuestionId, handoversOf, lastDelivery, MESSAGE_ACTION } from './childDeliveries.js';
+import {
+  askQuestionId,
+  handoversOf,
+  lastDelivery,
+  MESSAGE_ACTION,
+  type MESSAGE_TIMES,
+} from './childDeliveries.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { applyPendingSettings, type ChildSettingsHost } from './childSettings.js';
 import type { BotDecisions } from './decisions.js';
@@ -23,20 +30,25 @@ import { homeModelPool } from './homeSwitch.js';
 
 // chat_message: Home's message to its child, recorded before the runtime gets
 // it and settled from the receipt, so a crash reconciles it by deliveryId and
-// never sends it twice. A question takes one answer, whichever turn sends it:
-// in place while its native callback waits, otherwise as a framed message.
+// never sends it twice. A child at work takes it in its running turn or after
+// it, which can outlast Home's own turn, so Home then hears only if it does not
+// arrive. A question takes one answer, whichever turn sends it: in place while
+// its native callback waits, otherwise as a framed message.
 
 export interface ChildMessageInput {
   chat: string;
   text: string;
   questionId?: string;
-  now?: boolean;
+  when?: (typeof MESSAGE_TIMES)[number];
 }
 
 export interface ChildMessageContext {
   service: BotService;
   host: ChildSettingsHost &
-    Pick<BotHomeHost, 'deliver' | 'reconcile' | 'interrupt' | 'loginStatus'>;
+    Pick<
+      BotHomeHost,
+      'deliver' | 'steer' | 'stopCount' | 'reconcile' | 'interrupt' | 'loginStatus'
+    >;
   decisions?: BotDecisions;
   requireCurrent: () => void;
 }
@@ -105,12 +117,12 @@ export function requireBinding(service: BotService, chat: string, epoch: number)
 async function reserveMessage(
   service: BotService,
   turnKey: string,
-  { chat, text, questionId, now = false }: ChildMessageInput,
+  { chat, text, questionId, when = 'next-step' }: ChildMessageInput,
   { commitmentId, native }: { commitmentId: string; native: boolean },
   requireBound: () => void,
 ) {
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify([chat, text, questionId ?? null, now]))
+    .update(JSON.stringify([chat, text, questionId ?? null, when]))
     .digest('hex');
   const key = { actionId: `${turnKey}:${fingerprint}`, fingerprint };
   const generation = service.peek(({ home }) => home.generation);
@@ -133,21 +145,23 @@ async function reserveMessage(
   return { key, ...reserved };
 }
 
+/** What became of a message, and why when it did not arrive. */
+interface MessageOutcome {
+  state: Exclude<BotReceiptState, 'queued'>;
+  why?: string;
+}
+
 /** `turnId` is the calling Home turn's delivery, so a call it repeats is one message. */
 export async function messageChild(
   context: ChildMessageContext,
   turnId: string,
   input: ChildMessageInput,
 ) {
-  const { service, host, requireCurrent } = context;
-  const { chat, text, questionId } = input;
+  const { service, requireCurrent } = context;
+  const { chat, text, questionId, when = 'next-step' } = input;
   requireCurrent();
   const child = service.peek((bot) => activeChild(bot, chat));
   if (!child) throw new Error('Message an unstopped child from chat_list.');
-  const requireBound = () => {
-    requireCurrent();
-    requireBinding(service, chat, child.epoch);
-  };
   const kind = questionKind(context, chat, questionId);
   const { commitmentId } = child;
   const { key, intent, created } = await reserveMessage(
@@ -155,7 +169,10 @@ export async function messageChild(
     `${MESSAGE_ACTION}:${turnId}`,
     input,
     { commitmentId, native: kind === 'native' },
-    requireBound,
+    () => {
+      requireCurrent();
+      requireBinding(service, chat, child.epoch);
+    },
   );
   const deliveryId = String(objectValue(intent.destination)?.deliveryId);
   const reply = (state: BotReceiptState, question?: 'answered' | 'stale', next?: string) => ({
@@ -165,21 +182,11 @@ export async function messageChild(
     ...(question && state === 'delivered' && { question }),
     ...(next && { next }),
   });
+  const onItsWay = `${chat} is at work and gets this ${ON_ITS_WAY[when]}. Go on without waiting: you hear only if it does not arrive.`;
   // Another call is handing it over, or recovery will settle it.
-  if (!created) return reply(intent.state);
-  const isCurrent = () => {
-    try {
-      requireBound();
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  if (!isCurrent()) {
-    await service.recordEffect(key, 'queued', 'cancelled');
-    return reply('cancelled');
-  }
-  const sent = {
+  if (!created)
+    return reply(intent.state, undefined, intent.state === 'queued' ? onItsWay : undefined);
+  const event = {
     commitmentId,
     chat,
     at: Date.now(),
@@ -192,68 +199,166 @@ export async function messageChild(
     if (kind === 'native') {
       // The turn goes on with the answer, and may report on it before the receipt is saved.
       started.add(key.actionId);
+      const isCurrent = () => bindingRefusal(service, child) === undefined;
       if (await answeredInPlace(context, input, deliveryId, isCurrent)) {
-        await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place', sent);
+        await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place', event);
         return reply('delivered', 'answered');
       }
-      started.delete(key.actionId);
     }
-    // A native question nothing waits on any more gets its answer as a framed message.
-    const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
-
-    // One turn is admitted once for the model that runs it, and before a running one is cut short for it.
-    let admittedModel: string | null | undefined;
-    const nextModel = () =>
-      service.peek((bot) => nextSettings(activeChild(bot, chat))?.modelId ?? null);
-    const admit = async () => {
-      // The model can change while its account is read, as when the user edits Delegation.
-      for (;;) {
-        const modelId = nextModel();
-        if (modelId === admittedModel) return undefined;
-        const refusal = await refuseTurn(service, host, chat);
-        if (refusal !== undefined) return `${refusal} ${NO_ROOM}`;
-        admittedModel = modelId;
-      }
-    };
-    const send = () =>
-      deliver(service, host, {
-        chat,
-        prompt: childMessage(text, questionId),
-        actionId: key.actionId,
-        deliveryId,
-        isCurrent,
-        admit,
-      });
-    let receipt = await send();
-    // A child that has just asked is still ending its turn, so its answer waits for that.
-    const answerBy = Date.now() + ANSWER_WAIT_MS;
-    const isEnding = () => receipt.status === 'busy' && receipt.retryOn === 'target';
-    while (isEnding() && kind === 'ask' && !input.now && Date.now() < answerBy) {
-      await delay(250);
-      receipt = await send();
-    }
-    if (receipt.status === 'busy' && input.now === true && isCurrent()) {
-      const running = lastDelivery(service, chat)?.actionId;
-      const refusal = await admit();
-      if (refusal !== undefined) receipt = { status: 'unavailable', error: refusal };
-      else if (isCurrent()) {
-        // Its turn may have ended meanwhile and a fix begun, which this message does not cut short.
-        if (lastDelivery(service, chat)?.actionId === running) await host.interrupt(chat);
-        receipt = await send();
-      }
-    }
-    const state = await receiptState(host, child, deliveryId, receipt);
-    await service.recordEffect(key, 'queued', state, undefined, sent);
-    if (state === 'not-delivered' && receipt.status === 'busy')
-      return reply(
-        state,
-        question,
-        `${chat} is mid-turn. Wait for its report, or send again with now: true.`,
-      );
-    if (receipt.status === 'unavailable') return reply(state, question, receipt.error);
-    return reply(state, question);
   } finally {
     started.delete(key.actionId);
+  }
+  // A native question nothing waits on any more gets its answer as a framed message.
+  const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
+  const settled = settleMessage(context, child, { key, deliveryId, input, event });
+  const soon = await Promise.race([settled, delay(REPLY_WAIT_MS, undefined, { ref: false })]);
+  if (soon) return reply(soon.state, question, soon.why);
+  void settled.then((outcome) => tellUndelivered(service, child, deliveryId, outcome));
+  return reply('queued', undefined, onItsWay);
+}
+
+/** How long Home's turn stays with a message before it goes on without its receipt. */
+const REPLY_WAIT_MS = 3_000;
+
+const ON_ITS_WAY = {
+  'next-step': 'at its next step, or once its turn ends',
+  'after-turn': 'once its turn ends',
+  now: 'as soon as its turn has stopped',
+} as const;
+
+interface OutgoingMessage {
+  key: { actionId: string; fingerprint: string };
+  deliveryId: string;
+  input: ChildMessageInput;
+  event: NonNullable<Parameters<BotService['recordEffect']>[4]>;
+}
+
+/** Hands a message over and saves what became of it. It never rejects, since its call may have returned. */
+async function settleMessage(
+  context: ChildMessageContext,
+  child: BotChildLaunch,
+  message: OutgoingMessage,
+): Promise<MessageOutcome> {
+  const { service } = context;
+  const { key, event } = message;
+  let outcome: MessageOutcome;
+  try {
+    outcome = await handOver(context, child, message);
+  } catch (error) {
+    outcome = { state: 'not-delivered', why: errMsg(error) };
+  }
+  try {
+    await service.recordEffect(key, 'queued', outcome.state, undefined, event);
+  } catch (error) {
+    // Recovery settles it by its transcript.
+    console.error(`Bot could not save what became of a message to ${child.appSessionId}`, error);
+  } finally {
+    handoversOf(service).delete(key.actionId);
+  }
+  return outcome;
+}
+
+/** Into the child's next turn when it is free, and otherwise as `when` says. */
+async function handOver(
+  { service, host }: ChildMessageContext,
+  child: BotChildLaunch,
+  { key: { actionId }, deliveryId, input }: OutgoingMessage,
+): Promise<MessageOutcome> {
+  const { appSessionId: chat } = child;
+  const { text, questionId, when = 'next-step' } = input;
+  const prompt = childMessage(text, questionId);
+  const isCurrent = () => bindingRefusal(service, child) === undefined;
+
+  // One turn is admitted once for the model that runs it, and before a running one is cut short for it.
+  let admittedModel: string | null | undefined;
+  const nextModel = () =>
+    service.peek((bot) => nextSettings(activeChild(bot, chat))?.modelId ?? null);
+  const admit = async () => {
+    // The model can change while its account is read, as when the user edits Delegation.
+    for (;;) {
+      const modelId = nextModel();
+      if (modelId === admittedModel) return undefined;
+      const refusal = await refuseTurn(service, host, chat);
+      if (refusal !== undefined) return `${refusal} ${NO_ROOM}`;
+      admittedModel = modelId;
+    }
+  };
+  const send = () =>
+    deliver(service, host, { chat, prompt, actionId, deliveryId, isCurrent, admit });
+
+  let stops = host.stopCount(chat);
+  let isStopping = false;
+  let receipt = await send();
+  if (receipt.status === 'busy' && when !== 'after-turn' && isCurrent()) {
+    if (when === 'now') {
+      const running = lastDelivery(service, chat)?.actionId;
+      const refusal = await admit();
+      if (refusal !== undefined) return { state: 'not-delivered', why: refusal };
+      // Its turn may have ended meanwhile and a fix begun, which this message does not cut short.
+      isStopping = isCurrent() && lastDelivery(service, chat)?.actionId === running;
+      if (isStopping) await host.interrupt(chat);
+      stops = host.stopCount(chat);
+    }
+    if (!isStopping) {
+      await service.startHandover(actionId, 'steer');
+      const outcome = await host.steer(chat, prompt, isCurrent).catch((error: unknown) => {
+        console.error(`Bot could not hand the running turn of ${chat} a message`, error);
+        return 'unknown' as const;
+      });
+      // Its turn may report on it before the receipt is saved.
+      if (outcome !== 'declined') handoversOf(service).add(actionId);
+      if (outcome === 'taken') return { state: 'delivered' };
+      if (outcome === 'unknown') return { state: 'unknown', why: UNCONFIRMED };
+    }
+  }
+  for (let wait = 250; receipt.status === 'busy'; wait = Math.min(wait * 2, 2_000)) {
+    await delay(wait);
+    // A Stop in its own chat is the user's, and drops what waits there.
+    if (host.stopCount(chat) !== stops) return { state: 'not-delivered', why: STOPPED_BY_USER };
+    receipt = await send();
+  }
+  const state = await receiptState(host, child, deliveryId, receipt);
+  if (state === 'delivered') return { state };
+  if (state === 'unknown') return { state, why: UNCONFIRMED };
+  const why = receipt.status === 'unavailable' ? receipt.error : bindingRefusal(service, child);
+  const left = isStopping ? 'Its turn was stopped for this, so it is idle now.' : undefined;
+  return { state, why: [left, why].filter(Boolean).join(' ') };
+}
+
+const UNCONFIRMED = 'It may have arrived. Check with chat_read before you send it again.';
+const STOPPED_BY_USER =
+  'The user stopped its turn in its own chat first. Ask them before you send it on.';
+
+/** Tells Home, whose call has returned, of a message its child surely or perhaps never got. */
+async function tellUndelivered(
+  service: BotService,
+  { appSessionId: chat, commitmentId, title }: BotChildLaunch,
+  deliveryId: string,
+  { state, why }: MessageOutcome,
+): Promise<void> {
+  // A child stopped since has no use for it, which whoever stopped it knows.
+  if (state === 'delivered' || !service.peek((bot) => activeChild(bot, chat))) return;
+  const text = `Your message to ${chat} (${title}) ${state === 'unknown' ? 'may not have arrived' : 'did not arrive'}.${why ? ` ${why}` : ''}`;
+  await service
+    .queueInboxItem(
+      { source: 'child', key: `message:${deliveryId}`, commitmentId, text },
+      Date.now() + COALESCE_MS,
+    )
+    .catch((error: unknown) => {
+      console.error(`Bot could not record that a message to ${chat} did not arrive`, error);
+    });
+}
+
+/** Why `child` may take nothing from Bot any more, or undefined while it may. */
+function bindingRefusal(
+  service: BotService,
+  { appSessionId, epoch }: BotChildLaunch,
+): string | undefined {
+  try {
+    requireBinding(service, appSessionId, epoch);
+    return undefined;
+  } catch (error) {
+    return errMsg(error);
   }
 }
 
@@ -269,9 +374,6 @@ async function answeredInPlace(
     (await decisions?.answerQuestion(chat, questionId, text, deliveryId, isCurrent)) === true
   );
 }
-
-/** How long Bot's own turn can wait on a child to end its. */
-const ANSWER_WAIT_MS = 30_000;
 
 const NO_ROOM =
   'Nothing was sent. Come back to it with watch_set, or stop this child and start the work on another account.';
@@ -326,7 +428,7 @@ export async function deliver(
         return `${chat} did not take the settings you asked for (${refusal}). It stays on what it runs on, so send again to go on with that.`;
       const full = await admit?.();
       if (full !== undefined) return full;
-      await service.startHandover(actionId);
+      await service.startHandover(actionId, 'turn');
       // The turn that takes it may report before the receipt is saved. Until now a report was an earlier turn's.
       started.add(actionId);
       return undefined;
@@ -335,7 +437,7 @@ export async function deliver(
     return receipt;
   } catch (error) {
     // A hand-over that throws may have reached the runtime, so its transcript decides.
-    return { status: 'unknown', error: error instanceof Error ? error.message : String(error) };
+    return { status: 'unknown', error: errMsg(error) };
   }
 }
 
@@ -374,12 +476,13 @@ export async function recoverChildMessages(
   );
   for (const intent of pending) {
     const destination = objectValue(intent.destination);
-    const { chat, deliveryId, commitmentId, native } = destination ?? {};
+    const { chat, deliveryId, commitmentId, native, steered } = destination ?? {};
     if (typeof chat !== 'string' || typeof deliveryId !== 'string') continue;
     const provider = service.peek((bot) => chatProvider(bot, chat));
     const reconciled = await host.reconcile(chat, deliveryId, provider);
-    // A chat with no transcript of its own (Droid) cannot show that an in-place answer never landed.
-    const found = native === true && reconciled !== 'delivered' ? 'unknown' : reconciled;
+    // No transcript names a message given to a running turn, and one of Droid's no answer given in place.
+    const isUnnamed = native === true || steered === true;
+    const found = isUnnamed && reconciled !== 'delivered' ? 'unknown' : reconciled;
     if (found !== 'delivered' && service.peek((bot) => activeChild(bot, chat))) {
       await service.queueInboxItem(
         {

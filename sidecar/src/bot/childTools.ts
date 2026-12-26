@@ -16,7 +16,7 @@ import {
 import { readChanges } from './childBase.js';
 import { askQuestionId, lastDelivery } from './childDeliveries.js';
 import { recordOutput } from './commitments.js';
-import { dropGoneRequests } from './decisions.js';
+import { dropGoneRequests, type BotDecisions } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';
 import type { PrReplyInput } from './prReply.js';
@@ -27,7 +27,8 @@ import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './works
 interface ChildToolContext {
   service: BotService;
   library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
-  watches?: BotWatches;
+  watches?: Pick<BotWatches, 'findPr' | 'readEvidencePr' | 'replyOnPr'>;
+  decisions?: BotDecisions;
   child: BotChildLaunch;
   requireCurrent: () => void;
   checkWorkspace: () => Promise<void>;
@@ -51,6 +52,10 @@ const REPORT_PREVIEW: Record<ReportInput['status'], string> = {
   blocked: 'that it is blocked',
   'needs-input': 'that it needs input',
 };
+
+/** A command shows no gate that sits in a script it runs, so the child says so itself. */
+const NOT_GATED =
+  "Nothing in this command is the user's to allow, so no card was opened. If it does something of theirs that it does not show, such as a deploy inside a script, call request_gate again without command. Otherwise run it yourself now.";
 
 interface AskInput {
   question: string;
@@ -91,8 +96,12 @@ function gateDecisionId(
   for (let attempt = 0; ; attempt += 1) {
     const key = scopeEffect(child, 'gate', attempt === 0 ? request : [...request, attempt]);
     const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
-    const result = decisions.find(({ id }) => id === decisionId)?.result;
-    if (result !== 'refused' && result !== 'grant-expired') return decisionId;
+    const known = decisions.find(({ id }) => id === decisionId);
+    const hasEnded =
+      known?.state === 'expired' ||
+      known?.result === 'refused' ||
+      known?.result === 'grant-expired';
+    if (!hasEnded) return decisionId;
   }
 }
 
@@ -119,18 +128,21 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
     }),
     report: checked(async (input, requireCurrent) => {
       const { status, summary, next, head, artifacts } = input as unknown as ReportInput;
+      // Read first: a message that cuts this turn short meanwhile is not what it answers.
+      const answering = lastDelivery(service, child.appSessionId);
       // Bot then hears of the pull request along with the work.
       if (status !== 'working') await context.watches?.findPr(child);
       const text = [
         `Child ${child.appSessionId} reported ${status}: ${summary}`,
         head && `Reported head: ${head}.`,
         artifacts?.length && `Reported artifacts: ${artifacts.join(', ')}.`,
+        // Home checks it there rather than in the user's own checkout.
+        status === 'done' && child.kind === 'implement' && `It worked in ${child.workspace.cwd}.`,
         `Next: ${next}`,
       ]
         .filter(Boolean)
         .join(' ');
       // The same words after a new message are a new report; a repeated call is not.
-      const answering = lastDelivery(service, child.appSessionId);
       const key = scopeEffect(child, 'report', [
         status,
         summary,
@@ -153,7 +165,12 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         // Progress leaves the answer owed, so a child that stops after it is still missed.
         ...(status === 'working'
           ? { key: `progress:${child.appSessionId}` }
-          : answering && { destination: { answers: answering.actionId } }),
+          : answering && {
+              destination: {
+                answers: answering.actionId,
+                ...(status === 'done' && { done: true }),
+              },
+            }),
       });
       return { reportId };
     }),
@@ -191,6 +208,8 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         throw new Error(
           'DROIDEX watches the pull request and brings you what fails, so do not wait for its checks.',
         );
+      if (command && (await context.decisions?.isUngated(child, command)))
+        return { state: 'not-gated', next: NOT_GATED };
       // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
       const policyRevision = service.peek((bot) => bot.policyRevision);
       const decisionId = service.peek((bot) =>

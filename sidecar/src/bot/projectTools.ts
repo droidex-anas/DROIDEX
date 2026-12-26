@@ -1,10 +1,11 @@
 import { canonicalPath } from '../filesystemPaths.js';
-import type { ProjectView, ProviderKind } from '@droidex/protocol';
+import type { BotLogin, ProjectView, ProviderKind } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { ProjectRuntime } from '../projects/ProjectRuntime.js';
 import { gateAsk, type ProjectService } from '../projects/ProjectService.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import { isLoginEnabled } from './botRoles.js';
+import { labelForLogin } from './botRouter.js';
 import type { HomeToolContext } from './botTools.js';
 import { FolderGrantError } from './childFolder.js';
 
@@ -119,14 +120,16 @@ export async function enterFolder(
 }
 
 /** And on what the user lets Bot use. */
-export function requireHarness({ service }: HomeToolContext, provider: ProviderKind): void {
-  if (!service.peek(({ delegation }) => isLoginEnabled({ provider }, delegation)))
-    throw new Error(`The user does not let you use ${provider}. Choose another harness.`);
+export function requireLogin({ service }: HomeToolContext, login: BotLogin): void {
+  if (service.peek(({ delegation }) => isLoginEnabled(login, delegation))) return;
+  throw new Error(
+    `The user does not let you use ${labelForLogin(login, true)}. Choose another account, or ask them to turn it on for you.`,
+  );
 }
 
 /** Which harnesses the workers of this lead take is the Project's. */
 function chosenLead(context: HomeToolContext, { harness: provider, model }: LeadInput) {
-  requireHarness(context, provider);
+  requireLogin(context, { provider });
   return { provider, ...(model !== undefined && { modelId: model }) };
 }
 

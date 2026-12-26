@@ -1,11 +1,12 @@
 import { existsSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { droidexHistoryDir, droidexUserDataDir } from '../droidexPaths.js';
 import { canonicalPath, pathWithin } from '../filesystemPaths.js';
 import { repositoryRoot } from '../gitWorktrees.js';
 import { repositoryHome } from '../repositoryHome.js';
 import { isPathInside } from '../usage/isPathInside.js';
+import type { BotRecord } from './botStore.js';
 
 // The folders a child may work in, each named by its canonical path.
 
@@ -26,6 +27,19 @@ export function isScratchFolder(folder: string): boolean {
   );
 }
 
+/** Whether the user wrote this very folder to Bot, so that a card would only ask what they said. */
+export function isNamedByUser({ conversation }: Readonly<BotRecord>, folder: string): boolean {
+  const home = homedir();
+  const paths = [folder, ...(isPathInside(home, folder) ? [`~${folder.slice(home.length)}`] : [])];
+  const isWhole = (rest: string) => !/^(?:[\w-]|[./]+[\w-])/.test(rest);
+  return conversation.some(
+    (message) =>
+      message.kind === 'user' &&
+      message.delivery !== 'cancelled' &&
+      paths.some((path) => message.text.split(path).slice(1).some(isWhole)),
+  );
+}
+
 /** Whether the folder is a Git checkout or a plain one. Throws when no child may work in it. */
 export async function folderKind(folder: string): Promise<'checkout' | 'plain'> {
   if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
@@ -34,7 +48,9 @@ export async function folderKind(folder: string): Promise<'checkout' | 'plain'> 
     .map((path) => canonicalPath(path))
     .some((data) => pathWithin(folder, data) || pathWithin(data, folder));
   if (holdsOurData && !isPathInside(botFolder(), folder))
-    throw new Error(`${folder} holds DROIDEX's own data. Choose another folder.`);
+    throw new Error(
+      `${folder} holds DROIDEX's own data, so no agent may work anywhere in it. Choose another folder.`,
+    );
   // Read from the disk: Git gives the same empty answer when it is slow or refuses the folder.
   if (repositoryHome(folder) === folder && !existsSync(join(folder, '.git'))) return 'plain';
   const root = await repositoryRoot(folder);
