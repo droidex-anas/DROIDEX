@@ -332,14 +332,18 @@ export class RemoteConnection {
     if (typeof message.deliveryId === 'number')
       link.socket.send(JSON.stringify({ type: 'received', deliveryId: message.deliveryId }));
     if (!link.channel) {
-      await this.acceptLaptop(link, message.payload);
+      await this.acceptLaptop(link, message.payload, typeof message.deliveryId === 'number');
       return;
     }
     const frame = await link.channel.decrypt(message.payload);
     if (this.link === link) await link.tunnel?.receive(frame);
   }
 
-  private async acceptLaptop(link: Link, hello: unknown): Promise<void> {
+  private async acceptLaptop(
+    link: Link,
+    hello: unknown,
+    relayCountsFrames: boolean,
+  ): Promise<void> {
     const accepted = await acceptHostHello(this.handle, this.pin, hello);
     if (this.link !== link) return;
     const channel = accepted.channel;
@@ -358,6 +362,7 @@ export class RemoteConnection {
         link.socket.close();
       },
       budget: link.budget,
+      relayCountsFrames,
       maxReceiveChars: MAX_LAPTOP_PACKET_CHARS,
     });
     await this.introduce(link);

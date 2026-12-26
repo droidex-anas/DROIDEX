@@ -12,6 +12,7 @@ import {
   finishHostHello,
   HOST_SEND_LIMITS,
   isRecord,
+  MAX_WAITING_FRAMES,
   SendBudget,
   Tunnel,
   verifyTotp,
@@ -143,7 +144,7 @@ export async function createRemoteHost(options: {
         const peer = peers.get(id);
         if (!peer) return;
         peer.heardAt = Date.now();
-        if (++peer.queued > 16) {
+        if (++peer.queued > MAX_WAITING_FRAMES) {
           drop(peer);
           return;
         }
@@ -349,6 +350,7 @@ export async function createRemoteHost(options: {
         },
         drained: () => peer.session?.resume(),
         budget,
+        relayCountsFrames: relay.countsFrames,
         maxReceiveChars: MAX_BROWSER_PACKET_CHARS,
       });
       return;

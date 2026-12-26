@@ -11,8 +11,8 @@ function tunnelPair(messageCount: number) {
   const events = new EventEmitter();
   const delivered = once(events, 'delivered');
   const fail = (error: unknown) => events.emit('error', error);
-  let unacked = 0;
-  let maxUnacked = 0;
+  const sentChars: number[] = [];
+  let maxUnackedChars = 0;
   let largestChunk = 0;
   let zippedChunks = 0;
   // Each side delivers on a later turn, like a socket, so the window matters.
@@ -27,8 +27,9 @@ function tunnelPair(messageCount: number) {
   const sender: Tunnel = new Tunnel({
     write: (frame) => {
       if (frame.type === 'chunk') {
-        unacked = frame.seq - acked;
-        maxUnacked = Math.max(maxUnacked, unacked);
+        sentChars.push(frame.data.length);
+        const unacked = sentChars.slice(acked).reduce((sum, chars) => sum + chars, 0);
+        maxUnackedChars = Math.max(maxUnackedChars, unacked);
         largestChunk = Math.max(largestChunk, frame.data.length);
         if (frame.zip) zippedChunks += 1;
       }
@@ -57,12 +58,12 @@ function tunnelPair(messageCount: number) {
     sender,
     received,
     delivered,
-    stats: () => ({ maxUnacked, largestChunk, zippedChunks }),
+    stats: () => ({ maxUnackedChars, largestChunk, zippedChunks }),
   };
 }
 
 test(
-  'tunnel delivers large and small messages in order within the chunk window',
+  'tunnel delivers large and small messages in order within the window',
   { timeout: 10_000 },
   async () => {
     const { sender, received, delivered, stats } = tunnelPair(3);
@@ -74,7 +75,8 @@ test(
     await delivered;
 
     assert.deepEqual(received, [{ n: 1 }, { n: 2, large }, { n: 3 }]);
-    assert.ok(stats().maxUnacked <= 4, `window exceeded: ${String(stats().maxUnacked)}`);
+    // Ciphertext adds a third, and older relays close a browser with 256 KiB waiting.
+    assert.ok(stats().maxUnackedChars * (4 / 3) < 256 * 1024);
     assert.ok(stats().largestChunk <= 40_000);
     assert.equal(stats().zippedChunks, 0);
     assert.equal(sender.queuedChars, 0);
@@ -91,6 +93,38 @@ test('large compressible packets reassemble across compressed chunks in order', 
 
   assert.deepEqual(received, [{ n: 1 }, { n: 2, large }]);
   assert.ok(stats().zippedChunks > 1, `compressed chunks: ${String(stats().zippedChunks)}`);
+});
+
+test('live updates leave in step without waiting for acknowledgements', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const packets: string[] = [];
+  const tunnel = new Tunnel({
+    write: (frame) => {
+      if (frame.type === 'chunk') packets.push(frame.data);
+      return Promise.resolve();
+    },
+    deliver: () => undefined,
+    fail: () => undefined,
+    budget: new SendBudget(UNLIMITED),
+    maxReceiveChars: 1024,
+  });
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  tunnel.send(1);
+  await settle();
+  assert.deepEqual(packets, ['[1]']);
+  for (let n = 2; n <= 24; n += 2) {
+    tunnel.send(n);
+    tunnel.send(n + 1);
+    await settle();
+    t.mock.timers.tick(50);
+    await settle();
+  }
+  assert.deepEqual(packets.slice(0, 3), ['[1]', '[2,3]', '[4,5]']);
+  assert.equal(packets.length, 12);
+
+  await tunnel.receive({ type: 'ack', seq: 12 });
+  await settle();
+  assert.equal(packets.at(-1), '[24,25]');
 });
 
 test('tunnel rejects a frame that skips the sequence', async () => {
