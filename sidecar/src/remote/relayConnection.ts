@@ -51,10 +51,9 @@ export async function claimHandle(
   if (!result.ok) throw new Error(`@${handle} is taken. Try another.`);
 }
 
-// The relay answers a raw 'ping' itself; two missed answers mean the socket
-// died without a close, as it does when the laptop sleeps or changes network.
-const HEARTBEAT_MS = 30_000;
-const SILENCE_LIMIT_MS = 65_000;
+// The relay answers a raw 'ping' itself. One still unanswered at the next means
+// the socket died without a close, as it does when the laptop changes network.
+const HEARTBEAT_MS = 10_000;
 // Eight browsers can each send a full burst when a stalled network comes back.
 const MAX_QUEUED_FRAMES = 8 * MAX_WAITING_FRAMES;
 const FIRST_RETRY_MS = 250;
@@ -121,7 +120,7 @@ export class RelayConnection {
       const socket = new WebSocket(url, { maxPayload: 65_536, handshakeTimeout: 8000 });
       this.socket = socket;
       let ready = false;
-      let lastReceivedAt = Date.now();
+      let awaitingAnswer = false;
       let heartbeat: ReturnType<typeof setInterval> | undefined;
       const readyTimeout = setTimeout(() => {
         socket.terminate();
@@ -131,7 +130,7 @@ export class RelayConnection {
       let queued = 0;
       socket.on('message', (raw) => {
         if (socket !== this.socket) return;
-        lastReceivedAt = Date.now();
+        awaitingAnswer = false;
         const text = rawText(raw);
         if (text === 'pong') return;
         if (++queued > MAX_QUEUED_FRAMES) {
@@ -161,8 +160,12 @@ export class RelayConnection {
               this.backoff = FIRST_RETRY_MS;
               this.handlers.status('connected');
               heartbeat = setInterval(() => {
-                if (Date.now() - lastReceivedAt > SILENCE_LIMIT_MS) socket.terminate();
-                else socket.send('ping');
+                if (awaitingAnswer) {
+                  socket.terminate();
+                  return;
+                }
+                awaitingAnswer = true;
+                socket.send('ping');
               }, HEARTBEAT_MS);
               heartbeat.unref();
             } else if (value.type === 'peer-open' && typeof value.peerId === 'string')
