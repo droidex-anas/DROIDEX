@@ -402,11 +402,11 @@ describe('fixed label colors', () => {
     }
   });
 
-  it('keeps the update pill label readable on both of its blues', () => {
+  it('keeps the update button label readable on both of its blues', () => {
     for (const blue of [UPDATE_COLORS.base, UPDATE_COLORS.hover]) {
       assert.ok(
         contrastRatio('#ffffff', blue) >= 4.5,
-        `update pill label should reach 4.5:1 on ${blue}`,
+        `update button label should reach 4.5:1 on ${blue}`,
       );
     }
   });

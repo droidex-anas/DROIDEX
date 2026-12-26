@@ -345,11 +345,15 @@ Release work is not complete until the public files work end to end:
 1. Install the previous public version on a clean test account.
 2. Use **DROIDEX → Check for Updates…**.
 3. Confirm Sparkle finds the new architecture-matched version.
-4. Approve the download, then choose **Install and Relaunch**. When the
-   previous version has a delta, the download should be far smaller than the
-   ZIP.
+4. Follow the percentage above the profile in the sidebar (choose **Download**
+   first if it is offered), then choose **Restart to update**. DROIDEX should
+   close and reopen by itself.
+   The installed version runs the update, so 1.8.1 and earlier still show
+   Sparkle's own window instead.
+   When the previous version has a delta, the download should be far smaller
+   than the ZIP.
 5. Confirm the installed app reports the new version.
-6. Confirm the Sidebar update icon is absent when the installed version is
+6. Confirm the sidebar update line is absent when the installed version is
    current.
 7. Launch a session and submit a private test feedback report. Record its
    `RPT-…` ID without copying private report contents into GitHub.

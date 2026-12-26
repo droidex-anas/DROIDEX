@@ -99,7 +99,7 @@ The scale is a cleaned-up version of what the code used before. Older sizes map 
 
 ## Elevation
 
-Two shadows only. Use `shadow-sm` for floating tool panels, chips and the composer, and `shadow-lg` for floating cards, popovers, menus and dialogs. Both are tuned per theme: dark gets a deep near-black drop with a faint highlight. Light layers are already near white and can't lift by tone, so a soft ink ring and drop carry the lift, enough to see a menu over the sidebar without looking dirty. Tone is the surface edge; never add a border or state ring on top. `shadow-focus-update` is only for the update pill's keyboard focus halo.
+Two shadows only. Use `shadow-sm` for floating tool panels, chips and the composer, and `shadow-lg` for floating cards, popovers, menus and dialogs. Both are tuned per theme: dark gets a deep near-black drop with a faint highlight. Light layers are already near white and can't lift by tone, so a soft ink ring and drop carry the lift, enough to see a menu over the sidebar without looking dirty. Tone is the surface edge; never add a border or state ring on top.
 
 ## Focus and states
 

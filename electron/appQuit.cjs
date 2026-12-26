@@ -1,5 +1,5 @@
-// Quitting stops every agent and keeps Bot's reminders from the user, so it
-// asks first while an agent is mid-turn or a reminder is still to come, and the
+// Quitting stops every agent, keeps Bot's reminders from the user and drops
+// document edits that could not be saved, so it asks first about each, and the
 // app exits only after the sidecar has written its history and released its
 // locks. Leaving that to the orphaned sidecar loses both when the OS ends it.
 const IDLE_RECHECK_MS = 30_000;
@@ -12,18 +12,20 @@ function installAppQuit({
   getMainWindow,
   openMainWindow,
   keepsSidecarWithoutWindows,
+  isRestartConfirmed,
   hideWindows,
   saveDocuments,
   closeServices,
   logError,
 }) {
   let quitting = null;
+  let isReadyToExit = false;
   let idleRecheck = null;
 
   app.on('before-quit', (event) => {
     clearTimeout(idleRecheck);
-    // Any sidecar process, even one starting or still stopping, may hold history and locks.
-    if (!sidecar.snapshot().processAlive && !sidecar.isStopping()) {
+    // The window can hold edits that a sidecar no longer running never saved.
+    if (!isSidecarRunning() && (isReadyToExit || !getMainWindow())) {
       closeServices();
       void sidecar.stop();
       return;
@@ -37,6 +39,8 @@ function installAppQuit({
   // macOS keeps the app open without windows, so agents still working keep
   // their sidecar until they finish or the user quits.
   app.on('window-all-closed', () => {
+    // electron-updater closes the windows itself before it quits the app.
+    if (isRestartConfirmed()) return;
     if (platform !== 'darwin') {
       app.quit();
       return;
@@ -45,19 +49,25 @@ function installAppQuit({
     void goOnWithoutWindows();
   });
 
+  // Any sidecar process, even one starting or still stopping, may hold history and locks.
+  function isSidecarRunning() {
+    return sidecar.snapshot().processAlive || sidecar.isStopping();
+  }
+
   async function quitAfterSidecarStops() {
-    const left = await workLeft();
-    if ((left.working !== 0 || left.reminders) && !(await confirmClosing(left, 'Quit'))) {
+    // A restart confirmed while this question was open still has to quit.
+    if (!isRestartConfirmed() && !(await confirmQuit()) && !isRestartConfirmed()) {
       await openMainWindow();
       return;
     }
     hideWindows();
-    // The sidecar keeps the Library, so what was just typed goes to it first.
+    // The sidecar keeps the Library, so what was typed since the question goes to it first.
     await saveDocuments();
     // A Dock click while the sidecar stops opens a window that starts a new one.
     do {
       await sidecar.stop();
     } while (sidecar.snapshot().lifecycle !== 'stopped');
+    isReadyToExit = true;
     app.quit();
   }
 
@@ -105,17 +115,56 @@ function installAppQuit({
     }
   }
 
+  async function confirmQuit() {
+    const left = isSidecarRunning() ? await workLeft() : { working: 0 };
+    const isIdle = left.working === 0 && !left.reminders;
+    return (isIdle || (await confirmClosing(left, 'Quit'))) && confirmUnsaved('Quit');
+  }
+
+  // Reminders need no question here: the app is back before they could be missed.
+  async function confirmRestart() {
+    const { working } = await workLeft();
+    const isIdle = working === 0;
+    return (isIdle || (await confirmClosing({ working }, 'Restart'))) && confirmUnsaved('Restart');
+  }
+
+  // Saves while the window still shows: a hidden one saves too slowly to wait for.
+  async function confirmUnsaved(close) {
+    const titles = await saveDocuments();
+    if (titles.length === 0) return true;
+    const [names, changes] =
+      titles.length === 1
+        ? [`“${titles[0]}” has`, 'it']
+        : [`${titles.length} documents have`, 'them'];
+    return ask({
+      message: `${names} unsaved changes`,
+      detail: [
+        `${app.getName()} could not save ${changes}. If you ${close.toLowerCase()} now, those changes are lost.`,
+        titles.length > 1 && titles.join('\n'),
+      ],
+      button: `${close} Anyway`,
+    });
+  }
+
   async function confirmClosing({ working, reminders }, close) {
     const agents =
       working !== 0 &&
-      `Quitting stops them mid-task. Their progress so far is saved, and you can continue them when you open ${app.getName()} again.`;
+      (close === 'Restart'
+        ? 'Restarting stops them mid-task. Their progress so far is saved, and you can continue them afterwards.'
+        : `Quitting stops them mid-task. Their progress so far is saved, and you can continue them when you open ${app.getName()} again.`);
+    return ask({
+      message: working === 0 ? remindersMessage(reminders) : workingMessage(working),
+      detail: [agents, reminders && remindersDetail(reminders, app.getName())],
+      button: close,
+    });
+  }
+
+  async function ask({ message, detail, button }) {
     const options = {
       type: 'warning',
-      message: working === 0 ? remindersMessage(reminders) : workingMessage(working),
-      detail: [agents, reminders && remindersDetail(reminders, app.getName())]
-        .filter(Boolean)
-        .join('\n\n'),
-      buttons: ['Cancel', close],
+      message,
+      detail: detail.filter(Boolean).join('\n\n'),
+      buttons: ['Cancel', button],
       defaultId: 0,
       cancelId: 0,
     };
@@ -125,6 +174,8 @@ function installAppQuit({
       : await dialog.showMessageBox(options);
     return response === 1;
   }
+
+  return { confirmRestart };
 }
 
 function workingMessage(working) {

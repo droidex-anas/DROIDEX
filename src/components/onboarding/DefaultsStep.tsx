@@ -187,11 +187,11 @@ export function DefaultsStep({
         )}
         <SettingRow
           switchControl
-          label="Check for DROIDEX updates"
-          description="Shows a pill when an update is ready. You choose when to install."
+          label="Keep DROIDEX up to date"
+          description="Downloads new versions in the background. They install when you restart or quit."
         >
           <Switch
-            label="Check for DROIDEX updates"
+            label="Keep DROIDEX up to date"
             checked={values.appAutoUpdate}
             onChange={(appAutoUpdate) => {
               onChange({ appAutoUpdate });

@@ -77,8 +77,8 @@ test('installer wires native dependencies and logs failed system actions', async
     platform: 'darwin',
     app: { isPackaged: true },
     appUpdater: {
-      async check(options) {
-        calls.push(['update', options]);
+      async checkFromMenu() {
+        calls.push(['update']);
       },
     },
     reload(ignoreCache) {
@@ -121,14 +121,7 @@ test('installer wires native dependencies and logs failed system actions', async
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(calls, [
-    [
-      'update',
-      {
-        interactive: true,
-        automaticChecks: true,
-        configureAutomaticChecks: false,
-      },
-    ],
+    ['update'],
     ['path', PRIVACY_SECURITY_PANE],
     ['url', HELP_URL],
     ['url', LATEST_RELEASE_URL],
