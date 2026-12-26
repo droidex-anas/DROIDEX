@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import type { OutsideSecretCard } from '@droidex/protocol';
 import { useStoreApi, useStoreSelector } from '../../hooks/useStore';
 import { isRemoteClient, notify } from '../../lib/desktop';
@@ -18,14 +17,11 @@ export function OutsideSecrets() {
     (state) => state.outsideSecretsShown && state.outsideSecrets.length > 0 && !isRemoteClient(),
   );
   useOutsideSecretNotifications();
+  if (!shown) return null;
   return (
-    <AnimatePresence>
-      {shown && (
-        <Suspense key="outside-secrets" fallback={null}>
-          <OutsideSecretsSheet />
-        </Suspense>
-      )}
-    </AnimatePresence>
+    <Suspense fallback={null}>
+      <OutsideSecretsSheet />
+    </Suspense>
   );
 }
 
