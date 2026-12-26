@@ -122,6 +122,8 @@ export const markdownStyles = EditorView.theme({
   },
   '.cm-md-tableframe:hover .cm-md-table-copy, .cm-md-table-copy:focus-visible': {
     opacity: '1',
+    // Not for a pointer only passing over the table.
+    transitionDelay: '300ms',
   },
   '.cm-md-table-copy:hover': {
     color: 'var(--text)',

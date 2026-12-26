@@ -8,7 +8,7 @@ import { StatusText } from '../ui/StatusText';
 import { docImages } from './docImages';
 import { DocOutline } from './DocOutline';
 import { DOC_FONT_CLASS, DOC_WIDTH_CLASS, useDocPreferences } from './docPreferences';
-import { useDocState, type DocCopy, type DocSession } from './docSession';
+import { namedAs, useDocState, type DocCopy, type DocSession } from './docSession';
 import { DocSelectionBar, DocToolbar } from './DocToolbar';
 import { selectionTip } from './selectionTip';
 
@@ -51,6 +51,7 @@ export function DocPage({
   const [showsTheirs, setShowsTheirs] = useState(false);
   const theirs = showsTheirs ? doc.theirs : null;
   const other = theirs ?? earlier;
+  const isBlank = doc.editable && !doc.text && doc.title === namedAs('');
 
   return (
     <div
@@ -61,41 +62,7 @@ export function DocPage({
         void session.flush();
       }}
     >
-      {doc.theirs && (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-elevated px-3 py-2"
-        >
-          <span className="text-body text-primary">
-            This doc was changed elsewhere while you edited it.
-          </span>
-          <div className="flex items-center gap-2">
-            <SegmentedControl
-              label="Version shown"
-              size="sm"
-              options={[
-                { value: 'mine', label: 'Yours' },
-                { value: 'theirs', label: 'Theirs' },
-              ]}
-              value={theirs ? 'theirs' : 'mine'}
-              onChange={(shown) => {
-                setShowsTheirs(shown === 'theirs');
-              }}
-            />
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                if (theirs) session.takeTheirs();
-                else session.keepMine();
-                setShowsTheirs(false);
-              }}
-            >
-              {theirs ? 'Keep theirs' : 'Keep yours'}
-            </Button>
-          </div>
-        </div>
-      )}
+      <DocConflict session={session} showsTheirs={theirs !== null} onShowTheirs={setShowsTheirs} />
       <div className="relative min-h-0 flex-1">
         {other && (
           <div className={SCROLLER_CLASS}>
@@ -132,6 +99,11 @@ export function DocPage({
                 placeholder="Title"
                 maxLength={160}
                 readOnly={!doc.editable}
+                // A doc just made is named first.
+                autoFocus={isBlank}
+                onFocus={(event) => {
+                  if (isBlank) event.target.select();
+                }}
                 onChange={(event) => {
                   session.edit({ title: event.target.value });
                 }}
@@ -174,6 +146,54 @@ export function DocPage({
         </div>
       </div>
       {selectionHost && createPortal(<DocSelectionBar editorRef={editorRef} />, selectionHost)}
+    </div>
+  );
+}
+
+/** Asks which copy to keep once a newer one was saved over the one being edited. */
+export function DocConflict({
+  session,
+  showsTheirs,
+  onShowTheirs,
+}: {
+  session: DocSession;
+  showsTheirs: boolean;
+  onShowTheirs: (shown: boolean) => void;
+}) {
+  if (!useDocState(session).theirs) return null;
+  return (
+    <div
+      role="alert"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-elevated px-3 py-2"
+    >
+      <span className="text-body text-primary">
+        This was changed elsewhere while you edited it.
+      </span>
+      <div className="flex items-center gap-2">
+        <SegmentedControl
+          label="Version shown"
+          size="sm"
+          options={[
+            { value: 'mine', label: 'Yours' },
+            { value: 'theirs', label: 'Theirs' },
+          ]}
+          value={showsTheirs ? 'theirs' : 'mine'}
+          onChange={(shown) => {
+            onShowTheirs(shown === 'theirs');
+          }}
+        />
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => {
+            if (showsTheirs) session.takeTheirs();
+            else session.keepMine();
+            onShowTheirs(false);
+          }}
+        >
+          {showsTheirs ? 'Keep theirs' : 'Keep yours'}
+        </Button>
+      </div>
     </div>
   );
 }
