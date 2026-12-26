@@ -2,7 +2,12 @@ import { comparablePath } from '../../../lib/pathComparison';
 import { workspaceName } from '../../../lib/workspaces';
 import { prKind } from '../../../lib/github';
 import { hasMergeConflicts } from './prMeta';
-import type { InboxPullRequest, PrInboxTab } from './prInbox';
+import {
+  filterPullRequests,
+  searchPullRequests,
+  type InboxPullRequest,
+  type PrInboxTab,
+} from './prInbox';
 import type { InboxRepoError } from './prListState';
 import { prPriorityTier, sortInboxPullRequests } from './prPriority';
 
@@ -159,6 +164,22 @@ export function sortBoardPullRequests(
   return [...prs].sort(
     (left, right) => right.additions + right.deletions - (left.additions + left.deletions),
   );
+}
+
+// The list exactly as the board shows it; the previous/next queue in a pull
+// request follows the same order.
+export function boardPullRequests(
+  prs: InboxPullRequest[],
+  { tab, query, quickFilter, sort, repoScope }: PrBoardState,
+  viewerLogin: string | null,
+  backlogIds: ReadonlySet<string>,
+): InboxPullRequest[] {
+  const scoped = repoScope
+    ? prs.filter((pr) => comparablePath(pr.cwd) === comparablePath(repoScope))
+    : prs;
+  const inTab = filterPullRequests(scoped, tab, viewerLogin, backlogIds);
+  const filtered = applyQuickFilter(inTab, quickFilter, viewerLogin);
+  return searchPullRequests(sortBoardPullRequests(filtered, sort, viewerLogin), query);
 }
 
 const GROUP_META: Record<PrStatusGroup['id'], { label: string; dotClass: string }> = {
