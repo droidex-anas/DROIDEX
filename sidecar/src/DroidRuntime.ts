@@ -77,6 +77,7 @@ import {
 } from './DroidRuntimeSession.js';
 import type { SteerOutcome } from './providers/session.js';
 
+const EXIT_AFTER_DISCONNECT_MS = 250;
 const ignoreError = (): void => undefined;
 
 export interface RuntimeHandlers {
@@ -492,9 +493,13 @@ class DaemonHost {
 
   private readonly handleDisconnected = (code: number, reason: string, final: boolean) => {
     if (!final || this.closed) return;
-    this.handleCrash(
-      new Error(`Droid daemon disconnected (${String(code)}): ${reason || 'closed'}`),
-    );
+    // A daemon that died closes its channel a moment before its exit arrives, and
+    // only the exit carries the reason, so give it that moment.
+    setTimeout(() => {
+      this.handleCrash(
+        new Error(`Droid daemon disconnected (${String(code)}): ${reason || 'closed'}`),
+      );
+    }, EXIT_AFTER_DISCONNECT_MS);
   };
 
   private readonly handleNotification = ({
