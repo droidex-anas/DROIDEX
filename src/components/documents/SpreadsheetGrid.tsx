@@ -1,13 +1,16 @@
 // Unified A1 interactive spreadsheet grid shared across Library SheetStudioView
 // (editable) and right-sidebar CSV/TSV/XLSX FilePreviewPane (read-only).
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { CircleCheckFilled, Copy, Plus } from '@droidex/icons';
 import {
   cellAddress,
   columnIndexToLetter,
   evaluateCellDisplay,
 } from '../../features/library/sheetEngine';
+import { useStoreSelector } from '../../hooks/useStore';
+import { uiSizePx } from '../../lib/theme';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { useEscapeLayer } from '../ui/useEscapeLayer';
@@ -22,6 +25,8 @@ interface SpreadsheetGridProps {
   bottomPadding?: boolean;
 }
 
+const VIRTUAL_OVERSCAN = 8;
+
 export function SpreadsheetGrid({
   grid,
   readOnly = false,
@@ -35,8 +40,13 @@ export function SpreadsheetGrid({
   const editing = cellOpen && !readOnly;
   const [copiedCell, setCopiedCell] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
+  const headerRowRef = useRef<HTMLTableRowElement>(null);
   const cellInputRef = useRef<HTMLInputElement>(null);
   const valueBeforeEditRef = useRef('');
+
+  const spacing = useStoreSelector((state) => state.theme.spacing);
+  const rowHeight = uiSizePx('control-md', spacing);
+  const headerHeight = uiSizePx('control-sm', spacing);
 
   // An open cell's input goes away with the focus, and the next keys belong to the grid.
   const closeCell = () => {
@@ -76,6 +86,38 @@ export function SpreadsheetGrid({
   const activeValue = grid[safeRow]?.[safeCol] ?? '';
   const activeDisplay = displayGrid[safeRow]?.[safeCol] ?? '';
 
+  const virtualizer = useVirtualizer({
+    count: rowCount,
+    getScrollElement: () => gridRef.current,
+    estimateSize: () => rowHeight,
+    overscan: VIRTUAL_OVERSCAN,
+    scrollMargin: headerHeight,
+    scrollPaddingStart: headerHeight,
+    scrollPaddingEnd: 4,
+    // Paint visible rows on the first frame, before the scroller is measured.
+    initialRect: { width: 0, height: rowHeight * 24 },
+    // Keep the editing row mounted even if the user scrolls it out of the viewport,
+    // so the active input retains its text and focus.
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (!editing || safeRow < 0 || safeRow >= rowCount || indexes.includes(safeRow)) {
+        return indexes;
+      }
+      return [...indexes, safeRow].sort((a, b) => a - b);
+    },
+  });
+
+  const prevSizesRef = useRef({ rowHeight, headerHeight });
+  useEffect(() => {
+    if (
+      prevSizesRef.current.rowHeight !== rowHeight ||
+      prevSizesRef.current.headerHeight !== headerHeight
+    ) {
+      prevSizesRef.current = { rowHeight, headerHeight };
+      virtualizer.measure();
+    }
+  }, [rowHeight, headerHeight, virtualizer]);
+
   useEscapeLayer(editing, () => {
     if (activeValue !== valueBeforeEditRef.current)
       onCellChange?.(safeRow, safeCol, valueBeforeEditRef.current);
@@ -88,12 +130,35 @@ export function SpreadsheetGrid({
     }
   }, [editing, safeRow, safeCol]);
 
+  const scrollCellIntoView = (row: number, col: number) => {
+    virtualizer.scrollToIndex(row, { align: 'auto' });
+
+    const scroller = gridRef.current;
+    const headerRow = headerRowRef.current;
+    if (!scroller || !headerRow) return;
+    const cornerTh = headerRow.children[0];
+    const colTh = headerRow.children[col + 1];
+    if (!(cornerTh instanceof HTMLElement) || !(colTh instanceof HTMLElement)) return;
+
+    const stickyWidth = cornerTh.offsetWidth;
+    const cellLeft = colTh.offsetLeft;
+    const cellRight = cellLeft + colTh.offsetWidth;
+    const visibleLeft = scroller.scrollLeft + stickyWidth;
+    const visibleRight = scroller.scrollLeft + scroller.clientWidth;
+
+    if (cellLeft < visibleLeft) {
+      scroller.scrollLeft = Math.max(0, cellLeft - stickyWidth);
+    } else if (cellRight > visibleRight) {
+      scroller.scrollLeft = cellRight - scroller.clientWidth;
+    }
+  };
+
   const moveSelection = (dRow: number, dCol: number) => {
     closeCell();
-    setSelected({
-      row: Math.max(0, Math.min(Math.max(0, rowCount - 1), safeRow + dRow)),
-      col: Math.max(0, Math.min(Math.max(0, colCount - 1), safeCol + dCol)),
-    });
+    const nextRow = Math.max(0, Math.min(Math.max(0, rowCount - 1), safeRow + dRow));
+    const nextCol = Math.max(0, Math.min(Math.max(0, colCount - 1), safeCol + dCol));
+    setSelected({ row: nextRow, col: nextCol });
+    scrollCellIntoView(nextRow, nextCol);
   };
 
   const copyActiveCell = () => {
@@ -168,6 +233,17 @@ export function SpreadsheetGrid({
     );
   }
 
+  const hasAddCol = !readOnly && Boolean(onAddCol);
+  const hasAddRow = !readOnly && Boolean(onAddRow);
+  const totalCols = colCount + 1 + (hasAddCol ? 1 : 0);
+  const ariaRowCount = rowCount + 1 + (hasAddRow ? 1 : 0);
+  const virtualItems = virtualizer.getVirtualItems();
+  const topSpacerHeight = virtualItems.length > 0 ? virtualItems[0].index * rowHeight : 0;
+  const bottomSpacerHeight =
+    virtualItems.length > 0
+      ? Math.max(0, rowCount - 1 - virtualItems[virtualItems.length - 1].index) * rowHeight
+      : 0;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       {/* Formula / Cell inspector bar */}
@@ -227,16 +303,20 @@ export function SpreadsheetGrid({
         tabIndex={0}
         onKeyDown={handleGridKeyDown}
       >
-        <table className="w-full table-fixed" style={{ borderCollapse: 'collapse' }}>
+        <table
+          aria-rowcount={ariaRowCount}
+          className="w-full table-fixed"
+          style={{ borderCollapse: 'collapse' }}
+        >
           <colgroup>
             <col className="w-11" />
             {Array.from({ length: colCount }, (_, colIndex) => (
               <col key={colIndex} className="min-w-28 w-36" />
             ))}
-            {!readOnly && onAddCol && <col className="w-10" />}
+            {hasAddCol && <col className="w-10" />}
           </colgroup>
           <thead className="sticky top-0 z-10 select-none bg-surface">
-            <tr className="divide-x divide-divider">
+            <tr ref={headerRowRef} aria-rowindex={1} className="divide-x divide-divider">
               <th className="h-control-sm bg-surface text-center text-caption font-medium text-muted" />
               {Array.from({ length: colCount }, (_, colIndex) => (
                 <th
@@ -249,7 +329,7 @@ export function SpreadsheetGrid({
                   {columnIndexToLetter(colIndex)}
                 </th>
               ))}
-              {!readOnly && onAddCol && (
+              {hasAddCol && (
                 <th className="h-control-sm bg-surface p-0 text-center">
                   <Tooltip label="Add column" placement="bottom">
                     <button
@@ -266,92 +346,130 @@ export function SpreadsheetGrid({
             </tr>
           </thead>
           <tbody className="divide-y divide-divider">
-            {grid.map((row, rowIndex) => (
-              <tr key={rowIndex} className="divide-x divide-divider">
+            {topSpacerHeight > 0 && (
+              <tr key="spacer-top" aria-hidden="true">
                 <td
-                  className={cn(
-                    'sticky left-0 z-0 h-control-md select-none bg-surface px-2 text-right font-mono text-caption tabular-nums text-muted',
-                    safeRow === rowIndex && 'bg-active/60 text-primary',
-                  )}
-                >
-                  {rowIndex + 1}
-                </td>
-                {Array.from({ length: colCount }, (_, colIndex) => {
-                  const raw = row[colIndex] ?? '';
-                  const isSelected = safeRow === rowIndex && safeCol === colIndex;
-                  const isEditingCell = isSelected && editing;
-                  const display = displayGrid[rowIndex]?.[colIndex] ?? '';
-                  const isNumeric = display !== '' && !Number.isNaN(Number(display));
+                  colSpan={totalCols}
+                  className="border-0 p-0"
+                  style={{ height: topSpacerHeight }}
+                />
+              </tr>
+            )}
+            {virtualItems.map((virtualRow, listIndex) => {
+              const rowIndex = virtualRow.index;
+              const row = grid[rowIndex];
+              const prevRowIndex = listIndex > 0 ? virtualItems[listIndex - 1].index : rowIndex - 1;
+              const gapRows = rowIndex - prevRowIndex - 1;
 
-                  return (
+              return (
+                <Fragment key={rowIndex}>
+                  {gapRows > 0 && (
+                    <tr aria-hidden="true">
+                      <td
+                        colSpan={totalCols}
+                        className="border-0 p-0"
+                        style={{ height: gapRows * rowHeight }}
+                      />
+                    </tr>
+                  )}
+                  <tr aria-rowindex={rowIndex + 2} className="divide-x divide-divider">
                     <td
-                      key={colIndex}
-                      style={
-                        isSelected ? { boxShadow: 'inset 0 0 0 1.5px var(--accent)' } : undefined
-                      }
-                      onClick={() => {
-                        if (!isSelected) {
-                          setSelected({ row: rowIndex, col: colIndex });
-                          setEditing(false);
-                        }
-                      }}
-                      onDoubleClick={() => {
-                        if (readOnly) return;
-                        setSelected({ row: rowIndex, col: colIndex });
-                        setEditing(true);
-                      }}
                       className={cn(
-                        'h-control-md cursor-cell select-text px-2.5 text-body text-primary transition-colors',
-                        rowIndex === 0 && 'bg-elevated/40 text-body-strong',
-                        isSelected && 'bg-active/60',
-                        isNumeric && 'tabular-nums',
-                        isNumeric && rowIndex > 0 ? 'text-right' : 'text-left',
+                        'sticky left-0 z-0 h-control-md select-none bg-surface px-2 text-right font-mono text-caption tabular-nums text-muted',
+                        safeRow === rowIndex && 'bg-active/60 text-primary',
                       )}
                     >
-                      {isEditingCell ? (
-                        <input
-                          ref={cellInputRef}
-                          type="text"
-                          value={raw}
-                          onFocus={() => {
-                            valueBeforeEditRef.current = raw;
-                          }}
-                          onChange={(event) => {
-                            onCellChange?.(rowIndex, colIndex, event.target.value);
-                          }}
-                          onBlur={() => {
-                            setEditing(false);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault();
-                              moveSelection(1, 0);
-                            } else if (event.key === 'Tab') {
-                              if (!event.shiftKey && colIndex < colCount - 1) {
-                                event.preventDefault();
-                                moveSelection(0, 1);
-                              } else if (event.shiftKey && colIndex > 0) {
-                                event.preventDefault();
-                                moveSelection(0, -1);
-                              } else {
-                                setEditing(false);
-                              }
+                      {rowIndex + 1}
+                    </td>
+                    {Array.from({ length: colCount }, (_, colIndex) => {
+                      const raw = row[colIndex] ?? '';
+                      const isSelected = safeRow === rowIndex && safeCol === colIndex;
+                      const isEditingCell = isSelected && editing;
+                      const display = displayGrid[rowIndex]?.[colIndex] ?? '';
+                      const isNumeric = display !== '' && !Number.isNaN(Number(display));
+
+                      return (
+                        <td
+                          key={colIndex}
+                          style={
+                            isSelected
+                              ? { boxShadow: 'inset 0 0 0 1.5px var(--accent)' }
+                              : undefined
+                          }
+                          onClick={() => {
+                            if (!isSelected) {
+                              setSelected({ row: rowIndex, col: colIndex });
+                              setEditing(false);
                             }
                           }}
-                          className="size-full bg-transparent text-body text-primary focus:outline-none"
-                        />
-                      ) : (
-                        <span className="block truncate">{display}</span>
-                      )}
-                    </td>
-                  );
-                })}
-                {!readOnly && onAddCol && <td className="bg-bg" />}
+                          onDoubleClick={() => {
+                            if (readOnly) return;
+                            setSelected({ row: rowIndex, col: colIndex });
+                            setEditing(true);
+                          }}
+                          className={cn(
+                            'h-control-md cursor-cell select-text px-2.5 text-body text-primary transition-colors',
+                            rowIndex === 0 && 'bg-elevated/40 text-body-strong',
+                            isSelected && 'bg-active/60',
+                            isNumeric && 'tabular-nums',
+                            isNumeric && rowIndex > 0 ? 'text-right' : 'text-left',
+                          )}
+                        >
+                          {isEditingCell ? (
+                            <input
+                              ref={cellInputRef}
+                              type="text"
+                              value={raw}
+                              onFocus={() => {
+                                valueBeforeEditRef.current = raw;
+                              }}
+                              onChange={(event) => {
+                                onCellChange?.(rowIndex, colIndex, event.target.value);
+                              }}
+                              onBlur={() => {
+                                setEditing(false);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault();
+                                  moveSelection(1, 0);
+                                } else if (event.key === 'Tab') {
+                                  if (!event.shiftKey && colIndex < colCount - 1) {
+                                    event.preventDefault();
+                                    moveSelection(0, 1);
+                                  } else if (event.shiftKey && colIndex > 0) {
+                                    event.preventDefault();
+                                    moveSelection(0, -1);
+                                  } else {
+                                    setEditing(false);
+                                  }
+                                }
+                              }}
+                              className="size-full bg-transparent text-body text-primary focus:outline-none"
+                            />
+                          ) : (
+                            <span className="block truncate">{display}</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    {hasAddCol && <td className="bg-bg" />}
+                  </tr>
+                </Fragment>
+              );
+            })}
+            {bottomSpacerHeight > 0 && (
+              <tr key="spacer-bottom" aria-hidden="true">
+                <td
+                  colSpan={totalCols}
+                  className="border-0 p-0"
+                  style={{ height: bottomSpacerHeight }}
+                />
               </tr>
-            ))}
-            {!readOnly && onAddRow && (
-              <tr>
-                <td colSpan={colCount + 2} className="bg-bg px-3 py-2 text-left">
+            )}
+            {hasAddRow && (
+              <tr aria-rowindex={rowCount + 2}>
+                <td colSpan={totalCols} className="bg-bg px-3 py-2 text-left">
                   <Tooltip label="Append a new row" placement="right">
                     <Button variant="ghost" size="sm" icon={Plus} onClick={onAddRow}>
                       Add row
