@@ -40,11 +40,8 @@ export class ClaudeUsageUpdates {
     if (!previous) return;
     const tokens = (event.inputTokens ?? 0) + (event.outputTokens ?? 0);
     const previousTokens = Number(previous.input_tokens ?? 0) + Number(previous.output_tokens ?? 0);
-    if (
-      !isClaudeTerminalEvent(event) &&
-      (previous.claude_terminal === 1 || tokens <= previousTokens)
-    )
-      return;
+    const terminal = isClaudeTerminalEvent(event);
+    if (!terminal && (previous.claude_terminal === 1 || tokens <= previousTokens)) return;
     const values = [
       event.inputTokens,
       event.outputTokens,
@@ -59,7 +56,7 @@ export class ClaudeUsageUpdates {
       ...values,
       event.cacheWrite1hTokens ?? null,
       this.strings.internNullable(event.pricingVersion),
-      Number(isClaudeTerminalEvent(event)),
+      Number(terminal),
       Number(previous.id),
     );
     const deltas = SUM_COLUMNS.flatMap((column, index) => {

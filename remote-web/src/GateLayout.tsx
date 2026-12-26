@@ -9,12 +9,11 @@ import { readKnownProfile } from '../../src/features/profile/knownProfile';
 import { ProfileAvatar, profileSeed } from '../../src/features/profile/ProfileAvatar';
 import { RemoteScene, type RemoteSceneKind } from '../../src/features/remote/RemoteScene';
 import '../../src/components/ui/announcement.css';
+import { EASE_OUT } from '../../src/lib/motion';
 import { currentDeviceName } from './deviceName';
 import './gates.css';
 
 const SKY = { '--sky': 'var(--presence-teal)' } as CSSProperties;
-
-export const EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 /** The brand lockup at the top of every Remote and public profile screen. */
 export function GateHeader({ label, children }: { label: string; children?: ReactNode }) {

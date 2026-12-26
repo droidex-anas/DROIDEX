@@ -250,7 +250,7 @@ export function RemoteOnboarding({
       submit: () => void claim(),
     };
   } else if (step === 2) {
-    const problem = codeRejected ? 'That code didn’t match. Try the next one.' : error;
+    const problem = error || 'That code didn’t match. Try the next one.';
     form = (
       <div className="flex flex-col gap-1.5">
         <CodeField

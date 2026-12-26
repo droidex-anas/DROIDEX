@@ -361,7 +361,8 @@ export class RelayRoom {
   async webSocketMessage(socket: RelaySocket, raw: string | ArrayBuffer): Promise<void> {
     const peer = this.peers.get(socket);
     if (!peer) return;
-    if (typeof raw !== 'string' || raw.length > MAX_RELAY_FRAME_BYTES) {
+    const size = typeof raw === 'string' ? encoder.encode(raw).length : 0;
+    if (typeof raw !== 'string' || size > MAX_RELAY_FRAME_BYTES) {
       this.close(socket, 1009, 'Frame too large');
       return;
     }
@@ -372,7 +373,7 @@ export class RelayRoom {
       peer.bytes = 0;
     }
     peer.messages++;
-    peer.bytes += raw.length;
+    peer.bytes += size;
     const limits = peer.host ? HOST_LIMITS : peer.authorized ? BROWSER_LIMITS : WAITING_LIMITS;
     if (peer.messages > limits.framesPerSecond || peer.bytes > limits.bytesPerSecond) {
       this.close(socket, 1008, 'Rate limit');

@@ -83,10 +83,7 @@ export async function ingestDroidSettingsFile(
     const replaceHistory = cursor !== null && previous === null;
     const mode = previous?.mode ?? (observation.byModel ? 'byModel' : 'total');
     const counters: [string, UsageTokenCounts][] = [];
-    if (mode === 'byModel') {
-      if (!observation.byModel) {
-        return { kind: 'processed', discovered: false, insertedEvents: 0 };
-      }
+    if (mode === 'byModel' && observation.byModel) {
       for (const [model, value] of Object.entries(observation.byModel)) {
         const counts = object(value);
         if (!counts || !boundedText(model, 160)) {
@@ -95,9 +92,11 @@ export async function ingestDroidSettingsFile(
         counters.push([model, normalizeCounts(droidRawCounts(counts))]);
       }
       counters.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-    } else {
+    } else if (mode === 'total') {
       counters.push(['total', observation.totals]);
     }
+    // A byModel file caught mid-rewrite without its breakdown commits an
+    // empty batch, so the cursor advances instead of re-reading forever.
     const contentHash = hash(
       JSON.stringify([mode === 'total' ? observation.model : null, counters]),
     );

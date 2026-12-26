@@ -48,6 +48,11 @@ function subscribeSharedPublication(listener: () => void): () => void {
   };
 }
 
+/** True once a lookup has answered that this username has no publication. */
+export function sharedPublicationAbsent(username: string): boolean {
+  return sharedPublication.username === username && sharedPublication.publication === null;
+}
+
 /** The settled manual-mutation revision, or null while one is in flight. */
 export function manualPublicationRevision(): number | null {
   return manualMutations.inFlight > 0 ? null : manualMutations.revision;

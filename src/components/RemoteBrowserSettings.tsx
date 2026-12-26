@@ -44,6 +44,16 @@ export function RemoteBrowserSettings() {
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (!linkCopied) return;
+    const timer = window.setTimeout(() => {
+      setLinkCopied(false);
+    }, 1200);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [linkCopied]);
+
+  useEffect(() => {
     if (!controls) return;
     let disposed = false;
     void controls.notifications().then(

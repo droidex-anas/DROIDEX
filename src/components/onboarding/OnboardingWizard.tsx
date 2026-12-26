@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -38,6 +39,18 @@ import { SetupScene } from './SetupScene';
 import { StepHeader } from './StepHeader';
 import { recheckAgents, useAgentSetup } from './useAgentSetup';
 import { Welcome } from './Welcome';
+
+// .ob-stage hides below 960px (onboarding.css); the films don't mount there.
+// Lazily created: matchMedia does not exist in every test environment.
+let stageQueryList: MediaQueryList | undefined;
+const stageQuery = () => (stageQueryList ??= window.matchMedia('(min-width: 960px)'));
+const subscribeStage = (onChange: () => void) => {
+  const media = stageQuery();
+  media.addEventListener('change', onChange);
+  return () => {
+    media.removeEventListener('change', onChange);
+  };
+};
 import './onboarding.css';
 
 const ORDER: readonly FlowStep[] = ['welcome', 'agents', 'defaults', 'remote'];
@@ -97,6 +110,7 @@ export default function OnboardingWizard({
   onComplete: () => void;
 }) {
   const { statuses, runs, install, clearRun } = useAgentSetup(controller);
+  const stageShown = useSyncExternalStore(subscribeStage, () => stageQuery().matches);
   const draftProvider = useStoreSelector((state) => state.draftProvider);
   const dispatch = useStoreDispatch();
   const root = useRef<HTMLDivElement>(null);
@@ -199,7 +213,7 @@ export default function OnboardingWizard({
       dispatch({ type: 'SET_DRAFT_PROVIDER', provider: draftAgent });
     }
     if (openRemote) {
-      dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Remote', step: 'claim-username' } });
+      dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Remote', start: true } });
     }
     onComplete();
   }
@@ -363,7 +377,7 @@ export default function OnboardingWizard({
         </div>
       </div>
       <div className="ob-stage">
-        <SetupScene step={step} agents={chosen} current={current} />
+        {stageShown && <SetupScene step={step} agents={chosen} current={current} />}
       </div>
     </div>
   );

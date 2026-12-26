@@ -384,7 +384,7 @@ export interface DroidexApi {
   /** A notification may have been opened; the handler reads it with `readPendingNotificationSession`. */
   onNotificationActivate: (handler: () => void) => () => void;
   readPendingNotificationSession: () => Promise<{ appSessionId: string } | null>;
-  ackNotificationActivate: (appSessionId: string) => Promise<{ ok: boolean }>;
+  ackNotificationActivate: (appSessionId: string) => Promise<void>;
   setApiKey: (key: string) => Promise<void>;
   listFiles: (dir: string) => Promise<string[]>;
   getPerformanceMetrics: () => Promise<DesktopPerformanceMetrics>;

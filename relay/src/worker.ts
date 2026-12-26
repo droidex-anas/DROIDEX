@@ -7,7 +7,7 @@ const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json
 export default {
   async fetch(request: Request, env: Environment): Promise<Response> {
     const origin = request.headers.get('Origin');
-    const allowed = env.WEB_ORIGIN.split(',');
+    const allowed = env.WEB_ORIGIN.split(',').map((origin) => origin.trim());
     const cors = {
       ...headers,
       'Access-Control-Allow-Origin': origin ?? allowed[0],

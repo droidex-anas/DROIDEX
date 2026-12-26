@@ -141,10 +141,7 @@ export function createRemoteDesktopApi(
         () => null,
       ),
     ackNotificationActivate: (appSessionId) =>
-      connection.call('ackNotificationActivate', [appSessionId]).then(
-        () => ({ ok: true }),
-        () => ({ ok: false }),
-      ),
+      connection.call('ackNotificationActivate', [appSessionId]).then(() => undefined),
 
     systemIdleTime: () => Promise.resolve(0),
     powerTier: () => Promise.resolve(powerTier()),

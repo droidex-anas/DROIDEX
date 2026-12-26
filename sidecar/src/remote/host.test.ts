@@ -559,8 +559,7 @@ test(
       },
     });
     const newcomer = await pair('newcomer');
-    const newcomerId = host.snapshot().pending.at(-1)?.detail.slice(7, 19);
-    assert.ok(newcomerId);
+    const newcomerId = await fingerprint(newcomer.identity.publicKey);
 
     // The approval write is in flight and held; the subscription's persist
     // queues behind it on the write chain and must serialize when it starts,
@@ -589,7 +588,7 @@ test(
     assert.ok(saved.length >= 2);
     const last = JSON.parse(saved.at(-1) ?? '{}') as { devices: { id: string }[] };
     assert.ok(
-      last.devices.some((device) => device.id.startsWith(newcomerId)),
+      last.devices.some((device) => device.id === newcomerId),
       'the last snapshot on disk carries the approved device',
     );
   },

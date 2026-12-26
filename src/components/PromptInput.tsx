@@ -2284,6 +2284,7 @@ export default function PromptInput({
     >
       {stopBesideSend && (
         <StopBesideSend
+          // The desktop Stop returns untaken steers to the draft; on touch the draft stays, so they drop.
           onStop={() => {
             if (activeSession)
               interruptVisibleSession(activeSession.appSessionId, targetChildSessionId);

@@ -56,7 +56,6 @@ async function mountWithNotifications(
       ackNotificationActivate: async (appSessionId: string) => {
         acks.push(appSessionId);
         if (main.pending?.appSessionId === appSessionId) main.pending = null;
-        return { ok: true };
       },
     },
   };

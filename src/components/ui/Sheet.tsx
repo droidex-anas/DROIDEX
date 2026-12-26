@@ -81,7 +81,6 @@ function SheetLayer({
   ...rest
 }: Omit<SheetProps, 'open'>) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const slideRef = useRef<HTMLDivElement>(null);
   // The slide is a CSS transition on a plain div: a tween composites while the
   // sheet's content still mounts, where a spring's per-frame JavaScript would
   // stall with it. It starts off-screen and is shown on the next frame.
@@ -172,7 +171,6 @@ function SheetLayer({
       }}
     >
       <div
-        ref={slideRef}
         // Once in place it rides above the phone's keyboard; while it slides
         // in, a keyboard going away for it only lets it settle lower.
         data-keyboard-motion={entered ? 'avoid' : 'settle'}

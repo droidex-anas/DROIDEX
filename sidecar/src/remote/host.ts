@@ -448,7 +448,7 @@ export async function createRemoteHost(options: {
         return attention && remembered(peer) ? { appSessionId: attention.appSessionId } : null;
       case 'ackNotificationActivate':
         if (remembered(peer) && attention?.appSessionId === args[0]) attention = null;
-        return { ok: true };
+        return null;
     }
   }
   // A browser may change how its owner looks, never the username, which is
@@ -581,6 +581,7 @@ export async function createRemoteHost(options: {
     const known = away.get(deviceId);
     away.delete(deviceId);
     if (known) authorize(peer, known.device);
+    else send(peer, { type: 'locked' });
   }
   function authorize(peer: Peer, device: RemoteDevice): void {
     const tunnel = peer.tunnel;

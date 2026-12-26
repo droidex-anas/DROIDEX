@@ -5,6 +5,9 @@
 // Smooth out: anything that moves or opens.
 export const EASE_SMOOTH_OUT = [0.22, 1, 0.36, 1] as const;
 
+// The Remote gates' entrances.
+export const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+
 export const TRANSITION = {
   // Hover, colour and icon swaps.
   quick: { duration: 0.15, ease: 'easeOut' },

@@ -25,6 +25,7 @@ async function relayPost(url: string, body?: unknown): Promise<Response> {
     throw new Error(RELAY_UNREACHABLE);
   }
   if (response.status >= 500) throw new Error(RELAY_UNREACHABLE);
+  if (response.status === 429) throw new Error('The relay is busy. Wait a moment and try again.');
   return response;
 }
 

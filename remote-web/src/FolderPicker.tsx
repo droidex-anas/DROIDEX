@@ -16,7 +16,7 @@ import {
   KeyHint,
   Places,
 } from './FolderPickerParts';
-import { EASE_OUT } from './GateLayout';
+import { EASE_OUT } from '../../src/lib/motion';
 import './folderPicker.css';
 
 type ListDirectories = (path: string) => Promise<DirectoryListing>;

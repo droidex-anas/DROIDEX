@@ -266,10 +266,10 @@ indexing and every minute once all are ready. It asks nothing while the window i
 hidden and asks again as soon as it is shown. An unchanged snapshot does not
 render the page again.
 
-`getProfileUsage` is laptop-only and reads the authenticated local bridge.
-Trusted Remote devices cannot request this private aggregate over the encrypted
-Remote channel. Public profile viewers receive only the explicitly published
-allowlist described above.
+`getProfileUsage` reads the authenticated local bridge; a trusted Remote device
+receives the same aggregate-only snapshot over the encrypted Remote channel.
+Public profile viewers receive only the explicitly published allowlist described
+above.
 
 ## Recovery
 

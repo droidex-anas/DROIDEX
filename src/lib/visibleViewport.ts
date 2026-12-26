@@ -1,6 +1,6 @@
 import { isTextEntry } from '../components/ui/openingFocus';
 import { PHONE_QUERY, TOUCH_QUERY } from '../hooks/useViewportLayout';
-import { prefersReducedMotion } from './motion';
+import { SHEET_SLIDE, prefersReducedMotion } from './motion';
 
 // Browser bars collapsing move the visual viewport by less than this; an
 // on-screen keyboard covers more.
@@ -17,7 +17,7 @@ const STOPPED_MS = 100;
 
 // iOS moves its keyboard in about 250ms on a curve that starts fast and
 // settles long; what rides with the keyboard moves the same way.
-const KEYBOARD_MOTION = { duration: 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' } as const;
+const KEYBOARD_MOTION = { duration: 250, easing: SHEET_SLIDE.easeOpen } as const;
 // Reports closer together than this come from a keyboard reporting every
 // frame of its travel; following each in about two frames keeps up with it.
 const STREAM_GAP_MS = 50;

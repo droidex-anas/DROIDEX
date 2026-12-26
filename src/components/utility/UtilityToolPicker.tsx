@@ -72,14 +72,13 @@ export function UtilityToolList({
   onSelect: (tool: UtilityTool) => void;
 }) {
   return (
-    <div role="menu" aria-label="Utility tools" className="flex flex-col px-2 pb-3">
+    <div aria-label="Utility tools" className="flex flex-col px-2 pb-3">
       {tools.map((tool) => {
         const option = utilityToolOption(tool);
         const Icon = option.icon;
         return (
           <Row
             key={tool}
-            role="menuitem"
             icon={Icon ? <Icon className="size-icon-md" /> : null}
             label={
               <>

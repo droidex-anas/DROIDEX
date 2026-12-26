@@ -19,7 +19,7 @@ export default function RemoteAnnouncement({ onClose }: { onClose: () => void })
             onClose();
             dispatch({
               type: 'OPEN_SETTINGS',
-              request: { tab: 'Remote', step: 'claim-username' },
+              request: { tab: 'Remote', start: true },
             });
           }}
         >

@@ -7,14 +7,19 @@ import {
   encodeProfilePayload,
   verifyPublishedProfile,
 } from './profileShare';
-import { manualPublicationRevision, writeSharedPublication } from './useProfilePublication';
+import {
+  manualPublicationRevision,
+  sharedPublicationAbsent,
+  writeSharedPublication,
+} from './useProfilePublication';
 
 const FIRST_CHECK_DELAY_MS = 60_000;
 const REFRESH_INTERVAL_MS = 10 * 60_000;
 
 /**
  * While a profile is public, republishes it from this laptop when its lifetime
- * totals moved: shortly after launch, then at most every ten minutes.
+ * totals moved: shortly after launch, then at most every ten minutes. A check
+ * that finds nothing published stands down until the owner publishes.
  * Background failures are logged once and retried on the next check.
  */
 function useKeepPublicProfileCurrent() {
@@ -43,7 +48,14 @@ function useKeepPublicProfileCurrent() {
 
 async function republishIfStale(api: DroidexApi, isActive: () => boolean): Promise<void> {
   const { profile, pairingUrl } = await api.getRemoteState();
-  if (!pairingUrl || !HANDLE_PATTERN.test(profile.username)) return;
+  // Recorded by an earlier check or the page's own lookup: unpublished
+  // profiles have nothing to keep current until the owner publishes.
+  if (
+    !pairingUrl ||
+    !HANDLE_PATTERN.test(profile.username) ||
+    sharedPublicationAbsent(profile.username)
+  )
+    return;
   const usage = await api.getProfileUsage();
   if (usage.sync.status !== 'ready') return;
   // Read the publication after usage so the window before republishing stays short.
@@ -51,8 +63,12 @@ async function republishIfStale(api: DroidexApi, isActive: () => boolean): Promi
   if (revision === null) return;
   const stored = await api.getPublishedProfile();
   const published = stored && (await verifyPublishedProfile(stored, profile.username));
-  // Unpublished, or unverifiable: the Profile page surfaces that to the owner.
-  if (!published) return;
+  // Unpublished: record it so the next check stands down. Unverifiable is
+  // retried on the next interval, and the Profile page surfaces it to the owner.
+  if (!published) {
+    if (manualPublicationRevision() === revision) writeSharedPublication(profile.username, null);
+    return;
+  }
   if (
     published.profile.lifetimeTokens === usage.lifetimeTokens &&
     published.profile.sessions === usage.sessions

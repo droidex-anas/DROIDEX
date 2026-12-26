@@ -662,11 +662,6 @@
     }
   }
 
-  /* A generated image before it arrives: a fine dot grid on the card, with a
-     diagonal band drifting behind the same grid used as a mask, so the dots
-     brighten in a slow sweep. Transform-only, so it stays compositor-only
-     beside a streaming transcript. */
-
   /* Infinite status indicators must respect reduced-motion preferences. */
   @media (prefers-reduced-motion: reduce) {
     .caret-blink {
@@ -1881,16 +1876,5 @@
   }
   to {
     --fade-start: 0.75rem;
-  }
-}
-
-/* A landscape phone (the height clause of the phone query) is too short for
-   the taller touch rows: they keep desktop density so the drawer and lists
-   stay usable. The doubled class outspecifies the utility, which the build
-   emits after this file's own rules. */
-@media (hover: none) and (max-height: 500px) {
-  .phone\:py-3.phone\:py-3 {
-    padding-top: 0.5rem;
-    padding-bottom: 0.5rem;
   }
 }

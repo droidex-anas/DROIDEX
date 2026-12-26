@@ -739,7 +739,7 @@ const restoresNewChat =
 
 /** A Settings destination outside the normal navigation flow. */
 export type SettingsRequest =
-  | { tab: 'Remote'; step?: 'claim-username' }
+  | { tab: 'Remote'; start?: boolean }
   | { tab: 'Worktrees' }
   | { tab: 'MCP servers' }
   | { tab: 'Suggestions' }

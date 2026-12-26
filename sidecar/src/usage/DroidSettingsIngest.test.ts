@@ -242,7 +242,7 @@ test('Droid byModel bills each model separately and keeps its mode through missi
     discovered: false,
     insertedEvents: 0,
   });
-  assert.deepEqual(database.usageSourceCursor(sourcePath, 'droid-settings'), before);
+  assert.notDeepEqual(database.usageSourceCursor(sourcePath, 'droid-settings'), before);
   byModel['model-b'].inputTokens += 10;
   await writeSettings(source, { ...first, tokenUsage: { ...first.tokenUsage, byModel } });
   assert.deepEqual(await ingestDroidSettingsFile(database, root, source, 1_048_576, true), {

@@ -24,7 +24,7 @@ export class UsageSessionQueue {
       this.pending.clear();
       return Promise.resolve();
     }
-    for (const id of ids) this.add(id);
+    for (const id of ids) this.pending.add(id);
     this.flushRequested ||= flush || this.pending.size >= FLUSH_THRESHOLD;
     if (!this.flushRequested) return Promise.resolve();
     const operation = this.tail
@@ -56,9 +56,5 @@ export class UsageSessionQueue {
   /** Shutdown writes the backlog only into a running ledger; it never boots one for it. */
   flushIfStarted(): Promise<void> {
     return this.usage.started ? this.queue([], true) : Promise.resolve();
-  }
-
-  private add(id: string): void {
-    this.pending.add(id);
   }
 }

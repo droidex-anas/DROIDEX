@@ -2,7 +2,7 @@ import { TOUCH_QUERY } from '../../hooks/useViewportLayout';
 import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 
 const TEXT_ENTRY =
-  'input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
+  'input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, [contenteditable]:not([contenteditable="false"])';
 
 /** A field that raises the on-screen keyboard while it has focus. */
 export function isTextEntry(element: Element): boolean {

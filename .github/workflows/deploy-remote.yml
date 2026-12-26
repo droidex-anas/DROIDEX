@@ -77,4 +77,4 @@ jobs:
             echo '::warning::Set VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID in the remote-production environment to deploy the browser client.'
             exit 0
           fi
-          npm run remote:deploy -- --yes --token "$VERCEL_TOKEN"
+          npm run remote:deploy -- --yes

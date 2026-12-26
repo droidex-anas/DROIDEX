@@ -18,10 +18,9 @@ VITE_REMOTE_RELAY_URL=wss://your-relay.workers.dev npm run remote:build
 
 `npm run remote:preview` is the way to use a work in progress on a real phone. It
 serves the production build, rebuilds it when a file changes, and prints how to
-give it an address that stays the same. Put that address in **Settings → Remote →
-Self-host Remote** on the laptop and allow it in the relay's `WEB_ORIGIN`. The dev server sends hundreds of separate
-modules, which is slow through a tunnel, and a quick tunnel changes its address
-on every run, which makes each run a new browser that needs a new code.
+give it an HTTPS address that stays the same, so the phone stays paired between
+runs. The dev server sends hundreds of separate modules, which is slow through a
+tunnel.
 
 `npm run remote:deploy` publishes the client. A release does it by itself; see
 [releasing](../docs/releasing.md#4-the-phone-app).

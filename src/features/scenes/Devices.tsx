@@ -48,12 +48,10 @@ export function SceneScale({
 }
 
 export function SceneWindow({
-  title,
   className,
   style,
   children,
 }: {
-  title?: string;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
@@ -64,9 +62,6 @@ export function SceneWindow({
         <span className="scene-light" />
         <span className="scene-light" />
         <span className="scene-light" />
-        {title && (
-          <span className="absolute inset-x-0 text-center text-caption text-muted">{title}</span>
-        )}
       </div>
       <div className="relative min-h-0 flex-1">{children}</div>
     </div>

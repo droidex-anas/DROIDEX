@@ -18,8 +18,9 @@ account, VPN or inbound laptop port is required.
    its current code.
 4. When Remote is live, scan the pairing code with your other device, or open
    the pairing link there. Enter a fresh authenticator code in the browser,
-   then choose **Approve** in the card at the bottom right of the laptop window,
-   or in the same card on a phone or browser you paired earlier.
+   then **Allow** it in the dialog on the laptop, or in the same dialog on a
+   phone or browser you paired earlier. It also waits under **Settings → Remote
+   → Devices** with **Review**.
 
 The pairing link's fragment pins the laptop identity. A username alone shows a
 locked screen and asks for the laptop's pairing link. QR generation happens
@@ -46,11 +47,10 @@ browser clears its storage, scan the pairing link and approve it again.
 
 ### Approve from a trusted device
 
-When a new browser asks to pair, the approval card also appears on every
-browser the laptop remembers, at the bottom of the screen on a phone. Only a
-remembered device (1, 7 or 30 days) can approve or decline; a browser approved
-with **Ask every time** never sees the card, and the laptop refuses its
-decision. A waiting browser can never approve itself: until it is approved, the
+When a new browser asks to pair, the same dialog also opens on every browser
+the laptop remembers. Only a remembered device (1, 7 or 30 days) can allow or
+deny; a browser approved with **Ask every time** never sees it, and the laptop
+refuses its decision. A waiting browser can never approve itself: until it is approved, the
 laptop accepts nothing from it but its code. Trust is transitive: a device you
 approve from your phone with a remembered trust duration can approve others in
 turn, so keep trust durations short if you lend a device out, and revoke from

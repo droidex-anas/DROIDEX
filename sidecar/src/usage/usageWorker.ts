@@ -305,7 +305,7 @@ async function drainDroid(): Promise<void> {
       const wakeAtStart = droidWakeGeneration;
       const passStartedAt = performance.now();
       result = await droidPass();
-      more = result.backlog || droidWasWoken(wakeAtStart);
+      more = result.backlog || wakeAtStart !== droidWakeGeneration;
       if (more && !closed) {
         sourceState.droid = 'indexing';
         await rest(restAfterPass(passStartedAt));
@@ -325,10 +325,6 @@ function wakeDroid(): void {
   if (closed) return;
   droidWakeGeneration += 1;
   startDroidDrain();
-}
-
-function droidWasWoken(generation: number): boolean {
-  return generation !== droidWakeGeneration;
 }
 
 async function reconcileDroid(): Promise<DroidSettingsReconcileResult> {

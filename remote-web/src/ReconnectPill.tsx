@@ -1,7 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { CircleAlert, Spinner } from '@droidex/icons';
 import { Button } from '../../src/components/ui/Button';
-import { EASE_OUT } from './GateLayout';
+import { EASE_OUT } from '../../src/lib/motion';
 import './gates.css';
 
 // Brief drops (a phone waking, a network hop) recover before this, so they never show.

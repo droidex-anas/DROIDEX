@@ -28,8 +28,7 @@ export function RemoteSettings() {
   // confirm that it went live.
   const [arriving, setArriving] = useState(false);
   const deepLinked = useStoreSelector(
-    ({ settingsRequest }) =>
-      settingsRequest?.tab === 'Remote' && settingsRequest.step !== undefined,
+    ({ settingsRequest }) => settingsRequest?.tab === 'Remote' && settingsRequest.start === true,
   );
   const [started, setStarted] = useState(deepLinked);
   const header = (

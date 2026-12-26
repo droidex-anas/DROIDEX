@@ -11,12 +11,17 @@ export async function openPhoto(file: File): Promise<PickedPhoto> {
   const url = URL.createObjectURL(file);
   const image = new Image();
   image.src = url;
+  const fail = (): never => {
+    URL.revokeObjectURL(url);
+    throw new Error('This picture could not be opened. Choose a JPEG, PNG or WebP image.');
+  };
   try {
     await image.decode();
   } catch {
-    URL.revokeObjectURL(url);
-    throw new Error('This picture could not be opened. Choose a JPEG, PNG or WebP image.');
+    fail();
   }
+  // A dimensionless SVG decodes yet has no pixels to crop.
+  if (!image.naturalWidth || !image.naturalHeight) fail();
   return { image, url };
 }
 
