@@ -33,6 +33,7 @@ export function MessageField({
   label,
   placeholder,
   prediction,
+  onDismissPrediction,
   wordsAlone = false,
   above,
   field,
@@ -43,8 +44,9 @@ export function MessageField({
   draftId: string;
   label: string;
   placeholder: string;
-  /** What you might send next, in grey while the field is empty. Tab takes it. */
+  /** What you might send next, in grey while the field is empty. Tab takes it, Escape drops it. */
   prediction?: string;
+  onDismissPrediction?: () => void;
   /** Nothing goes along, so what you added waits for your next message. */
   wordsAlone?: boolean;
   /** What this goes with, over the words. */
@@ -96,6 +98,10 @@ export function MessageField({
       event.preventDefault();
       event.stopPropagation();
       appendToDraft(draftId, prediction);
+      return;
+    }
+    if (prediction && key === 'Escape' && !modified) {
+      onDismissPrediction?.();
       return;
     }
     if (key !== 'Enter' || shiftKey || isComposing) return;

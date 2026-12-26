@@ -654,6 +654,12 @@
 .bot-time {
   display: none;
 }
+/* Apart by as much as a finger's area reaches past each button (touch-target). */
+@media (hover: none) {
+  .bot-actions {
+    gap: 0.5rem;
+  }
+}
 @container bot-pane (min-width: 36rem) {
   .bot-measure,
   .bot-sheet {

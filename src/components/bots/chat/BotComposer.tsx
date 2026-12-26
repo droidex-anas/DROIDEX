@@ -81,9 +81,6 @@ export function BotComposer({
     if (met && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();
   }, [met, ready, touch]);
   useBotEscape(cancelReply, answering !== undefined);
-  useBotEscape(() => {
-    if (ownChat) dismissPrediction(ownChat);
-  }, prediction !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
   }, [replyTo]);
@@ -118,6 +115,9 @@ export function BotComposer({
         label={`Message ${name}`}
         placeholder={asked ? 'Your answer' : `Message ${name}`}
         prediction={prediction}
+        onDismissPrediction={() => {
+          if (ownChat) dismissPrediction(ownChat);
+        }}
         // An answer to a question is words alone.
         wordsAlone={asked}
         above={

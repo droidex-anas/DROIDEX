@@ -69,7 +69,7 @@ export function BubbleActions({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center transition-opacity duration-quick ease-out group-hover:opacity-100 has-[:focus-visible]:opacity-100',
+        'bot-actions flex shrink-0 items-center transition-opacity duration-quick ease-out group-hover:opacity-100 has-[:focus-visible]:opacity-100',
         from === 'you' && 'flex-row-reverse',
         !picking && 'can-hover:opacity-0',
       )}
