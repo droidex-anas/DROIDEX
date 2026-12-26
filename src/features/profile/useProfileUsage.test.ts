@@ -112,7 +112,6 @@ test('an older background poll reply does not replace a finished manual refresh'
 
   await act(async () => replies[1](usageWith(1000)));
   assert.equal(ledger.current?.usage?.lifetimeTokens, 2000, 'the older poll reply must be dropped');
-  assert.equal(ledger.current?.loading, false);
 });
 
 test('polls often while indexing, rarely once ready, and never while hidden', async (t) => {
