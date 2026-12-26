@@ -173,7 +173,7 @@ function KitDocument({
   const nav = useNavHidden();
   const showsNav = wide && !nav.isHidden;
   const duplicate = useDuplicate(view, appSessionId);
-  const saving = useSaveDraft(view.id);
+  const saving = useSaveDraft(view.id, draft);
   const isReviewing = useIsReviewing(view.id);
   const decision = useProposalDecision(view, onShow);
 
