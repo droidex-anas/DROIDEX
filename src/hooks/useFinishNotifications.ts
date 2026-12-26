@@ -73,7 +73,6 @@ export function openChat(
     if (project) dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
   } else {
     dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-    dispatch({ type: 'SELECT_CHILD', selection: null });
   }
   if (state.settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
 }

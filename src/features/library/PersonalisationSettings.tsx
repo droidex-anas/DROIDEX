@@ -229,7 +229,6 @@ export function PersonalisationSettings() {
             if (result.sessionId) {
               dispatch({ type: 'TOGGLE_SETTINGS' });
               dispatch({ type: 'SET_ACTIVE_SESSION', id: result.sessionId });
-              dispatch({ type: 'SELECT_CHILD', selection: null });
             }
           }}
           onClose={() => {

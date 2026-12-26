@@ -402,7 +402,6 @@ export function pruneRemovedSessionState(
     historyTurnOutline: pruneSessionRecord(state.historyTurnOutline, retainedSessionIds),
     sessionRestore: pruneSessionRecord(state.sessionRestore, retainedSessionIds),
     childHistory: pruneSessionRecord(state.childHistory, retainedSessionIds),
-    childAccess: pruneSessionRecord(state.childAccess, retainedSessionIds),
     childRuntime: pruneSessionRecord(state.childRuntime, retainedSessionIds),
     contextStats: {
       primary: pruneSessionRecord(state.contextStats.primary, retainedSessionIds),

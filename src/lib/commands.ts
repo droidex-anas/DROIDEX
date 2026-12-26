@@ -223,22 +223,6 @@ export const withdrawSteer = (
   });
 };
 
-export const sendToChild = (
-  parentAppSessionId: string,
-  childSessionId: string,
-  text: string,
-  responseFormat?: ResponseFormat,
-) => {
-  requireAgentWorkAvailable();
-  bridge.send({
-    type: 'child.send',
-    parentAppSessionId,
-    childSessionId,
-    text,
-    ...(responseFormat ? { responseFormat } : {}),
-  });
-};
-
 export const respondPermission = (
   appSessionId: string,
   requestId: string,
@@ -281,37 +265,6 @@ export const stopVoice = (input: CommandInput<'voice.stop'>) => {
 // event for the same chat.
 export const requestVoices = (input: CommandInput<'voice.voices'>) => {
   bridge.send({ type: 'voice.voices', ...input });
-};
-
-const interruptChild = (parentAppSessionId: string, childSessionId: string) => {
-  bridge.send({
-    type: 'child.interrupt',
-    parentAppSessionId,
-    childSessionId,
-  });
-};
-
-export const interruptVisibleSession = (
-  parentAppSessionId: string,
-  childSessionId?: string | null,
-) => {
-  if (childSessionId) {
-    interruptChild(parentAppSessionId, childSessionId);
-  } else {
-    interruptSession(parentAppSessionId);
-  }
-};
-
-let childOpenRequestCounter = 0;
-export const newChildOpenRequestId = () =>
-  `child-open-${Date.now().toString(36)}-${(childOpenRequestCounter++).toString(36)}`;
-
-export const openChild = (
-  parentAppSessionId: string,
-  childSessionId: string,
-  requestId: string,
-) => {
-  bridge.send({ type: 'child.open', parentAppSessionId, childSessionId, requestId });
 };
 
 export const stopAgentProcess = (appSessionId: string, pid: number, managedId?: string) => {
@@ -499,10 +452,6 @@ export const setBackgroundWork = (
     focusedAppSessionId,
     visibleAppSessionIds,
   });
-};
-
-export const updateChildSettings = (input: CommandInput<'child.updateSettings'>) => {
-  bridge.send({ type: 'child.updateSettings', ...input });
 };
 
 export const updateCompactionSettings = (input: CommandInput<'settings.compaction.update'>) => {

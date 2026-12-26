@@ -8,13 +8,7 @@ import {
   reasoningForModelSwitch,
 } from '../lib/reasoningEffort';
 import { displayedModelSettings, type PendingModelSettings } from '../lib/pendingModelSettings';
-import {
-  updateChildSettings,
-  updateSessionSettings,
-  listModels,
-  refreshProviders,
-} from '../lib/commands';
-import { planChildModelUpdate, type ExactChildSettingsTarget } from '../lib/exactChildSettings';
+import { updateSessionSettings, listModels, refreshProviders } from '../lib/commands';
 import { effectiveProvider } from '../features/providers/providerDraft';
 import {
   providerDefaultModel,
@@ -28,17 +22,15 @@ import { contextWindowForModel } from '../lib/contextWindow';
 
 /**
  * Everything a model picker popover needs from the store: the active harness's
- * catalog, the effective model/effort for its scope (chat session, draft, or
- * exact child), and the update paths for each. Presentation —
- * layout, search, rows, effort control — stays with the popover.
+ * catalog, the effective model/effort for its scope (chat session or draft),
+ * and the update paths for each. Presentation (layout, search, rows, effort
+ * control) stays with the popover.
  */
 export default function useModelPicker({
   appSessionId,
-  childTarget,
 }: {
   // The chat the picker's composer writes into; null while drafting one.
   appSessionId: string | null;
-  childTarget?: ExactChildSettingsTarget;
 }) {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector((current) => {
@@ -65,12 +57,10 @@ export default function useModelPicker({
       models: current.models,
     };
   }, shallowEqual);
-  const childMode = childTarget !== undefined;
 
   // A new chat's composer picks its harness here too. A chat keeps the harness
-  // it was created on, so once it exists there is none to pick; a child
-  // picker has no say in it either.
-  const showHarness = !childMode && state.activeSessionAppSessionId === undefined;
+  // it was created on, so once it exists there is none to pick.
+  const showHarness = state.activeSessionAppSessionId === undefined;
 
   // Opening the picker is explicit refresh intent. One round is enough; the
   // sidecar coalesces overlapping probes.
@@ -93,12 +83,6 @@ export default function useModelPicker({
     effModelId = state.activeSessionModelId;
     effReasoning = state.activeSessionReasoning;
   }
-  if (childTarget) {
-    effModelId = childTarget.modelId;
-    effReasoning = childTarget.reasoningEffort;
-  }
-  const childReady = childTarget?.readiness === 'ready';
-  const disabled = Boolean(childTarget && !childReady);
 
   const source = providerModelCatalog(state.provider, state.models, state.providerStatuses);
   const hasRealModels = source.length > 0;
@@ -123,17 +107,16 @@ export default function useModelPicker({
     [state.provider, state.providerStatuses, source],
   );
   // Saved ids remain authoritative even while the catalog omits their row.
-  const resolvedModelId =
-    childTarget || scopedAppSessionId
-      ? (catalogModel(source, effModelId)?.id ?? effModelId)
-      : providerModelSelection(state.provider, effModelId, source, state.providerStatuses);
+  const resolvedModelId = scopedAppSessionId
+    ? (catalogModel(source, effModelId)?.id ?? effModelId)
+    : providerModelSelection(state.provider, effModelId, source, state.providerStatuses);
   const selectedLabel = resolvedModelId
     ? (source.find((model) => model.id === resolvedModelId)?.displayName ?? resolvedModelId)
     : (defaultModel?.displayName ?? 'Default');
   const activeModel = resolvedModelId ? source.find((x) => x.id === resolvedModelId) : defaultModel;
   // With no model of its own the chat runs on its default, so the list marks that row.
   const selectedRowId = resolvedModelId ?? defaultModel?.id;
-  if (!childTarget && !scopedAppSessionId) effReasoning = draftEffortFor(activeModel, effReasoning);
+  if (!scopedAppSessionId) effReasoning = draftEffortFor(activeModel, effReasoning);
 
   const updateSession = useCallback(
     (appSessionId: string, settings: PendingModelSettings) => {
@@ -151,8 +134,6 @@ export default function useModelPicker({
     [dispatch, state.provider],
   );
 
-  // Fast mode belongs to the chat this composer writes into; the child
-  // picker never offers it.
   const { fastMode, setFastMode } = useFastMode(scopedAppSessionId);
   const { contextWindowTokens, setContextWindow } = useContextWindow(scopedAppSessionId);
 
@@ -173,24 +154,17 @@ export default function useModelPicker({
 
   const updateReasoning = useCallback(
     (reasoning: ReasoningEffort) => {
-      if (childTarget) return;
       if (scopedAppSessionId) {
         updateSession(scopedAppSessionId, { reasoningEffort: reasoning });
         return;
       }
       saveDefault({ modelId: cfg.modelId, reasoning });
     },
-    [cfg.modelId, childTarget, saveDefault, scopedAppSessionId, updateSession],
+    [cfg.modelId, saveDefault, scopedAppSessionId, updateSession],
   );
 
   const updateModel = useCallback(
     (modelId: string) => {
-      if (childTarget) {
-        const update = planChildModelUpdate(childTarget, modelId, effReasoning, source);
-        if (update) updateChildSettings(update);
-        return;
-      }
-
       // Snap only an explicit effort, as part of the same user-requested update.
       const next = source.find((x) => x.id === modelId);
       const reasoningEffort = reasoningForModelSwitch(next, effReasoning);
@@ -217,7 +191,6 @@ export default function useModelPicker({
     },
     [
       cfg.reasoning,
-      childTarget,
       contextWindowTokens,
       effReasoning,
       fastMode,
@@ -235,9 +208,6 @@ export default function useModelPicker({
     providerStatuses: state.providerStatuses,
     showHarness,
     selectHarness,
-    childMode,
-    childReady,
-    disabled,
     catalog: source,
     hasRealModels,
     showsReasoning,

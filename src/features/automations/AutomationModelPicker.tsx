@@ -236,7 +236,6 @@ export function AutomationModelPicker({
                 onSelectModel={selectModel}
                 onSelectReasoning={selectReasoning}
                 disabled={false}
-                reasoningLocked={false}
               />
             </div>
           </div>

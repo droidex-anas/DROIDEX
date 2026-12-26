@@ -97,7 +97,6 @@ export function SideChatHarnessPicker({
               onChange({ provider, modelId: model.id, reasoningEffort: effort });
             }}
             disabled={false}
-            reasoningLocked={false}
           />
         </div>
       </Popover>

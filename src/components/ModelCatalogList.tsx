@@ -20,7 +20,7 @@ export function effortsFor(model: ModelInfo | undefined, fallback?: ReasoningEff
   return effort === undefined ? [] : [effort];
 }
 
-export function stepEffort(
+function stepEffort(
   efforts: ReasoningEffort[],
   current: ReasoningEffort | undefined,
   delta: number,
@@ -59,7 +59,6 @@ function ModelCatalogList({
   onSelectModel,
   onSelectReasoning,
   disabled,
-  reasoningLocked,
   showReasoning = true,
 }: {
   models: ModelInfo[];
@@ -72,7 +71,6 @@ function ModelCatalogList({
   onSelectModel: (modelId: string) => void;
   onSelectReasoning: (reasoning: ReasoningEffort) => void;
   disabled: boolean;
-  reasoningLocked: boolean;
   /** False where the provider publishes no efforts, so no row offers one. */
   showReasoning?: boolean;
 }) {
@@ -84,7 +82,7 @@ function ModelCatalogList({
     if (effort) cur.onSelectReasoning(effort);
   }, []);
 
-  const rowProps = { pick, provider, disabled, reasoningLocked, showReasoning };
+  const rowProps = { pick, provider, disabled, showReasoning };
 
   return (
     <VirtualModelListbox
@@ -113,7 +111,6 @@ const ModelRow = memo(function ModelRow({
   pick,
   provider,
   disabled,
-  reasoningLocked,
   showReasoning,
 }: {
   model: ModelInfo;
@@ -123,7 +120,6 @@ const ModelRow = memo(function ModelRow({
   pick: Pick;
   provider: ProviderKind;
   disabled: boolean;
-  reasoningLocked: boolean;
   showReasoning: boolean;
 }) {
   const { id, displayName: label, costTier, costSummary } = model;
@@ -136,11 +132,10 @@ const ModelRow = memo(function ModelRow({
     ? (reasoning ?? model.defaultReasoningEffort)
     : (model.defaultReasoningEffort ?? efforts.at(-1));
   const current = shown === undefined ? -1 : efforts.indexOf(shown);
-  const canStep = efforts.length > 1 && !reasoningLocked;
+  const canStep = efforts.length > 1;
   // The one level with a state of its own: the active row's dots and word go
   // purple and the dots pick up the shimmer.
   const ultra = selected && shown === 'ultra';
-  const lockTitle = reasoningLocked ? 'Change the child model to adjust reasoning.' : undefined;
 
   const arrow = (delta: -1 | 1) => (
     <button
@@ -217,7 +212,7 @@ const ModelRow = memo(function ModelRow({
       {offersReasoning && (
         <>
           {arrow(-1)}
-          <span className="flex gap-1 shrink-0" title={lockTitle}>
+          <span className="flex gap-1 shrink-0">
             {efforts.map((effort, i) => {
               const filled = i <= current;
               return (
@@ -227,13 +222,13 @@ const ModelRow = memo(function ModelRow({
                   tabIndex={-1}
                   aria-label={`${label}: ${effort}`}
                   aria-pressed={effort === shown}
-                  disabled={disabled || reasoningLocked}
+                  disabled={disabled}
                   onClick={(e) => {
                     e.stopPropagation();
                     pick(id, effort);
                   }}
                   className={`h-2.5 w-2.5 rounded-xs ${dotFill(filled, selected, ultra)} ${
-                    disabled || reasoningLocked ? 'cursor-not-allowed' : ''
+                    disabled ? 'cursor-not-allowed' : ''
                   }`}
                   style={{
                     transition: 'background .2s, transform .25s cubic-bezier(.34,1.56,.64,1)',

@@ -179,7 +179,6 @@ export default function CommandPalette({
   const openChat = (appSessionId: string) => {
     close();
     dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-    dispatch({ type: 'SELECT_CHILD', selection: null });
   };
 
   const choose = (entry: Entry) => {

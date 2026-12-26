@@ -68,7 +68,6 @@ function RepairButton({
           return (
             generation.current === capturedGeneration &&
             current.activeAppSessionId === appSessionId &&
-            current.selectedChild?.parentAppSessionId !== appSessionId &&
             target.createdAt === session.createdAt &&
             !sessionIsLive(target) &&
             canRunAgents() &&

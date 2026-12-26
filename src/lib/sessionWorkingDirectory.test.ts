@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { GitWorktree } from '../types/vcs';
 import {
-  sessionWorkingDirectoryForSource,
+  sessionWorkingDirectory,
   workingDirectoryDuringDiscovery,
 } from './sessionWorkingDirectory';
 import { textEvent } from '../test/textEvent';
@@ -52,7 +52,7 @@ const proseMention = textEvent('1', { text: `I worked in ${linked}` });
 const writeFile = (id: string, file_path: string) =>
   tool(id, 'write_file', { file_path, content: 'export {}' });
 
-test('sessionWorkingDirectoryForSource follows registered worktree evidence from tool calls only', () => {
+test('sessionWorkingDirectory follows registered worktree evidence from tool calls only', () => {
   // [why, session cwd, transcript, registered worktrees, expected]
   const cases: Array<[string, string, TranscriptEvent[], GitWorktree[], string]> = [
     [
@@ -150,11 +150,11 @@ test('sessionWorkingDirectoryForSource follows registered worktree evidence from
     ],
   ];
   for (const [why, cwd, transcript, registered, expected] of cases) {
-    assert.equal(sessionWorkingDirectoryForSource(cwd, transcript, registered), expected, why);
+    assert.equal(sessionWorkingDirectory(cwd, transcript, registered), expected, why);
   }
 });
 
-test('scopes worktree evidence to the visible child session', () => {
+test('ignores worktree evidence from a child session', () => {
   const primary = tool('1', 'exec_command', { cwd: main, cmd: 'git status' });
   const child = {
     ...tool('2', 'exec_command', { cwd: linked, cmd: 'git status' }),
@@ -162,11 +162,7 @@ test('scopes worktree evidence to the visible child session', () => {
     role: 'worker' as const,
   };
 
-  assert.equal(
-    sessionWorkingDirectoryForSource(main, [primary, child], worktrees, 'worker-1'),
-    linked,
-  );
-  assert.equal(sessionWorkingDirectoryForSource(main, [primary, child], worktrees), main);
+  assert.equal(sessionWorkingDirectory(main, [primary, child], worktrees), main);
 });
 
 test('retains a migrated worktree until its discovery snapshot loads', () => {
@@ -184,26 +180,26 @@ test('cached inference stays exact across append, correction, prepend, reset, an
     tool('1', 'exec_command', { cwd: main, cmd: 'git status' }),
     ...filler,
   ]);
-  assert.equal(sessionWorkingDirectoryForSource(main, base, worktrees), main);
+  assert.equal(sessionWorkingDirectory(main, base, worktrees), main);
 
   const appended = replaceChunkedSequenceSuffix(base, base.length, [relativeEdit]);
-  assert.equal(sessionWorkingDirectoryForSource(main, appended, worktrees), main);
+  assert.equal(sessionWorkingDirectory(main, appended, worktrees), main);
 
   const corrected = replaceChunkedSequenceAt(
     appended,
     0,
     tool('1', 'exec_command', { cwd: linked, cmd: 'git status' }),
   );
-  assert.equal(sessionWorkingDirectoryForSource(main, corrected, worktrees), linked);
+  assert.equal(sessionWorkingDirectory(main, corrected, worktrees), linked);
 
   const reset = asChunkedSequence([relativeEdit]);
-  assert.equal(sessionWorkingDirectoryForSource(main, reset, worktrees), main);
+  assert.equal(sessionWorkingDirectory(main, reset, worktrees), main);
 
   const prepended = insertChunkedSequence(reset, 0, [
     tool('2', 'exec_command', { cwd: linked, cmd: 'git status' }),
   ]);
-  assert.equal(sessionWorkingDirectoryForSource(main, prepended, worktrees), linked);
+  assert.equal(sessionWorkingDirectory(main, prepended, worktrees), linked);
 
-  assert.equal(sessionWorkingDirectoryForSource(main, prepended, [worktrees[0]]), main);
-  assert.equal(sessionWorkingDirectoryForSource(main, prepended, worktrees), linked);
+  assert.equal(sessionWorkingDirectory(main, prepended, [worktrees[0]]), main);
+  assert.equal(sessionWorkingDirectory(main, prepended, worktrees), linked);
 });

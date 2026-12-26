@@ -117,13 +117,8 @@ function scanToolEvent(
   }
 }
 
-function scanCacheKey(
-  sourceSessionId: string | undefined,
-  sessionCwd: string,
-  registeredWorktrees: readonly GitWorktree[],
-): string {
+function scanCacheKey(sessionCwd: string, registeredWorktrees: readonly GitWorktree[]): string {
   return JSON.stringify([
-    sourceSessionId ?? null,
     sessionCwd,
     registeredWorktrees.map((worktree) => [worktree.path, worktree.bare]),
   ]);
@@ -157,11 +152,6 @@ function rememberChunkScanState(chunk: readonly unknown[], key: string, state: S
   states.set(key, state);
 }
 
-function scanIncludes(sourceSessionId: string | undefined): (event: TranscriptEvent) => boolean {
-  if (sourceSessionId) return (event) => event.sourceSessionId === sourceSessionId;
-  return (event) => event.role === 'primary';
-}
-
 function reusableScanStart(
   chunks: readonly (readonly TranscriptEvent[])[],
   settledChunkCount: number,
@@ -184,19 +174,17 @@ function reusableScanStart(
   return { startChunk, startIndex };
 }
 
-export function sessionWorkingDirectoryForSource(
+export function sessionWorkingDirectory(
   sessionCwd: string,
   transcript: readonly TranscriptEvent[],
   registeredWorktrees: readonly GitWorktree[],
-  sourceSessionId?: string,
 ): string {
-  const key = scanCacheKey(sourceSessionId, sessionCwd, registeredWorktrees);
+  const key = scanCacheKey(sessionCwd, registeredWorktrees);
   const exact = cachedScanResult(transcript, key);
   if (exact !== undefined) return exact;
   const worktrees = comparableWorktrees(registeredWorktrees);
   if (worktrees.length === 0) return sessionCwd;
 
-  const includes = scanIncludes(sourceSessionId);
   const scan = { workingDirectory: sessionCwd, latestToolCwd: sessionCwd };
   const chunks = chunkedSequenceChunks(transcript);
   const settledChunkCount = Math.max(0, chunks.length - 1);
@@ -207,7 +195,8 @@ export function sessionWorkingDirectoryForSource(
     const chunk = chunks[chunkIndex];
     for (const event of chunk) {
       eventIndex += 1;
-      if (event.kind === 'tool_call' && includes(event)) scanToolEvent(event, worktrees, scan);
+      if (event.kind === 'tool_call' && event.role === 'primary')
+        scanToolEvent(event, worktrees, scan);
     }
     if (chunkIndex < settledChunkCount) {
       rememberChunkScanState(chunk, key, {
@@ -222,16 +211,10 @@ export function sessionWorkingDirectoryForSource(
   return scan.workingDirectory;
 }
 
-export function worktreeDiscoveryRevision(
-  transcript: readonly TranscriptEvent[],
-  sourceSessionId?: string,
-): string {
+export function worktreeDiscoveryRevision(transcript: readonly TranscriptEvent[]): string {
   for (let index = transcript.length - 1; index >= 0; index--) {
     const event = transcript[index];
-    if (event.kind !== 'tool_result') continue;
-    if (sourceSessionId ? event.sourceSessionId === sourceSessionId : event.role === 'primary') {
-      return event.id;
-    }
+    if (event.kind === 'tool_result' && event.role === 'primary') return event.id;
   }
   return '';
 }

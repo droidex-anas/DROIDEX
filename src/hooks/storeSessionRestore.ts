@@ -26,7 +26,6 @@ import { withoutKey } from '../lib/records';
 import { withUpdatedTranscript } from '../lib/transcriptStoreMemory';
 import { estimateTranscriptCost } from '../lib/transcriptWindow';
 import {
-  isChildSelected,
   releaseInactiveChildTranscript,
   withChildHistory,
   withFailedChildHistory,
@@ -197,9 +196,7 @@ export function reduceSessionHistoryFailed<S extends SessionRestoreStore>(
       action.childSessionId,
       action.message,
     );
-    return isChildSelected(failed, action.appSessionId, action.childSessionId)
-      ? failed
-      : releaseInactiveChildTranscript(failed, action.appSessionId, action.childSessionId);
+    return releaseInactiveChildTranscript(failed, action.appSessionId, action.childSessionId);
   }
   const prev = state.sessionRestore[action.appSessionId];
   return {
@@ -288,12 +285,7 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
           },
         )
       : historyState;
-    const isSelected =
-      next.selectedChild?.parentAppSessionId === action.appSessionId &&
-      next.selectedChild.childSessionId === action.childSessionId;
-    return isSelected
-      ? next
-      : releaseInactiveChildTranscript(next, action.appSessionId, action.childSessionId);
+    return releaseInactiveChildTranscript(next, action.appSessionId, action.childSessionId);
   }
 
   if (action.mode === 'slice') {
