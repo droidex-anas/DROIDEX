@@ -435,6 +435,10 @@ export default function ChatView({
     requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
   }, [hasTurnOutline, hasUnloadedOutlineTurns, requestOlderHistory, requestOlderSlice]);
 
+  const scrollToRow = useCallback((rowId: string) => {
+    conversationListRef.current?.scrollToRow(rowId);
+  }, []);
+
   // Mid-turn but stopped on the user is not working, so the header drops its shimmer.
   const blockedOnUser = useStoreSelector(
     (current) =>
@@ -690,9 +694,7 @@ export default function ChatView({
             }
             olderHistoryError={hasTurnOutline ? olderSliceStatus === 'failed' : false}
             onLoadOlder={loadOlderForReach}
-            onScrollToRow={(rowId) => {
-              conversationListRef.current?.scrollToRow(rowId);
-            }}
+            onScrollToRow={scrollToRow}
             enabled={Boolean(activeSession && (transcript.length > 0 || feedItems.length > 0))}
             takesShortcuts={tile?.focused ?? true}
           >
