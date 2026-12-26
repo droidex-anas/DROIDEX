@@ -172,6 +172,8 @@ async function bundle(cwd, files) {
   return files.map((file) => join(outdir, file.replace(/\.ts$/, '.mjs')));
 }
 
+const namesReporter = (flags) => flags.some((flag) => flag.startsWith('--test-reporter='));
+
 let child;
 let stopped = false;
 
@@ -179,8 +181,7 @@ async function run({ suite, files }, nodeFlags) {
   let tests = files;
   const flags = ['--test', '--enable-source-maps', `--test-timeout=${FILE_TIMEOUT_MS}`];
   // Node prints TAP instead when the output is not a terminal, as in CI.
-  if (!nodeFlags.some((flag) => flag.startsWith('--test-reporter=')))
-    flags.push('--test-reporter=spec');
+  if (!namesReporter(nodeFlags)) flags.push('--test-reporter=spec');
   flags.push(...nodeFlags);
   if (suite.bundle !== false) {
     const entries = suite.preload ? [suite.preload, ...files] : files;
@@ -224,7 +225,8 @@ async function main() {
       );
     }
     groups.push(...groupBySuite(nearest));
-    nodeFlags.unshift('--test-concurrency=2', '--test-reporter=dot');
+    nodeFlags.unshift('--test-concurrency=2');
+    if (!namesReporter(nodeFlags)) nodeFlags.push('--test-reporter=dot');
   }
 
   const unknown = names.filter((name) => !SUITES[name] && groupBySuite([name]).length === 0);
