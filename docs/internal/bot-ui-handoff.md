@@ -291,7 +291,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 
 `snapshot.quota[]` is `{ login, pool?, state, usedPercent?, resetsAt?, observedAt? }`, with `state` `below`, `at-line`, `stale` (no current reading) or `unmetered`. Droid has two lines per account, `standard` and `core`.
 
-**Standing rules** (`snapshot.rules`, `updateRules`) are stored, and nothing applies them yet. Build no editor for them.
+**Standing rules** (`snapshot.rules`, the `bot.rules.update` command) are stored, and nothing applies them yet. Build no editor for them.
 
 ## 6. Live updates
 
