@@ -29,9 +29,11 @@ import {
 } from './proposalCardState';
 import {
   AUTOMATION_AUTONOMY_OPTIONS,
+  CHECKOUT_OPTIONS,
+  REPEAT_OPTIONS,
   changeOnceTimezone,
   formatSchedule,
-  supportedTimeZones,
+  timeZoneOptions,
   validateAutomationDraft,
   workspaceLabel,
 } from './schedule';
@@ -87,18 +89,6 @@ export function AutomationProposalCard({
   const scheduledAutomationId =
     state.kind === 'scheduled' ? (proposal?.automationId ?? null) : null;
   const validation = workingDraft ? validateAutomationDraft(workingDraft, models) : null;
-  const timeZones = useMemo(
-    () =>
-      supportedTimeZones().map((timezone) => ({
-        value: timezone,
-        label: timezone
-          .split('/')
-          .map((part) => part.replaceAll('_', ' '))
-          .join(' / '),
-        keywords: timezone,
-      })),
-    [],
-  );
 
   useEffect(() => {
     if (proposal || toolError) return;
@@ -234,14 +224,7 @@ export function AutomationProposalCard({
                   setInvalidInput(null);
                   updateSchedule(scheduleForKind(value, workingDraft.schedule));
                 }}
-                options={[
-                  { value: 'once', label: 'Once' },
-                  { value: 'hourly', label: 'Hourly' },
-                  { value: 'daily', label: 'Daily' },
-                  { value: 'weekdays', label: 'Weekdays' },
-                  { value: 'weekly', label: 'Weekly' },
-                  { value: 'cron', label: 'Custom schedule' },
-                ]}
+                options={REPEAT_OPTIONS}
               />
             </EditorRow>
             <ScheduleControls
@@ -257,7 +240,7 @@ export function AutomationProposalCard({
                 ariaLabel="Automation timezone"
                 searchable
                 width={340}
-                options={timeZones}
+                options={timeZoneOptions()}
                 onChange={updateTimezone}
               />
             </EditorRow>
@@ -314,18 +297,7 @@ export function AutomationProposalCard({
                 onChange={(value) => {
                   updateDraft({ executionMode: value === 'worktree' ? 'worktree' : 'local' });
                 }}
-                options={[
-                  {
-                    value: 'local',
-                    label: 'Current workspace',
-                    detail: 'Runs in the selected checkout',
-                  },
-                  {
-                    value: 'worktree',
-                    label: 'Isolated worktree',
-                    detail: 'Creates a clean detached checkout for the run',
-                  },
-                ]}
+                options={CHECKOUT_OPTIONS}
               />
             </EditorRow>
           </div>
