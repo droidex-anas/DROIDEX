@@ -44,6 +44,7 @@ function registerBrowserSignInsIpc({ ipcMain, assertRenderer, logins, profiles, 
     return signInImport.forget({ profile, site });
   });
   handle('browser-profiles', profiles.list);
+  handle('browser-profiles-keep-pages', profiles.keepPages);
   handle('browser-profiles-create', profiles.create);
   handle('browser-profiles-rename', profiles.rename);
   handle('browser-profiles-remove', profiles.remove);

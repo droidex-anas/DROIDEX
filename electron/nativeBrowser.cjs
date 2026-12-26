@@ -284,7 +284,10 @@ function createNativeBrowserManager(options) {
     const entry = nativeBrowsers.get(browserSessionId);
     if (!entry) return;
     const contents = liveContents(entry);
+    // The pane goes on showing it, so nothing else would say so again.
+    const { shown } = entry;
     releaseNativeBrowser(browserSessionId);
+    entry.shown = shown;
     contents?.close();
     entry.notes.push(
       `The user switched the browser to its “${profiles.nameOf(id)}” profile, which has other sign-ins.`,
@@ -513,6 +516,7 @@ function createNativeBrowserManager(options) {
     cookieStore: (profile) => options.session.fromPartition(profiles.partitionOf(profile)).cookies,
     profiles: {
       list: profiles.list,
+      keepPages: profiles.keepPages,
       create: profiles.create,
       rename: profiles.rename,
       use: useProfile,

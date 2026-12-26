@@ -44,10 +44,20 @@ test('deleting a profile puts its pages on the first one, which cannot be delete
   assert.throws(() => profiles.remove({ id: profiles.list().firstId }));
 });
 
-test('an unreadable file is not replaced by reading it', (t) => {
+test('a page from before profiles stays on the first one', (t) => {
+  const profiles = profilesIn(t).open();
+  const work = profiles.create({ name: 'Work' });
+  profiles.use({ browserSessionId: 'work-chat', id: work.id });
+
+  profiles.keepPages({ pages: ['old-chat', 'work-chat'] });
+  assert.equal(profiles.partitionOfPage('old-chat'), BASE);
+  assert.notEqual(profiles.partitionOfPage('work-chat'), BASE);
+});
+
+test('an unreadable file is kept when a page opens', (t) => {
   t.mock.method(console, 'error', () => {});
   const { filePath, open } = profilesIn(t);
   fs.writeFileSync(filePath, '{');
-  assert.equal(open().list().profiles.length, 1);
-  assert.equal(fs.readFileSync(filePath, 'utf8'), '{');
+  assert.equal(open().partitionOfPage('chat'), BASE);
+  assert.equal(fs.readFileSync(`${filePath}.unreadable`, 'utf8'), '{');
 });

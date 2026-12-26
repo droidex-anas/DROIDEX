@@ -622,6 +622,8 @@ export interface DroidexApi {
     /** Signs a profile out of a site by removing its cookies. */
     forget: (args: { profile: string; site: string }) => Promise<SignInResult>;
     profiles: () => Promise<SignInResult<BrowserProfiles>>;
+    /** Tells main of the pages saved here, so one from before profiles stays on the first. */
+    keepPages: (args: { pages: string[] }) => Promise<SignInResult>;
     createProfile: (args: { name: string }) => Promise<SignInResult<BrowserProfile>>;
     renameProfile: (args: { id: string; name: string }) => Promise<SignInResult>;
     /** Resolves with the pages that were on it, which have to be mounted again. */

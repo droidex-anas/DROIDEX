@@ -34,8 +34,11 @@ function createBrowserProfiles({ filePath, basePartition }) {
         pages: Object.fromEntries(Object.entries(pages).filter(([, id]) => known.has(id))),
       };
     } catch (error) {
-      if (error.code !== 'ENOENT')
+      if (error.code !== 'ENOENT') {
         console.error('[browser] profiles could not be read: %s', error.message);
+        // Kept aside: the next page opened would write over it.
+        fs.renameSync(filePath(), `${filePath()}.unreadable`);
+      }
       return { profiles: [FIRST], latest: FIRST.id, pages: {} };
     }
   }
@@ -45,7 +48,7 @@ function createBrowserProfiles({ filePath, basePartition }) {
     const next = { ...changed, pages };
     const temporary = `${filePath()}.tmp`;
     fs.mkdirSync(path.dirname(temporary), { recursive: true });
-    fs.writeFileSync(temporary, JSON.stringify(next), { mode: 0o600 });
+    fs.writeFileSync(temporary, JSON.stringify(next), { mode: 0o600, flush: true });
     fs.renameSync(temporary, filePath());
     state = next;
   }
@@ -76,6 +79,15 @@ function createBrowserProfiles({ filePath, basePartition }) {
     if (!pages[browserSessionId])
       save({ ...current(), pages: { ...pages, [browserSessionId]: latest } });
     return partitionOf(current().pages[browserSessionId]);
+  }
+
+  /** Pages from before there were profiles have the sign-ins of the first one. */
+  function keepPages({ pages: opened }) {
+    const { pages } = current();
+    const unknown = opened.filter((page) => !pages[page]);
+    if (!unknown.length) return;
+    const kept = Object.fromEntries(unknown.map((page) => [page, FIRST.id]));
+    save({ ...current(), pages: { ...kept, ...pages } });
   }
 
   function create({ name }) {
@@ -123,6 +135,7 @@ function createBrowserProfiles({ filePath, basePartition }) {
     nameOf: (id) => find(id).name,
     partitionOf,
     partitionOfPage,
+    keepPages,
     create,
     rename,
     remove,

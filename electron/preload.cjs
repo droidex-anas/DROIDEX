@@ -209,6 +209,7 @@ contextBridge.exposeInMainWorld('droidex', {
     signedIn: ({ profile }) => ipcRenderer.invoke('sign-ins-signed-in', { profile }),
     forget: ({ profile, site }) => ipcRenderer.invoke('sign-ins-forget', { profile, site }),
     profiles: () => ipcRenderer.invoke('browser-profiles'),
+    keepPages: ({ pages }) => ipcRenderer.invoke('browser-profiles-keep-pages', { pages }),
     createProfile: ({ name }) => ipcRenderer.invoke('browser-profiles-create', { name }),
     renameProfile: ({ id, name }) => ipcRenderer.invoke('browser-profiles-rename', { id, name }),
     removeProfile: ({ id }) => ipcRenderer.invoke('browser-profiles-remove', { id }),
