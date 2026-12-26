@@ -497,6 +497,13 @@ export async function createRemoteHost(options: {
         if (typeof id !== 'string' || typeof approved !== 'boolean')
           throw new Error('Invalid approval');
         const item = pending.get(id);
+        const devices = state.devices.filter(
+          (device) => device.expiresAt > Date.now() && device.id !== item?.device.id,
+        );
+        // Refused before the request is taken off the list, so it can still be
+        // approved once a device is revoked.
+        if (approved && item?.rememberDevice && devices.length >= 20)
+          throw new Error('Revoke a device before pairing another');
         pending.delete(id);
         changed();
         if (!item || item.view.expiresAt <= Date.now() || !active(item.peer))
@@ -506,11 +513,8 @@ export async function createRemoteHost(options: {
           return snapshot();
         }
         const approvedDevice = item.device;
-        state.devices = state.devices.filter(
-          (device) => device.expiresAt > Date.now() && device.id !== approvedDevice.id,
-        );
+        state.devices = devices;
         if (item.rememberDevice) {
-          if (state.devices.length >= 20) throw new Error('Revoke a device before pairing another');
           state.devices.push(approvedDevice);
           await persist();
         }

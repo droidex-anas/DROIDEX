@@ -50,6 +50,7 @@ type DroidProxyCommand = Extract<ClientCommand, { type: `droidproxy.${string}` }
 // the proxy model catalog into Factory settings.
 export class DroidProxyController {
   private activeLogin: ActiveLogin | undefined;
+  private findingLoginHelper = false;
   private installAbort: AbortController | undefined;
   private installPhase: DroidProxyInstallPhase | undefined;
 
@@ -119,10 +120,19 @@ export class DroidProxyController {
   }
 
   private async login(provider: DroidProxyProviderKey): Promise<void> {
-    if (this.activeLogin) return;
+    // A second click can arrive while the helper is still being looked up.
+    if (this.activeLogin || this.findingLoginHelper) return;
     const flag = loginFlagFor(provider);
-    const backend = resolveCliProxyApi((await runningDroidProxyAppPath()) ?? droidProxyAppPath());
-    if (!flag || !backend || !(await supportsLoginFlag(backend.binary, flag))) {
+    this.findingLoginHelper = true;
+    let backend: ReturnType<typeof resolveCliProxyApi>;
+    let supported: boolean;
+    try {
+      backend = resolveCliProxyApi((await runningDroidProxyAppPath()) ?? droidProxyAppPath());
+      supported = !!flag && !!backend && (await supportsLoginFlag(backend.binary, flag));
+    } finally {
+      this.findingLoginHelper = false;
+    }
+    if (!flag || !backend || !supported) {
       this.emit({
         type: 'droidproxy.login.done',
         provider,
