@@ -257,18 +257,14 @@ export function ImageLightboxContent({
                 <Download className="size-icon-md" />
               </ViewerToolbarButton>
               {onOpenBeside && (
-                <>
-                  <ViewerToolbarDivider />
-                  <ViewerToolbarButton
-                    label="Open in side panel"
-                    onClick={() => {
-                      if (imageRef.current) onOpenBeside(imageRef.current);
-                    }}
-                  >
-                    <PanelRight className="size-icon-md" />
-                    <span className="pr-1">Side panel</span>
-                  </ViewerToolbarButton>
-                </>
+                <ViewerToolbarButton
+                  label="Open in side panel"
+                  onClick={() => {
+                    if (imageRef.current) onOpenBeside(imageRef.current);
+                  }}
+                >
+                  <PanelRight className="size-icon-md" />
+                </ViewerToolbarButton>
               )}
             </>
           )}
