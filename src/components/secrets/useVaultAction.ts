@@ -13,7 +13,10 @@ export function useVaultAction<Action extends string = 'save'>() {
   const running = useRef(false);
 
   const run = useCallback(
-    async (action: Action, call: () => Promise<SecretResult> | undefined): Promise<boolean> => {
+    async (
+      action: Action,
+      call: () => Promise<SecretResult | undefined> | undefined,
+    ): Promise<boolean> => {
       if (running.current) return false;
       running.current = true;
       setBusy(action);

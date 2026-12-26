@@ -10,8 +10,8 @@ const { randomUUID } = require('node:crypto');
 const TOKEN_SRC_PREFIX = 'about:blank#droidex=';
 const BIND_TIMEOUT_MS = 10_000;
 
-function createBrowserGuests({ partition, preloadPath, onBound }) {
-  const reservations = new Map(); // token -> { browserSessionId, generation, hostId }
+function createBrowserGuests({ partitionOf, preloadPath, onBound }) {
+  const reservations = new Map(); // token -> { browserSessionId, generation, hostId, partition }
   const claimed = new Map(); // guest contents -> reservation, until it attaches
   const guests = new Map(); // browserSessionId -> { contents, generation }
   const waiters = new Map(); // browserSessionId -> Set<{ resolve, reject }>
@@ -23,7 +23,12 @@ function createBrowserGuests({ partition, preloadPath, onBound }) {
   function reserve(browserSessionId, host) {
     const token = randomUUID();
     const generation = ++nextGeneration;
-    reservations.set(token, { browserSessionId, generation, hostId: host.id });
+    reservations.set(token, {
+      browserSessionId,
+      generation,
+      hostId: host.id,
+      partition: partitionOf(browserSessionId),
+    });
     return { src: `${TOKEN_SRC_PREFIX}${token}`, generation };
   }
 
@@ -36,7 +41,7 @@ function createBrowserGuests({ partition, preloadPath, onBound }) {
       return;
     }
     replaceAll(webPreferences, {
-      partition,
+      partition: reservation.partition,
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
@@ -50,6 +55,9 @@ function createBrowserGuests({ partition, preloadPath, onBound }) {
       plugins: false,
       // Asked for all the same: the guest's window-open handler opens none.
       disablePopups: false,
+      // Electron has no passkey prompt. Told so, a site asks for a password; the
+      // page preload answers one that asks for a passkey all the same.
+      disableBlinkFeatures: 'WebAuth',
     });
     // Electron loads `src` once the guest attaches, after main's own
     // navigation; an empty one leaves every navigation to main.

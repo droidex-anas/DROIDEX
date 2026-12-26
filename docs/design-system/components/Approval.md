@@ -13,6 +13,8 @@ What the user sees when an agent waits on them: a command to run, a file to chan
 ## Questions and secrets
 
 - **A question** has the question as its heading, its topic and "Choose any that apply" muted under it, then the choices, then a field for the user's own words beside Submit. A picked choice stays lit and carries the `PickedMark`. A, B, C or 1, 2, 3 pick once the card has focus; the letters are not drawn.
-- **A secret to paste** has the field beside Save, one line on where it is kept, then rows: use a saved one, get a new one, Deny.
+- **A secret to paste** has the field beside Save, one line on where it is kept, then rows: use a saved one, get a new one, Deny. One the user already pasted in the chat has no field: Save and Deny.
+- **A key for a site** ends the heading with the site, says under it that DROIDEX adds the key itself, and shows in `text-warning` when the key was saved for another service. Then Allow with that site, which lasts, and Deny.
+- **A site to sign in to** ends the heading with the site. With a saved login it shows only: use it once, always use it here, sign in another way, Not now. Another way, or no saved login, shows the username and password fields, then rows to import the sign-in from another browser, to sign in on the page, and Not now.
 
 Implemented by `ChoiceRow` in `src/components/ui/Choice.tsx`, and `Approval`, `CommandBlock`, `ChangeBlock` and `ApprovalAnswers` in `src/components/Approval.tsx`.

@@ -8,6 +8,7 @@ test('browser MCP server exposes agent-facing names and typed inputs', () => {
     {} as BrowserSessionManager,
     () => 'm1',
     () => null,
+    undefined,
   );
 
   assert.equal(server.name, 'droidex-browser');
@@ -56,6 +57,7 @@ test('browser MCP handlers return visible tool errors', async () => {
     manager,
     () => 'm1',
     () => null,
+    undefined,
   );
   const designMode = server.tools.find((tool) => tool.name === 'design-mode');
 
@@ -91,6 +93,7 @@ test('a browser the agent opens starts on Fit, and browser_open goes back, forwa
     manager,
     () => 'm1',
     () => null,
+    undefined,
   ).tools.find((tool) => tool.name === 'browser_open');
 
   const opened = await browserOpen?.handler({ url: 'https://example.com' });

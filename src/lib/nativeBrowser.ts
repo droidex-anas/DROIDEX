@@ -280,3 +280,8 @@ export function onNativeBrowserClosed(
   if (!api) return () => undefined;
   return api.onNativeBrowserClosed(handler);
 }
+
+/** Tells main of the pages saved from the last run, so one from before profiles stays on the first. */
+export async function keepBrowserProfiles(pages: string[]): Promise<void> {
+  if (!isRemoteClient()) await desktopApi()?.signIns?.keepPages({ pages });
+}

@@ -111,6 +111,9 @@ export class OutsideCards {
       showRun: (run) => {
         this.show({ kind: 'run', agent, ...run });
       },
+      showConnection: (connection) => {
+        this.show({ kind: 'connection', agent, ...connection });
+      },
       callSignal,
     };
   }

@@ -735,6 +735,12 @@ export class SessionManager {
         case 'secret.run_requested':
           this.sidebarSessions.changed(event.run.appSessionId);
           break;
+        case 'secret.connection_requested':
+          this.sidebarSessions.changed(event.connection.appSessionId);
+          break;
+        case 'secret.sign_in_requested':
+          this.sidebarSessions.changed(event.signIn.appSessionId);
+          break;
       }
     };
     const emit = this.emit;

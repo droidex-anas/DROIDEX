@@ -30,7 +30,7 @@ function attach(guests, src, host) {
 test('a reserved guest attaches once, hardened, and binds to its session', async () => {
   const bound = [];
   const guests = createBrowserGuests({
-    partition: 'persist:droidex-browser',
+    partitionOf: () => 'persist:droidex-browser',
     preloadPath: '/app/page.cjs',
     onBound: (id, contents) => bound.push([id, contents]),
   });
@@ -59,7 +59,11 @@ test('a reserved guest attaches once, hardened, and binds to its session', async
 });
 
 test('forged, wrong-host and unreserved guests never run', () => {
-  const guests = createBrowserGuests({ partition: 'p', preloadPath: '/p.cjs', onBound() {} });
+  const guests = createBrowserGuests({
+    partitionOf: () => 'p',
+    preloadPath: '/p.cjs',
+    onBound() {},
+  });
   const { src } = guests.reserve('browser-1', { id: 1 });
 
   assert.equal(attach(guests, 'about:blank#droidex=forged', { id: 1 }).event.prevented, true);

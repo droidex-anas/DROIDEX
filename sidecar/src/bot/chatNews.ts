@@ -122,6 +122,12 @@ export class ChatNews {
       case 'secret.run_requested':
         this.note(this.host.newsId(event.run.appSessionId));
         return;
+      case 'secret.connection_requested':
+        this.note(this.host.newsId(event.connection.appSessionId));
+        return;
+      case 'secret.sign_in_requested':
+        this.note(this.host.newsId(event.signIn.appSessionId));
+        return;
       default:
         return;
     }

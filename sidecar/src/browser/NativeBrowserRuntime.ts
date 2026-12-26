@@ -224,7 +224,8 @@ export class NativeBrowserRuntime implements BrowserRuntime {
   private resultFrom(result: BrowserNativeResult, fallbackUrl?: string): BrowserActionResult {
     const ok = this.requireOk(result, 'Native browser action failed.');
     const text = ok.text ?? '';
-    if (ok.snapshot) return { snapshot: ok.snapshot, text, scrolled: ok.scrolled };
+    if (ok.snapshot)
+      return { snapshot: ok.snapshot, text, scrolled: ok.scrolled, signIn: ok.signIn };
     if (!fallbackUrl)
       throw new Error('Native browser action completed without a fresh page snapshot.');
     return {

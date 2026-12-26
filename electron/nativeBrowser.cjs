@@ -1,8 +1,10 @@
+const path = require('node:path');
 const {
   normalizeBrowserConsoleMessage,
   redactBrowserDiagnosticUrl,
   redactBrowserPageUrl,
 } = require('./browserDiagnostics.cjs');
+const { createBrowserProfiles } = require('./browserProfiles.cjs');
 const { createBrowserGuests } = require('./browserGuests.cjs');
 const { createBrowserInterruptions } = require('./browserInterruptions.cjs');
 const { runWithWebContentsDebugger } = require('./nativeBrowserEmulation.cjs');
@@ -14,10 +16,13 @@ const { createBrowserPreview } = require('./browserPreview.cjs');
 const { createNativeBrowserPage } = require('./nativeBrowserPage.cjs');
 const { createNativeBrowserViewFactory } = require('./nativeBrowserView.cjs');
 
-// A single persistent partition keeps cookies, localStorage, and registered
-// passkeys alive across reloads, dev-server restarts, and app restarts so the
-// user does not have to sign in again every time.
-const BROWSER_PARTITION = 'persist:droidex-browser';
+// A profile's persistent partition keeps cookies and localStorage alive across
+// reloads, dev-server restarts, and app restarts so the user does not have to
+// sign in again every time.
+// A development build cannot read the installed app's encrypted cookies and
+// would drop them, so on a shared profile it keeps its own.
+const partitionFor = (app) =>
+  app.isPackaged ? 'persist:droidex-browser' : 'persist:droidex-browser-dev';
 const VIEWPORT_MODES = ['fit', 'desktop', 'laptop', 'tablet', 'mobile'];
 const SLOW_LOAD_MS = 3_000;
 const LOADED_AGAIN =
@@ -29,6 +34,10 @@ const LOADED_AGAIN =
 // guest (or the app renderer reloads), the entry remembers its URL and the next
 // guest bound to the session loads it again.
 function createNativeBrowserManager(options) {
+  const profiles = createBrowserProfiles({
+    filePath: () => path.join(options.app.getPath('userData'), 'browser-profiles.json'),
+    basePartition: partitionFor(options.app),
+  });
   const nativeBrowsers = new Map();
   const loadWaiters = new Map(); // browserSessionId -> Set<(loaded) => void>
   const urls = createNativeBrowserUrlPolicy({
@@ -43,7 +52,7 @@ function createNativeBrowserManager(options) {
     getMainWindow: options.getMainWindow,
   });
   const guests = createBrowserGuests({
-    partition: BROWSER_PARTITION,
+    partitionOf: profiles.partitionOfPage,
     preloadPath: options.preloadPath,
     onBound: bindNativeBrowserGuest,
   });
@@ -64,7 +73,7 @@ function createNativeBrowserManager(options) {
   });
   const views = createNativeBrowserViewFactory({
     session: options.session,
-    partition: BROWSER_PARTITION,
+    partitionOf: profiles.partitionOfPage,
     normalizeBrowserConsoleMessage,
     redactBrowserDiagnosticUrl,
     urls,
@@ -73,7 +82,10 @@ function createNativeBrowserManager(options) {
     emitLoaded: emitNativeBrowserLoaded,
     emitLoadFailed: emitNativeBrowserLoadFailed,
     applyDesignState: (entry) => page.applyDesignState(entry),
-    autofill: (contents) => credentials.autofill(contents),
+    autofill: (contents) =>
+      credentials
+        .autofill(contents)
+        .catch((error) => console.error('[browser] no login was filled: %s', error.message)),
     onCrashed: reportNativeBrowserCrash,
     onInput: options.onBrowserInput,
     listEntries: () => nativeBrowsers.values(),
@@ -262,7 +274,38 @@ function createNativeBrowserManager(options) {
     preview.watch(entry.browserSessionId, false);
     guests.release(entry.browserSessionId);
     entry.contents = null;
+    credentials.forgetBrowser(entry.browserSessionId);
     nativeBrowsers.delete(entry.browserSessionId);
+  }
+
+  // Its page starts over on the profile: a guest cannot change the one it has.
+  // The renderer mounts the next guest, which loads the same address.
+  function putOnProfile(browserSessionId, id) {
+    const entry = nativeBrowsers.get(browserSessionId);
+    if (!entry) return;
+    const contents = liveContents(entry);
+    // The pane goes on showing it, so nothing else would say so again.
+    const { shown } = entry;
+    releaseNativeBrowser(browserSessionId);
+    entry.shown = shown;
+    contents?.close();
+    entry.notes.push(
+      `The user switched the browser to its “${profiles.nameOf(id)}” profile, which has other sign-ins.`,
+    );
+  }
+
+  function useProfile({ browserSessionId, id }) {
+    profiles.use({ browserSessionId, id });
+    if (browserSessionId) putOnProfile(browserSessionId, id);
+  }
+
+  /** Returns the pages that have to be mounted again. */
+  async function removeProfile({ id }) {
+    const ses = options.session.fromPartition(profiles.partitionOf(id));
+    const moved = profiles.remove({ id });
+    for (const browserSessionId of moved) putOnProfile(browserSessionId, profiles.list().firstId);
+    await Promise.all([ses.clearStorageData(), ses.clearCache()]);
+    return moved;
   }
 
   // Reload never waits for a load: it is how a stalled, failed or crashed page
@@ -343,6 +386,17 @@ function createNativeBrowserManager(options) {
     const url = urls.restorableUrlForEntry(entry, contents?.getURL()) ?? entry.targetUrl;
     if (!url) return undefined;
     return { url, title: contents?.getTitle(), ...historyOf(entry) };
+  }
+
+  function passkeyRefused(contents) {
+    const browserSessionId = guests.sessionIdFor(contents);
+    const entry = nativeBrowsers.get(browserSessionId);
+    if (!entry) return;
+    interruptions.refusePasskey(entry);
+    options.sendToRenderer('native-browser-passkey-refused', {
+      browserSessionId,
+      url: contents.getURL(),
+    });
   }
 
   function emitNativeBrowserLoaded(entry, url, { isSamePage = false } = {}) {
@@ -468,7 +522,18 @@ function createNativeBrowserManager(options) {
       preview.watch(urls.normalizeNativeBrowserSessionId(browserSessionId), Boolean(watching)),
     forgetWatchers: preview.forget,
     captureDesignSelection: page.captureDesignSelection,
+    passkeyRefused,
     handleCredentialCapture: credentials.handleCapture,
+    logins: credentials.logins,
+    cookieStore: (profile) => options.session.fromPartition(profiles.partitionOf(profile)).cookies,
+    profiles: {
+      list: profiles.list,
+      keepPages: profiles.keepPages,
+      create: profiles.create,
+      rename: profiles.rename,
+      use: useProfile,
+      remove: removeProfile,
+    },
     sessionIdForWebContents: guests.sessionIdFor,
     closeAll: closeAllNativeBrowsers,
     resourceCounts: () => {

@@ -156,4 +156,4 @@ function redactRawWithJsonEscapes(text, substrings) {
   return output;
 }
 
-module.exports = { createBrowserDevTools };
+module.exports = { createBrowserDevTools, redactText };

@@ -54,8 +54,8 @@ test.describe('settings search in a Remote browser', () => {
 });
 
 test('settings search on the laptop still opens Profile for its own settings', async ({ page }) => {
-  await openSettingsAndSearch(page, 'tokens');
+  await openSettingsAndSearch(page, 'username');
 
-  await expect(page.getByText('3 matches')).toBeVisible();
+  await expect(page.getByText('1 match')).toBeVisible();
   await expect(openTab(page)).toHaveText('Profile');
 });

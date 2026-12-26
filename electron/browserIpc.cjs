@@ -65,8 +65,13 @@ function registerBrowserIpc({
       .catch(() => undefined)
       .then((screenshot) => send({ type: 'shot', pick, screenshot }));
   });
+  ipcMain.on('native-browser-passkey-refused', (event) => {
+    nativeBrowserManager.passkeyRefused(event.sender);
+  });
   ipcMain.on('native-browser-credential-capture', (event, payload) => {
-    void nativeBrowserManager.handleCredentialCapture(event.sender, payload);
+    nativeBrowserManager
+      .handleCredentialCapture(event.sender, payload)
+      .catch((error) => console.error('[browser] no login was offered: %s', error.message));
   });
 }
 

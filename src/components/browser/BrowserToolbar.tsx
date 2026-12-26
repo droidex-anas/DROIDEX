@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -35,6 +35,8 @@ interface BrowserToolbarProps {
   designModeDisabled?: boolean;
   pencilMode: boolean;
   expanded?: boolean;
+  /** Whose sign-ins the page has. */
+  profile?: ReactNode;
   onUrlInputChange: (value: string) => void;
   onUrlInputReset: () => void;
   onOpen: () => void;
@@ -60,6 +62,7 @@ export function BrowserToolbar({
   designModeDisabled,
   pencilMode,
   expanded,
+  profile,
   onUrlInputChange,
   onUrlInputReset,
   onOpen,
@@ -107,6 +110,7 @@ export function BrowserToolbar({
       }
     >
       <div className="flex shrink-0 items-center gap-1">
+        {profile}
         <div role="group" aria-label="Design tools" className="flex items-center gap-1">
           <WorkspaceHeaderButton
             label={

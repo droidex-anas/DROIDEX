@@ -6,6 +6,7 @@ const { createBrowserChanges } = require('./browserChanges.cjs');
 const { createBrowserFiles } = require('./browserFiles.cjs');
 const { createBrowserWait } = require('./browserWait.cjs');
 const { observeNavigation, NAVIGATION_GRACE_MS } = require('./browserNavigation.cjs');
+const { redactText } = require('./browserDevTools.cjs');
 const { callPageScript } = require('./browserPageScript.cjs');
 const { useDevice } = require('./browserDevice.cjs');
 
@@ -110,6 +111,8 @@ function createNativeBrowserPage({
         text: withNews(entry, found.text),
       };
     }
+    const withHint = async (text) =>
+      [withNews(entry, text), await credentials.signInHint(contents)].filter(Boolean).join('\n');
     if (request.action === 'readPage') {
       const text = await reading.readPage(contents, entry, {
         ref: request.ref,
@@ -117,14 +120,14 @@ function createNativeBrowserPage({
         maxChars: request.maxChars,
         offset: request.offset,
       });
-      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
+      return { requestId: request.requestId, ok: true, text: await withHint(text) };
     }
     if (request.action === 'readText') {
       const text = await reading.readText(contents, {
         maxChars: request.maxChars,
         offset: request.offset,
       });
-      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
+      return { requestId: request.requestId, ok: true, text: await withHint(text) };
     }
     if (request.action === 'changes') {
       const text = await unthrottled(contents, () => changes.since(contents, entry));
@@ -133,7 +136,7 @@ function createNativeBrowserPage({
     if (request.action === 'screenshot') {
       // Capturing needs the page to keep producing frames.
       const shot = await unthrottled(contents, () => screenshots.take(contents, entry, request));
-      return { requestId: request.requestId, ok: true, ...shot };
+      return { requestId: request.requestId, ok: true, ...shot, text: await withHint(shot.text) };
     }
     if (request.action === 'awaitViewport') {
       // The page takes its new size at full speed, shown or not.
@@ -150,18 +153,20 @@ function createNativeBrowserPage({
       try {
         // The page runs at full speed for the script, shown or not.
         const value = await unthrottled(contents, async () => {
-          const ran = await devTools
-            .evaluate(
-              contents,
-              request.script,
-              () => {
-                stillOpen();
-                if (Date.now() >= request.startBy || request.runEnded())
-                  throw new Error('The browser page did not finish in time.');
-              },
-              () => {
-                navigation = observeNavigation(contents);
-              },
+          const ran = await credentials
+            .runScript(contents, () =>
+              devTools.evaluate(
+                contents,
+                request.script,
+                () => {
+                  stillOpen();
+                  if (Date.now() >= request.startBy || request.runEnded())
+                    throw new Error('The browser page did not finish in time.');
+                },
+                () => {
+                  navigation = observeNavigation(contents);
+                },
+              ),
             )
             .then(
               (result) => ({ result }),
@@ -223,7 +228,11 @@ function createNativeBrowserPage({
       };
     // What a read hands over is no longer news for an action's answer.
     entry.errorTimes.length = 0;
-    return { requestId: request.requestId, ok: true, consoleEvents: entry.consoleEvents.splice(0) };
+    const passwords = credentials.filledPasswords();
+    const consoleEvents = entry.consoleEvents
+      .splice(0)
+      .map((event) => ({ ...event, message: redactText(event.message, passwords) }));
+    return { requestId: request.requestId, ok: true, consoleEvents };
   }
 
   // Records the size's name or the scheme and answers once a live guest has
