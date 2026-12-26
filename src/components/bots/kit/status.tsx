@@ -9,9 +9,9 @@ import {
   CircleAlertFilled,
   CircleCheckFilled,
   CirclePause,
+  CircleX,
   Clock,
   Spinner,
-  Square,
   type IconComponent,
 } from '@droidex/icons';
 import { SPRING, TRANSITION } from '../../../lib/motion';
@@ -46,7 +46,7 @@ export const STATUS: Record<
   paused: { label: 'Paused', icon: CirclePause, className: 'text-muted', tone: 'neutral' },
   done: { label: 'Done', icon: CircleCheckFilled, className: 'text-success', tone: 'success' },
   failed: { label: 'Failed', icon: CircleAlertFilled, className: 'text-danger', tone: 'danger' },
-  stopped: { label: 'Stopped', icon: Square, className: 'text-muted', tone: 'neutral' },
+  stopped: { label: 'Stopped', icon: CircleX, className: 'text-muted', tone: 'neutral' },
 };
 
 export const COMMITMENT_STATUS: Record<BotCommitmentStatus, BotStatus> = {
@@ -65,6 +65,7 @@ export const CHILD_STATUS: Record<ChildState, BotStatus> = {
   running: 'running',
   waiting: 'waiting',
   idle: 'done',
+  finished: 'done',
   stopped: 'stopped',
   failed: 'failed',
 };

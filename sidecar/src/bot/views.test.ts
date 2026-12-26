@@ -96,6 +96,17 @@ test('an Activity row offers each exact action, and its detail follows the child
     ],
   );
   botActivityDetailSchema.strict().parse(reported);
+
+  // Bot closes an agent whose work it has, which is not the same as cutting one short.
+  await h.service.cancelChild(WRITER_CHAT);
+  assert.equal(h.detail().children[0]?.state, 'finished');
+});
+
+test('an agent closed after reporting itself blocked was stopped, not finished', async (t) => {
+  const h = await writing(t);
+  await h.report({ status: 'blocked', summary: 'No access to the repository.' });
+  await h.service.cancelChild(WRITER_CHAT);
+  assert.equal(h.detail().children[0]?.state, 'stopped');
 });
 
 test('a row says whether an agent works on it, and offers a pause only while something is under way', async (t) => {

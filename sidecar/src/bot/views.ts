@@ -26,7 +26,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { awaitedDelivery } from './childDeliveries.js';
+import { awaitedDelivery, isDone } from './childDeliveries.js';
 import { hasStopped, isWaiting } from './childSupervision.js';
 import { childrenOf } from './commitments.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
@@ -209,7 +209,7 @@ export function childState(
   isWorking: (chat: string) => boolean,
 ): ChildState {
   if (intent.state === 'queued') return 'starting';
-  if (intent.state === 'cancelled') return 'stopped';
+  if (intent.state === 'cancelled') return isDone(bot.intents, chat) ? 'finished' : 'stopped';
   if (!isActiveChildIntent(intent)) return 'failed';
   if (isWaiting(bot, chat)) return 'waiting';
   return isWorking(chat) ? 'running' : 'idle';
