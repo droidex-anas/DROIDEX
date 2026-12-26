@@ -3,6 +3,8 @@
 // inside the prompt: their blocks follow the typed words, so a slash command
 // stays the first thing the harness reads.
 
+import { formatFileSize } from './fileSize';
+
 /** Text a prompt carries beside its typed words. */
 export interface PastedText {
   text: string;
@@ -17,6 +19,11 @@ const LONG_PASTE_LINES = 100;
 
 export function lineCount(text: string): number {
   return text.replace(/\n$/, '').split('\n').length;
+}
+
+/** How large a paste is, as the bytes it is saved as. */
+export function pastedTextSize(text: string): string {
+  return formatFileSize(new TextEncoder().encode(text).length);
 }
 
 export function lineCountLabel(text: string): string {

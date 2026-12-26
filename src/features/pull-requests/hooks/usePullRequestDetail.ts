@@ -240,19 +240,14 @@ export function usePullRequestDetail(
         return { ok: false, reason: 'error', message: 'Could not post comment' };
       }
       const generation = generationRef.current;
-      try {
-        const result = await postPrComment(cwd, number, body);
-        if (!result.ok) {
-          toast.error(prActionError(result.message, 'Could not post comment'));
-          return result;
-        }
-        toast.success(successMessage);
-        if (generation === generationRef.current) loadMeta(false);
+      const result = await postPrComment(cwd, number, body);
+      if (!result.ok) {
+        toast.error(prActionError(result.message, 'Could not post comment'));
         return result;
-      } catch {
-        toast.error('Could not post comment');
-        return { ok: false, reason: 'error', message: 'Could not post comment' };
       }
+      toast.success(successMessage);
+      if (generation === generationRef.current) loadMeta(false);
+      return result;
     },
     [cwd, loadMeta, number],
   );

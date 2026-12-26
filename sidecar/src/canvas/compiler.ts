@@ -397,8 +397,8 @@ export class CompilerWorker {
   }
 }
 
-// Keep one warm idle worker across back-to-back module reads, pick writes, and
-// adherence checks while giving concurrent calls separate workers and
+// Keep one warm idle worker across back-to-back edits, module reads, pick
+// writes, and adherence checks while giving concurrent calls separate workers and
 // terminating aborted or failed workers immediately.
 const ONE_SHOT_IDLE_MS = 5_000;
 let idleOneShot: { worker: CompilerWorker; timer: NodeJS.Timeout } | null = null;
@@ -436,6 +436,10 @@ async function withOneShotCompiler<T>(
     const result = await run(worker);
     reusable = !signal?.aborted;
     return result;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
+    throw error;
   } finally {
     if (!reusable || !parkIdleOneShot(worker)) {
       void worker.terminate();
@@ -443,21 +447,28 @@ async function withOneShotCompiler<T>(
   }
 }
 
+/** Applies one direct edit; throws `CompileCancelledError` when `signal` aborts. */
+export function editSource(
+  files: SourceFiles,
+  elements: SourceElement[],
+  edit: ElementEdit,
+  designSystem: DesignSystemRef,
+  signal: AbortSignal,
+): Promise<EditedSource> {
+  return withOneShotCompiler((compiler) =>
+    compiler.edit(files, elements, edit, designSystem, signal),
+  );
+}
+
 /** What each of `sources` imports and exports, read in the parser-owning compiler thread. */
-export async function readModules(
+export function readModules(
   sources: string[],
   signal?: AbortSignal,
 ): Promise<ModuleDeclarations[]> {
-  try {
-    return await withOneShotCompiler(
-      (compiler) => compiler.readModules(sources, signal ?? new AbortController().signal),
-      signal,
-    );
-  } catch (error) {
-    signal?.throwIfAborted();
-    if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
-    throw error;
-  }
+  return withOneShotCompiler(
+    (compiler) => compiler.readModules(sources, signal ?? new AbortController().signal),
+    signal,
+  );
 }
 
 /** The entry's JSX with `picks` written on it, by the parser-owning compiler thread. */
@@ -466,29 +477,16 @@ export async function entryWithPicks(
   picks: readonly PropPick[],
 ): Promise<string> {
   if (picks.length === 0) return entry.jsx;
-  try {
-    return await withOneShotCompiler((compiler) =>
-      compiler.writePicks(entry, picks, new AbortController().signal),
-    );
-  } catch (error) {
-    if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
-    throw error;
-  }
+  return withOneShotCompiler((compiler) =>
+    compiler.writePicks(entry, picks, new AbortController().signal),
+  );
 }
 
 /** What holding `files` to `kit` under the guide rule finds, checked in the compiler thread. */
-export async function checkAdherence(
-  files: SourceFiles,
-  kit: DesignSystem,
-): Promise<CanvasDiagnostic[]> {
-  try {
-    return await withOneShotCompiler((compiler) =>
-      compiler.checkAdherence(files, kit, new AbortController().signal),
-    );
-  } catch (error) {
-    if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
-    throw error;
-  }
+export function checkAdherence(files: SourceFiles, kit: DesignSystem): Promise<CanvasDiagnostic[]> {
+  return withOneShotCompiler((compiler) =>
+    compiler.checkAdherence(files, kit, new AbortController().signal),
+  );
 }
 
 /** What a cancelled or unavailable reply means to any request, and any other reply to this one. */

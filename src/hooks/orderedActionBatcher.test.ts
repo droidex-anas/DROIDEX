@@ -60,8 +60,8 @@ test('local actions flush already-received bridge followers first', () => {
     delayMs: 16,
   });
 
-  batcher.pushBridge('bridge-leading');
-  batcher.pushBridge('bridge-follower');
+  batcher.pushBridgeBatch(['bridge-leading']);
+  batcher.pushBridgeBatch(['bridge-follower']);
   batcher.dispatchLocal('local');
 
   assert.deepEqual(dispatched, ['bridge-leading', 'batch:bridge-follower', 'local']);

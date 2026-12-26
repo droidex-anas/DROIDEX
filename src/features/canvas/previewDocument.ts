@@ -119,7 +119,7 @@ export interface PreviewFinding {
 export type PreviewEvent =
   | { event: 'ready' }
   | { event: 'resize'; width: number; height: number }
-  | ({ event: 'layout' } & PreviewLayout)
+  | { event: 'layout'; layout: PreviewLayout }
   | { event: 'diagnostics'; diagnostics: CanvasDiagnostic[] }
   | { event: 'selection'; sequence: number; element: PreviewElement | null };
 
@@ -300,7 +300,7 @@ function readLayout(value: Record<string, unknown>): PreviewEvent | null {
     if (!count(measured)) return null;
     layout[key] = measured;
   }
-  return { event: 'layout', ...(layout as PreviewLayout) };
+  return { event: 'layout', layout: layout as PreviewLayout };
 }
 
 function readEvent(value: unknown): PreviewEvent | null {

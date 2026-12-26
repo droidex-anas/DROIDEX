@@ -101,6 +101,6 @@ export function withoutSubject(text: string): string {
   return rest ? capitalise(rest) : text;
 }
 
-function capitalise(text: string): string {
+export function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

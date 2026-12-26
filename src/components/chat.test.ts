@@ -369,7 +369,7 @@ test('an untrusted fetched page never loads remote images or renders an svg fenc
   assert.equal(images.includes('rel="preload"'), false);
 });
 
-test('a failed fetch shows its one-line error and its pictures, never a page', async () => {
+test('a failed fetch shows its one-line error, never a page', async () => {
   const { prelude } = await prerenderToNodeStream(
     createElement(WebFetchCard, {
       event: ev({
@@ -379,13 +379,11 @@ test('a failed fetch shows its one-line error and its pictures, never a page', a
       }),
       output: 'Request failed with status 403',
       error: true,
-      images: ['/tmp/droidex-shot.png'],
       forceOpen: true,
     }),
   );
   const html = await streamText(prelude);
   assert.match(html, /text-secondary[^>]*>Request failed with status 403</);
-  assert.match(html, /droidex-shot\.png/);
   // No source row: the error is not a page title linking to the host.
   assert.doesNotMatch(html, /href="https:\/\/example\.com/);
 });

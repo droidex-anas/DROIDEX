@@ -5,7 +5,11 @@
 // it is composed, so a later change reaches only requests composed after it.
 
 import { useSyncExternalStore } from 'react';
-import type { DesignSystemRef, DesignSystemSummary } from '@droidex/protocol';
+import {
+  MAX_KIT_NAME_LENGTH,
+  type DesignSystemRef,
+  type DesignSystemSummary,
+} from '@droidex/protocol';
 import { getLocalStorage } from '../../lib/localStorage';
 
 export interface DesignSystemChoice {
@@ -26,7 +30,6 @@ export const NEW_CANVAS_KEY = 'new-canvas';
 const STORAGE_KEY = 'droidex.canvasDesignSystems';
 // A deleted canvas's choice is never read again, so only the newest are kept.
 const MAX_CHOICES = 200;
-const MAX_NAME_LENGTH = 120;
 
 let choices: Readonly<Record<string, DesignSystemChoice>> | null = null;
 const listeners = new Set<() => void>();
@@ -41,7 +44,7 @@ function isChoice(value: unknown): value is DesignSystemChoice {
   return (
     typeof name === 'string' &&
     name.length > 0 &&
-    name.length <= MAX_NAME_LENGTH &&
+    name.length <= MAX_KIT_NAME_LENGTH &&
     typeof id === 'string' &&
     /^[A-Za-z0-9_-]{1,128}$/.test(id) &&
     typeof version === 'number' &&

@@ -42,14 +42,6 @@ export type CanvasCommand =
       designId: string;
       page: RevisionPage;
     }
-  | {
-      type: 'canvas.diffRevisions';
-      requestId: string;
-      canvasId: string;
-      designId: string;
-      from: string;
-      to: string;
-    }
   // A derived read, authorized like `canvas.subscribe` by the page asking: the
   // artifact is a projection of a canvas any renderer page may watch.
   | {

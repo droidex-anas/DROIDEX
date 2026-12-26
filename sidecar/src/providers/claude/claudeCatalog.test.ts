@@ -17,7 +17,7 @@ const catalogNames = async (catalog: ClaudeCatalog) =>
 
 test('Claude catalog recovers from initial and later fetch failures', async (t) => {
   const failure = new Error('transient control request failure');
-  const responses = [failure, [command('recovered')], failure, []];
+  const responses = [failure, [command('recovered')], [command('recovered')], failure, []];
   const catalog = new ClaudeCatalog({
     supportedCommands: async () => {
       const response = responses.shift();

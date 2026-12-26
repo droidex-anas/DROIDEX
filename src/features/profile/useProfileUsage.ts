@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeVisibilityChange } from '../../hooks/useDocumentVisible';
 import type { DroidexApi } from '../../lib/desktopContract';
 import type { ProfileUsageSnapshot } from './profileShare';
 
@@ -40,8 +41,10 @@ export function useProfileUsage() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let firstRead = true;
     const poll = async () => {
+      timer = undefined;
       try {
-        await readUsage(desktop);
+        // Nobody sees the numbers move behind a hidden window.
+        if (firstRead || !document.hidden) await readUsage(desktop);
       } catch (cause) {
         // Later failures are usually transient; a manual refresh surfaces persistent ones.
         if (active && firstRead) setError(errorMessage(cause));
@@ -52,8 +55,15 @@ export function useProfileUsage() {
       timer = setTimeout(() => void poll(), USAGE_POLL_MS);
     };
     void poll();
+    // Without a timer a read is under way, which already brings the newest numbers.
+    const unsubscribe = subscribeVisibilityChange(() => {
+      if (document.hidden || timer === undefined) return;
+      clearTimeout(timer);
+      void poll();
+    });
     return () => {
       active = false;
+      unsubscribe();
       if (timer) clearTimeout(timer);
     };
   }, [readUsage]);

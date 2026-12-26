@@ -274,62 +274,26 @@ function zonedFormatter(timezone: string): Intl.DateTimeFormat {
 }
 
 function zonedParts(epochMs: number, timezone: string): ZonedParts {
-  let year = Number.NaN;
-  let month = Number.NaN;
-  let day = Number.NaN;
-  let hour = Number.NaN;
-  let minute = Number.NaN;
-  let second = Number.NaN;
-  let weekday = '';
-  for (const part of zonedFormatter(timezone).formatToParts(epochMs)) {
-    switch (part.type) {
-      case 'year':
-        year = Number(part.value);
-        break;
-      case 'month':
-        month = Number(part.value);
-        break;
-      case 'day':
-        day = Number(part.value);
-        break;
-      case 'hour':
-        hour = Number(part.value);
-        break;
-      case 'minute':
-        minute = Number(part.value);
-        break;
-      case 'second':
-        second = Number(part.value);
-        break;
-      case 'weekday':
-        weekday = part.value;
-        break;
-      default:
-        break;
-    }
-  }
-  return { year, month, day, hour, minute, second, weekday: weekdayNumber(weekday) };
+  const parts = Object.fromEntries(
+    zonedFormatter(timezone)
+      .formatToParts(epochMs)
+      .map(({ type, value }) => [type, value]),
+  );
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+    weekday: weekdayNumber(parts.weekday),
+  };
 }
 
 function weekdayNumber(value: string): number {
-  switch (value.slice(0, 3).toLowerCase()) {
-    case 'sun':
-      return 0;
-    case 'mon':
-      return 1;
-    case 'tue':
-      return 2;
-    case 'wed':
-      return 3;
-    case 'thu':
-      return 4;
-    case 'fri':
-      return 5;
-    case 'sat':
-      return 6;
-    default:
-      throw new Error(`Could not resolve weekday ${value}.`);
-  }
+  const weekday = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(value.toLowerCase());
+  if (weekday < 0) throw new Error(`Could not resolve weekday ${value}.`);
+  return weekday;
 }
 
 function parseTime(value: string): { hour: number; minute: number } {

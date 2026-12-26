@@ -3,17 +3,27 @@
 
 const ARBITRARY_CLASS = /^-?([a-z][\w-]*?)-\[(.+)\](?:\/\S+)?$/;
 
-/** `hover:data-[state=open]:bg-red-500` is `bg-red-500`; a colon inside brackets is part of it. */
-export function withoutVariants(token: string): string {
+/** Splits at `separator` outside brackets, so `hover:[&>*]:p-4` keeps its arbitrary variant. */
+export function splitOutside(text: string, separator: string): string[] {
+  const parts: string[] = [];
   let depth = 0;
   let start = 0;
-  for (let index = 0; index < token.length; index += 1) {
-    const character = token[index];
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
     if (character === '[') depth += 1;
     else if (character === ']') depth -= 1;
-    else if (character === ':' && depth === 0) start = index + 1;
+    else if (character === separator && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
   }
-  return token.slice(start).replace(/^!/, '');
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** `hover:data-[state=open]:bg-red-500` is `bg-red-500`; a colon inside brackets is part of it. */
+export function withoutVariants(token: string): string {
+  return (splitOutside(token, ':').pop() ?? '').replace(/^!/, '');
 }
 
 /**

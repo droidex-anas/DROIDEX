@@ -8,7 +8,7 @@ import {
   variantPrompt,
   type VariantSource,
 } from './variantRequests';
-import { MAX_FRAME_NAME_LENGTH } from '@droidex/protocol';
+import { CANVAS_LIMITS } from '@droidex/protocol';
 
 const source: VariantSource = {
   canvasId: 'cv_1',
@@ -57,10 +57,10 @@ test('a second set is numbered after the variants of that name already on the bo
 });
 
 test('a long source name is shortened so the variant name stays within the limit', () => {
-  const long = { ...source, name: 'x'.repeat(MAX_FRAME_NAME_LENGTH) };
+  const long = { ...source, name: 'x'.repeat(CANVAS_LIMITS.maxFrameNameLength) };
   const [first] = variantFrames(long, 2, 'm3', []).frames;
 
-  assert.equal(first.name.length, MAX_FRAME_NAME_LENGTH);
+  assert.equal(first.name.length, CANVAS_LIMITS.maxFrameNameLength);
   assert.ok(first.name.endsWith(' (Variant 1)'));
   const [next] = variantFrames(long, 2, 'm4', [first.name]).frames;
   assert.ok(next.name.endsWith(' (Variant 2)'));

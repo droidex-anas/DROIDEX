@@ -11,12 +11,6 @@ import {
 
 export { ANNOTATION_LIMITS };
 export { annotateCanvasInputSchema, annotationSchema } from '@droidex/protocol/wire';
-export type {
-  Annotation,
-  AnnotationAuthor,
-  AnnotationDraft,
-  AnnotationPoint,
-} from '@droidex/protocol';
 
 /** The annotation a draft saves as, keeping its first author and creation time. */
 export function savedAnnotation(

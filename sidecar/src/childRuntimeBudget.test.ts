@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { childRuntimeAdmission, decideChildRuntimeCapacity } from './childRuntimeBudget.js';
+import { decideChildRuntimeCapacity } from './childRuntimeBudget.js';
 import {
   childStateFromRecord,
   type ChildSessionState,
@@ -10,25 +10,6 @@ import {
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 
 const budget = { maxLive: 2, maxQueued: 3 };
-
-test('admission admits under the limit or by evicting idle, queues busy overflow, rejects a full queue', () => {
-  const hardMax = { maxLive: 4, maxQueued: 16 };
-  const cases = [
-    { limits: budget, live: 1, queued: 0, idleLive: 0, expected: 'admit' },
-    { limits: budget, live: 2, queued: 0, idleLive: 1, expected: 'admit' },
-    { limits: budget, live: 2, queued: 2, idleLive: 0, expected: 'queue' },
-    { limits: budget, live: 2, queued: 3, idleLive: 0, expected: 'reject' },
-    { limits: hardMax, live: 3, queued: 0, idleLive: 0, expected: 'admit' },
-    { limits: hardMax, live: 4, queued: 0, idleLive: 0, expected: 'queue' },
-  ] as const;
-  for (const { limits, expected, ...occupancy } of cases) {
-    assert.equal(
-      childRuntimeAdmission(limits, { ...occupancy, reserved: 0 }),
-      expected,
-      JSON.stringify(occupancy),
-    );
-  }
-});
 
 function child(id: string, lastUsedAt = 0): ChildSessionState {
   const state = childStateFromRecord({

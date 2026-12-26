@@ -9,6 +9,8 @@ import type {
 import {
   droidProxyAppPath,
   loginFlagFor,
+  probePort,
+  PROXY_PORT,
   readDroidProxyStatus,
   resolveCliProxyApi,
   runningDroidProxyAppPath,
@@ -300,7 +302,7 @@ export class DroidProxyController {
 
   private async waitForProxy(): Promise<boolean> {
     for (let attempt = 0; attempt < 15; attempt++) {
-      if ((await readDroidProxyStatus()).proxyRunning) return true;
+      if (await probePort(PROXY_PORT)) return true;
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
     return false;

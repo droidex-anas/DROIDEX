@@ -5,6 +5,7 @@
 // turn gets a name and a colour of its own.
 
 import { chunkedSequenceChunks } from '../../lib/chunkedSequence';
+import { fnv1a } from '../../lib/fnv1a';
 import { PRESENCE_COLORS, type PresenceColor } from '../../lib/themeTokens';
 import type { TranscriptEvent, CanvasFrame } from '@droidex/protocol';
 
@@ -360,15 +361,6 @@ function take<T>(options: readonly T[], hash: number, taken: Set<T>): T {
   while (taken.has(options[index])) index = (index + 1) % options.length;
   taken.add(options[index]);
   return options[index];
-}
-
-export function fnv1a(text: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
 }
 
 /** Whether two presences show the same agents on the same frames. */

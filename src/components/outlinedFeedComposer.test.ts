@@ -125,8 +125,8 @@ test('outlined tail splitter isolates only the last turn and preserves tail refe
     [...withTurn0And2, liveEvent],
     {
       kind: 'append',
-      revision: 10,
-      baseRevision: 9,
+      revision: 1,
+      baseRevision: 0,
       previousLength: withTurn0And2.length,
       firstChangedIndex: withTurn0And2.length,
     },
@@ -310,6 +310,31 @@ test('the tail still starts at its prompt when an older slice moves a live note 
     tailTranscript.map((ev) => ev.id),
     ['u3', 'a3'],
   );
+});
+
+test('a row replaced in the middle of the tail is shown, not the one it replaced', () => {
+  const split = createOutlinedTailSplitter();
+  const history: SessionTurnHistory = {
+    outline: OUTLINE,
+    loadedRanges: [{ start: 2, end: 3 }],
+    hydrationVersion: 1,
+  };
+  const rows = [
+    makeEvent('u2', 300, 'Turn 2', 'user'),
+    makeEvent('u3', 400, 'Turn 3', 'user'),
+    makeEvent('a3', 410, 'Half'),
+    makeEvent('b3', 420, 'Reply 3'),
+  ];
+  const before = split(rows, undefined, history);
+  const grown = makeEvent('a3', 410, 'Half and the rest');
+  const after = split(
+    rows.with(2, grown),
+    { kind: 'append', revision: 1, baseRevision: 0, previousLength: 4, firstChangedIndex: 2 },
+    history,
+  );
+  assert.notEqual(after.tailTranscript, before.tailTranscript);
+  assert.equal(after.tailTranscript.at(1), grown);
+  assert.equal(after.tailMutation?.firstChangedIndex, 1);
 });
 
 test('outlined composer preserves unsequenced events, omits empty hydrated turns, and prunes evicted turns', () => {

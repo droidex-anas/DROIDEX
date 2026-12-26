@@ -104,6 +104,7 @@ export function serializeGridToCsv(
 function collectRangeNumbers(
   grid: readonly (readonly string[])[],
   expr: string,
+  pass: EvaluationPass,
   visited: Set<string>,
 ): number[] {
   const values: number[] = [];
@@ -121,14 +122,14 @@ function collectRangeNumbers(
       const c1 = Math.max(start.col, end.col);
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
-          const val = evaluateCellNumeric(grid, r, c, visited);
+          const val = evaluateCellNumeric(grid, r, c, pass, visited);
           if (val !== null) values.push(val);
         }
       }
     } else {
       const addr = parseCellAddress(trimmed);
       if (addr) {
-        const val = evaluateCellNumeric(grid, addr.row, addr.col, visited);
+        const val = evaluateCellNumeric(grid, addr.row, addr.col, pass, visited);
         if (val !== null) values.push(val);
       } else {
         const num = Number(trimmed);
@@ -143,11 +144,12 @@ function evaluateCellNumeric(
   grid: readonly (readonly string[])[],
   row: number,
   col: number,
+  pass: EvaluationPass,
   visited: Set<string>,
 ): number | null {
   const raw = grid[row]?.[col]?.trim() ?? '';
   if (!raw) return null;
-  const rendered = evaluateCellDisplay(grid, row, col, visited);
+  const rendered = evaluateCellDisplay(grid, row, col, pass, visited);
   const cleaned = rendered.replace(/[$,%\s]/g, '');
   if (!cleaned) return null;
   const num = Number(cleaned);
@@ -211,18 +213,44 @@ function formatNumberResult(n: number): string {
   return Number(n.toFixed(4)).toString();
 }
 
+/** Formula results one look over a grid shares, so a cell many formulas read is worked out once. */
+interface EvaluationPass {
+  results: Map<string, string>;
+  cyclesMet: number;
+}
+
 /** Evaluate a cell's displayed string, supporting basic spreadsheet formulas (`=SUM`, `=AVG`, `=COUNT`, `=MIN`, `=MAX`, arithmetic). */
 export function evaluateCellDisplay(
   grid: readonly (readonly string[])[],
   row: number,
   col: number,
+  pass: EvaluationPass = { results: new Map(), cyclesMet: 0 },
   visited = new Set<string>(),
 ): string {
   const raw = grid[row]?.[col] ?? '';
   if (!raw.startsWith('=')) return raw;
 
   const key = `${String(row)}:${String(col)}`;
-  if (visited.has(key)) return '#CYCLE';
+  const known = pass.results.get(key);
+  if (known !== undefined) return known;
+  if (visited.has(key)) {
+    pass.cyclesMet += 1;
+    return '#CYCLE';
+  }
+  const cyclesBefore = pass.cyclesMet;
+  const result = evaluateFormula(grid, raw, key, pass, visited);
+  // What a cycle gives depends on the cell it was entered from.
+  if (pass.cyclesMet === cyclesBefore) pass.results.set(key, result);
+  return result;
+}
+
+function evaluateFormula(
+  grid: readonly (readonly string[])[],
+  raw: string,
+  key: string,
+  pass: EvaluationPass,
+  visited: ReadonlySet<string>,
+): string {
   const nextVisited = new Set(visited);
   nextVisited.add(key);
 
@@ -232,7 +260,7 @@ export function evaluateCellDisplay(
   const fnMatch = /^([A-Za-z]+)\(([^()]*)\)$/.exec(formula);
   if (fnMatch) {
     const fn = fnMatch[1].toUpperCase();
-    const nums = collectRangeNumbers(grid, fnMatch[2], nextVisited);
+    const nums = collectRangeNumbers(grid, fnMatch[2], pass, nextVisited);
     if (fn === 'SUM') return formatNumberResult(nums.reduce((a, b) => a + b, 0));
     if (fn === 'AVG' || fn === 'AVERAGE') {
       return nums.length === 0
@@ -248,7 +276,7 @@ export function evaluateCellDisplay(
   const substituted = formula.replace(/\b([A-Za-z]+\d+)\b/g, (ref) => {
     const addr = parseCellAddress(ref);
     if (!addr) return ref;
-    const rendered = evaluateCellDisplay(grid, addr.row, addr.col, nextVisited);
+    const rendered = evaluateCellDisplay(grid, addr.row, addr.col, pass, nextVisited);
     if (rendered === '#CYCLE') return '#CYCLE';
     const cleaned = rendered.replace(/[$,%\s]/g, '');
     const num = cleaned ? Number(cleaned) : 0;

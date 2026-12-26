@@ -20,7 +20,6 @@ import {
   createFrame,
 } from '../testing/canvasBridgeSupport.js';
 import {
-  deferred,
   noteDraft,
   CANVAS_PNG,
   CANVAS_PNG_ASSET_ID,
@@ -29,6 +28,7 @@ import {
   quietBuilds,
   writeInput,
 } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { importCanvasImage } from './canvasAssets.js';
 import { CanvasScopes } from './canvasScopes.js';
 

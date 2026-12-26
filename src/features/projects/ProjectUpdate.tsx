@@ -5,6 +5,7 @@ import { LibraryArtifactChip } from '../../components/composer/LibraryArtifactCh
 import { MessageBody } from '../../components/MessageBody';
 import { ProjectTranscript } from '../../components/transcript/projectTranscript';
 import { CurrentProject } from './currentProject';
+import { argsOf } from './leadConversation';
 import { findTask } from './projectNames';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
 
@@ -20,8 +21,7 @@ export function ProjectUpdate({
 }) {
   const project = useContext(CurrentProject);
   const transcript = useContext(ProjectTranscript);
-  const args: Record<string, unknown> =
-    call.toolArgs && typeof call.toolArgs === 'object' ? { ...call.toolArgs } : {};
+  const args = argsOf(call);
   const text = typeof args.text === 'string' ? args.text : '';
   const task = typeof args.task === 'string' ? args.task : undefined;
   if (result?.isError) {

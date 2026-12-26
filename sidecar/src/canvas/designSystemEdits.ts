@@ -10,15 +10,14 @@
 import { z } from 'zod/v3';
 import { SECTION_TITLES, uniqueId } from './buildDocument.js';
 import { canvasError, type CanvasCommandError } from './canvasError.js';
-import type { DocumentSection } from '@droidex/protocol';
 import {
+  type DocumentSection,
   CANONICAL_SECTION_ORDER,
   DOCUMENT_LIMITS,
-  insertSection,
   TOKEN_KINDS,
-  tokenNameSchema,
-  tokenValueSchema,
-} from './designSystemDocument.js';
+} from '@droidex/protocol';
+import { tokenNameSchema, tokenValueSchema } from '@droidex/protocol/wire';
+import { insertSection } from './designSystemDocument.js';
 import { sourcePathSchema } from './schema.js';
 
 const titleSchema = z.string().trim().min(1).max(DOCUMENT_LIMITS.maxTitleLength);

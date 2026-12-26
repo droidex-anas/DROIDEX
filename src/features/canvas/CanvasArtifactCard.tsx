@@ -14,16 +14,16 @@ import { useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
 import { Button } from '../../components/ui/Button';
 import { useBoardOnScreen } from './boardOnScreen';
-import { canvasClient } from './canvasClient';
+import { canvasClient, canvasHistoryClient } from './canvasClient';
 import { coverRevision, useCanvasCover } from './canvasCovers';
 import { CanvasToolsRecovery } from './CanvasPaneStates';
 import { lacksCanvasTools } from './canvasState';
-import { revisionNumber, useFrameHistory, type HistoryClient } from './frameHistory';
+import { revisionNumber, useFrameHistory } from './frameHistory';
 import { FrameThumbnail } from './FrameThumbnail';
 import { useOpenCanvasPane } from './openCanvasPane';
 import { PendingBloom } from './PendingBloom';
 import { frameStatus, type FrameStatus } from './previewLabels';
-import { MAX_REVISION_PAGE_SIZE, type CanvasFrame, type CanvasSnapshot } from '@droidex/protocol';
+import type { CanvasFrame, CanvasSnapshot } from '@droidex/protocol';
 import { useCanvasMotion } from './useCanvasMotion';
 import type { CanvasActivityStage } from './canvasMotion';
 
@@ -139,11 +139,7 @@ function useVersions(
   pinned: string | undefined,
 ) {
   const client = useMemo(
-    (): HistoryClient => ({
-      listRevisions: (designId) =>
-        canvasClient.revisions.list(canvasId, designId, { limit: MAX_REVISION_PAGE_SIZE }),
-      switchRevision: (input) => canvasClient.revisions.switchTo(appSessionId, canvasId, input),
-    }),
+    () => canvasHistoryClient(appSessionId, canvasId),
     [appSessionId, canvasId],
   );
   const { history, list } = useFrameHistory(client, pinned ? (frame ?? null) : null);

@@ -67,24 +67,11 @@ export function mountNextRevealedDiffCards(
   };
 }
 
-const EDIT_TOOLS = [
-  'edit',
-  'multiedit',
-  'multi_edit',
-  'str_replace',
-  'apply_patch',
-  'create',
-  'write',
-];
-
 export function isEditTool(name: string | undefined): boolean {
   const lower = name?.toLowerCase() ?? '';
   return (
-    EDIT_TOOLS.some((t) => lower === t) ||
-    lower.includes('edit') ||
-    lower.includes('patch') ||
-    lower.includes('write') ||
-    lower.includes('str_replace')
+    lower === 'create' ||
+    ['edit', 'patch', 'write', 'str_replace'].some((part) => lower.includes(part))
   );
 }
 

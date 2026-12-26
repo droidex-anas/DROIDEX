@@ -223,8 +223,6 @@ export async function createRemoteHost(options: {
   }
   function stop(): void {
     relay.stop();
-    peers.clear();
-    pending.clear();
     options.keepAwake(false);
     status = 'off';
     changed();

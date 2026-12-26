@@ -100,7 +100,7 @@ export function createReviewPreviewRequest({
           return;
         } catch (error) {
           if (request !== generation) return;
-          const message = error instanceof Error ? error.message : 'Could not preview this file.';
+          const message = previewErrorMessage(error);
           if (isMissing(message) && index < roots.length - 1) continue;
           const found = isMissing(message)
             ? await findInWorkspace(roots, path, listWorkspaceFiles)
@@ -115,7 +115,7 @@ export function createReviewPreviewRequest({
               if (request === generation) onResult({ preview, root: found.root });
               return;
             } catch (retryError) {
-              failure = retryError instanceof Error ? retryError.message : failure;
+              failure = previewErrorMessage(retryError);
             }
           }
           if (request === generation) onResult({ error: previewError(path, failure) });

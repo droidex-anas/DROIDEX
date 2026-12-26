@@ -31,7 +31,6 @@ interface SpreadsheetGridProps {
   onAddRow?: () => void;
   onAddCol?: () => void;
   bottomPadding?: boolean;
-  className?: string;
 }
 
 export function SpreadsheetGrid({
@@ -39,20 +38,18 @@ export function SpreadsheetGrid({
   readOnly = false,
   selected: controlledSelected,
   onSelectChange,
-  editing: controlledEditing,
+  editing: editingRequested = false,
   onEditingChange,
   formats = {},
   onCellChange,
   onAddRow,
   onAddCol,
   bottomPadding = false,
-  className,
 }: SpreadsheetGridProps) {
   const [internalSelected, setInternalSelected] = useState<SpreadsheetSelection>({
     row: 0,
     col: 0,
   });
-  const [internalEditing, setInternalEditing] = useState(false);
   const [copiedCell, setCopiedCell] = useState(false);
   const cellInputRef = useRef<HTMLInputElement>(null);
 
@@ -68,14 +65,9 @@ export function SpreadsheetGrid({
     }
   };
 
-  const editing = readOnly ? false : (controlledEditing ?? internalEditing);
+  const editing = !readOnly && editingRequested;
   const setEditing = (next: boolean) => {
-    if (readOnly) return;
-    if (onEditingChange) {
-      onEditingChange(next);
-    } else {
-      setInternalEditing(next);
-    }
+    if (!readOnly) onEditingChange?.(next);
   };
 
   useEscapeLayer(editing, () => {
@@ -99,16 +91,15 @@ export function SpreadsheetGrid({
   }, [grid]);
 
   // Evaluate formulas only when grid contents change, never on selection moves.
-  const displayGrid = useMemo(
-    () =>
-      grid.map((row, rowIndex) =>
-        Array.from({ length: colCount }, (_, colIndex) => {
-          const raw = row[colIndex] ?? '';
-          return raw.startsWith('=') ? evaluateCellDisplay(grid, rowIndex, colIndex) : raw;
-        }),
-      ),
-    [grid, colCount],
-  );
+  const displayGrid = useMemo(() => {
+    const pass = { results: new Map<string, string>(), cyclesMet: 0 };
+    return grid.map((row, rowIndex) =>
+      Array.from({ length: colCount }, (_, colIndex) => {
+        const raw = row[colIndex] ?? '';
+        return raw.startsWith('=') ? evaluateCellDisplay(grid, rowIndex, colIndex, pass) : raw;
+      }),
+    );
+  }, [grid, colCount]);
 
   const safeRow = Math.min(selected.row, Math.max(0, rowCount - 1));
   const safeCol = Math.min(selected.col, Math.max(0, colCount - 1));
@@ -144,6 +135,10 @@ export function SpreadsheetGrid({
 
   const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (editing) return;
+    // Enter and Space press Add column and Add row while one of them has focus.
+    if ((event.key === 'Enter' || event.key === ' ') && event.target instanceof HTMLButtonElement) {
+      return;
+    }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       moveSelection(1, 0);
@@ -198,7 +193,7 @@ export function SpreadsheetGrid({
   }
 
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden bg-bg', className)}>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       {/* Formula / Cell inspector bar */}
       <div className="flex h-9 shrink-0 select-none items-center gap-2 bg-surface/60 px-3">
         <div className="flex h-control-sm min-w-11 items-center justify-center rounded-md bg-elevated px-2 font-mono text-caption text-primary">

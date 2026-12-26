@@ -25,7 +25,6 @@
     "electron": "npm run electron:dev",
     "electron:dev": "npm run sidecar:build && node electron/dev.cjs",
     "electron:check": "node tools/check-electron-syntax.mjs",
-    "electron:boot-smoke": "node tools/electron-boot-smoke.mjs",
     "electron:rebuild": "electron-rebuild -f -w node-pty",
     "sidecar:build": "npm --prefix sidecar run build",
     "sidecar:typecheck": "npm --prefix sidecar run typecheck",

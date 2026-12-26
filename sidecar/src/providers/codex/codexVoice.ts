@@ -6,7 +6,7 @@
 // A spoken request becomes an ordinary turn on the same thread, run by the
 // model the chat already uses, so tools, approvals and diffs behave as they do
 // for a typed prompt.
-import type { VoiceNarration } from '@droidex/protocol';
+import { isRecord, type VoiceNarration } from '@droidex/protocol';
 import type { ProviderVoice, ProviderVoiceEvent, ProviderVoiceStart } from '../session.js';
 import { errMsg } from '../../errors.js';
 import type { AppServerClient } from './appServer.js';
@@ -39,10 +39,6 @@ const HANDOFF_MODE: Record<VoiceNarration, string> = {
 interface VoicesResponse {
   voices: Record<string, string[] | undefined>;
   defaultV1?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function textOf(params: Record<string, unknown>, ...keys: string[]): string {

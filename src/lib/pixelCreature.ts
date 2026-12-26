@@ -2,6 +2,8 @@
 // a 5×5 mirrored grid hashed from a stable seed and tinted from a fixed
 // palette. Subagents and user profiles share it so identities look alike.
 
+import { fnv1a } from './fnv1a';
+
 const PALETTE = [
   '#a07cff',
   '#ff5d2e',
@@ -22,15 +24,6 @@ export interface PixelCreature {
   color: string;
 }
 
-function hashSeed(seed: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
 function creatureFromHash(h: number): PixelCreature & { lit: number } {
   const grid: boolean[][] = [];
   let lit = 0;
@@ -49,10 +42,10 @@ function creatureFromHash(h: number): PixelCreature & { lit: number } {
 
 // Re-hash sparse seeds so every creature reads as a shape, not noise.
 export function pixelCreature(seed: string): PixelCreature {
-  const first = creatureFromHash(hashSeed(seed));
+  const first = creatureFromHash(fnv1a(seed));
   if (first.lit >= 4) return first;
-  const second = creatureFromHash(hashSeed(`${seed}#2`));
+  const second = creatureFromHash(fnv1a(`${seed}#2`));
   if (second.lit >= 4) return second;
-  const third = creatureFromHash(hashSeed(`${seed}#3`));
+  const third = creatureFromHash(fnv1a(`${seed}#3`));
   return [first, second, third].reduce((a, b) => (b.lit > a.lit ? b : a));
 }

@@ -3,13 +3,13 @@ import { MessageChannel, Worker, type MessagePort, type WorkerOptions } from 'no
 import {
   type UsageWorkerData,
   type UsageWorkerEnvelope,
-  type UsageWorkerReconcileResult,
   type UsageWorkerRequest,
   type UsageWorkerResponse,
   type UsageWorkerSnapshot,
   type UsageWorkerValue,
   usageWorkerError,
 } from './UsageWorkerProtocol.js';
+import { asError } from '../errors.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -45,10 +45,6 @@ export class UsageWorkerClient {
 
   async snapshot(): Promise<UsageWorkerSnapshot> {
     return await this.call<UsageWorkerSnapshot>({ type: 'snapshot' });
-  }
-
-  async reconcile(): Promise<UsageWorkerReconcileResult> {
-    return await this.call<UsageWorkerReconcileResult>({ type: 'reconcile' });
   }
 
   async recordDroidexSessions(ids: readonly string[]): Promise<{ insertedSessions: number }> {
@@ -197,8 +193,4 @@ function defaultWorkerUrl(): URL {
     import.meta.url.endsWith('.ts') ? './usageWorkerLoader.mjs' : './usageWorker.mjs',
     import.meta.url,
   );
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

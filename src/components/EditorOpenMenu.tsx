@@ -9,6 +9,7 @@ import {
   editorLabel,
   getDefaultEditor,
   setDefaultEditor,
+  useDefaultEditor,
   type EditorId,
   type EditorTarget,
 } from '../lib/editorOpen';
@@ -46,7 +47,7 @@ export default function EditorOpenMenu({
   variant?: 'panel' | 'toolbar';
 }) {
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<EditorId>(() => getDefaultEditor());
+  const selected = useDefaultEditor();
   const [installed, setInstalled] = useState<EditorId[]>([]);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const hasCwd = Boolean(cwd);
@@ -63,20 +64,12 @@ export default function EditorOpenMenu({
       setInstalled(found);
       // If the saved default isn't installed, fall back to the first available
       // one so the main button always opens something that exists.
-      if (!found.includes(getDefaultEditor())) {
-        setDefaultEditor(found[0]);
-        setSelected(found[0]);
-      }
+      if (!found.includes(getDefaultEditor())) setDefaultEditor(found[0]);
     });
     return () => {
       cancelled = true;
     };
   }, []);
-
-  const chooseDefault = (editor: EditorId) => {
-    setDefaultEditor(editor);
-    setSelected(editor);
-  };
 
   return (
     <>
@@ -168,7 +161,7 @@ export default function EditorOpenMenu({
             key={option.id}
             checked={selected === option.id}
             onSelect={() => {
-              chooseDefault(option.id);
+              setDefaultEditor(option.id);
             }}
           >
             <Menu.Text>{option.label}</Menu.Text>

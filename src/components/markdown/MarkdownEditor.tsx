@@ -80,7 +80,6 @@ export interface MarkdownEditorProps {
   maxHeightPx?: number;
   maxChars?: number;
   extraExtensions?: Extension[];
-  className?: string;
   editorClassName?: string;
   /** Invoked on Mod-Enter. */
   onCommit?: (value: string) => void;
@@ -91,48 +90,30 @@ export interface MarkdownEditorProps {
 }
 
 interface ActiveMarks {
-  heading1: boolean;
-  heading2: boolean;
-  heading3: boolean;
   bulletList: boolean;
   numberedList: boolean;
   taskList: boolean;
-  quote: boolean;
 }
 
 const EMPTY_MARKS: ActiveMarks = {
-  heading1: false,
-  heading2: false,
-  heading3: false,
   bulletList: false,
   numberedList: false,
   taskList: false,
-  quote: false,
 };
 
 function detectActiveMarks(state: EditorState): ActiveMarks {
   const line = state.doc.lineAt(state.selection.main.head).text;
   const isTask = /^- \[[ xX]\] /.test(line);
   return {
-    heading1: line.startsWith('# '),
-    heading2: line.startsWith('## '),
-    heading3: line.startsWith('### '),
     taskList: isTask,
     bulletList: line.startsWith('- ') && !isTask,
     numberedList: /^\d+\. /.test(line),
-    quote: line.startsWith('> '),
   };
 }
 
 function sameMarks(a: ActiveMarks, b: ActiveMarks): boolean {
   return (
-    a.heading1 === b.heading1 &&
-    a.heading2 === b.heading2 &&
-    a.heading3 === b.heading3 &&
-    a.bulletList === b.bulletList &&
-    a.numberedList === b.numberedList &&
-    a.taskList === b.taskList &&
-    a.quote === b.quote
+    a.bulletList === b.bulletList && a.numberedList === b.numberedList && a.taskList === b.taskList
   );
 }
 
@@ -352,7 +333,6 @@ export function MarkdownEditor({
   maxHeightPx,
   maxChars,
   extraExtensions,
-  className,
   editorClassName,
   onCommit,
   onSave,
@@ -558,12 +538,11 @@ export function MarkdownEditor({
 
   const shellClass =
     variant === 'bare' || variant === 'editorial'
-      ? cn('relative flex flex-col', className)
+      ? 'relative flex flex-col'
       : cn(
           'relative flex flex-col overflow-clip rounded-lg bg-field transition-colors duration-150 ease-out',
           disabled && 'cursor-not-allowed opacity-50',
           focused && 'bg-active/60',
-          className,
         );
 
   return (

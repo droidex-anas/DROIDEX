@@ -2,7 +2,6 @@ import type {
   BotActivityDetail,
   BotActivityRow,
   BotCommand,
-  BotCommitmentStatus,
   BotDecisionChoice,
   BotDecisionView,
   BotEvent,
@@ -613,10 +612,10 @@ export class BotClient {
     });
   }
 
-  refresh(options?: { force?: boolean }): Promise<BotSnapshot> {
+  refresh(): Promise<BotSnapshot> {
     this.assertNotDisposed();
     return this.fetchSnapshot(this.snapshotCommandType(), {
-      force: options?.force ?? true,
+      force: true,
       resync: true,
     });
   }
@@ -735,16 +734,6 @@ export class BotClient {
     };
     if (reply.confirmed !== undefined) receipt.confirmed = reply.confirmed;
     return { ok: true, ...receipt };
-  }
-
-  async listActivity(options?: {
-    status?: BotCommitmentStatus[];
-  }): Promise<BotCommandOutcome<{ seq: number; rows: BotActivityRow[] }>> {
-    const commandInput: CommandInput<'bot.activity.list'> = {};
-    if (options?.status !== undefined) commandInput.status = options.status;
-    const reply = await this.sendCommand('bot.activity.list', commandInput, 'bot.activity.rows');
-    if (reply.type === 'bot.result') return toFailureOutcome(reply);
-    return { ok: true, seq: reply.seq, rows: reply.rows };
   }
 
   async readActivity(
@@ -870,12 +859,6 @@ export class BotClient {
     input: CommandInput<'bot.delegation.update'>,
   ): Promise<BotCommandOutcome<{ seq: number }>> {
     return this.sendResultCommand('bot.delegation.update', input);
-  }
-
-  updateRules(
-    input: CommandInput<'bot.rules.update'>,
-  ): Promise<BotCommandOutcome<{ seq: number }>> {
-    return this.sendResultCommand('bot.rules.update', input);
   }
 
   pause(): Promise<BotCommandOutcome<{ seq: number }>> {

@@ -28,13 +28,10 @@ export type ChildSettingsTarget = ChildRuntimeTarget & {
 };
 
 export interface ChildSessionsDependencies {
-  runtime: Pick<FactoryRuntime, 'loadSession' | 'processIdOf' | 'isProcessAlive' | 'onProcessExit'>;
+  runtime: Pick<FactoryRuntime, 'loadSession' | 'onProcessExit'>;
   // Child runtimes are tracked under their parent session, so the parent's
   // close takes their processes with it.
-  agentProcesses: Pick<
-    AgentProcessMonitor,
-    'track' | 'untrack' | 'adoptDescendantsAsRoots' | 'noteActivity'
-  >;
+  agentProcesses: Pick<AgentProcessMonitor, 'track' | 'untrack' | 'noteActivity'>;
   registry: Pick<SessionRegistry<ChildParentLease>, 'getLive'>;
   history: Pick<HistoryIndex, 'childSessions' | 'childSession' | 'sessionLaunchSettings'> & {
     // Mirrors HistoryIndex.upsertChildSession: false means the child update is
@@ -44,12 +41,7 @@ export interface ChildSessionsDependencies {
   };
   timeline: Pick<
     SessionTimeline,
-    | 'append'
-    | 'appendPrompt'
-    | 'appendStatus'
-    | 'loadChildHistory'
-    | 'flushStreamingFor'
-    | 'settleStreaming'
+    'appendPrompt' | 'loadChildHistory' | 'flushStreamingFor' | 'settleStreaming'
   >;
   eventFlow: Pick<SessionEventFlow, 'beginTurn' | 'applyNotification' | 'applyStreamEvent'>;
   interactions: Pick<SessionInteractions, 'interactionsFor'>;

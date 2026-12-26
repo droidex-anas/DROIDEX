@@ -20,7 +20,7 @@ import type {
   botMemorySchema,
   botQuotaLineSchema,
   botReminderSchema,
-  botServerEventSchema,
+  botServerEventTable,
   botSnapshotSchema,
 } from './wire/bot.js';
 
@@ -247,7 +247,7 @@ export type BotReminder = z.infer<typeof botReminderSchema>;
 export type BotSnapshot = z.infer<typeof botSnapshotSchema>;
 export type BotEvent = z.infer<typeof botEventSchema>;
 export type BotCommand = z.infer<typeof botCommandSchema>;
-type WireEvent = z.infer<typeof botServerEventSchema>;
+type WireEvent = z.infer<(typeof botServerEventTable)[keyof typeof botServerEventTable]>;
 type RowsEvent = 'bot.chat.page' | 'bot.chat.live';
 /** The wire checks only the parts of a transcript row it needs, so the rows are typed here. */
 export type BotServerEvent =

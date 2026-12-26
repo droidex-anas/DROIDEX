@@ -20,6 +20,7 @@ import type {
   MemoryScope,
   MemoryStatus,
   ProviderKind,
+  ServerEvent,
 } from '@droidex/protocol';
 
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -208,19 +209,22 @@ export function buildLibraryObjectUrl(
   return `http://127.0.0.1:${String(info.port)}/library/objects/${encodeURIComponent(artifactId)}${query ? `?${query}` : ''}`;
 }
 
-function requestLibrary<TResult>(
+type LibraryReply<Type extends LibraryEvent['type']> = Extract<LibraryEvent, { type: Type }>;
+
+function requestLibrary<Type extends LibraryEvent['type']>(
   buildCommand: (requestId: string) => LibraryCommand,
-  matchEvent: (event: LibraryEvent, requestId: string) => { matched: true; value: TResult } | null,
+  replyType: Type,
   timeoutMessage: string,
   timeoutMs = DEFAULT_TIMEOUT_MS,
-): Promise<TResult> {
+): Promise<LibraryReply<Type>> {
   const requestId = crypto.randomUUID();
-  const command = buildCommand(requestId);
-  return new Promise<TResult>((resolve, reject) => {
-    const finish = (fn: () => void) => {
+  const isReply = (event: ServerEvent): event is LibraryReply<Type> =>
+    event.type === replyType && 'requestId' in event && event.requestId === requestId;
+  return new Promise((resolve, reject) => {
+    const finish = (settle: () => void) => {
       globalThis.clearTimeout(timer);
       unsubscribe();
-      fn();
+      settle();
     };
     const timer = globalThis.setTimeout(() => {
       finish(() => {
@@ -229,89 +233,63 @@ function requestLibrary<TResult>(
     }, timeoutMs);
 
     const unsubscribe = bridge.subscribe((event) => {
-      if (
-        event.type === 'error' &&
-        event.code === 'bridge.unsupported_command' &&
+      if (isReply(event)) {
+        finish(() => {
+          resolve(event);
+        });
+      } else if (
+        (event.type === 'library.error' ||
+          (event.type === 'error' && event.code === 'bridge.unsupported_command')) &&
         event.requestId === requestId
       ) {
         finish(() => {
           reject(new Error(event.message));
         });
-        return;
       }
-      if (event.type === 'library.error' && event.requestId === requestId) {
-        finish(() => {
-          reject(new Error(event.message));
-        });
-        return;
-      }
-      if (!event.type.startsWith('library.')) return;
-      const result = matchEvent(event as LibraryEvent, requestId);
-      if (!result) return;
-      finish(() => {
-        resolve(result.value);
-      });
     });
 
-    bridge.send(command);
+    bridge.send(buildCommand(requestId));
   });
 }
 
-export function fetchLibrarySnapshot(options?: {
-  projectId?: string;
-  workspaceKey?: string;
-  provider?: ProviderKind;
-  force?: boolean;
-}): Promise<LibrarySnapshot> {
-  const isDefault = !options?.projectId && !options?.workspaceKey && !options?.provider;
-  if (isDefault) {
-    ensureLibraryCacheSubscriptions();
-    if (!options?.force && inflightDefaultSnapshot) return inflightDefaultSnapshot;
-    const startedGen = snapshotGeneration;
-    const startedDirectGen = directSnapshotGeneration;
-    const startedFetchSeq = ++defaultSnapshotFetchSeq;
-    const startedRuntime = runtimeGeneration;
-    const promise = requestLibrary(
-      (requestId) => ({ type: 'library.snapshot', requestId }),
-      (event, requestId) =>
-        event.type === 'library.snapshot' && event.requestId === requestId
-          ? { matched: true, value: event.snapshot }
-          : null,
-      'Timed out loading Library.',
-    )
-      .then((snapshot) => {
-        if (
-          startedRuntime === runtimeGeneration &&
-          startedDirectGen === directSnapshotGeneration &&
-          startedFetchSeq === defaultSnapshotFetchSeq
-        ) {
-          cachedSnapshot = snapshot;
-          cachedSnapshotStale = snapshotGeneration !== startedGen;
-          notifySnapshotListeners();
-          return snapshot;
-        }
-        return cachedSnapshot ?? snapshot;
-      })
-      .finally(() => {
-        if (inflightDefaultSnapshot === promise) inflightDefaultSnapshot = null;
-      });
-    inflightDefaultSnapshot = promise;
-    return promise;
-  }
-  return requestLibrary(
-    (requestId) => ({
-      type: 'library.snapshot',
-      requestId,
-      projectId: options.projectId,
-      workspaceKey: options.workspaceKey,
-      provider: options.provider,
-    }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
+async function requestSnapshot(
+  buildCommand: (requestId: string) => LibraryCommand,
+  timeoutMessage: string,
+  timeoutMs?: number,
+): Promise<LibrarySnapshot> {
+  const reply = await requestLibrary(buildCommand, 'library.snapshot', timeoutMessage, timeoutMs);
+  return reply.snapshot;
+}
+
+export function fetchLibrarySnapshot(options?: { force?: boolean }): Promise<LibrarySnapshot> {
+  ensureLibraryCacheSubscriptions();
+  if (!options?.force && inflightDefaultSnapshot) return inflightDefaultSnapshot;
+  const startedGen = snapshotGeneration;
+  const startedDirectGen = directSnapshotGeneration;
+  const startedFetchSeq = ++defaultSnapshotFetchSeq;
+  const startedRuntime = runtimeGeneration;
+  const promise = requestSnapshot(
+    (requestId) => ({ type: 'library.snapshot', requestId }),
     'Timed out loading Library.',
-  );
+  )
+    .then((snapshot) => {
+      if (
+        startedRuntime === runtimeGeneration &&
+        startedDirectGen === directSnapshotGeneration &&
+        startedFetchSeq === defaultSnapshotFetchSeq
+      ) {
+        cachedSnapshot = snapshot;
+        cachedSnapshotStale = snapshotGeneration !== startedGen;
+        notifySnapshotListeners();
+        return snapshot;
+      }
+      return cachedSnapshot ?? snapshot;
+    })
+    .finally(() => {
+      if (inflightDefaultSnapshot === promise) inflightDefaultSnapshot = null;
+    });
+  inflightDefaultSnapshot = promise;
+  return promise;
 }
 
 export function searchLibraryArtifacts(input: {
@@ -327,12 +305,9 @@ export function searchLibraryArtifacts(input: {
 }): Promise<ArtifactRecord[]> {
   return requestLibrary(
     (requestId) => ({ type: 'library.artifact.search', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.artifact.search.result' && event.requestId === requestId
-        ? { matched: true, value: event.artifacts }
-        : null,
+    'library.artifact.search.result',
     'Timed out searching Library.',
-  );
+  ).then((reply) => reply.artifacts);
 }
 
 export async function verifyLibraryAttachmentsForSubmit(
@@ -365,12 +340,9 @@ function resolveLibraryArtifacts(
       requestId,
       attachments: [...attachments],
     }),
-    (event, requestId) =>
-      event.type === 'library.artifact.resolve.result' && event.requestId === requestId
-        ? { matched: true, value: event.results }
-        : null,
+    'library.artifact.resolve.result',
     'Timed out verifying Library attachments.',
-  );
+  ).then((reply) => reply.results);
 }
 
 export function searchLibraryMemories(input: {
@@ -379,12 +351,9 @@ export function searchLibraryMemories(input: {
 }): Promise<MemoryEntry[]> {
   return requestLibrary(
     (requestId) => ({ type: 'library.memory.search', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.memory.search.result' && event.requestId === requestId
-        ? { matched: true, value: event.memories }
-        : null,
+    'library.memory.search.result',
     'Timed out searching Memory.',
-  );
+  ).then((reply) => reply.memories);
 }
 
 export function readLibraryArtifact(
@@ -393,12 +362,9 @@ export function readLibraryArtifact(
 ): Promise<ArtifactContentResponse> {
   return requestLibrary(
     (requestId) => ({ type: 'library.artifact.read', requestId, id, version }),
-    (event, requestId) =>
-      event.type === 'library.artifact.content' && event.requestId === requestId
-        ? { matched: true, value: event.content }
-        : null,
+    'library.artifact.content',
     'Timed out reading artifact.',
-  );
+  ).then((reply) => reply.content);
 }
 
 export function createLibraryArtifact(input: {
@@ -414,12 +380,9 @@ export function createLibraryArtifact(input: {
 }): Promise<ArtifactRecord> {
   return requestLibrary(
     (requestId) => ({ type: 'library.artifact.create', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.artifact.created' && event.requestId === requestId
-        ? { matched: true, value: event.artifact }
-        : null,
+    'library.artifact.created',
     'Timed out creating artifact.',
-  );
+  ).then((reply) => reply.artifact);
 }
 
 export function updateLibraryArtifact(input: {
@@ -433,23 +396,15 @@ export function updateLibraryArtifact(input: {
   baseVersion?: number;
   restoreVersion?: number;
 }): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.artifact.update', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out updating artifact.',
   );
 }
 
 export function deleteLibraryArtifact(id: string): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.artifact.delete', requestId, id }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out deleting artifact.',
   );
 }
@@ -466,12 +421,8 @@ export function createLibraryMemory(input: {
   projectId?: string;
   projectTitle?: string;
 }): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.create', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out saving memory.',
   );
 }
@@ -490,56 +441,36 @@ export function updateLibraryMemory(input: {
   projectId?: string | null;
   projectTitle?: string | null;
 }): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.update', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out updating memory.',
   );
 }
 
 export function deleteLibraryMemory(id: string): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.delete', requestId, id }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out deleting memory.',
   );
 }
 
 export function undoAgentMemoryChange(id: string): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.undoAgentChange', requestId, id }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out undoing the change.',
   );
 }
 
 export function configureMemoryLearning(enabled: boolean): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.learning.configure', requestId, enabled }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out saving the setting.',
   );
 }
 
 export function answerMemorySuggestion(id: string, accept: boolean): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.suggestion.answer', requestId, id, accept }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out saving your answer.',
   );
 }
@@ -549,34 +480,23 @@ export function configureMemoryTidy(input: {
   provider?: ProviderKind;
   modelId?: string;
 }): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.tidy.configure', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out saving the tidy-up setting.',
   );
 }
 
 export function runMemoryTidy(): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.tidy.run', requestId }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out starting the tidy-up.',
     30_000,
   );
 }
+
 export function deleteLibraryMemoryGroup(target: MemoryGroupTarget): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.memory.deleteGroup', requestId, target }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out deleting memory section.',
   );
 }
@@ -584,13 +504,7 @@ export function deleteLibraryMemoryGroup(target: MemoryGroupTarget): Promise<Lib
 export function runLibraryBackfill(): Promise<{ artifactsAdded: number; memoriesAdded: number }> {
   return requestLibrary(
     (requestId) => ({ type: 'library.backfill.run', requestId }),
-    (event, requestId) =>
-      event.type === 'library.backfill.result' && event.requestId === requestId
-        ? {
-            matched: true,
-            value: { artifactsAdded: event.artifactsAdded, memoriesAdded: event.memoriesAdded },
-          }
-        : null,
+    'library.backfill.result',
     'Timed out syncing workspace items.',
   );
 }
@@ -602,23 +516,16 @@ export function fetchMemoryHeaderPreview(options?: {
 }): Promise<MemoryHeaderPreview> {
   return requestLibrary(
     (requestId) => ({ type: 'library.memory.headerPreview', requestId, ...options }),
-    (event, requestId) =>
-      event.type === 'library.memory.headerPreview.result' && event.requestId === requestId
-        ? { matched: true, value: event.preview }
-        : null,
+    'library.memory.headerPreview.result',
     'Timed out building header preview.',
-  );
+  ).then((reply) => reply.preview);
 }
 
 export function updateLibraryProfile(
   patch: Partial<Omit<LibraryUserProfile, 'updatedAt'>>,
 ): Promise<LibrarySnapshot> {
-  return requestLibrary(
+  return requestSnapshot(
     (requestId) => ({ type: 'library.profile.update', requestId, patch }),
-    (event, requestId) =>
-      event.type === 'library.snapshot' && event.requestId === requestId
-        ? { matched: true, value: event.snapshot }
-        : null,
     'Timed out saving profile.',
   );
 }
@@ -632,17 +539,7 @@ interface LibraryImportScanResponse {
 export function scanLibraryImportSources(): Promise<LibraryImportScanResponse> {
   return requestLibrary(
     (requestId) => ({ type: 'library.import.scan', requestId }),
-    (event, requestId) =>
-      event.type === 'library.import.sources' && event.requestId === requestId
-        ? {
-            matched: true,
-            value: {
-              sources: event.sources,
-              totalBytes: event.totalBytes,
-              maxAgentBytes: event.maxAgentBytes,
-            },
-          }
-        : null,
+    'library.import.sources',
     'Timed out scanning harness memory files.',
   );
 }
@@ -664,19 +561,7 @@ export function runLibraryImport(input: {
 }): Promise<LibraryImportRunResponse> {
   return requestLibrary(
     (requestId) => ({ type: 'library.import.run', requestId, ...input }),
-    (event, requestId) =>
-      event.type === 'library.import.result' && event.requestId === requestId
-        ? {
-            matched: true,
-            value: {
-              importedCount: event.importedCount,
-              skippedDuplicateCount: event.skippedDuplicateCount,
-              replacedCount: event.replacedCount,
-              sessionId: event.sessionId,
-              message: event.message,
-            },
-          }
-        : null,
+    'library.import.result',
     'Timed out importing memory.',
     30_000,
   );
@@ -685,10 +570,7 @@ export function runLibraryImport(input: {
 export function installDroidexMemorySkill(): Promise<{ path: string; created: boolean }> {
   return requestLibrary(
     (requestId) => ({ type: 'library.skill.install', requestId }),
-    (event, requestId) =>
-      event.type === 'library.skill.installed' && event.requestId === requestId
-        ? { matched: true, value: { path: event.path, created: event.created } }
-        : null,
+    'library.skill.installed',
     'Timed out installing memory skill.',
   );
 }

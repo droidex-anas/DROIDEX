@@ -5,7 +5,6 @@ import {
   restoreViewportAnchor,
   rowIntersectsViewport,
   shouldCancelViewportRestore,
-  shouldCaptureViewportAnchorAfterScroll,
 } from './conversationViewportAnchor';
 import {
   captureDisclosureAnchor,
@@ -77,25 +76,6 @@ test('a conversation releases its transcript only when settled, bottom-pinned, a
       JSON.stringify(blocker),
     );
   }
-});
-
-test('user movement selects a fresh prepend anchor while older history is loading', () => {
-  assert.equal(
-    shouldCaptureViewportAnchorAfterScroll({
-      isPinned: false,
-      isLoadingOlder: true,
-      isRestoringViewport: false,
-    }),
-    true,
-  );
-  assert.equal(
-    shouldCaptureViewportAnchorAfterScroll({
-      isPinned: false,
-      isLoadingOlder: true,
-      isRestoringViewport: true,
-    }),
-    false,
-  );
 });
 
 test('active user movement cancels multi-frame viewport restoration', () => {

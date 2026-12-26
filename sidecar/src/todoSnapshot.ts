@@ -1,4 +1,4 @@
-import type { TranscriptEvent } from '@droidex/protocol';
+import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 
 // Each harness's step status, in the three the plan card shows. A cancelled
 // step is dropped rather than shown done: the agent never did that work.
@@ -26,8 +26,4 @@ export function withTodoSnapshot(event: TranscriptEvent): TranscriptEvent {
   });
   const todos = lines.map((line, index) => `${String(index + 1)}. ${line}`).join('\n');
   return { ...event, toolArgs: { todos } };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
