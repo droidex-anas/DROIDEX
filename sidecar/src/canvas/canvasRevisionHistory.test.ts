@@ -6,12 +6,8 @@ import { isCanvasEvent } from '@droidex/protocol/wire';
 import type { ServerEvent, CanvasCommand, RevisionSummary, SourceFiles } from '@droidex/protocol';
 import { canvasCommandHandler } from '../testing/canvasBridgeSupport.js';
 import { board } from '../testing/canvasBuildSupport.js';
-import {
-  canvasRoot,
-  deferred,
-  observedFileSystem,
-  quietBuilds,
-} from '../testing/canvasStorageSupport.js';
+import { canvasRoot, observedFileSystem, quietBuilds } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
 import { CanvasFiles, type CanvasFileSystem } from './canvasFiles.js';
 import { CanvasScopes } from './canvasScopes.js';

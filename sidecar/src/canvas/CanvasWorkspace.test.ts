@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   canvasRoot,
-  deferred,
   holdManifestWrite,
   observedFileSystem,
   openWorkspace,
@@ -20,6 +19,7 @@ import {
   withFrame,
   writeInput,
 } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { CanvasFiles } from './canvasFiles.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
 import type { CreateFramesInput } from '@droidex/protocol';

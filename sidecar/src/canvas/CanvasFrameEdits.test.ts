@@ -3,12 +3,8 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { CompilerFleet, fakeDeadlines } from '../testing/canvasBuildSupport.js';
-import {
-  canvasRoot,
-  deferred,
-  observedFileSystem,
-  quietBuilds,
-} from '../testing/canvasStorageSupport.js';
+import { canvasRoot, observedFileSystem, quietBuilds } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { CanvasBuilds } from './CanvasBuilds.js';
 import type { CanvasFileSystem } from './canvasFiles.js';
 import { CanvasWorkspace, type CanvasWorkspaceDeps } from './CanvasWorkspace.js';

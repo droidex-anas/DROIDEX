@@ -8,12 +8,8 @@ import { CanvasTurns } from './canvasTurnContext.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
 import { prepareSessionFirstTurn } from './canvasSessionCreate.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './designSystems.js';
-import {
-  canvasRoot,
-  deferred,
-  holdManifestWrite,
-  quietBuilds,
-} from '../testing/canvasStorageSupport.js';
+import { canvasRoot, holdManifestWrite, quietBuilds } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import {

@@ -74,9 +74,6 @@ export interface SessionTimelineDependencies {
   // Streaming deltas buffered longer than this are flushed as one event.
   // 0 disables coalescing (every delta records and emits immediately).
   streamingCoalesceMs?: number;
-  // Serialized payload budget for one coalesced run. Crossing it flushes early
-  // and starts another run; content is never truncated or dropped.
-  streamingCoalesceMaxBytes?: number;
 }
 
 interface SessionHistoryPage {
@@ -202,7 +199,7 @@ export class SessionTimeline {
     };
     this.streaming = new StreamingDeltaCoalescer({
       windowMs: dependencies.streamingCoalesceMs ?? DEFAULT_STREAMING_COALESCE_MS,
-      maxBytes: dependencies.streamingCoalesceMaxBytes ?? DEFAULT_STREAMING_COALESCE_MAX_BYTES,
+      maxBytes: DEFAULT_STREAMING_COALESCE_MAX_BYTES,
       deliver: (event) => {
         this.deliverStreamingRun(event);
       },
