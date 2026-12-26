@@ -11,7 +11,6 @@ import {
 } from '../features/mcp-servers/connectors/useConnectorRequests';
 import { McpServerList } from '../features/mcp-servers/McpServerList';
 import { StartTokensStrip } from '../features/mcp-servers/StartTokensStrip';
-import { SkillsSettings } from '../features/skills/SkillsSettings';
 import { bridge } from '../lib/bridge';
 import {
   addMcpServer,
@@ -24,7 +23,6 @@ import { AddMcpServerDialog } from './McpServerForm';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { SectionHeader } from './ui/SectionHeader';
-import { Tabs } from './ui/SegmentedControl';
 
 let requestSequence = 0;
 const nextRequestId = () => `mcp-${Date.now().toString(36)}-${String(++requestSequence)}`;
@@ -46,40 +44,8 @@ interface Listing {
 
 const NOTHING_LISTED: Listing = { servers: [], groups: [], chatsBehind: 0, chatsPendingRestart: 0 };
 
-const VIEWS = [
-  { value: 'servers', label: 'MCP servers' },
-  { value: 'skills', label: 'Skills' },
-] as const;
-const VIEW_PANEL = 'loaded-into-chats';
-const viewTabId = (view: string) => `${VIEW_PANEL}-${view}`;
-
-/** What harnesses load into a chat: their MCP servers, and their skills. */
+/** The MCP servers a chat loads, and the services the user connected. */
 export function McpServersSettings({ cwd }: { cwd?: string }) {
-  const [view, setView] = useState<(typeof VIEWS)[number]['value']>('servers');
-  return (
-    <>
-      <Tabs
-        size="md"
-        label="What chats load"
-        options={VIEWS}
-        value={view}
-        onChange={setView}
-        tabId={viewTabId}
-        panelId={VIEW_PANEL}
-        className="mb-6"
-      />
-      <div id={VIEW_PANEL} role="tabpanel" aria-labelledby={viewTabId(view)}>
-        {/* Kept while hidden: a sign-in waits here for its browser page and its answer. */}
-        <div hidden={view !== 'servers'}>
-          <ServersView cwd={cwd} />
-        </div>
-        {view === 'skills' && <SkillsSettings cwd={cwd} />}
-      </div>
-    </>
-  );
-}
-
-function ServersView({ cwd }: { cwd?: string }) {
   const [listing, setListing] = useState(NOTHING_LISTED);
   const [isLoading, setIsLoading] = useState(true);
   const [isMutating, setIsMutating] = useState(false);

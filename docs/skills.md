@@ -1,6 +1,6 @@
 # Skills
 
-A skill is a folder with a `SKILL.md`. Settings > MCP servers > Skills lists the
+A skill is a folder with a `SKILL.md`. Settings > Skills lists the
 ones a chat in the current folder can load on every installed harness: those in
 the project, the shared ones in `~/.agents/skills` and those in each harness's own
 folders. Every answer is read from disk. Opening the page starts no chat and

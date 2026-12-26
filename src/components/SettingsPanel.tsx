@@ -23,6 +23,7 @@ import {
   KeyRound,
   Worktree,
   Archive,
+  Skill,
   type IconComponent,
 } from '@droidex/icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -43,6 +44,7 @@ import { DiagnosticsSettings } from './DiagnosticsSettings';
 import { DroidProxySettings } from './DroidProxySettings';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { McpServersSettings } from './McpServersSettings';
+import { SkillsSettings } from '../features/skills/SkillsSettings';
 import { SecretsSettings } from './secrets/SecretsSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { SuggestionsSettings } from '../features/suggestions/SuggestionsSettings';
@@ -94,6 +96,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { label: 'Computer use', icon: ComputerUse },
       { label: 'MCP servers', icon: Mcp },
+      { label: 'Skills', icon: Skill },
       { label: 'Passwords & keys', icon: KeyRound },
       { label: 'DroidProxy', icon: Server },
     ],
@@ -329,6 +332,9 @@ export default function SettingsPanel() {
       break;
     case 'MCP servers':
       content = <McpServersSettings cwd={mcpCwd} />;
+      break;
+    case 'Skills':
+      content = <SkillsSettings cwd={mcpCwd} />;
       break;
     case 'Passwords & keys':
       content = <SecretsSettings />;

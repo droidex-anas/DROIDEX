@@ -21,6 +21,7 @@ export type SettingsTab =
   | 'Privacy & diagnostics'
   | 'Computer use'
   | 'MCP servers'
+  | 'Skills'
   | 'Passwords & keys'
   | 'DroidProxy'
   | 'Worktrees'
@@ -310,6 +311,14 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'control my mac',
   ]),
   e('MCP servers', 'MCP servers', ['mcp', 'tools server', 'model context protocol']),
+  e('MCP servers', 'Connectors', ['connect', 'notion', 'linear', 'gmail', 'email', 'oauth']),
+  e('Skills', 'Skills', [
+    'skill',
+    'skill.md',
+    'agents folder',
+    'duplicate skills',
+    'shared skills',
+  ]),
   e('Passwords & keys', 'Passwords & keys', [
     'secrets',
     'logins',

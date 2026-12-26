@@ -765,7 +765,7 @@ export default function PromptInput({
   const appTools = activeSession?.projectTools ? NO_APP_TOOLS : APP_TOOLS;
   const primaryIsLive = useSessionLive(appSessionId);
   const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, primaryIsLive);
-  useMcpServersOffToast(activeSession?.appSessionId, activeSession?.failedMcpServers);
+  useMcpServersOffToast(activeSession?.failedMcpServers);
 
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.
