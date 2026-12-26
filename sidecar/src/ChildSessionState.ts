@@ -1,7 +1,6 @@
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { FactorySession, SessionInitResult } from './DroidRuntime.js';
 import type { PersistedChildSession, PersistedChildSpawnLink } from './history.js';
-import { publishedStreamFidelity } from './childStreamFidelity.js';
 import { isSettledChildStatus } from './childWaveWake.js';
 import type { ChildSessionSignal } from './providers/childSessionSignal.js';
 import type {
@@ -362,7 +361,7 @@ export function childSummary(child: ChildSessionState | PersistedChildSession) {
     ...(live?.tokensUsed === undefined ? {} : { tokensUsed: live.tokensUsed }),
     ...(live?.queued ? { queued: true } : {}),
     ...(live?.groupRunning ? { groupRunning: true } : {}),
-    streamFidelity: publishedStreamFidelity(live?.streamFidelity),
+    streamFidelity: live?.streamFidelity ?? 'state',
   };
 }
 
