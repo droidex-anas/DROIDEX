@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { GitWorktree } from '../types/vcs';
 import {
-  sessionWorkingDirectory,
   sessionWorkingDirectoryForSource,
   worktreeDiscoveryRevision,
   workingDirectoryDuringDiscovery,
@@ -54,7 +53,7 @@ const proseMention = textEvent('1', { text: `I worked in ${linked}` });
 const writeFile = (id: string, file_path: string) =>
   tool(id, 'write_file', { file_path, content: 'export {}' });
 
-test('sessionWorkingDirectory follows registered worktree evidence from tool calls only', () => {
+test('sessionWorkingDirectoryForSource follows registered worktree evidence from tool calls only', () => {
   // [why, session cwd, transcript, registered worktrees, expected]
   const cases: Array<[string, string, TranscriptEvent[], GitWorktree[], string]> = [
     [
@@ -152,7 +151,7 @@ test('sessionWorkingDirectory follows registered worktree evidence from tool cal
     ],
   ];
   for (const [why, cwd, transcript, registered, expected] of cases) {
-    assert.equal(sessionWorkingDirectory(cwd, transcript, registered), expected, why);
+    assert.equal(sessionWorkingDirectoryForSource(cwd, transcript, registered), expected, why);
   }
 });
 
@@ -212,26 +211,26 @@ test('cached inference stays exact across append, correction, prepend, reset, an
     tool('1', 'exec_command', { cwd: main, cmd: 'git status' }),
     ...filler,
   ]);
-  assert.equal(sessionWorkingDirectory(main, base, worktrees), main);
+  assert.equal(sessionWorkingDirectoryForSource(main, base, worktrees), main);
 
   const appended = replaceChunkedSequenceSuffix(base, base.length, [relativeEdit]);
-  assert.equal(sessionWorkingDirectory(main, appended, worktrees), main);
+  assert.equal(sessionWorkingDirectoryForSource(main, appended, worktrees), main);
 
   const corrected = replaceChunkedSequenceAt(
     appended,
     0,
     tool('1', 'exec_command', { cwd: linked, cmd: 'git status' }),
   );
-  assert.equal(sessionWorkingDirectory(main, corrected, worktrees), linked);
+  assert.equal(sessionWorkingDirectoryForSource(main, corrected, worktrees), linked);
 
   const reset = asChunkedSequence([relativeEdit]);
-  assert.equal(sessionWorkingDirectory(main, reset, worktrees), main);
+  assert.equal(sessionWorkingDirectoryForSource(main, reset, worktrees), main);
 
   const prepended = insertChunkedSequence(reset, 0, [
     tool('2', 'exec_command', { cwd: linked, cmd: 'git status' }),
   ]);
-  assert.equal(sessionWorkingDirectory(main, prepended, worktrees), linked);
+  assert.equal(sessionWorkingDirectoryForSource(main, prepended, worktrees), linked);
 
-  assert.equal(sessionWorkingDirectory(main, prepended, [worktrees[0]]), main);
-  assert.equal(sessionWorkingDirectory(main, prepended, worktrees), linked);
+  assert.equal(sessionWorkingDirectoryForSource(main, prepended, [worktrees[0]]), main);
+  assert.equal(sessionWorkingDirectoryForSource(main, prepended, worktrees), linked);
 });

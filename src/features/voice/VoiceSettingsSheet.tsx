@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { PickedMark } from '../../components/ui/PickedMark';
 import { rowFill } from '../../components/ui/Row';
+import { capitalize } from '../../lib/reasoningEffort';
 import type { VoiceNarration } from '@droidex/protocol';
 
 const HARNESS_DEFAULT = '';
@@ -11,8 +12,6 @@ const NARRATION: { value: VoiceNarration; label: string; hint: string }[] = [
   { value: 'brief', label: 'Brief', hint: 'Says it is working, then reports back' },
   { value: 'commentary', label: 'Narrate', hint: 'Talks through the work as it runs' },
 ];
-
-const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /**
  * The conversation's settings, reachable without leaving it. They are the same

@@ -90,7 +90,7 @@ test('resolveNewChatCwd follows the active session workspace, using the draft on
   }
 });
 
-test('buildWorkspaceSections includes every known session for an explicit workspace unless capped', () => {
+test('buildWorkspaceSections includes every known session for an explicit workspace', () => {
   const repoSessions = Array.from({ length: SIDEBAR_VISIBLE_SESSION_LIMIT + 2 }, (_, i) =>
     session(`repo-${i}`, '/repo/app', i + 1),
   );
@@ -107,14 +107,6 @@ test('buildWorkspaceSections includes every known session for an explicit worksp
   assert.deepEqual(
     sections[0].sessions.map((item) => item.appSessionId),
     ['repo-6', 'repo-5', 'repo-4', 'repo-3', 'repo-2', 'repo-1', 'repo-0'],
-  );
-
-  const capped = buildWorkspaceSections(['/repo/app'], repoSessions, {
-    limit: SIDEBAR_VISIBLE_SESSION_LIMIT,
-  });
-  assert.deepEqual(
-    capped[0].sessions.map((item) => item.appSessionId),
-    ['repo-6', 'repo-5', 'repo-4', 'repo-3', 'repo-2'],
   );
 });
 

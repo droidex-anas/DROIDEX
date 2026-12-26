@@ -8,7 +8,7 @@ import { openExternal } from '../../../lib/onboarding';
 import type { PrComment } from '../../../types/vcs';
 import { prCommentBlocks } from '../lib/prCommentBody';
 import { displayLogin } from '../lib/prIdentity';
-import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
+import { prAbsoluteTime, prTimeAgo } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
 import { PrBody } from './PrBody';
 
@@ -19,7 +19,7 @@ export function PrInlineComment({ comment }: { comment: PrComment }) {
   // The parser is the multi-pass bot-markup normalizer; memoize on the body
   // string so poll ticks and composer keystrokes don't re-parse it.
   const blocks = useMemo(() => prCommentBlocks(comment.body), [comment.body]);
-  const time = prRelativeTime(comment.createdAt);
+  const time = prTimeAgo(comment.createdAt);
   return (
     <div className="group rounded-lg bg-raised px-3 pt-1.5 pb-2.5 shadow-sm">
       <div className="flex h-control-sm items-center gap-2">
@@ -29,7 +29,7 @@ export function PrInlineComment({ comment }: { comment: PrComment }) {
           {time ? (
             <span title={prAbsoluteTime(comment.createdAt)} className="tabular-nums text-muted">
               {' · '}
-              {time === 'now' ? 'now' : `${time} ago`}
+              {time}
             </span>
           ) : null}
         </span>

@@ -5,6 +5,7 @@ import { CheckStatusIcon, PrStateIcon } from '../../../components/environment/Gi
 import { prKind } from '../../../lib/github';
 import { openExternal } from '../../../lib/onboarding';
 import type { PrChecksRollup } from '../../../types/vcs';
+import { prRowKey } from '../lib/prBoard';
 import type { InboxPullRequest } from '../lib/prInbox';
 import { displayLogin } from '../lib/prIdentity';
 import { hasMergeConflicts } from '../lib/prMeta';
@@ -117,7 +118,7 @@ export function PrInboxRow({
     <motion.div
       layout={reduceMotion ? false : 'position'}
       transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 40 }}
-      data-pr-row={`${pr.cwd}#${String(pr.number)}`}
+      data-pr-row={prRowKey(pr)}
       className={`group flex items-center ${rowFill(selected || focused)}`}
     >
       <button

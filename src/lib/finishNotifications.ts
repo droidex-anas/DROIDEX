@@ -130,29 +130,14 @@ export function decideFinishNotification(input: {
   const kind = noticePlace(settings, isActiveSession, appInForeground);
   if (!kind) return { kind: 'skip' };
 
-  const sessionTitle = session.title.trim() || 'Chat';
-  const silent = !settings.playSound;
-  if (session.phase !== 'failed')
-    return {
-      kind,
-      title: sessionTitle,
-      body: assistantSnippet || 'The model finished its response.',
-      silent,
-    };
+  let body = assistantSnippet || 'The model finished its response.';
   // The latest reply can be an earlier turn's, so a failure never quotes it.
-  if (session.usageLimit)
-    return {
-      kind,
-      title: sessionTitle,
-      body: `Usage limit reached. ${resetLabel(session.usageLimit.resetsAt, Date.now())}`,
-      silent,
-    };
-  return {
-    kind,
-    title: sessionTitle,
-    body: 'Failed before finishing its reply.',
-    silent,
-  };
+  if (session.phase === 'failed') {
+    body = session.usageLimit
+      ? `Usage limit reached. ${resetLabel(session.usageLimit.resetsAt, Date.now())}`
+      : 'Failed before finishing its reply.';
+  }
+  return { kind, title: session.title.trim() || 'Chat', body, silent: !settings.playSound };
 }
 
 /** Working→idle edges only (never cold history that was idle on first scan). */

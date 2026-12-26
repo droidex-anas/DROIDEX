@@ -71,7 +71,6 @@ export class Bridge {
   private firstCommand: () => ClientCommand | null = () => null;
   private connectInFlight: Promise<void> | null = null;
   private reconnectVersion = 0;
-  private sidecarStatusSubscribed = false;
 
   constructor(
     private readonly loadBridgeInfo = getBridgeInfo,
@@ -86,12 +85,9 @@ export class Bridge {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    if (!this.sidecarStatusSubscribed) {
-      this.sidecarStatusSubscribed = true;
-      this.subscribeSidecarStatus((status) => {
-        this.wakeForReadySidecar(status);
-      });
-    }
+    this.subscribeSidecarStatus((status) => {
+      this.wakeForReadySidecar(status);
+    });
     await this.connect();
   }
 

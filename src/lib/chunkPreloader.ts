@@ -4,7 +4,6 @@ type IdleCallbackHandle = number;
 
 const warmed = new Set<LazySurface>();
 const intentCleanups = new Map<LazySurface, () => void>();
-const loaderCalls = new Map<LazySurface, number>();
 let idleHandle: IdleCallbackHandle | null = null;
 let idleGeneration = 0;
 let loaderOverride: Partial<Record<LazySurface, () => Promise<unknown>>> | null = null;
@@ -23,7 +22,6 @@ const IDLE_SURFACES: LazySurface[] = [
 export function preloadLazySurface(surface: LazySurface): void {
   if (warmed.has(surface)) return;
   warmed.add(surface);
-  loaderCalls.set(surface, (loaderCalls.get(surface) ?? 0) + 1);
   void (loaderOverride?.[surface] ?? LAZY_SURFACE_LOADERS[surface])().catch(() => {
     warmed.delete(surface);
   });
@@ -104,12 +102,6 @@ export function __resetChunkPreloaderForTest(options?: {
   intentCleanups.clear();
   cancelIdleLazyWarmup();
   warmed.clear();
-  loaderCalls.clear();
   loaderOverride = options?.loaders ?? null;
   idleGeneration += 1;
-}
-
-/** @internal Count loader invocations per surface during tests. */
-export function __loaderCallsForTest(): ReadonlyMap<LazySurface, number> {
-  return loaderCalls;
 }
