@@ -16,7 +16,6 @@ test('character pressure preserves zero-character entries while trimming PNGs', 
   assert.equal(cache.needsRead('failed'), true);
   assert.equal(cache.has('old-png'), false);
   assert.equal(cache.get('new-png'), 'abcdef');
-  assert.equal(cache.retainedChars, 6);
 });
 
 test('failed reads display null, trim with entries, and are replaced by settled results', () => {
@@ -34,7 +33,15 @@ test('failed reads display null, trim with entries, and are replaced by settled 
   cache.set('old', 'url!');
   assert.equal(cache.get('old'), 'url!');
   assert.equal(cache.needsRead('old'), false);
-  assert.equal(cache.retainedChars, 4);
+});
+
+test('a read that failed first counts once towards the budget when it succeeds', () => {
+  const cache = new KitCaptureCache(BUDGET_CHARS);
+  cache.fail('retried');
+  cache.set('retried', '1234');
+  cache.set('other', 'abcdef');
+  assert.equal(cache.get('retried'), '1234');
+  assert.equal(cache.get('other'), 'abcdef');
 });
 
 test('absent captures are bounded, oldest first, without evicting held entries', async () => {

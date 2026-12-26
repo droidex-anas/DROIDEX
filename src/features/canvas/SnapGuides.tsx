@@ -8,9 +8,10 @@
 import { useLayoutEffect, useState } from 'react';
 import type { BoardStage } from './boardStage';
 import type { Viewport } from './canvasGeometry';
+import type { Box } from './elementOnBoard';
 import type { HeldFrames } from './heldFrames';
 import { distanceLabel } from './measureDistances';
-import { layOutGuides, type Box, type GuideMarks, type Size } from './snapGuideLayout';
+import { layOutGuides, type GuideMarks, type Size } from './snapGuideLayout';
 import type { AltMarks } from './useHoverMeasurements';
 
 /** What the held frames snapped on while a hand holds any, else what Alt measured. */
