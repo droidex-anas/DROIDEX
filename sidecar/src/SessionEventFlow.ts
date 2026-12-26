@@ -104,10 +104,12 @@ export class SessionEventFlow {
     normalized: NormalizedEvent,
     childSessionId?: string,
   ): void {
-    const bySource = this.visualsBySession.get(appSessionId) ?? new Map<string, DroidVisuals>();
-    this.visualsBySession.set(appSessionId, bySource);
-    const visuals = bySource.get(sourceProviderSessionId) ?? new DroidVisuals();
-    bySource.set(sourceProviderSessionId, visuals);
+    const bySource = getOrCreate(
+      this.visualsBySession,
+      appSessionId,
+      () => new Map<string, DroidVisuals>(),
+    );
+    const visuals = getOrCreate(bySource, sourceProviderSessionId, () => new DroidVisuals());
     for (const translated of visuals.translate(normalized))
       this.apply(appSessionId, sourceProviderSessionId, role, translated, childSessionId);
   }
@@ -135,7 +137,9 @@ export class SessionEventFlow {
         appSessionId,
         role === 'primary' ? 'primary' : (childSessionId ?? sourceProviderSessionId),
       );
-      this.terminalScope(appSessionId).add(sourceProviderSessionId);
+      getOrCreate(this.terminalSources, appSessionId, () => new Set<string>()).add(
+        sourceProviderSessionId,
+      );
       return;
     }
 
@@ -198,11 +202,7 @@ export class SessionEventFlow {
 
   private warnUnadmitted(appSessionId: string, normalized: NormalizedEvent): void {
     const spawnId = normalized.childOwner?.id ?? 'unknown';
-    let warned = this.warnedSpawns.get(appSessionId);
-    if (!warned) {
-      warned = new Set<string>();
-      this.warnedSpawns.set(appSessionId, warned);
-    }
+    const warned = getOrCreate(this.warnedSpawns, appSessionId, () => new Set<string>());
     if (warned.has(spawnId)) return;
     warned.add(spawnId);
     console.warn(
@@ -210,22 +210,15 @@ export class SessionEventFlow {
     );
   }
 
-  private terminalScope(appSessionId: string): Set<string> {
-    const existing = this.terminalSources.get(appSessionId);
-    if (existing) return existing;
-    const created = new Set<string>();
-    this.terminalSources.set(appSessionId, created);
-    return created;
-  }
-
   private canvasFor(appSessionId: string): CanvasToolPresentation {
-    const existing = this.canvasBySession.get(appSessionId);
-    if (existing) return existing;
-    const projector = new CanvasToolPresentation([], (binding) => {
-      appendCanvasToolBinding(appSessionId, binding);
-    });
-    this.canvasBySession.set(appSessionId, projector);
-    return projector;
+    return getOrCreate(
+      this.canvasBySession,
+      appSessionId,
+      () =>
+        new CanvasToolPresentation([], (binding) => {
+          appendCanvasToolBinding(appSessionId, binding);
+        }),
+    );
   }
 
   private appendProjected(
@@ -245,21 +238,21 @@ export class SessionEventFlow {
       !canvas.hasBinding(event) &&
       !this.ordinaryToolIds.get(appSessionId)?.has(key)
     ) {
-      let pending = this.unboundToolDeltas.get(appSessionId);
-      if (!pending) {
-        pending = new Map();
-        this.unboundToolDeltas.set(appSessionId, pending);
-      }
-      const deltas = pending.get(key) ?? [];
+      const pending = getOrCreate(
+        this.unboundToolDeltas,
+        appSessionId,
+        () => new Map<string, TranscriptEvent[]>(),
+      );
+      const deltas = getOrCreate(pending, key, () => []);
       // An unnamed call is held until its server is known. The named call
       // carries the full input, so only a bounded set of partials is needed.
       if (deltas.length < 32) deltas.push(event);
-      pending.set(key, deltas);
       return;
     }
     if (key && event.toolName) {
       const pending = this.unboundToolDeltas.get(appSessionId)?.get(key);
-      if (!normalized.toolProvenance) this.ordinaryToolIdsFor(appSessionId).add(key);
+      if (!normalized.toolProvenance)
+        getOrCreate(this.ordinaryToolIds, appSessionId, () => new Set<string>()).add(key);
       if (pending) {
         for (const delta of pending)
           this.dependencies.appendTranscript(canvas.project(delta, normalized.toolProvenance));
@@ -269,14 +262,6 @@ export class SessionEventFlow {
     this.dependencies.appendTranscript(canvas.project(event, normalized.toolProvenance));
     if (event.kind === 'tool_result' && event.toolUseId)
       this.ordinaryToolIds.get(appSessionId)?.delete(toolCorrelationKey(event));
-  }
-
-  private ordinaryToolIdsFor(appSessionId: string): Set<string> {
-    const existing = this.ordinaryToolIds.get(appSessionId);
-    if (existing) return existing;
-    const ids = new Set<string>();
-    this.ordinaryToolIds.set(appSessionId, ids);
-    return ids;
   }
 
   private clearToolState(appSessionId: string, sourceSessionId: string): void {
@@ -294,6 +279,14 @@ export class SessionEventFlow {
       }
     }
   }
+}
+
+function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  const existing = map.get(key);
+  if (existing !== undefined) return existing;
+  const created = create();
+  map.set(key, created);
+  return created;
 }
 
 function toolCorrelationKey(event: TranscriptEvent): string {

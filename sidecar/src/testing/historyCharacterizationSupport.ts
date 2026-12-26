@@ -246,11 +246,9 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
   // The fake has no SQLite cache. Reconciles are counted no-ops because its
   // listHistoricalSessions implementation already scans the test directory.
   // Counters stay out of the recorded-call log so strict call-sequence
-  // assertions are unaffected by the boot reconcile. Tests may set a nonzero
-  // sessionFileCacheSize to characterize a previously populated cache.
+  // assertions are unaffected by the boot reconcile.
   fullReconcileCalls = 0;
   readonly targetedReconcileCalls: SessionFileChange[][] = [];
-  sessionFileCacheSize = 0;
 
   reconcileSessionFiles(): Promise<number> {
     this.fullReconcileCalls += 1;

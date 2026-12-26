@@ -1,5 +1,8 @@
 import type { FactoryDefaultSettings, ModelInfo, ReasoningEffort } from '@droidex/protocol';
-import { normalizeCompactionTokenLimit } from './compaction.js';
+import {
+  normalizeCompactionTokenLimit,
+  normalizeCompactionTokenLimitPerModel,
+} from './compaction.js';
 
 export function startupFactoryDefaults(
   defaults: FactoryDefaultSettings,
@@ -10,7 +13,7 @@ export function startupFactoryDefaults(
     autonomy: defaults.autonomy,
     interactionMode: defaults.interactionMode,
     compactionTokenLimit: normalizeCompactionTokenLimit(defaults.compactionTokenLimit),
-    compactionTokenLimitPerModel: validCompactionTokenLimitRecord(
+    compactionTokenLimitPerModel: normalizeCompactionTokenLimitPerModel(
       defaults.compactionTokenLimitPerModel,
     ),
   };
@@ -66,7 +69,7 @@ function runtimeFactoryDefaultsWithoutCatalog(
   return {
     ...defaults,
     compactionTokenLimit: normalizeCompactionTokenLimit(defaults.compactionTokenLimit),
-    compactionTokenLimitPerModel: validCompactionTokenLimitRecord(
+    compactionTokenLimitPerModel: normalizeCompactionTokenLimitPerModel(
       defaults.compactionTokenLimitPerModel,
     ),
   };
@@ -93,24 +96,12 @@ function validCompactionModel(modelId: string | undefined, models: ModelInfo[]):
   return validModelId(modelId, models) ?? 'current-model';
 }
 
-function validCompactionTokenLimitRecord(
-  limits: Record<string, number> | undefined,
-): Record<string, number> | undefined {
-  if (!limits) return undefined;
-  const entries = Object.entries(limits)
-    .map(([modelId, limit]) => [modelId, normalizeCompactionTokenLimit(limit)] as const)
-    .filter((entry): entry is [string, number] => Boolean(entry[0]) && entry[1] !== undefined);
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-}
-
 function validCompactionTokenLimitPerModel(
   limits: Record<string, number> | undefined,
   models: ModelInfo[],
 ): Record<string, number> | undefined {
-  if (!limits) return undefined;
   const modelIds = new Set(models.map((model) => model.id));
-  const entries = Object.entries(limits)
-    .map(([modelId, limit]) => [modelId, normalizeCompactionTokenLimit(limit)] as const)
-    .filter((entry): entry is [string, number] => modelIds.has(entry[0]) && entry[1] !== undefined);
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+  return normalizeCompactionTokenLimitPerModel(
+    Object.fromEntries(Object.entries(limits ?? {}).filter(([modelId]) => modelIds.has(modelId))),
+  );
 }

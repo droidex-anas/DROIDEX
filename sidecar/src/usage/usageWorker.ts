@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { watch, type FSWatcher } from 'node:fs';
+import { isRecord } from '@droidex/protocol';
 
 import type { RemoteUsageSync, UsageSyncState } from '../../../packages/remote/src/usage.js';
 import { DroidSettingsIngest } from './DroidSettingsIngest.js';
@@ -322,8 +323,4 @@ function validRoots(value: unknown): UsageSourceRoot[] | null {
     roots.push({ parserName: entry.parserName, path: entry.path });
   }
   return roots;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

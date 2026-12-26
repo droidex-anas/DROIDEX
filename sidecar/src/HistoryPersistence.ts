@@ -41,6 +41,7 @@ import type { SessionFileChange, SessionFileReconciliation } from './sessionFile
 import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
 import type { TypedMessagesReply, TypedPromptsOf } from './suggestions/tasks/typedMessages.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
+import { asError } from './errors.js';
 
 export interface HistoryPersistenceOptions {
   persistenceClient?: HistoryPersistenceClient;
@@ -138,10 +139,6 @@ export class HistoryPersistence {
         } else if (!this.durability.isBlocked) this.reportRecovery();
       },
     });
-  }
-
-  get sessionFileCacheSize(): number {
-    return this.index?.sessionFileCacheSize ?? 0;
   }
 
   private get core(): HistoryIndex {
@@ -588,8 +585,4 @@ function overlayRuntimeSummaries(
       if (providerSessionId !== copy.appSessionId) hiddenProviderSessionIds.add(providerSessionId);
     }
   }
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

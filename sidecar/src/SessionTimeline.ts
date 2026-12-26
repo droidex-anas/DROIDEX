@@ -31,6 +31,7 @@ import { answeredByOf } from './bot/answeredBy.js';
 import { DEFAULT_HISTORY_WINDOW, type TranscriptWindow } from './historyTranscriptWindow.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
+import { uniqueStrings } from './values.js';
 
 interface TimelineHistory {
   recordEvent(event: TranscriptEvent): void;
@@ -93,16 +94,14 @@ interface SessionHistoryPage {
 // this ceiling also permits one bounded recent-tail repair after local release.
 const MAX_HISTORY_PAGE_EVENTS = 1_600;
 
-// Preserve the existing enumerable `cursor: undefined` loader boundary while
-// keeping the extracted module clean under exactOptionalPropertyTypes. Limits
-// tune only local disk/bridge page size; they never change provider traffic.
+// Limits tune only local disk/bridge page size; they never change provider traffic.
 function historyWindowOptions(
   cursor: string | undefined,
   limit: number | undefined,
   role?: SessionRole,
 ): { cursor?: string; limit?: number; role?: SessionRole } {
   const options: { cursor?: string; limit?: number; role?: SessionRole } = {};
-  Object.defineProperty(options, 'cursor', { enumerable: true, value: cursor });
+  if (cursor !== undefined) options.cursor = cursor;
   if (limit !== undefined && Number.isFinite(limit)) {
     options.limit = Math.min(MAX_HISTORY_PAGE_EVENTS, Math.max(1, Math.floor(limit)));
   }
@@ -129,15 +128,11 @@ function recordWindow(
 }
 
 const DEFAULT_STREAMING_COALESCE_MS = 40;
-const DEFAULT_STREAMING_COALESCE_MAX_BYTES = 64 * 1024;
-
-function dedupeProviderSessionIds(providerSessionIds: readonly string[]): string[] {
-  return [...new Set(providerSessionIds.filter(Boolean))];
-}
+// Serialized payload budget for one coalesced run. Crossing it flushes early
+// and starts another run; content is never truncated or dropped.
+const STREAMING_COALESCE_MAX_BYTES = 64 * 1024;
 
 export class StreamingTranscriptPersistenceError extends Error {
-  readonly isReported = true;
-
   constructor(
     readonly appSessionId: string,
     readonly sourceSessionId: string,
@@ -151,7 +146,7 @@ export class StreamingTranscriptPersistenceError extends Error {
 export function isReportedStreamingTranscriptError(
   error: unknown,
 ): error is StreamingTranscriptPersistenceError {
-  return error instanceof StreamingTranscriptPersistenceError && error.isReported;
+  return error instanceof StreamingTranscriptPersistenceError;
 }
 
 function streamingSourceKey(appSessionId: string, sourceSessionId: string): string {
@@ -199,7 +194,7 @@ export class SessionTimeline {
     };
     this.streaming = new StreamingDeltaCoalescer({
       windowMs: dependencies.streamingCoalesceMs ?? DEFAULT_STREAMING_COALESCE_MS,
-      maxBytes: DEFAULT_STREAMING_COALESCE_MAX_BYTES,
+      maxBytes: STREAMING_COALESCE_MAX_BYTES,
       deliver: (event) => {
         this.deliverStreamingRun(event);
       },
@@ -373,7 +368,7 @@ export class SessionTimeline {
     currentProviderSessionId: string,
   ): string[] {
     const discovered = this.loaders.resolveChain(childSessionId, currentProviderSessionId);
-    return dedupeProviderSessionIds([
+    return uniqueStrings([
       ...childProviderSessionIds.slice(0, -1),
       ...discovered.filter((id) => id !== currentProviderSessionId),
       currentProviderSessionId,
@@ -437,15 +432,13 @@ export class SessionTimeline {
         role,
       }));
       let fingerprintedWindow: { key: string; fingerprint: string } | undefined;
-      if (!cursor) {
+      if (!cursor && mode === 'refresh') {
         const fingerprint = createHash('sha256')
           .update(JSON.stringify({ transcripts, olderCursor: window.olderCursor }))
           .digest('hex');
         const key = `${appSessionId}\u0000${childSessionId}`;
-        if (mode === 'refresh') {
-          if (this.childWindowFingerprints.get(key) === fingerprint) return;
-          fingerprintedWindow = { key, fingerprint };
-        }
+        if (this.childWindowFingerprints.get(key) === fingerprint) return;
+        fingerprintedWindow = { key, fingerprint };
       }
       this.emitHistory({
         appSessionId,
@@ -838,8 +831,7 @@ export class SessionTimeline {
     role: SessionRole = 'primary',
     summaryId?: string,
   ): void {
-    const now = this.dependencies.now ?? Date.now;
-    const ts = now();
+    const ts = this.clock();
     this.append({
       id: summaryId
         ? `compaction-${sourceSessionId}-${summaryId}`
