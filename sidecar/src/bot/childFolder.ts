@@ -48,7 +48,9 @@ export async function folderKind(folder: string): Promise<'checkout' | 'plain'> 
     .map((path) => canonicalPath(path))
     .some((data) => pathWithin(folder, data) || pathWithin(data, folder));
   if (holdsOurData && !isPathInside(botFolder(), folder))
-    throw new Error(`${folder} holds DROIDEX's own data. Choose another folder.`);
+    throw new Error(
+      `${folder} holds DROIDEX's own data, so no agent may work anywhere in it. Choose another folder.`,
+    );
   // Read from the disk: Git gives the same empty answer when it is slow or refuses the folder.
   if (repositoryHome(folder) === folder && !existsSync(join(folder, '.git'))) return 'plain';
   const root = await repositoryRoot(folder);

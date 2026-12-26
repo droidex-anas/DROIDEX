@@ -308,7 +308,10 @@ alone, so it may also force-push that branch, reset its worktree and answer on i
 request, which a Project worker may not (`ownBranch` and `ownPr` in `gateNet.ts`). It may
 make an integration branch too, and merge into it: with Git, or with `gh pr merge`, which
 runs once GitHub says that the pull request's base is not a default branch
-(`projects/mergeBases.ts`). `--delete-branch` runs only for its own branch. A comment
+(`projects/mergeBases.ts`). Without a pull request it merges into its own branch and pushes
+that to the integration branch, so it never leaves its worktree: its brief names the folder
+the user has open as not its own. When a command leaves `main` for another branch and goes
+on with `&&`, the gate judges the rest on that branch. `--delete-branch` runs only for its own branch. A comment
 or review on any other pull request speaks for the user, so it waits. `chat_start` with
 `continue` has a writer add to the branch or pull request in `from`: it still works in its
 own worktree on its own branch, and its guide says which branch to push to. A fork's

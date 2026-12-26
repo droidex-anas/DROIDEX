@@ -131,7 +131,14 @@ function shellSequenceGate(
   // The paths the head of a pipeline names stand for the ones it prints.
   let piped: string[] = [];
   let sending = false;
-  for (const { words: written, nested, fork } of commands) {
+  // What each folder is on when a switch to another branch did not go through.
+  let settledBranches = context.branchForDir;
+  let lastSwitch: ReturnType<typeof switchesTo>;
+  for (const { words: written, nested, fork, after } of commands) {
+    if (after !== '&&' || !keepsBranch({ words: written, nested }, context, cwd))
+      context = { ...context, branchForDir: settledBranches };
+    const triedSwitch = lastSwitch;
+    lastSwitch = undefined;
     const words = written.map((word) => expandVariables(word, context, cwd));
     const isPiped = pipedFromPrevious;
     const sharesCwd = !isPiped && !fork;
@@ -167,8 +174,24 @@ function shellSequenceGate(
       kind =
         (run && shellSequenceGate([{ words: run, nested: [] }], runContext, commandCwd)) ??
         classifyCommand(tool, args, context, commandCwd);
-      if (tool === 'git' && checksOutDefault(args, context))
-        context = { ...context, branchForDir: () => 'main' };
+      if (tool === 'git' && checksOutDefault(args, context)) {
+        settledBranches = () => 'main';
+        context = { ...context, branchForDir: settledBranches };
+      } else if (tool === 'git' && !fork && !written.some((word) => /^!$|\$/.test(word))) {
+        // `!` takes a failure for success, and a `$` may stand for more than the one name known here.
+        const to = switchesTo(args, context, commandCwd);
+        // After `||` it may not run, unless the one before it goes to the same branch.
+        const isSure =
+          after !== '||' || (to?.branch === triedSwitch?.branch && to?.dir === triedSwitch?.dir);
+        if (to && isSure) {
+          const others = settledBranches;
+          lastSwitch = to;
+          context = {
+            ...context,
+            branchForDir: (dir) => (dir === to.dir ? to.branch : others?.(dir)),
+          };
+        }
+      }
     }
     if (kind === 'send-outside') sending = true;
     else if (kind) return kind;
@@ -229,7 +252,10 @@ function withVariables(
   } else if (tool === 'read' || (tool === 'for' && args[1] === 'in')) {
     const items = tool === 'read' ? piped : args.slice(2);
     // One item stands for all of them, so it is one that needs an answer, if any does.
-    const item = items.find((path) => losesFiles(path, context, cwd)) ?? items.at(0);
+    const item =
+      items.find((path) => losesFiles(path, context, cwd)) ??
+      items.find((name) => defaultBranches(context).includes(name)) ??
+      items.at(0);
     if (item === undefined) return context;
     for (const name of tool === 'read' ? operands(args) : [args[0]]) variables.set(name, item);
   }
@@ -289,6 +315,7 @@ interface ShellCommand {
   words: string[];
   nested: ShellCommand[][];
   fork?: 'pipe' | 'background';
+  after?: '&&' | '||';
 }
 
 // A substitution or parenthesized group has its own quotes and working directory.
@@ -303,6 +330,7 @@ function shellCommands(source: string): ShellCommand[] {
     let quote = '';
     let redirects = false;
     let heredocs: Heredoc[] = [];
+    let after: ShellCommand['after'];
     const append = (text: string) => {
       word = (word ?? '') + text;
     };
@@ -315,7 +343,10 @@ function shellCommands(source: string): ShellCommand[] {
     const finishCommand = (fork?: ShellCommand['fork']) => {
       finishWord();
       redirects = false;
-      if (words.length || nested.length) commands.push({ words, nested, fork });
+      if (words.length || nested.length) {
+        commands.push({ words, nested, fork, after });
+        after = undefined;
+      }
       words = [];
       nested = [];
     };
@@ -384,6 +415,7 @@ function shellCommands(source: string): ShellCommand[] {
         if (c === '|' && pair !== '||') finishCommand('pipe');
         else if (c === '&' && pair !== '&&') finishCommand('background');
         else finishCommand();
+        if (pair === '&&' || pair === '||') after = pair;
         if (c === '\n') {
           for (const heredoc of heredocs) readHeredoc(heredoc);
           heredocs = [];
@@ -530,7 +562,8 @@ function operands(args: string[], valueFlags: readonly string[] = [], groupedSho
   );
 }
 
-function git(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
+/** What `git` is told to do, and the folder it does it in. */
+function gitAction(args: string[], context: GateContext, cwd: string) {
   let i = 0;
   while (args[i]?.startsWith('-')) {
     const flag = args[i++];
@@ -539,8 +572,11 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
       cwd = resolvePath(flag.slice(2), context, cwd);
     else if (flag === '-c' || flag === '--git-dir' || flag === '--work-tree') i++;
   }
-  const action = args[i++];
-  const flags = args.slice(i);
+  return { action: args[i], flags: args.slice(i + 1), cwd };
+}
+
+function git(args: string[], context: GateContext, from: string): PromptGate | undefined {
+  const { action, flags, cwd } = gitAction(args, context, from);
   if (context.mergeNotes && (action === 'checkout' || action === 'switch'))
     context.mergeNotes.mayHaveSwitched = true;
   if (action === 'reset' && flags.includes('--hard')) {
@@ -610,8 +646,56 @@ export function defaultBranches({ defaultBranch }: Pick<GateContext, 'defaultBra
 
 const startsBranch = ['-b', '-B', '-c', '-C', '--create', '--force-create', '--orphan'];
 
-// The branch is read before the command runs, so the rest of a command that
-// checks out a default branch is read as on it, even once it switches back.
+/** The branch a `git checkout` or `git switch` surely leaves its folder on, if it works. */
+function switchesTo(args: string[], context: GateContext, cwd: string) {
+  const { action, flags, cwd: dir } = gitAction(args, context, cwd);
+  if (action !== 'checkout' && action !== 'switch') return;
+  const names: string[] = [];
+  let branch: string | undefined;
+  for (const arg of cliArguments(flags, startsBranch)) {
+    if ('operand' in arg) names.push(arg.operand);
+    else if (startsBranch.includes(arg.flag)) branch = arg.value;
+    else if (!['-q', '--quiet', '--no-track'].includes(arg.flag)) return;
+  }
+  if (!branch) {
+    if (names.length !== 1 || flags.includes('--')) return;
+    if (action === 'checkout' && mayBePath(names[0], dir)) return;
+    branch = names[0];
+  }
+  // Names such as `-`, `@{-1}` and `HEAD` can stand for a default branch.
+  if (branch !== 'HEAD' && /^\w[\w./-]*$/.test(branch)) return { branch, dir };
+}
+
+/** Whether `git checkout` may restore a file of that name, also one that is gone now. */
+function mayBePath(name: string, dir: string): boolean {
+  return (
+    !name.includes('/') ||
+    // A folder named by a variable cannot be looked into.
+    dir.includes('$') ||
+    /\.[a-z]\w*$/i.test(name) ||
+    existsSync(dirname(resolve(dir, name)))
+  );
+}
+
+const staysOnBranch =
+  'add apply branch cherry-pick commit config diff fetch log ls-files ls-remote ls-tree merge merge-base mv pull push remote reset restore rev-list rev-parse revert rm show stash status tag'.split(
+    ' ',
+  );
+
+/** Whether the folder is surely still on its branch after this command. */
+function keepsBranch({ words, nested }: ShellCommand, context: GateContext, cwd: string): boolean {
+  if (!nested.flat().every((command) => keepsBranch(command, context, cwd))) return false;
+  if (words.some((word) => [...shells, 'eval', 'gh'].includes(basename(word)))) return false;
+  const git = words.findIndex((word) => basename(word) === 'git');
+  if (git < 0) return true;
+  const { action, flags } = gitAction(words.slice(git + 1), context, cwd);
+  // A second name is a branch it switches to.
+  if (action === 'rebase') return flags.length === 1;
+  return staysOnBranch.includes(action);
+}
+
+// The branch is read before the command runs, so what follows a checkout of a
+// default branch is read as on it, unless a switch that worked comes in between.
 function checksOutDefault(args: string[], context: GateContext): boolean {
   const action = args.findIndex((arg) => arg === 'checkout' || arg === 'switch');
   const rest = args.slice(action + 1);
