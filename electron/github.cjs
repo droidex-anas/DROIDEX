@@ -476,7 +476,6 @@ module.exports = {
   // Exported for unit tests: the validation boundary for PR selectors.
   prSelector,
   normalizePr,
-  normalizePrCommits,
   detectPr,
   listPrs,
   viewPr,

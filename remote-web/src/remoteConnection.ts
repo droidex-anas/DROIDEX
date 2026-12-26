@@ -37,7 +37,7 @@ const MAX_LAPTOP_PACKET_CHARS = 64 * 1024 * 1024;
 export type ConnectionStatus =
   | { kind: 'connecting' }
   | { kind: 'offline' }
-  | { kind: 'code'; feedback: string }
+  | { kind: 'code'; feedback: string; wasTrusted: boolean }
   | { kind: 'pairing' }
   | { kind: 'ready'; pushPublicKey: string | null }
   | { kind: 'denied' }
@@ -79,6 +79,7 @@ export class RemoteConnection {
   private readonly waitingBridges = new Map<number, string>();
   private code: string | undefined;
   private codeSent = false;
+  private wasTrusted = false;
   private readonly terminals = new Map<string, RemoteTerminalChannel>();
   private readonly listeners = new Map<
     RemoteDesktopEvent | RemoteHostEvent,
@@ -445,17 +446,20 @@ export class RemoteConnection {
 
   private async locked(): Promise<void> {
     if (!this.device) return;
+    if (this.device.expiresAt > 0) this.wasTrusted = true;
     this.disconnectChannels('Unlock this browser to continue.');
     this.device = { ...this.device, expiresAt: 0 };
     await writeDevice(this.device);
     this.setStatus({
       kind: 'code',
       feedback: this.codeSent ? 'That code didn’t work. Wait for the next one and try again.' : '',
+      wasTrusted: this.wasTrusted,
     });
   }
 
   /** The laptop forgot this browser, so its stored trust must not unlock it again. */
   private async removed(): Promise<void> {
+    this.wasTrusted = false;
     this.disconnectChannels('This browser was removed.');
     this.setStatus({ kind: 'removed' });
     if (!this.device) return;

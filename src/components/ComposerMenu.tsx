@@ -333,6 +333,14 @@ export default function ComposerMenu({
           : next,
       );
     };
+    let frame = 0;
+    const scheduleMeasure = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
     measure();
     // Typing a multiline draft or resizing a split tile moves or grows the
     // editor while the menu stays open; follow both and any ancestor scroll.
@@ -341,14 +349,15 @@ export default function ComposerMenu({
     if (inner) observer?.observe(inner);
     // A phone keyboard resizes only the visual viewport on iOS, and the
     // composer moves up above it without changing size.
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
-    window.visualViewport?.addEventListener('resize', measure);
+    window.addEventListener('resize', scheduleMeasure);
+    window.addEventListener('scroll', scheduleMeasure, true);
+    window.visualViewport?.addEventListener('resize', scheduleMeasure);
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
-      window.visualViewport?.removeEventListener('resize', measure);
+      window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('scroll', scheduleMeasure, true);
+      window.visualViewport?.removeEventListener('resize', scheduleMeasure);
     };
   }, [open, anchorRef, entries.length]);
 

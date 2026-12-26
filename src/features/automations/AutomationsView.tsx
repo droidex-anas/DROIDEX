@@ -3,6 +3,7 @@ import { Automation as AutomationMark, Chat, Plus, Search } from '@droidex/icons
 import { Spinner } from '../../components/ui/Spinner';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
+import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { toast } from '../../lib/toast';
 import { promptAsDraft } from '../composer-drafts/composerDrafts';
@@ -89,6 +90,7 @@ export function AutomationsView({
   const reduceMotion = useReducedMotion();
   const pageScrollRef = useRef<HTMLDivElement>(null);
   const { phone } = useViewportLayout();
+  const documentVisible = useDocumentVisible();
 
   useEffect(() => {
     requestAutomationSnapshot();
@@ -98,6 +100,7 @@ export function AutomationsView({
   // a minute, so the idle tick stays cheap instead of re-rendering the list twice
   // a minute for nothing.
   useEffect(() => {
+    if (!documentVisible) return;
     setNow(Date.now());
     const active = snapshot.activeRunCount > 0;
     const timer = window.setInterval(
@@ -109,7 +112,7 @@ export function AutomationsView({
     return () => {
       window.clearInterval(timer);
     };
-  }, [snapshot.activeRunCount]);
+  }, [documentVisible, snapshot.activeRunCount]);
 
   useEffect(() => {
     if (!pendingDeleteId) return;

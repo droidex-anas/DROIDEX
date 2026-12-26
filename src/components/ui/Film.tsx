@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CirclePause, CirclePlay } from '@droidex/icons';
+import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { prefersReducedMotion } from '../../lib/motion';
 import { Button } from './Button';
 
@@ -19,17 +20,18 @@ export function Film<Beat extends string>({ beats, still, children }: FilmProps<
   const [isStill] = useState(prefersReducedMotion);
   const [at, setAt] = useState(() => (isStill ? beats.findIndex(([beat]) => beat === still) : 0));
   const [isPaused, setIsPaused] = useState(false);
+  const visible = useDocumentVisible();
   const [beat, holds] = beats[at];
 
   useEffect(() => {
-    if (isStill || isPaused) return;
+    if (isStill || isPaused || !visible) return;
     const timer = setTimeout(() => {
       setAt((at + 1) % beats.length);
     }, holds);
     return () => {
       clearTimeout(timer);
     };
-  }, [at, beats.length, holds, isPaused, isStill]);
+  }, [at, beats.length, holds, isPaused, isStill, visible]);
 
   return (
     <>

@@ -197,7 +197,7 @@ export async function verifyPublishedProfile(
   }
 }
 
-export function isProfilePayload(value: unknown): value is string {
+function isProfilePayload(value: unknown): value is string {
   if (
     typeof value === 'string' &&
     value.length > 0 &&
