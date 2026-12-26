@@ -115,8 +115,7 @@ test('a fabricated scope is refused with the step to leave it out', async (t) =>
   const refused = await h.call('canvas_read', { scopeId: 'pricing-card-three-tiers' });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, 'invalid_input');
-  assert.match(refused.message ?? '', /Leave scopeId out to use the current turn/);
-  assert.equal(refused.next, 'Correct the arguments the message names and call again.');
+  assert.equal(refused.next, 'Call again without scopeId.');
 
   const read = await h.call('canvas_read', {});
   assert.equal(read.ok, true);

@@ -38,7 +38,7 @@ const PORT_SCAN_EVERY = 3;
 interface ManagedRoot {
   appSessionId: string;
   displayCommand?: string | undefined;
-  kind: 'provider' | 'provisional' | 'work';
+  kind: 'provider' | 'work';
   isAlive: () => boolean;
   managedId: string;
   startedAt?: number;
@@ -50,31 +50,25 @@ type TrackedRoot =
   | {
       appSessionId: string;
       displayCommand?: string | undefined;
-      kind: 'provider' | 'provisional' | 'work';
+      kind: 'provider' | 'work';
       isAlive: () => boolean;
       startedAt?: number;
       terminate?: undefined;
-    }
-  | {
-      appSessionId: string;
-      displayCommand?: string | undefined;
-      kind: 'adopted';
-      startedAt: number;
     };
 
 interface TrackRootOptions {
-  kind?: 'provider' | 'provisional' | 'work';
+  kind?: 'provider' | 'work';
   displayCommand?: string | undefined;
   startedAt?: number | undefined;
   terminate?: (() => Promise<boolean>) | undefined;
 }
 
 function isManagedRoot(root: TrackedRoot): root is ManagedRoot {
-  return root.kind !== 'adopted' && root.terminate !== undefined;
+  return root.terminate !== undefined;
 }
 
 function matchesRoot(root: TrackedRoot, row: ProcessRecord | undefined): boolean {
-  if (!row || (root.kind !== 'adopted' && !root.isAlive())) return false;
+  if (!row || !root.isAlive()) return false;
   // Only the exact live provider can establish its first start-time identity.
   return root.startedAt === undefined || sameProcess({ startedAt: root.startedAt }, row);
 }
@@ -153,12 +147,10 @@ export class AgentProcessMonitor {
         : sameProcess({ startedAt: options.startedAt }, { startedAt: previous.startedAt }));
     if (
       previous?.appSessionId === appSessionId &&
-      previous.kind !== 'adopted' &&
       previous.isAlive() &&
       isManagedRoot(previous) === (options.terminate !== undefined) &&
       sameIdentity
     ) {
-      if (previous.kind === 'provisional') previous.kind = kind;
       if (previous.startedAt === undefined && options.startedAt !== undefined) {
         previous.startedAt = options.startedAt;
       }
@@ -203,44 +195,6 @@ export class AgentProcessMonitor {
       this.disarm();
       this.arm();
     }
-  }
-
-  // Compaction retires the provider that spawned this session's processes, so
-  // re-root its children before it goes: once it exits they are reparented to
-  // launchd and nothing can find them from its pid again.
-  // Resolves false when the process table could not be read: the caller must
-  // then keep the old root tracked, or its children become unkillable orphans.
-  async adoptDescendantsAsRoots(
-    appSessionId: string,
-    rootPid: number,
-    isCurrent: () => boolean = () => true,
-  ): Promise<boolean> {
-    const root = this.roots.get(rootPid);
-    if (root?.appSessionId !== appSessionId || this.closing.has(appSessionId)) return false;
-    let table: ProcessRecord[];
-    try {
-      table = await this.d.listProcesses();
-    } catch {
-      // Nothing to adopt from; the session keeps whatever it already had.
-      return false;
-    }
-    if (this.roots.get(rootPid) !== root || this.closing.has(appSessionId) || !isCurrent())
-      return false;
-    const parent = table.find((row) => row.pid === rootPid);
-    if (!parent || !matchesRoot(root, parent)) return false;
-    root.startedAt = parent.startedAt;
-    // Direct children only, the walk from each of them is transitive, and a
-    // grandchild tracked as well would be listed twice.
-    for (const row of table) {
-      if (row.ppid !== rootPid) continue;
-      this.roots.set(row.pid, {
-        appSessionId,
-        kind: 'adopted',
-        startedAt: row.startedAt,
-      });
-    }
-    this.persistSnapshot();
-    return true;
   }
 
   untrack(rootPid: number, appSessionId: string): void {
@@ -334,7 +288,7 @@ export class AgentProcessMonitor {
       const row = byPid.get(pid);
       if (!row || !matchesRoot(root, row)) continue;
       root.startedAt ??= row.startedAt;
-      const owned = root.kind === 'adopted' || root.kind === 'work' ? [row] : [];
+      const owned = root.kind === 'work' ? [row] : [];
       for (const child of this.withoutIgnored(
         root.appSessionId,
         [...owned, ...descendantsOf(table, [pid])],
@@ -594,7 +548,7 @@ export class AgentProcessMonitor {
       this.hasUnpublishedChanges() ||
       [...this.descendants.values()].some((rows) => rows.length > 0) ||
       [...this.managedDescendants.values()].some((entry) => entry.rows.length > 0) ||
-      [...this.roots.values()].some((root) => root.kind === 'adopted' || root.kind === 'work');
+      [...this.roots.values()].some((root) => root.kind === 'work');
     return hasTrackedWork ? IDLE_TICK_MS : QUIET_TICK_MS;
   }
 
@@ -657,9 +611,7 @@ export class AgentProcessMonitor {
         }
       }
       const osRoots = verifiedRoots.filter(({ root }) => !isManagedRoot(root));
-      const osWorkRoots = osRoots
-        .filter(({ root }) => root.kind === 'adopted' || root.kind === 'work')
-        .map(({ row }) => row);
+      const osWorkRoots = osRoots.filter(({ root }) => root.kind === 'work').map(({ row }) => row);
       const osRows = this.withoutIgnored(
         appSessionId,
         dedupeByPid([

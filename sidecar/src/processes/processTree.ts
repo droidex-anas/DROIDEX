@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { asError } from '../errors.js';
 
 export interface ProcessRecord {
   pid: number;
@@ -15,10 +16,6 @@ export function sameProcess(
   observed: Pick<ProcessRecord, 'startedAt'> | undefined,
 ): boolean {
   return observed !== undefined && Math.abs(expected.startedAt - observed.startedAt) < 2000;
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }
 
 export function defaultCommandRunner(

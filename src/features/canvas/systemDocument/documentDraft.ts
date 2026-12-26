@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from 'react';
 import {
-  MAX_ASSETS,
+  DOCUMENT_LIMITS,
   type DocumentAsset,
   type DocumentNote,
   type DocumentPreview,
@@ -25,7 +25,7 @@ import {
 } from './documentSections';
 
 export const MAX_ASSET_NAME_LENGTH = 120;
-export const FULL_KIT_MESSAGE = `A design system holds at most ${String(MAX_ASSETS)} images.`;
+export const FULL_KIT_MESSAGE = `A design system holds at most ${String(DOCUMENT_LIMITS.maxAssets)} images.`;
 
 export interface DocumentDraft {
   base: DesignSystemDocumentView;
@@ -193,7 +193,7 @@ export function freshAsset(
   assetId: string,
   name: string,
 ): DocumentAsset | null {
-  if (assetsIn(draft.sections).length >= MAX_ASSETS) return null;
+  if (assetsIn(draft.sections).length >= DOCUMENT_LIMITS.maxAssets) return null;
   const { ids, assetNames } = takenKeys(draft);
   const id = freshId(idStem(name) || 'image', ids);
   return { kind: 'asset', id, name: uniqueAssetName(name, assetNames), assetId };
@@ -203,7 +203,9 @@ export function freshAsset(
 export function isRestoreOverCap(draft: DocumentDraft, key: string): boolean {
   const asset = assetsIn(draft.base.sections).some((item) => item.id === key);
   return (
-    asset && !itemsById(draft.sections).has(key) && assetsIn(draft.sections).length >= MAX_ASSETS
+    asset &&
+    !itemsById(draft.sections).has(key) &&
+    assetsIn(draft.sections).length >= DOCUMENT_LIMITS.maxAssets
   );
 }
 

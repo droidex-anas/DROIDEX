@@ -3,7 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
 
 import { isLlmOnlyMessage } from './sessionTranscriptParser.js';
-import type { StoredSessionStart } from './sessionTranscript.js';
+import type { StoredSessionStart } from './sessionTranscriptParser.js';
 import { objectValue } from './values.js';
 
 // Everything the session list needs from one on-disk session file. Building a

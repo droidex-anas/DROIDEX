@@ -197,7 +197,6 @@ type SessionHistoryBase = Pick<
   HistoryIndex,
   | 'summaryPatchesAndHidden'
   | 'listHistoricalSessions'
-  | 'sessionFileCacheSize'
   | 'appSessionIds'
   | 'sessionLaunchSettings'
   | 'childSessions'
@@ -943,7 +942,6 @@ export class SessionManager {
       context: this.context,
       timeline: this.timeline,
       runtime: this.runtime,
-      agentProcesses: this.agentProcesses,
       canvasTurns: this.canvasTurns,
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       emitError,

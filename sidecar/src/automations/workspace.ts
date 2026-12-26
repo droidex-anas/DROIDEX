@@ -10,6 +10,7 @@ import {
   resolveCommit,
   sanitizeSegment,
 } from '../gitWorktrees.js';
+import { errMsg } from '../errors.js';
 import type { AutomationExecutionMode } from '@droidex/protocol';
 
 export interface PrepareAutomationWorkspaceInput {
@@ -75,7 +76,7 @@ export async function createAutomationWorkspace(
   try {
     await addWorktree(root, target, commit);
   } catch (error) {
-    throw new Error(`Could not create the automation worktree: ${errorMessage(error)}`);
+    throw new Error(`Could not create the automation worktree: ${errMsg(error)}`);
   }
 }
 
@@ -92,7 +93,7 @@ export async function releaseAutomationWorkspace(
   try {
     await removeManagedWorktree(target);
   } catch (error) {
-    console.error('Could not remove the automation worktree', errorMessage(error));
+    console.error('Could not remove the automation worktree', errMsg(error));
   }
 }
 
@@ -110,8 +111,4 @@ function automationWorktreeName(title: string, runId: string): string {
   const suffix = sanitizeSegment(runId).slice(-6) || 'run';
   const intent = sanitizeSegment(title).slice(0, Math.max(8, 54 - suffix.length)) || 'automation';
   return `${intent}-${suffix}`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

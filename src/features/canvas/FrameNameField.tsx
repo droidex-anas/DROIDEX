@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '../../lib/toast';
 import { canvasMessage } from './client';
-import { MAX_FRAME_NAME_LENGTH, type CanvasFrame } from '@droidex/protocol';
+import { CANVAS_LIMITS, type CanvasFrame } from '@droidex/protocol';
 
 /**
  * A frame's name while it is renamed, on its board label or its layers row.
@@ -69,7 +69,7 @@ export function FrameNameField({
       ref={field}
       aria-label={`Name of ${originalName}`}
       value={name}
-      maxLength={MAX_FRAME_NAME_LENGTH}
+      maxLength={CANVAS_LIMITS.maxFrameNameLength}
       readOnly={pending}
       aria-busy={pending}
       autoFocus

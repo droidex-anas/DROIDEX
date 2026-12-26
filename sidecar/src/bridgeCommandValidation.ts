@@ -140,9 +140,10 @@ function assertValidUsageRefresh(command: object): void {
 
 function assertValidChildHistoryWatch(command: object): void {
   if (!('type' in command) || command.type !== 'child.watchHistory') return;
-  const requestId = 'requestId' in command ? command.requestId : undefined;
-  if (typeof requestId !== 'string' || !requestId || requestId.length > 128)
-    throw new Error('child.watchHistory needs a request ID.');
+  assertValidRequestId(
+    'requestId' in command ? command.requestId : undefined,
+    'child.watchHistory',
+  );
   const target = 'target' in command ? command.target : undefined;
   assertValidChildHistoryTarget(target);
 }
@@ -172,13 +173,7 @@ function assertValidWorktreeCleanup(command: object): void {
     !command.type.startsWith('sessions.worktreeRemoval.')
   )
     return;
-  if (
-    !('requestId' in command) ||
-    typeof command.requestId !== 'string' ||
-    !command.requestId ||
-    command.requestId.length > 128
-  )
-    throw new Error('Worktree cleanup needs a request ID.');
+  assertValidRequestId('requestId' in command ? command.requestId : undefined, 'Worktree cleanup');
   if (command.type !== 'sessions.worktreeRemoval.remove') return;
   if (
     !('fromCwd' in command) ||

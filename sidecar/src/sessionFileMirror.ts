@@ -20,10 +20,6 @@ export class SessionFileMirror {
     return this.files.size;
   }
 
-  get revision(): number {
-    return this.revisionValue;
-  }
-
   summaries(): SessionSummary[] {
     const summaries: SessionSummary[] = [];
     for (const entry of this.files.values()) {
