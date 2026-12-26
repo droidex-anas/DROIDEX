@@ -26,7 +26,7 @@ import {
 import { getAutomationManager } from '../automations/AutomationManager.js';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { CanvasWorkspace } from '../canvas/CanvasWorkspace.js';
-import { enabledDroidProfiles } from '../droidProfiles.js';
+import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { errMsg } from '../errors.js';
 import { sanitizeSegment } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
@@ -34,6 +34,7 @@ import { leadWords } from '../projects/leadWords.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDroidDelivery } from '../providers/droid/droidDeliveries.js';
+import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { droidRunsBot } from '../DroidRuntime.js';
 import { isSignedIn } from '../providers/providerProbes.js';
@@ -190,7 +191,7 @@ export interface BotHomeHost {
   resume: (appSessionId: string) => Promise<void>;
   /** This account's models and readiness, once its sign-in was checked; undefined when DROIDEX does not know the harness. */
   loginStatus: (login: BotLogin) => Promise<HomeLoginStatus | undefined>;
-  /** What a child could run on this Alt account, asked of Droid itself, or why it cannot be read. */
+  /** What Bot could run on this Alt account, asked of Droid itself, or why it cannot be read. */
   readAltLogin: (profile: DroidProfile) => Promise<BotLoginAvailability>;
   /** Moves an open chat to another model or effort; false when it closed before that applied. */
   updateSettings: (
@@ -415,14 +416,12 @@ async function loginStatus(
   const status = (await harnessStatuses(manager)).find((item) => item.provider === provider);
   if (!status || !droidProfile) return status;
   if (!enabledDroidProfiles().includes(droidProfile)) return undefined;
-  const alt = manager.altCatalog(droidProfile);
   let { readiness } = status;
   // Main's sign-in says nothing about this account's.
   if (readiness === 'ready' || readiness === 'unauthenticated')
-    readiness = alt.renewableLogin ? 'ready' : 'unauthenticated';
+    readiness = hasDroidLogin(droidHome(droidProfile)) ? 'ready' : 'unauthenticated';
   // Empty until a chat is open on this account. Main's models say nothing about what it offers.
-  const { models, defaultModelId } = alt;
-  return { readiness, models, ...(defaultModelId && { defaultModelId }) };
+  return { readiness, models: manager.altModels(droidProfile) };
 }
 
 async function readAltLogin(

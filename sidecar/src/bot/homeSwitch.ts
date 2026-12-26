@@ -3,6 +3,7 @@ import {
   type BotHomeSettings,
   type BotHomeSettingsRequest,
   type BotLogin,
+  type ModelInfo,
   type ProviderReadiness,
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
@@ -123,22 +124,24 @@ export async function homeModelPool(
 }
 
 /**
- * The settings the changes ask for. A new model or account starts at its
- * default effort unless the request names one the model offers; an effort it
- * does not offer is refused alone.
+ * The settings the changes ask for. Another account of the same harness keeps
+ * Home's model and effort when it offers that model. Otherwise a new model or
+ * account starts at its default effort unless the request names one the model
+ * offers; an effort it does not offer is refused alone.
  */
 function resolveTarget(
   current: BotHomeSettings | undefined,
   login: BotLogin,
   changes: HomeChanges,
   catalog: BotLoginAvailability,
-): { target: BotHomeSettings; effortRefused?: string } {
-  const stays = current !== undefined && sameLogin(login, current.login);
-  const modelId = changes.modelId ?? (stays ? current.modelId : undefined);
-  if (login.droidProfile && catalog.models.length === 0) {
-    return { target: unlistedTarget(current, login, changes, modelId ?? catalog.defaultModelId) };
-  }
-  const model = modelId ? catalog.models.find(({ id }) => id === modelId) : defaultModelOf(catalog);
+): { target: BotHomeSettings; model: ModelInfo; effortRefused?: string } {
+  const offered = (modelId: string) => catalog.models.find(({ id }) => id === modelId);
+  const before = current?.login.provider === login.provider ? current : undefined;
+  const stays = before !== undefined && sameLogin(login, before.login);
+  const modelId = changes.modelId ?? (stays ? before.modelId : undefined);
+  const model = modelId
+    ? offered(modelId)
+    : ((before && offered(before.modelId)) ?? defaultModelOf(catalog));
   const label = labelForLogin(login, false);
   if (!model) {
     throw new Error(
@@ -146,31 +149,15 @@ function resolveTarget(
     );
   }
   const asked = changes.reasoningEffort;
-  const keepsEffort = stays && model.id === current.modelId && asked !== null;
-  const unchanged = keepsEffort ? current.reasoningEffort : model.defaultReasoningEffort;
+  const keepsEffort = model.id === before?.modelId && asked !== null;
+  const unchanged = keepsEffort ? before.reasoningEffort : model.defaultReasoningEffort;
   const refused = asked && !supportsEffort(model, asked);
   const reasoningEffort = asked && !refused ? asked : unchanged;
   return {
     target: { login, modelId: model.id, ...(reasoningEffort && { reasoningEffort }) },
+    model,
     ...(refused && { effortRefused: `${model.displayName} does not offer ${asked} reasoning.` }),
   };
-}
-
-/** An Alt account's choice before its models are known. `checkListed` settles it once they are. */
-function unlistedTarget(
-  current: BotHomeSettings | undefined,
-  login: BotLogin,
-  { reasoningEffort: asked }: HomeChanges,
-  modelId: string | undefined,
-): BotHomeSettings {
-  if (!modelId) throw new Error(`Choose a model for ${labelForLogin(login, false)}.`);
-  const keepsEffort =
-    asked === undefined &&
-    current !== undefined &&
-    sameLogin(login, current.login) &&
-    modelId === current.modelId;
-  const reasoningEffort = keepsEffort ? current.reasoningEffort : asked;
-  return { login, modelId, ...(reasoningEffort && { reasoningEffort }) };
 }
 
 function fieldsOf(changes: HomeChanges, state: NonNullable<HomeFields['login']>): HomeFields {
@@ -347,37 +334,39 @@ export class BotHomeSwitch {
     const login = changes.login ?? bot.home.settings?.login;
     if (!login) throw new Error('Choose what it thinks with first.');
     const label = labelForLogin(login, false);
-    const status = await this.host.loginStatus(login);
-    if (status?.readiness !== 'ready') throw new Error(`${label} is not ready or not signed in.`);
+    const status = await this.readLogin(login);
+    if (status?.readiness !== 'ready') {
+      throw new Error(
+        status?.message
+          ? `${label} is unavailable: ${status.message}`
+          : `${label} is not ready or not signed in.`,
+      );
+    }
     const resolved = resolveTarget(bot.home.settings, login, changes, status);
     if (!this.staysOn(bot, login)) {
       this.requireAllowed(login);
       if (!(await this.host.canRunHome(login.provider))) {
         throw new Error(`${label} cannot run Bot yet. Check its sign-in and version.`);
       }
-      const model = status.models.find(({ id }) => id === resolved.target.modelId);
       const pool =
-        login.provider === 'droid' && model
-          ? droidModelPool(model, status.defaultCoreModelId)
+        login.provider === 'droid'
+          ? droidModelPool(resolved.model, status.defaultCoreModelId)
           : 'standard';
-      if (model && (await this.service.isExhausted(login, pool))) {
+      if (await this.service.isExhausted(login, pool)) {
         throw new Error(`${label} has no quota left for this model right now.`);
       }
     }
     return resolved;
   }
 
-  /** Once a chat is open on an Alt account, its own model list decides what it was asked for. */
-  private async checkListed(
-    target: BotHomeSettings,
-    changes: HomeChanges,
-  ): Promise<BotHomeSettings> {
-    if (!target.login.droidProfile) return target;
-    const listed = await this.target(this.service.readRecord(), changes);
-    if (listed.effortRefused && target.reasoningEffort === changes.reasoningEffort) {
-      throw new Error(listed.effortRefused);
-    }
-    return listed.target;
+  /**
+   * What the account can run, before anything opens on it. Droid itself answers
+   * for an Alt account: its saved default may name a model it does not have.
+   */
+  private readLogin(login: BotLogin): Promise<BotLoginAvailability | undefined> {
+    return login.droidProfile
+      ? this.host.readAltLogin(login.droidProfile)
+      : this.host.loginStatus(login);
   }
 
   /** Bot itself runs on the harness, and the user has not turned this account off for Bot. */
@@ -447,20 +436,18 @@ export class BotHomeSwitch {
   }
 
   private async applyInPlace(
-    { requestId, changes, interrupt }: HomeRequest,
-    target: BotHomeSettings,
+    { requestId, interrupt }: HomeRequest,
+    settings: BotHomeSettings,
   ): Promise<void> {
     await this.turns.handedOver();
     await this.renewIfUnopenable();
     const segment = this.activeSegment();
-    let settings = target;
     // A segment with no session yet opens on the settings confirmed here.
     if (segment !== undefined && this.host.exists(segment)) {
       if (interrupt) await this.interruptTurn(segment);
       // The change is acknowledged by the running harness, never only remembered for it.
       if (!this.host.isLive(segment)) await this.host.resume(segment);
       if (!this.host.isLive(segment)) throw new Error('It could not open to change its settings.');
-      settings = await this.checkListed(target, changes);
       this.unconfirmed = segment;
       if (!(await this.applySettings(segment, settings))) {
         throw new Error('It closed while its settings were changing. Try again.');
@@ -471,20 +458,20 @@ export class BotHomeSwitch {
   }
 
   private async replace(
-    { requestId, changes, interrupt }: HomeRequest,
-    target: BotHomeSettings,
+    { requestId, interrupt }: HomeRequest,
+    settings: BotHomeSettings,
   ): Promise<void> {
     // The hand-over under way may still move Home's folder, and its segment with it.
     await this.turns.handedOver();
     const previous = this.activeSegment();
     let interrupted = false;
     try {
-      let { segment, settings } = await this.openCandidate(target, changes);
+      let segment = await this.openCandidate(settings);
       const requireReady = () => {
         if (this.turns.isStopped()) throw new Error('Bot is shutting down.');
         if (!this.host.isLive(segment.appSessionId))
           throw new Error('It closed before it was ready. Try again.');
-        this.requireAllowed(target.login);
+        this.requireAllowed(settings.login);
       };
       if (interrupt && previous !== undefined) {
         // Nothing is taken from the old Home for a candidate that already cannot replace it.
@@ -494,7 +481,7 @@ export class BotHomeSwitch {
       await this.turns.ended();
       // A long turn can outlast the idle candidate's runtime.
       if (!this.host.isLive(segment.appSessionId)) {
-        ({ segment, settings } = await this.openCandidate(target, changes));
+        segment = await this.openCandidate(settings);
       }
       await this.service.commitHomeSwitch(
         { requestId, replaces: previous, segment, settings, interrupted },
@@ -529,32 +516,28 @@ export class BotHomeSwitch {
    * and no authority. A harness can register before it has finished starting,
    * so the candidate counts as open once it acknowledges its settings.
    */
-  private async openCandidate(
-    target: BotHomeSettings,
-    changes: HomeChanges,
-  ): Promise<{ segment: BotHomeSegment; settings: BotHomeSettings }> {
+  private async openCandidate(settings: BotHomeSettings): Promise<BotHomeSegment> {
     if (this.candidate !== undefined) this.close(this.candidate);
-    const segment = newHomeSegment(target.login);
+    const segment = newHomeSegment(settings.login);
     const { appSessionId, botTools } = segment;
     this.candidate = appSessionId;
     const release = this.host.reserve(appSessionId);
     try {
-      const command = this.service.peek((bot) => homeCommand(target, bot));
+      const command = this.service.peek((bot) => homeCommand(settings, bot));
       if (!(await this.host.create(command, appSessionId, { botTools }))) {
         throw new Error('DROIDEX has too many chats open to start another. Close one and retry.');
       }
     } finally {
       release();
     }
-    const unopened = `It could not start on ${labelForLogin(target.login, false)}.`;
+    const unopened = `It could not start on ${labelForLogin(settings.login, false)}.`;
     if (!this.host.isLive(appSessionId)) throw new Error(unopened);
-    const settings = await this.checkListed(target, changes);
     const ready = await Promise.race([
       this.applySettings(appSessionId, settings),
       pause(CANDIDATE_READY_MS).then(() => false),
     ]);
     if (!ready) throw new Error(unopened);
-    return { segment, settings };
+    return segment;
   }
 
   private async interruptTurn(segment: string): Promise<boolean> {

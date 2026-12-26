@@ -131,6 +131,8 @@ test('a ready Droid can renew an enabled Alt login even when usage is unknown', 
   const altStart = { ...start, profile: 'alt' };
   await call('start_agent', altStart, /enabled Droid profile/);
   await enableAlt(t, h.home);
+  const { availableModels: models = [] } = altWorker('list', []).initResult;
+  t.mock.method(h.runtime, 'readLoginModels', async () => ({ models, defaultModelId: 'alt-only' }));
   const result: Awaited<ReturnType<HarnessLimits['read']>> = JSON.parse(
     await call('check_limits', { harness: 'droid' }),
   );
@@ -153,7 +155,7 @@ test('a ready Droid can renew an enabled Alt login even when usage is unknown', 
   // Settle the empty worker turn's wake before taking the next plan snapshot.
   await projects.readFile(id, 'TEAM.md');
   assert.equal(h.runtime.createCalls.at(-1)?.droidProfile, 'alt');
-  assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'model-default');
+  assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'alt-only');
 
   const before: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
   assert.ok(before.skipped.some(({ reason }) => reason === 'Droid Alt (not signed in)'));
@@ -173,19 +175,35 @@ test('a ready Droid can renew an enabled Alt login even when usage is unknown', 
   assert.equal(h.runtime.createCalls.at(-1)?.reasoningEffort, 'low');
 });
 
-test('route and start_agent prefer the configured Alt model over the first live model', async (t) => {
+test('route and start_agent run the Alt default Droid reports, not one only Main has', async (t) => {
   const { call, h } = await leadWithLimits(t);
   await initWorktreeRepo(h.home);
   await enableAlt(t, h.home);
   const factory = join(h.home, '.droid-alt-home', '.factory');
-  const settings = { sessionDefaultSettings: { model: 'z-configured' } };
+  const settings = { sessionDefaultSettings: { model: 'custom:main-only' } };
   await writeFile(join(factory, 'settings.json'), JSON.stringify(settings));
-  h.runtime.createQueue.push(altWorker('first-alt', h.calls), altWorker('next-alt', h.calls));
-  await call('start_agent', { ...start, profile: 'alt', model: 'model-default' });
   await writeFile(join(factory, 'auth.v2.file'), '');
-  const route: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
-  assert.equal(route.options.find(({ profile }) => profile === 'alt')?.model, 'z-configured');
-  await call('start_agent', { ...start, task: 'T2', profile: 'alt' });
+  const custom = { id: 'custom:main-only', displayName: 'Main only', isCustom: true };
+  const catalog = await h.manager.chatLaunches.catalog();
+  t.mock.method(h.manager.chatLaunches, 'catalog', async () =>
+    catalog.map((status) => ({ ...status, models: [custom, ...status.models] })),
+  );
+  const { availableModels: models = [] } = altWorker('list', []).initResult;
+  const listed = async () => ({ models, defaultModelId: 'z-configured' });
+  const read = t.mock.method(h.runtime, 'readLoginModels', listed);
+  const route = async (): Promise<ReturnType<typeof routeTask>> =>
+    JSON.parse(await call('route', { task: 'T1' }));
+  const { options } = await route();
+  assert.equal(options.find(({ profile }) => profile === 'alt')?.model, 'z-configured');
+
+  read.mock.mockImplementation(() => Promise.reject(new Error('The login has expired.')));
+  const { skipped } = await route();
+  assert.ok(skipped.some(({ reason }) => reason === 'Droid Alt (no models available)'));
+  await call('start_agent', { ...start, profile: 'alt' }, /unavailable: The login has expired/);
+
+  read.mock.mockImplementation(listed);
+  h.runtime.createQueue.push(altWorker('alt-worker', h.calls));
+  await call('start_agent', { ...start, profile: 'alt' });
   assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'z-configured');
 });
 

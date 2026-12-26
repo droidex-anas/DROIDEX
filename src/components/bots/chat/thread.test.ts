@@ -118,6 +118,12 @@ test('a new chat behind the scenes shows only when it runs on another model or a
     chat('agent', 6, { login: { provider: 'codex' }, modelId: 'sonnet' }),
   ];
   assert.deepEqual(ids({ messages }), ['hi', 'model', 'agent']);
+
+  // In a long chat, the one before it is on a page that is not loaded.
+  const moved = { ...chat('moved', 8, { ...claude, modelId: 'sonnet' }), previous: claude };
+  const renamed = { ...chat('renamed', 8, claude), previous: claude };
+  assert.deepEqual(ids({ messages: [you('hi', 7), moved] }), ['hi', 'moved']);
+  assert.deepEqual(ids({ messages: [you('hi', 7), renamed] }), ['hi']);
 });
 
 test('it shows what each turn is at, and types only words meant for you', () => {

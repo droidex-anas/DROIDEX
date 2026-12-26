@@ -98,7 +98,7 @@ export interface LeadToolPort {
       resetAt?: number;
       overLimit: boolean;
     } & (
-      | { available: false }
+      | { available: false; reason?: string }
       | { available: true; models: readonly ModelInfo[]; defaultModel: string }
     )
   >;
@@ -1204,7 +1204,7 @@ export function workerModel(
   const name = names[provider];
   if (!info.available)
     throw new Error(
-      `${name} is not installed or not signed in here. Ask route for another harness.`,
+      `${name} is ${info.reason ? `unavailable: ${info.reason}` : 'not installed or not signed in here.'} Ask route for another harness.`,
     );
   if (info.overLimit) {
     const until = info.resetAt === undefined ? '' : ` until ${localTime(info.resetAt)}`;

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   BOT_QUIET_REPLY,
   type BotHomeMessage,
+  type BotHomeSettings,
   type BotReceiptState,
   type TranscriptEvent,
   type UsageLimit,
@@ -92,14 +93,17 @@ export function reactToBot(
   return true;
 }
 
-/** Marks where Home's active segment begins. One nobody wrote in gives its divider to the next. */
-export function addDivider(draft: BotRecord, segment: string): void {
+/**
+ * Marks where Home's active segment or model begins, after `previous`. One
+ * nobody wrote under gives its divider to the next.
+ */
+export function addDivider(draft: BotRecord, segment: string, previous?: BotHomeSettings): void {
   const { settings } = draft.home;
   if (!settings) return;
   const last = draft.conversation.at(-1);
   const divider = { kind: 'divider' as const, at: Date.now(), segment, settings };
-  if (last?.kind === 'divider') draft.conversation.splice(-1, 1, { ...divider, id: last.id });
-  else addHomeMessage(draft, { ...divider, id: randomUUID() });
+  if (last?.kind === 'divider') draft.conversation.splice(-1, 1, { ...last, ...divider });
+  else addHomeMessage(draft, { ...divider, id: randomUUID(), ...(previous && { previous }) });
 }
 
 /** One page, oldest first, ending just before `before`. Undefined when that message is not kept. */

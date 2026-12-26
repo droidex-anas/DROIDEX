@@ -78,7 +78,7 @@ export async function projectRuntime(
       chatGeneration: (id) => h.manager.chatGeneration(id),
       projectInteractions: h.manager.projectInteractions,
       appendStoredStatus: (id, text) => h.manager.appendStoredStatus(id, text),
-      altCatalog: (profile) => h.manager.altCatalog(profile),
+      readAltCatalog: (profile) => h.manager.readAltCatalog(profile),
       harnessLimits,
       handle: (command) => h.handle(command),
       retireSession: (id) => h.manager.retireSession(id),

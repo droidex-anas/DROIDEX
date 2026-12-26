@@ -389,8 +389,8 @@ Checked again on Droid 1.39.0, on create and after a cold resume: a reader and
 a reviewer were offered no shell, edit or foreign MCP tool.
 
 An Alt login routes only on its own models, default, Droid Core fallback and
-quota, never on Main's. Routing, and Customize for a newly chosen Alt model, ask
-a short-lived daemon on that login (`DroidRuntime.readLoginModels`); that opens
+quota, never on Main's. Routing, a Home move, and Customize for a newly chosen Alt
+model ask a short-lived daemon on that login (`DroidRuntime.readLoginModels`); that opens
 no session and runs no turn. The answer is kept only while the stored login and
 its settings are unchanged. Models its organization turned off are left out, and
 so are every login's custom models, which a Bot home does not load; a Bot chat on
@@ -758,13 +758,17 @@ effort.
 on the active segment. Each field settles from its own acknowledgement; a
 model change resets effort to the new model's default unless the same
 request sets an effort that model advertises; dependent sends hold until
-every field settles.
+every field settles. A new model adds a divider to the conversation, so the
+chat always names the model Home runs on.
 
 **Other harness or account.** Serialized, one at a time. Nothing is
 cancelled before the point of no return:
 
 1. **Prepare.** Validate the target with the catalog, the harnesses Home runs on and
-   `HarnessLimits`. Never call the outgoing model. Hold background delivery;
+   `HarnessLimits`. Another account of the same harness keeps Home's model
+   when it offers it; any other target starts at the login's default. An Alt
+   account is asked for its own list (4.3), since its saved default can name a
+   model it does not have. Never call the outgoing model. Hold background delivery;
    user messages keep queueing.
 2. **Candidate.** Open the new segment with the full Home manifest frozen
    before its first native start. It has no authority: admission refuses

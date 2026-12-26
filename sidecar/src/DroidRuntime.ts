@@ -868,12 +868,13 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   // Asked of a daemon of its own: a chat's may have connected on an earlier
-  // login, and a scratch session would leave a transcript. Its environment is
-  // what keeps it apart from the chats' and closes it once it has answered.
+  // login, and a scratch session would leave a transcript. Droid never reads the
+  // variable: an environment of its own is what keeps this daemon apart from the
+  // chats' and closes it once it has answered.
   // Only the daemon knows Factory's default Core model and which models the
   // login's organization turned off.
   private async listLoginModels(droidProfile: DroidProfile, login: string): Promise<LoginModels> {
-    const host = await this.getDaemon(droidProfile, { FACTORY_REQUIRE_FOLDER_TRUST: '1' });
+    const host = await this.getDaemon(droidProfile, { DROIDEX_LOGIN_READ: '1' });
     try {
       const settings = await host.controller.getDefaultSettings();
       if (loginState(host.home, await readDroidLogin(host.home)) !== login)

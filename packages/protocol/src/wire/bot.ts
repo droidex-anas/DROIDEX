@@ -507,13 +507,15 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     /** Set when the account ran out, and when it has room again. */
     limit: usageLimitSchema.optional(),
   }),
-  /** Where a new Home segment begins, with the settings it started on. */
+  /** Where a new Home segment or model begins, with the settings it runs on from there. */
   z.object({
     kind: z.literal('divider'),
     id: wireId,
     at,
     segment: chat,
     settings: botHomeSettingsSchema,
+    /** What Home ran on until then. Absent at the start, and on dividers 1.8.1 and earlier saved. */
+    previous: botHomeSettingsSchema.optional(),
   }),
 ]);
 

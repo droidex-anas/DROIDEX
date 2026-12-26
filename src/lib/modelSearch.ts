@@ -21,8 +21,11 @@ interface QueryToken {
   numericVersion: number[] | undefined;
 }
 
-interface IndexedModel {
-  model: ModelInfo;
+/** What a search reads of a model, whichever list it comes from. */
+type SearchedModel = Pick<ModelInfo, 'id' | 'displayName' | 'provider' | 'isDefault'>;
+
+interface IndexedModel<Model extends SearchedModel = SearchedModel> {
+  model: Model;
   index: number;
   words: string[];
   compacts: string[];
@@ -32,8 +35,8 @@ interface IndexedModel {
   qualified: boolean;
 }
 
-interface RankedModel {
-  indexed: IndexedModel;
+interface RankedModel<Model extends SearchedModel = SearchedModel> {
+  indexed: IndexedModel<Model>;
   rank: number;
 }
 
@@ -41,11 +44,14 @@ interface RankedModel {
  * Models matching `query`, best first. An empty query keeps the provider's
  * catalog order: that order carries the harness's own default and curation.
  */
-export function searchModels(models: readonly ModelInfo[], query: string): ModelInfo[] {
+export function searchModels<Model extends SearchedModel>(
+  models: readonly Model[],
+  query: string,
+): Model[] {
   const tokens = queryTokens(query);
   if (tokens.length === 0) return [...models];
 
-  const matches: RankedModel[] = [];
+  const matches: RankedModel<Model>[] = [];
   for (const indexed of models.map((model, index) => indexModel(model, index))) {
     const rank = modelRank(indexed, tokens);
     if (rank !== null) matches.push({ indexed, rank });
@@ -54,7 +60,7 @@ export function searchModels(models: readonly ModelInfo[], query: string): Model
   return matches.map((match) => match.indexed.model);
 }
 
-function indexModel(model: ModelInfo, index: number): IndexedModel {
+function indexModel<Model extends SearchedModel>(model: Model, index: number): IndexedModel<Model> {
   const fields = [model.displayName, model.id, model.provider ?? ''];
   const tokensByField = fields.map(fieldTokens);
   return {

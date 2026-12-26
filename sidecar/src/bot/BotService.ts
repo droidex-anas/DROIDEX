@@ -737,15 +737,19 @@ function queueUserMessage(draft: BotRecord, key: EffectKey, text: string, at: nu
   return messageId;
 }
 
-/** Makes `segment` Home. Until a turn reaches it, it holds none of the conversation. */
-function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
+/** Makes `segment` Home, after one that ran on `previous`. Until a turn reaches it, it holds none of the conversation. */
+function activateHomeSegment(
+  draft: BotRecord,
+  segment: BotHomeSegment,
+  previous = draft.home.settings,
+): void {
   const { home } = draft;
   endHomeSteps(draft, Date.now());
   draft.segments.push(segment);
   draft.handoffTo = segment.appSessionId;
   home.activeAppSessionId = segment.appSessionId;
   home.generation += 1;
-  addDivider(draft, segment.appSessionId);
+  addDivider(draft, segment.appSessionId, previous);
 }
 
 /** Follows the files that moved from `old` to `folder`: grants, the user's refusals, children and what they made. */
@@ -1860,9 +1864,12 @@ export class BotService {
   async confirmHomeSettings(requestId: string, settings: BotHomeSettings): Promise<void> {
     await this.mutate((draft) => {
       const { home } = draft;
+      const previous = home.settings;
       settleHomeFields(home, requestId, { state: 'applied' });
       home.settings = structuredClone(settings);
       home.settingsRevision += 1;
+      if (previous?.modelId !== settings.modelId && home.activeAppSessionId)
+        addDivider(draft, home.activeAppSessionId, previous);
       // A quota hold was about the old model's pool.
       releaseHome(draft, 'updates');
     });
@@ -1906,10 +1913,11 @@ export class BotService {
       if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
         throw new BotMutationError('stale', 'Home changed while the new one was opening.');
       }
+      const previous = home.settings;
       settleHomeFields(home, requestId, { state: 'applied' });
       home.settings = settings;
       home.settingsRevision += 1;
-      activateHomeSegment(draft, segment);
+      activateHomeSegment(draft, segment, previous);
       // The old Home's holds were about its own runtime and quota.
       releaseHome(draft, 'all');
       releaseHome(draft, 'updates');

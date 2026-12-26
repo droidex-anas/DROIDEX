@@ -45,6 +45,7 @@ function failSave(t: TestContext, matches: (bot: BotRecord) => boolean): void {
 
 test('a model change on the same harness is applied in place, and only an effort the model offers is kept', async (t) => {
   const { service, settings, created, update, settled } = await home(t);
+  await service.recordHomeReply(OLD_HOME, 'Morning.');
   const reply = await update({ modelId: 'haiku', reasoningEffort: 'high' });
   assert.equal(reply.fields.reasoningEffort?.state, 'rejected');
   await settled();
@@ -53,6 +54,10 @@ test('a model change on the same harness is applied in place, and only an effort
   assert.equal(after.request.fields.reasoningEffort?.state, 'rejected');
   assert.deepEqual(after.settings, { ...start, modelId: 'haiku', reasoningEffort: 'medium' });
   assert.deepEqual(settings, [{ modelId: 'haiku', reasoningEffort: 'medium' }]);
+  // The chat says what it runs on now, not what it started on.
+  const said = service.readRecord().conversation.at(-1);
+  assert.ok(said?.kind === 'divider');
+  assert.deepEqual([said.previous, said.settings], [start, after.settings]);
   assert.equal(after.activeAppSessionId, OLD_HOME);
   assert.equal(after.generation, 0);
   assert.equal(after.settingsRevision, 1);
@@ -467,29 +472,44 @@ test("background work on a Droid Core model keeps to the user's line for the Cor
   assert.match(turns[0]?.prompt ?? '', /The child reported\.[^]*Status\?$/);
 });
 
-test("an Alt account's model is checked against its own list, which opens with the new Home", async (t) => {
-  const alt = { login: { provider: 'droid', droidProfile: 'alt' } } as const;
+test('an Alt account runs a model Droid lists for it, whatever default its settings name', async (t) => {
+  const alt = { login: { provider: 'droid', droidProfile: 'alt2' } } as const;
+  const main = { login: { provider: 'droid' }, reasoningEffort: 'low' } as const;
+  const altDefault = { ...alt, modelId: 'alt-default', reasoningEffort: 'medium' } as const;
   const cases = [
-    { changes: alt, settings: { ...alt, modelId: 'alt-only', reasoningEffort: 'medium' } },
-    { changes: { ...alt, modelId: 'alt-only', reasoningEffort: 'xhigh' } as const },
+    { from: start, changes: alt, settings: altDefault },
+    // The same harness: its model moves along when the other account has it.
+    {
+      from: { ...main, modelId: 'shared' },
+      changes: alt,
+      settings: { ...alt, modelId: 'shared', reasoningEffort: 'low' },
+    },
+    { from: { ...main, modelId: 'main-only' }, changes: alt, settings: altDefault },
+    {
+      from: start,
+      changes: { ...alt, reasoningEffort: 'xhigh' } as const,
+      settings: altDefault,
+      refused: /does not offer xhigh/,
+    },
+    {
+      from: start,
+      changes: { ...alt, modelId: 'custom:main-only' },
+      settings: start,
+      refused: /does not offer custom:main-only/,
+    },
   ];
-  for (const { changes, settings } of cases) {
-    const { service, host, created, live, update, settled } = await home(t);
-    t.mock.method(host, 'loginStatus', () =>
-      Promise.resolve({
-        readiness: 'ready',
-        defaultModelId: 'alt-only',
-        models: live.has(created[0] ?? '') ? [model('alt-only', ['low', 'medium'])] : [],
-      }),
+  for (const { from, changes, settings, refused } of cases) {
+    const { service, host, update, settled } = await home(t, { settings: from });
+    const offered = ['shared', 'alt-default'].map((id) => model(id, ['low', 'medium']));
+    t.mock.method(host, 'loginStatus', () => Promise.resolve({ readiness: 'ready', models: [] }));
+    t.mock.method(host, 'readAltLogin', () =>
+      Promise.resolve({ readiness: 'ready', defaultModelId: 'alt-default', models: offered }),
     );
     await update(changes);
     await settled();
     const { home: after } = service.readRecord();
-    if (settings) assert.deepEqual(after.settings, settings);
-    else {
-      assert.match(JSON.stringify(after.request?.fields), /does not offer xhigh/);
-      assert.deepEqual(after.settings, start);
-    }
+    assert.deepEqual(after.settings, settings);
+    if (refused) assert.match(JSON.stringify(after.request?.fields), refused);
   }
 });
 
