@@ -103,7 +103,7 @@ On mount: `open()`, then `readHome()`.
 | Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `planned[]?`, `pullRequests[]`, `decisions[]` |
 | Timeline event | `at`, `kind`, `text`, `chat?`, `command?` (what a `decision` would run, in full, which can be a whole script) |
 | Agent lined up | `planned[]`: `chat`, `title`, `kind`, `after[]` (the chats it still waits for). It starts by itself, and is in `children` from then on |
-| Child | `title`, `state`, `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
+| Child | `title`, `state`, `done?` (it handed in its work: an `idle` child without it still has some), `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
 | Pull request | `url`, `head`, `state` (`open`, `merged`, `closed`, `unknown`), `ci` (`passed`, `failed`, `pending`, `unknown`), `owner?` |
 | Criterion | `text`, `evidence` (`ci`, `pr`, `review`, `artifact`, `answer`), `state` (`missing` until Bot proves it, `verified`, `stale`), `fact? { summary, boundTo, readAt }`, `addedAfterDispatch?`. With `boundTo: 'own-check'`, `summary` is what Bot saw when it checked the result itself |
 

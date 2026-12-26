@@ -437,6 +437,8 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       /** What was asked for and it takes with its next message. */
       pending: childSettingsSchema.optional(),
       state: z.enum(BOT_CHILD_STATES),
+      /** It handed in the last thing it was given. An `idle` one without it has work left. */
+      done: z.literal(true).optional(),
       title: z.string(),
       branch: nonEmptyStr.optional(),
     }),

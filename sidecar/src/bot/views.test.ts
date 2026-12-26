@@ -123,8 +123,10 @@ test('a row says whether an agent works on it, and offers a pause only while som
   assert.deepEqual(shown(), { working: false, pauses: true, child: 'waiting' });
   await h.report({ status: 'blocked' });
   assert.equal(shown().child, 'waiting', 'it still needs the answer');
+  assert.equal(h.detail().children[0]?.done, undefined);
   await h.report();
   assert.deepEqual(shown(), { working: false, pauses: false, child: 'idle' });
+  assert.equal(h.detail().children[0]?.done, true);
 });
 
 test('each commit is one batch at the next seq, and a change no commitment holds still refreshes its row', async (t) => {

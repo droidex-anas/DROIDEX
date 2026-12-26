@@ -89,6 +89,7 @@ const LOGIN_DETAIL: BotActivityDetail = {
       autonomy: 'low',
       settingsRevision: 0,
       state: 'idle',
+      done: true,
       title: 'Test the refresh first',
     },
   ],

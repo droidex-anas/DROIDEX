@@ -176,6 +176,7 @@ export function activityDetail(
           settingsRevision,
           ...(pending && { pending: childSettings(pending) }),
           state: childState(bot, intent, child.appSessionId, isWorking),
+          ...(isDone(bot.intents, child.appSessionId) && { done: true as const }),
           title: child.title,
           branch: pushBranch(child),
         },

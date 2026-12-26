@@ -3,7 +3,7 @@ import type { BotActivityDetail, BotActivityRow, BotSnapshot } from '@droidex/pr
 import { bot, useBot } from '../../../features/bot/bot';
 import { accountName } from '../accounts';
 import { modelNameOf } from '../botView';
-import type { BotChild } from '../kit/contract';
+import type { BotChild, ChildState } from '../kit/contract';
 import { COMMITMENT_STATUS, type BotStatus } from '../kit/status';
 import { attempt } from './act';
 
@@ -29,20 +29,26 @@ export function standingOf({ status, working }: BotActivityRow): BotStatus {
   return status === 'running' && !working ? 'waiting' : COMMITMENT_STATUS[status];
 }
 
+/** Where an agent stands. Between turns it is through only once it handed in its work. */
+export function agentState({ state, done }: Child): ChildState {
+  if (state !== 'idle') return state;
+  return done ? 'finished' : 'waiting';
+}
+
 /** An agent on a job, by its own part of it, or by who it is when it has all of it. */
 export function agentOf(
   child: Child,
   job: BotActivityRow | undefined,
   snapshot: BotSnapshot,
 ): BotChild {
-  const { chat, role, login, modelId, reasoningEffort, state, title } = child;
+  const { chat, role, login, modelId, reasoningEffort, title } = child;
   return {
     chat,
     role,
     provider: login.provider,
     modelName: modelNameOf(snapshot, login, modelId),
     reasoningEffort,
-    state,
+    state: agentState(child),
     title: title === job?.title ? accountName(snapshot.customize, login) : title,
   };
 }

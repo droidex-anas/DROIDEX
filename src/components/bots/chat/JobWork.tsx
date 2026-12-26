@@ -9,7 +9,7 @@ import { AgentRow, LIVE } from '../kit/WorkCards';
 import { showPage } from './botUi';
 import { JobPart } from './JobPart';
 import { ShowEarlier } from './JobStory';
-import { agentOf, pullRequestNumber } from './jobs';
+import { agentOf, agentState, pullRequestNumber } from './jobs';
 
 interface JobWorkProps {
   job: BotActivityRow;
@@ -20,19 +20,19 @@ interface JobWorkProps {
 type Child = BotActivityDetail['children'][number];
 type PullRequest = BotActivityDetail['pullRequests'][number];
 
-const isAtWork = ({ state }: Child) => LIVE.has(state);
+const isOnIt = (child: Child) => LIVE.has(agentState(child));
 const isOpen = ({ state }: PullRequest) => state === 'open';
 
 /** Whether anyone is on the job now or lined up for it, or a pull request of it is open. */
 export const hasWork = ({ children, planned = [], pullRequests }: BotActivityDetail) =>
-  children.some(isAtWork) || planned.length > 0 || pullRequests.some(isOpen);
+  children.some(isOnIt) || planned.length > 0 || pullRequests.some(isOpen);
 
 /** The agents on a job now, newest first, those lined up for it and its open pull requests. */
 export function JobWork({ job, detail, snapshot }: JobWorkProps) {
   return (
     <>
       {detail.children
-        .filter(isAtWork)
+        .filter(isOnIt)
         .reverse()
         .map((child) => (
           <JobAgentRow key={child.chat} child={child} job={job} snapshot={snapshot} />
@@ -68,7 +68,7 @@ export function JobPastWork({ job, detail, snapshot }: JobWorkProps) {
       .reverse()
       .map((pr) => <PullRequestRow key={pr.url} pr={pr} />),
     ...detail.children
-      .filter((child) => !isAtWork(child))
+      .filter((child) => !isOnIt(child))
       .reverse()
       .map((child) => <JobAgentRow key={child.chat} child={child} job={job} snapshot={snapshot} />),
   ];
