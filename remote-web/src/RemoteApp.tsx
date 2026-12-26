@@ -146,8 +146,7 @@ function StatusScreen({
       return (
         <UnlockScreen
           status={status}
-          // A browser trusted before keeps its expiry; a new one has none.
-          expired={(connection.device?.expiresAt ?? 0) > 0}
+          expired={status.wasTrusted}
           authenticate={(code) => connection.authenticate(code)}
         />
       );
