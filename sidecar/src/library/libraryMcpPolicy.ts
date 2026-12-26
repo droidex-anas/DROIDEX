@@ -2,28 +2,12 @@ import { normalizeMcpServerName } from '../automations/permissionPolicy.js';
 
 export const LIBRARY_MCP_SERVER_NAME = 'droidex-library';
 
-const LIBRARY_MCP_TOOLS = [
-  'memory_search',
-  'memory_get',
-  'memory_note',
-  'memory_remember',
-  'memory_update',
-  'memory_retire',
-  'artifact_save',
-  'artifact_search',
-  'artifact_read',
-] as const;
-
-const KNOWN_TOOLS = new Set<string>(LIBRARY_MCP_TOOLS);
-
 /**
  * Library tools act only on DROIDEX's own local SQLite store and artifact
  * archive. Memory writes are reversible from the Library and personal reads are logged.
  */
 export function shouldAutoApproveLibraryTool(serverName: string, toolName: string): boolean {
-  return (
-    normalizeMcpServerName(serverName) === LIBRARY_MCP_SERVER_NAME && KNOWN_TOOLS.has(toolName)
-  );
+  return libraryToolDisplay(serverName, toolName) !== undefined;
 }
 
 export function libraryToolDisplay(

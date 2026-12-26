@@ -1,8 +1,8 @@
 // The live head of every canvas: which manifest is current, how a replacement
 // becomes durable before it becomes visible, and what happens to a canvas whose
-// head can no longer be read. The workspace owns commits and authorization; the
-// error vocabulary its callers see belongs there too.
+// head can no longer be read. The workspace owns commits and authorization.
 
+import { canvasError } from './canvasError.js';
 import type { CanvasFiles } from './canvasFiles.js';
 import { outdatedManifest, type CanvasManifest } from './canvasManifest.js';
 import type { OutdatedCanvas } from '@droidex/protocol';
@@ -74,6 +74,14 @@ export class CanvasHeads {
     return this.heads.get(canvasId);
   }
 
+  /** The served canvas, or why there is none. */
+  require(canvasId: string): CanvasManifest {
+    const manifest = this.heads.get(canvasId);
+    if (manifest) return manifest;
+    if (this.isDamaged(canvasId)) throw canvasError('storage_failed', UNREADABLE_CANVAS);
+    throw canvasError('invalid_input', 'That canvas is not open.');
+  }
+
   all(): CanvasManifest[] {
     return [...this.heads.values()];
   }
@@ -83,7 +91,7 @@ export class CanvasHeads {
     return [...this.removing];
   }
 
-  /** Canvases that exist on disk but are not served, for a recovery action. */
+  /** Canvases that exist on disk but are not served. */
   damagedIds(): string[] {
     return [...this.damaged].sort();
   }

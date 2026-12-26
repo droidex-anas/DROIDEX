@@ -58,11 +58,9 @@ function formatRuleFull(entry: MemoryEntry): string {
 }
 
 function formatRuleTitleOnly(entry: MemoryEntry): string {
-  const snippet = entry.text
-    .trim()
-    .slice(0, 56)
-    .replace(/\s+\S*$/, '');
-  return `- [${entry.id.slice(0, 8)}] ${snippet}${entry.text.trim().length > 56 ? '…' : ''}`;
+  const text = entry.text.trim();
+  const snippet = text.length > 56 ? `${text.slice(0, 56).replace(/\s+\S*$/, '')}…` : text;
+  return `- [${entry.id.slice(0, 8)}] ${snippet}`;
 }
 
 /**

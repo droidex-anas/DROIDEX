@@ -11,7 +11,7 @@ import type {
 import { compileInput } from '../testing/canvasCompilerSupport.js';
 import { CompilerWorker } from './compiler.js';
 import { figmaFontSheets, figmaFrameSource } from './figmaJsx.js';
-import { figmaRootSchema, figmaSeedSchema } from './figmaSchema.js';
+import { figmaRootSchema, figmaSeedSchema } from '@droidex/protocol/wire';
 
 const LINK = 'https://www.figma.com/design/AbC123/Shop?node-id=1-2';
 const ASSET = 'b'.repeat(64);

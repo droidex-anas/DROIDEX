@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { DesignSystemDocumentView, CanvasEvent, DocumentSection } from '@droidex/protocol';
-import { documentSectionsSchema } from '../../../sidecar/src/canvas/designSystemDocument.js';
 import { catalogListing, catalogPropSchema } from '../../../sidecar/src/canvas/kitCatalog.js';
 import { STARTER_FILES, STARTER_TOKENS } from '../../../sidecar/src/canvas/presets/starter.js';
 
@@ -14,6 +13,7 @@ import {
   isCanvasEvent,
   isDocumentSections,
   isKitDocument,
+  documentSectionsSchema,
 } from '@droidex/protocol/wire';
 
 function isRecord(value: unknown): value is Record<string, unknown> {

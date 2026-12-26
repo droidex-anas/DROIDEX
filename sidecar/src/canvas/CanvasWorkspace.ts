@@ -15,7 +15,7 @@ import { CanvasFiles, type CanvasFileSystem } from './canvasFiles.js';
 import { CanvasFrameEdits } from './CanvasFrameEdits.js';
 import { CanvasFrameCreation } from './CanvasFrameCreation.js';
 import { stageRevision, type SourceWriteOptions } from './canvasFrames.js';
-import { CanvasHeads, UNREADABLE_CANVAS } from './canvasHeads.js';
+import { CanvasHeads } from './canvasHeads.js';
 import { CanvasLeases, type CanvasLeaseRegistry } from './canvasLeases.js';
 import { readRevisionCopy, type FrameCopy } from './canvasLibrary.js';
 import { CanvasRemoval, discardRemovedCanvases } from './canvasRemoval.js';
@@ -34,12 +34,11 @@ import {
 import { canvasChange, canvasSnapshot, canvasSummary, toFrame } from './canvasProjection.js';
 import { recordedArrange, recordedRevision } from './canvasReceipts.js';
 import type {
-  ArrangeFramesInput,
-  CanvasChange,
   CanvasSnapshot,
   CanvasSummary,
   CreateFramesInput,
   CreateFramesResult,
+  DesignSystemRef,
   EditElementInput,
   OutdatedCanvas,
   OwnedAsset,
@@ -117,22 +116,17 @@ export class CanvasWorkspace {
   }
 
   snapshot(canvasId: string): CanvasSnapshot {
-    return canvasSnapshot(this.canvas(canvasId), this.builds);
+    return canvasSnapshot(this.heads.require(canvasId), this.builds);
   }
 
   listCanvases(): CanvasSummary[] {
     return this.heads.all().map(canvasSummary);
   }
 
-  /** Canvases that exist on disk but are not served, for a recovery action. */
-  damagedCanvasIds(): string[] {
-    return this.heads.damagedIds();
-  }
-
   importCanvasImage(request: CanvasImageImport, isWanted?: () => boolean): Promise<OwnedAsset> {
     return this.commits.admit(() => {
       this.commits.requireOpen();
-      this.canvas(request.canvasId);
+      this.heads.require(request.canvasId);
       return importCanvasImage(this.writerLease.directory, request, isWanted);
     });
   }
@@ -141,13 +135,13 @@ export class CanvasWorkspace {
   saveCover(canvasId: string, png: Buffer): Promise<void> {
     return this.commits.admit(() => {
       this.commits.requireOpen();
-      this.canvas(canvasId);
+      this.heads.require(canvasId);
       return saveCanvasCover(this.writerLease.directory, canvasId, png);
     });
   }
 
   readCover(canvasId: string): Promise<Buffer | null> {
-    this.canvas(canvasId);
+    this.heads.require(canvasId);
     return readCanvasCover(this.writerLease.directory, canvasId);
   }
 
@@ -227,41 +221,8 @@ export class CanvasWorkspace {
       requireExpectedRevision(design, input.expectedRevisionId);
       const revision = await stageRevision(this.files, canvasId, design, input, options);
 
-      return this.commits.publish(async () => {
-        const live = this.leases.requireDesigns(scope, [input.designId]);
-        const again = recordedRevision(live, input.mutationId, kind, fingerprint);
-        if (again) return { value: again };
-        const next = structuredClone(live);
-        const target = requireDesign(next, input.designId);
-        requireExpectedRevision(target, input.expectedRevisionId);
-        target.revisionId = revision.revisionId;
-        target.designSystem = revision.designSystem;
-        target.manifestVersion += 1;
-        next.sequence += 1;
-        next.updatedAt = Date.now();
-        const receipt: WriteReceipt = {
-          designId: input.designId,
-          revisionId: revision.revisionId,
-          sequence: next.sequence,
-        };
+      return this.publishRevision(scope, input, kind, fingerprint, revision, (next) => {
         recordRevisions(next, scope, kind, [revision]);
-        const record = {
-          mutationId: input.mutationId,
-          scopeId: scope.scopeId,
-          fingerprint,
-          ...receipt,
-        };
-        recordMutation(
-          next,
-          mutation ? { ...record, kind: 'edit' } : { ...record, kind: 'write' },
-          this.leases.isActive,
-        );
-        await this.heads.install(next, this.scopedGate(scope, [input.designId]));
-        // The revision is durable, so it can be built. Queuing it here is what
-        // makes the change below report this revision's own build and never the
-        // previous one's artifact (spec §4).
-        this.builds.enqueue(canvasId, receipt.designId, receipt.revisionId);
-        return { value: receipt, change: canvasChange(next, [target], this.builds) };
       });
     });
   }
@@ -286,65 +247,47 @@ export class CanvasWorkspace {
         input.revisionId,
       );
 
-      return this.commits.publish(async () => {
-        const live = this.leases.requireDesigns(scope, [input.designId]);
-        const again = recordedRevision(live, input.mutationId, 'switch', fingerprint);
-        if (again) return { value: again };
-        const next = structuredClone(live);
-        const target = requireDesign(next, input.designId);
-        requireExpectedRevision(target, input.expectedRevisionId);
-        target.revisionId = input.revisionId;
-        target.designSystem = designSystem;
-        target.manifestVersion += 1;
-        next.sequence += 1;
-        next.updatedAt = Date.now();
-        const receipt: WriteReceipt = {
-          designId: input.designId,
-          revisionId: input.revisionId,
-          sequence: next.sequence,
-        };
-        recordMutation(
-          next,
-          {
-            kind: 'switch',
-            mutationId: input.mutationId,
-            scopeId: scope.scopeId,
-            fingerprint,
-            ...receipt,
-          },
-          this.leases.isActive,
-        );
-        await this.heads.install(next, this.scopedGate(scope, [input.designId]));
-        this.builds.enqueue(canvasId, receipt.designId, receipt.revisionId);
-        return { value: receipt, change: canvasChange(next, [target], this.builds) };
-      });
+      const revision = { revisionId: input.revisionId, designSystem };
+      return this.publishRevision(scope, input, 'switch', fingerprint, revision);
     });
   }
 
-  arrange(scope: CanvasScope, input: ArrangeFramesInput, intent?: unknown): Promise<CanvasChange> {
-    return this.frameEdits.arrange(scope, input, intent);
-  }
-
-  removeFrames(
+  /** Moves a frame's pointer to a revision already on disk and queues its build. */
+  private publishRevision(
     scope: CanvasScope,
-    mutationId: string,
-    designIds: string[],
-  ): Promise<{ undoId: string }> {
-    return this.frameEdits.removeFrames(scope, mutationId, designIds);
-  }
-
-  undoRemoval(scope: CanvasScope, mutationId: string, undoId: string): Promise<CanvasChange> {
-    return this.frameEdits.undoRemoval(scope, mutationId, undoId);
-  }
-
-  renameFrame(
-    scope: CanvasScope,
-    mutationId: string,
-    designId: string,
-    name: string,
-    expectedManifestVersion: number,
-  ): Promise<CanvasChange> {
-    return this.frameEdits.renameFrame(scope, mutationId, designId, name, expectedManifestVersion);
+    input: Pick<WriteFilesInput, 'designId' | 'mutationId' | 'expectedRevisionId'>,
+    kind: 'write' | 'edit' | 'switch',
+    fingerprint: string,
+    revision: { revisionId: string; designSystem: DesignSystemRef },
+    recordCommit?: (next: CanvasManifest) => void,
+  ): Promise<WriteReceipt> {
+    const { designId, mutationId } = input;
+    return this.commits.publish(async () => {
+      const live = this.leases.requireDesigns(scope, [designId]);
+      const again = recordedRevision(live, mutationId, kind, fingerprint);
+      if (again) return { value: again };
+      const next = structuredClone(live);
+      const target = requireDesign(next, designId);
+      requireExpectedRevision(target, input.expectedRevisionId);
+      target.revisionId = revision.revisionId;
+      target.designSystem = revision.designSystem;
+      target.manifestVersion += 1;
+      next.sequence += 1;
+      next.updatedAt = Date.now();
+      const receipt = { designId, revisionId: revision.revisionId, sequence: next.sequence };
+      recordCommit?.(next);
+      recordMutation(
+        next,
+        { kind, mutationId, scopeId: scope.scopeId, fingerprint, ...receipt },
+        this.leases.isActive,
+      );
+      await this.heads.install(next, this.scopedGate(scope, [designId]));
+      // The revision is durable, so it can be built. Queuing it here is what
+      // makes the change below report this revision's own build and never the
+      // previous one's artifact (spec §4).
+      this.builds.enqueue(next.canvasId, designId, receipt.revisionId);
+      return { value: receipt, change: canvasChange(next, [target], this.builds) };
+    });
   }
 
   /** Explicit user deletion only; chat deletion and pane close never reach this. */
@@ -360,16 +303,16 @@ export class CanvasWorkspace {
   copyRevision(canvasId: string, ref: RevisionRef): Promise<FrameCopy> {
     return this.commits.admit(async () => {
       this.commits.requireOpen();
-      const { rect } = requireDesign(this.canvas(canvasId), ref.designId);
+      const { rect } = requireDesign(this.heads.require(canvasId), ref.designId);
       const copy = await readRevisionCopy(this.history, this.writerLease.directory, canvasId, ref);
       return { ...copy, width: rect.width, height: rect.height };
     });
   }
 
   async readFiles(canvasId: string, ref: RevisionRef): Promise<SourceFiles> {
-    requireDesign(this.canvas(canvasId), ref.designId);
+    requireDesign(this.heads.require(canvasId), ref.designId);
     const tree = await this.files.readRevision(canvasId, ref);
-    requireDesign(this.canvas(canvasId), ref.designId);
+    requireDesign(this.heads.require(canvasId), ref.designId);
     // A null-prototype tree, so a source path can never reach an inherited
     // member even if the path rules change.
     const files = Object.create(null) as SourceFiles;
@@ -453,12 +396,5 @@ export class CanvasWorkspace {
       this.commits.requireOpen();
       this.leases.requireDesigns(scope, designIds);
     };
-  }
-
-  private canvas(canvasId: string): CanvasManifest {
-    const manifest = this.heads.find(canvasId);
-    if (manifest) return manifest;
-    if (this.heads.isDamaged(canvasId)) throw canvasError('storage_failed', UNREADABLE_CANVAS);
-    throw canvasError('invalid_input', 'That canvas is not open.');
   }
 }

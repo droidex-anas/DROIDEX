@@ -2,13 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { DROIDEX_DOCUMENT_SECTIONS } from '../testing/droidexDocument.js';
-import {
-  CANONICAL_SECTION_ORDER,
-  insertSection,
-  kitGuidance,
-  kitModes,
-  type DocumentSection,
-} from './designSystemDocument.js';
+import { CANONICAL_SECTION_ORDER, type DocumentSection } from '@droidex/protocol';
+import { insertSection, kitGuidance, kitModes } from './designSystemDocument.js';
 
 function emptySection(kind: DocumentSection['kind'], id: string = kind): DocumentSection {
   return { kind, id, title: kind, items: [] };
