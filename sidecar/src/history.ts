@@ -41,13 +41,14 @@ import type {
   SessionFileSnapshot,
 } from './sessionFileCache.js';
 import { SessionFileMirror } from './sessionFileMirror.js';
-import { readSessionRawWindow, type StoredMessageLine } from './sessionTranscript.js';
+import { readSessionRawWindow } from './sessionTranscript.js';
+import type { StoredMessageLine } from './sessionTranscriptParser.js';
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
 import { persistedChildSessionFromRow } from './persistedChildSessionRowDecoder.js';
 import {
-  loadMissionControlSession,
   missionSessionId,
   projectMissionProgress,
+  readMissionProgress,
   readMissionState,
   resolveMissionDir,
 } from './historyMissions.js';
@@ -639,9 +640,8 @@ export async function hydrateHistoricalSession(
     return { progress: [], transcripts: window.events, olderCursor: window.olderCursor };
   }
 
-  const { storedProgress } = loadMissionControlSession(dir);
   const children = readCanonicalHistory([], (db) => readChildSessionRows(db, appSessionId));
-  const progress = projectMissionProgress(storedProgress, children);
+  const progress = projectMissionProgress(readMissionProgress(dir), children);
   if (window.olderCursor) {
     try {
       const outlined = await attachSessionTurnOutline(

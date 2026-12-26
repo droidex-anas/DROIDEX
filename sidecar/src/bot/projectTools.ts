@@ -85,6 +85,8 @@ async function startProject(
 ) {
   requireTurn();
   const { projects } = openProjects(context);
+  // Checked before the folder is opened to Bot, so a refusal leaves nothing changed.
+  requireHarness(context, lead.harness);
   const cwd = await enterFolder(context, folder, requireTurn);
   const { id } = await projects.create(
     { name, goal, cwd, lead: chosenLead(context, lead) },
@@ -159,6 +161,7 @@ async function updateProject(
 ) {
   requireTurn();
   const { projects, runtime } = openProjects(context);
+  if (lead) requireHarness(context, lead.harness);
   if (name !== undefined) await projects.rename(projectId, name);
   requireTurn();
   if (lead) await runtime.setLead(projectId, chosenLead(context, lead));

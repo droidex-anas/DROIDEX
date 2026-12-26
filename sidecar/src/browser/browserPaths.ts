@@ -1,16 +1,15 @@
 import { join, resolve, sep } from 'node:path';
 import { droidexUserDataDir } from '../droidexPaths.js';
 
-function browserDataRoot(baseDir = droidexUserDataDir()): string {
-  return baseDir;
+export function browserDesignReferenceDir(
+  appSessionId: string,
+  baseDir = droidexUserDataDir(),
+): string {
+  return join(baseDir, 'design-references', sanitizeSegment(appSessionId));
 }
 
-export function browserDesignReferenceDir(appSessionId: string, baseDir?: string): string {
-  return join(browserDataRoot(baseDir), 'design-references', sanitizeSegment(appSessionId));
-}
-
-export function isBrowserAssetPath(filePath: string, baseDir?: string): boolean {
-  const root = resolve(browserDataRoot(baseDir));
+export function isBrowserAssetPath(filePath: string, baseDir = droidexUserDataDir()): boolean {
+  const root = resolve(baseDir);
   const target = resolve(filePath);
   return target === root || target.startsWith(`${root}${sep}`);
 }

@@ -6,6 +6,13 @@ import { getAutomationManager } from './AutomationManager.js';
 import type { AutomationInput, AutomationPatch } from '@droidex/protocol';
 import { deriveAutomationTitle } from './title.js';
 
+// A schema shared by several fields would reach the model as a $ref, so each field gets its own.
+const timeSchema = () =>
+  z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .describe('Local 24-hour time, HH:mm.');
+
 const scheduleSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('once'),
@@ -16,27 +23,12 @@ const scheduleSchema = z.discriminatedUnion('kind', [
       .describe('Future Unix timestamp in milliseconds. Past times are rejected.'),
   }),
   z.object({ kind: z.literal('hourly'), minute: z.number().int().min(0).max(59) }),
-  z.object({
-    kind: z.literal('daily'),
-    time: z
-      .string()
-      .regex(/^\d{2}:\d{2}$/)
-      .describe('Local 24-hour time, HH:mm.'),
-  }),
-  z.object({
-    kind: z.literal('weekdays'),
-    time: z
-      .string()
-      .regex(/^\d{2}:\d{2}$/)
-      .describe('Local 24-hour time, HH:mm.'),
-  }),
+  z.object({ kind: z.literal('daily'), time: timeSchema() }),
+  z.object({ kind: z.literal('weekdays'), time: timeSchema() }),
   z.object({
     kind: z.literal('weekly'),
     weekday: z.number().int().min(0).max(6).describe('0 Sunday through 6 Saturday.'),
-    time: z
-      .string()
-      .regex(/^\d{2}:\d{2}$/)
-      .describe('Local 24-hour time, HH:mm.'),
+    time: timeSchema(),
   }),
   z.object({
     kind: z.literal('cron'),
@@ -227,7 +219,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
         timezone: sharedInput.timezone,
         modelId: z.string().min(1).nullable().optional(),
         reasoningEffort: reasoningSchema.nullable().optional(),
-        autonomy: z.enum(['off', 'low', 'medium', 'high']).optional(),
+        autonomy: autonomySchema.optional(),
       },
       safeTool(async ({ id, ...patch }: { id: string } & AutomationPatch) => {
         const automation = await getAutomationManager().update(id, patch, options.forBot);
