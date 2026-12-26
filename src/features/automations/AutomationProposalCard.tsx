@@ -75,11 +75,13 @@ export function AutomationProposalCard({
   const selectedModel = workingDraft?.modelId
     ? models.find((candidate) => candidate.id === workingDraft.modelId)
     : undefined;
-  const strictModelIssue = workingDraft
-    ? validateAutomationModelSelection(models, workingDraft.modelId, workingDraft.reasoningEffort)
-    : 'Preparing the automation details.';
-  const displayModelIssue = workingDraft
-    ? automationModelSelectionIssue(models, workingDraft.modelId, workingDraft.reasoningEffort)
+  // A message into an existing session runs on that session's own model.
+  const modelDraft = workingDraft?.target.kind === 'existing-session' ? null : workingDraft;
+  const strictModelIssue = modelDraft
+    ? validateAutomationModelSelection(models, modelDraft.modelId, modelDraft.reasoningEffort)
+    : null;
+  const displayModelIssue = modelDraft
+    ? automationModelSelectionIssue(models, modelDraft.modelId, modelDraft.reasoningEffort)
     : null;
   const toolError = result?.isError ? compactError(result.text) : null;
   const state = proposalState({ running, proposal, toolError, modelIssue: strictModelIssue });
