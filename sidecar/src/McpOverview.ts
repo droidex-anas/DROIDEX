@@ -84,10 +84,9 @@ export class McpOverview {
     ]);
   }
 
-  /** Answers a change to a connector, and shows it on the page that is open now. */
-  async listConnectors(requestId: string): Promise<void> {
+  /** Shows the connectors as they are now on the page that is open. */
+  async listConnectors(): Promise<void> {
     await this.settleConnectors(this.run, (this.harnesses ??= await mcpHarnesses()), false);
-    if (requestId !== this.requestId) this.publish(requestId);
   }
 
   /** Open chats keep the connectors they opened with; one harness does even after a restart. */
@@ -172,7 +171,7 @@ export class McpOverview {
     });
   }
 
-  private publish(requestId = this.requestId): void {
+  publish(requestId = this.requestId): void {
     const connections = new Map<string, number>();
     const servers = [...this.groups.keys()].flatMap((owner) =>
       (this.found.get(owner) ?? []).map((row) => {

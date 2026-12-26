@@ -173,3 +173,32 @@ function claudeDenies(cwd: string): unknown[] {
   assert.ok(typeof settings === 'object');
   return (settings.deniedMcpServers ?? []).map((rule) => rule.serverName ?? rule);
 }
+
+test('a connector that fails to connect is answered with its problem and no list', async () => {
+  const events: ServerEvent[] = [];
+  const settings = new McpSettings(
+    async () => assert.fail('opened Droid'),
+    () => [],
+    { add: async () => assert.fail(), remove: async () => assert.fail() },
+    (event) => events.push(event),
+  );
+  const answers = (requestId: string) =>
+    events.filter((event) => 'requestId' in event && event.requestId === requestId);
+  const connector = { name: 'Pages', url: 'ftp://pages.example' };
+  await settings.handle({ type: 'mcp.add', requestId: 'fails', connector });
+  assert.deepEqual(
+    answers('fails').map(({ type }) => type),
+    ['mcp.error'],
+  );
+  await settings.handle({
+    type: 'mcp.authenticate',
+    requestId: 'works',
+    serverName: 'droidex-my-pages',
+    owner: 'connector',
+    cancel: true,
+  });
+  assert.deepEqual(
+    answers('works').map(({ type }) => type),
+    ['mcp.catalog'],
+  );
+});

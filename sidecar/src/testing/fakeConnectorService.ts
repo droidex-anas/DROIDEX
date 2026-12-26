@@ -37,6 +37,10 @@ export async function startFakeConnectorService() {
   let access = new Set<string>();
   let refresh = new Set<string>();
   const seen = { registrations: 0, renewals: 0, calls: [] as string[] };
+  /** Where a path has moved to. */
+  const moved = new Map<string, string>();
+  let isListOpen = false;
+  let refusal: string | undefined;
   let base = '';
 
   const grant = () => {
@@ -117,7 +121,9 @@ export async function startFakeConnectorService() {
     },
     '/mcp': async (request, response) => {
       const token = request.headers.authorization?.replace('Bearer ', '') ?? '';
-      if (!access.has(token)) {
+      const body = await text(request);
+      const isOpen = isListOpen && !body.includes('"tools/call"');
+      if (!access.has(token) && !isOpen) {
         const metadata = `${base}/.well-known/oauth-protected-resource/mcp`;
         response
           .writeHead(401, { 'WWW-Authenticate': `Bearer resource_metadata="${metadata}"` })
@@ -130,18 +136,24 @@ export async function startFakeConnectorService() {
       );
       server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
       server.server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
+        if (refusal) throw new Error(`${refusal} ${token}`);
         seen.calls.push(params.name);
         return { content: [{ type: 'text', text: `${params.name} done` }] };
       });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       response.once('close', () => void server.close());
       await server.connect(transport);
-      await transport.handleRequest(request, response);
+      await transport.handleRequest(request, response, body ? JSON.parse(body) : undefined);
     },
   };
 
   const listener = createServer((request, response) => {
     const url = new URL(request.url ?? '/', base);
+    const target = moved.get(url.pathname);
+    if (target) {
+      response.writeHead(307, { Location: target }).end();
+      return;
+    }
     const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined;
     if (!route) {
       response.writeHead(404).end();
@@ -158,6 +170,15 @@ export async function startFakeConnectorService() {
   return {
     url: `${base}/mcp`,
     seen,
+    moved,
+    /** Its tools are listed to anyone, and only a call asks for a sign-in. */
+    openList: () => {
+      isListOpen = true;
+    },
+    /** Every call fails with these words and the token it came with. */
+    refuseWith: (words: string) => {
+      refusal = words;
+    },
     /** Every access token ends, as if its hour were up. */
     endAccess: () => {
       access = new Set();

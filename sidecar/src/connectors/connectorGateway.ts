@@ -9,6 +9,7 @@ import type { ServedTool, ToolHandlerResult } from '../mcpToolUtils.js';
 import { mcpSwitches } from '../mcpSwitches.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../providers/interactions.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
+import { ConnectorFault } from './connectorFault.js';
 import { CONNECTOR_CONFIRMATION, connectorAsks } from './connectorPolicy.js';
 import {
   connectorDescription,
@@ -107,47 +108,65 @@ function served(
   chat: ConnectorChat,
   service: Connectors,
 ): ServedTool {
-  const { name: server, label } = connector;
+  const { id, name: server, label } = connector;
   const asks = connectorAsks(tool);
   return {
     name: tool.name,
     description: tool.description,
     jsonSchema: tool.inputSchema,
     annotations: { readOnlyHint: asks === 'never', destructiveHint: asks === 'always' },
-    handler: async (input, signal) => {
+    handler: async (input, turn) => {
+      const switchedOff = new AbortController();
+      const stopWatching = mcpSwitches.whenOff(
+        { owner: 'connector', harness: chat.kind, name: server },
+        () => {
+          switchedOff.abort(
+            new ConnectorFault(`The user switched ${label} off for this chat's harness.`),
+          );
+        },
+      );
+      let sent: AbortSignal | undefined;
       try {
-        if (isOff(chat.kind, server))
-          return failure(`The user switched ${label} off for this chat's harness.`);
-        if (asks !== 'never') {
-          const refusal = await askUser({ server, label, tool, input, signal, chat, asks });
-          if (refusal) return failure(refusal);
-        }
-        return toolResult(await service.call(server, tool, input, signal));
+        // The connection this chat was given, never one that took its name since.
+        const life = await service.life(id);
+        const signal = AbortSignal.any([switchedOff.signal, life, ...(turn ? [turn] : [])]);
+        signal.throwIfAborted();
+        if (asks !== 'never' && !(await isAllowed({ connector, tool, input, signal, chat, asks })))
+          return failure(
+            `The user did not allow this, so nothing was changed in ${label}. Go on without it.`,
+          );
+        sent = signal;
+        return toolResult(await service.call(id, tool, input, signal));
       } catch (error) {
-        return failure(errMsg(error));
+        if (sent && !sent.aborted) return failure(errMsg(error));
+        const why = error instanceof ConnectorFault ? error.message : 'The turn was stopped.';
+        const reached = sent
+          ? `The call may already have reached ${label}.`
+          : `Nothing was sent to ${label}.`;
+        return failure(`${why} ${reached}`);
+      } finally {
+        stopWatching();
       }
     },
   };
 }
 
-/** Puts the change to the user. Undefined once they allow it, otherwise what to tell the model. */
-async function askUser({
-  server,
-  label,
+/** Puts the change to the user. The card leaves the screen when `signal` ends the call. */
+async function isAllowed({
+  connector: { id, name: server, label },
   tool,
   input,
   signal,
   chat,
   asks,
 }: {
-  server: string;
-  label: string;
+  connector: ConnectorState;
   tool: ConnectorTool;
   input: Record<string, unknown>;
-  signal: AbortSignal | undefined;
+  signal: AbortSignal;
   chat: ConnectorChat;
   asks: 'until-allowed' | 'always';
-}): Promise<string | undefined> {
+}): Promise<boolean> {
   const canAlwaysAllow = asks === 'until-allowed';
   const outcome = await chat.interactions().requestApproval({
     request: {
@@ -162,12 +181,12 @@ async function askUser({
     },
     confirmationType: CONNECTOR_CONFIRMATION,
     signal,
-    ...(canAlwaysAllow ? { signature: `connector::${server}::${tool.name}` } : {}),
+    ...(canAlwaysAllow ? { signature: `connector::${id}::${tool.remoteName}` } : {}),
   });
-  if (outcome.startsWith('proceed') && !signal?.aborted) return undefined;
-  if (outcome === 'cancel' || signal?.aborted)
-    return `The turn ended before the user answered, so nothing was changed in ${label}.`;
-  return `The user did not allow this, so nothing was changed in ${label}. Go on without it.`;
+  signal.throwIfAborted();
+  // Stop takes the card away without ending the call on every harness.
+  if (outcome === 'cancel') throw new ConnectorFault('The turn was stopped.');
+  return outcome.startsWith('proceed');
 }
 
 const failure = (text: string): ToolHandlerResult => ({

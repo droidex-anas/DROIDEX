@@ -130,8 +130,10 @@ export class McpSettings {
       if (command.type !== 'mcp.authenticate' || !command.cancel)
         await this.overview.noteConnectorsChanged();
     } finally {
-      await this.overview.listConnectors(requestId);
+      await this.overview.listConnectors();
     }
+    // Its own list is the answer that it worked, so a failure must send none.
+    this.overview.publish(requestId);
   }
 
   private async listDroidCatalog(requestId: string, cwd: string | undefined): Promise<void> {

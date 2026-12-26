@@ -6,6 +6,8 @@ import type {
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { z } from 'zod';
 
+import { ConnectorFault } from './connectorFault.js';
+
 /** One tool of a service, as chats are given it. */
 export interface ConnectorTool {
   /** The name a harness can call it by, which the service may spell differently. */
@@ -26,7 +28,18 @@ export interface ConnectorSignIn {
   discovery?: OAuthDiscoveryState;
 }
 
+/** How a service said it is signed in to. */
+export interface ConnectorChallenge {
+  resourceMetadataUrl?: string;
+  scope?: string;
+}
+
 export interface StoredConnector {
+  /**
+   * This connection alone. Signing in again or connecting anew makes another, so what a
+   * chat was given or allowed for one account never reaches the next.
+   */
+  id: string;
   /** Its MCP server in every chat, such as `droidex-notion`. */
   name: string;
   label: string;
@@ -40,6 +53,8 @@ export interface StoredConnector {
   /** Absent for a service that needs no sign-in in the browser. */
   signIn?: ConnectorSignIn;
   isSignedOut?: boolean;
+  /** Kept once it has asked for a sign-in, as some list their tools to anyone. */
+  challenge?: ConnectorChallenge;
   tools: ConnectorTool[];
 }
 
@@ -67,7 +82,7 @@ function ask(op: 'read' | 'write', value?: { connectors: readonly StoredConnecto
   return new Promise<StoredConnector[]>((resolve, reject) => {
     const send = process.send?.bind(process);
     if (!send) {
-      reject(new Error('Connected services need the DROIDEX desktop app.'));
+      reject(new ConnectorFault('Connected services need the DROIDEX desktop app.'));
       return;
     }
     const id = ++requests;
@@ -80,14 +95,14 @@ function ask(op: 'read' | 'write', value?: { connectors: readonly StoredConnecto
       const { data } = resultSchema.safeParse(message);
       if (data?.id !== id) return;
       settle(() => {
-        if (data.error) reject(new Error(data.error));
+        if (data.error) reject(new ConnectorFault(data.error));
         // DROIDEX wrote the document itself, and only its own keychain entry can.
         else resolve((data.value?.connectors ?? []) as StoredConnector[]);
       });
     };
     const timeout = setTimeout(() => {
       settle(() => {
-        reject(new Error('DROIDEX could not open your connected services.'));
+        reject(new ConnectorFault('DROIDEX could not open your connected services.'));
       });
     }, ANSWER_TIMEOUT_MS);
     process.on('message', onMessage);

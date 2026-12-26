@@ -14,17 +14,17 @@ import {
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 
-import type { ConnectorSignIn, StoredConnector } from './connectorsFile.js';
+import { ConnectorFault } from './connectorFault.js';
+import type { ConnectorChallenge, ConnectorSignIn, StoredConnector } from './connectorsFile.js';
 
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 /** The user has to sign in again; nothing DROIDEX holds is accepted any more. */
-export class SignInNeeded extends Error {
+export class SignInNeeded extends ConnectorFault {
   constructor(
     label: string,
-    /** What the service said of how to sign in to it. */
-    readonly challenge: { resourceMetadataUrl?: URL; scope?: string } = {},
+    readonly challenge: ConnectorChallenge = {},
   ) {
     super(
       `${label} needs the user to sign in. They can do it in Settings, MCP servers, Connectors.`,
@@ -36,14 +36,18 @@ export function isLoopback({ hostname }: URL): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 }
 
-/** Tokens go over HTTPS alone, also where the service's own metadata names another address. */
+/**
+ * Tokens go over HTTPS alone, also where the service's own metadata names another address,
+ * and only where they were sent: a redirect is handed back, never followed. The MCP SDK
+ * follows one within the same origin, through here again.
+ */
 export const secureFetch = (input: string | URL, init?: RequestInit): Promise<Response> => {
   const url = new URL(input);
   if (url.protocol !== 'https:' && !isLoopback(url))
     return Promise.reject(
-      new Error(`${url.host} does not use HTTPS, so DROIDEX will not sign in.`),
+      new ConnectorFault('It has an address without HTTPS, which DROIDEX does not use.'),
     );
-  return fetch(url, init);
+  return fetch(url, { ...init, redirect: 'manual' });
 };
 
 const signInFetch = (input: string | URL, init?: RequestInit) =>
@@ -61,7 +65,7 @@ const withExpiry = (tokens: OAuthTokens): Pick<ConnectorSignIn, 'tokens' | 'expi
  */
 export async function signInWithBrowser(
   connector: Pick<StoredConnector, 'label' | 'url' | 'ownClient' | 'scope'>,
-  challenge: SignInNeeded['challenge'],
+  challenge: ConnectorChallenge,
   openUrl: (url: string) => void,
   signal: AbortSignal,
 ): Promise<ConnectorSignIn> {
@@ -116,22 +120,31 @@ export async function signInWithBrowser(
     fetchFn: signInFetch,
   };
   try {
-    await auth(provider, { ...options, resourceMetadataUrl: challenge.resourceMetadataUrl });
+    const { resourceMetadataUrl } = challenge;
+    await auth(provider, {
+      ...options,
+      ...(resourceMetadataUrl ? { resourceMetadataUrl: new URL(resourceMetadataUrl) } : {}),
+    });
     const { code, issuer } = await listener.answer;
     const expected = signIn.discovery?.authorizationServerMetadata?.issuer;
     if (issuer !== undefined && expected !== undefined && issuer !== expected)
-      throw new Error('The sign-in answer came from another service.');
+      throw new ConnectorFault('The sign-in answer came from another service.');
     await auth(provider, { ...options, authorizationCode: code });
-    if (!signIn.tokens) throw new Error('It gave no access.');
+    if (!signIn.tokens) throw new ConnectorFault('It gave no access.');
     signal.throwIfAborted();
     return signIn;
   } catch (error) {
-    if (signal.aborted) throw new Error('The sign-in was cancelled.', { cause: error });
+    if (signal.aborted) throw new ConnectorFault('The sign-in was cancelled.', { cause: error });
     if (deadline.aborted)
-      throw new Error(`The ${label} sign-in was not finished in five minutes.`, { cause: error });
-    throw new Error(`Could not sign in to ${label}. ${signInProblem(error, Boolean(ownClient))}`, {
-      cause: error,
-    });
+      throw new ConnectorFault(`The ${label} sign-in was not finished in five minutes.`, {
+        cause: error,
+      });
+    throw new ConnectorFault(
+      `Could not sign in to ${label}. ${signInProblem(error, Boolean(ownClient))}`,
+      {
+        cause: error,
+      },
+    );
   } finally {
     listener.close();
   }
@@ -159,25 +172,28 @@ export async function refreshSignIn(
       error instanceof InvalidClientError ||
       error instanceof UnauthorizedClientError;
     if (isRefused) throw new SignInNeeded(label);
-    throw new Error(`${label} could not renew its sign-in just now. Try again shortly.`, {
+    throw new ConnectorFault(`${label} could not renew its sign-in just now. Try again shortly.`, {
       cause: error,
     });
   }
 }
 
 function signInProblem(error: unknown, hasOwnClient: boolean): string {
+  if (error instanceof ConnectorFault) return error.message;
   if (error instanceof InvalidClientError || error instanceof UnauthorizedClientError)
     return hasOwnClient
       ? 'It did not accept the client ID or secret.'
       : 'It did not accept DROIDEX as an app.';
-  const message = error instanceof Error ? error.message : String(error);
-  if (/does not support dynamic client registration/i.test(message))
+  if (error instanceof Error && /does not support dynamic client registration/i.test(error.message))
     return 'It needs a client ID, which you make in its own settings.';
-  // An answer that is no OAuth error is repeated whole by the SDK, whatever it holds.
-  if (error instanceof OAuthError && message.includes('Raw body'))
-    return 'Its sign-in service gave an answer DROIDEX could not read.';
-  return message.slice(0, 200);
+  if (error instanceof OAuthError) return 'Its sign-in service answered with an error.';
+  if (isUnreachable(error)) return 'Its sign-in service did not answer.';
+  return 'Its sign-in service gave an answer DROIDEX could not read.';
 }
+
+/** What fetch throws, and what its time limit does. */
+export const isUnreachable = (error: unknown): boolean =>
+  error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
 
 /** Takes the one answer the browser brings back, and refuses any other. */
 async function listenForAnswer(label: string, state: string, signal: AbortSignal) {
@@ -208,12 +224,15 @@ async function listenForAnswer(label: string, state: string, signal: AbortSignal
     }
     page(response, 200, `${label} was not connected. You can close this tab.`);
     const isDenied = query.get('error') === 'access_denied';
-    refuse(new Error(isDenied ? 'Access was not allowed.' : 'It sent back no sign-in code.'));
+    refuse(
+      new ConnectorFault(isDenied ? 'Access was not allowed.' : 'It sent back no sign-in code.'),
+    );
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('No loopback address is free.');
+  if (!address || typeof address === 'string')
+    throw new ConnectorFault('No loopback address is free.');
   const stop = () => {
     refuse(signal.reason);
   };

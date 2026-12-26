@@ -36,8 +36,7 @@ export function ConnectorDialog({
   const submit = async () => {
     setProblem(undefined);
     try {
-      await requests.connect(requestKey, input());
-      onClose();
+      if (await requests.connect(requestKey, input())) onClose();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     }

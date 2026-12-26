@@ -27,8 +27,12 @@ every harness.
 - A service that needs a new sign-in is left out, and the chat names it under
   "Didn't start". So is one whose name the chat already has.
 - Each connector has the same switches as any other server, stored with the
-  owner `connector`. A call from a chat opened before its harness was switched
-  off is refused.
+  owner `connector`. Switching one off also ends the calls of open chats: a card
+  that is waiting leaves the screen, and nothing is sent.
+- A chat is given one connection, by its `id`. Disconnecting or signing in again
+  ends it, with its cards, its running calls and what was always allowed, so
+  nothing meant for one account reaches the next. The chat needs a restart to
+  use the new one.
 - The tool guide has one line for all of them. Each server describes itself.
 
 Tool names are cut and cleaned to what every harness accepts. A schema that
@@ -67,6 +71,13 @@ comes to a one-time loopback address and must carry the right `state` and, when
 sent, `iss`. The user has five minutes and can cancel. Every address has to be
 HTTPS, except on this Mac.
 
+Some services list their tools to anyone and ask for a sign-in only when one is
+called. DROIDEX keeps what they asked for (`challenge`), so Sign in opens the
+browser instead of listing the tools again.
+
+A request that carries access is never redirected to another origin
+(`secureFetch`). A service that has moved has to be connected at its new address.
+
 Access is renewed a minute before it ends, or when the service refuses it. One
 renewal runs at a time, since a refresh token is often good only once. A refused
 renewal signs the connector out; a failed one is tried again on the next call.
@@ -82,4 +93,8 @@ Electron main keeps one file, `connectors.bin` in the DROIDEX data folder,
 encrypted with the system keychain through `createSecretsFile`. The sidecar asks
 for it over the private line between them (`electron/connectorVault.cjs`).
 Tokens, headers and client secrets are never logged and never sent to a window
-or a harness. A file that cannot be read is left as it is, and the page says why.
+or a harness. Nor are a service's own error texts, which could repeat them:
+`ConnectorFault` marks the messages DROIDEX wrote, and any other error is told in
+general terms. What a tool itself returns goes to the chat as it is.
+
+A file that cannot be read is left as it is, and the page says why.

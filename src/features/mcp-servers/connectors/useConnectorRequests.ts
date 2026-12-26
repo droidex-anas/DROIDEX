@@ -14,7 +14,7 @@ interface Pending {
   key: string;
   /** Known once the service asks for a sign-in, or from the start for one with a fixed name. */
   serverName?: string;
-  /** Given up before the service had even asked for a sign-in. */
+  /** Given up, maybe before the service had even asked for a sign-in. */
   isCancelled?: boolean;
   settle: (problem?: string) => void;
 }
@@ -58,14 +58,16 @@ export function useConnectorRequests() {
     };
   }, []);
 
-  /** Resolves once it is connected, and rejects with why it is not. */
+  /** Resolves with whether it was done or given up, and rejects with why it failed. */
   const run = (key: string, send: (requestId: string) => void, serverName?: string) =>
-    new Promise<void>((resolve, reject) => {
+    new Promise<boolean>((resolve, reject) => {
       const requestId = nextRequestId();
       const settle = (problem?: string) => {
+        const isCancelled = pending.current.get(requestId)?.isCancelled;
         pending.current.delete(requestId);
         setWaiting(new Set([...pending.current.values()].map((request) => request.key)));
-        if (problem === undefined) resolve();
+        if (problem === undefined) resolve(true);
+        else if (isCancelled) resolve(false);
         else reject(new Error(problem));
       };
       pending.current.set(requestId, { key, serverName, settle });

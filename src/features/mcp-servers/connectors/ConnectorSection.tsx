@@ -41,7 +41,7 @@ export function ConnectorSection({
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
   const connectors = servers.filter(({ owner }) => owner === 'connector');
 
-  const run = (name: string, start: () => Promise<void>) => {
+  const run = (name: string, start: () => Promise<boolean>) => {
     setProblems((shown) => ({ ...shown, [name]: undefined }));
     start().catch((error: unknown) => {
       const problem = error instanceof Error ? error.message : String(error);

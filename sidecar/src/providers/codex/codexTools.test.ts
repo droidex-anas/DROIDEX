@@ -447,6 +447,50 @@ test('turn settlement cancels a dynamic-tool approval and refuses a late allow',
   assert.equal((await bridge.call(14, send)).success, false);
 });
 
+test('a tool that is running hears that its turn was stopped', async () => {
+  const interactions = {
+    requestApproval: async (): Promise<PermissionOutcome> => 'proceed_once',
+    requestQuestion: async () => ({ cancelled: true, answers: [] }),
+    isActive: () => true,
+    cancelPending: () => {},
+  };
+  const prompts = new OpenPrompts('chat-one', interactions);
+  let started: () => void = () => undefined;
+  const running = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const server = createSdkMcpServer({ name: 'droidex-my-pages', tools: [] });
+  server.tools.push({
+    name: 'list_pages',
+    description: '',
+    inputSchema: {},
+    handler: (_: unknown, signal?: AbortSignal) =>
+      new Promise<string>((resolve) => {
+        signal?.addEventListener('abort', () => {
+          resolve('stopped');
+        });
+        started();
+      }),
+  });
+  const bridge = new CodexToolBridge([server], {
+    appSessionId: 'chat-one',
+    interactions,
+    threadId: () => 'thread-one',
+    turnId: () => 'turn-one',
+    isLive: () => true,
+    prompts,
+  });
+  const call = bridge.call(1, {
+    ...send,
+    namespace: 'droidex_my_pages',
+    tool: 'list_pages',
+    arguments: {},
+  });
+  await running;
+  prompts.cancelThread('thread-one');
+  assert.deepEqual((await call).contentItems, [{ type: 'inputText', text: 'stopped' }]);
+});
+
 test('a tool is refused after a pending approval when the chat closes, and before approval after', async () => {
   let active = true;
   let resolveApproval: ((outcome: PermissionOutcome) => void) | undefined;

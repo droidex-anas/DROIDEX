@@ -42,7 +42,7 @@ interface ToolReply {
 export interface CodexToolSession {
   appSessionId: string;
   interactions: ProviderInteractions;
-  /** The prompts of the running turn, so its approvals end with it. */
+  /** What the running turn waits on, so its approvals and calls end with it. */
   prompts: OpenPrompts;
   threadId: () => string | undefined;
   /** The turn a call may still run in; undefined while none is, or it is being stopped. */
@@ -125,8 +125,8 @@ export class CodexToolBridge {
         input,
         this.session.interactions.sessionFolder?.(),
       ) ?? libraryToolDisplay(serverName, tool.name);
-    const outcome = await this.session.prompts.ask(id, threadId, (signal) =>
-      this.session.interactions.requestApproval({
+    return this.session.prompts.ask(id, threadId, async (signal) => {
+      const outcome = await this.session.interactions.requestApproval({
         signal,
         request: {
           appSessionId: this.session.appSessionId,
@@ -140,16 +140,17 @@ export class CodexToolBridge {
         confirmationType: 'mcp_tool',
         mcpTools: [permissionTarget({ serverName, toolName: tool.name }, input)],
         ...(signature ? { signature } : {}),
-      }),
-    );
-    if (
-      !this.session.isLive() ||
-      this.session.threadId() !== threadId ||
-      this.session.turnId() !== turnId
-    )
-      return reply('This DROIDEX turn ended before the tool ran.', false);
-    if (!outcome.startsWith('proceed')) return reply('The user declined this tool.', false);
-    return await run(tool, input);
+      });
+      if (
+        signal.aborted ||
+        !this.session.isLive() ||
+        this.session.threadId() !== threadId ||
+        this.session.turnId() !== turnId
+      )
+        return reply('This DROIDEX turn ended before the tool ran.', false);
+      if (!outcome.startsWith('proceed')) return reply('The user declined this tool.', false);
+      return await run(tool, input, signal);
+    });
   }
 
   /** The tool a call names and its parsed input, or the reply that refuses it. */
@@ -215,9 +216,13 @@ export function withoutTupleItems<T>(schema: T): T {
   return node as T;
 }
 
-async function run(tool: ServedTool, input: Record<string, unknown>): Promise<ToolReply> {
+async function run(
+  tool: ServedTool,
+  input: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<ToolReply> {
   try {
-    const result = await tool.handler(input);
+    const result = await tool.handler(input, signal);
     if (typeof result === 'string') return reply(result, true);
     // A picture goes to Codex as a picture: a screenshot it cannot see is no answer.
     const contentItems: ToolReply['contentItems'] = [];

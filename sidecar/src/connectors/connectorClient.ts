@@ -13,7 +13,8 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { secureFetch, SignInNeeded } from './connectorSignIn.js';
+import { ConnectorFault } from './connectorFault.js';
+import { isUnreachable, secureFetch, SignInNeeded } from './connectorSignIn.js';
 
 const CONNECT_TIMEOUT_MS = 20_000;
 const CALL_TIMEOUT_MS = 3 * 60_000;
@@ -60,7 +61,7 @@ export class ConnectorClient {
   async call(
     name: string,
     input: Record<string, unknown>,
-    signal: AbortSignal | undefined,
+    signal: AbortSignal,
   ): Promise<CallToolResult> {
     return this.use((client) =>
       client.request(
@@ -142,7 +143,10 @@ export class ConnectorClient {
     if (response.status === 401) {
       await response.body?.cancel();
       const { resourceMetadataUrl, scope } = extractWWWAuthenticateParams(response);
-      throw new SignInNeeded(this.label, { resourceMetadataUrl, scope });
+      throw new SignInNeeded(this.label, {
+        ...(resourceMetadataUrl ? { resourceMetadataUrl: resourceMetadataUrl.href } : {}),
+        ...(scope ? { scope } : {}),
+      });
     }
     return response;
   }
@@ -154,18 +158,28 @@ const UNANSWERED = new Set<number>([ErrorCode.ConnectionClosed, ErrorCode.Reques
 export const isRefusedRequest = (error: unknown): boolean =>
   error instanceof McpError && !UNANSWERED.has(error.code);
 
-/** Why the service could not be used, in words that never repeat what it was sent. */
+const REFUSALS: Partial<Record<number, string>> = {
+  [ErrorCode.InvalidParams]: 'did not accept these arguments',
+  [ErrorCode.MethodNotFound]: 'does not offer this any more',
+  [ErrorCode.RequestTimeout]: 'did not answer in time',
+  [ErrorCode.ConnectionClosed]: 'closed the connection',
+};
+
+/** Why the service could not be used, never in its own words. */
 export function connectorProblem(label: string, error: unknown): string {
-  if (error instanceof SignInNeeded) return error.message;
+  if (error instanceof ConnectorFault)
+    return error.message.includes(label) ? error.message : `${label}: ${error.message}`;
   if (error instanceof StreamableHTTPError) {
-    if (error.code === 403) return `${label} does not allow this with the access it was given.`;
-    if (error.code === 404 || error.code === 405)
-      return `There is no MCP server at ${label}’s address.`;
-    return `${label} answered with an error${error.code && error.code > 0 ? ` (${String(error.code)})` : ''}. Try again later.`;
+    const { code = 0 } = error;
+    if (code >= 300 && code < 400)
+      return `${label} sends DROIDEX on to another address, which it does not follow. Connect the address it moved to.`;
+    if (code === 403) return `${label} does not allow this with the access it was given.`;
+    if (code === 404 || code === 405) return `There is no MCP server at ${label}’s address.`;
+    return `${label} answered with an error${code > 0 ? ` (${String(code)})` : ''}. Try again later.`;
   }
-  // What fetch throws says only "fetch failed"; the cause names the host.
-  if (error instanceof TypeError)
+  if (error instanceof McpError)
+    return `${label} ${REFUSALS[error.code] ?? 'turned this request down'}.`;
+  if (isUnreachable(error))
     return `${label} could not be reached. Check the connection and try again.`;
-  const message = error instanceof Error ? error.message : String(error);
-  return message.includes(label) ? message : `${label}: ${message}`;
+  return `${label} gave an answer DROIDEX could not read.`;
 }

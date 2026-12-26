@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   CONNECTOR_PRESETS,
   connectorServerName,
@@ -7,6 +8,7 @@ import {
 
 import { errMsg } from '../errors.js';
 import type { ConnectorClient } from './connectorClient.js';
+import { ConnectorFault } from './connectorFault.js';
 import {
   desktopConnectorsFile,
   type ConnectorsFile,
@@ -28,8 +30,13 @@ const PRESET_ADDRESSES: Record<ConnectorPreset, { url: string; scope?: string }>
 
 /** Renewed this long before it ends, so no call starts with access about to run out. */
 const RENEW_AHEAD_MS = 60_000;
+const ENDED =
+  'The user disconnected this service or signed in to it again, so this chat’s tools for it have ended. A new chat has it if it is still connected.';
+
 /** A connector as it stands, with nothing in it that is secret. */
 export interface ConnectorState {
+  /** The connection it is now, which the next sign-in ends. */
+  id: string;
   name: string;
   label: string;
   preset?: ConnectorPreset;
@@ -40,6 +47,8 @@ export interface ConnectorState {
 }
 
 type OpenUrl = (url: string, name: string) => void;
+/** What is about to be connected. Its id comes once it is. */
+type NewConnector = Omit<StoredConnector, 'id'>;
 
 /** All a model reads of a connector before it loads the tools: enough names to know it has them. */
 export function connectorDescription({ label, tools }: ConnectorState): string {
@@ -52,6 +61,7 @@ export function connectorDescription({ label, tools }: ConnectorState): string {
 /**
  * The services the user connected, and the only way to reach them. It keeps their
  * tokens, so a chat is given a connector's tools and never what they are called with.
+ * Settings speaks of a connector by its name; everything else by its connection's id.
  */
 export class Connectors {
   private connectors?: Promise<StoredConnector[]>;
@@ -60,6 +70,7 @@ export class Connectors {
   private readonly renewals = new Map<string, Promise<void>>();
   private readonly signIns = new Map<string, { label: string; controller: AbortController }>();
   private readonly problems = new Map<string, string>();
+  private readonly lives = new Map<string, AbortController>();
 
   constructor(
     private readonly file: ConnectorsFile,
@@ -72,6 +83,7 @@ export class Connectors {
       .filter(([name]) => !stored.some((connector) => connector.name === name))
       .map(
         ([name, { label }]): ConnectorState => ({
+          id: '',
           name,
           label,
           preset: CONNECTOR_PRESETS.find(({ id }) => connectorServerName(id) === name)?.id,
@@ -84,12 +96,12 @@ export class Connectors {
   }
 
   private stateOf(connector: StoredConnector): ConnectorState {
-    const { name, label, preset, url, tools, isSignedOut } = connector;
-    const problem = this.problems.get(name);
+    const { id, name, label, preset, url, tools, isSignedOut } = connector;
+    const problem = this.problems.get(id);
     let state: ConnectorState['state'] = problem ? 'unreachable' : 'connected';
     if (isSignedOut) state = 'signed-out';
     if (this.signIns.has(name)) state = 'signing-in';
-    return { name, label, preset, url, tools, state, ...(problem ? { problem } : {}) };
+    return { id, name, label, preset, url, tools, state, ...(problem ? { problem } : {}) };
   }
 
   /** Reads the file again after it could not be read, and asks every service for its tools. */
@@ -98,7 +110,7 @@ export class Connectors {
     await Promise.all(
       stored
         .filter(({ isSignedOut }) => !isSignedOut)
-        .map(({ name }) => this.readTools(name).catch(() => undefined)),
+        .map(({ id }) => this.readTools(id).catch(() => undefined)),
     );
   }
 
@@ -113,7 +125,9 @@ export class Connectors {
   }
 
   async signIn(name: string, openUrl: OpenUrl): Promise<void> {
-    await this.connect(await this.require(name), openUrl);
+    const connector = (await this.load()).find((candidate) => candidate.name === name);
+    if (!connector) throw new ConnectorFault('This service is no longer connected in DROIDEX.');
+    await this.connect(connector, openUrl);
   }
 
   cancelSignIn(name: string): void {
@@ -122,30 +136,35 @@ export class Connectors {
 
   async remove(name: string): Promise<void> {
     this.cancelSignIn(name);
-    await this.save((connectors) => connectors.filter((connector) => connector.name !== name));
-    this.problems.delete(name);
-    await this.closeClient(name);
+    await this.replace(name);
   }
 
-  async call(
-    name: string,
-    tool: ConnectorTool,
-    input: Record<string, unknown>,
-    signal: AbortSignal | undefined,
-  ) {
-    const { label } = await this.require(name);
+  /** Aborts when this connection ends, and throws if it already has. */
+  async life(id: string): Promise<AbortSignal> {
+    const life = this.lives.get(id) ?? new AbortController();
+    this.lives.set(id, life);
     try {
-      const client = await this.client(name);
+      await this.require(id);
+    } catch (error) {
+      this.lives.delete(id);
+      throw error;
+    }
+    return life.signal;
+  }
+
+  async call(id: string, tool: ConnectorTool, input: Record<string, unknown>, signal: AbortSignal) {
+    try {
+      const client = await this.client(id);
       const result = await client.call(tool.remoteName, input, signal);
-      this.problems.delete(name);
+      this.problems.delete(id);
       return result;
     } catch (error) {
-      signal?.throwIfAborted();
-      throw await this.noteProblem(name, label, error);
+      signal.throwIfAborted();
+      throw await this.noteProblem(id, error);
     }
   }
 
-  private newConnector(input: ConnectorInput, stored: readonly StoredConnector[]): StoredConnector {
+  private newConnector(input: ConnectorInput, stored: readonly StoredConnector[]): NewConnector {
     const [id, secret] = [input.client?.id.trim(), input.client?.secret?.trim()];
     const ownClient = id ? { ownClient: { id, ...(secret ? { secret } : {}) } } : {};
     if ('preset' in input) {
@@ -175,7 +194,7 @@ export class Connectors {
     };
   }
 
-  private async connect(connector: StoredConnector, openUrl: OpenUrl): Promise<void> {
+  private async connect(connector: NewConnector, openUrl: OpenUrl): Promise<void> {
     const { name, label } = connector;
     if (this.signIns.has(name)) throw new Error(`${label} is already waiting for you to sign in.`);
     const controller = new AbortController();
@@ -183,15 +202,10 @@ export class Connectors {
     try {
       const connected = await this.reach(connector, openUrl, controller.signal);
       controller.signal.throwIfAborted();
-      await this.save((connectors) => [
-        ...connectors.filter((existing) => existing.name !== name),
-        connected,
-      ]);
-      this.problems.delete(name);
-      await this.closeClient(name);
+      await this.replace(name, { ...connected, id: randomUUID() });
     } catch (error) {
       if (controller.signal.aborted)
-        throw new Error('The sign-in was cancelled.', { cause: error });
+        throw new ConnectorFault('The sign-in was cancelled.', { cause: error });
       const { connectorProblem } = await import('./connectorClient.js');
       throw new Error(connectorProblem(label, error), { cause: error });
     } finally {
@@ -199,12 +213,30 @@ export class Connectors {
     }
   }
 
+  /** Takes `next` in place of what has this name, whose chats, cards and calls end with it. */
+  private async replace(name: string, next?: StoredConnector): Promise<void> {
+    let ended: StoredConnector[] = [];
+    await this.save((connectors) => {
+      ended = connectors.filter((connector) => connector.name === name);
+      return [
+        ...connectors.filter((connector) => connector.name !== name),
+        ...(next ? [next] : []),
+      ];
+    });
+    for (const { id } of ended) {
+      this.lives.get(id)?.abort(new ConnectorFault(ENDED));
+      this.lives.delete(id);
+      this.problems.delete(id);
+      await this.closeClient(id);
+    }
+  }
+
   /** The connector with its access and tools. A service that needs no sign-in is asked no further. */
   private async reach(
-    connector: StoredConnector,
+    connector: NewConnector,
     openUrl: OpenUrl,
     signal: AbortSignal,
-  ): Promise<StoredConnector> {
+  ): Promise<NewConnector> {
     const [{ ConnectorClient: Client }, { signInWithBrowser, SignInNeeded }, { usableTools }] =
       await Promise.all([
         import('./connectorClient.js'),
@@ -220,18 +252,19 @@ export class Connectors {
         await client.close();
       }
     };
-    let challenge: InstanceType<typeof SignInNeeded>['challenge'] = {};
+    let { challenge } = connector;
     try {
       const tools = await read(headers);
-      // Google lists its tools to anyone, and only a call shows that nobody signed in.
-      if (!preset && !ownClient)
+      // Some list their tools to anyone, and only a call shows that nobody signed in.
+      if (!preset && !ownClient && !challenge)
         return { ...connector, tools, signIn: undefined, isSignedOut: undefined };
     } catch (error) {
       if (!(error instanceof SignInNeeded)) throw error;
       if (Object.keys(headers).length > 0)
-        throw new Error(`${label} did not accept the token or headers.`, { cause: error });
-      challenge = error.challenge;
+        throw new ConnectorFault(`${label} did not accept the token or headers.`, { cause: error });
+      challenge = { ...challenge, ...error.challenge };
     }
+    challenge ??= {};
     const signIn = await signInWithBrowser(
       connector,
       challenge,
@@ -241,54 +274,54 @@ export class Connectors {
       signal,
     );
     const tools = await read(bearer(signIn.tokens?.access_token));
-    return { ...connector, signIn, tools, isSignedOut: undefined };
+    return { ...connector, challenge, signIn, tools, isSignedOut: undefined };
   }
 
-  private async readTools(name: string): Promise<void> {
-    const { label } = await this.require(name);
+  private async readTools(id: string): Promise<void> {
     try {
       const [client, { usableTools }] = await Promise.all([
-        this.client(name),
+        this.client(id),
         import('./connectorTools.js'),
       ]);
+      const { name } = await this.require(id);
       const tools = usableTools(name, await client.listTools());
-      this.problems.delete(name);
-      await this.patch(name, { tools });
+      this.problems.delete(id);
+      await this.patch(id, { tools });
     } catch (error) {
-      throw await this.noteProblem(name, label, error);
+      throw await this.noteProblem(id, error);
     }
   }
 
-  private client(name: string): Promise<ConnectorClient> {
-    const open = this.clients.get(name);
+  private client(id: string): Promise<ConnectorClient> {
+    const open = this.clients.get(id);
     if (open) return open;
     const client = (async () => {
       const { ConnectorClient: Client } = await import('./connectorClient.js');
-      const { label, url, signIn } = await this.require(name);
+      const { label, url, signIn } = await this.require(id);
       return new Client(label, url, {
-        headers: () => this.headers(name),
-        ...(signIn ? { renew: (refused) => this.renew(name, refused) } : {}),
+        headers: () => this.headers(id),
+        ...(signIn ? { renew: (refused) => this.renew(id, refused) } : {}),
       });
     })();
-    this.clients.set(name, client);
-    client.catch(() => this.clients.delete(name));
+    this.clients.set(id, client);
+    client.catch(() => this.clients.delete(id));
     return client;
   }
 
-  private async closeClient(name: string): Promise<void> {
-    const client = this.clients.get(name);
-    this.clients.delete(name);
+  private async closeClient(id: string): Promise<void> {
+    const client = this.clients.get(id);
+    this.clients.delete(id);
     await client?.then((open) => open.close()).catch(() => undefined);
   }
 
-  private async headers(name: string): Promise<Record<string, string>> {
-    const { label, signIn, isSignedOut } = await this.require(name);
+  private async headers(id: string): Promise<Record<string, string>> {
+    const { label, signIn, isSignedOut } = await this.require(id);
     if (isSignedOut) throw new (await import('./connectorSignIn.js')).SignInNeeded(label);
     const isEnding =
       signIn?.expiresAt !== undefined && signIn.expiresAt - RENEW_AHEAD_MS < Date.now();
     if (isEnding && signIn.tokens?.refresh_token)
-      await this.renew(name, bearer(signIn.tokens.access_token));
-    const { headers, signIn: current } = await this.require(name);
+      await this.renew(id, bearer(signIn.tokens.access_token));
+    const { headers, signIn: current } = await this.require(id);
     return { ...headers, ...bearer(current?.tokens?.access_token) };
   }
 
@@ -296,47 +329,47 @@ export class Connectors {
    * One renewal at a time: a refresh token is often good for a single use, so two
    * calls refused together must not both spend it.
    */
-  private async renew(name: string, refused: Record<string, string>): Promise<void> {
-    const running = this.renewals.get(name);
+  private async renew(id: string, refused: Record<string, string>): Promise<void> {
+    const running = this.renewals.get(id);
     if (running) return running;
     const renewal = (async () => {
-      const { label, signIn } = await this.require(name);
+      const { label, signIn } = await this.require(id);
       if (!signIn || bearer(signIn.tokens?.access_token).Authorization !== refused.Authorization)
         return;
       const { refreshSignIn, SignInNeeded } = await import('./connectorSignIn.js');
       try {
-        await this.patch(name, { signIn: await refreshSignIn(label, signIn) }, signIn);
+        await this.patch(id, { signIn: await refreshSignIn(label, signIn) });
       } catch (error) {
         if (error instanceof SignInNeeded)
-          await this.patch(name, { isSignedOut: true, signIn: undefined }, signIn);
+          await this.patch(id, { isSignedOut: true, signIn: undefined });
         throw error;
       }
-    })().finally(() => this.renewals.delete(name));
-    this.renewals.set(name, renewal);
+    })().finally(() => this.renewals.delete(id));
+    this.renewals.set(id, renewal);
     return renewal;
   }
 
   /** Remembers why a service could not be used, and says it without its answer. */
-  private async noteProblem(name: string, label: string, error: unknown): Promise<Error> {
+  private async noteProblem(id: string, error: unknown): Promise<Error> {
     const [{ connectorProblem, isRefusedRequest }, { SignInNeeded }] = await Promise.all([
       import('./connectorClient.js'),
       import('./connectorSignIn.js'),
     ]);
+    const { label, headers, challenge } = await this.require(id);
     let problem = connectorProblem(label, error);
-    const hasOwnToken = (await this.require(name)).headers !== undefined;
-    if (error instanceof SignInNeeded && !hasOwnToken) {
-      await this.patch(name, { isSignedOut: true });
+    if (error instanceof SignInNeeded && !headers) {
+      await this.patch(id, { isSignedOut: true, challenge: { ...challenge, ...error.challenge } });
     } else {
       if (error instanceof SignInNeeded)
         problem = `${label} no longer accepts its token. Remove it in Settings and connect it with a new one.`;
-      if (!isRefusedRequest(error)) this.problems.set(name, problem);
+      if (!isRefusedRequest(error)) this.problems.set(id, problem);
     }
-    return new Error(problem, { cause: error });
+    return new ConnectorFault(problem, { cause: error });
   }
 
-  private async require(name: string): Promise<StoredConnector> {
-    const connector = (await this.load()).find((candidate) => candidate.name === name);
-    if (!connector) throw new Error('This service is no longer connected in DROIDEX.');
+  private async require(id: string): Promise<StoredConnector> {
+    const connector = (await this.load()).find((candidate) => candidate.id === id);
+    if (!connector) throw new ConnectorFault(ENDED);
     return connector;
   }
 
@@ -351,17 +384,11 @@ export class Connectors {
     return this.connectors;
   }
 
-  /** Changes one connector, unless `from` was replaced by a newer sign-in or it is gone. */
-  private patch(
-    name: string,
-    change: Partial<StoredConnector>,
-    from?: StoredConnector['signIn'],
-  ): Promise<void> {
+  /** Changes one connection, unless it has ended. */
+  private patch(id: string, change: Partial<StoredConnector>): Promise<void> {
     return this.save((connectors) =>
       connectors.map((connector) =>
-        connector.name === name && (!from || connector.signIn === from)
-          ? { ...connector, ...change }
-          : connector,
+        connector.id === id ? { ...connector, ...change } : connector,
       ),
     );
   }
