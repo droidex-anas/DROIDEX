@@ -20,8 +20,19 @@ const PAGE_MESSAGES = 50;
 /** How much of a message Home is reminded of when the user reacts to it. */
 const QUOTED_CHARS = 200;
 
+/** The brief of the suggested task this message hands over. An agent may have written it. */
+export function briefOf(
+  { handedTasks }: Pick<BotRecord, 'handedTasks'>,
+  messageId: string,
+): string | undefined {
+  return handedTasks.find((task) => task.messageId === messageId)?.brief;
+}
+
 export function addHomeMessage(draft: BotRecord, message: BotHomeMessage): void {
   draft.conversation = [...draft.conversation, message].slice(-KEPT_MESSAGES);
+  if (draft.handedTasks.length === 0) return;
+  const kept = new Set(draft.conversation.map(({ id }) => id));
+  draft.handedTasks = draft.handedTasks.filter(({ messageId }) => kept.has(messageId));
 }
 
 /** Why a Home turn failed, shown once while the same thing keeps happening. */

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { sessionTool } from '../../mcpToolUtils.js';
 
@@ -29,9 +31,16 @@ const suggestInput = z.object({
 export type WrittenBrief = z.infer<typeof suggestInput>;
 
 export interface TaskSuggester {
-  suggest(appSessionId: string, brief: WrittenBrief): object;
-  withdraw(appSessionId: string, title: string): object;
+  /** In the chat's own folder, unless another is named. */
+  suggest(appSessionId: string, brief: WrittenBrief, folder?: string): object;
+  withdraw(appSessionId: string, title: string, folder?: string): object;
 }
+
+// Bot works in many folders, so it says which one.
+const folder = z
+  .string()
+  .refine((path) => isAbsolute(path) && existsSync(path), 'There is no folder at this path.')
+  .describe('The absolute path of the folder the work is in.');
 
 export function taskTools(appSessionId: () => string, tasks: TaskSuggester) {
   return [
@@ -51,6 +60,31 @@ export function taskTools(appSessionId: () => string, tasks: TaskSuggester) {
       {
         caller: appSessionId,
         run: (caller, input) => Promise.resolve(tasks.withdraw(caller, input.title)),
+      },
+    ),
+  ];
+}
+
+/** What Bot leaves shows in its own panel, and in the folder it names. */
+export function botTaskTools(appSessionId: () => string, tasks: TaskSuggester) {
+  return [
+    sessionTool(
+      'task_suggest',
+      'Leave the user a task they can start later, with a full brief, in the folder it is about. For work you saw but were not asked to do: a bug a child left alone, a follow-up a review recommends. What you were asked to do is an item, never a suggestion. It starts nothing by itself: the user may give it to you, or open a chat with it. The same title again replaces the brief.',
+      suggestInput.extend({ folder }),
+      {
+        caller: appSessionId,
+        run: (caller, { folder: cwd, ...brief }) =>
+          Promise.resolve(tasks.suggest(caller, brief, cwd)),
+      },
+    ),
+    sessionTool(
+      'task_withdraw',
+      'Take back a suggested task in this folder that is finished or no longer needed.',
+      z.object({ title, folder }),
+      {
+        caller: appSessionId,
+        run: (caller, input) => Promise.resolve(tasks.withdraw(caller, input.title, input.folder)),
       },
     ),
   ];

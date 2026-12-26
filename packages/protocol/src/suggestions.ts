@@ -9,6 +9,8 @@ export type TaskSearchPeriod = (typeof TASK_SEARCHES)[number];
 export interface SuggestionSettings {
   /** Shows a predicted next prompt in an open chat's empty composer. */
   predictions: boolean;
+  /** The same in Bot's own chat. */
+  botPredictions: boolean;
   /** Guesses in every chat. Null uses a small model, of the chat's own harness where it has one. */
   predictionModel: PredictionModel | null;
   /** Learns the user's habits from what they typed, and sends them along with each guess. */
@@ -72,6 +74,11 @@ export interface SuggestedTaskSource {
   ts: number;
 }
 
+/** One in Bot's panel, which gathers them from every repository. */
+export interface BotSuggestedTask extends SuggestedTask {
+  workspace: string;
+}
+
 /** A task the user does not want suggested again. */
 export interface HiddenTask {
   workspace: string;
@@ -86,6 +93,7 @@ export type SuggestionsCommand =
         Pick<
           SuggestionSettings,
           | 'predictions'
+          | 'botPredictions'
           | 'predictionModel'
           | 'learnHabits'
           | 'tasks'
@@ -101,6 +109,8 @@ export type SuggestionsCommand =
   | { type: 'suggestions.dismissPrediction'; appSessionId: string }
   /** A new chat screen shows this folder. Its tasks follow, and again each time they change. */
   | { type: 'suggestions.showTasks'; cwd: string }
+  /** The same for Bot's panel, from every repository at once. */
+  | { type: 'suggestions.showBotTasks' }
   | { type: 'suggestions.hideTask'; cwd: string; key: string }
   | { type: 'suggestions.restoreTask'; workspace: string; key: string }
   | { type: 'suggestions.listHidden' }
@@ -127,4 +137,6 @@ export type SuggestionsEvent =
   | { type: 'suggestions.habits'; habits: string[] }
   /** At most three, best first. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }
+  /** At most five, best first. */
+  | { type: 'suggestions.botTasks'; tasks: BotSuggestedTask[] }
   | { type: 'suggestions.hidden'; tasks: HiddenTask[] };

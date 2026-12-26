@@ -141,7 +141,7 @@ export const BOT_COMMITMENT_STATUSES = [
 ] as const;
 export type BotCommitmentStatus = (typeof BOT_COMMITMENT_STATUSES)[number];
 
-/** Facts the sidecar reads from their owner. A child's report is a claim, never evidence. */
+/** Facts the sidecar reads from their owner, and for `artifact` Bot's own check too. A child's report is a claim, never evidence. */
 export const BOT_EVIDENCE_KINDS = ['ci', 'pr', 'review', 'artifact', 'answer'] as const;
 export type BotEvidenceKind = (typeof BOT_EVIDENCE_KINDS)[number];
 

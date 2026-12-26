@@ -9,6 +9,14 @@ export interface Exchange {
   reply: string;
 }
 
+/** What a guess is made from. */
+export interface Conversation {
+  last: Exchange;
+  earlier: readonly Exchange[];
+  /** What Bot has in hand and finished lately, a line each. */
+  work?: readonly string[];
+}
+
 /** Enough stored events for a few turns of a chat whose agent uses many tools. */
 export const EVENTS_READ = 400;
 
@@ -28,8 +36,11 @@ export function exchangesIn(events: readonly TranscriptEvent[]): Exchange[] {
     const current = exchanges.at(-1);
     if (current && event.author !== 'user') current.reply = withRow(current.reply, event);
   }
-  return exchanges.filter(({ prompt, reply }) => !mayHoldSecret(prompt) && !mayHoldSecret(reply));
+  return withoutSecrets(exchanges);
 }
+
+export const withoutSecrets = (exchanges: readonly Exchange[]): Exchange[] =>
+  exchanges.filter(({ prompt, reply }) => !mayHoldSecret(prompt) && !mayHoldSecret(reply));
 
 /** The newest one, unless DROIDEX or another chat asked for it. */
 export function lastExchangeIn(events: readonly TranscriptEvent[]): Exchange | undefined {

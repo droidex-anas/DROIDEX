@@ -1,10 +1,11 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createKeepAwake } = require('./keepAwake.cjs');
 
 function createRemoteAccess(options) {
   let hostPromise = null;
-  let blocker = null;
+  const keepAwake = createKeepAwake(options.powerSaveBlocker);
   let enabled = false;
   let writes = Promise.resolve();
   const filename = path.join(options.app.getPath('userData'), 'remote-access.bin');
@@ -41,15 +42,6 @@ function createRemoteAccess(options) {
     });
     writes = run.catch(() => {});
     return run;
-  }
-
-  function keepAwake(enabled) {
-    if (enabled && blocker === null)
-      blocker = options.powerSaveBlocker.start('prevent-app-suspension');
-    if (!enabled && blocker !== null) {
-      options.powerSaveBlocker.stop(blocker);
-      blocker = null;
-    }
   }
 
   function host() {

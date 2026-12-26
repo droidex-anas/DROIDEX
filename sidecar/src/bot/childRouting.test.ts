@@ -9,7 +9,7 @@ import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { initWorktreeRepo } from '../testing/projectRuntimeFixture.js';
 import { BotService, DROID_CORE_POOL, loginKey } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
-import { noPrs, onlyLogins } from './childLaunchTestSupport.js';
+import { launched, noPrs, onlyLogins } from './childLaunchTestSupport.js';
 import { fakeHost } from './watchesTestSupport.js';
 
 async function fixture(t: TestContext) {
@@ -135,7 +135,7 @@ test('automatic review uses a different harness even after the implementer was r
   const launcher = f.launcher();
   const implementation = { ...f.input, kind: 'implement' as const };
   const review = { ...f.input, kind: 'review' as const };
-  const author = await launcher.start(implementation, requireCurrent);
+  const author = await launched(launcher.start(implementation, requireCurrent));
   assert.equal(author.harness, 'codex');
   assert.equal(
     (await launcher.route(review, requireCurrent)).candidates[0]?.login.provider,
@@ -153,7 +153,7 @@ test('automatic review uses a different harness even after the implementer was r
     ['claude', 'codex'],
   );
   assert.match(candidates[0].reason, /independent review harness/);
-  assert.equal((await restored.start(review, requireCurrent)).harness, 'claude');
+  assert.equal((await launched(restored.start(review, requireCurrent))).harness, 'claude');
 });
 
 test('automatic review falls back to the author harness with an explicit route reason', async (t) => {
@@ -170,7 +170,7 @@ test('automatic review falls back to the author harness with an explicit route r
     ['codex'],
   );
   assert.match(candidates[0].reason, /author harness, last resort/);
-  assert.equal((await launcher.start(review, requireCurrent)).harness, 'codex');
+  assert.equal((await launched(launcher.start(review, requireCurrent))).harness, 'codex');
 });
 
 test('chat_start refuses an explicit model that conflicts with Customize for that login and depth', async (t) => {
@@ -184,9 +184,8 @@ test('chat_start refuses an explicit model that conflicts with Customize for tha
   assert.equal(f.service.readRecord().intents.length, 0);
   assert.deepEqual(f.service.readRecord().admission.admittedAt, {});
   assert.equal(f.delivered.length, 0);
-  const launch = await launcher.start(
-    { ...f.input, route: { login: f.claude, modelId: 'opus' } },
-    requireCurrent,
+  const launch = await launched(
+    launcher.start({ ...f.input, route: { login: f.claude, modelId: 'opus' } }, requireCurrent),
   );
   assert.equal(launch.model, 'opus');
   assert.equal(launch.delivery, 'delivered');

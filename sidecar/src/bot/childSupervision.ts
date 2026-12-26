@@ -3,35 +3,52 @@ import {
   activeChild,
   COALESCE_MS,
   isOpenCommitment,
+  type BotChildLaunch,
   type BotCommitment,
-  type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
-import { awaitedDelivery, isAnswered, openQuestion } from './childDeliveries.js';
-import { queueForHome } from './commitments.js';
-import { awaitsUser, decisionsOf } from './decisions.js';
+import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
+import { childrenOf, queueForHome } from './commitments.js';
+import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
+import { takesChildren } from './lineup.js';
 import { showEvent } from './timeline.js';
 
 // Nothing Bot started may stop without Home hearing of it: neither a child that
 // ends its turn and says nothing, nor a commitment that nobody works on any more.
 
 const LAST_WORDS_CHARS = 600;
-/** How long an open commitment may wait before Home looks at it: on Home alone, on a child or a chat at work, and on a pull request. */
+/**
+ * How long an open commitment may wait before Home looks at it: on Home or the user, on a child or a
+ * chat at work, and on a pull request. Each further look at the same wait comes after twice as long.
+ */
 const STANDSTILL_MS = 15 * 60_000;
 const SILENCE_MS = 60 * 60_000;
 const QUIET_PR_MS = 3 * 60 * 60_000;
+/** How often Home looks at the same wait. It was told each time, so another look would change nothing. */
+const MOST_LOOKS = 5;
 
 type Standstill = NonNullable<BotCommitment['standstill']>;
 
 /**
  * How a child stopped: its turn ended, with an error if it failed, DROIDEX quit
- * under it, or a pause or the user's delegation held it.
+ * under it, a pause or the user's delegation held it, or it is at rest and
+ * nothing said why, as after a Stop in its own chat.
  */
-export type ChildEnding = { reply: string; error?: string } | 'restart' | 'held';
+export type ChildEnding = { reply: string; error?: string } | 'restart' | 'held' | 'at-rest';
 
-/** Whether `chat` waits for Home's answer or the user's decision. */
+/** Whether `chat` waits for Home's answer or the user's decision. It went on without a step that was put off. */
 export function isWaiting(bot: Readonly<BotRecord>, chat: string): boolean {
-  return openQuestion(bot.intents, chat) !== undefined || decisionsOf(bot, chat).length > 0;
+  return (
+    openQuestion(bot.intents, chat) !== undefined ||
+    decisionsOf(bot, chat).some(({ putOff }) => !putOff)
+  );
+}
+
+function waitsForHome(bot: Readonly<BotRecord>, chat: string): boolean {
+  return (
+    openQuestion(bot.intents, chat) !== undefined ||
+    decisionsOf(bot, chat).some(({ forHome }) => forHome)
+  );
 }
 
 /**
@@ -49,15 +66,30 @@ export function childStopped(
   const child = activeChild(draft, chat);
   const item = draft.commitments.find(({ commitmentId }) => commitmentId === child?.commitmentId);
   if (!item || !isOpenCommitment(item) || isAnswered(draft.intents, chat, deliveryActionId)) return;
-  if (typeof ending === 'object' && isWaiting(draft, chat)) return;
+  const endedByItself = typeof ending === 'object' || ending === 'at-rest';
+  // A message on its way starts its next turn, and Home hears of one that does not arrive.
+  if (
+    endedByItself &&
+    (isWaiting(draft, chat) || hasOneOnItsWay(draft.intents, chat, deliveryActionId))
+  )
+    return;
+  if (hasStopped(draft, deliveryActionId)) return;
   const actionId = stoppedKey(deliveryActionId);
-  if (isRecorded(draft, actionId)) return;
   draft.intents.push({ actionId, fingerprint: actionId, state: 'delivered' });
   const { heard, shown, preview } = describe(chat, ending);
-  const next =
-    ending === 'held' ? 'Once it may go on, read it with chat_read,' : 'Read it with chat_read,';
-  const text = `${heard} ${next} then continue it with chat_message or stop it with chat_stop.`;
+  const next = ending === 'held' ? 'Once it may go on, read it' : 'Read it';
+  const text = `${heard} ${next} with chat_read. If its work is complete, tell it with chat_message to report done: until it does, what you lined up after it does not start and this does not close. Otherwise have it go on, or stop it with chat_stop.`;
   tell(draft, item, { key: `stopped:${chat}`, text, shown, preview, chat }, now);
+}
+
+/** Tells Home that nothing came from `chat` for a while, though its turn runs on. */
+export function childQuiet(draft: BotRecord, chat: string, minutes: number, now: number): void {
+  const child = activeChild(draft, chat);
+  const item = draft.commitments.find(({ commitmentId }) => commitmentId === child?.commitmentId);
+  if (!child || !item || !isOpenCommitment(item)) return;
+  const shown = `Nothing came from it for ${String(minutes)} min, and it is still working.`;
+  const text = `Child ${chat} (${child.title}) is at work, but showed no step and no word for ${String(minutes)} min. Read its last step with chat_read. What a running command prints does not show here, so leave a build or a test run that takes this long. If it hangs, break it off with chat_message and when now, and say how to go on without what hung, such as leaving a wide test run to CI.`;
+  tell(draft, item, { key: `quiet:${chat}`, text, shown, preview: shown, chat }, now);
 }
 
 function describe(chat: string, ending: ChildEnding) {
@@ -72,6 +104,12 @@ function describe(chat: string, ending: ChildEnding) {
       heard: `The turn of child ${chat} was cut short, because the user paused this or changed what you may use.`,
       shown: 'Its turn was cut short.',
       preview: 'An agent was cut short.',
+    };
+  if (ending === 'at-rest')
+    return {
+      heard: `Child ${chat} is not working, and it has not reported. Its turn was stopped in its own chat, which only the user does, or it broke off.`,
+      shown: 'It stopped before it was done.',
+      preview: 'An agent stopped before it was done.',
     };
   const { reply, error } = ending;
   if (error)
@@ -89,8 +127,8 @@ function describe(chat: string, ending: ChildEnding) {
 }
 
 /**
- * Notes since when each open commitment waits on Home alone, or on a child or a
- * pull request that says nothing. Any news of it starts the wait again. What Home starts in a
+ * Notes since when each open commitment waits on Home alone, on the user, or on a child
+ * or a pull request that says nothing. Any news of it starts the wait again. What Home starts in a
  * running turn counts when the turn ends.
  */
 export function noteStandstills(draft: BotRecord, now: number): void {
@@ -101,6 +139,7 @@ export function noteStandstills(draft: BotRecord, now: number): void {
     if (!wait) delete item.standstill;
     else if (
       standstill?.delivery !== wait.delivery ||
+      standstill?.decisions !== wait.decisions ||
       standstill?.checks !== wait.checks ||
       standstill?.chats !== wait.chats ||
       item.changedAt > (standstill?.since ?? 0)
@@ -113,38 +152,104 @@ export function noteStandstills(draft: BotRecord, now: number): void {
 export function standstillDeadlines({ commitments, home }: Readonly<BotRecord>): number[] {
   // The end of its turn is a commit too, which looks again.
   if (home.busy) return [];
-  return commitments.flatMap(({ standstill }) =>
-    standstill && !standstill.told ? [deadline(standstill)] : [],
-  );
+  return commitments
+    .flatMap(({ standstill }) => (standstill ? [deadline(standstill)] : []))
+    .filter(Number.isFinite);
 }
 
-/** Tells Home of each open commitment that has waited long enough, once per wait. */
-export function tellStandstills(draft: BotRecord, now: number): void {
+/**
+ * Tells Home of each open commitment that has waited long enough. `isWorking`
+ * says whether a chat runs a turn now, so that one at rest is not taken for one at work.
+ */
+export function tellStandstills(
+  draft: BotRecord,
+  now: number,
+  isWorking: (chat: string) => boolean,
+): void {
   if (draft.home.busy) return;
   for (const item of draft.commitments) {
     const { standstill } = item;
-    if (!standstill || standstill.told || deadline(standstill) > now) continue;
-    item.standstill = { ...standstill, since: now, told: true };
-    const { text, shown } = describeWait(standstill);
+    if (!standstill || deadline(standstill) > now) continue;
+    item.standstill = { ...standstill, since: now, told: (standstill.told ?? 0) + 1 };
+    const { delivery } = standstill;
+    const child = delivery === undefined ? undefined : deliveredTo(draft, delivery);
+    if (delivery !== undefined && child && !isWorking(child.appSessionId)) {
+      childStopped(draft, child.appSessionId, delivery, 'at-rest', now);
+      continue;
+    }
+    const asking = childrenOf(draft, item.commitmentId).find(({ child }) =>
+      waitsForHome(draft, child.appSessionId),
+    )?.child;
+    const { text, shown } = asking
+      ? describeQuestion(asking)
+      : describeWait(draft, item, standstill, child);
     tell(draft, item, { key: standstillKey(item), text, shown, preview: shown }, now);
   }
 }
 
-function describeWait({ delivery, checks, chats }: Standstill): { text: string; shown: string } {
-  if (delivery)
+/** The child a brief, message or fix went to. */
+function deliveredTo(bot: BotRecord, deliveryActionId: string): BotChildLaunch | undefined {
+  return bot.intents.find(({ child }) => {
+    const last = child && awaitedDelivery(bot.intents, child.appSessionId);
+    return last?.actionId === deliveryActionId;
+  })?.child;
+}
+
+/** What a commitment waits on the user for. */
+function userAsks(bot: BotRecord, commitmentId: string) {
+  return bot.decisions.filter(
+    (decision) =>
+      decision.commitmentId === commitmentId && awaitsUser(decision, bot.policyRevision),
+  );
+}
+
+/** The user may be asleep, and only the step they are asked about has to wait for them. */
+function describeUnanswered(
+  bot: BotRecord,
+  { commitmentId }: BotCommitment,
+  standstill: Standstill,
+): { text: string; shown: string } {
+  const minutes = String(Math.round(waitMs(standstill) / 60_000));
+  const asks = userAsks(bot, commitmentId).map(
+    (decision) => `${decision.id}: ${askedBy(decision)}`,
+  );
+  return {
+    text: `The user has not answered for ${minutes} min and may be away:\n${asks.join('\n')}\nGo on without them. Start every part that does not need this answer, also one that builds on work not merged yet, from its branch. A child that stands still on such a step goes on once you put it off, with session_approval and deny. The cards stay with the user. If nothing is left but their answer, there is nothing to do.`,
+    shown: 'No answer yet, so Bot looks for what can go on without it.',
+  };
+}
+
+/** What is not the user's to answer is Home's. */
+function describeQuestion({ appSessionId, title }: BotChildLaunch) {
+  return {
+    text: `Child ${appSessionId} (${title}) still waits for your answer. Read what it asks with chat_read, then answer a question with chat_message and a step with session_approval.`,
+    shown: 'An agent waits for an answer from Bot.',
+  };
+}
+
+function describeWait(
+  bot: BotRecord,
+  item: BotCommitment,
+  standstill: Standstill,
+  child: BotChildLaunch | undefined,
+): { text: string; shown: string } {
+  const { decisions, checks, chats } = standstill;
+  if (decisions) return describeUnanswered(bot, item, standstill);
+  const hours = `${String(Math.round(waitMs(standstill) / SILENCE_MS))} h`;
+  if (child)
     return {
-      text: 'A child has worked on this for an hour without a word. Read it with chat_read: leave it if it is moving, and message or stop it if it is stuck.',
-      shown: 'No word for an hour.',
+      text: `Child ${child.appSessionId} (${child.title}) is still working and has said nothing for at least ${hours}. Read it with chat_read: leave it if it is moving, and message or stop it if it is stuck or off its task.`,
+      shown: `No word for ${hours}, and it is still working.`,
     };
   if (checks)
     return {
-      text: 'Nothing has changed on the pull request of this for three hours. Read it with pr_status: leave it if its checks still run, and have its writer look into it if they are stuck.',
-      shown: 'Its pull request has not moved for three hours.',
+      text: `Nothing has changed on the pull request of this for ${hours}. Read it with pr_status: leave it if its checks still run, and have its writer look into it if they are stuck.`,
+      shown: `Its pull request has not moved for ${hours}.`,
     };
   if (chats)
     return {
-      text: `You follow ${chats} for this and have heard nothing for an hour. Look at it with session_read or project_read: leave it if it is moving, and otherwise take the next step here.`,
-      shown: 'No word for an hour from the chat it follows.',
+      text: `You follow ${chats} for this and have heard nothing for ${hours}. Look at it with session_read or project_read: leave it if it is moving, and otherwise take the next step here.`,
+      shown: `No word for ${hours} from the chat it follows.`,
     };
   return {
     text: 'Nothing is under way for this, and it is still open. Take its next step, set a time to come back to it with watch_set, ask the user with ask_user, or finish it with item_finish.',
@@ -152,28 +257,32 @@ function describeWait({ delivery, checks, chats }: Standstill): { text: string; 
   };
 }
 
-function deadline({ delivery, checks, chats, since }: Standstill): number {
-  if (delivery || chats) return since + SILENCE_MS;
-  return since + (checks ? QUIET_PR_MS : STANDSTILL_MS);
+function deadline(standstill: Standstill): number {
+  if ((standstill.told ?? 0) >= MOST_LOOKS) return Infinity;
+  return standstill.since + waitMs(standstill);
+}
+
+function waitMs({ delivery, checks, chats, told = 0 }: Standstill): number {
+  const first = delivery || chats ? SILENCE_MS : checks ? QUIET_PR_MS : STANDSTILL_MS;
+  return first * 2 ** told;
 }
 
 /**
- * The delivery, the pull request or the user's chats a commitment waits to hear on, or none
+ * The delivery, the user's decisions, the pull request or their chats a commitment waits to hear on, or none
  * when nobody but Home can move it. Undefined while something will wake Home for it.
  */
 function waitsOn(
   bot: Readonly<BotRecord>,
   item: BotCommitment,
-): Pick<Standstill, 'delivery' | 'checks' | 'chats'> | undefined {
+): Pick<Standstill, 'delivery' | 'decisions' | 'checks' | 'chats'> | undefined {
   const { commitmentId, status } = item;
-  if (bot.paused || (status !== 'ready' && status !== 'running')) return undefined;
+  if (bot.paused || !takesChildren(status)) return undefined;
   const isOwn = (other: { commitmentId?: string }) => other.commitmentId === commitmentId;
   const watches = bot.watches.filter((watch) => isOwn(watch) && watch.state === 'active');
   if (
     // A fix held for quota goes on by itself, and Home knows of it.
-    watches.some((watch) => watch.kind === 'time' || isHeld(watch)) ||
-    bot.inbox.some((update) => isOwn(update) && update.key !== standstillKey(item)) ||
-    bot.decisions.some((decision) => isOwn(decision) && awaitsUser(decision, bot.policyRevision))
+    watches.some(isHeld) ||
+    bot.inbox.some((update) => isOwn(update) && update.key !== standstillKey(item))
   )
     return undefined;
   const delivery = bot.intents
@@ -182,8 +291,12 @@ function waitsOn(
         ? (awaitedDelivery(bot.intents, child.appSessionId) ?? [])
         : [],
     )
-    .findLast(({ actionId }) => !isRecorded(bot, stoppedKey(actionId)))?.actionId;
+    .findLast(({ actionId }) => !hasStopped(bot, actionId))?.actionId;
   if (delivery !== undefined) return { delivery };
+  const decisions = userAsks(bot, commitmentId);
+  if (decisions.length > 0) return { decisions: decisions.map(({ id }) => id).join() };
+  // Home set the time to come back to it itself. That may be far off, so what stands still above does not wait for it.
+  if (watches.some(({ kind }) => kind === 'time')) return undefined;
   const quiet = watches.flatMap((watch) =>
     // Home has the word on one it was told of, and one with no checks has no word to come.
     watch.kind === 'pr' && watch.told.length === 0 && watch.lastCheckStatus !== 'empty'
@@ -195,7 +308,9 @@ function waitsOn(
   return chats.length > 0 ? { chats: chats.join(', ') } : {};
 }
 
-function isHeld({ told }: BotPrWatch): boolean {
+function isHeld(watch: BotRecord['watches'][number]): boolean {
+  if (watch.kind !== 'pr') return false;
+  const { told } = watch;
   return told.length > 0 && told.every((kind) => kind === 'held');
 }
 
@@ -203,12 +318,14 @@ function stoppedKey(deliveryActionId: string): string {
   return `stopped:${deliveryActionId}`;
 }
 
-function standstillKey({ commitmentId }: Pick<BotCommitment, 'commitmentId'>): string {
-  return `standstill:${commitmentId}`;
+/** Whether Home was told that a child stopped without answering this brief, message or fix. */
+export function hasStopped({ intents }: Readonly<BotRecord>, deliveryActionId: string): boolean {
+  const key = stoppedKey(deliveryActionId);
+  return intents.some(({ actionId }) => actionId === key);
 }
 
-function isRecorded({ intents }: Readonly<BotRecord>, actionId: string): boolean {
-  return intents.some((intent) => intent.actionId === actionId);
+function standstillKey({ commitmentId }: Pick<BotCommitment, 'commitmentId'>): string {
+  return `standstill:${commitmentId}`;
 }
 
 /** `text` is Home's; `shown` and `preview` are what the user sees in the timeline and on the row. */

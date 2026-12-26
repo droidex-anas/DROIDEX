@@ -1,5 +1,5 @@
 import { BotChats } from './BotChats.js';
-import { botRefusal, commandTarget, isPageControl, MANAGED_BY_BOT } from './ownedSession.js';
+import { botRefusal, commandTarget, isUserControl, MANAGED_BY_BOT } from './ownedSession.js';
 import type { ServeBotSession } from './bot/botMcpServer.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { TemporaryWorktreeCleanup, type RemovableWorktree } from './TemporaryWorktreeCleanup.js';
@@ -394,11 +394,16 @@ export class SessionManager {
   }
 
   private seenChats(): string[] {
-    const isShown = this.windowOpen?.() ?? true;
-    return isShown && this.context.backgroundTier() === 'interactive'
-      ? [...(this.context.onScreenSessions() ?? [])]
-      : [];
+    return this.isWindowSeen() ? [...(this.context.onScreenSessions() ?? [])] : [];
   }
+
+  private isWindowSeen(): boolean {
+    return (this.windowOpen?.() ?? true) && this.context.backgroundTier() === 'interactive';
+  }
+
+  // Apart from the others on screen: Bot opens and closes its chats itself, so
+  // that the user looks at one must neither warm it up nor keep it open.
+  private botChatsOnScreen: ReadonlySet<string> = new Set();
 
   chatsSeen?: (appSessionIds: readonly string[]) => void;
   serveBot?: ServeBotSession; // Set once Bot runs; without it no Bot chat opens.
@@ -454,18 +459,16 @@ export class SessionManager {
       this.emitError({ appSessionId, message });
     },
   });
-  private readonly suggestions = new Suggestions({
+  readonly suggestions = new Suggestions({
     emit: (event) => {
       this.emit(event);
     },
     // Whether or not its runtime was released meanwhile. A voice conversation
     // covers the composer.
     inFront: () =>
-      this.context.backgroundTier() === 'interactive'
-        ? [...(this.context.onScreenSessions() ?? [])].filter(
-            (id) => this.isOnScreen(id) && !this.sessionVoice.isLive(id),
-          )
-        : [],
+      [...this.seenChats(), ...(this.isWindowSeen() ? this.botChatsOnScreen : [])].filter(
+        (id) => !this.sessionVoice.isLive(id),
+      ),
     history: () => this.history,
     whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
     chats: () => this.registry.listSummaries().sessions.filter((chat) => !this.botChats.owns(chat)),
@@ -1234,6 +1237,7 @@ export class SessionManager {
         this.timeline.settleStreaming(appSessionId, sourceSessionId),
       releaseRuntimeForCapacity: (excludedAppSessionId) =>
         this.runtimeRetirement.releaseOldestForCapacity(excludedAppSessionId),
+      holdRuntime: (id, deliver) => this.runtimeRetirement.holding(id, deliver),
       hasPendingInteractions: (appSessionId) => this.interactions.hasPending(appSessionId),
       hasActiveSettingsChanges: (appSessionId) =>
         this.modelSettings.hasActiveMutations(appSessionId) ||
@@ -1467,6 +1471,7 @@ export class SessionManager {
       loadConfiguredMcpServers: (cwd) => this.loadConfiguredMcpServers(cwd),
       projectsKnown: () => this.projectsKnown(),
       taskSuggester: (cwd) => this.suggestions.taskSuggester(cwd),
+      suggestedTasks: this.suggestions.tasks,
       worktrees: {
         managedFolders: () => {
           const owned = this.registry
@@ -1755,12 +1760,12 @@ export class SessionManager {
 
   /**
    * Throws when a command from a window or ordinary tool names a Bot chat: the
-   * Bot reaches its chats itself, and the user only their pages. Synchronous
+   * Bot reaches its chats itself, and the user has only a few controls. Synchronous
    * for a known chat, so the command's own effect starts in the same tick.
    */
   refuseBotTarget(cmd: ClientCommand): Promise<void> | undefined {
     const target = commandTarget(cmd);
-    if (target === undefined || isPageControl(cmd)) return;
+    if (target === undefined || isUserControl(cmd)) return;
     const refuse = () => {
       if (this.isBotSession(target)) throw new Error(botRefusal(cmd));
     };
@@ -2091,6 +2096,7 @@ export class SessionManager {
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
       'suggestions.dismissPrediction': (cmd) => this.suggestions.handle(cmd),
       'suggestions.showTasks': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.showBotTasks': (cmd) => this.suggestions.handle(cmd),
       'suggestions.hideTask': (cmd) => this.suggestions.handle(cmd),
       'suggestions.restoreTask': (cmd) => this.suggestions.handle(cmd),
       'suggestions.listHidden': (cmd) => this.suggestions.handle(cmd),
@@ -2150,15 +2156,19 @@ export class SessionManager {
     const previouslyOnScreen = this.context.onScreenSessions();
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
     const seenUntilNow = this.seenChats();
-    this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
+    const botChats = new Set(cmd.visibleAppSessionIds.filter((id) => this.isBotSession(id)));
+    const focused = botChats.has(cmd.focusedAppSessionId ?? '') ? null : cmd.focusedAppSessionId;
+    const visible = cmd.visibleAppSessionIds.filter((id) => !botChats.has(id));
+    this.botChatsOnScreen = botChats;
+    this.context.setBackgroundWork(cmd.tier, focused, visible);
     this.chatsSeen?.([...seenUntilNow, ...this.seenChats()]);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
     this.suggestions.inFrontChanged();
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
-    } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
-      this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
+    } else if (focused !== previouslyFocused || !previouslyInteractive) {
+      this.runtimeWarmUp.selected(focused);
     }
   }
 

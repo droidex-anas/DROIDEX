@@ -17,6 +17,7 @@ import { childRole } from './botRoles.js';
 import {
   isActiveChildIntent,
   isOpenCommitment,
+  isPaused,
   type BotChildLaunch,
   type BotCommitment,
   type BotIntent,
@@ -25,8 +26,11 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { isWaiting } from './childSupervision.js';
+import { awaitedDelivery } from './childDeliveries.js';
+import { hasStopped, isWaiting } from './childSupervision.js';
+import { childrenOf } from './commitments.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
+import { stillAhead } from './lineup.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
 
 // Activity and Files (docs/internal/bot-architecture.md 5.5), read from one
@@ -51,8 +55,18 @@ type OpenedFile =
 
 export function activityRow(bot: Bot, item: BotCommitment): BotActivityRow {
   const { commitmentId, revision, status } = item;
+  // Read from the record alone, since a commit shows each row as the record has it.
+  const agents = isOpenCommitment(item)
+    ? childrenOf(bot, commitmentId).map(({ child }) => ({
+        chat: child.appSessionId,
+        epoch: child.epoch,
+        owes: owesReport(bot, child),
+        waits: isWaiting(bot, child.appSessionId),
+      }))
+    : [];
   return {
     status,
+    working: !isPaused(bot, commitmentId) && agents.some(({ owes, waits }) => owes && !waits),
     commitmentId,
     revision,
     title: item.title,
@@ -66,12 +80,17 @@ export function activityRow(bot: Bot, item: BotCommitment): BotActivityRow {
       ...(isOpenCommitment(item)
         ? ([
             { command: 'bot.commitment.cancel', commitmentId, revision },
-            {
-              command: status === 'paused' ? 'bot.commitment.resume' : 'bot.commitment.pause',
-              commitmentId,
-              revision,
-            },
+            ...pauseActions(
+              bot,
+              item,
+              agents.some(({ owes, waits }) => owes || waits),
+            ),
             { command: 'bot.commitment.steer', commitmentId, revision },
+            ...agents.map(({ chat, epoch }) => ({
+              command: 'bot.chat.stop' as const,
+              chat,
+              epoch,
+            })),
           ] as const)
         : []),
       ...openDecisions(bot, commitmentId).map((decision) => ({
@@ -79,19 +98,31 @@ export function activityRow(bot: Bot, item: BotCommitment): BotActivityRow {
         decisionId: decision.id,
         revision: decision.revision,
       })),
-      ...bot.intents.flatMap((intent) =>
-        intent.child?.commitmentId === commitmentId && isActiveChildIntent(intent)
-          ? [
-              {
-                command: 'bot.chat.stop' as const,
-                chat: intent.child.appSessionId,
-                epoch: intent.child.epoch,
-              },
-            ]
-          : [],
-      ),
     ],
   };
+}
+
+/** Whether an agent has work it did not report on, unless it stopped and Home was told so. */
+export function owesReport(bot: Bot, { appSessionId }: BotChildLaunch): boolean {
+  const awaited = awaitedDelivery(bot.intents, appSessionId);
+  return awaited !== undefined && !hasStopped(bot, awaited.actionId);
+}
+
+/** Resume for a paused commitment, and Pause while something is under way that it would hold. */
+function pauseActions(
+  bot: Bot,
+  { commitmentId, revision, status }: BotCommitment,
+  hasBusyAgent: boolean,
+): BotActivityRow['actions'] {
+  if (status === 'paused') return [{ command: 'bot.commitment.resume', commitmentId, revision }];
+  const isOwn = (other: { commitmentId?: string }) => other.commitmentId === commitmentId;
+  const isUnderWay =
+    hasBusyAgent ||
+    bot.lineup.some(({ input }) => isOwn(input)) ||
+    bot.watches.some((watch) => isOwn(watch) && watch.state === 'active') ||
+    bot.chatWatches.some(isOwn) ||
+    openDecisions(bot, commitmentId).length > 0;
+  return isUnderWay ? [{ command: 'bot.commitment.pause', commitmentId, revision }] : [];
 }
 
 /** One row per commitment, the latest change first. */
@@ -115,6 +146,14 @@ export function activityDetail(
   const chats = bot.chatWatches
     .filter((watch) => watch.commitmentId === commitmentId)
     .map(({ chat, handled }) => ({ chat, ...(handled && { handled }) }));
+  const planned = bot.lineup
+    .filter(({ input }) => input.commitmentId === commitmentId)
+    .map(({ chat, input, after }) => ({
+      chat,
+      title: input.title,
+      kind: input.kind,
+      after: stillAhead(bot, after),
+    }));
   return {
     ...activityRow(bot, item),
     goal: item.goal,
@@ -142,6 +181,7 @@ export function activityDetail(
         },
       ];
     }),
+    ...(planned.length > 0 && { planned }),
     pullRequests: pullRequests(bot, commitmentId),
     ...(chats.length > 0 && { chats }),
     decisions: openDecisions(bot, commitmentId).map((decision) =>

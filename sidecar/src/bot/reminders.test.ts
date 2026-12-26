@@ -48,7 +48,7 @@ test('a reminder comes back until the user removes it, and serves no commitment'
   // One that came due while Bot is paused goes with the routine.
   await h.runtime.setPaused(true, 'pause');
   assert.equal(h.runtime.remindersAhead(), undefined);
-  await h.service.fireDue(next.at);
+  await h.service.fireDue(next.at, () => true);
   assert.equal(h.service.readRecord().inbox.length, 1);
   await h.service.cancelReminder(next.id);
   assert.deepEqual(h.service.snapshot().reminders, []);
@@ -74,9 +74,9 @@ test('Home changes the rhythm of a watch in place, and it ends at its last time'
 
   await h.runtime.setPaused(true, 'pause');
   const heard = () => JSON.stringify(h.service.readRecord().inbox);
-  await h.service.fireDue(offer.at);
+  await h.service.fireDue(offer.at, () => true);
   assert.match(heard(), /every 10 minutes until/);
-  await h.service.fireDue(offer.at + 29 * 60_000);
+  await h.service.fireDue(offer.at + 29 * 60_000, () => true);
   assert.match(heard(), /its last time/);
   assert.equal(h.service.readRecord().watches[0].state, 'due');
 });
@@ -86,7 +86,7 @@ test('a reminder that came due stays listed until Home has it', async (t) => {
   await h.runtime.setPaused(true, 'pause');
   const at = Date.now() - 1;
   await h.service.setTimeWatch({ ...reminder, watchId: 'w_once', at });
-  await h.service.fireDue(Date.now());
+  await h.service.fireDue(Date.now(), () => true);
   assert.deepEqual(
     h.service.snapshot().reminders.map(({ id }) => id),
     ['w_once'],

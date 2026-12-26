@@ -29,6 +29,7 @@ import {
 import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
 import { handoversOf } from './childDeliveries.js';
+import { dropMergeCard } from './decisions.js';
 import { deliver, receiptState, refuseTurn, requireBinding } from './childMessages.js';
 import type { ChildSettingsHost } from './childSettings.js';
 import {
@@ -173,6 +174,7 @@ export class WatchedPrs {
         if (watch.lastHead !== pr.headRefOid) watch.lastCheckStatus = undefined;
         watch.lastHead = pr.headRefOid;
         closePrWatch(draft, watch, reason, { text: `PR #${String(pr.number)} was ${reason}.` });
+        dropMergeCard(draft, watch.pr, Date.now());
         return true;
       });
       return;
