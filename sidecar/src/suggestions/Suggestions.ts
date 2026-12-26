@@ -42,7 +42,7 @@ const READ_BACK_MS = 3 * 24 * 60 * 60 * 1_000;
 
 export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
   Omit<LearningPassHost, 'mayRead'> &
-  Pick<IdeaReaderHost, 'isAutomationRun'> & {
+  Pick<IdeaReaderHost, 'isChatWorking' | 'isAutomationRun'> & {
     /** The harness is installed and signed in. */
     isReady: (provider: AnsweringProvider) => boolean;
     /** The newest events of a chat's transcript, oldest first. */

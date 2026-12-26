@@ -480,6 +480,15 @@ export class SessionManager {
     liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
     learning: () => (this.library?.closed ? undefined : this.library?.learning),
     isAgentWorking: () => this.hasActiveTurns(),
+    isChatWorking: (id) => {
+      const live = this.registry.getLive(id);
+      return (
+        !!live &&
+        (live.turn.streaming ||
+          live.summary.streaming === true ||
+          this.childSessions.hasUnsettledChildren(id))
+      );
+    },
     isAutomationRun: isUnattendedAutomationSession,
     isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
     transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit, true),
