@@ -466,7 +466,7 @@ export class HistoryPersistence {
     if (result.prunedOutsideDroidCount) {
       this.prunedOutsideDroidCount += result.prunedOutsideDroidCount;
     }
-    let changed = result.changed;
+    let changed = this.core.changedChats(result);
     if (!this.core.applySessionFileReconciliation(result)) {
       const snapshot = await this.getSearchClient().sessionFileSnapshot();
       if (this.core.replaceSessionFileSnapshot(snapshot)) changed = Math.max(1, changed);
