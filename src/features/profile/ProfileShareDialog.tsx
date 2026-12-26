@@ -11,14 +11,14 @@ import type { useProfilePublication } from './useProfilePublication';
 const COPIED_MS = 1_600;
 
 /** The share card as an image URL, drawn again whenever the snapshot changes. */
-function useCardPreview(snapshot: PublicProfileSnapshot | null) {
+function useCardPreview(snapshot: PublicProfileSnapshot | null, photo: string | undefined) {
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!snapshot) return;
     let url: string | null = null;
     let active = true;
-    profileCardBlob(snapshot)
+    profileCardBlob(snapshot, photo)
       .then((blob) => {
         if (!active) return;
         url = URL.createObjectURL(blob);
@@ -32,13 +32,65 @@ function useCardPreview(snapshot: PublicProfileSnapshot | null) {
       setPreview(null);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [snapshot]);
+  }, [snapshot, photo]);
   return { preview, error };
+}
+
+function intro(published: boolean, publishHere: boolean): string {
+  if (published) {
+    return 'Anyone with the link can see this card and your activity. It stays current while DROIDEX runs.';
+  }
+  return publishHere
+    ? 'Publish a page anyone with the link can open, or save the card as an image.'
+    : 'Save the card as an image. To publish a page anyone with the link can open, use DROIDEX on your laptop.';
+}
+
+function privacyNote(photo: boolean): string {
+  const page =
+    'The page shows your name, username, token activity, chat count, streaks, and the agents and models you use.';
+  return photo
+    ? `${page} It never shows your photo, prompts, replies, files, paths or costs. Your photo is only on the image you save.`
+    : `${page} It never shows prompts, replies, files, paths or costs.`;
+}
+
+function PublishAction({
+  publication,
+  remoteFirst,
+  disabled,
+  onPublish,
+  onOpenRemote,
+}: {
+  publication: ReturnType<typeof useProfilePublication>;
+  /** Publishing needs Remote, which is not set up yet. */
+  remoteFirst: boolean;
+  disabled: boolean;
+  onPublish: () => void;
+  onOpenRemote: () => void;
+}) {
+  if (remoteFirst) {
+    return (
+      <Button variant="primary" onClick={onOpenRemote}>
+        Set up Remote
+      </Button>
+    );
+  }
+  return (
+    <Button
+      variant="primary"
+      loading={publication.mutation === 'publish' || publication.mutation === 'update'}
+      disabled={disabled}
+      onClick={onPublish}
+    >
+      {publication.publication ? 'Update now' : 'Publish'}
+    </Button>
+  );
 }
 
 export function ProfileShareDialog({
   url,
   snapshot,
+  photo,
+  publishHere,
   publication,
   blocker,
   onOpenRemote,
@@ -47,6 +99,10 @@ export function ProfileShareDialog({
   url: string;
   /** Today's numbers, or null until the history has been read. */
   snapshot: PublicProfileSnapshot | null;
+  /** Drawn on the saved image only; the public page never shows it. */
+  photo: string | undefined;
+  /** False in a paired browser: publishing signs with the laptop's key. */
+  publishHere: boolean;
   publication: ReturnType<typeof useProfilePublication>;
   /** Why the profile cannot be published now. `remote` is fixed in Remote settings. */
   blocker: { text: string; remote: boolean } | null;
@@ -58,7 +114,7 @@ export function ProfileShareDialog({
   const [actionError, setActionError] = useState('');
   const published = publication.publication !== null;
   const card = snapshot ?? publication.publication?.profile ?? null;
-  const { preview, error: previewError } = useCardPreview(card);
+  const { preview, error: previewError } = useCardPreview(card, photo);
   const error = publication.error || actionError || previewError;
 
   useEffect(() => {
@@ -87,7 +143,7 @@ export function ProfileShareDialog({
     setSaving(true);
     setActionError('');
     try {
-      await downloadProfileCard(card);
+      await downloadProfileCard(card, photo);
     } catch (cause) {
       setActionError(ipcErrorMessage(cause));
     } finally {
@@ -103,11 +159,7 @@ export function ProfileShareDialog({
     <Dialog size="form" onClose={onClose}>
       <DialogTitle>{published ? 'Your profile is public' : 'Share your profile'}</DialogTitle>
       <DialogBody>
-        <p className="text-pretty text-body text-muted">
-          {published
-            ? 'Anyone with the link can see this card and your activity. It stays current while DROIDEX runs.'
-            : 'Publish a page anyone with the link can open, or save the card as an image.'}
-        </p>
+        <p className="text-pretty text-body text-muted">{intro(published, publishHere)}</p>
         <div className="profile-card-preview mt-4 overflow-hidden rounded-lg bg-elevated">
           {preview && <img src={preview} alt="Your profile card" className="size-full" />}
         </div>
@@ -128,8 +180,7 @@ export function ProfileShareDialog({
           </div>
         )}
         <p className="mt-4 text-pretty text-caption text-muted">
-          The page shows your name, username, token activity, chat count, streaks, and the agents
-          and models you use. It never shows prompts, replies, files, paths or costs.
+          {privacyNote(photo !== undefined)}
         </p>
         {blocker && !published && (
           <p className="mt-4 text-pretty text-body text-secondary">{blocker.text}</p>
@@ -152,22 +203,22 @@ export function ProfileShareDialog({
             Unpublish
           </Button>
         )}
-        <Button loading={saving} disabled={!card || saving} onClick={() => void saveImage()}>
+        <Button
+          variant={publishHere ? 'secondary' : 'primary'}
+          loading={saving}
+          disabled={!card || saving}
+          onClick={() => void saveImage()}
+        >
           Save image
         </Button>
-        {!published && blocker?.remote ? (
-          <Button variant="primary" onClick={onOpenRemote}>
-            Set up Remote
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            loading={publication.mutation === 'publish' || publication.mutation === 'update'}
+        {publishHere && (
+          <PublishAction
+            publication={publication}
+            remoteFirst={!published && blocker?.remote === true}
             disabled={!canPublish}
-            onClick={publish}
-          >
-            {published ? 'Update now' : 'Publish'}
-          </Button>
+            onPublish={publish}
+            onOpenRemote={onOpenRemote}
+          />
         )}
       </DialogActions>
     </Dialog>

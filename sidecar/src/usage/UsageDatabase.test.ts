@@ -416,7 +416,7 @@ test('pricing uses the exact model and effective row before updating daily rollu
 });
 
 test('rebuild preserves stored estimates after catalog rates change', (t) => {
-  const { database, databasePath, sourcePath } = fixture(t);
+  const { database: seeding, databasePath, sourcePath } = fixture(t);
   const price = new DatabaseSync(databasePath);
   price
     .prepare(
@@ -428,6 +428,12 @@ test('rebuild preserves stored estimates after catalog rates change', (t) => {
     )
     .run('fixture-priced-model', 0, 'fixture-v1', 1_000_000, 0, 0, 0, null);
   price.close();
+  // The ledger reads its price catalog when it opens.
+  seeding.close();
+  const database = new UsageDatabase({ databasePath, timeZone: 'UTC', now: () => NOW });
+  t.after(() => {
+    database.close();
+  });
   const cursor = nextCursor(sourcePath, { byteOffset: 20, fileSize: 20 });
   ingest(database, null, cursor, [
     usageEvent(cursor.sourceId, {

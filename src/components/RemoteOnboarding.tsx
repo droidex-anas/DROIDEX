@@ -197,14 +197,18 @@ export function RemoteOnboarding({
   const [draft, setDraft] = useState(state.profile);
   const [code, setCode] = useState('');
   const [codeRejected, setCodeRejected] = useState(false);
-  const [pasteHint, setPasteHint] = useState('');
   const host = remoteClientHost(state);
   const usernameValid = HANDLE_PATTERN.test(draft.username);
 
   const claim = async () => {
     const api = window.droidex;
     if (!api) return;
-    const profile = { displayName: draft.displayName.trim(), username: draft.username };
+    // Spread from the saved profile, so claiming keeps a photo chosen on the Profile page.
+    const profile = {
+      ...state.profile,
+      displayName: draft.displayName.trim(),
+      username: draft.username,
+    };
     if (await run(() => api.configureRemote({ profile }))) identitySaved();
   };
 
@@ -254,16 +258,14 @@ export function RemoteOnboarding({
           onChange={(value) => {
             setCode(value);
             setCodeRejected(false);
-            setPasteHint('');
             if (error) setError('');
           }}
           onComplete={(entered) => void verify(entered)}
-          onPasteProblem={setPasteHint}
           busy={busy}
           invalid={codeRejected}
         />
         <p className="text-caption text-muted">
-          <HelpLine text={problem || pasteHint} danger={problem !== ''} />
+          <HelpLine text={problem} danger />
         </p>
       </div>
     );

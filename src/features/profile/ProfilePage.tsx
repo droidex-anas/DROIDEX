@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Globe, Lock, Pencil, Upload } from '@droidex/icons';
 import { hasReportedTokens, HANDLE_PATTERN } from '../../../packages/remote/src';
-import type { RemoteState } from '../../../packages/remote/src/desktop';
+import type { RemoteProfile, RemoteState } from '../../../packages/remote/src/desktop';
 import { Button } from '../../components/ui/Button';
 import { Page } from '../../components/ui/Page';
 import { useStoreDispatch } from '../../hooks/useStore';
+import { isRemoteClient } from '../../lib/desktop';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { pixelCreature } from '../../lib/pixelCreature';
 import { useRemoteAccess } from '../remote/useRemoteAccess';
 import { dayKeyInTimeZone } from './activityCalendar';
+import { useKnownProfile } from './knownProfile';
 import { ProfileActivity } from './ProfileActivity';
 import { ProfileAura } from './ProfileAura';
 import { ProfileAvatar, profileSeed } from './ProfileAvatar';
@@ -28,7 +30,7 @@ import { formatDays, formatTokens } from './usageFormat';
 import { useProfileUsage } from './useProfileUsage';
 
 const OFFICIAL_CLIENT_URL = 'https://droidex.vercel.app';
-const NO_PROFILE: ProfileIdentity = { displayName: '', username: '' };
+const NO_PROFILE: RemoteProfile = { displayName: '', username: '' };
 
 const SOURCE_NAMES: Record<keyof ProfileUsageSnapshot['sync']['sources'], string> = {
   jsonl: 'Claude Code and Codex',
@@ -73,7 +75,14 @@ function usageStatus(usage: ProfileUsageSnapshot | null): string {
     : 'Your agents did not report how many tokens they used.';
 }
 
-function usernameLock(state: RemoteState, published: boolean, unverified: boolean): string | null {
+function usernameLock(
+  state: RemoteState,
+  browser: boolean,
+  published: boolean,
+  unverified: boolean,
+): string | null {
+  // A browser cannot move the laptop's Remote address, which is the username.
+  if (browser) return 'Change your username in DROIDEX on your laptop.';
   if (published) return 'Your username is part of your public link. Unpublish to change it.';
   if (state.authenticatorReady) {
     return 'Your username is your Remote address. Reset pairing in Remote to change it.';
@@ -102,12 +111,42 @@ function publishBlocker(
   return null;
 }
 
+/** Who can see the page, under your name. */
+function Visibility({
+  browser,
+  published,
+  username,
+}: {
+  browser: boolean;
+  published: boolean;
+  username: string;
+}) {
+  // A browser cannot look up the publication, so it claims neither.
+  if (browser) {
+    return username ? (
+      <p className="relative mt-1 max-w-full truncate text-body text-muted">@{username}</p>
+    ) : null;
+  }
+  return published ? (
+    <p className="relative mt-1 flex max-w-full items-center gap-1 text-body text-muted">
+      <Globe className="size-icon-sm shrink-0" aria-hidden="true" />
+      <span className="truncate">Public as @{username}</span>
+    </p>
+  ) : (
+    <p className="relative mt-1 flex items-center gap-1 text-body text-muted">
+      <Lock className="size-icon-sm shrink-0" aria-hidden="true" />
+      Only on this computer
+    </p>
+  );
+}
+
 /** Who you are and what your agents did for you, on a page of its own. */
 export function ProfilePage() {
   const dispatch = useStoreDispatch();
   const remote = useRemoteAccess();
   const { usage, error: usageError, refresh } = useProfileUsage();
-  const profile = remote.state?.profile ?? NO_PROFILE;
+  const browser = isRemoteClient();
+  const profile = useKnownProfile(remote.state?.profile) ?? NO_PROFILE;
   const remoteReady = Boolean(remote.state?.pairingUrl);
   const publication = useProfilePublication(profile.username, remoteReady);
   const [dialog, setDialog] = useState<'nickname' | 'identity' | 'share' | null>(null);
@@ -164,21 +203,14 @@ export function ProfilePage() {
     >
       <header className="relative flex flex-col items-center pb-8 pt-7 text-center">
         <ProfileAura seed={seed} />
-        <ProfileAvatar seed={seed} size={72} />
+        {/* Above the aura, which would otherwise paint over a photo. */}
+        <div className="relative">
+          <ProfileAvatar seed={seed} photo={profile.photo} size={72} />
+        </div>
         <h1 className="relative mt-6 max-w-full truncate text-heading text-primary">
           {profile.displayName || 'Your activity'}
         </h1>
-        {published ? (
-          <p className="relative mt-1 flex max-w-full items-center gap-1 text-body text-muted">
-            <Globe className="size-icon-sm shrink-0" aria-hidden="true" />
-            <span className="truncate">Public as @{profile.username}</span>
-          </p>
-        ) : (
-          <p className="relative mt-1 flex items-center gap-1 text-body text-muted">
-            <Lock className="size-icon-sm shrink-0" aria-hidden="true" />
-            Only on this computer
-          </p>
-        )}
+        <Visibility browser={browser} published={published} username={profile.username} />
       </header>
 
       <div className="flex flex-col gap-6">
@@ -214,6 +246,7 @@ export function ProfilePage() {
           sharing={dialog === 'identity'}
           usernameLock={usernameLock(
             remote.state,
+            browser,
             published,
             remoteReady && HANDLE_PATTERN.test(profile.username) && !publication.known,
           )}
@@ -231,8 +264,10 @@ export function ProfilePage() {
         <ProfileShareDialog
           url={profileUrl(remote.state.clientUrl, profile.username)}
           snapshot={prepared.snapshot}
+          photo={profile.photo}
+          publishHere={!browser}
           publication={publication}
-          blocker={publishBlocker(usage, publication, remoteReady)}
+          blocker={browser ? null : publishBlocker(usage, publication, remoteReady)}
           onOpenRemote={() => {
             closeDialog();
             dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Remote' } });

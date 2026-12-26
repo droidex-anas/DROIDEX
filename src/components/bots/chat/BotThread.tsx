@@ -168,6 +168,7 @@ export function BotThread({
         layoutScroll
         ref={scrollRef}
         onScroll={onScroll}
+        data-keyboard-motion="pin"
         className="bot-thread scrollbar-while-scrolling h-full overflow-y-auto overscroll-contain"
       >
         {/* Re-centres with a glide when the panel opens or closes beside it. */}

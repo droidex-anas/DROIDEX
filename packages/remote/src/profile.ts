@@ -30,6 +30,8 @@ export const HANDLE_INPUT_PATTERN = `(?!(?:${RESERVED_HANDLE_PATTERN})$)[a-z][a-
 export const HANDLE_PATTERN = new RegExp(`^${HANDLE_INPUT_PATTERN}$`);
 export const MAX_PROFILE_PAYLOAD_LENGTH = 20 * 1024;
 
+export { isProfilePhoto, MAX_PROFILE_PHOTO_CHARS } from './photo';
+
 const MAX_DATE_MS = 8_640_000_000_000_000;
 
 export interface ProfileIdentity {

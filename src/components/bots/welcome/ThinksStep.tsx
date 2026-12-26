@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import type { BotReaction, ReasoningEffort } from '@droidex/protocol';
-import { Check } from '@droidex/icons';
+import { Check, ChevronDown } from '@droidex/icons';
 import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { shortModelName } from '../../ModelIcon';
 import { Button } from '../../ui/Button';
+import { Row } from '../../ui/Row';
 import type { BotModel, Home, HomeSettings } from '../accounts';
 import { HomeEffort, ModelMark, ModelMenu } from '../chat/HomeControls';
 import { effortName } from '../kit/BotCard';
@@ -27,10 +28,12 @@ function effortLine(effort: ReasoningEffort, { efforts }: Home): string {
 
 /** The model the bot thinks with and how hard, for the agent chosen on stage. */
 export function ThinksStep({
+  phone,
   home,
   onHome,
   say,
 }: {
+  phone: boolean;
   home: Home | null;
   onHome: (home: HomeSettings) => void;
   say: (line: string, reaction?: BotReaction) => void;
@@ -52,6 +55,47 @@ export function ThinksStep({
       <p className="pt-8 text-center text-prose text-muted">
         {name} hasn’t told me its models yet, so I’ll start on its usual one.
       </p>
+    );
+  }
+  const effort = (
+    <HomeEffort
+      home={home}
+      onEffort={(reasoningEffort) => {
+        onHome({ login: home.login, modelId: home.model?.id, reasoningEffort });
+        say(effortLine(reasoningEffort, home), { kind: 'nod' });
+      }}
+    />
+  );
+  const menu = (models: BotModel[]) => (
+    <ModelMenu
+      open={menuOpen}
+      onClose={() => {
+        setMenuOpen(false);
+      }}
+      anchorRef={more}
+      home={home}
+      models={models}
+      onPick={pick}
+    />
+  );
+  const toggleMenu = () => {
+    setMenuOpen((open) => !open);
+  };
+  if (phone) {
+    return (
+      <div className="bot-welcome-card">
+        <Row
+          ref={more}
+          label="Model"
+          value={home.model ? shortModelName(home.model.displayName) : 'Its usual one'}
+          trailing={<ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={toggleMenu}
+        />
+        {menu(home.models)}
+        <div className="px-2">{effort}</div>
+      </div>
     );
   }
   return (
@@ -82,34 +126,15 @@ export function ThinksStep({
               shape="round"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              onClick={() => {
-                setMenuOpen((open) => !open);
-              }}
+              onClick={toggleMenu}
             >
               {rest.length} more
             </Button>
-            <ModelMenu
-              open={menuOpen}
-              onClose={() => {
-                setMenuOpen(false);
-              }}
-              anchorRef={more}
-              home={home}
-              models={rest}
-              onPick={pick}
-            />
+            {menu(rest)}
           </>
         )}
       </div>
-      <div className="w-72">
-        <HomeEffort
-          home={home}
-          onEffort={(reasoningEffort) => {
-            onHome({ login: home.login, modelId: home.model?.id, reasoningEffort });
-            say(effortLine(reasoningEffort, home), { kind: 'nod' });
-          }}
-        />
-      </div>
+      <div className="w-72">{effort}</div>
     </div>
   );
 }

@@ -140,7 +140,7 @@ function PairingQr({ size }: { size: number }) {
   );
 }
 
-function PairCard() {
+export function PairCard() {
   return (
     <div className="flex flex-col items-start gap-3">
       <p className="text-heading text-primary">Pair a device</p>
@@ -174,7 +174,7 @@ function AllowCard({ pressed }: { pressed: boolean }) {
   );
 }
 
-function Camera() {
+export function Camera() {
   return (
     <div className="flex h-full flex-col items-center bg-brand-ink pt-16">
       <span className="relative grid place-items-center p-3">

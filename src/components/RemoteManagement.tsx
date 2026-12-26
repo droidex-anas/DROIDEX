@@ -2,12 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RemoteState, TrustDays } from '../../packages/remote/src/desktop';
 import { CheckSwap } from '../features/remote/CheckSwap';
 import type { RunRemote } from '../features/remote/useRemoteAccess';
-import {
-  remoteApprovalView,
-  reviewRemoteApproval,
-  useRemoteApprovalDismissed,
-} from '../lib/remoteApprovalUi';
-import { PairingCodeDialog } from './RemotePairing';
+import { remoteApprovalView, reviewRemoteApproval } from '../lib/remoteApprovalUi';
+import { RemoteLink } from './RemotePairing';
 import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
@@ -103,7 +99,6 @@ export function RemoteManagement({
 }) {
   const api = window.droidex;
   const status = STATUS[state.status];
-  const isDismissed = useRemoteApprovalDismissed();
   const [landed, setLanded] = useState(false);
   const landing = arriving && state.status === 'connected';
   useEffect(() => {
@@ -128,6 +123,7 @@ export function RemoteManagement({
             {error}
           </p>
         )}
+        <RemoteLink state={state} setError={setError} />
         <Card>
           <SettingRow switchControl label="Remote access" description={connectionDetail(state)}>
             <CheckSwap swapped={landed} checkClassName="size-icon-md text-success">
@@ -189,7 +185,7 @@ export function RemoteManagement({
             <DeviceRow
               key={device.id}
               name={device.name}
-              description="Connected now · This connection only"
+              description="Asks for a code again once closed"
             >
               <Button
                 variant="ghost"
@@ -203,11 +199,11 @@ export function RemoteManagement({
               </Button>
             </DeviceRow>
           ))}
-          <AddDevice
-            pairingUrl={state.enabled ? state.pairingUrl : undefined}
-            approving={pending.some((request) => !isDismissed(request.id))}
-            setError={setError}
-          />
+          {pending.length + state.devices.length + state.temporaryDevices.length === 0 && (
+            <p className="px-4 py-3.5 text-body text-muted">
+              No devices yet. Open your link on one to pair it.
+            </p>
+          )}
         </Card>
       </section>
 
@@ -215,8 +211,8 @@ export function RemoteManagement({
         <SectionHeader title="Security" />
         <Card>
           <SettingRow
-            label="Trust new devices for"
-            description="Existing devices keep their expiry."
+            label="Trust devices for"
+            description="Counts from the last visit. After that, a device needs a new code."
           >
             <Select
               label="Device trust duration"
@@ -248,50 +244,6 @@ export function RemoteManagement({
           <ResetPairing busy={busy} reset={() => run(() => api.resetRemotePairing())} />
         </Card>
       </section>
-    </>
-  );
-}
-
-function AddDevice({
-  pairingUrl,
-  approving,
-  setError,
-}: {
-  pairingUrl: string | undefined;
-  /** A device is asking to pair: its approval dialog takes the pairing code's place. */
-  approving: boolean;
-  setError: (message: string) => void;
-}) {
-  const [showing, setShowing] = useState(false);
-  if (showing && approving) setShowing(false);
-  return (
-    <>
-      <DeviceRow
-        name="Add a device"
-        description={
-          pairingUrl
-            ? 'Pair a phone, tablet or another computer.'
-            : 'Turn Remote on to pair another device.'
-        }
-      >
-        <Button
-          disabled={!pairingUrl}
-          onClick={() => {
-            setShowing(true);
-          }}
-        >
-          Pair…
-        </Button>
-      </DeviceRow>
-      {showing && pairingUrl && (
-        <PairingCodeDialog
-          pairingUrl={pairingUrl}
-          setError={setError}
-          onClose={() => {
-            setShowing(false);
-          }}
-        />
-      )}
     </>
   );
 }

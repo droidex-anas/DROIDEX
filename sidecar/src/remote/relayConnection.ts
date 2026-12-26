@@ -53,13 +53,15 @@ export async function claimHandle(
 // died without a close, as it does when the laptop sleeps or changes network.
 const HEARTBEAT_MS = 30_000;
 const SILENCE_LIMIT_MS = 65_000;
+const FIRST_RETRY_MS = 250;
+const LAST_RETRY_MS = 15_000;
 
 export class RelayConnection {
   private socket: WebSocket | null = null;
   private running = false;
   private generation = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
-  private backoff = 1000;
+  private backoff = FIRST_RETRY_MS;
   constructor(
     private readonly credentials: () => { origin: string; handle: string; identity: Identity },
     private readonly handlers: {
@@ -147,7 +149,7 @@ export class RelayConnection {
             } else if (value.type === 'host-ready') {
               clearTimeout(readyTimeout);
               ready = true;
-              this.backoff = 1000;
+              this.backoff = FIRST_RETRY_MS;
               this.handlers.status('connected');
               heartbeat = setInterval(() => {
                 if (Date.now() - lastReceivedAt > SILENCE_LIMIT_MS) socket.terminate();
@@ -206,7 +208,7 @@ export class RelayConnection {
       this.backoff + Math.random() * 250,
     );
     this.retry.unref();
-    this.backoff = Math.min(this.backoff * 2, 30_000);
+    this.backoff = Math.min(this.backoff * 2, LAST_RETRY_MS);
   }
 }
 

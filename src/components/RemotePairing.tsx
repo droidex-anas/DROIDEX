@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Copy } from '@droidex/icons';
+import { Copy, ExternalLink } from '@droidex/icons';
+import type { RemoteState } from '../../packages/remote/src/desktop';
 import { CheckSwap } from '../features/remote/CheckSwap';
+import { remoteClientHost } from '../features/remote/remoteAddress';
 import { useRemoteQr } from '../features/remote/useRemoteQr';
+import { openExternal } from '../lib/onboarding';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 import { cn } from './ui/cn';
-import { Dialog, DialogActions, DialogBody, DialogTitle } from './ui/Dialog';
-import { Input } from './ui/Field';
 
 // The QR sits on a white tile so it scans in either theme; the tile is the
 // quiet zone, so it needs no border. Until the image arrives the same box is a
@@ -43,10 +45,12 @@ export function QrTile({
 export function CopyButton({
   value,
   label,
+  showLabel = false,
   onError,
 }: {
   value: string;
   label: string;
+  showLabel?: boolean;
   onError: (message: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -61,8 +65,8 @@ export function CopyButton({
   }, [copied]);
   return (
     <Button
-      variant="ghost"
-      size="sm"
+      variant={showLabel ? undefined : 'ghost'}
+      size={showLabel ? undefined : 'sm'}
       aria-label={label}
       className="touch-target"
       icon={
@@ -71,51 +75,75 @@ export function CopyButton({
         </CheckSwap>
       }
       onClick={() => {
-        void navigator.clipboard
-          .writeText(value)
-          .then(() => {
+        navigator.clipboard.writeText(value).then(
+          () => {
             setCopied(true);
-          })
-          .catch(() => {
+          },
+          () => {
             onError('Could not copy. Scan the code instead.');
-          });
+          },
+        );
       }}
-    />
+    >
+      {showLabel ? label : null}
+    </Button>
   );
 }
 
-/** The pairing code a new device scans, inside the dialog Add a device opens. */
-export function PairingCodeDialog({
-  pairingUrl,
-  onClose,
+/**
+ * The one link to this laptop, first thing on the Remote page: open it here,
+ * copy it, or scan it with a phone. It carries the laptop's public key
+ * fingerprint, so it pairs a new browser and reopens a paired one alike.
+ */
+export function RemoteLink({
+  state,
   setError,
 }: {
-  pairingUrl: string;
-  onClose: () => void;
+  state: RemoteState;
   setError: (message: string) => void;
 }) {
-  const qr = useRemoteQr(pairingUrl, setError);
+  const url = state.pairingUrl ?? '';
+  const qr = useRemoteQr(state.enabled ? url : '', setError);
+  if (!url) return null;
   return (
-    <Dialog size="confirm" onClose={onClose}>
-      <DialogTitle>Pair a device</DialogTitle>
-      <DialogBody className="flex flex-col items-center gap-4 pt-3">
-        <QrTile image={qr} alt="Remote pairing QR" />
-        <Input
-          readOnly
-          aria-label="Pairing link"
-          className="self-stretch"
-          value={pairingUrl}
-          actions={<CopyButton value={pairingUrl} label="Copy pairing link" onError={setError} />}
-        />
-        <p className="self-start text-caption text-muted">
-          Works while Remote is on. Each device still needs approval on this laptop.
+    <Card className="flex items-center gap-6 p-4">
+      <div className="flex min-w-0 flex-1 flex-col items-start">
+        <h2 className="text-label text-muted">Your link</h2>
+        <button
+          type="button"
+          disabled={!state.enabled}
+          title={url}
+          className="mt-1 max-w-full truncate rounded-md text-heading text-primary underline-offset-4 enabled:hover:underline"
+          onClick={() => {
+            void openExternal(url);
+          }}
+        >
+          {remoteClientHost(state)}/{state.profile.username}
+        </button>
+        <p className="mt-2 text-pretty text-body text-muted">
+          {state.enabled
+            ? 'Open it in any browser, or scan the code with your phone. A new device needs your authenticator code and your approval here.'
+            : 'Turn Remote access on to open it.'}
         </p>
-      </DialogBody>
-      <DialogActions>
-        <Button variant="ghost" className="-mr-3" onClick={onClose}>
-          Done
-        </Button>
-      </DialogActions>
-    </Dialog>
+        <div className="mt-4 flex gap-2">
+          <Button
+            variant="primary"
+            icon={ExternalLink}
+            disabled={!state.enabled}
+            onClick={() => {
+              void openExternal(url);
+            }}
+          >
+            Open
+          </Button>
+          <CopyButton value={url} label="Copy link" showLabel onError={setError} />
+        </div>
+      </div>
+      {state.enabled && (
+        <div className="phone:hidden">
+          <QrTile image={qr} alt="QR code of your Remote link" compact />
+        </div>
+      )}
+    </Card>
   );
 }

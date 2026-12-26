@@ -68,6 +68,7 @@ import { activeGrid, activeProduct, mainRowLeadPx, showsTabStrip } from './featu
 import RuntimeStatusBanner from './components/RuntimeStatusBanner';
 import { checkForAppUpdateAutomatically, startAutomaticAppUpdateChecks } from './lib/appUpdate';
 import { toast } from './lib/toast';
+import type { WorkspaceScope } from './lib/workspaces';
 import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
 import { ResizableSidebar } from './components/ResizableSidebar';
 import { MainPanel } from './components/MainPanel';
@@ -106,7 +107,7 @@ import {
 } from './lib/chunkPreloader';
 import { Announcements } from './features/announcements/Announcements';
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
-import { PhoneNavControls } from './components/PhoneNavControls';
+import { PhoneNavControls, PhoneNavProvider, usePhoneNav } from './components/PhoneNavControls';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
 import {
   MissionControlSkeleton,
@@ -249,7 +250,59 @@ const equalShellState = shallowEqualExcept<ShellState, 'activeSession'>(
   sameSessionExceptTelemetry,
 );
 
+// Whether the phone's drawer is open lives above the app, so its opening and
+// closing re-render only what shows it.
 export default function App() {
+  return (
+    <PhoneNavProvider>
+      <AppShell />
+    </PhoneNavProvider>
+  );
+}
+
+/**
+ * The phone's navigation drawer. It reads its open state itself, so the app
+ * around it does not re-render as it opens and closes.
+ */
+function PhoneNavigation({ workspaceScopes }: { workspaceScopes: WorkspaceScope[] }) {
+  const { open, setOpen, fail } = usePhoneNav();
+  const close = useCallback(() => {
+    setOpen(false);
+  }, [setOpen]);
+  // Leaving the phone layout unmounts the drawer closed, so coming back never reopens it.
+  useEffect(() => close, [close]);
+  // The same element each time, so opening and closing leave the sidebar's
+  // long list unrendered.
+  const sidebar = useMemo(
+    () => <Sidebar workspaceScopes={workspaceScopes} onNavigate={close} />,
+    [workspaceScopes, close],
+  );
+  return (
+    <LazyBoundary
+      error={null}
+      loading={null}
+      onError={() => {
+        // A failed drawer must not strand the app behind the inert panel an
+        // open drawer would leave: close it and stop offering the button that
+        // opens it.
+        fail();
+        toast.error('The navigation drawer could not be loaded. Reload the window to retry.');
+      }}
+    >
+      <LazyPhoneNavDrawer
+        open={open}
+        onOpen={() => {
+          setOpen(true);
+        }}
+        onClose={close}
+      >
+        {sidebar}
+      </LazyPhoneNavDrawer>
+    </LazyBoundary>
+  );
+}
+
+function AppShell() {
   useChatPullRequests();
   // A phone arranges the same shell differently: a drawer for the sidebar, a
   // top bar for the tab strip and window controls, full-screen layers for panes.
@@ -279,29 +332,17 @@ export default function App() {
   }, [dispatch, phone]);
 
   const embedded = isEmbedded();
-  // The drawer and the Context sheet belong to one phone session: neither reads
-  // or writes the desktop's saved sidebar and context panel state, and leaving
-  // the phone layout closes both, so coming back never reopens them. The tools
-  // sheet is different: it shares the session's utility panel state, so tools
-  // opened on a phone stay open on the desktop.
-  const [navOpen, setNavOpen] = useState(false);
-  const [navDrawerFailed, setNavDrawerFailed] = useState(false);
+  // The drawer (PhoneNavigation) and the Context sheet belong to one phone
+  // session: neither reads or writes the desktop's saved sidebar and context
+  // panel state, and leaving the phone layout closes both, so coming back never
+  // reopens them. The tools sheet is different: it shares the session's utility
+  // panel state, so tools opened on a phone stay open on the desktop.
   const [phoneContextOpen, setPhoneContextOpen] = useState(false);
   const [layoutWasPhone, setLayoutWasPhone] = useState(phone);
   if (layoutWasPhone !== phone) {
     setLayoutWasPhone(phone);
-    setNavOpen(false);
     setPhoneContextOpen(false);
   }
-  const navShown = phone && navOpen && !navDrawerFailed;
-  const closeNav = useCallback(() => {
-    setNavOpen(false);
-  }, []);
-  const openNav = navDrawerFailed
-    ? undefined
-    : () => {
-        setNavOpen(true);
-      };
   const tabStripShown = state.tabStripShown && !phone;
   useEffect(() => {
     if (!embedded) return;
@@ -1166,7 +1207,7 @@ export default function App() {
             chat header reads the collapsed state and leaves them room. With a
             second tab open, the tab strip is that row instead, level with the
             side panel's own tabs. */}
-          <MainPanel besideSidebar={!phone && !state.sidebarCollapsed} inert={navShown}>
+          <MainPanel besideSidebar={!phone && !state.sidebarCollapsed}>
             {/* The Bot's chat draws its own top row and takes these controls into it. */}
             {phone && !botChatOpen ? (
               <LazyBoundary
@@ -1185,8 +1226,6 @@ export default function App() {
                 }}
               >
                 <LazyPhoneTopBar
-                  navOpen={navShown}
-                  onOpenNav={openNav}
                   {...(canToggleContext &&
                   !focused &&
                   !fullContentRoute &&
@@ -1235,11 +1274,7 @@ export default function App() {
                 >
                   {!embedded && botChatOpen ? (
                     <Suspense fallback={null}>
-                      <LazyBotChat
-                        phoneNav={
-                          phone ? <PhoneNavControls navOpen={navShown} onOpenNav={openNav} /> : null
-                        }
-                      />
+                      <LazyBotChat phoneNav={phone ? <PhoneNavControls /> : null} />
                     </Suspense>
                   ) : !embedded && state.mainView === 'pull-requests' ? (
                     <Suspense fallback={<PullRequestsSkeleton />}>
@@ -1448,30 +1483,7 @@ export default function App() {
 
         {phone && (
           <>
-            <LazyBoundary
-              error={null}
-              loading={null}
-              onError={() => {
-                // A failed drawer must not strand the app behind the inert
-                // panel an open drawer would leave: close it and stop
-                // offering the button that opens it.
-                setNavOpen(false);
-                setNavDrawerFailed(true);
-                toast.error(
-                  'The navigation drawer could not be loaded. Reload the window to retry.',
-                );
-              }}
-            >
-              <LazyPhoneNavDrawer
-                open={navShown}
-                onOpen={() => {
-                  setNavOpen(true);
-                }}
-                onClose={closeNav}
-              >
-                <Sidebar workspaceScopes={workspaceScopes} onNavigate={closeNav} />
-              </LazyPhoneNavDrawer>
-            </LazyBoundary>
+            <PhoneNavigation workspaceScopes={workspaceScopes} />
             {/* The tools sit in reach of a thumb, with the chat in view above them. */}
             <LazySheet
               open={utilityPane !== null}

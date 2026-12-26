@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { Settings } from '@droidex/icons';
+import { useKnownProfile } from '../features/profile/knownProfile';
 import { ProfileAvatar, profileSeed } from '../features/profile/ProfileAvatar';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
-import { isRemoteClient } from '../lib/desktop';
 import { isEmbedded } from '../lib/embed';
 import { formatChord } from '../lib/shortcuts';
 import { closeBotChat } from './bots/botChatOpen';
@@ -15,16 +15,23 @@ import { Tooltip } from './ui/Tooltip';
 function ProfileRow({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
   const { state } = useRemoteAccess();
+  const profile = useKnownProfile(state?.profile);
   const active = useStoreSelector((current) => current.mainView === 'profile');
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => bindLazySurfaceIntent('profile', ref.current), []);
-  const profile = state?.profile ?? { displayName: '', username: '' };
+  const name = profile?.displayName ?? '';
+  // Until the laptop first answers there is no one to show, and a stand-in
+  // would flash before the real profile.
+  let label = name;
+  if (profile && !name) label = 'Profile';
   return (
     <Row
       ref={ref}
-      icon={<ProfileAvatar seed={profileSeed(profile)} size={20} />}
-      label={profile.displayName || 'Profile'}
-      aria-label={profile.displayName ? `Profile, ${profile.displayName}` : 'Profile'}
+      icon={
+        profile && <ProfileAvatar seed={profileSeed(profile)} photo={profile.photo} size={20} />
+      }
+      label={label}
+      aria-label={name ? `Profile, ${name}` : 'Profile'}
       active={active}
       onClick={() => {
         dispatch({ type: 'OPEN_PROFILE' });
@@ -36,15 +43,12 @@ function ProfileRow({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/**
- * The foot of the sidebar: your profile, and Settings beside it. The usage
- * ledger lives on the laptop, so a paired browser has Settings alone.
- */
+/** The foot of the sidebar: your profile, and Settings beside it. */
 export function SidebarAccount({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
   const chord = useStoreSelector((current) => current.shortcutBindings.openSettings);
   const settingsRef = useRef<HTMLButtonElement>(null);
-  const hasProfile = !isRemoteClient() && !isEmbedded();
+  const hasProfile = !isEmbedded();
   useEffect(() => bindLazySurfaceIntent('settings', settingsRef.current), []);
   const openSettings = () => {
     dispatch({ type: 'TOGGLE_SETTINGS' });

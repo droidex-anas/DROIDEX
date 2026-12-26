@@ -26,7 +26,10 @@ export function Welcome({
       >
         Every coding agent you use, side by side on one desktop.
       </p>
-      <div className="droid-rise mt-9 flex w-80 flex-col gap-2" style={{ animationDelay: '160ms' }}>
+      <div
+        className="droid-rise mt-9 flex w-80 phone:w-full flex-col gap-2"
+        style={{ animationDelay: '160ms' }}
+      >
         <Button variant="primary" data-primary className="w-full" onClick={onStart}>
           Get started
         </Button>

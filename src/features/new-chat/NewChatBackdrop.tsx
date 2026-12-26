@@ -45,7 +45,8 @@ export function NewChatBackdrop({ visible, covered }: { visible: boolean; covere
   const plain = phone || isRemoteClient();
   const layer = visible && !plain ? backdropLayer(look, harness) : null;
   const time = useSeasonTime();
-  const season = visible && look.snow && look.backdrop === 'none' ? winterSeason(time) : null;
+  const season =
+    visible && !plain && look.snow && look.backdrop === 'none' ? winterSeason(time) : null;
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       <AnimatePresence>

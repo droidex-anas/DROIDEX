@@ -7,8 +7,13 @@ const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json
 export default {
   async fetch(request: Request, env: Environment): Promise<Response> {
     const origin = request.headers.get('Origin');
-    const cors = { ...headers, 'Access-Control-Allow-Origin': env.WEB_ORIGIN, Vary: 'Origin' };
-    if (origin && origin !== env.WEB_ORIGIN)
+    const allowed = env.WEB_ORIGIN.split(',');
+    const cors = {
+      ...headers,
+      'Access-Control-Allow-Origin': origin ?? allowed[0],
+      Vary: 'Origin',
+    };
+    if (origin && !allowed.includes(origin))
       return new Response('{"status":"locked"}', { status: 403, headers });
     if (request.method === 'OPTIONS') {
       return new Response(null, {

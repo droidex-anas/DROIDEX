@@ -2,7 +2,6 @@ import { lazy, Suspense, useRef } from 'react';
 import { SidebarAccount } from './SidebarAccount';
 import { SidebarAppUpdateButton } from './SidebarAppUpdateButton';
 
-// Bot reads what is used of your plans, so the rings show once it has.
 const SidebarUsage = lazy(async () => {
   const module = await import('./bots/SidebarUsage');
   return { default: module.SidebarUsage };
@@ -16,7 +15,8 @@ export function SidebarFooter({ onNavigate }: { onNavigate?: () => void }) {
       <div ref={lineRef} className="flex items-center gap-1">
         <SidebarAccount onNavigate={onNavigate} />
         <SidebarAppUpdateButton />
-        <Suspense fallback={null}>
+        {/* Its place is kept, so the line stays put when it comes. */}
+        <Suspense fallback={<span className="size-control-md shrink-0" />}>
           <SidebarUsage lineRef={lineRef} />
         </Suspense>
       </div>

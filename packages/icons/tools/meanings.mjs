@@ -179,6 +179,7 @@ export const meanings = {
   Scan: 'Corner radius',
   ClipboardCopy: 'Copy in another format',
   ClipboardPaste: 'Paste',
+  Backspace: 'Delete the last character, on a keypad',
   Scissors: 'Cut',
 
   // Files

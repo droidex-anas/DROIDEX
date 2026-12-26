@@ -45,7 +45,7 @@ export function IdentityPreview({ profile, host }: { profile: RemoteProfile; hos
             exit={{ opacity: 0 }}
             transition={TRANSITION.quick}
           >
-            <ProfileAvatar seed={seed} size={96} />
+            <ProfileAvatar seed={seed} photo={profile.photo} size={96} />
           </motion.span>
         </AnimatePresence>
       </span>

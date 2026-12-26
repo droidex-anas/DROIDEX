@@ -1,9 +1,19 @@
-import { PHONE_QUERY } from '../hooks/useViewportLayout';
+import { isTextEntry } from '../components/ui/openingFocus';
+import { PHONE_QUERY, TOUCH_QUERY } from '../hooks/useViewportLayout';
 import { prefersReducedMotion } from './motion';
 
 // Browser bars collapsing move the visual viewport by less than this; an
 // on-screen keyboard covers more.
 const KEYBOARD_MIN_PX = 120;
+// Before a keyboard has been seen at this width, one is assumed to cover this
+// share of the screen; the browser's report corrects it mid-slide.
+const KEYBOARD_SHARE = 0.4;
+// A keyboard a focus change announced that the browser has not reported by
+// then never came or went (a hardware keyboard); the browser's height wins.
+const ANNOUNCED_MS = 500;
+// A report short of the announced height that no other follows this soon is
+// where the keyboard stopped, not a frame of its travel.
+const STOPPED_MS = 100;
 
 // iOS moves its keyboard in about 250ms on a curve that starts fast and
 // settles long; what rides with the keyboard moves the same way.
@@ -30,16 +40,23 @@ let tracking = false;
  * layout, and moves with the on-screen keyboard.
  *
  * iOS Safari does not shrink the layout viewport for the keyboard: it lays the
- * keyboard over the page and scrolls the page to reveal the focused field,
- * which slides the whole fixed app up under the browser bar. Instead,
- * `--app-height` follows the visual viewport's height (html, body and #root
- * size to it, see index.css) and `--app-offset-top` moves body down by however
- * far Safari still pans. `data-visible-viewport` makes body a transformed
- * element, the containing block of every fixed layer, so sheets fit the
- * visible rectangle too instead of reaching under the keyboard. Android
- * resizes the layout viewport itself (`interactive-widget=resizes-content`),
- * so the same numbers hold there. `data-keyboard` on <html> marks an open
- * keyboard, which covers the home indicator, so safe-area padding steps aside.
+ * keyboard over the page and pans the page to reveal the focused field, which
+ * slides the whole fixed app, header and all, up under the browser bar. So a
+ * field taking focus is held far above the screen for that moment, which
+ * leaves Safari nothing to reveal, and the layout brings it above the keyboard
+ * instead: `--app-height` follows the visual viewport's height (html, body and
+ * #root size to it, see index.css). Should Safari pan anyway,
+ * `--app-offset-top` moves body back by as much. `data-visible-viewport` makes
+ * body a transformed element, the containing block of every fixed layer, so
+ * sheets fit the visible rectangle too instead of reaching under the keyboard.
+ * Android resizes the layout viewport itself (`interactive-widget=resizes-
+ * content`), so the same numbers hold there. `data-keyboard` on <html> marks
+ * an open keyboard, which covers the home indicator, so safe-area padding
+ * steps aside.
+ *
+ * Browsers report the keyboard late, sometimes only once it has arrived, so a
+ * tap on a field and a field losing focus announce the keyboard's move at
+ * once, sized as it last was, and the browser's reports correct the estimate.
  *
  * Relaying the app out on every frame of the keyboard's travel would be
  * heavy, and iOS may report the new height only once, at the start or the
@@ -47,7 +64,8 @@ let tracking = false;
  * compositor and changes the layout once, when it has arrived; a keyboard
  * going down changes the layout at once and slides the movers from where they
  * were. Either way nothing jumps, and a report arriving mid-way retargets the
- * slide from wherever it is.
+ * slide from wherever it is. Once laid out above a keyboard, the focused field
+ * scrolls into view in any scroller the smaller layout cuts it off in.
  *
  * Only the phone layout is tracked: a transformed body contains every fixed
  * layer, which would misplace the anchored popovers of the desktop layout on a
@@ -63,6 +81,7 @@ export function trackVisibleViewport(): void {
   tracking = true;
   const root = document.documentElement;
   const phoneLayout = window.matchMedia(PHONE_QUERY);
+  const touch = window.matchMedia(TOUCH_QUERY);
   let frame = 0;
   let laidOutHeight: number | null = null;
   // The height last reported, laid out yet or not: a pan alone reports the
@@ -70,14 +89,30 @@ export function trackVisibleViewport(): void {
   let reportedHeight: number | null = null;
   let settleTimer = 0;
   let lastReportAt = 0;
+  // The tallest the visible area has been at this width, which is without a
+  // keyboard, and how much of it the keyboard covered last time.
+  let width = 0;
+  let fullHeight = 0;
+  let keyboardHeight = 0;
+  // A move announced from focus that the browser has yet to report: its
+  // reports on the way there are the keyboard still travelling.
+  let announced: { from: number; to: number } | null = null;
+  let announcedTimer = 0;
+  let touched: EventTarget | null = null;
 
+  const keyboardCovers = (height: number) => fullHeight - height > KEYBOARD_MIN_PX;
+  const markKeyboard = (height: number) => {
+    root.toggleAttribute('data-keyboard', keyboardCovers(height));
+  };
   const layOut = (height: number) => {
     laidOutHeight = height;
     root.style.setProperty('--app-height', `${String(height)}px`);
-    root.toggleAttribute('data-keyboard', window.innerHeight - height > KEYBOARD_MIN_PX);
+    markKeyboard(height);
   };
   const clear = () => {
     window.clearTimeout(settleTimer);
+    window.clearTimeout(announcedTimer);
+    announced = null;
     laidOutHeight = null;
     reportedHeight = null;
     // Held slides are fill:forwards: without cancelling, a pinch zoom or the
@@ -98,20 +133,9 @@ export function trackVisibleViewport(): void {
       () => 0,
       duration,
     );
+    revealFocused(Infinity);
   };
-  const apply = () => {
-    frame = 0;
-    // A pinch zoom shrinks the visual viewport too; the layout keeps its size.
-    if (viewport.scale > 1.01) {
-      clear();
-      return;
-    }
-    // The document never scrolls; undo the scroll Safari makes for a field.
-    if (window.scrollY !== 0) window.scrollTo(0, 0);
-    // Safari's pan is undone at once, or the whole app would drift with it.
-    root.style.setProperty('--app-offset-top', `${String(viewport.offsetTop)}px`);
-    root.setAttribute('data-visible-viewport', '');
-    const height = viewport.height;
+  const report = (height: number) => {
     if (height === reportedHeight) return;
     reportedHeight = height;
     if (laidOutHeight === null) {
@@ -132,30 +156,132 @@ export function trackVisibleViewport(): void {
     }
     const visibleBottom = viewport.offsetTop + height;
     window.clearTimeout(settleTimer);
+    // What steps aside for a keyboard does so as it starts to rise.
     slideMovers(
-      () => undefined,
+      () => {
+        markKeyboard(height);
+      },
       (kind, laidOut) =>
         kind === 'pinned' ? -covered : Math.min(0, visibleBottom - laidOut.bottom),
       duration,
     );
+    revealFocused(visibleBottom);
     settleTimer = window.setTimeout(() => {
       settle(height, KEYBOARD_MOTION.duration);
     }, KEYBOARD_MOTION.duration);
   };
+  const apply = () => {
+    frame = 0;
+    // A pinch zoom shrinks the visual viewport too; the layout keeps its size.
+    if (viewport.scale > 1.01) {
+      clear();
+      return;
+    }
+    // The document never scrolls; undo the scroll Safari makes for a field.
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    // Safari's pan is undone at once, or the whole app would drift with it.
+    root.style.setProperty('--app-offset-top', `${String(viewport.offsetTop)}px`);
+    root.setAttribute('data-visible-viewport', '');
+    const height = viewport.height;
+    if (window.innerWidth !== width) {
+      width = window.innerWidth;
+      fullHeight = 0;
+      keyboardHeight = 0;
+    }
+    fullHeight = Math.max(fullHeight, height);
+    if (announced) {
+      const { from, to } = announced;
+      if (height === from) return;
+      if ((height - to) * (from - to) > 0) {
+        awaitBrowser(STOPPED_MS);
+        return;
+      }
+      announced = null;
+      window.clearTimeout(announcedTimer);
+    }
+    if (keyboardCovers(height)) keyboardHeight = fullHeight - height;
+    report(height);
+  };
   const schedule = () => {
     if (frame === 0) frame = requestAnimationFrame(apply);
+  };
+  const awaitBrowser = (ms: number) => {
+    window.clearTimeout(announcedTimer);
+    announcedTimer = window.setTimeout(() => {
+      announced = null;
+      schedule();
+    }, ms);
+  };
+  const announce = (height: number) => {
+    if (reportedHeight === null || height === reportedHeight) return;
+    announced = { from: reportedHeight, to: height };
+    awaitBrowser(ANNOUNCED_MS);
+    report(height);
+  };
+
+  const keyboardOpen = () => reportedHeight !== null && keyboardCovers(reportedHeight);
+  const keyboardTop = () =>
+    fullHeight - (keyboardHeight || Math.round(fullHeight * KEYBOARD_SHARE));
+  const onPointerDown = (event: PointerEvent) => {
+    touched = event.pointerType === 'touch' ? event.target : null;
+  };
+  // Puts back the field held above the screen. Focus can move twice within a
+  // frame, so a new field never starts from the last one's held place.
+  let lower = (): void => undefined;
+  // A tap on a field is sure to raise the keyboard, where focus moved by code
+  // may not.
+  const onFocusIn = (event: FocusEvent) => {
+    const field = event.target;
+    if (!touch.matches || !(field instanceof HTMLElement) || !isTextEntry(field)) return;
+    const open = keyboardOpen();
+    const tapped = touched instanceof Node && (field.contains(touched) || touched.contains(field));
+    touched = null;
+    if (!open && tapped) announce(keyboardTop());
+    // Far above the screen as it takes focus, a field gives Safari nothing to
+    // pan the page for. Hit tests move with it: the tap's click lands on its
+    // parent.
+    lower();
+    const translate = field.style.translate;
+    field.style.translate = '0 -200vh';
+    lower = () => {
+      field.style.translate = translate;
+      lower = () => undefined;
+    };
+    requestAnimationFrame(() => {
+      lower();
+      if (open) revealFocused(Infinity);
+    });
+  };
+  // A field focused by code without a keyboard raises one when tapped.
+  const onClick = (event: MouseEvent) => {
+    const field = document.activeElement;
+    if (!touch.matches || !field || !isTextEntry(field) || keyboardOpen()) return;
+    if (event.target instanceof Node && field.contains(event.target)) announce(keyboardTop());
+  };
+  const onFocusOut = (event: FocusEvent) => {
+    const next = event.relatedTarget;
+    if (!touch.matches || (next instanceof Element && isTextEntry(next))) return;
+    if (keyboardOpen()) announce(fullHeight);
   };
 
   const start = () => {
     viewport.addEventListener('resize', schedule);
     viewport.addEventListener('scroll', schedule);
     window.addEventListener('scroll', schedule);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
     apply();
   };
   const stop = () => {
     viewport.removeEventListener('resize', schedule);
     viewport.removeEventListener('scroll', schedule);
     window.removeEventListener('scroll', schedule);
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('focusin', onFocusIn, true);
+    document.removeEventListener('focusout', onFocusOut, true);
     cancelAnimationFrame(frame);
     frame = 0;
     clear();
@@ -209,7 +335,7 @@ function slideMovers(
   change();
   for (const { kind, element } of movers) {
     if (kind === 'pinned') element.scrollTop = element.scrollHeight - element.clientHeight;
-    if (kind === 'avoid') revealInScroller(element);
+    if (kind === 'avoid') reveal(element, element.getBoundingClientRect(), Infinity, 'instant');
   }
   movers.forEach(({ kind, element, measured }, index) => {
     const laidOut = measured.getBoundingClientRect();
@@ -234,14 +360,45 @@ function slideMovers(
   });
 }
 
-// A form in a scrolling screen (a gate) that the smaller layout cuts off
-// scrolls up into view, so it settles where the keyboard leaves it seen.
-function revealInScroller(element: HTMLElement): void {
+// The focused field, or the caret in a long one, glides into view in any
+// scroller that cuts it off (a field low in a settings page), or that the
+// keyboard will cover once its rise ends at `visibleBottom`. A field the
+// keyboard carries up (`avoid`) only waits for the layout.
+function revealFocused(visibleBottom: number): void {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLElement) || !isTextEntry(field)) return;
+  if (visibleBottom !== Infinity && field.closest('[data-keyboard-motion="avoid"]')) return;
+  const selection = window.getSelection();
+  const caret =
+    field.isContentEditable && selection?.rangeCount
+      ? selection.getRangeAt(0).getBoundingClientRect()
+      : undefined;
+  reveal(
+    field,
+    caret?.height ? caret : field.getBoundingClientRect(),
+    visibleBottom,
+    prefersReducedMotion() ? 'instant' : 'smooth',
+  );
+}
+
+function reveal(
+  element: HTMLElement,
+  rect: DOMRect,
+  visibleBottom: number,
+  behavior: ScrollBehavior,
+): void {
+  let { top, bottom } = rect;
   for (let node = element.parentElement; node; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node);
     if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
-    const cutOff = element.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom;
-    if (cutOff > 0) node.scrollTop += cutOff;
-    return;
+    const box = node.getBoundingClientRect();
+    const end = Math.min(box.bottom, visibleBottom);
+    const by = bottom > end ? bottom - end : Math.min(0, top - box.top);
+    const to = Math.max(0, Math.min(node.scrollTop + by, node.scrollHeight - node.clientHeight));
+    const moved = to - node.scrollTop;
+    if (Math.abs(moved) < 1) continue;
+    node.scrollTo({ top: to, behavior });
+    top -= moved;
+    bottom -= moved;
   }
 }

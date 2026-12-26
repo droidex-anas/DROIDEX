@@ -162,7 +162,11 @@ export function createRemoteDesktopApi(
 
     // A remembered browser approves other new devices; the laptop enforces who may.
     getRemoteState: () => connection.call('getRemoteState', []) as Promise<RemoteState>,
-    configureRemote: laptopOnly('Remote setup'),
+    // The profile follows its owner to the phone; every other setting is the laptop's.
+    configureRemote: ({ profile, ...others }) =>
+      profile && Object.keys(others).length === 0
+        ? (connection.call('editProfile', [profile]) as Promise<RemoteState>)
+        : Promise.reject(new Error('Remote setup is only available on your laptop.')),
     setupRemoteAuthenticator: laptopOnly('Remote setup'),
     confirmRemoteAuthenticator: laptopOnly('Remote setup'),
     decideRemoteRequest: (id, approved) =>
@@ -177,7 +181,6 @@ export function createRemoteDesktopApi(
     getPublishedProfile: laptopOnly('Your profile'),
     publishPublicProfile: laptopOnly('Your profile'),
     revokePublicProfile: laptopOnly('Your profile'),
-    getProfileUsage: laptopOnly('Your profile'),
 
     checkAppUpdate: laptopOnly('Updating DROIDEX'),
     downloadAppUpdate: laptopOnly('Updating DROIDEX'),

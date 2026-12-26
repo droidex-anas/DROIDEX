@@ -22,7 +22,9 @@ it; readers use aggregate snapshots returned through the authenticated local
 bridge. The sidecar starts the worker in the background about 15 seconds after
 launch and keeps it running, so its watchers ingest new usage live instead of
 waiting for Profile to open. Shutdown never starts a worker that was not
-already running.
+already running. A backlog is read in passes, and after each pass the worker
+rests as long as the pass ran, up to one second, so first indexing uses about
+half of one core instead of all of it.
 
 ## Ingestion
 
@@ -198,7 +200,9 @@ including enabled Alt profiles. It then normalizes Claude version spelling,
 such as `claude-fable-5.1` to `claude-fable-5-1`. Every other ID is looked up
 as logged. An exact match in multiple profiles uses the first configured root.
 
-At startup the worker fingerprints the catalog and sorted alias map. When the
+The ledger loads the price catalog into memory when it opens, so pricing an
+event runs no query; a catalog written by anything else applies from the next
+open. At startup the worker fingerprints the catalog and sorted alias map. When the
 fingerprint changes, it revisits only events with a missing estimate in bounded
 batches and rebuilds daily totals and model-session attribution using canonical
 model IDs. Existing estimates stay fixed. Provider
@@ -256,6 +260,11 @@ after launch. Revocation prevents future views but cannot erase
 downloaded cards or screenshots. Rich per-user social previews still require a
 separate dynamic image or metadata endpoint; they must consume only this same
 verified public allowlist.
+
+The Profile page asks for the snapshot every 5 seconds while a source is still
+indexing and every minute once all are ready. It asks nothing while the window is
+hidden and asks again as soon as it is shown. An unchanged snapshot does not
+render the page again.
 
 `getProfileUsage` is laptop-only and reads the authenticated local bridge.
 Trusted Remote devices cannot request this private aggregate over the encrypted

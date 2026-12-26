@@ -446,13 +446,14 @@ async function hostWithRememberedBrowser(
   const step = Math.floor(Date.now() / 30_000);
   let nextStep = step - 1;
   async function pair(peerId: string) {
-    const browser = relay.addBrowser(peerId, await createIdentity(), false);
+    const identity = await createIdentity();
+    const browser = relay.addBrowser(peerId, identity, false);
     const before = host.snapshot().pending.length;
     await browser.auth(1, await totpCode(secret, nextStep++));
     await relay.until(() => browser.received.includes('pairing'));
     const request = host.snapshot().pending.at(before);
     assert.ok(request);
-    return { browser, requestId: request.id };
+    return { browser, identity, requestId: request.id };
   }
   return { host, relay, call, pair };
 }
@@ -638,5 +639,66 @@ test(
     // The target expires with the notification's relevance.
     t.mock.timers.setTime(Date.now() + 10 * 60_000);
     assert.equal(await read(), null);
+  },
+);
+
+for (const trustDays of [0, 7] as const)
+  test(
+    `a browser that leaves to read its code comes back without another one, trusted ${String(trustDays)} days`,
+    { timeout: 10_000 },
+    async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const { host, relay, pair } = await hostWithRememberedBrowser(t, { trustDays });
+      const { browser, identity, requestId } = await pair('leaves');
+      browser.close();
+
+      const waiting = relay.addBrowser('waits', identity);
+      await relay.until(() => waiting.received.includes('pairing'));
+      assert.deepEqual(
+        host.snapshot().pending.map(({ id }) => id),
+        [requestId],
+      );
+      waiting.close();
+      await relay.auth();
+      await host.decide(requestId, true);
+
+      const approved = relay.addBrowser('returns', identity);
+      await relay.until(() => approved.received.includes('authorized'));
+      approved.close();
+      const slept = relay.addBrowser('slept', identity);
+      await relay.until(() => slept.received.includes('authorized'));
+
+      await host.revoke(await fingerprint(identity.publicKey));
+      await relay.until(() => slept.received.includes('removed'));
+      slept.close();
+      const removed = relay.addBrowser('removed', identity);
+      await relay.until(() => removed.received.includes('locked'));
+    },
+  );
+
+test('a declined browser needs a new code', { timeout: 10_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { host, relay, pair } = await hostWithRememberedBrowser(t);
+  const { browser, identity, requestId } = await pair('declined');
+  await host.decide(requestId, false);
+  await relay.until(() => browser.received.includes('denied'));
+  browser.close();
+  const again = relay.addBrowser('again', identity);
+  await relay.until(() => again.received.includes('locked'));
+});
+
+test(
+  'a trusted browser edits the profile but never the username',
+  { timeout: 10_000 },
+  async (t) => {
+    const { host, relay, call } = await hostWithRememberedBrowser(t);
+    const photo = 'data:image/webp;base64,UklGRg==';
+    const edited = await call(relay, 'editProfile', [
+      { displayName: 'Anas', username: 'someone-else', photo },
+    ]);
+    assert.equal(edited.ok, true);
+    assert.deepEqual(host.snapshot().profile, { displayName: 'Anas', username: 'anas', photo });
+    const link = { displayName: 'Anas', photo: 'https://example.com/me.png' };
+    assert.equal((await call(relay, 'editProfile', [link])).ok, false);
   },
 );

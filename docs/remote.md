@@ -26,15 +26,20 @@ locked screen and asks for the laptop's pairing link. QR generation happens
 locally; neither the authenticator secret nor the identity pin goes to a QR
 service. The authenticator secret is held by the laptop and your authenticator.
 
-Choose how long the laptop trusts a new device: 1 day, 7 days, 30 days, or
-**Ask every time** (the current connection only). Existing devices keep the
-expiry approved for them. A browser approved with **Ask every time** is listed
-under **Trusted devices** while it stays connected, with **Disconnect**. If the
+Choose how long the laptop trusts a device: 1 day, 7 days, 30 days, or
+**Ask every time**. The time counts from the last visit, so a device you keep
+using never asks for a code again, and one left unused for that long is
+forgotten. A browser approved with **Ask every time** may drop and return within
+five minutes; after that it needs a new code. It is listed under **Trusted
+devices** until then, with **Disconnect**. If the
 laptop declines a browser, the browser says so and can ask again. If you revoke
 or disconnect a browser, the laptop stops answering it at once; the browser
 shows that it was removed and does not reconnect until it is unlocked and
 approved again. When the laptop goes offline, paired browsers say so at once
-and reconnect by themselves. Errors that a reconnect cannot fix, such as a
+and reconnect by themselves. A phone that comes back from the background checks
+its connection at once and opens a new one if the old one died; the app stays on
+screen meanwhile. A code typed or a request waiting for approval survives such a
+drop for ten minutes, so locking the phone to fetch the code costs nothing. Errors that a reconnect cannot fix, such as a
 changed laptop identity, stay on screen until you choose **Try again**.
 Signing keys are non-extractable and stored in the browser's IndexedDB. If the
 browser clears its storage, scan the pairing link and approve it again.
@@ -61,18 +66,19 @@ laptop's folders instead of opening a file dialog. Projects you add and chats
 you rename, pin or archive appear on the laptop and in every other paired
 browser right away.
 
-The web client updates as soon as it is deployed, while laptops update later.
+The web client deploys with each release (see [releasing](releasing.md)), while
+laptops update later.
 When the browser and the laptop speak different Remote protocol versions, the
 browser asks you to update DROIDEX on the laptop, or to reload the page, instead
 of connecting. Desktop features the laptop does not know yet fail with the same
 advice.
 
 A protocol version bump (REMOTE_PROTOCOL_VERSION in
-`packages/remote/src/application.ts`) therefore ships in a fixed order: release
-the laptop app first and give it time to reach users, then deploy the web
-client. Deploying the client first would show every paired browser the "update
-DROIDEX on your laptop" diagnostic before that update exists. Laptops on the
-older version keep working with the older client until either side updates.
+`packages/remote/src/application.ts`) therefore ships in a fixed order, which the
+release pipeline keeps: the relay when its change is merged, the laptop app, then
+the web client once that release is published. Deploying the client first would
+show every paired browser the "update DROIDEX on your laptop" diagnostic before
+that update exists.
 
 A trusted browser has the same control as the laptop window, so approve only
 browsers you own and keep trust durations short on shared machines. A few
@@ -85,7 +91,8 @@ and Remote pairing settings.
 In a paired browser, **Settings → Remote** offers **Install on Home Screen**
 where the browser supports it (Chrome and Android). On iPhone and iPad, use
 Safari's Share → Add to Home Screen. A Home Screen app on iOS keeps its own
-storage, so it pairs once on its own: choose **Copy pairing link** in Safari,
+storage, so it pairs once on its own: choose **Copy pairing link** in Safari
+(on the laptop, the same link sits at the top of **Settings → Remote**),
 open the app, paste the link, enter an authenticator code and approve it from
 the laptop or from Safari.
 
@@ -120,6 +127,13 @@ estimate for subscription usage. Initial indexing is nonblocking and reports
 its state per source; sharing stays unavailable until every source completes.
 See [Local usage ledger](usage.md).
 
+**Edit** also sets a profile photo: pick a picture, fit it in the circle, and
+DROIDEX stores a 256px square (WebP, or JPEG where WebP is unavailable) on the
+laptop and shows it on paired devices. The photo never appears on the public
+page; only a card you save as an image includes it. A paired browser has the same
+Profile page and can change the nickname and photo, but the username and
+publishing stay on the laptop.
+
 **Share → Copy link** publishes an opt-in aggregate snapshot at
 `https://droidex.vercel.app/public/yourname`.
 It contains your chosen name, username, aggregate activity and model/harness
@@ -149,8 +163,8 @@ dynamic image or metadata endpoint.
 ## Operate or self-host
 
 Deploy the [relay](../relay/README.md) and [static client](../remote-web/README.md)
-under origins you control. Set the relay's `WEB_ORIGIN` to the exact client
-origin and the client's `VITE_REMOTE_RELAY_URL` to the relay's WSS origin.
+under origins you control. Set the relay's `WEB_ORIGIN` to the client's exact
+origin (several are separated by commas) and the client's `VITE_REMOTE_RELAY_URL` to the relay's WSS origin.
 Set `DROIDEX_REMOTE_RELAY_URL` and `DROIDEX_REMOTE_CLIENT_URL` for development;
 the same addresses can be saved in Settings → Remote.
 
@@ -172,8 +186,8 @@ the browser view. Self-hosting gives you control of both deployments.
 The relay retains the public handle owner key, short-lived challenges, bounded
 socket routing metadata and an opt-in signed public aggregate. It persists no
 private messages, ciphertext or offline queue. Forwarding performs no durable
-writes. Frames are capped at 64 KiB, receipt windows at 16 frames/256 KiB,
-connection attempts at 20 per IP/minute and public profile reads at 120 per
+writes. Frames are capped at 64 KiB, browsers at 240 frames/1 MiB per second once
+approved and 20 frames/64 KiB before that, connection attempts at 20 per IP/minute and public profile reads at 120 per
 IP/minute at each edge. Sockets that are neither the laptop nor an authorized
 browser share a pool of 16 at the relay and on the laptop; a new one evicts the
 oldest, so a flood can slow pairing but cannot lock out the laptop or its

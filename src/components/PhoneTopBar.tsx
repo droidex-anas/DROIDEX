@@ -24,14 +24,9 @@ const VIEW_TITLES = {
  * only their touch targets grow (rules.md "Phone").
  */
 export default function PhoneTopBar({
-  navOpen,
-  onOpenNav,
   onOpenContext,
   onOpenUtility,
 }: {
-  navOpen: boolean;
-  /** Absent when the drawer could not load, so there is nothing to open. */
-  onOpenNav?: () => void;
   /** Absent while there is no context to show. */
   onOpenContext?: () => void;
   /** Absent without a session to open tools for. */
@@ -66,7 +61,7 @@ export default function PhoneTopBar({
   return (
     <header className="flex shrink-0 items-center pt-safe">
       <div className="window-strip flex min-w-0 flex-1 items-center gap-2 px-2">
-        <PhoneNavControls navOpen={navOpen} onOpenNav={onOpenNav} />
+        <PhoneNavControls />
         {/* The new-chat home names itself; a visible "New chat" beside the
             plus would read as one labelled button. */}
         <h1 className="min-w-0 flex-1 truncate text-body-strong text-primary">

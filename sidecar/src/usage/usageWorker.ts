@@ -12,6 +12,7 @@ import {
   openCodeDataRoots,
   type OpenCodeReconcileResult,
 } from './OpenCodeIngest.js';
+import { rest, restAfterPass } from './backgroundPace.js';
 import { UsageDatabase } from './UsageDatabase.js';
 import { UsageIngest, type UsageReconcileResult, type UsageSourceRoot } from './UsageIngest.js';
 import {
@@ -204,11 +205,12 @@ async function drainOpenCode(): Promise<void> {
     let more: boolean;
     do {
       const wakeAtStart = openCodeWakeGeneration;
+      const passStartedAt = performance.now();
       result = await openCodePass();
       more = result.backlog || wakeAtStart !== openCodeWakeGeneration;
       if (more && !closed) {
         sourceState.openCode = 'indexing';
-        await yieldToEventLoop();
+        await rest(restAfterPass(passStartedAt));
       }
     } while (more && !closed);
     if (!closed) {
@@ -301,11 +303,12 @@ async function drainDroid(): Promise<void> {
     let more: boolean;
     do {
       const wakeAtStart = droidWakeGeneration;
+      const passStartedAt = performance.now();
       result = await droidPass();
       more = result.backlog || droidWasWoken(wakeAtStart);
       if (more && !closed) {
         sourceState.droid = 'indexing';
-        await yieldToEventLoop();
+        await rest(restAfterPass(passStartedAt));
       }
     } while (more && !closed);
     if (!closed) {
@@ -423,10 +426,6 @@ function clearDroidTimer(): void {
   if (!droidTimer) return;
   clearTimeout(droidTimer);
   droidTimer = null;
-}
-
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
 }
 
 function reply(port: UsageWorkerEnvelope['replyPort'], response: UsageWorkerResponse): void {

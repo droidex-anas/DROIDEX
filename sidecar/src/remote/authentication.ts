@@ -14,6 +14,7 @@ import type { Stored } from './hostState.js';
 
 type Authentication =
   | { kind: 'trusted'; device: RemoteDevice }
+  | { kind: 'returning'; id: string }
   | { kind: 'new'; id: string; key: JsonWebKey; name: string }
   | { kind: 'locked' };
 
@@ -22,6 +23,7 @@ export async function authenticateDevice(
   channel: SecureChannel,
   value: unknown,
   isActive: () => boolean,
+  isReturning: (id: string) => boolean = () => false,
 ): Promise<Authentication> {
   if (
     !isRecord(value) ||
@@ -40,8 +42,11 @@ export async function authenticateDevice(
   if (device) {
     device.lastSeenAt = Date.now();
     device.name = value.deviceName.trim() || device.name;
+    renewTrust(state, device);
     return { kind: 'trusted', device };
   }
+  // Its key already passed a code, which cannot be used twice.
+  if (isReturning(id)) return { kind: 'returning', id };
   if (
     state.lockedUntil > Date.now() ||
     typeof value.code !== 'string' ||
@@ -64,6 +69,12 @@ export async function authenticateDevice(
   state.failures = 0;
   state.lockedUntil = 0;
   return { kind: 'new', id, key, name: value.deviceName.trim() || 'Phone' };
+}
+
+/** Trust counts from a device's last visit, so one in regular use never needs a new code. */
+export function renewTrust(state: Stored, device: RemoteDevice): void {
+  const { trustDays } = state.settings;
+  if (trustDays > 0) device.expiresAt = Date.now() + trustDays * 86_400_000;
 }
 
 /** The laptop's identity key, made the first time a username is claimed. */

@@ -136,15 +136,17 @@ function AgentRow({
           <AgentTile agent={agent} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex items-baseline gap-1.5">
-              <span className="text-body-strong text-primary">{label}</span>
-              <span className="text-caption text-muted">{AGENT_MAKERS[agent]}</span>
+              <span className="shrink-0 text-body-strong text-primary">{label}</span>
+              <span className="min-w-0 truncate text-caption text-muted">
+                {AGENT_MAKERS[agent]}
+              </span>
             </span>
             <span className="flex h-4 min-w-0 items-center text-caption text-secondary">
               <span className="truncate">{line}</span>
             </span>
           </span>
         </button>
-        <span className="flex w-24 shrink-0 justify-end">
+        <span className="flex w-24 shrink-0 justify-end phone:w-auto">
           {action !== null && body !== null && (
             <Button
               variant="ghost"

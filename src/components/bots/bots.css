@@ -1182,6 +1182,242 @@
   border-radius: 99px;
 }
 
+/* On a phone (welcome/PhoneStage.tsx). */
+.bot-welcome-phone,
+.bot-welcome-under {
+  position: absolute;
+  inset: 0;
+}
+.bot-welcome-phone {
+  pointer-events: none;
+}
+/* Two lines of title over two of speech, both ending just over the bot's head. */
+.bot-welcome-words {
+  position: absolute;
+  inset: 44px 0 auto;
+  display: flex;
+  height: 148px;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-inline: 1.25rem;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: auto;
+}
+.bot-welcome-phone .bot-welcome-words h1 {
+  font-size: min(var(--font-size-headline), 8cqi);
+  font-weight: 500;
+  line-height: var(--line-height-headline);
+}
+/* On a line of its own at one width, so nothing moves while you type and it needs
+   no `field-sizing`, which older iOS lacks. A long name gets smaller letters, down
+   to the 18px heading, before it scrolls. */
+.bot-welcome-phone .bot-welcome-words .bot-welcome-name {
+  --field-width: min(100cqi - 2.5rem, 22rem);
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  height: var(--size-control-touch);
+  margin-inline: auto;
+  field-sizing: fixed;
+  font: inherit;
+  font-size: clamp(
+    var(--font-size-heading),
+    (var(--field-width) - 1.5rem) / (var(--letters) * 0.6),
+    min(var(--font-size-headline), 8cqi)
+  );
+  text-overflow: ellipsis;
+  text-wrap: nowrap;
+}
+/* While you type, a keyboard can leave room for only a sliver of the looks, or of
+   the bot. Then there is none. */
+.bot-welcome[data-phone] {
+  container-type: size;
+}
+.bot-welcome-changing {
+  container: bot-welcome-scene / size;
+}
+@container bot-welcome-scene (max-height: 6rem) {
+  .bot-welcome-words:has(.bot-welcome-name:focus) ~ * .bot-welcome-changing > div {
+    visibility: hidden;
+  }
+}
+@container bot-welcome (max-height: 24rem) {
+  .bot-welcome-face:has(~ .bot-welcome-phone .bot-welcome-name:focus),
+  .bot-welcome-words:has(.bot-welcome-name:focus) .bot-welcome-tail {
+    visibility: hidden;
+  }
+}
+.bot-welcome-phone .bot-welcome-speech {
+  position: static;
+  min-height: 60px;
+  align-items: flex-end;
+}
+.bot-welcome-phone .bot-welcome-speech > p {
+  max-width: 19rem;
+  text-wrap: balance;
+}
+.bot-welcome[data-phone] > .bot-welcome-progress {
+  top: 19px;
+}
+.bot-welcome-under {
+  top: min(var(--scene-top), 100% - 4.25rem);
+  display: flex;
+  flex-direction: column;
+}
+.bot-welcome-phone[data-beside] > .bot-welcome-words {
+  right: 50%;
+}
+.bot-welcome-phone[data-beside] > .bot-welcome-under {
+  left: 50%;
+}
+.bot-welcome-changing {
+  min-height: 0;
+  flex: 1;
+}
+.bot-welcome-changing > div {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 1rem 0.5rem;
+  pointer-events: auto;
+}
+.bot-welcome-phone .bot-welcome-changing > div > * {
+  width: 100%;
+  height: auto;
+  max-width: 26rem;
+  flex-shrink: 0;
+  margin-inline: auto;
+}
+/* Shorter than its room the scene stands nearer the bot, and taller it scrolls from its top. */
+.bot-welcome-changing > div::before {
+  flex: 1;
+  content: '';
+}
+.bot-welcome-changing > div::after {
+  flex: 2;
+  content: '';
+}
+/* With the keyboard up the bot can reach under it. */
+.bot-welcome-footer {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  background: linear-gradient(to bottom, transparent, var(--bg) 1rem);
+  padding: 1rem 1rem max(1rem, var(--safe-bottom, env(safe-area-inset-bottom)));
+  pointer-events: auto;
+}
+.bot-welcome-footer > [aria-label='Back'] {
+  position: absolute;
+  left: 0.75rem;
+}
+
+.bot-welcome-phone .bot-welcome-looks {
+  width: 100%;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.bot-welcome-phone .bot-welcome-parts {
+  display: grid;
+  width: 100%;
+  gap: 1rem;
+}
+.bot-welcome-phone .bot-welcome-yours {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+/* The line beside Merge counts them. */
+.bot-welcome-phone .bot-welcome-yours .bot-columns-checks {
+  display: none;
+}
+
+.bot-welcome-card,
+.bot-welcome-phone .bot-welcome-crew[data-step='team'] {
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0.25rem;
+}
+.bot-welcome-card {
+  margin-top: 0.75rem;
+}
+.bot-welcome-phone .bot-welcome-crew {
+  position: static;
+}
+.bot-welcome-phone .bot-welcome-crew > li {
+  position: static;
+  width: auto;
+}
+.bot-welcome-phone .bot-welcome-crew > li > .bot-welcome-agent {
+  width: 100%;
+  min-height: var(--size-control-touch);
+}
+.bot-welcome-phone .bot-welcome-tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  transform-origin: center;
+}
+/* The team: a row for each, its name where a list has it and its switch at the end. */
+.bot-welcome-phone [data-step='team'] .bot-welcome-agent {
+  flex-direction: row;
+  gap: 0.75rem;
+  padding-inline: 0.75rem;
+}
+.bot-welcome-phone [data-step='team'] .bot-welcome-details {
+  min-width: 0;
+  flex: 1;
+  flex-direction: row;
+  gap: 0.75rem;
+}
+.bot-welcome-phone [data-step='team'] .bot-welcome-details > * {
+  margin-top: 0;
+}
+.bot-welcome-phone [data-step='team'] .bot-welcome-details > :first-child {
+  flex: 1;
+}
+.bot-welcome-phone [data-step='team'] .bot-welcome-details > :empty {
+  display: none;
+}
+/* Too narrow for one line, where it stands goes under its name. */
+@container bot-welcome (max-width: 22.5rem) {
+  .bot-welcome-phone [data-step='team'] .bot-welcome-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+    row-gap: 0;
+    padding-block: 0.5rem;
+  }
+  .bot-welcome-phone [data-step='team'] .bot-welcome-details > :last-child {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+/* Who it thinks with: three equal choices side by side. */
+.bot-welcome-phone .bot-welcome-crew[data-step='thinks'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.bot-welcome-phone [data-step='thinks'] .bot-welcome-agent {
+  height: 100%;
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0.5rem 0.25rem 0.375rem;
+  text-align: center;
+}
+.bot-welcome-phone [data-step='thinks'] .bot-welcome-agent:has([aria-checked='true']) {
+  background: var(--active);
+}
+.bot-welcome-phone [data-step='thinks'] .bot-welcome-details > * {
+  padding-inline: 0;
+}
+.bot-welcome-phone [data-step='thinks'] .bot-welcome-tile {
+  height: 24px;
+  background: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bot-welcome-progress > span {
     transition: none;

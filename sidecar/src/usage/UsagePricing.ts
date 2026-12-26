@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type DatabaseSync, type StatementSync } from 'node:sqlite';
+import { type DatabaseSync } from 'node:sqlite';
 
 import type { UsageEvent, UsageTokenCounts } from './types.js';
 
@@ -96,7 +96,8 @@ export function canonicalModel(model: string, aliases: ReadonlyMap<string, strin
 }
 
 export class UsagePricer {
-  private readonly findPrice: StatementSync;
+  /** Each model's prices, newest first. */
+  private readonly catalog = new Map<string, ModelPrice[]>();
 
   readonly fingerprint: string;
 
@@ -112,11 +113,13 @@ export class UsagePricer {
     this.fingerprint = createHash('sha256')
       .update(JSON.stringify(['canonical-model-rollups-v1', catalog, sortedAliases]))
       .digest('hex');
-    this.findPrice = db.prepare(`
-      SELECT * FROM model_price
-      WHERE model = ? AND effective_from <= ?
-      ORDER BY effective_from DESC LIMIT 1
-    `);
+    // Only this constructor writes the catalog, so pricing an event needs no query.
+    for (const row of catalog) {
+      const price = priceFromRow(row);
+      const prices = this.catalog.get(price.model) ?? [];
+      prices.unshift(price);
+      this.catalog.set(price.model, prices);
+    }
   }
 
   price(event: UsagePricingInput): UsagePriceResult {
@@ -124,9 +127,8 @@ export class UsagePricer {
     const model = canonicalModel(event.model, this.aliases);
     const tierMultiplier = serviceTierMultiplier(model, event.serviceTier, event.tsMs);
     if (tierMultiplier === null) return unknownPrice();
-    const row = this.findPrice.get(model, event.tsMs);
-    if (!row) return unknownPrice();
-    const price = priceFromRow(row);
+    const price = this.catalog.get(model)?.find((listed) => listed.effectiveFrom <= event.tsMs);
+    if (!price) return unknownPrice();
     const longContext =
       price.maxStandardInputTokens !== null &&
       event.inputTokens !== null &&

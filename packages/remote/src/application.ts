@@ -61,6 +61,7 @@ export const REMOTE_DESKTOP_METHODS = [
   'appVersion',
   'getAutomaticDiagnostics',
   'setAutomaticDiagnostics',
+  'getProfileUsage',
   'getUsageAnalytics',
   'setUsageAnalytics',
   'setApiKey',
@@ -96,6 +97,7 @@ export type RemoteDesktopEvent = (typeof REMOTE_DESKTOP_EVENTS)[number];
 export const REMOTE_HOST_METHODS = [
   'getRemoteState',
   'decideRemoteRequest',
+  'editProfile',
   'readPendingNotificationSession',
   'ackNotificationActivate',
 ] as const;

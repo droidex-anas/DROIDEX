@@ -13,6 +13,7 @@ import {
   publicKey,
   randomNonce,
   verifyIdentity,
+  type SendLimits,
 } from '../../packages/remote/src/index';
 import type { ObjectState, RelaySocket } from './runtime';
 
@@ -32,8 +33,6 @@ interface Peer {
   windowAt: number;
   messages: number;
   bytes: number;
-  deliveryId: number;
-  outstanding: { id: number; bytes: number }[];
 }
 
 interface ClaimChallenge {
@@ -56,11 +55,15 @@ const conflict = () => Response.json({ status: 'conflict' }, { status: 409 });
 const missing = () => Response.json({ status: 'not-found' }, { status: 404 });
 const encode = (message: unknown) => JSON.stringify(message);
 const encoder = new TextEncoder();
-const bytes = (message: string) => encoder.encode(message).byteLength;
 const MAX_PROFILE_MUTATION_BYTES = MAX_PROFILE_PAYLOAD_LENGTH * 2 + 4096;
 // Anyone can open a socket, so sockets that are neither the laptop nor an
 // authorized browser share a small pool where a newcomer evicts the oldest.
 const MAX_WAITING_SOCKETS = 16;
+// Per socket and second. Until the laptop approves it, a browser only needs
+// room for its handshake and a code, so a stranger can send next to nothing.
+const HOST_LIMITS: SendLimits = { framesPerSecond: 480, bytesPerSecond: 1_048_576 };
+const BROWSER_LIMITS: SendLimits = { framesPerSecond: 240, bytesPerSecond: 1_048_576 };
+const WAITING_LIMITS: SendLimits = { framesPerSecond: 20, bytesPerSecond: 65_536 };
 
 function isPeerAttachment(value: unknown): value is Peer {
   return (
@@ -73,13 +76,7 @@ function isPeerAttachment(value: unknown): value is Peer {
     typeof value.openedAt === 'number' &&
     typeof value.windowAt === 'number' &&
     typeof value.messages === 'number' &&
-    typeof value.bytes === 'number' &&
-    typeof value.deliveryId === 'number' &&
-    Array.isArray(value.outstanding) &&
-    value.outstanding.every(
-      (item: unknown) =>
-        isRecord(item) && typeof item.id === 'number' && typeof item.bytes === 'number',
-    )
+    typeof value.bytes === 'number'
   );
 }
 
@@ -154,8 +151,6 @@ export class RelayRoom {
         windowAt: now,
         messages: 0,
         bytes: 0,
-        deliveryId: 0,
-        outstanding: [],
       };
       this.state.acceptWebSocket(pair[1]);
       this.peers.set(pair[1], peer);
@@ -169,6 +164,7 @@ export class RelayRoom {
           peerId: peer.id,
           challenge: peer.challenge,
           laptopOnline: this.host() !== undefined,
+          limits: BROWSER_LIMITS,
         }),
       );
       this.host()?.send(encode({ type: 'peer-open', peerId: peer.id }));
@@ -369,11 +365,6 @@ export class RelayRoom {
       this.close(socket, 1009, 'Frame too large');
       return;
     }
-    const frameBytes = bytes(raw);
-    if (frameBytes > MAX_RELAY_FRAME_BYTES) {
-      this.close(socket, 1009, 'Frame too large');
-      return;
-    }
     const now = Date.now();
     if (now - peer.windowAt >= 1000) {
       peer.windowAt = now;
@@ -381,12 +372,12 @@ export class RelayRoom {
       peer.bytes = 0;
     }
     peer.messages++;
-    peer.bytes += frameBytes;
-    if (peer.messages > (peer.host ? 480 : 120) || peer.bytes > (peer.host ? 1_048_576 : 262_144)) {
+    peer.bytes += raw.length;
+    const limits = peer.host ? HOST_LIMITS : peer.authorized ? BROWSER_LIMITS : WAITING_LIMITS;
+    if (peer.messages > limits.framesPerSecond || peer.bytes > limits.bytesPerSecond) {
       this.close(socket, 1008, 'Rate limit');
       return;
     }
-    socket.serializeAttachment(peer);
     try {
       const message: unknown = JSON.parse(raw);
       if (!isRecord(message)) {
@@ -441,10 +432,8 @@ export class RelayRoom {
     peer: Peer,
     message: Record<string, unknown>,
   ): boolean {
-    if (message.type === 'received') {
-      this.acceptReceipt(socket, peer, message.deliveryId);
-      return true;
-    }
+    // Older laptops and pages acknowledge to the relay as well as to each other.
+    if (message.type === 'received') return true;
     if (!peer.host) return false;
     const target = this.findPeer(message.peerId);
     if (message.type === 'disconnect-peer') {
@@ -460,20 +449,6 @@ export class RelayRoom {
       return true;
     }
     return false;
-  }
-
-  private acceptReceipt(socket: RelaySocket, peer: Peer, deliveryId: unknown): void {
-    if (
-      typeof deliveryId !== 'number' ||
-      !Number.isSafeInteger(deliveryId) ||
-      deliveryId <= 0 ||
-      deliveryId > peer.deliveryId
-    ) {
-      this.close(socket, 1008, 'Invalid receipt');
-      return;
-    }
-    peer.outstanding = peer.outstanding.filter((item) => item.id > deliveryId);
-    socket.serializeAttachment(peer);
   }
 
   private async authenticateHost(
@@ -526,35 +501,17 @@ export class RelayRoom {
       this.close(socket, 1008, 'Invalid target');
       return;
     }
-    this.forward(socket, target, targetPeer, message.payload, peer.host ? undefined : peer.id);
-  }
-
-  private forward(
-    source: RelaySocket,
-    socket: RelaySocket,
-    peer: Peer,
-    payload: unknown,
-    peerId: string | undefined,
-  ): void {
-    const deliveryId = peer.deliveryId + 1;
-    const frame = encode({ type: 'forward', peerId, deliveryId, payload });
-    const length = bytes(frame);
-    if (length > MAX_RELAY_FRAME_BYTES) {
-      this.close(source, 1009, 'Frame too large');
+    // The two ends pace each other end to end, so a frame passes straight through.
+    const frame = encode({
+      type: 'forward',
+      peerId: peer.host ? undefined : peer.id,
+      payload: message.payload,
+    });
+    if (encoder.encode(frame).byteLength > MAX_RELAY_FRAME_BYTES) {
+      this.close(socket, 1009, 'Frame too large');
       return;
     }
-    if (
-      peer.outstanding.length >= 16 ||
-      peer.outstanding.reduce((sum, item) => sum + item.bytes, length) > 262_144
-    ) {
-      // Browser bursts must never disconnect the laptop's shared relay socket.
-      this.close(peer.host ? source : socket, 1013, 'Receiver too slow');
-      return;
-    }
-    peer.deliveryId = deliveryId;
-    peer.outstanding.push({ id: deliveryId, bytes: length });
-    socket.serializeAttachment(peer);
-    socket.send(frame);
+    target.send(frame);
   }
 
   private host(): RelaySocket | undefined {

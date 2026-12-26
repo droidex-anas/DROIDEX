@@ -21,13 +21,14 @@ export function Welcome({ handle, error }: { handle: string; error: string }) {
     line =
       'This app pairs once, separately from your browser. On your laptop, open Settings → Remote, copy the pairing link and paste it below.';
   return (
-    <GateLayout handle={handle || undefined} step={0}>
+    <GateLayout handle={handle || undefined} scene="pair">
       <GateScreen
         title={handle ? `Pair this browser with @${handle}` : 'Your laptop, from here'}
         line={line}
       >
         <form
           noValidate
+          className="text-left"
           onSubmit={(event: SyntheticEvent<HTMLFormElement>) => {
             event.preventDefault();
             const input = new FormData(event.currentTarget).get('address');
