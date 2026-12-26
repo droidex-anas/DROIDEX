@@ -22,8 +22,7 @@ export type TranscriptReachAction =
   | { type: 'beginRange' }
   | { type: 'cancelRange' }
   | { type: 'selectRangeRow'; itemKey: string }
-  | { type: 'setRangeBound'; bound: 'start' | 'end'; itemKey: string }
-  | { type: 'resetConversation' };
+  | { type: 'setRangeBound'; bound: 'start' | 'end'; itemKey: string };
 
 export const INITIAL_TRANSCRIPT_REACH_STATE: TranscriptReachState = {
   open: false,
@@ -68,17 +67,7 @@ export function transcriptReachReducer(
       return action.bound === 'start'
         ? { ...state, rangeSelecting: true, rangeStartKey: action.itemKey }
         : { ...state, rangeSelecting: true, rangeEndKey: action.itemKey };
-    case 'resetConversation':
-      return { ...INITIAL_TRANSCRIPT_REACH_STATE };
   }
-}
-
-export function orderedRangeKeys(
-  startKey: string | null,
-  endKey: string | null,
-): { fromKey: string; toKey: string } | null {
-  if (!startKey || !endKey) return null;
-  return { fromKey: startKey, toKey: endKey };
 }
 
 function applyMatches(
