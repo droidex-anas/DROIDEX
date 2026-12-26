@@ -35,6 +35,10 @@ export interface McpServerInfo {
   requiresAuth?: boolean;
   /** The rest is set only in an overview: a listing of every harness's servers. */
   owner?: McpServerOwner;
+  /** The defining project, when a switch is local to a project. */
+  project?: string;
+  /** Equal only for verified matching connections within this catalog. */
+  connectionId?: number;
   /** What to call it, where its name also says the plugin or account it is from. */
   label?: string;
   /** Where the server is defined: a settings file, a plugin or a connector. */
@@ -48,8 +52,8 @@ export interface McpServerInfo {
   fixed?: string;
 }
 
-/** DROIDEX itself, or the harness whose own settings define the server. */
-export type McpServerOwner = 'droidex' | ProviderKind;
+/** Built in, shared from Droid settings, or native to a harness. */
+export type McpServerOwner = 'droidex' | 'shared' | ProviderKind;
 
 /** One server in one harness's chats. */
 export interface McpServerLoad {
@@ -76,6 +80,8 @@ export interface McpServerGroup {
 
 /** A server in one harness's chats, as a switch names it. */
 export interface McpSwitchTarget {
+  owner: McpServerOwner;
+  project?: string;
   harness: ProviderKind;
   name: string;
   plugin?: string;
@@ -156,5 +162,7 @@ export type McpServerEvent =
       groups?: McpServerGroup[];
       /** Open chats still running with the servers as they were before a switch changed. */
       chatsBehind?: number;
+      /** How many of those chats are already scheduled to reopen. */
+      chatsPendingRestart?: number;
     }
   | { type: 'mcp.error'; requestId: string; message: string };

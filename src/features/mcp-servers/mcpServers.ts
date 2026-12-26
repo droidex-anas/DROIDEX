@@ -21,16 +21,10 @@ export const OWN_SERVERS: Partial<Record<string, { label: string; about: string 
   'droidex-bot': { label: 'Bot', about: '' },
 };
 
-export const isOwn = (server: McpServerInfo) => OWN_SERVERS[server.name] !== undefined;
+export const isOwn = (server: McpServerInfo) => server.owner === 'droidex';
 
-export const serverLabel = ({ name, label }: McpServerInfo) =>
-  OWN_SERVERS[name]?.label ?? label ?? name;
-
-// Each harness names the same server its own way, so they are matched by label.
-const sameServerKey = (server: McpServerInfo) =>
-  serverLabel(server)
-    .toLowerCase()
-    .replace(/[\s_-]+/g, '-');
+export const serverLabel = (server: McpServerInfo) =>
+  (isOwn(server) ? OWN_SERVERS[server.name]?.label : undefined) ?? server.label ?? server.name;
 
 interface SwitchedLoad extends McpServerLoad {
   server: McpServerInfo;
@@ -41,16 +35,22 @@ export function everywhere(
   servers: readonly McpServerInfo[],
   server: McpServerInfo,
 ): SwitchedLoad[] {
-  const key = sameServerKey(server);
   return servers
-    .filter((other) => other === server || sameServerKey(other) === key)
+    .filter(
+      (other) =>
+        other === server ||
+        (server.connectionId !== undefined && other.connectionId === server.connectionId),
+    )
     .flatMap((other) => (other.loads ?? []).map((load) => ({ ...load, server: other })));
 }
 
 export const switchTarget = (
-  { name, plugin }: McpServerInfo,
+  { name, plugin, owner, project }: McpServerInfo,
   harness: ProviderKind,
-): McpSwitchTarget => ({ harness, name, ...(plugin ? { plugin } : {}) });
+): McpSwitchTarget => {
+  if (!owner) throw new Error('Missing MCP server owner.');
+  return { owner, harness, name, ...(project ? { project } : {}), ...(plugin ? { plugin } : {}) };
+};
 
 /** What the servers add to a harness's new chats now, and with nothing switched off. */
 export interface StartTokens {
@@ -58,16 +58,18 @@ export interface StartTokens {
   before: number;
   /** False when a server that is on has a size the harness does not give. */
   isComplete: boolean;
+  isBaselineComplete: boolean;
 }
 
 export function startTokens(servers: readonly McpServerInfo[], harness: ProviderKind): StartTokens {
-  const total: StartTokens = { now: 0, before: 0, isComplete: true };
+  const total: StartTokens = { now: 0, before: 0, isComplete: true, isBaselineComplete: true };
   for (const server of servers)
     for (const load of server.loads ?? []) {
-      if (load.harness !== harness) continue;
+      if (load.harness !== harness || server.status === 'disabled') continue;
       if (load.startTokens === undefined) {
         // One that is not connected adds nothing there is a size for.
         const isLoaded = server.status === 'connected' || server.status === 'unchecked';
+        if (isLoaded) total.isBaselineComplete = false;
         if (load.enabled && isLoaded) total.isComplete = false;
         continue;
       }
@@ -106,7 +108,7 @@ export function serverSections(
   groups: readonly McpServerGroup[],
 ): ServerSection[] {
   const owned = groups.find(({ owner }) => owner === 'droidex');
-  const shared = servers.filter((server) => server.owner === 'droidex' && !isOwn(server));
+  const shared = servers.filter((server) => server.owner === 'shared');
   const sections: ServerSection[] = [
     {
       id: 'droidex',

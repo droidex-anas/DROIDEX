@@ -5,6 +5,11 @@ import type { McpServerStatus, McpServerType } from '@droidex/protocol';
 export interface ListedMcpServer {
   /** As the harness names it, which is how it is switched off. */
   name: string;
+  project?: string;
+  /** Also supplied by DROIDEX to every harness taking shared servers. */
+  shared?: boolean;
+  /** Private equality key. Never included in a catalog or written to disk. */
+  connection?: string;
   /** What to call it, where the name also says the plugin or account it is from. */
   label?: string;
   plugin?: string;
@@ -41,15 +46,18 @@ export interface HarnessMcp {
    * The servers its chats load by themselves in this folder. It only reads, and
    * gives undefined when the harness is not installed.
    */
-  list: (cwd: string, signal: AbortSignal) => Promise<ListedMcpServer[] | undefined>;
+  list: (
+    cwd: string | undefined,
+    signal: AbortSignal,
+  ) => ListedMcpServer[] | undefined | Promise<ListedMcpServer[] | undefined>;
   /** What a chat is sent of a server before the model asks for its tools. */
   sentAtStart: (server: ListedMcpServer, about: string) => string;
   /** Its chats get the servers of Droid's settings. */
   takesShared: boolean;
   /** What to know about how it loads its servers. */
   note?: string;
-  /** What switching one of DROIDEX's own servers does differently in its chats. */
-  ownNote?: string;
+  /** The harness restores its original in-app tool declarations on resume. */
+  ownNewChatsOnly?: boolean;
 }
 
 /** For a harness that names a server on one line, with what the server says of itself. */
@@ -60,31 +68,13 @@ export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 
 export function addressOf(url: string | undefined): string | undefined {
   if (!url || !URL.canParse(url)) return undefined;
-  const { origin, pathname } = new URL(url);
+  const { protocol, origin, pathname } = new URL(url);
+  if (protocol !== 'http:' && protocol !== 'https:') return undefined;
   return `${origin}${pathname}`;
 }
 
 export const homeRelative = (path: string) =>
   path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path;
-
-const SETTLE_POLL_MS = 300;
-const SETTLE_LIMIT_MS = 15_000;
-
-/** Reads until every server has connected or failed, or gives what there is by the limit. */
-export async function readSettled<T>(
-  read: () => Promise<T>,
-  isSettled: (value: T) => boolean,
-  signal: AbortSignal,
-  limitMs = SETTLE_LIMIT_MS,
-): Promise<T> {
-  const limit = Date.now() + limitMs;
-  for (;;) {
-    const value = await read();
-    if (isSettled(value) || Date.now() >= limit) return value;
-    await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
-    signal.throwIfAborted();
-  }
-}
 
 /** Tools written out in full, as a harness that defers none of them sends them. */
 export const definitionsOf = (

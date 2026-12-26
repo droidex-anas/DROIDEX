@@ -16,7 +16,11 @@ import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 const OWN = ['droidex-canvas', 'droidex-project', 'droidex-sessions'];
 
 test('a server of its own that is switched off is closed and left out, except where the chat needs it', async () => {
-  const targets = OWN.map((name) => ({ harness: 'claude' as const, name }));
+  const targets = OWN.map((name) => ({
+    owner: 'droidex' as const,
+    harness: 'claude' as const,
+    name,
+  }));
   await mcpSwitches.set(targets, false);
   const start = async (
     kind: ProviderKind,
@@ -67,19 +71,27 @@ test('a server of its own that is switched off is closed and left out, except wh
 
 test('Codex is told to leave out a server, a plugin server and the ChatGPT apps', async () => {
   const targets = [
-    { harness: 'codex' as const, name: 'github' },
-    { harness: 'codex' as const, name: 'removed-since' },
-    { harness: 'codex' as const, name: 'playwright', plugin: 'playwright@market' },
-    { harness: 'codex' as const, name: 'codex_apps' },
+    { owner: 'codex' as const, harness: 'codex' as const, name: 'droidex-custom' },
+    { owner: 'codex' as const, harness: 'codex' as const, name: 'removed-since' },
+    {
+      owner: 'codex' as const,
+      harness: 'codex' as const,
+      name: 'playwright',
+      plugin: 'playwright@market',
+    },
+    { owner: 'codex' as const, harness: 'codex' as const, name: 'codex_apps' },
   ];
   await mcpSwitches.set(targets, false);
   try {
     // An override for a server Codex does not have would make a broken entry of it.
     assert.deepEqual(
-      outsideServersOff({ mcp_servers: { github: {} }, plugins: { 'playwright@market': {} } }),
+      outsideServersOff({
+        mcp_servers: { 'droidex-custom': {} },
+        plugins: { 'playwright@market': {} },
+      }),
       {
         config: {
-          'mcp_servers.github.enabled': false,
+          'mcp_servers.droidex-custom.enabled': false,
           plugins: { 'playwright@market': { mcp_servers: { playwright: { enabled: false } } } },
           'features.apps': false,
         },
@@ -92,14 +104,24 @@ test('Codex is told to leave out a server, a plugin server and the ChatGPT apps'
 
 test("Droid and Devin read what is off from files of DROIDEX's own, never the user's", async () => {
   const config = mkdtempSync(join(tmpdir(), 'droidex-mcp-off-'));
+  mkdirSync(join(config, '.factory'));
+  writeFileSync(
+    join(config, '.factory', 'mcp.json'),
+    JSON.stringify({ mcpServers: { linear: { command: 'linear' } } }),
+  );
   const userFile = join(config, 'devin', 'mcp_config.json');
   const userServers = JSON.stringify({ mcpServers: { linear: { url: 'https://mcp.linear.app' } } });
   mkdirSync(join(config, 'devin'));
   writeFileSync(userFile, userServers);
-  const targets = (['droid', 'devin'] as const).map((harness) => ({ harness, name: 'linear' }));
+  const targets = (['droid', 'devin'] as const).map((harness) => ({
+    owner: harness === 'droid' ? ('shared' as const) : harness,
+    ...(harness === 'droid' ? { project: config } : {}),
+    harness,
+    name: 'linear',
+  }));
   await mcpSwitches.set(targets, false);
   try {
-    const droid = JSON.parse(readFileSync(droidMcpOffSettings() ?? '', 'utf8'));
+    const droid = JSON.parse(readFileSync(droidMcpOffSettings(config) ?? '', 'utf8'));
     assert.equal(droid.mcp.mcpServers.linear.disabled, true);
 
     const { env } = devinMcpOff({ XDG_CONFIG_HOME: config });

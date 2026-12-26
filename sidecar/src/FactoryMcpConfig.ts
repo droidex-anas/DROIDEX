@@ -18,7 +18,11 @@ const FactoryServerConfigSchema = CommonConfigSchema.extend({
   command: z.string().min(1).optional(),
   args: z.array(z.string()).optional(),
   env: z.record(z.string()).optional(),
-  url: z.string().url().optional(),
+  url: z
+    .string()
+    .url()
+    .regex(/^https?:\/\//i, 'Use an HTTP or HTTPS URL.')
+    .optional(),
   headers: z.record(z.string()).optional(),
 }).passthrough();
 
@@ -31,6 +35,7 @@ type FactoryServerConfig = z.infer<typeof FactoryServerConfigSchema>;
 /** A server DROIDEX adds to a chat from Droid's settings, and the file that defines it. */
 interface FactoryMcpServer {
   config: McpServerConfig;
+  project?: string;
   path: string;
 }
 
@@ -60,10 +65,11 @@ export function readFactoryMcpServers(
 ): { servers: FactoryMcpServer[]; problems: FactoryMcpProblem[] } {
   const problems: FactoryMcpProblem[] = [];
   const effective = new Map<string, { config: FactoryServerConfig; path: string }>();
-  const files = [...(cwd ? projectConfigDirs(cwd) : []), userHome].map((dir) =>
-    path.join(dir, '.factory', 'mcp.json'),
-  );
-  const userFile = files[files.length - 1];
+  const userFile = path.join(userHome, '.factory', 'mcp.json');
+  const files = (cwd ? projectConfigDirs(cwd) : [])
+    .map((dir) => path.join(dir, '.factory', 'mcp.json'))
+    .filter((file) => file !== userFile);
+  files.push(userFile);
   for (const file of files) {
     for (const [name, config] of readConfig(file, problems)) {
       const inherited = file === userFile ? effective.get(name) : undefined;
@@ -80,7 +86,11 @@ export function readFactoryMcpServers(
   for (const [name, { config, path: file }] of effective) {
     if (config.disabled) continue;
     try {
-      servers.push({ config: toRuntimeConfig(name, config), path: file });
+      servers.push({
+        config: toRuntimeConfig(name, config),
+        path: file,
+        ...(file === userFile ? {} : { project: path.dirname(path.dirname(file)) }),
+      });
     } catch (error) {
       problems.push({ name, path: file, message: errMsg(error) });
     }

@@ -1,6 +1,7 @@
 import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { BOT_AGENT_SERVERS, BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.js';
 import { childEnv } from '../../childEnv.js';
+import { openCodeServers } from './opencodeMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
@@ -119,12 +120,17 @@ function v1Permissions(rules: Rule[], inherited: unknown) {
  * 1.x merges a lone flag into the entry it knows. Later versions ignore an
  * incomplete entry, so there a whole one takes its place.
  */
-function serversOff(inherited: unknown, v1: boolean): JsonObject {
+function serversOff(
+  inherited: unknown,
+  v1: boolean,
+  env: NodeJS.ProcessEnv,
+  cwd?: string,
+): JsonObject {
   const servers: JsonObject = isJsonObject(inherited) ? { ...inherited } : {};
   const names = [
     OUTSIDE_SECRETS_SERVER,
     OUTSIDE_CHATS_SERVER,
-    ...mcpSwitches.offFor('opencode').map(({ name }) => name),
+    ...mcpSwitches.offFor('opencode', () => openCodeServers(cwd, env)).map(({ name }) => name),
   ];
   for (const name of names) {
     const known = servers[name];
@@ -141,8 +147,7 @@ export function openCodeEnvironment(
   policy: OpenCodePolicy = 'session',
   extraEnv?: Readonly<Record<string, string>>,
   version?: string,
-  /** Takes the place of OpenCode's own instructions. */
-  instructions?: string,
+  { instructions, cwd }: { instructions?: string; cwd?: string } = {},
 ): Record<string, string> {
   const inherited = childEnv(base);
   const existingContent = parseJsonObject(inherited.OPENCODE_CONFIG_CONTENT);
@@ -154,7 +159,11 @@ export function openCodeEnvironment(
   config.default_agent = 'build';
   const rules = policies[policy];
   const v1 = /^[01]\.\d+\.\d+/.test(version ?? '');
-  config.mcp = serversOff(config.mcp, v1);
+  const mcp = config.mcp;
+  config.mcp =
+    !v1 && isJsonObject(mcp) && isJsonObject(mcp.servers)
+      ? { ...mcp, servers: serversOff(mcp.servers, v1, inherited, cwd) }
+      : serversOff(mcp, v1, inherited, cwd);
   const agentKey = v1 ? 'agent' : 'agents';
   if (v1) {
     delete config.permissions;

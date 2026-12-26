@@ -2,8 +2,23 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { ProviderKind } from '@droidex/protocol';
+import { readFactoryMcpServers } from '../../FactoryMcpConfig.js';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
+
+export function sharedServersOff(kind: ProviderKind, cwd: string | undefined): Set<string> {
+  const off = mcpSwitches.sharedOff(kind);
+  if (!off.length) return new Set();
+  const { servers } = readFactoryMcpServers(cwd);
+  return new Set(
+    servers
+      .filter(({ config, project }) =>
+        off.some((entry) => entry.name === config.name && entry.project === project),
+      )
+      .map(({ config }) => config.name),
+  );
+}
 
 /**
  * A settings file for one Droid session that turns off the servers switched off
@@ -11,8 +26,8 @@ import { mcpSwitches } from '../../mcpSwitches.js';
  * settings and writes to neither. The file is named by its content, so a running
  * session's never changes under it.
  */
-export function droidMcpOffSettings(): string | undefined {
-  const names = mcpSwitches.offFor('droid').map(({ name }) => name);
+export function droidMcpOffSettings(cwd?: string): string | undefined {
+  const names = [...sharedServersOff('droid', cwd)];
   if (names.length === 0) return undefined;
   // Droid takes only a complete entry, so each names a command that never runs.
   const off = { type: 'stdio', command: 'true', args: [], disabled: true };

@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { McpServerInfo } from '@droidex/protocol';
-import { startTokens, tokenCount } from '../features/mcp-servers/mcpServers.js';
+import { everywhere, startTokens, tokenCount } from '../features/mcp-servers/mcpServers.js';
 import { McpServersSection } from './McpServersSettings.js';
 
 const base = { source: 'user', isManaged: false, status: 'connected' } as const;
@@ -45,6 +45,7 @@ function render(overrides: Partial<Parameters<typeof McpServersSection>[0]> = {}
         { owner: 'opencode', state: 'missing' },
       ],
       chatsBehind: 0,
+      chatsPendingRestart: 0,
       isLoading: false,
       isMutating: false,
       isRestarting: false,
@@ -76,13 +77,45 @@ test('a server no chat can go without has its reason and no switch', () => {
 });
 
 test('open chats with their old servers can be restarted', () => {
-  assert.doesNotMatch(render(), /Restart/);
+  assert.doesNotMatch(render({ isRestarting: true }), /restart/i);
+  assert.match(render({ chatsBehind: 1, chatsPendingRestart: 1 }), /restart when you send/);
   assert.match(render({ chatsBehind: 2 }), /2 open chats still have their old servers/);
 });
 
 test('a total leaves out what is off and marks what it cannot count', () => {
-  assert.deepEqual(startTokens(servers, 'claude'), { now: 904, before: 1308, isComplete: true });
+  assert.deepEqual(startTokens(servers, 'claude'), {
+    now: 904,
+    before: 1308,
+    isComplete: true,
+    isBaselineComplete: true,
+  });
   const unsized: McpServerInfo = { ...github, loads: [{ harness: 'claude', enabled: true }] };
   const { now, isComplete } = startTokens([unsized, canvas], 'claude');
   assert.equal(tokenCount(now, { isComplete }), '≈ 0+');
+});
+
+test('everywhere includes only verified connections even when labels collide', () => {
+  const one = { ...github, connectionId: 0 };
+  const alias = { ...one, name: 'work', loads: [{ harness: 'codex' as const, enabled: true }] };
+  const other = { ...one, connectionId: 1 };
+  assert.deepEqual(
+    everywhere([one, other, github, alias], one).map((place) => place.server.name),
+    ['github', 'work'],
+  );
+  assert.deepEqual(
+    everywhere([one, other, github, alias], github).map((place) => place.server),
+    [github],
+  );
+});
+
+test('the baseline excludes native disables and stays partial for an unknown switched-off cost', () => {
+  const disabled = { ...github, status: 'disabled' as const };
+  const off = { ...github, loads: [{ harness: 'claude' as const, enabled: false }] };
+  assert.deepEqual(startTokens([disabled, off, canvas], 'claude'), {
+    now: 0,
+    before: 404,
+    isComplete: true,
+    isBaselineComplete: false,
+  });
+  assert.match(render({ servers: [disabled, off, canvas] }), /was ≈ 404\+/);
 });

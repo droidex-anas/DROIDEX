@@ -64,14 +64,13 @@ async function initialize(client: AppServerClient): Promise<InitializeResponse> 
 }
 
 // A process for one read, which the signal ends.
-export async function withClient<T>(
+async function withClient<T>(
   signal: AbortSignal,
   use: (client: AppServerClient) => Promise<T>,
-  cwd = tmpdir(),
 ): Promise<T> {
   const executable = requireCodexExecutable();
   signal.throwIfAborted();
-  const client = new AppServerClient(executable, cwd);
+  const client = new AppServerClient(executable, tmpdir());
   const stop = () => {
     void client.close();
   };
@@ -120,7 +119,7 @@ export class CodexProvider implements Provider {
       const response = await client.request<{ thread: { id: string } }>('thread/fork', {
         threadId: resumeId,
         excludeTurns: true,
-        ...outsideServersOff(config),
+        ...outsideServersOff(config, false, cwd ?? tmpdir()),
         ...(forkPointId ? { lastTurnId: forkPointId } : {}),
       });
       const providerSessionId = randomUUID();

@@ -5,7 +5,7 @@ import { mcpSwitches } from '../../mcpSwitches.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
 test("DROIDEX's OpenCode chats never connect to servers switched off or the ones outside agents reach it through", async () => {
-  await mcpSwitches.set([{ harness: 'opencode', name: 'tracker' }], false);
+  await mcpSwitches.set([{ owner: 'opencode', harness: 'opencode', name: 'tracker' }], false);
   const userConfig = {
     mcp: {
       'droidex-chats': { type: 'remote', url: 'http://127.0.0.1:1/sessions' },
@@ -39,7 +39,16 @@ test("DROIDEX's OpenCode chats never connect to servers switched off or the ones
           },
     );
   }
-  await mcpSwitches.set([{ harness: 'opencode', name: 'tracker' }], true);
+  const nested = openCodeEnvironment(
+    {
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: { servers: userConfig.mcp } }),
+    },
+    'session',
+    undefined,
+    '2.5.1',
+  );
+  assert.deepEqual(JSON.parse(nested.OPENCODE_CONFIG_CONTENT).mcp.servers.tracker, whole);
+  await mcpSwitches.set([{ owner: 'opencode', harness: 'opencode', name: 'tracker' }], true);
 });
 
 test('only OpenCode 1.x uses singular permission and agent keys', () => {

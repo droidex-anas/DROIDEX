@@ -28,6 +28,7 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
+import { claudeServers } from './claudeMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import {
@@ -64,7 +65,7 @@ export function sessionOptions(
     settings: {
       ultracode: input.ultracode ?? false,
       fastMode: input.fastMode ?? false,
-      deniedMcpServers: deniedServers(input.mcpServers),
+      deniedMcpServers: deniedServers(input.mcpServers, input.cwd),
     },
     ...(input.resumeId && !input.resumeUnsaved
       ? { resume: input.resumeId }
@@ -158,6 +159,7 @@ export function sessionOptions(
  */
 function deniedServers(
   given: ClaudeSessionInput['mcpServers'],
+  cwd: string,
 ): NonNullable<Settings['deniedMcpServers']> {
   const isGiven = (url: string) =>
     Object.values(given).some((server) => 'url' in server && server.url.startsWith(url));
@@ -165,9 +167,9 @@ function deniedServers(
     { serverName: OUTSIDE_SECRETS_SERVER },
     { serverName: OUTSIDE_CHATS_SERVER },
     ...mcpSwitches
-      .offFor('claude')
+      .offFor('claude', () => claudeServers(cwd))
       .flatMap(({ name, url }) => [
-        { serverName: name },
+        ...(Object.hasOwn(given, name) ? [] : [{ serverName: name }]),
         ...(url && !isGiven(url) ? [{ serverUrl: `${url}*` }] : []),
       ]),
   ];

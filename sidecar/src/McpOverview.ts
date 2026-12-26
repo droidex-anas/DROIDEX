@@ -1,5 +1,3 @@
-import { tmpdir } from 'node:os';
-import type { McpServerConfig } from '@factory/droid-sdk';
 import {
   OUTSIDE_CHATS_SERVER,
   OUTSIDE_SECRETS_SERVER,
@@ -18,9 +16,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import { BOT_MCP_SERVER_NAME } from './bot/botMcpServer.js';
 import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
-import type { FactorySession } from './DroidRuntime.js';
 import { errMsg } from './errors.js';
-import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
 import { mcpSwitches, type SwitchedOffServer } from './mcpSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
@@ -30,16 +26,12 @@ import {
   addressOf,
   definitionsOf,
   estimateTokens,
-  homeRelative,
   type HarnessMcp,
   type ListedMcpServer,
 } from './providers/mcpListing.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 
 const HARNESS_LIMIT_MS = 45_000;
-
-/** The harness whose settings hold the servers DROIDEX hands to the others. */
-const SHARED_OWNER = 'droid';
 
 /** A server as it was found, before the switches say which chats get it. */
 interface FoundServer {
@@ -50,11 +42,7 @@ interface FoundServer {
   fixed?: string;
 }
 
-/**
- * Every MCP server DROIDEX's chats load, harness by harness. Each harness is
- * asked itself, in a session that is never prompted, and its settings are only
- * read. The answers are kept until the page asks for fresh ones.
- */
+/** Settings reads configuration and local tool definitions without opening a chat. */
 export class McpOverview {
   private found = new Map<McpServerOwner, FoundServer[]>();
   private groups = new Map<McpServerOwner, McpServerGroup>();
@@ -63,10 +51,7 @@ export class McpOverview {
   private run = 0;
   private harnesses?: Harnesses;
 
-  constructor(
-    private readonly openDroid: (cwd?: string) => Promise<FactorySession>,
-    private readonly emit: (event: ServerEvent) => void,
-  ) {}
+  constructor(private readonly emit: (event: ServerEvent) => void) {}
 
   async list(requestId: string, cwd: string | undefined, refresh = false): Promise<void> {
     this.requestId = requestId;
@@ -85,41 +70,64 @@ export class McpOverview {
       ]),
     );
     this.publish();
-    const harnesses = (this.harnesses ??= await mcpHarnesses(this.openDroid));
-    await Promise.all(
-      PROVIDER_KINDS.map((kind) =>
-        kind === SHARED_OWNER
-          ? this.listShared(run, harnesses)
-          : this.listOne(run, kind, harnesses[kind], (listed) => listed),
-      ),
-    );
+    const harnesses = (this.harnesses ??= await mcpHarnesses());
+    if (this.run !== run) return;
+    await Promise.all([
+      ownServers(cwd, harnesses).then((servers) => {
+        this.settle(run, { owner: 'droidex', state: 'ready' }, servers);
+      }),
+      ...PROVIDER_KINDS.map((kind) => this.listOne(run, kind, harnesses)),
+    ]);
   }
 
-  /** Lists again only what adding, removing or signing in to a server can change. */
-  async listSharedAgain(requestId: string, cwd: string | undefined): Promise<void> {
-    if (this.cwd !== cwd || !this.harnesses) {
-      await this.list(requestId, cwd);
-      return;
-    }
-    this.requestId = requestId;
-    await this.listShared(this.run, this.harnesses);
-  }
-
-  /** The addresses the page never sees, for the switch that needs one. */
-  withAddresses(targets: readonly McpSwitchTarget[]): SwitchedOffServer[] {
+  /** Resolve private addresses only from the definition the user selected. */
+  withAddresses(targets: readonly McpSwitchTarget[], cwd: string | undefined): SwitchedOffServer[] {
+    const rows = [...this.found.values()].flat();
     return targets.map((target) => {
-      const { harness, name, plugin } = target;
-      const url = this.found
-        .get(harness)
-        ?.find(({ server }) => server.name === name && server.plugin === plugin)?.server.url;
-      return { harness, name, ...(plugin ? { plugin } : {}), ...(url ? { url } : {}) };
+      const { owner, harness, name, plugin, project } = target;
+      const row = rows.find(
+        (row) =>
+          row.owner === owner &&
+          row.server.name === name &&
+          row.server.plugin === plugin &&
+          row.server.project === project &&
+          row.loads.some((load) => load.harness === harness),
+      );
+      if (
+        cwd !== this.cwd ||
+        !row ||
+        row.fixed ||
+        row.server.fixed ||
+        row.server.status === 'disabled'
+      )
+        throw new Error('This server changed. Refresh MCP servers and try again.');
+      const url = addressOf(row.server.url);
+      const newChatsOnly = owner === 'droidex' && this.harnesses?.[harness].ownNewChatsOnly;
+      return {
+        owner,
+        harness,
+        name,
+        ...(newChatsOnly ? { newChatsOnly } : {}),
+        ...(project ? { project } : {}),
+        ...(plugin ? { plugin } : {}),
+        ...(url ? { url } : {}),
+      };
     });
   }
 
-  publish(requestId = this.requestId): void {
-    this.requestId = requestId;
+  private publish(): void {
+    const { requestId } = this;
+    const connections = new Map<string, number>();
     const servers = [...this.groups.keys()].flatMap((owner) =>
-      (this.found.get(owner) ?? []).map(serverInfo),
+      (this.found.get(owner) ?? []).map((row) => {
+        const info = serverInfo(row);
+        const key = row.server.connection;
+        if (key) {
+          if (!connections.has(key)) connections.set(key, connections.size);
+          info.connectionId = connections.get(key);
+        }
+        return info;
+      }),
     );
     const count = (status: McpServerInfo['status']) =>
       servers.filter((server) => server.status === status).length;
@@ -137,26 +145,26 @@ export class McpOverview {
         disabled: count('disabled'),
       },
       groups: [...this.groups.values()],
-      chatsBehind: mcpSwitches.chats?.behind() ?? 0,
+      ...mcpSwitches.chats?.behind(),
     });
   }
 
-  private async listOne(
-    run: number,
-    owner: ProviderKind,
-    { list, note }: HarnessMcp,
-    ownOnly: (listed: ListedMcpServer[]) => ListedMcpServer[],
-  ): Promise<void> {
+  private async listOne(run: number, owner: ProviderKind, harnesses: Harnesses): Promise<void> {
+    const { list, note } = harnesses[owner];
     let group: McpServerGroup;
     let servers: FoundServer[] = [];
     const signal = AbortSignal.timeout(HARNESS_LIMIT_MS);
     try {
-      const listed = await list(this.cwd ?? tmpdir(), signal);
+      const listed = await list(this.cwd, signal);
       group = { owner, state: listed ? 'ready' : 'missing', ...(note ? { note } : {}) };
-      servers = ownOnly((listed ?? []).filter(isChatServer)).map((server) => ({
-        owner,
+      servers = (listed ?? []).filter(isChatServer).map((server) => ({
+        owner: server.shared ? 'shared' : owner,
         server,
-        loads: [{ harness: owner, startTokens: server.startTokens, measured: server.measured }],
+        loads: server.shared
+          ? PROVIDER_KINDS.filter((kind) => harnesses[kind].takesShared).map((harness) => ({
+              harness,
+            }))
+          : [{ harness: owner, startTokens: server.startTokens, measured: server.measured }],
       }));
     } catch (error) {
       group = {
@@ -166,28 +174,6 @@ export class McpOverview {
       };
     }
     this.settle(run, group, servers);
-  }
-
-  // The settings of one harness feed two groups: the servers several harnesses
-  // get, and the ones only its own chats load. The files alone are enough for
-  // the first, so it stays listed while that harness cannot be asked.
-  private async listShared(run: number, harnesses: Harnesses): Promise<void> {
-    const files = readFactoryMcpServers(this.cwd);
-    const own = ownServers(this.cwd, harnesses);
-    let listed: ListedMcpServer[] = [];
-    const asked = this.listOne(run, SHARED_OWNER, harnesses[SHARED_OWNER], (servers) => {
-      listed = servers;
-      return servers.filter(({ name }) => !isShared(files, name));
-    });
-    const settle = async (state: McpServerGroup['state']) => {
-      this.settle(run, { owner: 'droidex', state }, [
-        ...(await own),
-        ...sharedServers(files, listed, harnesses),
-      ]);
-    };
-    await settle('loading');
-    await asked;
-    await settle('ready');
   }
 
   private settle(run: number, group: McpServerGroup, servers: FoundServer[]): void {
@@ -202,63 +188,6 @@ export class McpOverview {
 // Through these an agent outside DROIDEX reaches it, so no chat is given them.
 const OUTSIDE = new Set([OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName));
 const isChatServer = ({ name }: { name: string }) => !OUTSIDE.has(normalizeMcpServerName(name));
-
-type FactoryFiles = ReturnType<typeof readFactoryMcpServers>;
-
-const isShared = ({ servers, problems }: FactoryFiles, name: string) =>
-  servers.some(({ config }) => config.name === name) ||
-  problems.some((problem) => problem.name === name);
-
-function sharedServers(
-  files: FactoryFiles,
-  listed: readonly ListedMcpServer[],
-  harnesses: Harnesses,
-): FoundServer[] {
-  const shared = files.servers
-    .filter(({ config }) => isChatServer(config))
-    .map(({ config, path }): FoundServer => {
-      const live = listed.find(({ name }) => name === config.name);
-      const url = 'url' in config ? addressOf(config.url) : undefined;
-      const server: ListedMcpServer = {
-        status: 'unchecked',
-        ...live,
-        name: config.name,
-        origin: homeRelative(path),
-        serverType: serverType(config),
-        ...(url ? { url } : {}),
-      };
-      return {
-        owner: 'droidex',
-        server,
-        loads: PROVIDER_KINDS.filter((harness) => harnesses[harness].takesShared).map((harness) =>
-          harness === SHARED_OWNER
-            ? { harness, startTokens: live?.startTokens, measured: live?.measured }
-            : {
-                harness,
-                startTokens: live?.tools?.length
-                  ? startEstimate(harnesses[harness], server)
-                  : undefined,
-              },
-        ),
-      };
-    });
-  const broken = files.problems.map(
-    ({ name, path, message }): FoundServer => ({
-      owner: 'droidex',
-      server: {
-        name: name ?? homeRelative(path),
-        status: 'failed',
-        origin: homeRelative(path),
-        error: message,
-      },
-      loads: [],
-      fixed: 'No chat gets it until this is fixed.',
-    }),
-  );
-  return [...shared, ...broken];
-}
-
-const serverType = (config: McpServerConfig) => ('url' in config ? config.type : 'stdio');
 
 async function ownServers(cwd: string | undefined, harnesses: Harnesses): Promise<FoundServer[]> {
   const { inAppServers = [], guidance = '' } = (await mcpSwitches.chats?.ownServers(cwd)) ?? {};
@@ -288,7 +217,9 @@ async function ownServers(cwd: string | undefined, harnesses: Harnesses): Promis
       loads: PROVIDER_KINDS.map((harness) => ({
         harness,
         startTokens: startEstimate(harnesses[harness], server, about),
-        note: harnesses[harness].ownNote,
+        note: harnesses[harness].ownNewChatsOnly
+          ? 'new chats only, even after a restart'
+          : undefined,
       })),
     };
   });
@@ -311,6 +242,7 @@ const startEstimate = (harness: HarnessMcp, server: ListedMcpServer, about = '')
 function serverInfo({ owner, server, loads, fixed }: FoundServer): McpServerInfo {
   const { name, label, plugin, status, origin, serverType, url, error, requiresAuth, tools } =
     server;
+  const scope = server.project ? 'project' : 'user';
   return {
     name,
     ...(label ? { label } : {}),
@@ -318,10 +250,11 @@ function serverInfo({ owner, server, loads, fixed }: FoundServer): McpServerInfo
     status,
     origin,
     owner,
-    source: 'user',
+    source: owner === 'droidex' ? 'builtin' : scope,
+    ...(server.project ? { project: server.project } : {}),
     isManaged: false,
     ...(serverType ? { serverType } : {}),
-    ...(url ? { host: new URL(url).hostname } : {}),
+    ...(url && URL.canParse(url) ? { host: new URL(url).hostname } : {}),
     ...(error ? { error } : {}),
     ...(requiresAuth ? { requiresAuth } : {}),
     ...(tools ? { tools, toolCount: tools.length } : {}),
@@ -332,16 +265,16 @@ function serverInfo({ owner, server, loads, fixed }: FoundServer): McpServerInfo
 
 function serverLoad(
   owner: McpServerOwner,
-  { name, plugin, status, fixed }: ListedMcpServer,
+  { name, plugin, project, status, fixed }: ListedMcpServer,
   { harness, startTokens, measured, note }: FoundServer['loads'][number],
 ): McpServerLoad {
   const isOffInHarness = status === 'disabled';
-  const definedBy = harnessNames[owner === 'droidex' ? SHARED_OWNER : harness];
+  const definedBy = harnessNames[owner === 'shared' ? 'droid' : harness];
   const reason = isOffInHarness ? `Turned off in ${definedBy}’s own settings.` : fixed;
-  const isOn = fixed !== undefined || !mcpSwitches.isOff({ harness, name, plugin });
+  const isOn = fixed !== undefined || !mcpSwitches.isOff({ owner, harness, name, plugin, project });
   return {
     harness,
-    enabled: !isOffInHarness && isOn,
+    enabled: status !== 'failed' && !isOffInHarness && isOn,
     ...(startTokens === undefined ? {} : { startTokens }),
     ...(measured ? { measured } : {}),
     ...(reason ? { fixed: reason } : {}),

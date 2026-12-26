@@ -435,7 +435,13 @@ export class SessionLifecycle {
       // Codex takes these in-app, so listing them opens no listener.
       ownServers: (cwd) =>
         dependencies.startLocalMcpServers({ id: '', isCurrent: () => false }, 'codex', cwd),
-      behind: () => this.chatsBehindMcpSwitches().length,
+      behind: () => {
+        const chats = this.chatsBehindMcpSwitches();
+        return {
+          chatsBehind: chats.length,
+          chatsPendingRestart: chats.filter((chat) => chat.restartBeforeNextTurn).length,
+        };
+      },
       restartBehind: () => {
         for (const chat of this.chatsBehindMcpSwitches()) chat.restartBeforeNextTurn = true;
       },
@@ -446,9 +452,8 @@ export class SessionLifecycle {
     return this.dependencies.registry
       .liveSessionsSnapshot()
       .filter(
-        ({ summary, mcpChange, restartBeforeNextTurn }) =>
+        ({ summary, mcpChange }) =>
           !summary.botTools &&
-          !restartBeforeNextTurn &&
           mcpChange !== undefined &&
           mcpChange < mcpSwitches.changesTo(requireProviderKind(summary.provider)),
       );
@@ -461,7 +466,7 @@ export class SessionLifecycle {
   ): Promise<StartedLocalMcpResources> {
     const mcpChange = mcpSwitches.changesTo(kind);
     const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
-    return { ...(await withoutSwitchedOff(mcp, kind, ref.purpose)), mcpChange };
+    return { ...(await withoutSwitchedOff(mcp, kind, ref.purpose, cwd)), mcpChange };
   }
 
   // Fork admission carries the same fencing as every other open: refused
@@ -1936,7 +1941,7 @@ export class SessionLifecycle {
   ): Promise<AdmittedPrompt | 'held' | undefined> {
     if (this.waitForRelaunch(id, prompt)) return 'held';
     const stops = this.stopCount(id);
-    const liveSession = await this.prepareTurn(id);
+    const liveSession = await this.prepareRuntime(id);
     if (this.stopCount(id) !== stops || isWithdrawn(prompt)) return undefined;
     if (!liveSession) {
       if (this.waitForRelaunch(id, prompt)) return 'held';
@@ -2766,7 +2771,7 @@ export class SessionLifecycle {
     return liveSession;
   }
 
-  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
+  private async prepareRuntime(appSessionId: string): Promise<LiveSession | undefined> {
     if (this.refuseTurn(appSessionId)) return undefined;
     const liveSession = await this.resolveLiveSessionForTurn(appSessionId);
     if (!liveSession) return undefined;
@@ -2782,6 +2787,23 @@ export class SessionLifecycle {
       this.isLiveRuntimeCurrent(liveSession, provider) &&
       !this.refuseTurn(appSessionId, liveSession)
       ? liveSession
+      : undefined;
+  }
+
+  // Voice needs the runtime before it can send anything. Typed prompts queue
+  // through startDriveTurn, which relaunches with the prompt in its original place.
+  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
+    const liveSession = await this.prepareRuntime(appSessionId);
+    if (!liveSession || !this.isLiveRuntimeCurrent(liveSession, liveSession.session))
+      return undefined;
+    if (!liveSession.restartBeforeNextTurn) return liveSession;
+    if (liveSession.turn.streaming || this.relaunches.has(appSessionId)) return undefined;
+    const reopened = await this.relaunch(liveSession);
+    return reopened &&
+      this.isLiveRuntimeCurrent(reopened, reopened.session) &&
+      !reopened.restartBeforeNextTurn &&
+      !this.refuseTurn(appSessionId, reopened)
+      ? reopened
       : undefined;
   }
 
@@ -2902,7 +2924,7 @@ export class SessionLifecycle {
     // A scheduled prompt keeps the runtime it reserved; the new window waits
     // for the next message the user sends.
     if (liveSession.restartBeforeNextTurn && !delivery) {
-      return this.relaunch(liveSession, prompt);
+      return this.relaunch(liveSession, prompt).then(() => undefined);
     }
     return this.runTurn(liveSession, prompt, delivery);
   }
@@ -3229,11 +3251,15 @@ export class SessionLifecycle {
   // released and reopened the way an idle one is. The prompt that found it
   // stale, what was queued behind it and what is sent meanwhile wait here in
   // order, because for that long the chat has no runtime to queue them on.
-  private async relaunch(stale: LiveSession, prompt: SessionPrompt): Promise<void> {
+  private async relaunch(
+    stale: LiveSession,
+    prompt?: SessionPrompt,
+  ): Promise<LiveSession | undefined> {
     const d = this.dependencies;
     const appSessionId = stale.summary.appSessionId;
     const usage = { tokensIn: stale.summary.tokensIn, tokensOut: stale.summary.tokensOut };
-    const waiting = [prompt, ...stale.turn.takeAllPending()];
+    const waiting = stale.turn.takeAllPending();
+    if (prompt) waiting.unshift(prompt);
     const relaunch = { waiting, usageLimit: stale.summary.usageLimit };
     this.relaunches.set(appSessionId, relaunch);
     // A discarding close removes the queue; a Stop only empties it.
@@ -3243,13 +3269,18 @@ export class SessionLifecycle {
     try {
       await this.close(appSessionId, 'preserve-pending');
       if (abandoned()) return;
-      if (await this.resume(appSessionId)) {
-        if (abandoned()) return;
+      const resumed = await this.resume(appSessionId);
+      if (resumed) {
+        if (abandoned() || !this.isLiveRuntimeCurrent(resumed, resumed.session)) return;
         d.context.preserveUsage(appSessionId, usage);
         // A preference accepted while the chat was relaunching belongs to the
         // turn about to start.
-        if (await d.applyPendingSessionSettings(appSessionId))
-          liveSession = d.registry.getLive(appSessionId);
+        const provider = resumed.session;
+        if (
+          (await d.applyPendingSessionSettings(appSessionId)) &&
+          this.isLiveRuntimeCurrent(resumed, provider)
+        )
+          liveSession = resumed;
       }
       if (abandoned()) return;
     } catch (error) {
@@ -3271,6 +3302,7 @@ export class SessionLifecycle {
       return;
     }
     await this.dispatchRelaunchedPrompts(liveSession, waiting);
+    return liveSession;
   }
 
   // A relaunch queues typed prompts; reports stay pending with their sender.

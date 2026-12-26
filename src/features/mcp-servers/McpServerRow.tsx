@@ -16,12 +16,10 @@ import type { BotLook, McpServerInfo, McpSwitchTarget } from '@droidex/protocol'
 import { BotGlyph } from '../../components/bots/BotGlyph';
 import { ModelIcon } from '../../components/ModelIcon';
 import { Switch } from '../../components/Switch';
-import { LinkBadge } from '../../components/transcript/LinkBadge';
 import { Button } from '../../components/ui/Button';
 import { Collapse } from '../../components/ui/Collapse';
 import { cn } from '../../components/ui/cn';
 import { RowCaret } from '../../components/ui/Row';
-import { describeLink } from '../../lib/linkPresentation';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import {
   everywhere,
@@ -75,10 +73,11 @@ export function McpServerRow({
   const [isOpen, setIsOpen] = useState(false);
   const label = serverLabel(server);
   const loads = server.loads ?? [];
-  const switchable = loads.filter((load) => !load.fixed);
-  const isOn = loads.some((load) => load.enabled);
+  const places = everywhere(servers, server);
+  const switchable = places.filter((load) => !load.fixed);
+  const isOn = (switchable.length ? switchable : places).some((load) => load.enabled);
   const fixed = server.fixed ?? (switchable.length === 0 ? loads.at(0)?.fixed : undefined);
-  const only = loads.length === 1 ? loads[0] : undefined;
+  const only = places.length === 1 ? places[0] : undefined;
 
   return (
     <div>
@@ -125,7 +124,7 @@ export function McpServerRow({
             checked={isOn}
             onChange={(enabled) => {
               actions.onSwitch(
-                switchable.map(({ harness }) => switchTarget(server, harness)),
+                switchable.map((place) => switchTarget(place.server, place.harness)),
                 enabled,
               );
             }}
@@ -144,10 +143,8 @@ export function McpServerRow({
 }
 
 function ServerIcon({ server }: { server: McpServerInfo }) {
-  if (server.name === 'droidex-bot') return <BotGlyph look={BOT_LOOK} />;
-  const link = server.host && !isOwn(server) ? describeLink(`https://${server.host}/`) : null;
-  if (link) return <LinkBadge link={link} className="size-icon-md" />;
-  const Icon = OWN_ICONS[server.name] ?? Mcp;
+  if (isOwn(server) && server.name === 'droidex-bot') return <BotGlyph look={BOT_LOOK} />;
+  const Icon = (isOwn(server) ? OWN_ICONS[server.name] : undefined) ?? Mcp;
   return <Icon className="size-icon-md" aria-hidden="true" />;
 }
 
@@ -156,7 +153,7 @@ function Summary({ server, fixed }: { server: McpServerInfo; fixed?: string }) {
   const loads = server.loads ?? [];
   const off = loads.filter((load) => !load.enabled);
   const parts = [
-    OWN_SERVERS[server.name]?.about ?? server.origin,
+    isOwn(server) ? OWN_SERVERS[server.name]?.about : server.origin,
     server.status === 'connected' && server.toolCount
       ? `${String(server.toolCount)} ${server.toolCount === 1 ? 'tool' : 'tools'}`
       : '',
@@ -203,13 +200,11 @@ function Details({
   actions: McpServerActions;
 }) {
   const places = everywhere(servers, server);
-  const switchable = places.filter((place) => !place.fixed);
-  const isOnSomewhere = switchable.some((place) => place.enabled);
   // Added through DROIDEX, or with Droid's own command: the same file either way.
-  const isAdded = server.owner === 'droidex' && !isOwn(server);
-  const canRemove = isAdded && server.origin?.startsWith('~/') === true;
+  const isAdded = server.owner === 'shared';
+  const canRemove =
+    isAdded && server.source === 'user' && !server.isManaged && server.status !== 'failed';
   const label = serverLabel(server);
-  const isEverywhereUseful = switchable.length > (server.loads?.length ?? 0);
   return (
     <div className="space-y-4 pb-4 pl-11 pr-4 pt-1">
       {server.error && <p className="text-pretty text-caption text-warning">{server.error}</p>}
@@ -217,7 +212,7 @@ function Details({
         <div>
           {places.map((place) => (
             <div
-              key={`${place.harness}:${place.server.name}`}
+              key={`${place.server.owner ?? ''}:${place.harness}:${place.server.plugin ?? ''}:${place.server.name}`}
               className="flex min-h-control-md items-center gap-3"
             >
               <span className="flex shrink-0 text-muted">
@@ -249,22 +244,9 @@ function Details({
           {server.tools.map(({ name }) => name).join(', ')}
         </p>
       )}
-      {(isEverywhereUseful || canRemove || (isAdded && server.requiresAuth)) && (
+      {(canRemove || (isAdded && server.requiresAuth)) && (
         <div className="flex flex-wrap gap-2">
-          {isEverywhereUseful && (
-            <Button
-              size="sm"
-              onClick={() => {
-                actions.onSwitch(
-                  switchable.map((place) => switchTarget(place.server, place.harness)),
-                  !isOnSomewhere,
-                );
-              }}
-            >
-              {isOnSomewhere ? 'Turn off everywhere' : 'Turn on everywhere'}
-            </Button>
-          )}
-          {isAdded && server.requiresAuth && (
+          {server.requiresAuth && (
             <Button
               size="sm"
               onClick={() => {
@@ -299,6 +281,6 @@ function placeNote(
   if (place.fixed) return place.fixed;
   if (place.server !== server) return place.server.origin;
   if (place.note) return place.note;
-  if (server.name === 'droidex-canvas') return 'Canvas chats always keep it';
+  if (isOwn(server) && server.name === 'droidex-canvas') return 'Canvas chats always keep it';
   return undefined;
 }

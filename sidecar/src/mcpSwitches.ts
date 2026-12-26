@@ -14,6 +14,7 @@ export interface SwitchedOffServer extends McpSwitchTarget {
    * the same address: with only the first turned off by name, it would load the other.
    */
   url?: string;
+  newChatsOnly?: boolean;
 }
 
 interface OpenChats {
@@ -22,7 +23,7 @@ interface OpenChats {
     cwd: string | undefined,
   ): Promise<{ inAppServers?: SdkMcpServer[]; guidance?: string }>;
   /** How many open chats run with servers that were switched since they opened. */
-  behind(): number;
+  behind(): { chatsBehind: number; chatsPendingRestart: number };
   /** Has those chats reopen, with their history, on their next message. */
   restartBehind(): void;
 }
@@ -30,6 +31,8 @@ interface OpenChats {
 const storeSchema = z.object({
   off: z.array(
     z.object({
+      owner: z.enum(['droidex', 'shared', ...PROVIDER_KINDS]),
+      project: z.string().optional(),
       harness: z.enum(PROVIDER_KINDS),
       name: z.string().min(1),
       plugin: z.string().optional(),
@@ -38,11 +41,12 @@ const storeSchema = z.object({
   ),
 });
 
-/** Every server of DROIDEX's own is named this way. */
-const OWN_PREFIX = 'droidex-';
-
-const isSame = (a: McpSwitchTarget, b: McpSwitchTarget) =>
-  a.harness === b.harness && a.name === b.name && a.plugin === b.plugin;
+const sameTarget = (a: McpSwitchTarget, b: McpSwitchTarget) =>
+  a.owner === b.owner &&
+  a.project === b.project &&
+  a.harness === b.harness &&
+  a.name === b.name &&
+  a.plugin === b.plugin;
 
 /**
  * Which MCP servers DROIDEX's chats go without. Everything is on until it is
@@ -56,25 +60,36 @@ class McpSwitches {
   /** What the settings page needs of the running chats, once their lifecycle is up. */
   chats?: OpenChats;
 
-  /**
-   * The servers a harness must be told to leave out. DROIDEX hands over its own
-   * itself, so those are not named: a Canvas chat keeps Canvas while it is off.
-   */
-  offFor(harness: ProviderKind): readonly SwitchedOffServer[] {
-    return this.load().filter(
-      (entry) => entry.harness === harness && !entry.name.startsWith(OWN_PREFIX),
+  /** Only native overrides go to a harness. Shared and built-in servers are supplied separately. */
+  offFor(
+    harness: ProviderKind,
+    current?: () => { name: string; project?: string; plugin?: string }[],
+  ): readonly SwitchedOffServer[] {
+    const off = this.load().filter((entry) => entry.harness === harness && entry.owner === harness);
+    if (!off.length || !current) return off;
+    const servers = current();
+    return off.filter((entry) =>
+      servers.some((server) => sameTarget(entry, { ...server, owner: harness, harness })),
     );
   }
 
+  sharedOff(harness: ProviderKind): readonly SwitchedOffServer[] {
+    return this.load().filter((entry) => entry.harness === harness && entry.owner === 'shared');
+  }
+
   isOff(target: McpSwitchTarget): boolean {
-    return this.load().some((entry) => isSame(entry, target));
+    return this.load().some((entry) => sameTarget(entry, target));
   }
 
   async set(targets: readonly SwitchedOffServer[], enabled: boolean): Promise<void> {
-    const rest = this.load().filter((entry) => !targets.some((target) => isSame(entry, target)));
+    const rest = this.load().filter(
+      (entry) => !targets.some((target) => sameTarget(entry, target)),
+    );
     const next = enabled ? rest : [...rest, ...targets];
     this.entries = next;
-    for (const harness of new Set(targets.map((target) => target.harness)))
+    for (const harness of new Set(
+      targets.filter((target) => !target.newChatsOnly).map((target) => target.harness),
+    ))
       this.changes.set(harness, this.changesTo(harness) + 1);
     const write = this.writes.then(() =>
       writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2)),

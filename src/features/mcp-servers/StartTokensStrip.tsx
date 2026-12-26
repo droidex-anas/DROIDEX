@@ -50,7 +50,7 @@ function HarnessTotal({
   /** Its own servers could not be listed, so they are missing from the figure. */
   hasFailed: boolean;
 }) {
-  const { now, before, isComplete } = startTokens(servers, kind);
+  const { now, before, isComplete, isBaselineComplete } = startTokens(servers, kind);
   const isCounted = isComplete && !hasFailed;
   return (
     <div>
@@ -71,7 +71,9 @@ function HarnessTotal({
         )}
       </div>
       <div className="mt-0.5 text-caption tabular-nums text-muted">
-        {!isLoading && before !== now ? `was ${tokenCount(before)}` : 'tokens'}
+        {!isLoading && (before !== now || isBaselineComplete !== isComplete)
+          ? `was ${tokenCount(before, { isComplete: isBaselineComplete && !hasFailed })}`
+          : 'tokens'}
       </div>
     </div>
   );

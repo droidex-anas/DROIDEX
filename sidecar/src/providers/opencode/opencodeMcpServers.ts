@@ -1,152 +1,48 @@
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { createInterface } from 'node:readline';
-import type { McpServerStatus } from '@droidex/protocol';
-
-import { childEnv } from '../../childEnv.js';
-import { isExecutable } from '../../Environment.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { parse, type ParseError } from 'jsonc-parser';
 import { objectValue } from '../../values.js';
-import {
-  addressOf,
-  homeRelative,
-  readSettled,
-  type HarnessMcp,
-  type ListedMcpServer,
-} from '../mcpListing.js';
-import { openCodeExecutableCandidates, wrapOpenCodeInvocation } from './opencodeExecutable.js';
-import { execOpenCode } from './OpenCodeProvider.js';
-
-const STATUS: Record<string, McpServerStatus> = {
-  connected: 'connected',
-  pending: 'connecting',
-  disabled: 'disabled',
-  failed: 'failed',
-  needs_auth: 'disconnected',
-};
+import { configuredServer, projectFolders, readConfig } from '../mcpConfig.js';
+import { homeRelative, type HarnessMcp, type ListedMcpServer } from '../mcpListing.js';
+import { resolveOpenCodePath } from './opencodeExecutable.js';
 
 export const openCodeMcp: HarnessMcp = {
-  list: listOpenCodeMcpServers,
+  list: (cwd) => (resolveOpenCodePath() ? openCodeServers(cwd) : undefined),
   sentAtStart: ({ definitions = '' }, about) => definitions + about,
   takesShared: true,
-  note: 'OpenCode sends every tool in full and does not say how large they are, so these add the most.',
+  note: 'OpenCode sends tools in full. Their sizes are unknown until they connect.',
 };
 
-/**
- * The servers OpenCode's config defines for this folder. Version 2 also says how
- * each connected. Neither lists a server's tools, so what they cost stays unknown.
- */
-async function listOpenCodeMcpServers(
-  cwd: string,
-  signal: AbortSignal,
-): Promise<ListedMcpServer[] | undefined> {
-  const candidates = openCodeExecutableCandidates().filter(isExecutable);
-  if (candidates.length === 0) return undefined;
-  const options = { cwd, env: childEnv(), signal, timeout: 20_000 };
-  const { executable, version } = await firstThatRuns(candidates, options);
-  const isV1 = /^[01]\./.test(version.replace(/^\D+/, ''));
-  const { stdout } = await execOpenCode(
-    executable,
-    ['debug', 'config', ...(isV1 ? [] : ['--standalone'])],
-    options,
-  );
-  const servers = configuredServers(JSON.parse(stdout));
-  if (isV1 || servers.length === 0) return servers;
-  const states = await connectionStates(executable, cwd, signal).catch(() => undefined);
-  return servers.map((server) => ({ ...server, ...states?.get(server.name) }));
+function jsonc(text: string): unknown {
+  const errors: ParseError[] = [];
+  const value: unknown = parse(text, errors, { allowTrailingComma: true });
+  if (errors.length) throw new Error('Invalid OpenCode configuration.');
+  return value;
 }
 
-// A launcher left behind by a removed install must not hide the one that works,
-// just as it does not stop a chat.
-async function firstThatRuns(
-  candidates: readonly string[],
-  options: Parameters<typeof execOpenCode>[2],
-): Promise<{ executable: string; version: string }> {
-  let failure: unknown;
-  for (const executable of candidates) {
-    try {
-      const { stdout } = await execOpenCode(executable, ['--version'], options);
-      return { executable, version: stdout };
-    } catch (error) {
-      failure ??= error;
-    }
-  }
-  throw failure;
-}
-
-/** Reads the merged config of version 1, or version 2's list of config files. */
-function configuredServers(config: unknown): ListedMcpServer[] {
-  const files: unknown[] = Array.isArray(config) ? config : [{ info: config }];
+export function openCodeServers(cwd: string | undefined, env = process.env): ListedMcpServer[] {
   const servers = new Map<string, ListedMcpServer>();
-  for (const file of files) {
-    const { path, info } = objectValue(file) ?? {};
-    const mcp = objectValue(objectValue(info)?.mcp) ?? {};
-    for (const [name, value] of Object.entries(objectValue(mcp.servers) ?? mcp)) {
-      const server = objectValue(value);
-      if (!server) continue;
-      const url = addressOf(typeof server.url === 'string' ? server.url : undefined);
-      servers.set(name, {
-        name,
-        status: server.enabled === false || server.disabled === true ? 'disabled' : 'unchecked',
-        origin: typeof path === 'string' ? homeRelative(path) : 'OpenCode settings',
-        serverType: url ? 'http' : 'stdio',
-        ...(url ? { url } : {}),
-      });
+  function add(config: unknown, origin: string, project?: string) {
+    const mcp = objectValue(objectValue(config)?.mcp);
+    for (const [name, entry] of Object.entries(objectValue(mcp?.servers) ?? mcp ?? {}))
+      servers.set(name, configuredServer(name, entry, origin, project));
+  }
+  function file(path: string, project?: string) {
+    add(readConfig(path, jsonc), homeRelative(path), project);
+  }
+  function folder(dir: string, project?: string) {
+    for (const name of ['opencode.json', 'opencode.jsonc']) file(join(dir, name), project);
+  }
+  const user = join(env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'opencode');
+  file(join(user, 'config.json'));
+  folder(user);
+  if (env.OPENCODE_CONFIG) file(env.OPENCODE_CONFIG);
+  if (!env.OPENCODE_DISABLE_PROJECT_CONFIG)
+    for (const dir of cwd ? projectFolders(cwd) : []) {
+      folder(dir, dir);
+      folder(join(dir, '.opencode'), dir);
     }
-  }
+  if (env.OPENCODE_CONFIG_DIR) folder(env.OPENCODE_CONFIG_DIR);
+  if (env.OPENCODE_CONFIG_CONTENT) add(jsonc(env.OPENCODE_CONFIG_CONTENT), 'OpenCode environment');
   return [...servers.values()];
-}
-
-// A private server on a free port, for as long as the question takes.
-async function connectionStates(
-  executable: string,
-  cwd: string,
-  signal: AbortSignal,
-): Promise<Map<string, Pick<ListedMcpServer, 'status' | 'error' | 'requiresAuth'>>> {
-  const password = randomUUID();
-  const invocation = wrapOpenCodeInvocation(executable, ['serve', '--port', '0']);
-  const server = spawn(invocation.execPath, invocation.execArgs, {
-    cwd,
-    env: { ...childEnv(), OPENCODE_SERVER_PASSWORD: password },
-    signal,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-  });
-  try {
-    const address = await new Promise<string>((resolve, reject) => {
-      server.once('error', reject);
-      server.once('exit', () => {
-        reject(new Error('OpenCode ended before it listened.'));
-      });
-      createInterface({ input: server.stdout }).on('line', (line) => {
-        const url = /listening on (http:\S+)/.exec(line)?.[1];
-        if (url) resolve(url);
-      });
-    });
-    const url = `${address}/api/mcp?location%5Bdirectory%5D=${encodeURIComponent(cwd)}`;
-    const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
-    const listed = await readSettled(
-      async () => {
-        const response = await fetch(url, { headers: { authorization }, signal });
-        const { data } = (await response.json()) as {
-          data?: { name: string; status: { status: string; error?: string } }[];
-        };
-        return data ?? [];
-      },
-      // It answers with an empty list until it has read the folder's config.
-      (data) => data.length > 0 && data.every(({ status }) => status.status !== 'pending'),
-      signal,
-    );
-    return new Map(
-      listed.map(({ name, status: { status, error } }) => [
-        name,
-        {
-          status: STATUS[status] ?? 'unchecked',
-          ...(error ? { error } : {}),
-          ...(status === 'needs_auth' ? { requiresAuth: true } : {}),
-        },
-      ]),
-    );
-  } finally {
-    server.kill();
-  }
 }

@@ -399,10 +399,6 @@ export class FakeFactorySession implements FactorySession {
     return Promise.resolve({ success: true });
   }
 
-  getContextBreakdown(): Promise<unknown> {
-    return Promise.resolve(undefined);
-  }
-
   authenticateMcpServer(
     params: Parameters<FactorySession['authenticateMcpServer']>[0],
   ): ReturnType<FactorySession['authenticateMcpServer']> {

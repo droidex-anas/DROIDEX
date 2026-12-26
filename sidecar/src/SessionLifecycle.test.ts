@@ -16,6 +16,7 @@ import { basename, join } from 'node:path';
 import test from 'node:test';
 import { ReasoningEffort } from '@factory/droid-sdk';
 
+import { mcpSwitches } from './mcpSwitches.js';
 import { VISUALS_GUIDANCE } from './sessionGuidance.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import type {
@@ -3420,5 +3421,29 @@ test('a Codex thread resumes only with the Project tools it was started with', a
       messages.join('\n'),
     );
     assert.ok(!messages.some((message) => /unexpected resume/.test(message)));
+  }
+});
+
+test('marking chats for restart keeps them behind until voice opens the replacement', async () => {
+  const h = createHarness([summary('voice', 'provider')]);
+  queueLoad(h, 'provider');
+  const original = await h.lifecycle.prepareTurn('voice');
+  assert.ok(original);
+  const target = { owner: 'droidex', harness: 'droid', name: 'droidex-library' } as const;
+  await mcpSwitches.set([target], false);
+  try {
+    const chats = mcpSwitches.chats;
+    assert.ok(chats);
+    assert.equal(chats.behind().chatsBehind, 1);
+    chats.restartBehind();
+    assert.deepEqual(chats.behind(), { chatsBehind: 1, chatsPendingRestart: 1 });
+    queueLoad(h, 'provider');
+    const fresh = await h.lifecycle.prepareTurn('voice');
+    assert.ok(fresh && fresh.session !== original.session);
+    assert.equal(fresh, requireLive(h, 'voice'));
+    assert.equal(chats.behind().chatsBehind, 0);
+  } finally {
+    await mcpSwitches.set([target], true);
+    await h.lifecycle.closeAll();
   }
 });

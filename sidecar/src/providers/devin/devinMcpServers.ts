@@ -27,7 +27,7 @@ export const devinMcp: HarnessMcp = {
 
 /** The servers Devin lists for this folder. It connects to none of them, so nothing starts. */
 async function listDevinMcpServers(
-  cwd: string,
+  cwd: string | undefined,
   signal: AbortSignal,
 ): Promise<ListedMcpServer[] | undefined> {
   const executable = resolveDevinPath();
@@ -67,9 +67,11 @@ export function parseDevinMcpList(output: string): ListedMcpServer[] {
     }
     if (field === 'Source') {
       server.origin = homeRelative(value);
-      if (PROJECT_FILE.test(value))
+      if (PROJECT_FILE.test(value)) {
+        server.project = value;
         server.fixed =
           'Devin always loads the servers in this project’s files, and has no setting to leave one out of a chat.';
+      }
     }
   }
   return servers;

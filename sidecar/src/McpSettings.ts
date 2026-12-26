@@ -15,6 +15,7 @@ import type {
   McpToolInfo,
   ServerEvent,
 } from '@droidex/protocol';
+import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { errMsg } from './errors.js';
 import { McpOverview } from './McpOverview.js';
 import { mcpSwitches } from './mcpSwitches.js';
@@ -39,7 +40,7 @@ export class McpSettings {
     private readonly emit: Emit,
     private readonly settleWait: (delayMs: number) => Promise<void> = wait,
   ) {
-    this.overview = new McpOverview(createSession, emit);
+    this.overview = new McpOverview(emit);
   }
 
   async handle(command: McpCommand): Promise<void> {
@@ -49,7 +50,8 @@ export class McpSettings {
     try {
       if (command.type === 'mcp.toggle') {
         const { targets, enabled, restartOpenChats } = command;
-        if (targets.length) await mcpSwitches.set(this.overview.withAddresses(targets), enabled);
+        if (targets.length)
+          await mcpSwitches.set(this.overview.withAddresses(targets, cwd), enabled);
         if (restartOpenChats) mcpSwitches.chats?.restartBehind();
         await this.overview.list(requestId, cwd);
         return;
@@ -60,7 +62,13 @@ export class McpSettings {
         return;
       }
       if (command.type === 'mcp.add') await this.configuration.add(command.server, cwd);
-      if (command.type === 'mcp.remove') await this.configuration.remove(command.serverName, cwd);
+      if (command.type === 'mcp.remove') {
+        const userServer = readFactoryMcpServers(cwd).servers.some(
+          ({ config, project }) => !project && config.name === command.serverName,
+        );
+        if (!userServer) throw new Error('Only servers from your user settings can be removed.');
+        await this.configuration.remove(command.serverName, cwd);
+      }
       if (command.type === 'mcp.authenticate') {
         session = await this.createSession(cwd);
         unsubscribe = session.onNotification((notification) => {
@@ -77,7 +85,7 @@ export class McpSettings {
         });
         await session.authenticateMcpServer({ serverName: requireName(command.serverName) });
       }
-      await this.overview.listSharedAgain(requestId, cwd);
+      await this.overview.list(requestId, cwd, true);
     } catch (error) {
       this.emit({ type: 'mcp.error', requestId, message: errMsg(error) });
     } finally {

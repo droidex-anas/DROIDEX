@@ -34,9 +34,10 @@ interface Listing {
   servers: McpServerInfo[];
   groups: McpServerGroup[];
   chatsBehind: number;
+  chatsPendingRestart: number;
 }
 
-const NOTHING_LISTED: Listing = { servers: [], groups: [], chatsBehind: 0 };
+const NOTHING_LISTED: Listing = { servers: [], groups: [], chatsBehind: 0, chatsPendingRestart: 0 };
 
 export function McpServersSettings({ cwd }: { cwd?: string }) {
   const [listing, setListing] = useState(NOTHING_LISTED);
@@ -76,15 +77,16 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
       if (event.type === 'mcp.error') {
         request.isAnswered = true;
         setError(event.message);
+        setIsRestarting(false);
         setIsLoading(false);
         setIsMutating(false);
         return;
       }
       if (event.type !== 'mcp.catalog') return;
       request.isAnswered = true;
-      const { servers, groups = [], chatsBehind = 0 } = event;
-      setListing({ servers, groups, chatsBehind });
-      if (chatsBehind > 0) setIsRestarting(false);
+      const { servers, groups = [], chatsBehind = 0, chatsPendingRestart = 0 } = event;
+      setListing({ servers, groups, chatsBehind, chatsPendingRestart });
+      setIsRestarting(false);
       setIsLoading(groups.some(({ state }) => state === 'loading'));
       setIsMutating(false);
     });
@@ -213,6 +215,7 @@ export function McpServersSection(props: McpServersSectionProps) {
       <StartTokensStrip servers={props.servers} groups={props.groups} />
       <RestartNotice
         chatsBehind={props.chatsBehind}
+        chatsPendingRestart={props.chatsPendingRestart}
         isRestarting={props.isRestarting}
         onRestart={props.onRestart}
       />
@@ -241,28 +244,30 @@ export function McpServersSection(props: McpServersSectionProps) {
 // Always there and always as tall, so the list under it never moves.
 function RestartNotice({
   chatsBehind,
+  chatsPendingRestart,
   isRestarting,
   onRestart,
 }: {
   chatsBehind: number;
+  chatsPendingRestart: number;
   isRestarting: boolean;
   onRestart: () => void;
 }) {
   let text = 'Changes apply to new chats.';
-  if (chatsBehind > 0)
+  if (chatsBehind > 0 && chatsPendingRestart === chatsBehind)
+    text = 'Open chats restart when you send their next message. They keep their history.';
+  else if (chatsBehind > 0)
     text =
       chatsBehind === 1
         ? 'Changes apply to new chats. One open chat still has its old servers.'
         : `Changes apply to new chats. ${String(chatsBehind)} open chats still have their old servers.`;
-  else if (isRestarting)
-    text = 'Open chats restart when you send their next message. They keep their history.';
   return (
     <div className="mb-6 mt-2 flex min-h-control-md items-center gap-3">
       <p role="status" className="min-w-0 flex-1 text-pretty text-caption text-muted">
         {text}
       </p>
-      {chatsBehind > 0 && (
-        <Button size="sm" onClick={onRestart}>
+      {chatsBehind > chatsPendingRestart && (
+        <Button size="sm" loading={isRestarting} disabled={isRestarting} onClick={onRestart}>
           {chatsBehind === 1 ? 'Restart it' : 'Restart them'}
         </Button>
       )}

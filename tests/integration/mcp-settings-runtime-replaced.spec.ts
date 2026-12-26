@@ -9,7 +9,7 @@ const sentry: McpServerInfo = {
   serverType: 'http',
   toolCount: 0,
   hasAuthTokens: true,
-  owner: 'droidex',
+  owner: 'shared',
   loads: [{ harness: 'droid', enabled: true }],
 };
 

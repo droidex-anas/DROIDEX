@@ -1406,7 +1406,7 @@ export function createInitializeSessionParams(
 // session's own Factory home has none of the user's servers.
 function droidMcpOff(options: RuntimeHandlers): { runtimeSettingsPath?: string } {
   if (!options.permissionHandler || options.fencedFolder) return {};
-  const runtimeSettingsPath = droidMcpOffSettings();
+  const runtimeSettingsPath = droidMcpOffSettings(options.cwd);
   return runtimeSettingsPath ? { runtimeSettingsPath } : {};
 }
 

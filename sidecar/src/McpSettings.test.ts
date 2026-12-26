@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mcpSwitches } from './mcpSwitches.js';
+import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
+import { withoutSwitchedOff } from './chatMcpServers.js';
 
 import { McpServerStatus, McpServerType, SettingsLevel } from '@factory/droid-sdk';
 
@@ -44,4 +50,94 @@ test('MCP catalog publishes tools after a connecting server settles', async () =
   assert.equal(catalogs[0]?.summary.connecting, 1);
   assert.equal(catalogs[1]?.summary.connected, 1);
   assert.equal(catalogs[1]?.tools[0]?.name, 'echo');
+});
+
+test('opening and refreshing read settings without launching servers and keep switches with their source', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'mcp-discovery-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const cwd = join(home, 'project');
+  mkdirSync(join(cwd, '.factory'), { recursive: true });
+  const cli = join(home, 'cli');
+  const marker = join(home, 'unexpected-launch');
+  writeFileSync(
+    cli,
+    `#!/bin/sh
+if [ "$1 $2" = "mcp list" ]; then exit 0; fi
+touch "${marker}"
+exit 1
+`,
+    { mode: 0o700 },
+  );
+  Object.assign(process.env, {
+    HOME: home,
+    CLAUDE_PATH: cli,
+    CODEX_PATH: cli,
+    OPENCODE_PATH: cli,
+    DEVIN_PATH: cli,
+    CLAUDE_CONFIG_DIR: home,
+    CODEX_HOME: home,
+    XDG_CONFIG_HOME: home,
+  });
+  writeFileSync(join(home, 'config.toml'), '[mcp_servers.droidex-custom]\ncommand = "cli"');
+  writeFileSync(
+    join(home, '.claude.json'),
+    JSON.stringify({ mcpServers: { db: { url: 'https://native.example/db?key=private' } } }),
+  );
+  writeFileSync(
+    join(cwd, '.factory', 'mcp.json'),
+    JSON.stringify({ mcpServers: { db: { type: 'http', url: 'https://shared.example/db' } } }),
+  );
+  writeFileSync(
+    join(cwd, 'opencode.json'),
+    JSON.stringify({
+      mcp: {
+        servers: {
+          bad: { url: 'file:///tmp/no' },
+          another: { url: 'https://native.example/db?key=private' },
+        },
+      },
+    }),
+  );
+  const events: ServerEvent[] = [];
+  const settings = new McpSettings(
+    async () => assert.fail('opened Droid'),
+    loadFactoryMcpServers,
+    { add: async () => assert.fail(), remove: async () => assert.fail('removed a project server') },
+    (event) => events.push(event),
+  );
+  const request = { cwd, requestId: 'overview' };
+  const target = { owner: 'shared', harness: 'claude', project: cwd, name: 'db' } as const;
+  await settings.handle({ ...request, type: 'mcp.list', overview: true });
+  try {
+    await settings.handle({ ...request, type: 'mcp.toggle', targets: [target], enabled: false });
+    await settings.handle({ ...request, type: 'mcp.list', overview: true, refresh: true });
+    await settings.handle({ ...request, type: 'mcp.list', overview: true });
+    assert.equal(existsSync(marker), false);
+    const last = events.at(-1);
+    assert.ok(last?.type === 'mcp.catalog');
+    assert.doesNotMatch(JSON.stringify(last), /private/);
+    const find = (name: string, owner: string) =>
+      last.servers.find((row) => row.name === name && row.owner === owner);
+    assert.equal(find('bad', 'opencode')?.status, 'failed');
+    assert.equal(find('droidex-custom', 'codex')?.status, 'unchecked');
+    const native = find('db', 'claude');
+    assert.ok(native?.connectionId !== undefined);
+    assert.equal(native.connectionId, find('another', 'opencode')?.connectionId);
+    assert.equal(native.loads?.[0]?.enabled, true);
+    assert.equal(find('db', 'shared')?.source, 'project');
+    assert.equal(mcpSwitches.sharedOff('claude')[0]?.url, 'https://shared.example/db');
+    assert.deepEqual(mcpSwitches.offFor('claude'), []);
+    const chat = await withoutSwitchedOff(
+      { configs: loadFactoryMcpServers(cwd), servers: [] },
+      'claude',
+      'chat',
+      cwd,
+    );
+    assert.deepEqual(chat.configs, []);
+    await settings.handle({ ...request, type: 'mcp.remove', serverName: 'db' });
+    const removal = events.at(-1);
+    assert.ok(removal?.type === 'mcp.error' && /user settings/.test(removal.message));
+  } finally {
+    await mcpSwitches.set([target], true);
+  }
 });

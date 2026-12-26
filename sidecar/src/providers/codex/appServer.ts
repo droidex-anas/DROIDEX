@@ -6,6 +6,7 @@ import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { errMsg } from '../../errors.js';
+import { CODEX_APPS_SERVER, codexServers } from './codexMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
 import {
   applyBackgroundPriority,
@@ -305,9 +306,6 @@ function wireMessage(line: string): WireMessage | undefined {
 }
 
 /** What DROIDEX reads from the config Codex applies in a folder. */
-/** The server Codex itself runs for the apps connected to the user's ChatGPT account. */
-export const CODEX_APPS_SERVER = 'codex_apps';
-
 export interface CodexConfig {
   developer_instructions?: string | null;
   mcp_servers?: Record<string, unknown> | null;
@@ -374,9 +372,10 @@ export async function executionRuleFiles(client: AppServerClient, cwd: string): 
 export function outsideServersOff(
   config: CodexConfig | undefined,
   everyServer = false,
+  cwd?: string,
 ): { config: Record<string, unknown> } | Record<string, never> {
   const defined = config?.mcp_servers ?? {};
-  const switchedOff = mcpSwitches.offFor('codex');
+  const switchedOff = mcpSwitches.offFor('codex', cwd ? () => codexServers(cwd) : undefined);
   const names = everyServer
     ? Object.keys(defined)
     : [
