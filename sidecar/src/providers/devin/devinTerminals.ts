@@ -70,7 +70,9 @@ export class DevinTerminals {
       throw RequestError.invalidParams(undefined, 'Too many running Devin terminals.');
     for (const [id, terminal] of this.terminals) {
       if (this.terminals.size < MAX_TERMINALS) break;
-      if (terminal.released) this.terminals.delete(id);
+      if (!terminal.released) continue;
+      if (this.unpublished.has(id)) this.publish(id);
+      this.terminals.delete(id);
     }
     if (this.terminals.size >= MAX_TERMINALS)
       throw RequestError.invalidParams(undefined, 'Too many unreleased Devin terminals.');
