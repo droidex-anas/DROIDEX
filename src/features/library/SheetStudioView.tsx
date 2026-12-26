@@ -1,19 +1,14 @@
 // Full-bleed interactive spreadsheet studio for Library `table` artifacts:
 // formula bar, A1-style grid with live formulas, direct keyboard editing,
-// floating formatting dock, CSV import/export, and auto-save.
+// floating dock, CSV import/export, and auto-save.
 
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
   Archive,
   ArchiveRestore,
-  Bold,
   ChatPlus,
   Download,
   Ellipsis,
-  Italic,
   Pin,
   PinOff,
   Plus,
@@ -32,7 +27,7 @@ import { cn } from '../../components/ui/cn';
 import { DocConflict, DocStatus } from '../../components/documents/DocPage';
 import { namedAs } from '../../components/documents/docSession';
 import { SpreadsheetGrid } from '../../components/documents/SpreadsheetGrid';
-import { parseCsvToGrid, serializeGridToCsv, type CellAlign, type CellFormat } from './sheetEngine';
+import { parseCsvToGrid, serializeGridToCsv } from './sheetEngine';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
 import { BLANK_TITLES } from './removeUnusedArtifact';
@@ -92,9 +87,6 @@ export function SheetStudioView({
     session.edit({ text: edited });
   };
 
-  const [selected, setSelected] = useState<{ row: number; col: number }>({ row: 0, col: 0 });
-  const [editing, setEditing] = useState(false);
-  const [formats, setFormats] = useState<Record<string, CellFormat>>({});
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEscapeLayer(confirmDelete, () => {
@@ -116,8 +108,6 @@ export function SheetStudioView({
   };
 
   const colCount = grid[0]?.length ?? 10;
-  const activeKey = `${String(selected.row)}:${String(selected.col)}`;
-  const activeFormat = formats[activeKey] ?? {};
 
   const setCellValue = (row: number, col: number, value: string) => {
     editGrid(
@@ -125,19 +115,6 @@ export function SheetStudioView({
         r === row ? cells.map((cell, c) => (c === col ? value : cell)) : cells,
       ),
     );
-  };
-
-  const toggleFormat = (patch: Partial<CellFormat>) => {
-    setFormats((prev) => ({
-      ...prev,
-      [activeKey]: { ...prev[activeKey], ...patch },
-    }));
-  };
-
-  const cycleAlign = () => {
-    const order: CellAlign[] = ['left', 'center', 'right'];
-    const idx = order.indexOf(activeFormat.align ?? 'left');
-    toggleFormat({ align: order[(idx + 1) % order.length] });
   };
 
   const addRow = () => {
@@ -162,13 +139,6 @@ export function SheetStudioView({
     if (title === BLANK_TITLES.doc || title === BLANK_TITLES.table)
       session.edit({ title: file.name.replace(/\.(csv|tsv)$/i, '') });
   };
-
-  const AlignIcon =
-    activeFormat.align === 'center'
-      ? AlignCenter
-      : activeFormat.align === 'right'
-        ? AlignRight
-        : AlignLeft;
 
   return (
     <div
@@ -335,18 +305,13 @@ export function SheetStudioView({
         <SpreadsheetGrid
           grid={theirGrid ?? grid}
           readOnly={theirGrid !== null}
-          selected={selected}
-          onSelectChange={setSelected}
-          editing={editing}
-          onEditingChange={setEditing}
-          formats={formats}
           onCellChange={setCellValue}
           onAddRow={addRow}
           onAddCol={addCol}
           bottomPadding
         />
 
-        {/* Floating bottom formatting dock */}
+        {/* Floating bottom dock */}
         <div
           className={cn(
             'pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 pb-1',
@@ -354,55 +319,6 @@ export function SheetStudioView({
           )}
         >
           <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-raised/95 px-2.5 py-1.5 shadow-lg frosted-sm">
-            <Tooltip label="Bold cell" placement="top">
-              <button
-                type="button"
-                aria-label="Bold cell"
-                aria-pressed={Boolean(activeFormat.bold)}
-                onClick={() => {
-                  toggleFormat({ bold: !activeFormat.bold });
-                }}
-                className={cn(
-                  'flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors',
-                  activeFormat.bold
-                    ? 'bg-active text-primary'
-                    : 'text-secondary hover:bg-active/70 hover:text-primary',
-                )}
-              >
-                <Bold className="size-3.5" aria-hidden="true" />
-              </button>
-            </Tooltip>
-            <Tooltip label="Italic cell" placement="top">
-              <button
-                type="button"
-                aria-label="Italic cell"
-                aria-pressed={Boolean(activeFormat.italic)}
-                onClick={() => {
-                  toggleFormat({ italic: !activeFormat.italic });
-                }}
-                className={cn(
-                  'flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors',
-                  activeFormat.italic
-                    ? 'bg-active text-primary'
-                    : 'text-secondary hover:bg-active/70 hover:text-primary',
-                )}
-              >
-                <Italic className="size-3.5" aria-hidden="true" />
-              </button>
-            </Tooltip>
-            <Tooltip label="Cycle alignment" placement="top">
-              <button
-                type="button"
-                aria-label="Cycle alignment"
-                onClick={cycleAlign}
-                className="flex size-7 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors hover:bg-active/70 hover:text-primary"
-              >
-                <AlignIcon className="size-3.5" aria-hidden="true" />
-              </button>
-            </Tooltip>
-
-            <div className="mx-1 h-4 w-px bg-divider" aria-hidden="true" />
-
             <Tooltip label="Append a row" placement="top">
               <button
                 type="button"
