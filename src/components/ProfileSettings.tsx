@@ -310,7 +310,6 @@ export function ProfileSettings({
               updateBlocked={blocker}
               mutationError={publication.error}
               onPublish={() => void publish()}
-              onUpdate={() => void publish()}
               onUnpublish={() => void unpublish()}
               onClose={() => {
                 setShareOpen(false);
