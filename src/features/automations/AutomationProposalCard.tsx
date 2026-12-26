@@ -55,7 +55,9 @@ export function AutomationProposalCard({
   const models = useStoreSelector((state) => state.models);
   const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
   const [confirming, setConfirming] = useState(false);
-  const [confirmBypassIntent, setConfirmBypassIntent] = useState<'select' | 'submit' | null>(null);
+  const [confirmBypassIntent, setConfirmBypassIntent] = useState<
+    { kind: 'select' } | { kind: 'submit'; proposalId: string } | null
+  >(null);
   const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
   // Local edits stay on the card until confirm; the server proposal only
   // changes through confirmAutomationProposal, so there is one write path.
@@ -140,8 +142,9 @@ export function AutomationProposalCard({
     updateDraft({ timezone, schedule: result.schedule });
   };
 
-  const runConfirm = async () => {
+  const runConfirm = async (expectedProposalId?: string) => {
     if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
+    if (expectedProposalId && proposal.id !== expectedProposalId) return;
     setConfirming(true);
     try {
       await confirmAutomationProposal(proposal.id, overrides ?? undefined);
@@ -157,7 +160,7 @@ export function AutomationProposalCard({
   const confirm = async () => {
     if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
     if (workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
-      setConfirmBypassIntent('submit');
+      setConfirmBypassIntent({ kind: 'submit', proposalId: proposal.id });
       return;
     }
     await runConfirm();
@@ -304,7 +307,7 @@ export function AutomationProposalCard({
                 ariaLabel="Automation autonomy"
                 onChange={(value) => {
                   if (value === 'bypass' && workingDraft.autonomy !== 'bypass') {
-                    setConfirmBypassIntent('select');
+                    setConfirmBypassIntent({ kind: 'select' });
                     return;
                   }
                   if (value !== 'bypass') setAcknowledgedBypassCallId(null);
@@ -322,8 +325,8 @@ export function AutomationProposalCard({
                     const intent = confirmBypassIntent;
                     setConfirmBypassIntent(null);
                     setAcknowledgedBypassCallId(call.id);
-                    if (intent === 'submit') {
-                      void runConfirm();
+                    if (intent.kind === 'submit') {
+                      void runConfirm(intent.proposalId);
                     } else {
                       updateDraft({ autonomy: 'bypass' });
                     }

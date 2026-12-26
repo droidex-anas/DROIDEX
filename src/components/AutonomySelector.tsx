@@ -197,7 +197,12 @@ export default function AutonomySelector({
         className={compact ? 'touch-target shrink-0' : undefined}
       >
         {compact ? (
-          <span className="truncate [@container(max-width:329px)]:hidden">
+          <span
+            className={cn(
+              'truncate [@container(max-width:329px)]:hidden',
+              !inactive && levelTone(value),
+            )}
+          >
             {SHORT_LABELS[value]}
           </span>
         ) : (

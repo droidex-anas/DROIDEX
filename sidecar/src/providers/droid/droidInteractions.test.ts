@@ -323,6 +323,18 @@ test('Droid bypass auto-approves tools while keeping plan, mission, and policy g
     ToolConfirmationOutcome.Cancel,
   );
   assert.equal(asked, 3);
+
+  // Closing sessions never auto-approve late callbacks under bypass.
+  const inactive = droidInteractionHandlers(ref, {
+    requestApproval: async () => 'cancel',
+    requestQuestion: async () => ({ cancelled: true, answers: [] }),
+    isActive: () => false,
+    cancelPending: () => undefined,
+  });
+  assert.equal(
+    await inactive.permissionHandler(permissionInput('exec-closing')),
+    ToolConfirmationOutcome.Cancel,
+  );
 });
 
 test('an interrupting Bot writer cancels an unreviewed Droid step even under bypass', async () => {

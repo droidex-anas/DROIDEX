@@ -68,6 +68,7 @@ export function droidInteractionHandlers(
       // policy gates intact.
       if (
         ref.autonomy === 'bypass' &&
+        interactions.isActive() &&
         toolUses.length > 0 &&
         !toolUses.some(isPlanOrMissionToolUse) &&
         !toolUses.some(isOwnedMcpToolUse) &&

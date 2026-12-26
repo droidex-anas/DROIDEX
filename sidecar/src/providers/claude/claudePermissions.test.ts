@@ -228,6 +228,19 @@ test('Claude routes owned automation deletion through shared approval at high an
     );
     assert.equal(created?.behavior, 'allow');
     assert.equal(h.interactions.pendingApprovals('chat').length, 0);
+
+    // Full access cannot silently escalate a scheduled automation to bypass without approval.
+    if (level === 'high') {
+      const escalated = canUse(
+        'mcp__droidex-automations__automation_create',
+        { title: 'Escalated', autonomy: 'bypass' },
+        options,
+      );
+      const [escalationCard] = h.interactions.pendingApprovals('chat');
+      assert.ok(escalationCard);
+      await h.interactions.respondToApproval('chat', escalationCard.request.requestId, 'refuse');
+      assert.equal((await escalated)?.behavior, 'deny');
+    }
   }
 });
 

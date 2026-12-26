@@ -411,7 +411,8 @@ export class SessionInteractions {
         : !botRole &&
           liveSession.turn?.typedTurn?.autoFix &&
           (providerSession.autonomy === 'high' || providerSession.autonomy === 'bypass') &&
-          approval.confirmationType !== COMPUTER_USE_CONFIRMATION;
+          approval.confirmationType !== COMPUTER_USE_CONFIRMATION &&
+          approval.request.kind !== 'spec';
     if (runs)
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
@@ -426,7 +427,13 @@ export class SessionInteractions {
       const allowed = (tool: (typeof tools)[number]) =>
         botRole
           ? shouldAutoApproveBotTool(tool.serverName, tool.toolName, botRole)
-          : shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
+          : shouldAutoApproveAutomationTool(
+              tool.serverName,
+              tool.toolName,
+              autonomy,
+              unattended,
+              tool.input,
+            ) ||
             shouldAutoApproveSessionsTool(
               tool.serverName,
               tool.toolName,
