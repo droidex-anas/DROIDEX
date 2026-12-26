@@ -15,8 +15,3 @@ export function setDesignMode(
 ): DesignModes {
   return { ...designModes, [appSessionId]: open };
 }
-
-export function clearDesignMode(designModes: DesignModes, appSessionId: string): DesignModes {
-  if (!(appSessionId in designModes)) return designModes;
-  return Object.fromEntries(Object.entries(designModes).filter(([id]) => id !== appSessionId));
-}

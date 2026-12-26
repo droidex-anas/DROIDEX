@@ -297,20 +297,18 @@ function reduceChildUpdated<S extends ChildSessionStore>(
     : settled;
 }
 
-function reduceChildHistoryLoadError<S extends ChildSessionStore>(
+export function withFailedChildHistory<S extends ChildSessionStore>(
   state: S,
-  action: ChildSessionActionOf<'CHILD_ERROR'>,
+  parentAppSessionId: string,
+  childSessionId: string,
+  message: string,
 ): S {
-  const previous = lookupChild(
-    state.childHistory,
-    action.parentAppSessionId,
-    action.childSessionId,
-  );
-  return withChildHistory(state, action.parentAppSessionId, action.childSessionId, {
+  const previous = lookupChild(state.childHistory, parentAppSessionId, childSessionId);
+  return withChildHistory(state, parentAppSessionId, childSessionId, {
     status: 'failed',
     loadedCount: previous?.loadedCount ?? 0,
     hasMore: previous?.hasMore ?? false,
-    error: action.message,
+    error: message,
     isLoaded: previous?.isLoaded ?? false,
     isLoadingOlder: false,
     olderCursor: previous?.olderCursor,
@@ -321,14 +319,16 @@ function reduceChildError<S extends ChildSessionStore>(
   state: S,
   action: ChildSessionActionOf<'CHILD_ERROR'>,
 ): S {
-  if (action.operation === 'loadHistory') return reduceChildHistoryLoadError(state, action);
-  if (action.operation !== 'open' || !action.requestId) return state;
-  if (
-    state.selectedChild?.parentAppSessionId !== action.parentAppSessionId ||
-    state.selectedChild.childSessionId !== action.childSessionId
-  ) {
-    return state;
+  if (action.operation === 'loadHistory') {
+    return withFailedChildHistory(
+      state,
+      action.parentAppSessionId,
+      action.childSessionId,
+      action.message,
+    );
   }
+  if (action.operation !== 'open' || !action.requestId) return state;
+  if (!isChildSelected(state, action.parentAppSessionId, action.childSessionId)) return state;
   const current = lookupChild(state.childAccess, action.parentAppSessionId, action.childSessionId);
   if (current?.state !== 'opening' || current.requestId !== action.requestId) return state;
   return withChildAccess(state, action.parentAppSessionId, action.childSessionId, {

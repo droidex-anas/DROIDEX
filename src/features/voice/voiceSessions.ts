@@ -89,11 +89,6 @@ export function isAssistantSpeaking(lines: VoiceTranscriptLine[]): boolean {
   return lines.some((line) => line.role === 'assistant' && !line.final);
 }
 
-export function withoutVoiceSession(sessions: VoiceSessions, appSessionId: string): VoiceSessions {
-  if (!(appSessionId in sessions)) return sessions;
-  return Object.fromEntries(Object.entries(sessions).filter(([id]) => id !== appSessionId));
-}
-
 export function reduceVoice<S extends VoiceSlice>(state: S, action: VoiceAction): S {
   const next = reduceVoiceSession(state, action);
   if (action.type !== 'VOICE_VOICES' || sameVoices(next.knownVoices, action.voices)) return next;

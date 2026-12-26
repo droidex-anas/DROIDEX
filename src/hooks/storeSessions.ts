@@ -1,7 +1,6 @@
 import type { SessionSummary } from '@droidex/protocol';
 import { showChat, showNewChat } from '../features/tabs/tabNavigation';
 import { chatsOnScreen, isChatInView, newDraft, withoutChats } from '../features/tabs/tabStrip';
-import { withoutVoiceSession } from '../features/voice/voiceSessions';
 import { isChatHidden } from '../lib/chatMetadata';
 import { isRemoteClient } from '../lib/desktop';
 import { localSessionsAwaitingCatalog, sessionIsLive, sessionIsUnread } from '../lib/sessions';
@@ -63,11 +62,7 @@ function updatedContextStats(
   return nextCompactions > previousCompactions
     ? {
         ...state.contextStats,
-        primary: Object.fromEntries(
-          Object.entries(state.contextStats.primary).filter(
-            ([appSessionId]) => appSessionId !== m.appSessionId,
-          ),
-        ),
+        primary: withoutKey(state.contextStats.primary, m.appSessionId),
       }
     : state.contextStats;
 }
@@ -119,26 +114,14 @@ function reduceSessionClosed(
     ...state,
     childAccess,
     childRuntime,
-    pendingPermissions: Object.fromEntries(
-      Object.entries(state.pendingPermissions).filter(([id]) => id !== action.appSessionId),
-    ),
-    pendingQuestions: Object.fromEntries(
-      Object.entries(state.pendingQuestions).filter(([id]) => id !== action.appSessionId),
-    ),
-    pendingSecrets: Object.fromEntries(
-      Object.entries(state.pendingSecrets).filter(([id]) => id !== action.appSessionId),
-    ),
+    pendingPermissions: withoutKey(state.pendingPermissions, action.appSessionId),
+    pendingQuestions: withoutKey(state.pendingQuestions, action.appSessionId),
+    pendingSecrets: withoutKey(state.pendingSecrets, action.appSessionId),
     contextStats: { ...state.contextStats, child: childContext },
-    pendingAutonomy: Object.fromEntries(
-      Object.entries(state.pendingAutonomy).filter(([id]) => id !== action.appSessionId),
-    ),
-    pendingModelUpdates: Object.fromEntries(
-      Object.entries(state.pendingModelUpdates).filter(([id]) => id !== action.appSessionId),
-    ),
-    agentProcesses: Object.fromEntries(
-      Object.entries(state.agentProcesses).filter(([id]) => id !== action.appSessionId),
-    ),
-    voiceSessions: withoutVoiceSession(state.voiceSessions, action.appSessionId),
+    pendingAutonomy: withoutKey(state.pendingAutonomy, action.appSessionId),
+    pendingModelUpdates: withoutKey(state.pendingModelUpdates, action.appSessionId),
+    agentProcesses: withoutKey(state.agentProcesses, action.appSessionId),
+    voiceSessions: withoutKey(state.voiceSessions, action.appSessionId),
     selectedChild:
       state.selectedChild?.parentAppSessionId === action.appSessionId ? null : state.selectedChild,
   };
