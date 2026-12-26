@@ -24,12 +24,13 @@ function setup(t) {
   });
   const filled = [];
   let loads;
-  const page = (origin = SITE) => ({
+  const page = (origin = SITE, beforeFill = () => {}) => ({
     on: (_event, listener) => (loads = listener),
     getURL: () => `${origin}/login`,
     isDestroyed: () => false,
     executeJavaScriptInIsolatedWorld: async (_world, [{ code }]) => {
       if (!code.includes('"password":')) return { ok: true };
+      await beforeFill();
       filled.push(origin);
       return { ok: true, filled: 'password' };
     },
@@ -82,6 +83,18 @@ test('a page gets either scripts or a login until it loads again', async (t) => 
     credentials.runScript(login, () => assert.fail('it ran')),
     /Scripts are off/,
   );
+});
+
+test('a login that lands on the page after a navigation keeps scripts off it', async (t) => {
+  const { credentials, page, loadAgain } = setup(t);
+  credentials.logins.save(SITE, { username: 'me', password: 'pass word', always: true });
+  const script = () => credentials.runScript(login, () => assert.fail('it ran'));
+  const login = page(SITE, async () => {
+    loadAgain();
+    await assert.rejects(script(), /Scripts are off/);
+  });
+  await credentials.fillForAgent(login, 'b1', soon());
+  await assert.rejects(script(), /Scripts are off/);
 });
 
 test('"always" is believed only as sealed for its own site', async (t) => {

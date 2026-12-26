@@ -1,11 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
 const { callPageScript } = require('./browserPageScript.cjs');
 const { keychainProblem, SecretsRefusal } = require('./secretsFile.cjs');
 
 // How long a login the user allowed once can be filled: long enough for a site
 // that asks for the username and the password on two pages.
 const GRANT_MS = 10 * 60_000;
+// How long a login filled without being asked for has to land on its page.
+const AUTOFILL_MS = 10_000;
 
 // The logins of the browser's sites. The user decides on a card, or in advance
 // with "always", when an agent may have one filled in; the agent never gets it.
@@ -176,13 +179,19 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
     if (pageOf(contents).isScripted) return;
     const origin = originFor(contents.getURL());
     const login = origin && findCredential(origin);
-    if (login?.always) await onLoginForm(contents, { origin, login, needsPassword: true });
+    if (login?.always)
+      await onLoginForm(contents, {
+        origin,
+        login,
+        needsPassword: true,
+        startBy: Date.now() + AUTOFILL_MS,
+      });
   }
 
   function pageOf(contents) {
     let page = pages.get(contents);
     if (!page) {
-      page = { holdsPassword: false, isScripted: false, scriptsRunning: 0 };
+      page = { holdsPassword: false, fillsRunning: 0, isScripted: false, scriptsRunning: 0 };
       pages.set(contents, page);
       contents.on('did-navigate', () => {
         page.holdsPassword = false;
@@ -199,7 +208,7 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
    */
   async function runScript(contents, run) {
     const page = pageOf(contents);
-    if (page.holdsPassword)
+    if (page.holdsPassword || page.fillsRunning > 0)
       throw new Error(
         'Scripts are off while this page holds a password DROIDEX filled in. Submit the form, or reload the page if it stayed after signing in.',
       );
@@ -218,16 +227,25 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
   // made while a navigation loads runs on whatever page that leads to. With no
   // `login` it only says whether a sign-in form is showing.
   async function onLoginForm(contents, request) {
-    const { login } = request;
-    if (!login) return callPageScript(contents, '__droidexFillCredentials', request);
+    const { login, startBy } = request;
+    const ask = () => callPageScript(contents, '__droidexFillCredentials', request);
+    if (!login) return ask();
     const page = pageOf(contents);
-    const heldPassword = page.holdsPassword;
-    // Set ahead of the fill, so no script starts during one or after one that failed halfway.
-    page.holdsPassword = true;
     filledPasswords.add(login.password);
-    const form = await callPageScript(contents, '__droidexFillCredentials', request);
-    if (form?.filled !== 'password') page.holdsPassword = heldPassword;
-    return form;
+    // Counted apart from holdsPassword, which a navigation clears: a fill made
+    // while one is under way lands on the page that follows.
+    page.fillsRunning += 1;
+    let form;
+    try {
+      // A page that goes away never answers. After startBy it fills nothing.
+      const deadline = wait(startBy + 1000 - Date.now(), undefined, { ref: false });
+      form = await Promise.race([ask(), deadline]);
+      return form;
+    } finally {
+      page.fillsRunning -= 1;
+      // Without an answer it may have been filled.
+      if (!form || form.filled === 'password') page.holdsPassword = true;
+    }
   }
 
   // Said with what an agent reads of a page that shows an empty password field. An
