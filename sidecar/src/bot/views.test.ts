@@ -72,6 +72,7 @@ test('an Activity row offers each exact action, and its detail follows the child
       chat: WRITER_CHAT,
       toolCallId: 'd_deploy',
       action: 'deploy',
+      command: 'npm run deploy',
       reason: 'It is green',
     },
   });
@@ -88,11 +89,11 @@ test('an Activity row offers each exact action, and its detail follows the child
   assert.deepEqual(
     reported.timeline
       .filter(({ chat }) => chat === WRITER_CHAT)
-      .map(({ kind, text }) => [kind, text]),
+      .map(({ kind, text, command }) => [kind, text, command]),
     [
-      ['question', 'Which base branch?'],
-      ['decision', 'An agent asks to deploy'],
-      ['report', 'Shipped it.'],
+      ['question', 'Which base branch?', undefined],
+      ['decision', 'An agent asks to deploy', 'npm run deploy'],
+      ['report', 'Shipped it.', undefined],
     ],
   );
   botActivityDetailSchema.strict().parse(reported);

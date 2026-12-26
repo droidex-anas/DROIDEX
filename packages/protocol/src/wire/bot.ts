@@ -417,7 +417,14 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
   scope: z.string(),
   source: z.object({ text: z.string(), at }),
   timeline: z.array(
-    z.object({ at, kind: z.enum(BOT_TIMELINE_KINDS), text: z.string(), chat: chat.optional() }),
+    z.object({
+      at,
+      kind: z.enum(BOT_TIMELINE_KINDS),
+      text: z.string(),
+      /** What a `decision` would run, in full: a command, or the step as its harness words it. */
+      command: z.string().optional(),
+      chat: chat.optional(),
+    }),
   ),
   children: z.array(
     childSettingsSchema.extend({

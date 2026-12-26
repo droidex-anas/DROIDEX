@@ -790,7 +790,9 @@ export class BotDecisions {
     const isHomes = binding.commitmentId === undefined;
     const { title, detail } = approval.request;
     const target = command ?? (detail.trim() || title);
-    const reason = title.trim() && title !== target ? title.trim() : undefined;
+    // Some harnesses title a command with its own first words, which say nothing more.
+    const named = title.trim().replace(/\s*(?:…|\.{3})$/, '');
+    const reason = target.startsWith(named) ? undefined : title.trim();
     const step = `${target}${reason ? `, because: ${reason}` : ''}`;
     const notice = ({ id }: BotDecision) =>
       forHome
