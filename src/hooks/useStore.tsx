@@ -74,6 +74,7 @@ import {
 import type { ShortcutAction, ShortcutBindings } from '../lib/shortcuts';
 import type { DesignModes } from './designModeState';
 import type {
+  BotSuggestedTask,
   AgentProcess,
   Autonomy,
   ContextWindowTokens,
@@ -250,6 +251,8 @@ export interface AppState {
   habits: string[];
   /** Work the chats of a folder's repository left open. */
   suggestedTasks: FoundTasks;
+  /** The best of every repository, for Bot's panel. */
+  botTasks: readonly BotSuggestedTask[];
   hiddenTasks: HiddenTask[];
   // The next prompt guessed for a chat, by app session id.
   promptPredictions: Partial<Record<string, string>>;
@@ -765,6 +768,7 @@ export const initialState: AppState = {
   lastGuess: null,
   habits: [],
   suggestedTasks: loadFoundTasks(),
+  botTasks: [],
   hiddenTasks: [],
   promptPredictions: {},
   pullRequestUpdates: {},
@@ -1525,6 +1529,8 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
         suggestedTasks: { forgottenAt, byFolder: { ...byFolder, [action.cwd]: action.tasks } },
       };
     }
+    case 'suggestions.botTasks':
+      return { ...state, botTasks: action.tasks };
     case 'suggestions.hidden':
       return { ...state, hiddenTasks: action.tasks };
     case 'suggestions.lastGuess':

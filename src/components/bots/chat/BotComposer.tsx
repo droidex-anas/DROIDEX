@@ -3,9 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, X } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
+import { dismissPrediction } from '../../../lib/commands';
 import { markdownToPlainText } from '../../../lib/markdownText';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
+import { usePromptPrediction } from '../../composer/usePromptPrediction';
 import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import { Button } from '../../ui/Button';
 import { isTextEntry } from '../../ui/openingFocus';
@@ -60,7 +62,14 @@ export function BotComposer({
     (panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat);
   const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
-  const suggestions = met && isBlank(draft) && !answering ? suggestionsFor(snapshot, entries) : [];
+  const drafting = !isBlank(draft);
+  const prediction = usePromptPrediction(
+    ownChat ?? null,
+    { drafting, free: met && !answering && !snapshot.home.busy },
+    'botPredictions',
+  );
+  const offers = met && !drafting && !answering && !prediction;
+  const suggestions = offers ? suggestionsFor(snapshot, entries) : [];
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
   // A touch screen raises its keyboard only for a tap, so there the field
@@ -71,6 +80,9 @@ export function BotComposer({
     if (met && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();
   }, [met, ready, touch]);
   useBotEscape(cancelReply, answering !== undefined);
+  useBotEscape(() => {
+    if (ownChat) dismissPrediction(ownChat);
+  }, prediction !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
   }, [replyTo]);
@@ -104,6 +116,7 @@ export function BotComposer({
         draftId={CHAT_DRAFT}
         label={`Message ${name}`}
         placeholder={asked ? 'Your answer' : `Message ${name}`}
+        prediction={prediction}
         // An answer to a question is words alone.
         wordsAlone={asked}
         above={

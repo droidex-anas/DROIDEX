@@ -35,6 +35,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
     case 'suggestions.settings':
     case 'suggestions.prediction':
     case 'suggestions.tasks':
+    case 'suggestions.botTasks':
     case 'suggestions.hidden':
     case 'suggestions.lastGuess':
     case 'suggestions.habits':

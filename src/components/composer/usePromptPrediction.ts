@@ -11,6 +11,8 @@ import { reportDrafting } from '../../lib/commands';
 export function usePromptPrediction(
   appSessionId: string | null,
   composer: { drafting: boolean; free: boolean },
+  /** The switch it goes by: Bot's chat has its own. */
+  setting: 'predictions' | 'botPredictions' = 'predictions',
 ): string | undefined {
   const { drafting, free } = composer;
   const settings = useStoreSelector((state) => state.suggestionSettings);
@@ -18,12 +20,12 @@ export function usePromptPrediction(
     appSessionId ? state.promptPredictions[appSessionId] : undefined,
   );
   useEffect(() => {
-    if (!settings?.predictions || !appSessionId || !drafting) return;
+    if (!settings?.[setting] || !appSessionId || !drafting) return;
     reportDrafting(appSessionId, true);
     // Only the composer that began a draft ends it: another window may hold one.
     return () => {
       reportDrafting(appSessionId, false);
     };
-  }, [settings, appSessionId, drafting]);
+  }, [settings, setting, appSessionId, drafting]);
   return free && !drafting ? prediction : undefined;
 }
