@@ -7,26 +7,15 @@ import {
   cellAddress,
   columnIndexToLetter,
   evaluateCellDisplay,
-  type CellFormat,
 } from '../../features/library/sheetEngine';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { useEscapeLayer } from '../ui/useEscapeLayer';
 import { cn } from '../ui/cn';
 
-export interface SpreadsheetSelection {
-  row: number;
-  col: number;
-}
-
 interface SpreadsheetGridProps {
   grid: string[][];
   readOnly?: boolean;
-  selected?: SpreadsheetSelection;
-  onSelectChange?: (next: SpreadsheetSelection) => void;
-  editing?: boolean;
-  onEditingChange?: (editing: boolean) => void;
-  formats?: Record<string, CellFormat>;
   onCellChange?: (row: number, col: number, value: string) => void;
   onAddRow?: () => void;
   onAddCol?: () => void;
@@ -37,50 +26,25 @@ interface SpreadsheetGridProps {
 export function SpreadsheetGrid({
   grid,
   readOnly = false,
-  selected: controlledSelected,
-  onSelectChange,
-  editing: controlledEditing,
-  onEditingChange,
-  formats = {},
   onCellChange,
   onAddRow,
   onAddCol,
   bottomPadding = false,
   className,
 }: SpreadsheetGridProps) {
-  const [internalSelected, setInternalSelected] = useState<SpreadsheetSelection>({
-    row: 0,
-    col: 0,
-  });
-  const [internalEditing, setInternalEditing] = useState(false);
+  const [selected, setSelected] = useState({ row: 0, col: 0 });
+  const [cellOpen, setEditing] = useState(false);
+  const editing = cellOpen && !readOnly;
   const [copiedCell, setCopiedCell] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   const cellInputRef = useRef<HTMLInputElement>(null);
 
-  const selected = controlledSelected ?? internalSelected;
-  const setSelected = (
-    next: SpreadsheetSelection | ((prev: SpreadsheetSelection) => SpreadsheetSelection),
-  ) => {
-    const resolved = typeof next === 'function' ? next(selected) : next;
-    if (onSelectChange) {
-      onSelectChange(resolved);
-    } else {
-      setInternalSelected(resolved);
-    }
-  };
-
-  const editing = readOnly ? false : (controlledEditing ?? internalEditing);
-  const setEditing = (next: boolean) => {
-    if (readOnly) return;
-    if (onEditingChange) {
-      onEditingChange(next);
-    } else {
-      setInternalEditing(next);
-    }
-  };
-
-  useEscapeLayer(editing, () => {
+  // An open cell's input goes away with the focus, and the next keys belong to the grid.
+  const closeCell = () => {
     setEditing(false);
-  });
+    gridRef.current?.focus({ preventScroll: true });
+  };
+  useEscapeLayer(editing, closeCell);
 
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -122,7 +86,7 @@ export function SpreadsheetGrid({
   }, [editing, safeRow, safeCol]);
 
   const moveSelection = (dRow: number, dCol: number) => {
-    setEditing(false);
+    closeCell();
     setSelected({
       row: Math.max(0, Math.min(Math.max(0, rowCount - 1), safeRow + dRow)),
       col: Math.max(0, Math.min(Math.max(0, colCount - 1), safeCol + dCol)),
@@ -248,6 +212,7 @@ export function SpreadsheetGrid({
 
       {/* Interactive A1 grid */}
       <div
+        ref={gridRef}
         className={cn(
           'scrollbar-gutter-auto min-h-0 flex-1 overflow-auto bg-bg focus:outline-none',
           bottomPadding && 'pb-20',
@@ -306,18 +271,10 @@ export function SpreadsheetGrid({
                 </td>
                 {Array.from({ length: colCount }, (_, colIndex) => {
                   const raw = row[colIndex] ?? '';
-                  const key = `${String(rowIndex)}:${String(colIndex)}`;
-                  const fmt = formats[key] ?? {};
                   const isSelected = safeRow === rowIndex && safeCol === colIndex;
                   const isEditingCell = isSelected && editing;
                   const display = displayGrid[rowIndex]?.[colIndex] ?? '';
                   const isNumeric = display !== '' && !Number.isNaN(Number(display));
-                  const alignClass =
-                    fmt.align === 'center'
-                      ? 'text-center'
-                      : fmt.align === 'right' || (!fmt.align && isNumeric && rowIndex > 0)
-                        ? 'text-right'
-                        : 'text-left';
 
                   return (
                     <td
@@ -340,10 +297,8 @@ export function SpreadsheetGrid({
                         'h-control-md cursor-cell select-text px-2.5 text-body text-primary transition-colors',
                         rowIndex === 0 && 'bg-elevated/40 text-body-strong',
                         isSelected && 'bg-active/60',
-                        fmt.bold && 'font-semibold',
-                        fmt.italic && 'italic',
                         isNumeric && 'tabular-nums',
-                        alignClass,
+                        isNumeric && rowIndex > 0 ? 'text-right' : 'text-left',
                       )}
                     >
                       {isEditingCell ? (
