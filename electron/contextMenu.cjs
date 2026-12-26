@@ -49,7 +49,12 @@ function linkItems(params, options) {
   if (!params.linkURL) return [];
   return [
     { label: 'Open Link', click: () => options.openExternal(params.linkURL) },
-    { label: 'Copy Link Address', click: () => options.copyText(params.linkURL) },
+    {
+      label: 'Copy Link Address',
+      click: () => {
+        options.copyText(params.linkURL).catch((error) => options.logError(error.message));
+      },
+    },
     { type: 'separator' },
   ];
 }
@@ -99,11 +104,12 @@ function installContextMenu(options) {
       addToDictionary: (word) => webContents.session.addWordToSpellCheckerDictionary(word),
       copyText: (text) => options.clipboard.writeText(text),
       copyImage: (url) => {
-        const { nativeImage } = require('electron');
+        const { ClipboardItem, nativeImage } = require('electron');
         const imageClipboard = require('./imageClipboard.cjs');
         return imageClipboard.copyImageToClipboard(url, {
           nativeImage,
           clipboard: options.clipboard,
+          ClipboardItem,
           sessionFetch: (target, init) => webContents.session.fetch(target, init),
         });
       },

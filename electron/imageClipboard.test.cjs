@@ -18,7 +18,7 @@ function fakeNativeImage({ acceptBytes }) {
         isEmpty: () => false,
         getSize: () => ({ width: 2, height: 2 }),
         toBitmap: () => Buffer.alloc(2 * 2 * 4),
-        bytes,
+        toPNG: () => bytes,
       };
     },
   };
@@ -41,7 +41,12 @@ test('copyImageToClipboard strips derivative width so native copy reads original
   const requested = [];
   await copyImageToClipboard('droidex-img:?p=%2Ftmp%2Fimage.png&w=128', {
     nativeImage,
-    clipboard: { writeImage: (image) => written.push(image) },
+    clipboard: { write: async (items) => written.push(...items) },
+    ClipboardItem: class {
+      constructor(payloads) {
+        this.payloads = payloads;
+      }
+    },
     sessionFetch: async (url) => {
       requested.push(url);
       return new Response(png, { headers: { 'content-type': 'image/png' } });
@@ -49,4 +54,7 @@ test('copyImageToClipboard strips derivative width so native copy reads original
   });
   assert.deepEqual(requested, ['droidex-img:?p=%2Ftmp%2Fimage.png']);
   assert.equal(written.length, 1);
+  const copied = written[0].payloads['image/png'];
+  assert.equal(copied.type, 'image/png');
+  assert.deepEqual(Buffer.from(await copied.arrayBuffer()), png);
 });

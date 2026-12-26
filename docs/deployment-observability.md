@@ -163,7 +163,7 @@ Accessibility, Screen Recording and Full Disk Access are requested only from
 Settings > Computer use, which shows whether macOS really allows each one.
 Camera access is never requested.
 
-The sidecar uses Electron's bundled Node 22 runtime and its built-in
+The sidecar uses Electron's bundled Node 24 runtime and its built-in
 `node:sqlite`; users do not install or download SQLite. The canonical session
 index is `~/.factory/droidex/session-index.sqlite`. It is DROIDEX-owned derived
 state built from raw Factory session history under `~/.factory/sessions`.

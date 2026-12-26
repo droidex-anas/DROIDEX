@@ -31,9 +31,6 @@ runs:
     - if: inputs.root == 'true' && steps.root.outputs.cache-hit != 'true'
       shell: bash
       run: npm ci
-      env:
-        # No check here launches Electron, and its binary doubles the cache.
-        ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     - if: inputs.sidecar == 'true' && steps.sidecar.outputs.cache-hit != 'true'
       shell: bash
       run: npm ci --prefix sidecar
