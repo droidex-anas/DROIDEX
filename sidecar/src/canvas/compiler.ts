@@ -397,8 +397,8 @@ export class CompilerWorker {
   }
 }
 
-// Keep one warm idle worker across back-to-back module reads, pick writes, and
-// adherence checks while giving concurrent calls separate workers and
+// Keep one warm idle worker across back-to-back edits, module reads, pick
+// writes, and adherence checks while giving concurrent calls separate workers and
 // terminating aborted or failed workers immediately.
 const ONE_SHOT_IDLE_MS = 5_000;
 let idleOneShot: { worker: CompilerWorker; timer: NodeJS.Timeout } | null = null;
@@ -445,6 +445,19 @@ async function withOneShotCompiler<T>(
       void worker.terminate();
     }
   }
+}
+
+/** Applies one direct edit; throws `CompileCancelledError` when `signal` aborts. */
+export function editSource(
+  files: SourceFiles,
+  elements: SourceElement[],
+  edit: ElementEdit,
+  designSystem: DesignSystemRef,
+  signal: AbortSignal,
+): Promise<EditedSource> {
+  return withOneShotCompiler((compiler) =>
+    compiler.edit(files, elements, edit, designSystem, signal),
+  );
 }
 
 /** What each of `sources` imports and exports, read in the parser-owning compiler thread. */
