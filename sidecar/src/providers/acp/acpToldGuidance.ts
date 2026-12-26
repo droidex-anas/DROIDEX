@@ -2,33 +2,42 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { providerSessionsDir } from '../../droidexPaths.js';
+import { paragraphs, toolDirectory, currentToolsNote } from '../../toolGuide.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
 
 // ACP has no system prompt, so guidance goes into the conversation, which keeps
-// it. Each paragraph a conversation was last told is recorded here by its hash,
-// so that a chat that opens again is told only the ones that changed.
+// it. What a conversation was last told is recorded here by hash: first its list
+// of tools, then each paragraph. A chat that opens again is told only what changed.
 
 const toldPath = (provider: AcpProviderKind, sessionId: string) =>
   join(providerSessionsDir(), `${provider}-told`, `${encodeURIComponent(sessionId)}.txt`);
 
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
-const paragraphs = (guidance: string) => guidance.split(/\n{2,}/).filter(Boolean);
+const directoryKey = (guidance: string) => {
+  const directory = toolDirectory(guidance);
+  return directory ? hashOf(directory) : 'none';
+};
 
 const readTold = (provider: AcpProviderKind, sessionId: string) =>
   readFile(toldPath(provider, sessionId), 'utf8').catch(() => undefined);
 
-/** The part of the guidance a conversation has not been told, or undefined without a record. */
+/**
+ * What a conversation that opens again has not heard. A changed list of tools is
+ * said to replace the earlier one, also when no tool is left. A conversation from
+ * before the record was kept is taken to know only `assumed`.
+ */
 export async function untold(
   provider: AcpProviderKind,
   sessionId: string,
   guidance: string,
-): Promise<string | undefined> {
+  assumed: string,
+): Promise<string> {
   const record = await readTold(provider, sessionId);
-  if (record === undefined) return undefined;
-  const told = new Set(record.split('\n'));
-  return paragraphs(guidance)
-    .filter((part) => !told.has(hashOf(part)))
-    .join('\n\n');
+  const [directory, ...told] = record?.split('\n') ?? ['', ...paragraphs(assumed).map(hashOf)];
+  const changed = paragraphs(guidance).filter((part) => !told.includes(hashOf(part)));
+  if (directory !== directoryKey(guidance))
+    changed.unshift(currentToolsNote(toolDirectory(guidance) !== undefined));
+  return changed.join('\n\n');
 }
 
 export async function recordTold(
@@ -36,7 +45,8 @@ export async function recordTold(
   sessionId: string,
   guidance: string,
 ): Promise<void> {
-  await writeTold(provider, sessionId, paragraphs(guidance).map(hashOf).join('\n'));
+  const told = [directoryKey(guidance), ...paragraphs(guidance).map(hashOf)];
+  await writeTold(provider, sessionId, told.join('\n'));
 }
 
 /** A copied conversation holds all its source was told. */

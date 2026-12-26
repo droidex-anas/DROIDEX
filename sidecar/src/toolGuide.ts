@@ -3,6 +3,7 @@ import {
   normalizeMcpServerName,
 } from './automations/permissionPolicy.js';
 import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from './deferredTools.js';
+import { PROJECT_MCP_SERVER_NAME, PROJECT_ROLE_DESCRIPTIONS } from './projects/projectMcpPolicy.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 
@@ -46,7 +47,11 @@ export function toolGuide({
   );
   const servers = [...MCP_SERVER_DESCRIPTIONS]
     .filter(([name]) => given.has(name))
-    .map(([name, description]) => ({ name, description }));
+    .map(([name, about]) => {
+      const isProject = projectRole && name === PROJECT_MCP_SERVER_NAME;
+      const forRole = isProject ? PROJECT_ROLE_DESCRIPTIONS[projectRole] : undefined;
+      return { name, description: forRole ?? about };
+    });
   if (!servers.length) return undefined;
   // Its own first line speaks of tools a chat may not have been given.
   const [, ...lines] = toolGuidance(servers).split('\n');
@@ -65,7 +70,17 @@ export function toolGuide({
 const OPEN = '<droidex-guidance>';
 const CLOSE = '</droidex-guidance>';
 const TAGGED = new RegExp(`${OPEN}[^]*?${CLOSE}`, 'g');
-const paragraphs = (text: string) => text.split(/\n{2,}/).filter((part) => part.trim());
+export const paragraphs = (text: string) => text.split(/\n{2,}/).filter((part) => part.trim());
+
+/** The list of servers in a guidance text, if it has one. */
+export const toolDirectory = (guidance: string): string | undefined =>
+  paragraphs(guidance).find((part) => part.startsWith(INTRO));
+
+/** Said where an earlier list stays in the conversation and cannot be taken back. */
+export const currentToolsNote = (hasTools: boolean): string =>
+  hasTools
+    ? 'These are the DROIDEX tools this chat has now. The list replaces any earlier one, and a tool it leaves out is no longer available here.'
+    : 'This chat has no DROIDEX tools now. Disregard any you were told about earlier.';
 
 /** All a chat is told at one launch, marked so that the next launch can replace it. */
 export function launchGuidance(...parts: (string | undefined)[]): string | undefined {

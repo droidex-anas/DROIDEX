@@ -5,7 +5,7 @@ import { LiveRuntimeJournal, liveRuntimeJournalPath } from '../liveRuntimeJourna
 import { portRangeEnv } from '../projects/portRanges.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
 import { readFullTranscript } from './sessionTranscriptSupport.js';
-import { launchGuidance, toolGuide } from '../toolGuide.js';
+import { currentToolsNote, launchGuidance, toolGuide } from '../toolGuide.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import { RESTART_CONTINUE_PROMPT } from '../sessionAdoption.js';
 import { createSessionManagerTestContext, historicalSummary } from './sessionManagerTestContext.js';
@@ -89,7 +89,7 @@ export function projectWorkerRecovery() {
       );
       assert.ok(tools);
       const guides = (index: number) => {
-        const first = index === 0 ? tools : undefined;
+        const first = index === 0 ? `${currentToolsNote(true)}\n\n${tools}` : undefined;
         return provider === 'devin'
           ? { before: PROJECT_WORKER_GUIDE, after: first }
           : { before: [PROJECT_WORKER_GUIDE, first].filter(Boolean).join('\n\n') };

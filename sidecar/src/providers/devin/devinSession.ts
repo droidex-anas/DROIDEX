@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import type {
   InitializeResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
+import { z } from 'zod';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { errMsg } from '../../errors.js';
@@ -55,6 +57,8 @@ const DEVIN_SESSION_CONFIG: AcpSessionConfig = {
   },
 };
 
+const devinCompactionSchema = z.object({ sessionId: z.string(), status: z.string() });
+
 export function createDevinClient(
   executable: string,
   cwd: string,
@@ -78,6 +82,18 @@ export function createDevinClient(
     permission: handlers.permission,
     configureApp: (app) => {
       app
+        // Devin reports a compaction its own way, often after the turn has ended.
+        .onNotification(
+          '_cognition.ai/compaction',
+          (params) => devinCompactionSchema.parse(params),
+          ({ params: { sessionId, status } }) => {
+            if (status !== 'completed') return;
+            handlers.update({
+              sessionId,
+              update: { sessionUpdate: 'compaction_update', compactionId: randomUUID(), status },
+            });
+          },
+        )
         .onRequest('terminal/create', ({ params }) => terminals.create(params))
         .onRequest('terminal/output', ({ params }) => terminals.output(params))
         .onRequest('terminal/wait_for_exit', ({ params }) => terminals.waitForExit(params))

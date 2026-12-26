@@ -215,13 +215,29 @@ for it beyond passing `systemPromptAppend` to its model:
 - Claude Code and Codex get it with their instructions each time the chat opens.
 - Droid keeps it in the chat's saved prompt, where a new guide replaces the old one.
 - Devin and OpenCode have no system prompt to add to, so it goes in the
-  conversation once, and again only after its text changes or a compaction.
+  conversation once, and again after a compaction. When a chat opens again with
+  other tools, it is given the new list and told that it replaces the earlier
+  one, or that no DROIDEX tools are left. Both report a compaction to DROIDEX:
+  OpenCode with ACP's `compaction_update`, Devin with `_cognition.ai/compaction`.
 
-Project chats have their `droidex-project` tools in view from the start. Other
-DROIDEX tools wait until the model looks them up.
+Project chats have their `droidex-project` tools in view from the start, described
+for their role. Other DROIDEX tools wait until the model looks them up.
 
-A server that does not start never stops an ordinary chat. The chat opens
-without it and the window names it in a "Didn't start" notice.
+### Servers that do not start
+
+The window names these in a "Didn't start" notice:
+
+- Claude Code, Codex and Droid: servers the harness says failed. Claude Code
+  reports them as each turn opens. Droid can report one between turns, and the
+  notice then waits for the next turn. One that fails before DROIDEX starts
+  listening to Droid may be missed.
+- Devin and OpenCode: servers DROIDEX had to leave out, because the harness does
+  not take their kind or their name was already used. The guide leaves them out
+  too. Neither harness says which server failed to connect afterwards.
+
+None of these stops an ordinary chat from opening. A Project or Bot chat does not
+open without its own server. No chat opens when one of DROIDEX's own local
+listeners cannot start (`SessionToolServers.ts`), except on Codex, which has none.
 
 ## Switching MCP servers off
 

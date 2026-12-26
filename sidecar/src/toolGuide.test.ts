@@ -16,6 +16,12 @@ test('the tool guide names only the servers a chat was given and stays short wit
   const without = guideFor(...ordinary.filter((name) => name !== 'droidex-sessions'));
   assert.doesNotMatch(without, /session_|check_limits|sidebar/);
   assert.equal(toolGuide({}), undefined);
+
+  const project = (projectRole: 'lead' | 'worker' | 'rescue') =>
+    toolGuide({ ownedMcpServerNames: ['droidex-project'], projectRole }) ?? '';
+  assert.match(project('lead'), /steer workers/);
+  for (const role of ['worker', 'rescue'] as const)
+    assert.doesNotMatch(project(role), /plan the goal|steer|set wakes|tell the user\./);
 });
 
 test('what an earlier launch told a stored chat gives way to the new, and the rest stays once', () => {

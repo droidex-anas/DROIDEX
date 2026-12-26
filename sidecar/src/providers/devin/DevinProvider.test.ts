@@ -739,8 +739,8 @@ test('Devin prefers an advertised native whole-session fork without seeding it',
     cwd: h.cwd,
     mcpServers: [],
   });
-  const sent = requests.find(({ method }) => method === 'session/prompt')?.params?.prompt;
-  assert.deepEqual(sent, [{ type: 'text', text: 'First native request' }]);
+  const sent = JSON.stringify(requests.find(({ method }) => method === 'session/prompt')?.params);
+  assert.ok(sent.includes('has no DROIDEX tools now') && !sent.includes('Must not be sent'));
 });
 
 test('copying a Devin fork before its first prompt seeds the copy instead of cloning', async (t) => {

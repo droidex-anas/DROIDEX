@@ -213,6 +213,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }).unref();
       process.exit(9);
     }
+    if (text === 'compact') {
+      send({ method: '_cognition.ai/compaction', params: { status: 'completed', sessionId } });
+      result(id, { stopReason: 'end_turn' }); return;
+    }
     if (text === 'refuse') { result(id, { stopReason: 'refusal' }); return; }
     if (text === 'empty') { result(id, { stopReason: 'end_turn' }); return; }
     if (text === 'wait') { pending = id; update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'waiting' } }); return; }

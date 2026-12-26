@@ -31,6 +31,7 @@ import type { AcpClient } from './acpClient.js';
 import { AcpEvents, type AcpEventsConfig } from './acpEvents.js';
 import { consumeAcpForkSeed, readAcpForkSeed, type AcpProviderKind } from './acpForkSeed.js';
 import { startAcpMcp, type StartedAcpMcp } from './acpMcp.js';
+import { toolGuide } from '../../toolGuide.js';
 import { recordTold, untold } from './acpToldGuidance.js';
 import { selectValues } from './acpModels.js';
 import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
@@ -95,7 +96,7 @@ export abstract class AcpSession implements ProviderSession {
   protected sessionId?: string;
   protected pendingSeed?: string;
   // What the chat is told once, and again when its conversation has lost it.
-  private readonly guidance: string;
+  private guidance: string;
   private pendingGuidance?: string;
   protected mapper?: AcpEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
@@ -214,11 +215,10 @@ export abstract class AcpSession implements ProviderSession {
       this.pendingSeed = pendingSeed;
       // A conversation keeps what it was told, so a chat that opens again needs only what changed.
       const isNew = !resumeId || pendingSeed !== undefined;
-      const changed = isNew
-        ? undefined
-        : await untold(this.provider, this.providerSessionId, this.wholeGuidance);
-      // One from before the record was kept has the visuals note, but may lack the rest.
-      this.pendingGuidance = (changed ?? (isNew ? this.wholeGuidance : this.guidance)) || undefined;
+      const { provider, providerSessionId: id, wholeGuidance } = this;
+      this.pendingGuidance =
+        (isNew ? wholeGuidance : await untold(provider, id, wholeGuidance, VISUALS_GUIDANCE)) ||
+        undefined;
       this.requireOpen();
       this.hooks?.afterSessionOpened?.();
       await this.setInteractionMode(this.interactionMode);
@@ -477,6 +477,14 @@ export abstract class AcpSession implements ProviderSession {
     const started = await this.mcpStart;
     this.ownedServerAliases = started.ownedServerAliases;
     this.missingMcpServers = started.missing;
+    // The guide was written before the harness refused a server, so it is written again.
+    const { ownedMcpServerNames, inAppMcpServers: inAppServers, ...role } = this.input;
+    const given = toolGuide({ ownedMcpServerNames, inAppServers, ...role });
+    if (given)
+      this.guidance = this.guidance.replace(
+        given,
+        () => toolGuide({ ownedMcpServerNames: started.owned, ...role }) ?? '',
+      );
     return started.servers;
   }
 

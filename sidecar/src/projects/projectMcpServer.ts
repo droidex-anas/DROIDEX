@@ -6,6 +6,7 @@ import type { ProjectService } from './ProjectService.js';
 import { leadTools, type LeadToolPort } from './leadTools.js';
 import {
   PROJECT_MCP_SERVER_NAME,
+  PROJECT_ROLE_DESCRIPTIONS,
   projectToolRefusal,
   type ProjectRole,
 } from './projectMcpPolicy.js';
@@ -58,7 +59,9 @@ class ProjectMcpServer extends RawArgsMcpServer {
       {
         name: PROJECT_MCP_SERVER_NAME,
         tools,
-        instructions: MCP_SERVER_DESCRIPTIONS.get(PROJECT_MCP_SERVER_NAME),
+        instructions:
+          PROJECT_ROLE_DESCRIPTIONS[caller.role] ??
+          MCP_SERVER_DESCRIPTIONS.get(PROJECT_MCP_SERVER_NAME),
       },
       (toolName) => projectToolRefusal(caller, toolName),
     );

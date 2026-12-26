@@ -9,6 +9,8 @@ const ROLE_SERVERS = new Set([PROJECT_MCP_SERVER_NAME, BOT_MCP_SERVER_NAME]);
 export interface StartedAcpMcp {
   servers: McpServer[];
   ownedServerAliases: ReadonlyMap<string, string>;
+  /** DROIDEX's own servers among them, by name. */
+  owned: string[];
   /** The servers the chat opened without, because the harness cannot take them. */
   missing: string[];
 }
@@ -54,6 +56,7 @@ export async function startAcpMcp(options: StartAcpMcpOptions): Promise<StartedA
   const ownedServerAliases = new Map<string, string>();
   return {
     missing,
+    owned: usable.filter(({ owned }) => owned).map(({ config }) => config.name),
     ownedServerAliases,
     servers: usable.map(({ config, owned }) => {
       const alias = Boolean(options.aliasOwned && owned);
