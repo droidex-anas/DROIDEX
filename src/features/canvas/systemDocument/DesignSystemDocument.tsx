@@ -165,6 +165,10 @@ function KitDocument({
   );
   const [query, setQuery] = useState('');
   const [justAdded, setJustAdded] = useState<string | null>(null);
+  useEffect(() => {
+    // An added item opens for editing as it mounts, not each time a search or Undo remounts it.
+    setJustAdded(null);
+  }, [justAdded]);
   const wide = useIsWide(rootRef);
   const nav = useNavHidden();
   const showsNav = wide && !nav.isHidden;
