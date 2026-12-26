@@ -41,7 +41,7 @@ import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
-import { hasCanvas, hasLibrary, withoutSwitchedOff } from './chatMcpServers.js';
+import { hasCanvas, withoutSwitchedOff, withoutUnusableMemory } from './chatMcpServers.js';
 import type { ChatConnectors } from './connectors/chatConnectors.js';
 import { connectorInteractions, withMissingConnectors } from './connectors/chatConnectors.js';
 import { mcpSwitches } from './mcpSwitches.js';
@@ -812,13 +812,16 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
       // Project and Bot roles receive their own tools and guidance instead of Library memory.
       const launchContext =
-        mcp.projectRole || mcp.botTools || !hasLibrary(launch.kind)
+        mcp.projectRole || mcp.botTools
           ? undefined
-          : d.prepareSessionLaunch?.({
-              appSessionId: requestedAppSessionId,
-              provider: launch.kind,
-              cwd: appCwd || runtimeCwd,
-            });
+          : withoutUnusableMemory(
+              launch.kind,
+              d.prepareSessionLaunch?.({
+                appSessionId: requestedAppSessionId,
+                provider: launch.kind,
+                cwd: appCwd || runtimeCwd,
+              }),
+            );
       const openInput = this.buildProviderCreateOptions({
         ...launch,
         command,
@@ -1366,13 +1369,16 @@ export class SessionLifecycle {
       workerPorts = await mcp.retainWorkerPorts?.();
       requireCurrentResume();
       const restoredContext =
-        mcp.projectRole || mcp.botTools || !hasLibrary(kind)
+        mcp.projectRole || mcp.botTools
           ? undefined
-          : d.restoreSessionLaunch?.({
-              appSessionId,
-              provider: kind,
-              cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
-            });
+          : withoutUnusableMemory(
+              kind,
+              d.restoreSessionLaunch?.({
+                appSessionId,
+                provider: kind,
+                cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
+              }),
+            );
       const openInput = this.buildProviderResumeOptions({
         appSessionId,
         historical,

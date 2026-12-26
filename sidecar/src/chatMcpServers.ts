@@ -95,9 +95,21 @@ export function openChats(
   };
 }
 
-/** The Library's memory header names its tools, so a chat without them gets no header. */
-export const hasLibrary = (kind: ProviderKind) =>
-  !mcpSwitches.isOff({ owner: 'droidex', harness: kind, name: LIBRARY_MCP_SERVER_NAME });
+/**
+ * The Library's memory header names its tools, so a chat without them gets no header.
+ * The rest is the user's own choice and stays, such as keeping to no memory but the Library's.
+ */
+export function withoutUnusableMemory<T extends { systemPromptAppend?: string }>(
+  kind: ProviderKind,
+  context: T | undefined,
+): T | undefined {
+  const isOff = mcpSwitches.isOff({
+    owner: 'droidex',
+    harness: kind,
+    name: LIBRARY_MCP_SERVER_NAME,
+  });
+  return isOff && context ? { ...context, systemPromptAppend: undefined } : context;
+}
 
 /** The design system note asks for a Canvas tool, so it goes with Canvas. */
 export const hasCanvas = (kind: ProviderKind, purpose: SessionPurpose | undefined) =>
