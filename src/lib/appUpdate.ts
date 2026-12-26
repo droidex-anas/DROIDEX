@@ -15,7 +15,6 @@ type UpdateStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 // Shared, subscribable app-update state so the sidebar footer button, the
 // settings panel, and the launch check all read the same source of truth.
 let info: AppUpdateInfo | null = null;
-let checking = false;
 let downloading = false;
 let installResult: AppUpdateResult['status'] | null = null;
 const listeners = new Set<() => void>();
@@ -39,23 +38,7 @@ export async function refreshAppUpdate(
   return next;
 }
 
-async function checkForAppUpdate(): Promise<AppUpdateInfo | null> {
-  if (checking || downloading) return info;
-  checking = true;
-  emit();
-  try {
-    return await refreshAppUpdate({
-      interactive: true,
-      automaticChecks: true,
-      configureAutomaticChecks: false,
-    });
-  } finally {
-    checking = false;
-    emit();
-  }
-}
-
-export async function startAppUpdate(target: AppUpdateInfo | null = info): Promise<void> {
+export async function startAppUpdate(target: AppUpdateInfo | null): Promise<void> {
   if (downloading || !target?.updateAvailable) return;
   downloading = true;
   installResult = null;
@@ -84,15 +67,7 @@ export function prepareAppUpdateRequest(
     ),
   storage: UpdateStorage = window.localStorage,
 ): boolean {
-  if (!hasActiveWork) {
-    try {
-      storage.removeItem(DEFERRED_APP_UPDATE_KEY);
-    } catch {
-      // Installation can still proceed when renderer storage is unavailable.
-    }
-    return true;
-  }
-  if (confirmRestart()) {
+  if (!hasActiveWork || confirmRestart()) {
     try {
       storage.removeItem(DEFERRED_APP_UPDATE_KEY);
     } catch {
@@ -163,11 +138,8 @@ export function startAutomaticAppUpdateChecks(
 
 export function useAppUpdate(): {
   update: AppUpdateInfo | null;
-  checking: boolean;
   downloading: boolean;
   installResult: AppUpdateResult['status'] | null;
-  check: () => Promise<void>;
-  start: () => Promise<void>;
 } {
   const [, force] = useState(0);
   useEffect(() => {
@@ -181,14 +153,7 @@ export function useAppUpdate(): {
   }, []);
   return {
     update: info,
-    checking,
     downloading,
     installResult,
-    check: async () => {
-      await checkForAppUpdate();
-    },
-    start: async () => {
-      await startAppUpdate();
-    },
   };
 }
