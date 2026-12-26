@@ -94,7 +94,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { label: 'Computer use', icon: ComputerUse },
       { label: 'MCP servers', icon: Mcp },
-      { label: 'Secrets', icon: KeyRound },
+      { label: 'Passwords & keys', icon: KeyRound },
       { label: 'DroidProxy', icon: Server },
     ],
   },
@@ -113,7 +113,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
 const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set([
   'Notifications',
   'Computer use',
-  'Secrets',
+  'Passwords & keys',
 ]);
 // A touch screen has no keyboard to rebind.
 const TOUCH_HIDDEN_TABS: ReadonlySet<SettingsTab> = new Set(['Keyboard shortcuts']);
@@ -330,7 +330,7 @@ export default function SettingsPanel() {
     case 'MCP servers':
       content = <McpServersSettings cwd={mcpCwd} />;
       break;
-    case 'Secrets':
+    case 'Passwords & keys':
       content = <SecretsSettings />;
       break;
     case 'DroidProxy':

@@ -38,6 +38,7 @@ const lockedFuses = [
   [FuseV1Options.EnableNodeCliInspectArguments, '0'],
   [FuseV1Options.EnableEmbeddedAsarIntegrityValidation, '1'],
   [FuseV1Options.OnlyLoadAppFromAsar, '1'],
+  [FuseV1Options.EnableCookieEncryption, '1'],
 ];
 
 const architectures = [

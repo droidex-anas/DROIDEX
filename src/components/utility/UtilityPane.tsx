@@ -94,7 +94,7 @@ export function UtilityPane({
     <aside
       aria-label="Utility pane"
       className={cn(
-        'relative isolate flex h-full w-full min-w-0 flex-col overflow-hidden',
+        'relative flex h-full w-full min-w-0 flex-col overflow-hidden',
         !phone && 'bg-sidebar',
       )}
     >
