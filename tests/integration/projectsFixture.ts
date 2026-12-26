@@ -160,7 +160,6 @@ export async function openProject(
               send({
                 type: 'session.history',
                 appSessionId: command.appSessionId,
-                progress: [],
                 transcripts: lead.transcript,
               });
             return;

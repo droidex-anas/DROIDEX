@@ -53,7 +53,6 @@ test('Droid watches a pull request until its latest news is that it merged or cl
   const history = adaptEvent({
     type: 'session.history',
     appSessionId: 's1',
-    progress: [],
     transcripts: [],
     pullRequestUpdates: [
       { ts: 1, update: { url: url(30), number: 30, change: 'other' } },

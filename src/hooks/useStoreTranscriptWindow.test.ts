@@ -309,7 +309,6 @@ test('agent history stays intact while visible and releases when the reader leav
     type: 'SESSION_HISTORY',
     appSessionId: 'active',
     childSessionId: 'child-a',
-    progress: [],
     transcripts: page,
     mode: 'replace',
     hasMore: false,
@@ -366,7 +365,6 @@ test('authoritative session removal releases orphaned per-session state', () => 
         firstChangedIndex: 0,
       },
     },
-    progress: { gone: [] },
     childSessions: { gone: {} },
     historyCursor: { gone: 'cursor' },
     utilityPanels: { gone: initialState.utilityPanels.gone },
@@ -379,7 +377,6 @@ test('authoritative session removal releases orphaned per-session state', () => 
   assert.equal(next.transcripts.gone, undefined);
   assert.equal(next.transcriptMutations.gone, undefined);
   assert.equal(next.transcriptRetainedCost.gone, undefined);
-  assert.equal(next.progress.gone, undefined);
   assert.equal(next.childSessions.gone, undefined);
   assert.equal(next.historyCursor.gone, undefined);
   assert.equal(next.sessions.gone, undefined);

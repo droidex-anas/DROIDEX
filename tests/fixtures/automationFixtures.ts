@@ -115,7 +115,6 @@ export async function automationBridge(
           emit({
             type: 'session.history',
             appSessionId: command.appSessionId,
-            progress: [],
             transcripts: options.history ?? [],
           });
         }

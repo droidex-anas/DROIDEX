@@ -76,7 +76,7 @@ export function createHarness(
   let mcpConfigs: McpServerConfig[] = [];
   const ignoredCommands = new Map<string, (command: string) => boolean | 'self'>();
   const historical = (): HistoricalSession[] =>
-    ordinarySummaries.map((item) => ({ summary: { ...item }, progress: [] }));
+    ordinarySummaries.map((item) => ({ summary: { ...item } }));
   const recordEvent = (event: ServerEvent): void => {
     if (nextEmitFailure?.type === event.type) {
       const error = nextEmitFailure.error;

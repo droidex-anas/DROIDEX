@@ -94,7 +94,7 @@ export function createHarness(options: HarnessOptions = {}) {
 }
 
 export function historicalRows(summaries: SessionSummary[]): HistoricalSession[] {
-  return summaries.map((summary) => ({ summary, progress: [] }));
+  return summaries.map((summary) => ({ summary }));
 }
 
 export function live(summary: SessionSummary): TestLiveSession {

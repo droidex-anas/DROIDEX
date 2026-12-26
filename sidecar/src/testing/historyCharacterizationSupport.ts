@@ -227,7 +227,7 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
       .filter((summary) =>
         summary.cwd ? workspaceCwds.has(summary.cwd) : Boolean(options.includePlainChats),
       )
-      .map((summary) => ({ summary, progress: [] }));
+      .map((summary) => ({ summary }));
   }
 
   // The fake does not scan transcripts.

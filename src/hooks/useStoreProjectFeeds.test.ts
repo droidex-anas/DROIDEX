@@ -43,7 +43,6 @@ test('a Project chat on screen keeps its history when inactive sessions fill the
   const loaded = reducer(shown, {
     type: 'SESSION_HISTORY',
     appSessionId: 'worker',
-    progress: [],
     transcripts: events('worker', 30),
     mode: 'replace',
   });
