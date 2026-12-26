@@ -17,7 +17,6 @@ export interface WorkspaceSection {
 }
 
 export interface WorkspaceSectionOptions {
-  limit?: number;
   executionCwds?: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -259,14 +258,7 @@ export function buildWorkspaceSections(
       cwd,
       name: workspaceName(cwd),
       executionCwds,
-      sessions: maybeLimit(
-        (sessionsByOwner.get(cwd) ?? []).sort((a, b) => b.updatedAt - a.updatedAt),
-        options.limit,
-      ),
+      sessions: (sessionsByOwner.get(cwd) ?? []).sort((a, b) => b.updatedAt - a.updatedAt),
     };
   });
-}
-
-function maybeLimit<T>(items: T[], limit?: number): T[] {
-  return limit === undefined ? items : items.slice(0, Math.max(0, limit));
 }
