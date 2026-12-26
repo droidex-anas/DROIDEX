@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { PrInbox } from './PrInbox';
+import { INITIAL_PR_BOARD_STATE } from '../lib/prBoard';
 import type { InboxPullRequest } from '../lib/prInbox';
 
 function pr(
@@ -46,6 +47,8 @@ function renderInbox(overrides: Partial<Parameters<typeof PrInbox>[0]> = {}): st
       error: null,
       repoErrors: [],
       backlogIds: new Set(),
+      boardState: INITIAL_PR_BOARD_STATE,
+      onBoardStateChange: () => undefined,
       onSelect: () => undefined,
       onRetry: () => undefined,
       onToggleBacklog: () => undefined,

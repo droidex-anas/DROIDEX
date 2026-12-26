@@ -9,56 +9,20 @@ import {
   type ReactNode,
 } from 'react';
 
-import type { FeedItem } from '../../components/chatFeed';
 import { toast } from '../../lib/toast';
 import { TranscriptReachChromeContext } from './transcriptReachContext';
-import { useTranscriptReach } from './useTranscriptReach';
+import { useTranscriptReach, type UseTranscriptReachOptions } from './useTranscriptReach';
 
 const TranscriptReachBar = lazy(() =>
   import('./TranscriptReachBar').then((m) => ({ default: m.TranscriptReachBar })),
 );
 
 export function TranscriptReachHost({
-  items,
-  updateKind,
-  rebuiltFromItemIndex,
-  conversationKey,
-  hasOlderHistory,
-  isLoadingOlder,
-  olderHistoryError = false,
-  onLoadOlder,
-  onScrollToRow,
-  enabled,
-  takesShortcuts,
   children,
-}: {
-  items: readonly FeedItem[];
-  updateKind: 'full' | 'append' | 'prepend';
-  rebuiltFromItemIndex: number;
-  conversationKey: string | null;
-  hasOlderHistory: boolean;
-  isLoadingOlder: boolean;
-  olderHistoryError?: boolean;
-  onLoadOlder: () => void;
-  onScrollToRow: (rowId: string) => void;
-  enabled: boolean;
-  takesShortcuts: boolean;
-  children: ReactNode;
-}) {
+  ...options
+}: UseTranscriptReachOptions & { children: ReactNode }) {
   const { state, dispatch, activeRowId, matchRowIds, countLabel, scopeNotice, copyRange } =
-    useTranscriptReach({
-      items,
-      updateKind,
-      rebuiltFromItemIndex,
-      conversationKey,
-      hasOlderHistory,
-      isLoadingOlder,
-      olderHistoryError,
-      onLoadOlder,
-      onScrollToRow,
-      enabled,
-      takesShortcuts,
-    });
+    useTranscriptReach(options);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -121,7 +85,7 @@ export function TranscriptReachHost({
               dispatch={dispatch}
               countLabel={countLabel}
               scopeNotice={scopeNotice}
-              onLoadOlder={onLoadOlder}
+              onLoadOlder={options.onLoadOlder}
               onCopyRange={onCopyRange}
               copied={copied}
             />

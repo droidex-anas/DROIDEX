@@ -54,8 +54,9 @@ for (const result of results) {
 lines.push('', 'Raw npm audit JSON reports are stored next to this summary.');
 writeFileSync(join(reportsDir, 'npm-audit-summary.md'), `${lines.join('\n')}\n`);
 
-const malformed = results.filter((result) => !result.parsed);
+// npm reports a failed audit as valid JSON without any counts.
+const malformed = results.filter((result) => !result.parsed?.metadata?.vulnerabilities);
 if (malformed.length > 0) {
-  console.error(`Could not parse npm audit output for: ${malformed.map((r) => r.name).join(', ')}`);
+  console.error(`npm audit gave no vulnerability counts for: ${malformed.map((r) => r.name).join(', ')}`);
   process.exitCode = 1;
 }

@@ -164,7 +164,7 @@ check('release commit exactly matches origin/main', () => {
 });
 
 check('local release artifacts pass the full verifier', () => {
-  command(process.execPath, ['tools/verify-macos-release.mjs', 'release']);
+  command(process.execPath, ['tools/verify-macos-release.mjs', 'release', '--signed']);
   command('/usr/bin/shasum', ['--algorithm', '256', '--check', 'SHA256SUMS'], {
     cwd: 'release',
   });

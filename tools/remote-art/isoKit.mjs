@@ -100,8 +100,7 @@ function runsOf(flags, want) {
         runs.push(run);
     return runs;
 }
-export function extrude(ring, z, height, projection, options = {}) {
-    const convex = options.convex ?? true;
+export function extrude(ring, z, height, projection) {
     const count = ring.length;
     const counter = signedArea(ring) > 0;
     const [vx, vy] = towardViewer(projection);
@@ -131,20 +130,7 @@ export function extrude(ring, z, height, projection, options = {}) {
                 outline.push(pathOf([top[index], bottom[index]]));
         }
     }
-    let fill;
-    if (convex) {
-        fill = pathOf(convexHull([...top, ...bottom]), true);
-    }
-    else {
-        const parts = [pathOf(oriented(top), true), pathOf(oriented(bottom), true)];
-        for (let index = 0; index < count; index++) {
-            if (!facing[index])
-                continue;
-            const next = (index + 1) % count;
-            parts.push(pathOf(oriented([top[index], top[next], bottom[next], bottom[index]]), true));
-        }
-        fill = parts.join("");
-    }
+    const fill = pathOf(convexHull([...top, ...bottom]), true);
     const buckets = Array.from({ length: SHADES }, () => []);
     if (height > 0) {
         const [lx, ly] = [-sinA, cosA];
@@ -158,34 +144,16 @@ export function extrude(ring, z, height, projection, options = {}) {
             buckets[shade].push(pathOf(oriented([top[index], top[next], bottom[next], bottom[index]]), true));
         }
     }
-    let bevel;
-    if (options.bevel && options.bevel > 0) {
-        const by = options.bevel;
-        const inset = ring.map(([x, y], index) => {
-            const [ax, ay] = normals[(index + count - 1) % count];
-            const [bx, by2] = normals[index];
-            const mx = ax + bx;
-            const my = ay + by2;
-            const length = Math.hypot(mx, my) || 1;
-            return [x - (mx / length) * by, y - (my / length) * by];
-        });
-        const insetTop = inset.map(([x, y]) => iso([x, y, z + height], projection));
-        bevel = runsOf(facing, true)
-            .map((run) => pathOf([top[run[0]], ...run.slice(1, -1).map((index) => insetTop[index]), top[run[run.length - 1]]]))
-            .join("");
-    }
     return {
         fill,
         outline: outline.join(""),
         crease: crease.join(""),
         top: pathOf(oriented(top), true),
         shades: buckets.map((paths) => paths.join("")),
-        bevel,
     };
 }
-export const ringOf = (plan, steps = 8) => roundedPlan(plan, steps);
-export function slabOf(plan, z, height, projection, steps = 8, bevel = 0) {
-    return extrude(ringOf(plan, steps), z, height, projection, { convex: true, bevel });
+export function slabOf(plan, z, height, projection, steps = 8) {
+    return extrude(roundedPlan(plan, steps), z, height, projection);
 }
 export function circleRing(cx, cy, radius, steps = 40) {
     return Array.from({ length: steps }, (_, step) => {
@@ -193,14 +161,14 @@ export function circleRing(cx, cy, radius, steps = 40) {
         return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)];
     });
 }
-export function cylinder(cx, cy, radius, z, height, projection, steps = 32, bevel = 0) {
-    return extrude(circleRing(cx, cy, radius, steps), z, height, projection, { convex: true, bevel });
+export function cylinder(cx, cy, radius, z, height, projection, steps = 32) {
+    return extrude(circleRing(cx, cy, radius, steps), z, height, projection);
 }
 export const insetPlan = ({ x, y, w, d, r }, by) => ({ x: x + by, y: y + by, w: w - by * 2, d: d - by * 2, r: Math.max(0, r - by) });
 export function onTop(points, z, projection, closed = false) {
     return pathOf(points.map(([x, y]) => iso([x, y, z], projection)), closed);
 }
-export const planOutline = (plan, z, projection, steps = 8) => onTop(ringOf(plan, steps), z, projection, true);
+export const planOutline = (plan, z, projection, steps = 8) => onTop(roundedPlan(plan, steps), z, projection, true);
 export const lineOnTop = (from, to, z, projection) => onTop([from, to], z, projection);
 export const ring = (cx, cy, radius, z, projection, steps = 40) => onTop(circleRing(cx, cy, radius, steps), z, projection, true);
 export const pointsAt = (points, projection) => points.map((point) => iso(point, projection));

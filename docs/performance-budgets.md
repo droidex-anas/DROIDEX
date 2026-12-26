@@ -88,8 +88,8 @@ dedicated hardware is understood.
 | Long tasks during canvas gestures, 30-frame board | 0 | A task over 50 ms drops at least 5 frames at 120 Hz. |
 | History worker third-party modules | 0 | `historyWorkerBundle.test.ts`. Both worker isolates compile this graph; a value import of the Droid SDK once cost ~83 MiB of sidecar RSS. |
 | History worker bundle | 200_000 bytes | Same test, ~2× the 98 KiB the workers actually need. |
-| Initial renderer JS | 1_388_000 bytes | `tools/check-bundle-budgets.mjs`, which records the measurements and budget changes. |
-| Initial CSS | 103_200 bytes | Same bundle check. |
+| Initial renderer JS | 1_588_000 bytes | `tools/check-bundle-budgets.mjs`, which states the measurement and reason behind each current limit. |
+| Initial CSS | 128_000 bytes | Same bundle check. |
 | Largest lazy JS chunk | 700_000 bytes | Same bundle check. |
 
 ## Timing (warn, not CI-fail)

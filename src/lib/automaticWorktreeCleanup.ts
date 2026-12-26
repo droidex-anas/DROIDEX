@@ -64,10 +64,9 @@ async function removeCandidateIfStillSafe(
   isCancelled: () => boolean,
   interrupt: AbortSignal,
 ): Promise<CandidateRemoval> {
-  const inactive = { removed: false, stop: false };
   const latest = store.getState();
-  if (latest.connection !== 'connected') return { ...inactive, stop: true };
-  if (isCancelled() || !automaticWorktreeCleanupEnabled()) return { ...inactive, stop: true };
+  if (latest.connection !== 'connected') return { removed: false, stop: true };
+  if (isCancelled() || !automaticWorktreeCleanupEnabled()) return { removed: false, stop: true };
 
   const outcome = await removeTemporaryWorktree(
     candidate,

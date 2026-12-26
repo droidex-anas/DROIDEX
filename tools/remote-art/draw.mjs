@@ -11,13 +11,6 @@ const HEADER =
 
 const round = (value) => Math.round(value * 10) / 10;
 const q = JSON.stringify;
-const solid = (paths) => ({
-  fill: paths.fill,
-  shades: paths.shades,
-  top: paths.top,
-  crease: paths.crease ?? '',
-  outline: paths.outline,
-});
 const solidTs = (s) =>
   `{ fill: ${q(s.fill)}, shades: ${q(s.shades)}, top: ${q(s.top)}, crease: ${q(s.crease)}, outline: ${q(s.outline)} }`;
 
@@ -46,7 +39,7 @@ const arc = (from, to, lift, steps = 24) =>
   });
 
 // A padlock shackle: a half ring standing over the puck, facing the viewer.
-function shackleOf(lock, P, facePath) {
+function shackleOf(lock, facePath) {
   const top = lock.h;
   const points = [];
   const r = lock.r * 0.525;
@@ -79,8 +72,8 @@ function laptopOf(P) {
     );
   return {
     facePath,
-    base: solid(K.slabOf(base, 0, baseH, P, 6, 0.6)),
-    lid: solid(K.slabOf(lid, lidZ, lidH, P, 3)),
+    base: K.slabOf(base, 0, baseH, P, 6),
+    lid: K.slabOf(lid, lidZ, lidH, P, 3),
     halo: K.haloOf(base, 0, baseH, P),
     lines: {
       keyboard: K.planOutline({ x: 8, y: 9, w: 76, d: 26, r: 2 }, baseH, P, 3),
@@ -104,10 +97,10 @@ function laptopOf(P) {
 
 function lockOf(lock, P, facePath) {
   return {
-    body: solid(K.cylinder(lock.cx, lock.cy, lock.r, 0, lock.h, P, 40, 0.5)),
+    body: K.cylinder(lock.cx, lock.cy, lock.r, 0, lock.h, P, 40),
     lines: {
       top: K.ring(lock.cx, lock.cy, lock.r - 2.2, lock.h, P, 40),
-      shackle: shackleOf(lock, P, facePath),
+      shackle: shackleOf(lock, facePath),
       keyhole: K.ring(lock.cx, lock.cy, 1.2, lock.h, P, 16),
     },
   };
@@ -184,7 +177,7 @@ export const HALO = ${q([laptop.halo, K.haloOf(phone, 0, phoneH, P)])};
 
 export const LAPTOP_BASE: SolidPaths = ${solidTs(laptop.base)};
 export const LAPTOP_LID: SolidPaths = ${solidTs(laptop.lid)};
-export const PHONE: SolidPaths = ${solidTs(solid(K.slabOf(phone, 0, phoneH, P, 8, 0.6)))};
+export const PHONE: SolidPaths = ${solidTs(K.slabOf(phone, 0, phoneH, P, 8))};
 export const LOCK: SolidPaths = ${solidTs(padlock.body)};
 
 export const LAPTOP_LINES = ${q(laptop.lines)};
@@ -282,7 +275,7 @@ export const LAUNCH_HALO = ${q([laptop.halo, K.haloOf({ ...browser, y: browser.y
 
 export const LAUNCH_LAPTOP_BASE: SolidPaths = ${solidTs(laptop.base)};
 export const LAUNCH_LAPTOP_LID: SolidPaths = ${solidTs(laptop.lid)};
-export const LAUNCH_BROWSER: SolidPaths = ${solidTs(solid(K.slabOf(browser, browserZ, browserH, P, 3)))};
+export const LAUNCH_BROWSER: SolidPaths = ${solidTs(K.slabOf(browser, browserZ, browserH, P, 3))};
 export const LAUNCH_LOCK: SolidPaths = ${solidTs(padlock.body)};
 
 export const LAUNCH_LAPTOP_LINES = ${q({

@@ -23,13 +23,7 @@ export function useSessionHistory(appSessionId: string | null): void {
   );
 
   useLayoutEffect(() => {
-    if (!appSessionId) return;
-    if (loaded || restore?.status === 'failed') {
-      pendingInitialHistory.delete(appSessionId);
-      return;
-    }
-    if (restore?.status === 'loading') {
-      pendingInitialHistory.delete(appSessionId);
+    if (!appSessionId || loaded || restore?.status === 'failed' || restore?.status === 'loading') {
       return;
     }
     if (pendingInitialHistory.has(appSessionId)) return;

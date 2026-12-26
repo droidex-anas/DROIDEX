@@ -9,12 +9,10 @@ import { Tabs } from '../../../components/ui/SegmentedControl';
 import { comparablePath } from '../../../lib/pathComparison';
 import { workspaceName } from '../../../lib/workspaces';
 import {
-  applyQuickFilter,
+  boardPullRequests,
   collectRepoOptions,
   groupByWorkflowStatus,
-  INITIAL_PR_BOARD_STATE,
   prRowKey,
-  sortBoardPullRequests,
   stepFocusedPrKey,
   type PrBoardState,
 } from '../lib/prBoard';
@@ -27,7 +25,6 @@ import {
   inboxRepoPresentation,
   orderInboxGroups,
   prInboxEmptyCopy,
-  searchPullRequests,
   type InboxPullRequest,
   type PrInboxTab,
 } from '../lib/prInbox';
@@ -58,6 +55,10 @@ function isOverlayOrInput(target: EventTarget | null): boolean {
   );
 }
 
+function isControl(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('button, a, [role="tab"]') !== null;
+}
+
 function keyStepDelta(key: string): 1 | -1 | null {
   if (key === 'j' || key === 'ArrowDown') return 1;
   if (key === 'k' || key === 'ArrowUp') return -1;
@@ -68,6 +69,7 @@ interface BoardKeyOptions {
   flatVisible: readonly InboxPullRequest[];
   focusedKey: string | null;
   setFocusedKey: (key: string | null) => void;
+  steppedFromRef: RefObject<EventTarget | null>;
   searchInputRef: RefObject<HTMLInputElement | null>;
   onSelect: (pr: InboxPullRequest) => void;
   onToggleBacklog: (pr: InboxPullRequest) => void;
@@ -92,6 +94,10 @@ function handleBoardKey(event: globalThis.KeyboardEvent, options: BoardKeyOption
     if (next) {
       event.preventDefault();
       options.setFocusedKey(next);
+      options.steppedFromRef.current = event.target;
+      document
+        .querySelector(`[data-pr-row="${CSS.escape(next)}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
     }
     return;
   }
@@ -100,6 +106,9 @@ function handleBoardKey(event: globalThis.KeyboardEvent, options: BoardKeyOption
     : null;
   if (!target) return;
   if (event.key === 'Enter') {
+    // Stepping leaves focus where it was, so Enter there still opens the
+    // highlighted row; a control focused since then keeps its own Enter.
+    if (isControl(event.target) && event.target !== options.steppedFromRef.current) return;
     event.preventDefault();
     options.onSelect(target);
   } else if (event.key === 'b') {
@@ -157,26 +166,23 @@ export function PrInbox({
   error: string | null;
   repoErrors: InboxRepoError[];
   backlogIds: ReadonlySet<string>;
-  boardState?: PrBoardState;
-  onBoardStateChange?: (next: PrBoardState) => void;
+  boardState: PrBoardState;
+  onBoardStateChange: (next: PrBoardState) => void;
   scrollTopRef?: RefObject<number>;
   onSelect: (pr: InboxPullRequest) => void;
   onRetry: () => void;
   onToggleBacklog: (pr: InboxPullRequest) => void;
 }) {
   const reduceMotion = useReducedMotion() === true;
-  const [internalState, setInternalState] = useState<PrBoardState>(INITIAL_PR_BOARD_STATE);
-  const state = boardState ?? internalState;
   const updateState = (patch: Partial<PrBoardState>) => {
-    const next = { ...state, ...patch };
-    if (onBoardStateChange) onBoardStateChange(next);
-    else setInternalState(next);
+    onBoardStateChange({ ...boardState, ...patch });
   };
-  const { tab, query, quickFilter, sort, repoScope } = state;
+  const { tab, query, quickFilter, sort, repoScope } = boardState;
 
   const [expandedOther, setExpandedOther] = useState<Set<string>>(() => new Set());
   const [collapsedStatuses, setCollapsedStatuses] = useState<Set<string>>(() => new Set());
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const steppedFromRef = useRef<EventTarget>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -202,20 +208,8 @@ export function PrInbox({
     [prs, repoScope],
   );
   const visible = useMemo(
-    () =>
-      searchPullRequests(
-        sortBoardPullRequests(
-          applyQuickFilter(
-            filterPullRequests(scopedPrs, tab, viewerLogin, backlogIds),
-            quickFilter,
-            viewerLogin,
-          ),
-          sort,
-          viewerLogin,
-        ),
-        query,
-      ),
-    [backlogIds, query, quickFilter, scopedPrs, sort, tab, viewerLogin],
+    () => boardPullRequests(prs, boardState, viewerLogin, backlogIds),
+    [backlogIds, boardState, prs, viewerLogin],
   );
   const tabCounts = useMemo(() => {
     const counts = new Map<PrInboxTab, number>();
@@ -290,6 +284,7 @@ export function PrInbox({
     flatVisible,
     focusedKey,
     setFocusedKey,
+    steppedFromRef,
     searchInputRef,
     onSelect,
     onToggleBacklog,

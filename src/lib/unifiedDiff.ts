@@ -144,12 +144,7 @@ export function toSplitRows(lines: DiffLine[]): SplitRow[] {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
-    if (line.type === 'ctx') {
-      rows.push({ left: line, right: line });
-      i += 1;
-      continue;
-    }
-    if (line.type === 'meta') {
+    if (line.type === 'ctx' || line.type === 'meta') {
       // A meta marker after a context run ("\ No newline at end of file")
       // describes the shared final line, so it applies to both panes.
       rows.push({ left: line, right: line });

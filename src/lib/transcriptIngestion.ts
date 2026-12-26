@@ -1,6 +1,10 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { fnv1a } from './fnv1a';
-import { isPrimaryStreamingTextEvent, type TranscriptMutationChange } from './transcriptMutation';
+import {
+  isPrimaryStreamingTextEvent,
+  shiftIndexForInsertion,
+  type TranscriptMutationChange,
+} from './transcriptMutation';
 import {
   asChunkedSequence,
   insertChunkedSequence,
@@ -578,15 +582,6 @@ export function mergeToolCall(existing: TranscriptEvent, next: TranscriptEvent):
 function mergeToolArgs(previous: unknown, next: unknown): unknown {
   if (isPlainRecord(previous) && isPlainRecord(next)) return { ...previous, ...next };
   return next ?? previous;
-}
-
-function shiftIndexForInsertion(
-  index: number | undefined,
-  insertionIndex: number,
-  insertedCount: number,
-): number | undefined {
-  if (index === undefined) return undefined;
-  return index >= insertionIndex ? index + insertedCount : index;
 }
 
 // The same spoken row, said further. A closing notification can repeat with
