@@ -35,7 +35,7 @@ export interface PastedSvg {
 }
 
 /** The SVG a paste carries, as a file or as text whose root is `<svg>`, or null. */
-export function pastedSvg(clipboard: {
+function pastedSvg(clipboard: {
   files: Iterable<File>;
   getData: (type: string) => string;
 }): PastedSvg | null {
@@ -57,7 +57,7 @@ export function pastedSvg(clipboard: {
 }
 
 /** A pasted Figma file link, which main checks names a frame. */
-export function pastedFigmaLink(clipboard: { getData: (type: string) => string }): string | null {
+function pastedFigmaLink(clipboard: { getData: (type: string) => string }): string | null {
   const text = clipboard.getData('text/plain').trim();
   return FIGMA_LINK.test(text) ? text : null;
 }

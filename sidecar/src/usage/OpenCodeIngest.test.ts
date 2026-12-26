@@ -116,44 +116,6 @@ test('captures a row high-water mark before paging live databases', async (t) =>
   assert.equal(store.events.has('opencode:after-high-water'), true);
 });
 
-test('reserves forward budget and rotates persistently unfinished rows', async (t) => {
-  const root = await temporaryRoot(t);
-  const path = join(root, 'opencode.db');
-  const writer = createDatabase(path, 'message');
-  for (let row = 1; row <= 4; row += 1) {
-    insertMessage(
-      writer,
-      'message',
-      `unfinished-${String(row)}`,
-      JSON.stringify({ role: 'assistant', time: { created: row } }),
-      row,
-    );
-  }
-  writer.close();
-
-  const store = new MemoryStore();
-  await new OpenCodeIngest({ store, roots: [root] }).reconcile();
-  const append = new DatabaseSync(path);
-  insertMessage(append, 'message', 'finalized', openCodeMessage({ timestamp: 5 }), 5);
-  append.close();
-
-  const ingest = new OpenCodeIngest({
-    store,
-    roots: [root],
-    pageSize: 1,
-    maxPagesPerReconcile: 2,
-    maxRowsPerReconcile: 2,
-  });
-  const first = await ingest.reconcile();
-  assert.equal(first.insertedEvents, 1);
-  assert.equal(first.backlog, false);
-  assert.ok(store.events.has('opencode:finalized'));
-  assert.match(store.onlyCursor().state, /"unfinished":\[2,3,4,1\]/);
-
-  assert.equal((await ingest.reconcile()).backlog, false);
-  assert.match(store.onlyCursor().state, /"unfinished":\[3,4,1,2\]/);
-});
-
 test('evicts the oldest unfinished rows and continues ingesting completed messages', async (t) => {
   const root = await temporaryRoot(t);
   const path = join(root, 'opencode.db');
@@ -189,38 +151,6 @@ test('evicts the oldest unfinished rows and continues ingesting completed messag
   assert.equal(store.events.has('opencode:unfinished-1025'), true);
   const finalized = JSON.parse(store.onlyCursor().state);
   assert.equal(finalized.tables.message.unfinished.includes(1_025), false);
-});
-
-test('bounds each pass by serialized row bytes', async (t) => {
-  const root = await temporaryRoot(t);
-  const path = join(root, 'opencode.db');
-  const writer = createDatabase(path, 'message');
-  const padding = 'x'.repeat(700_000);
-  for (let row = 1; row <= 3; row += 1) {
-    const message = JSON.parse(openCodeMessage({ timestamp: row })) as Record<string, unknown>;
-    insertMessage(
-      writer,
-      'message',
-      `large-${String(row)}`,
-      JSON.stringify({ ...message, padding }),
-      row,
-    );
-  }
-  writer.close();
-
-  const store = new MemoryStore();
-  const ingest = new OpenCodeIngest({
-    store,
-    roots: [root],
-    pageSize: 64,
-    maxBytesPerReconcile: 2 * 1_024 * 1_024,
-  });
-  const first = await ingest.reconcile();
-  assert.equal(first.insertedEvents, 2);
-  assert.equal(first.backlog, true);
-  const second = await ingest.reconcile();
-  assert.equal(second.insertedEvents, 1);
-  assert.equal(second.backlog, false);
 });
 
 test('rotates a bounded pass across multiple databases', async (t) => {

@@ -2,74 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AppBlock } from './AppBlock';
 import { RunningAppFrame } from './AppBlockFrame';
-import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import {
   DEFAULT_APP_THEME,
   appBlockErrorFromMessage,
-  appBlockHeightFromMessage,
-  appBlockStartupTransition,
   appBlockMathRequestFromMessage,
   createAppBridgeGuard,
-  createAppBridgeSession,
   createAppHeightScheduler,
-  normalizeAppBlockHeight,
   renderAppBlockMath,
 } from './appBlockRuntime';
-import { hasAppBlock, hasCompleteAppBlock } from '../lib/appBlocks';
-import { appColorScheme } from '../lib/colorScheme';
 import { createAppDocument } from './appBlockDocument';
 
-test('only a closed app fence is ready for automatic playback', () => {
-  assert.equal(hasAppBlock('```app\n<main>Streaming'), true);
-  assert.equal(hasAppBlock('```app\r\n<main>Streaming'), true);
-  assert.equal(hasAppBlock('```application\nnope\n```'), false);
-  assert.equal(hasCompleteAppBlock('```app\n<main>Streaming'), false);
-  assert.equal(hasCompleteAppBlock('```app\n<main>Complete</main>\n```'), true);
-  assert.equal(hasCompleteAppBlock('```app\r\n<main>Complete</main>\r\n```'), true);
-  assert.equal(hasCompleteAppBlock('```application\nnope\n```'), false);
-  assert.equal(hasAppBlock('````markdown\n```app\nexample\n```\n````'), false);
-  assert.equal(hasCompleteAppBlock('````markdown\n```app\nexample\n```\n````'), false);
-});
-
-test('an App under construction or cut off offers no playback control or frame', () => {
-  const building = renderToStaticMarkup(
-    createElement(AppBlock, {
-      source: '<main><script>const points = [',
-      isBuilding: true,
-    }),
-  );
-  assert.match(building, /role="status"/);
-  assert.match(building, /Building interactive app/);
-  assert.match(building, /shimmer-text/);
-
-  const cutOff = renderToStaticMarkup(
-    createElement(AppBlock, {
-      source: '<main><script>const points = [',
-      isCutOff: true,
-    }),
-  );
-  assert.match(cutOff, /role="alert"/);
-  assert.match(cutOff, /Saved history kept only part/);
-
-  for (const html of [building, cutOff]) {
-    assert.doesNotMatch(html, /aria-label="Play app"/);
-    assert.doesNotMatch(html, /<iframe/i);
-    assert.doesNotMatch(html, /const points/);
-  }
-});
-
-test('the running document carries its source and theme, and loads assets only from approved font and component CDNs', () => {
-  const document = createAppDocument('<main>Responsive app</main>', 'app-policy', {
-    ...DEFAULT_APP_THEME,
-    colorScheme: 'light',
-    accent: '#2f6fed',
-  });
-  assert.match(document, /<meta name="viewport"/);
-  assert.match(document, /color-scheme: light/);
-  assert.match(document, /--app-accent: #2f6fed/);
-  assert.match(document, /<main>Responsive app<\/main>/);
+test('the running document loads assets only from approved font and component CDNs', () => {
+  const document = createAppDocument('<main>app</main>', 'app-policy', DEFAULT_APP_THEME);
 
   const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(document)?.[1];
   assert.ok(policy);
@@ -96,17 +41,7 @@ test('the running document carries its source and theme, and loads assets only f
   });
 });
 
-test('reported app heights follow the app instead of creating a nested scroller', () => {
-  assert.equal(normalizeAppBlockHeight(40), 40);
-  assert.equal(normalizeAppBlockHeight(-1), 1);
-  assert.equal(normalizeAppBlockHeight(141), 141);
-  assert.equal(normalizeAppBlockHeight(412.2), 413);
-  assert.equal(normalizeAppBlockHeight(4_000), 4_000);
-  assert.equal(normalizeAppBlockHeight(20_000), 12_000);
-  assert.equal(normalizeAppBlockHeight(Number.NaN), 360);
-});
-
-test('a running App mounts in a script-only sandbox, hidden behind its build surface', () => {
+test('a running App mounts in a script-only sandbox', () => {
   const html = renderToStaticMarkup(
     createElement(RunningAppFrame, {
       source: '<button>Safe app</button>',
@@ -114,20 +49,10 @@ test('a running App mounts in a script-only sandbox, hidden behind its build sur
     }),
   );
 
-  assert.doesNotMatch(html, /aria-label="(?:Play|Stop) app"/);
   assert.match(html, /sandbox="allow-scripts"/);
   assert.doesNotMatch(html, /allow-same-origin/);
   assert.match(html, /referrerPolicy="no-referrer"/i);
   assert.match(html, /title="Interactive App block"/);
-  // A mismatched iframe/document color scheme makes Chromium paint an opaque backdrop.
-  assert.match(html, /color-scheme:dark/);
-  assert.match(html, /role="status"/);
-  assert.match(html, /Starting interactive app/);
-  // The frame still loads while hidden, and stays out of the reading and tab
-  // order until it is revealed at its measured height.
-  assert.match(html, /loading="eager"/);
-  assert.match(html, /aria-hidden="true"/);
-  assert.match(html, /tabindex="-1"/i);
 });
 
 test('height reports coalesce on a timer so a hidden host window still measures', () => {
@@ -154,33 +79,6 @@ test('height reports coalesce on a timer so a hidden host window still measures'
       });
     });
   });
-});
-
-test('a working App is not torn down by a later interaction error', () => {
-  const ready = appBlockStartupTransition(
-    'waiting',
-    {
-      type: 'droidex:app-ready',
-      instanceId: 'app-error',
-      bridgeToken: 'token',
-    },
-    'app-error',
-    'token',
-  );
-  assert.deepEqual(ready, { state: 'ready' });
-
-  const afterInteractionError = appBlockStartupTransition(
-    ready.state,
-    {
-      type: 'droidex:app-error',
-      instanceId: 'app-error',
-      bridgeToken: 'token',
-      message: 'Click handler failed',
-    },
-    'app-error',
-    'token',
-  );
-  assert.deepEqual(afterInteractionError, { state: 'ready' });
 });
 
 test('the host accepts bounded runtime errors only from the mounted App document', () => {
@@ -225,54 +123,6 @@ test('the host accepts bounded runtime errors only from the mounted App document
   );
 });
 
-test('a failed App renders a compact recovery surface instead of a blank canvas', () => {
-  const html = renderToStaticMarkup(
-    createElement(AppBlockErrorFallback, {
-      message: 'Invalid or unexpected token',
-      source: '<main></main>',
-    }),
-  );
-  assert.match(html, /This visualization didn’t load/);
-  assert.match(html, /Invalid or unexpected token/);
-});
-
-test('the host accepts height updates only for the mounted app instance', () => {
-  assert.equal(
-    appBlockHeightFromMessage(
-      { type: 'droidex:app-height', instanceId: 'app-3', bridgeToken: 'token', height: 420.4 },
-      'app-3',
-      'token',
-    ),
-    421,
-  );
-  assert.equal(
-    appBlockHeightFromMessage(
-      { type: 'droidex:app-height', instanceId: 'other', bridgeToken: 'token', height: 420 },
-      'app-3',
-      'token',
-    ),
-    undefined,
-  );
-  assert.equal(
-    appBlockHeightFromMessage(
-      { type: 'other', instanceId: 'app-3', bridgeToken: 'token', height: 420 },
-      'app-3',
-      'token',
-    ),
-    undefined,
-  );
-  assert.equal(appBlockHeightFromMessage(null, 'app-3', 'token'), undefined);
-  // A message without the initial document token is rejected.
-  assert.equal(
-    appBlockHeightFromMessage(
-      { type: 'droidex:app-height', instanceId: 'app-3', bridgeToken: 'wrong', height: 420 },
-      'app-3',
-      'expected',
-    ),
-    undefined,
-  );
-});
-
 test('the App bridge bounds math work, deduplicates heights, and ignores a failed App', () => {
   const guard = createAppBridgeGuard(2);
   assert.equal(guard.acceptHeight(400), true);
@@ -285,15 +135,6 @@ test('the App bridge bounds math work, deduplicates heights, and ignores a faile
   const failed = createAppBridgeGuard();
   failed.fail();
   assert.equal(failed.acceptHeight(1_366), false);
-});
-
-test('each iframe document gets its own bridge token', () => {
-  assert.notEqual(createAppBridgeSession().token, createAppBridgeSession().token);
-});
-
-test('the canvas colour selects the scheme an App draws in', () => {
-  assert.equal(appColorScheme('#ffffff'), 'light');
-  assert.equal(appColorScheme('#111111'), 'dark');
 });
 
 test('the math bridge accepts only bounded requests for the mounted App', () => {

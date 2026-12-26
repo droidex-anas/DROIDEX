@@ -353,6 +353,4 @@ async function prComments(dir, { prNumber } = {}, runGh = gh) {
 module.exports = {
   prComments,
   // Exported for unit tests: the pure normalizers behind the timeline.
-  normalizePrComments,
-  normalizeReviewThreadPage,
 };

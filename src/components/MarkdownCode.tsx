@@ -31,7 +31,7 @@ function languageLabel(className?: string): string {
   return LANGUAGE_LABELS[language] ?? language.charAt(0).toUpperCase() + language.slice(1);
 }
 
-export async function copyMarkdownCode(
+async function copyMarkdownCode(
   clipboard: Pick<Clipboard, 'writeText'> | undefined,
   text: string,
 ): Promise<boolean> {
@@ -90,7 +90,7 @@ export function CodeCopyButton({ text }: { text: string }) {
 
 /* ── Token highlighting ──
    Per-token spans are fine for a snippet and a long task for a dumped payload. */
-export const HIGHLIGHT_MAX_CHARS = 8_192;
+const HIGHLIGHT_MAX_CHARS = 8_192;
 
 // Prism and its grammars stay out of the startup bundle. The plain text holds
 // the same glyphs as the tokens, so highlighting lands without a layout shift.

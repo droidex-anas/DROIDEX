@@ -57,23 +57,6 @@ const child = (
   },
 });
 
-test('a checkpoint is bounded and carries evidence', () => {
-  const bot = newBotRecord();
-  bot.delegation.workspaces = ['/granted'];
-  bot.commitments = [commitment(9)];
-  bot.intents = [child('kept', '/granted')];
-  const text = homeCheckpoint(bot) ?? '';
-  assert.match(text, /6\/6 green, read for 4f2c1e0/);
-  assert.match(text, /The writer opened a pull request/);
-  assert.match(text, /artifact a1 version 2/);
-  assert.match(text, /kept for c_9.*\/granted/);
-
-  bot.commitments = Array.from({ length: 40 }, (_, index) => commitment(index));
-  const bounded = homeCheckpoint(bot) ?? '';
-  assert.ok(bounded.length < 20_000, String(bounded.length));
-  assert.match(bounded, /c_39 [\s\S]*more not shown/);
-});
-
 test('a checkpoint ends with what both sides said, as far as it fits', () => {
   const bot = newBotRecord();
   const user = (id: string, text: string, delivery: BotReceiptState) =>

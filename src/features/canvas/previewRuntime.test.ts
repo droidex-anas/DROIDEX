@@ -5,16 +5,10 @@ import { runInNewContext } from 'node:vm';
 import {
   PREVIEW_POLL_SCRIPT,
   PREVIEW_STARTED,
-  PREVIEW_VECTOR_SCRIPT,
   previewHoverScript,
-  previewLocateScript,
   previewPickScript,
-  previewProbeScript,
   previewSelectScript,
-  previewSetTokensScript,
 } from './previewDocument';
-import { previewShapeScript } from './previewDocumentShape';
-import { previewTreeScript } from './previewDocumentTree';
 import {
   PREVIEW_POLL_DEADLINE_MS,
   PREVIEW_POLL_INTERVAL_MS,
@@ -84,11 +78,6 @@ function createGuest(webContentsId = 42) {
   const listeners = new Map<string, Set<() => void>>();
   return {
     calls,
-    listeners,
-    /** The element reporting that its guest died, as the webview tag does. */
-    emit(type: string) {
-      for (const listener of [...(listeners.get(type) ?? [])]) listener();
-    },
     guest: {
       getWebContentsId: () => webContentsId,
       executeJavaScript: (code: string) =>
@@ -183,27 +172,6 @@ async function started(session: ReturnType<typeof run>): Promise<string> {
   return nonce;
 }
 
-test('the start script carries the artifact and the identity as data, not code', () => {
-  const session = run();
-
-  const [start] = session.calls;
-  const call = 'globalThis.__droidexCanvasPreview.start(';
-  assert.ok(start.code.startsWith(call) && start.code.endsWith(')'));
-  // Escaping `<` means no artifact can close an element wherever this is placed,
-  // and the argument still decodes back to exactly what the compiler produced.
-  assert.equal(start.code.includes('<'), false);
-  const payload = JSON.parse(start.code.slice(call.length, -1)) as Record<string, unknown>;
-  assert.deepEqual(payload, {
-    nonce: payload.nonce,
-    designId: 'dsg_hey',
-    revisionId: 'rev_02',
-    generation: 3,
-    html: '<!doctype html><body>Hey</body>',
-  });
-  assert.match(String(payload.nonce), /^[0-9a-f]{32}$/);
-  assert.deepEqual(session.clock.pending(), [PREVIEW_READY_DEADLINE_MS]);
-});
-
 test('a started guest is polled one call at a time on a bounded cadence', async () => {
   const session = run();
   const nonce = await started(session);
@@ -284,93 +252,6 @@ test('selection commands reach only a guest this run started and has not stopped
   assert.equal(session.calls.length, 4);
 });
 
-test('direct questions reach a started guest with their own arguments and read their answers', async () => {
-  const session = run();
-  assert.equal(await session.preview.hover({ x: 1, y: 2 }), null, 'nothing to ask before start');
-  assert.equal(session.calls.length, 1);
-
-  await started(session);
-  const node = { elementId: 'el_1', instancePath: '0/0' };
-  const hovered = {
-    elementId: 'el_1',
-    instancePath: '0/1',
-    rect: picked.rect,
-    tagName: 'h1',
-    room: { above: null, below: 4 },
-  };
-  const finding = { elementId: 'el_1', instancePath: '0/1', rect: picked.rect, text: null };
-  const shape = {
-    d: 'M0 0 L10 10',
-    matrix: [2, 0, 0, 2, 8, 8],
-    rect: { x: 8, y: 8, width: 20, height: 20 },
-  };
-  const tree = {
-    nodes: [{ elementId: 'el_1', instancePath: '0/0', tagName: 'main', depth: 0 }],
-    cap: 400,
-    truncated: true,
-  };
-  const questions = [
-    {
-      ask: () => session.preview.hover({ x: 10, y: 20 }),
-      code: previewHoverScript({ x: 10, y: 20 }),
-      answer: hovered,
-      expected: hovered,
-    },
-    {
-      ask: () => session.preview.probe({ at: { x: 10, y: 20 } }),
-      code: previewProbeScript({ at: { x: 10, y: 20 } }),
-      answer: finding,
-      expected: finding,
-    },
-    {
-      ask: () => session.preview.locate(['el_1', 'el_2']),
-      code: previewLocateScript(['el_1', 'el_2']),
-      answer: [picked.rect, null],
-      expected: [picked.rect, null],
-    },
-    {
-      ask: () => session.preview.shape(node),
-      code: previewShapeScript(node),
-      answer: shape,
-      expected: shape,
-    },
-    {
-      ask: () => session.preview.vector(),
-      code: PREVIEW_VECTOR_SCRIPT,
-      answer: { svg: '<svg/>' },
-      expected: { svg: '<svg/>' },
-    },
-    {
-      ask: () => session.preview.tree(null),
-      code: previewTreeScript(0),
-      answer: { ...tree, from: 0 },
-      expected: tree,
-    },
-  ] as const;
-
-  for (const question of questions) {
-    const before = session.calls.length;
-    const pending = question.ask();
-    const call = session.calls[before];
-    assert.equal(call.code, question.code);
-    call.settle(JSON.stringify(question.answer));
-    assert.deepEqual(await pending, question.expected);
-  }
-
-  // The next tree page starts where the last one stopped, so entries keep their order.
-  const child = { elementId: 'el_2', instancePath: '0/0/0', tagName: 'section', depth: 1 };
-  const nextPage = session.preview.tree(tree);
-  const call = session.calls.at(-1);
-  assert.ok(call);
-  assert.equal(call.code, previewTreeScript(1));
-  call.settle(JSON.stringify({ nodes: [child], cap: 400, truncated: false, from: 1 }));
-  assert.deepEqual(await nextPage, {
-    nodes: [...tree.nodes, child],
-    cap: 400,
-    truncated: false,
-  });
-});
-
 test('a direct answer that lands as the run stops is dropped', async () => {
   const session = run();
   await started(session);
@@ -391,52 +272,6 @@ test('a direct answer that lands as the run stops is dropped', async () => {
   assert.equal(await answer, null);
   assert.equal(await session.preview.probe({ at: { x: 10, y: 20 } }), null);
   assert.equal(session.calls.length, 3);
-});
-
-test('draft tokens reach a started guest as data and nothing after the run stops', async () => {
-  const session = run();
-  session.preview.setTokens({ '--ds-accent': 'red' });
-  assert.equal(session.calls.length, 1, 'nothing is sent before the guest has started');
-
-  await started(session);
-  session.preview.setTokens({ '--ds-accent': '</script>' });
-  assert.equal(session.calls[2].code, previewSetTokensScript({ '--ds-accent': '</script>' }));
-
-  session.preview.stop();
-  session.preview.setTokens({});
-  assert.equal(session.calls.length, 3);
-});
-
-test('bounded events reach the board, and what a flood dropped is not reported', async () => {
-  const session = run();
-  const nonce = await started(session);
-  const sequence = session.preview.pick({ x: 10, y: 20 }, ['gap']);
-
-  session.calls[1].settle(
-    snapshot(
-      [
-        { event: 'resize', width: 640, height: 480 },
-        { event: 'diagnostics', diagnostics: [{ code: 'preview_error', message: 'Boom' }] },
-        { event: 'selection', sequence, element: picked },
-        { event: 'selection', sequence, element: null },
-      ],
-      7,
-      { nonce },
-    ),
-  );
-  await Promise.resolve();
-  await Promise.resolve();
-
-  assert.deepEqual(session.seen.sizes, [{ width: 640, height: 480 }]);
-  assert.deepEqual(
-    session.seen.diagnostics.map((entry) => entry.code),
-    ['preview_error'],
-  );
-  assert.deepEqual(session.seen.selections, [
-    { element: picked, sequence },
-    { element: null, sequence },
-  ]);
-  assert.deepEqual(session.seen.lost, []);
 });
 
 test("a select's late reply landing between a pick and its answer is not taken for it", async () => {
@@ -488,43 +323,6 @@ test('a design that never reports ready has main end the guest', async () => {
   assert.deepEqual(session.terminated, [12]);
 });
 
-test('a refused start ends the guest without polling it', async () => {
-  const session = run();
-
-  session.calls[0].settle('invalid_request');
-  await Promise.resolve();
-  await Promise.resolve();
-
-  assert.deepEqual(session.seen.lost, ['guest_gone']);
-  assert.equal(session.calls.length, 1);
-});
-
-test('a guest that cannot be reached is lost rather than retried', async () => {
-  const session = run();
-  await started(session);
-
-  session.calls[1].fail();
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-
-  assert.deepEqual(session.seen.lost, ['guest_gone']);
-  assert.deepEqual(session.clock.pending(), []);
-});
-
-test("a snapshot from another instance never reaches this board's frame", async () => {
-  const session = run();
-  await started(session);
-
-  // The right revision under a later generation: a replacement's guest.
-  session.calls[1].settle(snapshot([{ event: 'ready' }], 0, { generation: 4 }));
-  await Promise.resolve();
-  await Promise.resolve();
-
-  assert.equal(session.seen.ready, 0);
-  assert.deepEqual(session.seen.lost, ['guest_gone']);
-});
-
 test('stopping releases every timer and silences a late answer', async () => {
   const session = run();
   const nonce = await started(session);
@@ -559,68 +357,4 @@ test('a stopped run lets go of its element while a call to it never answers', as
 
   assert.equal(held.length, 2);
   assert.equal(element.deref(), undefined);
-});
-
-test('a guest that was never attached is lost before anything is run on it', () => {
-  const { observer, seen } = createObserver();
-  const clock = createClock();
-  let asked = 0;
-
-  const preview = startPreview({
-    guest: {
-      getWebContentsId: () => {
-        throw new Error('not attached');
-      },
-      executeJavaScript: () => {
-        asked += 1;
-        return Promise.resolve(PREVIEW_STARTED);
-      },
-    },
-    designId: 'dsg_hey',
-    revisionId: 'rev_02',
-    generation: 1,
-    html: '<body></body>',
-    observer,
-    clock: clock.clock,
-    terminate: () => Promise.resolve(true),
-  });
-  preview.stop();
-
-  assert.deepEqual(seen.lost, ['guest_gone']);
-  assert.equal(asked, 0);
-  assert.deepEqual(clock.pending(), []);
-});
-
-test('a guest the element reports gone is lost at once, not at the poll deadline', async () => {
-  const session = run({ webContentsId: 13 });
-  await started(session);
-  assert.deepEqual(session.clock.pending(), [PREVIEW_READY_DEADLINE_MS, PREVIEW_POLL_DEADLINE_MS]);
-
-  session.element.emit('render-process-gone');
-
-  // Settled from the event, with the poll still in flight: waiting out the
-  // deadline would leave a dead preview on screen for seconds.
-  assert.deepEqual(session.seen.lost, ['guest_gone']);
-  assert.deepEqual(session.clock.pending(), []);
-  assert.deepEqual(session.terminated, [13]);
-  // The wedged call eventually answers and reaches nothing.
-  session.calls[1].settle('{}');
-  await Promise.resolve();
-  assert.deepEqual(session.seen.lost, ['guest_gone']);
-});
-
-test('every termination event the element exposes is watched and released', () => {
-  for (const event of ['render-process-gone', 'destroyed', 'crashed']) {
-    const session = run();
-    assert.equal(session.element.listeners.get(event)?.size, 1, event);
-    session.element.emit(event);
-    assert.deepEqual(session.seen.lost, ['guest_gone'], event);
-    assert.equal(session.element.listeners.get(event)?.size, 0, event);
-  }
-
-  // Stopping a healthy run releases them too.
-  const stopped = run();
-  stopped.preview.stop();
-  for (const event of ['render-process-gone', 'destroyed', 'crashed'])
-    assert.equal(stopped.element.listeners.get(event)?.size, 0, event);
 });

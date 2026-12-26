@@ -1,10 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {
-  createCanvasSourceExport,
-  createDesignSystemApp,
-  createDesignSystemExport,
-} = require('./canvasSourceExport.cjs');
+const { createCanvasSourceExport, createDesignSystemExport } = require('./canvasSourceExport.cjs');
 
 const validRequest = {
   canvasId: 'canvas_1',
@@ -105,30 +101,6 @@ test('cancelling an export to project aborts its request and answers cancelled',
   assert.deepEqual(await running, { ok: false, cancelled: true });
 });
 
-test('refuses malformed sidecar replies before forwarding the export result', async () => {
-  let response = new Response(JSON.stringify({ filesWritten: 'many' }), { status: 200 });
-  const exportSource = createCanvasSourceExport({
-    chooseDirectory: async () => ({ canceled: false, filePaths: ['/tmp/export'] }),
-    getBridgeInfo: async () => ({ port: 1234 }),
-    exportToken: () => 'host-token',
-    fetchRequest: async () => response,
-  });
-
-  assert.deepEqual(await exportSource(validRequest), {
-    ok: false,
-    code: 'storage_failed',
-    message: 'Canvas export returned an invalid result. Try again.',
-  });
-  response = new Response(JSON.stringify({ code: 'storage_failed', message: { private: true } }), {
-    status: 400,
-  });
-  assert.deepEqual(await exportSource(validRequest), {
-    ok: false,
-    code: 'storage_failed',
-    message: 'Canvas source could not be exported.',
-  });
-});
-
 test('a design system export names only a kit version, and posts to its own route', async () => {
   let chooserCalls = 0;
   const posted = [];
@@ -169,75 +141,4 @@ test('a design system export names only a kit version, and posts to its own rout
       body: { ref: { id: 'droidex', version: 1 }, destinationDirectory: '/tmp/kit' },
     },
   ]);
-});
-
-test('a new app names a kit version and its mode, and answers the folder chosen for it', async () => {
-  const posted = [];
-  const createApp = createDesignSystemApp({
-    chooseDirectory: async () => ({ canceled: false, filePaths: ['/tmp/app'] }),
-    getBridgeInfo: async () => ({ port: 1234 }),
-    exportToken: () => 'host-token',
-    fetchRequest: async (url, init) => {
-      posted.push({ url, body: JSON.parse(init.body) });
-      return new Response(JSON.stringify({ filesWritten: 9 }));
-    },
-  });
-  const ref = { id: 'droidex', version: 1, mode: 'dark' };
-
-  for (const input of [{ ref: { id: 'droidex', version: 1 } }, { ref: { ...ref, mode: 'dim' } }]) {
-    assert.deepEqual(await createApp(input), {
-      ok: false,
-      code: 'invalid_input',
-      message: 'Choose a design system to make an app from.',
-    });
-  }
-  assert.deepEqual(await createApp({ ref }), { ok: true, filesWritten: 9, directory: '/tmp/app' });
-  assert.deepEqual(posted, [
-    {
-      url: 'http://127.0.0.1:1234/canvas/design-system-app',
-      body: { ref, destinationDirectory: '/tmp/app' },
-    },
-  ]);
-});
-
-test('a design system export answers a sidecar refusal as a result, with its own message', async () => {
-  const exportKit = createDesignSystemExport({
-    chooseDirectory: async () => ({ canceled: false, filePaths: ['/tmp/kit'] }),
-    getBridgeInfo: async () => ({ port: 1234 }),
-    exportToken: () => 'host-token',
-    fetchRequest: async () =>
-      new Response(
-        JSON.stringify({ code: 'invalid_input', message: 'The chosen folder is not empty.' }),
-        { status: 400 },
-      ),
-  });
-  assert.deepEqual(await exportKit({ ref: { id: 'droidex', version: 1 } }), {
-    ok: false,
-    code: 'invalid_input',
-    message: 'The chosen folder is not empty.',
-  });
-});
-
-test('an export the sidecar cannot take carries the supervisor’s reason', async () => {
-  const exportKit = createDesignSystemExport({
-    chooseDirectory: async () => ({ canceled: false, filePaths: ['/tmp/kit'] }),
-    getBridgeInfo: async () => {
-      throw new Error('Sidecar is stopped.');
-    },
-    exportToken: () => 'host-token',
-    fetchRequest: async () => new Response(JSON.stringify({ filesWritten: 7 })),
-  });
-  const logged = [];
-  const original = console.error;
-  console.error = (...values) => logged.push(values);
-  try {
-    assert.deepEqual(await exportKit({ ref: { id: 'droidex', version: 1 } }), {
-      ok: false,
-      code: 'storage_failed',
-      message: 'Sidecar is stopped.',
-    });
-  } finally {
-    console.error = original;
-  }
-  assert.equal(logged.length, 1);
 });

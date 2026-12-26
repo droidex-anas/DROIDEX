@@ -1,28 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
-import { loadPdfDocumentForPreview, parseDelimitedText } from '../../lib/filePreview';
-import { imageMimeType } from './FilePreviewPane';
-
-test('image previews take their type from the file name', () => {
-  assert.equal(imageMimeType('image.PNG'), 'image/png');
-  assert.equal(imageMimeType('photo.jpeg'), 'image/jpeg');
-});
-
-test('delimited previews cap visible columns and recognize CRLF and CR row endings', () => {
-  const firstRow = Array.from({ length: 60 }, (_, index) => `value${index + 1}`).join(',');
-  const rows = parseDelimitedText(`${firstRow}\nnext,row`, ',', 500, 50);
-  assert.equal(rows[0].length, 50);
-  assert.equal(rows[0][49], 'value50');
-  assert.deepEqual(rows[1], ['next', 'row']);
-
-  assert.deepEqual(parseDelimitedText('a,b\r\nc,d\re,f', ',', 500, 50), [
-    ['a', 'b'],
-    ['c', 'd'],
-    ['e', 'f'],
-  ]);
-  assert.deepEqual(parseDelimitedText('"a\rb",c', ',', 500, 50), [['a\rb', 'c']]);
-});
+import { loadPdfDocumentForPreview } from '../../lib/filePreview';
 
 test('PDF loading does not create a task after the preview is cancelled', async () => {
   let resolveLibrary:

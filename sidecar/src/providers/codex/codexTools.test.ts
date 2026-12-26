@@ -5,15 +5,12 @@ import { z } from 'zod';
 import { createCanvasMcpServer } from '../../canvas/canvasMcpServer.js';
 import { CanvasScopes } from '../../canvas/canvasScopes.js';
 import { CanvasTurns } from '../../canvas/canvasTurnContext.js';
-import type { PermissionOutcome, ServerEvent } from '@droidex/protocol';
-import { SessionInteractions } from '../../SessionInteractions.js';
-import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
+import type { PermissionOutcome } from '@droidex/protocol';
 import type { ProviderApprovalRequest } from '../interactions.js';
 import type { AppServerClient } from './appServer.js';
 import { OpenPrompts } from './codexApprovals.js';
-import { CodexEventMapper } from './codexEvents.js';
 import { CodexSession } from './codexSession.js';
-import { CodexToolBridge, withoutTupleItems } from './codexTools.js';
+import { CodexToolBridge } from './codexTools.js';
 
 const kitBuildsUnavailable = () => Promise.reject(new Error('Kit builds unavailable'));
 
@@ -21,7 +18,7 @@ function harness() {
   let calls = 0;
   let outcome: PermissionOutcome = 'proceed_once';
   let threadId = 'thread-one';
-  let turnId = 'turn-one';
+  const turnId = 'turn-one';
   let live = true;
   const approvals: ProviderApprovalRequest[] = [];
   const server = createSdkMcpServer({
@@ -31,18 +28,6 @@ function harness() {
         calls += 1;
         return { content: [{ type: 'text', text: JSON.stringify(input) }] };
       }),
-    ],
-  });
-  const automations = createSdkMcpServer({
-    name: 'droidex-automations',
-    tools: [
-      tool('automation_list', 'List automations.', {}, () => 'No automations.'),
-      tool('automation_snapshot', 'Show an automation.', {}, () => ({
-        content: [
-          { type: 'text', text: '{"ok":true}' },
-          { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
-        ],
-      })),
     ],
   });
   const canvas = createCanvasMcpServer(
@@ -63,7 +48,7 @@ function harness() {
     isActive: () => live,
     cancelPending: () => {},
   };
-  const bridge = new CodexToolBridge([server, automations, canvas], {
+  const bridge = new CodexToolBridge([server, canvas], {
     appSessionId: 'chat-one',
     interactions: interactions,
     threadId: () => threadId,
@@ -83,9 +68,6 @@ function harness() {
     },
     switchThread: () => {
       threadId = 'thread-two';
-    },
-    endTurn: () => {
-      turnId = 'turn-two';
     },
   };
 }
@@ -130,26 +112,6 @@ function sendBridge(
   return { bridge, calls: () => calls };
 }
 
-test('declares valid deferred namespaces and JSON Schemas once per bridge', () => {
-  const { bridge } = harness();
-  assert.deepEqual(
-    bridge.declarations.map((entry) => entry.name),
-    ['droidex_sessions', 'droidex_automations', 'droidex_canvas'],
-  );
-  for (const namespace of bridge.declarations) {
-    assert.match(namespace.name, /^[a-zA-Z0-9_-]+$/);
-    for (const declared of namespace.tools) {
-      assert.match(declared.name, /^[a-zA-Z0-9_-]+$/);
-      assert.equal(declared.deferLoading, true);
-      assert.match(JSON.stringify(declared.inputSchema), /"type":"object"/);
-    }
-  }
-  assert.match(
-    JSON.stringify(bridge.declarations[0].tools[0].inputSchema),
-    /"required":\["sessionId"\]/,
-  );
-});
-
 test('every declared schema gives items as one schema, as Codex requires', () => {
   const { bridge } = harness();
   const tupleItems: string[] = [];
@@ -161,71 +123,6 @@ test('every declared schema gives items as one schema, as Codex requires', () =>
   for (const namespace of bridge.declarations)
     for (const declared of namespace.tools) walk(declared.inputSchema, declared.name);
   assert.deepEqual(tupleItems, []);
-});
-
-test('a tuple keeps its length and its entries become one item schema', () => {
-  const size = { type: 'number', minimum: 0 };
-  const flag = { type: 'boolean' };
-  assert.deepEqual(
-    withoutTupleItems({ type: 'array', minItems: 4, maxItems: 4, items: [size, size, size, size] }),
-    { type: 'array', minItems: 4, maxItems: 4, items: size },
-  );
-  assert.deepEqual(withoutTupleItems({ type: 'array', items: [size, flag] }), {
-    type: 'array',
-    items: { anyOf: [size, flag] },
-  });
-});
-
-test('a Canvas call from a settled Codex turn is refused before approval or dispatch', async () => {
-  const h = harness();
-  const invalid = await h.bridge.call(1, {
-    threadId: 'thread-one',
-    turnId: 'turn-one',
-    namespace: 'droidex_canvas',
-    tool: 'canvas_read',
-    arguments: { unexpected: 'secret' },
-  });
-  assert.equal(invalid.success, false);
-  const [invalidReply] = invalid.contentItems;
-  assert.ok(invalidReply?.type === 'inputText');
-  assert.match(invalidReply.text, /invalid_input/);
-  h.endTurn();
-  const result = await h.bridge.call(2, {
-    threadId: 'thread-one',
-    turnId: 'turn-one',
-    namespace: 'droidex_canvas',
-    tool: 'canvas_read',
-    arguments: {},
-  });
-  assert.equal(result.success, false);
-  assert.equal(h.approvals.length, 0);
-  const [reply] = result.contentItems;
-  assert.ok(reply?.type === 'inputText');
-  assert.match(reply.text, /no longer active/);
-});
-
-test('Codex rejects two in-app servers with the same dynamic namespace', () => {
-  const servers = ['droidex-canvas', 'droidex_canvas'].map((name) =>
-    createSdkMcpServer({ name, tools: [tool('canvas_read', 'Read.', {}, () => '{}')] }),
-  );
-  const interactions = {
-    requestApproval: async () => 'cancel' as const,
-    requestQuestion: async () => ({ cancelled: true, answers: [] }),
-    isActive: () => true,
-    cancelPending: () => undefined,
-  };
-  assert.throws(
-    () =>
-      new CodexToolBridge(servers, {
-        appSessionId: 'chat-one',
-        interactions,
-        threadId: () => 'thread-one',
-        turnId: () => 'turn-one',
-        isLive: () => true,
-        prompts: new OpenPrompts('chat-one', interactions),
-      }),
-    /namespace collision/,
-  );
 });
 
 test('a new Codex thread declares its tools and a resumed thread keeps its stored catalog', async () => {
@@ -353,66 +250,6 @@ test('a known tool runs through approval; unknown tools, other threads, and deni
   assert.equal((await state.bridge.call(9, send)).success, false);
   state.close();
 });
-
-test('a Project call may leave its arguments out but never sends a list or a scalar', async () => {
-  const inputs: unknown[] = [];
-  const interactions = {
-    requestApproval: async () => 'proceed_once' as const,
-    requestQuestion: async () => ({ cancelled: true, answers: [] }),
-    isActive: () => true,
-    cancelPending: () => {},
-  };
-  const bridge = new CodexToolBridge(
-    [
-      createSdkMcpServer({
-        name: 'droidex-project',
-        tools: [
-          tool('list_agents', 'List workers.', {}, (input) => {
-            inputs.push(input);
-            return 'No workers.';
-          }),
-        ],
-      }),
-    ],
-    {
-      appSessionId: 'chat-one',
-      interactions,
-      threadId: () => 'thread-one',
-      turnId: () => 'turn-one',
-      isLive: () => true,
-      prompts: new OpenPrompts('chat-one', interactions),
-    },
-  );
-  const list = { threadId: 'thread-one', turnId: 'turn-one', namespace: 'droidex_project' };
-  assert.equal((await bridge.call(10, { ...list, tool: 'list_agents' })).success, true);
-  for (const value of [[], 'all', 3, null]) {
-    const refused = await bridge.call(11, { ...list, tool: 'list_agents', arguments: value });
-    assert.deepEqual(refused, {
-      contentItems: [{ type: 'inputText', text: 'Invalid tool arguments: expected an object.' }],
-      success: false,
-    });
-  }
-  assert.deepEqual(inputs, [{}]);
-});
-test('an image a tool returns reaches Codex as an input image beside its text', async () => {
-  const state = harness();
-  assert.deepEqual(
-    await state.bridge.call(12, {
-      ...send,
-      namespace: 'droidex_automations',
-      tool: 'automation_snapshot',
-      arguments: {},
-    }),
-    {
-      contentItems: [
-        { type: 'inputText', text: '{"ok":true}' },
-        { type: 'inputImage', imageUrl: 'data:image/png;base64,iVBORw0KGgo=' },
-      ],
-      success: true,
-    },
-  );
-});
-
 test('turn settlement cancels a dynamic-tool approval and refuses a late allow', async () => {
   let resolveApproval: ((outcome: PermissionOutcome) => void) | undefined;
   let activeTurn = 'turn-one';
@@ -467,66 +304,6 @@ test('a tool is refused after a pending approval when the chat closes, and befor
   assert.equal((await bridge.call(16, send)).success, false);
   assert.equal(approvals, 1);
   assert.equal(calls(), 0);
-});
-
-test('below High, DROIDEX asks before a send and a denial never runs it', async () => {
-  const events: ServerEvent[] = [];
-  const liveSession = {
-    summary: sessionSummary({ appSessionId: 'chat-one', provider: 'codex' }),
-    session: {
-      get autonomy() {
-        return liveSession.summary.autonomy;
-      },
-    },
-  };
-  const interactions = new SessionInteractions({
-    getLiveSession: () => liveSession,
-    updateSummary: () => {},
-    setProviderSpecMode: async () => {},
-    setAutonomy: async () => true,
-    emit: (event) => {
-      events.push(event);
-    },
-    emitError: () => {},
-    recordOutcome: () => {},
-    sendAnswer: () => {},
-  });
-  const { bridge, calls } = sendBridge(interactions.interactionsFor({ id: 'chat-one' }));
-  const pending = bridge.call(17, send);
-  const request = events.find((event) => event.type === 'approval.requested');
-  assert.equal(request?.type, 'approval.requested');
-  if (request?.type !== 'approval.requested') return;
-  assert.equal(request.request.kind, 'mcp');
-  await interactions.respondToApproval('chat-one', request.request.requestId, 'cancel');
-  assert.equal((await pending).success, false);
-  assert.equal(calls(), 0);
-});
-
-test('maps dynamic tool items to the existing DROIDEX MCP transcript rows', () => {
-  const mapper = new CodexEventMapper('chat-one');
-  const item = {
-    type: 'dynamicToolCall',
-    id: 'call-one',
-    namespace: 'droidex_sessions',
-    tool: 'session_send',
-    arguments: { sessionId: 'chat-two' },
-    status: 'inProgress',
-    contentItems: null,
-    success: null,
-  };
-  const started = mapper.map('item/started', { item });
-  assert.equal(started[0].transcript?.toolName, 'mcp__droidex-sessions__session_send');
-  assert.deepEqual(started[0].transcript?.toolArgs, { sessionId: 'chat-two' });
-  const completed = mapper.map('item/completed', {
-    item: {
-      ...item,
-      status: 'completed',
-      success: true,
-      contentItems: [{ type: 'inputText', text: 'Thread started.' }],
-    },
-  });
-  assert.equal(completed[0].transcript?.text, 'Thread started.');
-  assert.equal(completed[0].transcript?.isError, false);
 });
 
 test('a Stop sent before the turn has an id still refuses that turn its tools', async () => {

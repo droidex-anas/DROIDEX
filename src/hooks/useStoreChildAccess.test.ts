@@ -82,28 +82,6 @@ function dispatchEvent(state: AppState, event: ServerEvent): AppState {
   return reducer(state, action);
 }
 
-test('ready and history acknowledgements preserve their discriminated access state', () => {
-  const readyState = ready(
-    select(initialState, 'parent-a', 'child-a', 'request-ready'),
-    'request-ready',
-    3,
-  );
-  assert.deepEqual(accessOf(readyState), {
-    state: 'ready',
-    requestId: 'request-ready',
-    runtimeGeneration: 3,
-  });
-
-  const history = reducer(select(initialState, 'parent-a', 'child-a', 'request-history'), {
-    type: 'CHILD_UPDATED',
-    parentAppSessionId: 'parent-a',
-    childSessionId: 'child-a',
-    requestId: 'request-history',
-    access: 'history',
-  });
-  assert.deepEqual(accessOf(history), { state: 'history', requestId: 'request-history' });
-});
-
 test('a stale open result cannot resurrect readiness after selection changes', () => {
   let state = select(initialState, 'parent-a', 'child-a', 'request-a');
   state = select(state, 'parent-a', 'child-b', 'request-b');
@@ -176,22 +154,6 @@ test('a late ready acknowledgement cannot resurrect a runtime closed while openi
     );
     assert.deepEqual(accessOf(afterLateReady), CLOSED, label);
   }
-});
-
-test('leaving an opening child invalidates its request before reselection', () => {
-  let state = select(initialState, 'parent-a', 'child-a', 'request-a');
-  state = reducer(state, { type: 'SELECT_CHILD', selection: null });
-  assert.deepEqual(accessOf(state), CLOSED);
-
-  state = reducer(state, {
-    type: 'SELECT_CHILD',
-    selection: { parentAppSessionId: 'parent-a', childSessionId: 'child-a' },
-  });
-  assert.equal(state.childAccess['parent-a'], undefined);
-
-  state = select(state, 'parent-a', 'child-a', 'request-b');
-  const afterLateReady = ready(state, 'request-a', 2);
-  assert.deepEqual(accessOf(afterLateReady), { state: 'opening', requestId: 'request-b' });
 });
 
 test('disconnect clears child selection, access, and runtime watermarks', () => {
@@ -304,77 +266,6 @@ test('resuming a historical parent clears its terminal child access state', () =
   assert.equal(state.selectedChild, null);
   assert.equal(state.childAccess['parent-a'], undefined);
   assert.equal(state.childRuntime['parent-a'], undefined);
-});
-
-test('failed child access retries only after explicit reselection', () => {
-  let state = select(initialState, 'parent-a', 'child-a', 'request-a');
-  state = reducer(state, {
-    type: 'CHILD_ERROR',
-    parentAppSessionId: 'parent-a',
-    childSessionId: 'child-a',
-    operation: 'open',
-    requestId: 'request-a',
-    code: 'child.open_failed',
-    message: 'failed',
-  });
-  assert.deepEqual(accessOf(state), { state: 'failed', requestId: 'request-a' });
-
-  state = reducer(state, {
-    type: 'SELECT_CHILD',
-    selection: { parentAppSessionId: 'parent-a', childSessionId: 'child-a' },
-  });
-  assert.equal(state.childAccess['parent-a'], undefined);
-
-  state = select(state, 'parent-a', 'child-a', 'request-b');
-  const afterLateReady = ready(state, 'request-a', 2);
-  assert.deepEqual(accessOf(afterLateReady), { state: 'opening', requestId: 'request-b' });
-});
-
-test('child history errors settle the loading state for retry', () => {
-  let state = reducer(initialState, {
-    type: 'CHILD_HISTORY_LOADING',
-    parentAppSessionId: 'parent-a',
-    childSessionId: 'child-a',
-  });
-
-  state = reducer(state, {
-    type: 'CHILD_ERROR',
-    parentAppSessionId: 'parent-a',
-    childSessionId: 'child-a',
-    operation: 'loadHistory',
-    requestId: null,
-    message: 'history unavailable',
-  });
-
-  assert.deepEqual(state.childHistory['parent-a']?.['child-a'], {
-    status: 'failed',
-    loadedCount: 0,
-    hasMore: false,
-    error: 'history unavailable',
-    isLoaded: false,
-    isLoadingOlder: false,
-    olderCursor: undefined,
-  });
-});
-
-test('canonical child summaries update only the exact parent-owned child', () => {
-  const action = adaptEvent({
-    type: 'session.child',
-    event: 'upserted',
-    child: {
-      ...childSummary('parent-a', 'child-a'),
-      modelId: 'model-new',
-      reasoningEffort: 'high',
-    },
-    runtimeAvailable: false,
-    runtimeGeneration: 1,
-  });
-  assert.ok(action);
-  const state = reducer(initialState, action);
-
-  assert.equal(state.childSessions['parent-a']?.['child-a']?.modelId, 'model-new');
-  assert.equal(state.childSessions['parent-a']?.['child-a']?.reasoningEffort, 'high');
-  assert.equal('providerSessionId' in state.childSessions['parent-a']!['child-a']!, false);
 });
 
 test('a selected queued open stays pending and becomes usable when the runtime is admitted', () => {

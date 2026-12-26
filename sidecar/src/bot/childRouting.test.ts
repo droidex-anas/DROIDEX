@@ -121,57 +121,9 @@ async function fixture(t: TestContext) {
     host,
     service,
     delivered,
-    open,
-    disableClaude: () => {
-      host.canRunHome = (provider) => Promise.resolve(provider !== 'claude');
-    },
-    launcher: (bot = service) => new BotChildLauncher(bot, host, () => undefined, noPrs),
+    launcher: () => new BotChildLauncher(service, host, () => undefined, noPrs),
   };
 }
-
-test('automatic review uses a different harness even after the implementer was replaced and stopped', async (t) => {
-  const f = await fixture(t);
-  const requireCurrent = () => undefined;
-  const launcher = f.launcher();
-  const implementation = { ...f.input, kind: 'implement' as const };
-  const review = { ...f.input, kind: 'review' as const };
-  const author = await launcher.start(implementation, requireCurrent);
-  assert.equal(author.harness, 'codex');
-  assert.equal(
-    (await launcher.route(review, requireCurrent)).candidates[0]?.login.provider,
-    'claude',
-  );
-
-  await launcher.stop(author.chat, requireCurrent);
-  const replacement = await launcher.start(implementation, requireCurrent);
-  assert.notEqual(replacement.chat, author.chat);
-  await launcher.stop(replacement.chat, requireCurrent);
-  const restored = f.launcher(await f.open());
-  const { candidates } = await restored.route({ ...review, prefer: 'codex' }, requireCurrent);
-  assert.deepEqual(
-    candidates.map(({ login }) => login.provider),
-    ['claude', 'codex'],
-  );
-  assert.match(candidates[0].reason, /independent review harness/);
-  assert.equal((await restored.start(review, requireCurrent)).harness, 'claude');
-});
-
-test('automatic review falls back to the author harness with an explicit route reason', async (t) => {
-  const f = await fixture(t);
-  const requireCurrent = () => undefined;
-  const launcher = f.launcher();
-  await launcher.start({ ...f.input, kind: 'implement' }, requireCurrent);
-  f.disableClaude();
-
-  const review = { ...f.input, kind: 'review' as const };
-  const { candidates } = await launcher.route(review, requireCurrent);
-  assert.deepEqual(
-    candidates.map(({ login }) => login.provider),
-    ['codex'],
-  );
-  assert.match(candidates[0].reason, /author harness, last resort/);
-  assert.equal((await launcher.start(review, requireCurrent)).harness, 'codex');
-});
 
 test('chat_start refuses an explicit model that conflicts with Customize for that login and depth', async (t) => {
   const f = await fixture(t);

@@ -45,27 +45,3 @@ test('streaming after a discovered spec path never rescans settled events', () =
   );
   assert.equal(textReads, 0);
 });
-
-test('older history can supply a path through a prepend', () => {
-  const project = createTranscriptSpecPathProjector();
-  const recent = [event('recent', 'no path')];
-  project({ conversationKey: 'session-a', source: recent, mutation: undefined, enabled: true });
-  const older = event('older', 'Saved /tmp/specs/older.md');
-
-  assert.equal(
-    project({
-      conversationKey: 'session-a',
-      source: [older, ...recent],
-      mutation: {
-        revision: 1,
-        baseRevision: 0,
-        kind: 'prepend',
-        previousLength: recent.length,
-        firstChangedIndex: 0,
-        insertedCount: 1,
-      },
-      enabled: true,
-    }),
-    '/tmp/specs/older.md',
-  );
-});

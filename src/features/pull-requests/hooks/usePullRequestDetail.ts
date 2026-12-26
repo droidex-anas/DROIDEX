@@ -27,7 +27,7 @@ import {
 
 const POLL_MS = 12000;
 
-export function prActionError(message: string | undefined, fallback: string): string {
+function prActionError(message: string | undefined, fallback: string): string {
   // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty bridge message gets the fallback too
   return message || fallback;
 }
@@ -64,7 +64,7 @@ export function prevForSettledMeta(
   return live.cwd === cwd && live.number === number ? live : initialPrDetailState;
 }
 
-export function resolveMeta(
+function resolveMeta(
   generation: number,
   results: {
     view: PullRequestViewResult;

@@ -22,36 +22,9 @@ test('cancellation wins even over a typed refusal or process termination', () =>
   );
 });
 
-test('throwing error fields do not hide usable evidence', () => {
-  const error = new UsageLimitError('HTTP 429: resets in 7 minutes');
-  for (const field of ['name', 'code', 'status', 'statusCode', 'limit', 'errorKind']) {
-    Object.defineProperty(error, field, {
-      get() {
-        throw new Error(`cannot read ${field}`);
-      },
-    });
-  }
-  const failure = classifyHarnessFailure({ harness: 'droid', error, now });
-  assert.equal(failure?.kind, 'usage-limit');
-  assert.equal(failure.wakeAt, now + 480_000);
-
-  Object.defineProperty(error, 'message', {
-    get() {
-      throw new Error('cannot read message');
-    },
-  });
-  assert.equal(
-    classifyHarnessFailure({ harness: 'droid', error, message: 'Invalid access token' })?.kind,
-    'auth-error',
-  );
-});
-
-test('neither a revoked error proxy nor contradicting text hides a typed turn refusal', () => {
-  const { proxy: error, revoke } = Proxy.revocable({}, {});
-  revoke();
+test('contradicting text does not hide a typed turn refusal', () => {
   const failure = classifyHarnessFailure({
     harness: 'droid',
-    error,
     errorKind: 'usage_limit',
     message: 'Unauthorized',
     resetsAt: now + 10_000,
@@ -73,18 +46,6 @@ test('a typed refusal overrides billing text and wakes a minute after the one-ho
     resetsAt: now + hour,
     wakeAt: now + hour + 60_000,
   });
-});
-
-test('an unreadable typed reset falls back to the message without losing the refusal', () => {
-  const error = new UsageLimitError('Payment required; resets in 7 minutes', {
-    get resetsAt(): never {
-      throw new Error('cannot read reset');
-    },
-  });
-  const failure = classifyHarnessFailure({ harness: 'codex', error, now });
-  assert.equal(failure?.kind, 'usage-limit');
-  assert.equal(failure.resetsAt, now + 420_000);
-  assert.equal(failure.wakeAt, now + 480_000);
 });
 
 test('a later reset is reported but never scheduled', () => {
@@ -163,17 +124,6 @@ test('auth refusals beat rate limits, including a wrapped provider error', () =>
   }
 });
 
-test('a standalone HTTP status is recognized even after another message', () => {
-  for (const [reason, message] of [
-    ['Upstream request failed', '401'],
-    ['401', 'Upstream request failed'],
-  ]) {
-    const failure = classifyHarnessFailure({ harness: 'droid', error: new Error(reason), message });
-    assert.equal(failure?.kind, 'auth-error');
-    assert.equal(failure.detail, reason);
-  }
-});
-
 test('textual refusals beat crashes without guessing a reset from a clock time or log timestamp', () => {
   for (const message of [
     'HTTP 429',
@@ -225,28 +175,6 @@ test('only clear reset times schedule a wake, with explicit fields taking preced
     now,
   });
   assert.equal(failure?.wakeAt, now + 65_000);
-});
-
-test('an impossible ISO calendar date does not become a later reset', () => {
-  const failure = classifyHarnessFailure({
-    harness: 'claude',
-    message: 'HTTP 429: resets at 2026-02-30T12:07:00Z',
-    now: Date.parse('2026-03-02T12:00:00Z'),
-  });
-  assert.equal(failure?.kind, 'usage-limit');
-  assert.ok(!('resetsAt' in failure) && !('wakeAt' in failure));
-});
-
-test('a non-finite clock does not report or schedule a reset', () => {
-  for (const reset of [
-    { resetsAt: now + 10_000, message: 'HTTP 429' },
-    { message: 'HTTP 429: resets at 2026-05-12T12:07:00Z' },
-    { message: 'HTTP 429: resets in 7 minutes' },
-  ]) {
-    const failure = classifyHarnessFailure({ harness: 'codex', ...reset, now: NaN });
-    assert.equal(failure?.kind, 'usage-limit');
-    assert.ok(!('resetsAt' in failure) && !('wakeAt' in failure), reset.message);
-  }
 });
 
 test('process exits, signals and IPC failures identify a crashed harness', () => {

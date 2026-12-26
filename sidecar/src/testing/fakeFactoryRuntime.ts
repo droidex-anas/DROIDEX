@@ -115,7 +115,6 @@ export class FakeFactorySession implements FactorySession {
   nextUpdateSettingsError?: Error;
   nextCloseError?: Error;
   nextContextStats?: Awaited<ReturnType<FactorySession['getContextStats']>>;
-  nextContextStatsError?: Error;
   nextMcpServers: Awaited<ReturnType<FactorySession['listMcpServers']>> = {
     servers: [],
     summary: { total: 0, connected: 0, connecting: 0, failed: 0, disabled: 0 },
@@ -325,9 +324,6 @@ export class FakeFactorySession implements FactorySession {
     const gate = this.nextContextStatsGate;
     delete this.nextContextStatsGate;
     await gate?.promise;
-    const error = this.nextContextStatsError;
-    delete this.nextContextStatsError;
-    if (error) throw error;
     return Promise.resolve(
       this.nextContextStats ?? {
         used: 0,
@@ -474,7 +470,6 @@ export class FakeFactoryRuntime implements FactoryRuntime {
   readonly loadQueue = new Map<string, (FakeFactorySession | Error)[]>();
   readonly sessions = new Map<string, FakeFactorySession>();
   readonly contextBreakdowns = new Map<string, unknown>();
-  readonly contextBreakdownErrors = new Map<string, Error>();
   // Provider process ids by session id, so tests can give a fake session the
   // root pid the agent-process monitor tracks.
   readonly processIds = new Map<string, number>();
@@ -532,8 +527,6 @@ export class FakeFactoryRuntime implements FactoryRuntime {
   }
 
   readContextBreakdown(session: FactorySession): Promise<unknown> {
-    const error = this.contextBreakdownErrors.get(session.sessionId);
-    if (error) return Promise.reject(error);
     return Promise.resolve(this.contextBreakdowns.get(session.sessionId));
   }
 

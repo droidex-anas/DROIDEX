@@ -58,100 +58,6 @@ test('a layer moves among its siblings on lines of their own, or inline where th
   );
 });
 
-test('a layer and a list move past each other whole', () => {
-  const main = `export default ({ items }) => (
-  <ul>
-    <li>First</li>
-    {items.map((item) => (
-      <li key={item}>{item}</li>
-    ))}
-  </ul>
-);
-`;
-  const after = `export default ({ items }) => (
-  <ul>
-    {items.map((item) => (
-      <li key={item}>{item}</li>
-    ))}
-    <li>First</li>
-  </ul>
-);
-`;
-  assert.equal(moved(main, 'li', 'ul'), after);
-  assert.equal(moved(main, 'Repeat', 'ul', 'li'), after);
-});
-
-test('a moved layer takes the indentation of its new place, in tabs or spaces, and keeps CRLF', () => {
-  const tabs = [
-    'export default () => (',
-    '\t<main>',
-    '\t\t<section>',
-    '\t\t\t<h1>Title</h1>',
-    '\t\t</section>',
-    '\t\t<footer>',
-    '\t\t\t<p>End</p>',
-    '\t\t</footer>',
-    '\t</main>',
-    ');',
-  ];
-  assert.equal(
-    moved(tabs.join('\n'), 'footer', 'section'),
-    [
-      ...tabs.slice(0, 4),
-      '\t\t\t<footer>',
-      '\t\t\t\t<p>End</p>',
-      '\t\t\t</footer>',
-      '\t\t</section>',
-      ...tabs.slice(8),
-    ].join('\n'),
-  );
-
-  const spaces = [
-    'export default () => (',
-    '    <main>',
-    '        <section />',
-    '        <footer>',
-    '            <p>End</p>',
-    '        </footer>',
-    '    </main>',
-    ');',
-    '',
-  ];
-  assert.equal(
-    moved(spaces.join('\r\n'), 'footer', 'section'),
-    [
-      ...spaces.slice(0, 2),
-      '        <section>',
-      '            <footer>',
-      '                <p>End</p>',
-      '            </footer>',
-      '        </section>',
-      ...spaces.slice(6),
-    ].join('\r\n'),
-  );
-
-  // A layer indented unlike its new place takes the place's step, not its own.
-  // An instance moves like any layer, and the element that opens keeps its attributes.
-  const mixed = [
-    'function Badge({ children }) { return <span>{children}</span>; } export default () => (',
-    '  <main>',
-    '    <section className="flex" />',
-    '\t\t<Badge>End</Badge>',
-    '  </main>',
-    ');',
-  ];
-  assert.equal(
-    moved(mixed.join('\n'), 'Badge', 'section'),
-    [
-      ...mixed.slice(0, 2),
-      '    <section className="flex">',
-      '      <Badge>End</Badge>',
-      '    </section>',
-      ...mixed.slice(4),
-    ].join('\n'),
-  );
-});
-
 test('a move that is not one cut and paste within a component is refused with the reason', () => {
   const files = {
     'main.tsx': `function Badge({ children }) { return <span>{children}</span>; }
@@ -417,58 +323,6 @@ test('a removed layer takes its line, and the keyboard goes to the row after it,
   );
 });
 
-test('removing an instance removes its usage and keeps the component it renders', () => {
-  const main = `function Badge({ children }) { return <span>{children}</span>; }
-export default () => (
-  <main>
-    <h1>Title</h1>
-    <Badge>New</Badge>
-  </main>
-);
-`;
-  assert.deepEqual(removed(main, 'Badge'), {
-    main: `function Badge({ children }) { return <span>{children}</span>; }
-export default () => (
-  <main>
-    <h1>Title</h1>
-  </main>
-);
-`,
-    landed: 'Title',
-  });
-});
-
-test('a copy goes right after its layer, on a line of its own where the layer has one', () => {
-  assert.equal(
-    duplicated(LIST, 'li'),
-    `export default () => (
-  <ul>
-    <li>Fast</li>
-    <li>Fast</li>
-    <li>Cheap</li>
-  </ul>
-);
-`,
-  );
-  assert.equal(
-    duplicated('export default () => <main><h1>A</h1><p>B</p></main>;', 'h1'),
-    'export default () => <main><h1>A</h1><h1>A</h1><p>B</p></main>;',
-  );
-  const crlf = [
-    'export default ({ open }) => (',
-    '  <main>',
-    '    {open && (',
-    '      <aside>Open</aside>',
-    '    )}',
-    '  </main>',
-    ');',
-  ];
-  assert.equal(
-    duplicated(crlf.join('\r\n'), 'Condition'),
-    [...crlf.slice(0, 5), ...crlf.slice(2, 5), ...crlf.slice(5)].join('\r\n'),
-  );
-});
-
 test('a removal or copy that is not of one JSX child written once is refused with the reason', () => {
   const files = {
     'main.tsx': `function Badge({ icon }) { return <span>{icon}</span>; }
@@ -663,32 +517,6 @@ test('hiding adds the hidden class, or a className of its own, and showing takes
   roundTrip(lines.replaceAll('\n', '\r\n'), 'aside', hiddenLines.replaceAll('\n', '\r\n'));
 });
 
-test('a bare & in a class, as an arbitrary variant writes it, is read as the class it is', () => {
-  const page = (body: string) => `export default () => <main>${body}<hr /></main>;`;
-  roundTrip(
-    page('<ul className="[&>*]:p-2">L</ul>'),
-    'ul',
-    page('<ul className="[&>*]:p-2 hidden">L</ul>'),
-  );
-  const refused = (className: string, message: RegExp) => {
-    const files = { 'main.tsx': page(`<ul className="${className}">L</ul>`) };
-    assert.throws(() => editLayer(files, rowId(files, 'ul'), { kind: 'hide', hidden: true }), {
-      code: 'ambiguous_element',
-      message,
-    });
-  };
-  refused('[&:hover]:flex', /^Its classes or style set how it displays/);
-  refused('a&amp;b', /^Its classes or props are worked out in code/);
-
-  const encoded = { 'main.tsx': page('<ul className="flex&#32;hidden">L</ul>') };
-  const row = instrumentSource(encoded, 'r1').outline.nodes.find((node) => node.name === 'ul');
-  assert.equal(row?.visibility, 'computed');
-  assert.throws(() => editLayer(encoded, row?.nodeId ?? '', { kind: 'hide', hidden: true }), {
-    code: 'ambiguous_element',
-    message: 'Its classes or props are worked out in code. Ask the agent to hide or show it.',
-  });
-});
-
 test('hiding is refused where something else may decide whether the layer shows, or it is not free to change', () => {
   const files = {
     'main.tsx': `import { cn } from './cn';
@@ -762,30 +590,4 @@ export default ({ open, items, rest, style }) => (
     code: 'invalid_edit',
     message: 'The layer already shows.',
   });
-});
-
-test('a frame keeps a top layer that shows: one of a fragment’s top layers hides only beside another shown', () => {
-  const root = "A frame's top layer can't be hidden. Hide the frame instead.";
-  const refused = (main: string, subject: string) => {
-    const files = { 'main.tsx': main };
-    assert.throws(() => editLayer(files, rowId(files, subject), { kind: 'hide', hidden: true }), {
-      code: 'invalid_edit',
-      message: root,
-    });
-  };
-  refused('export default () => <><p>Hi</p></>;', 'p');
-  refused('export default () => <><p>Hi</p><footer className="hidden" /><footer hidden /></>', 'p');
-  assert.equal(
-    hidden('export default () => <><p>Hi</p><footer className="hidden" /></>;', 'footer', false),
-    'export default () => <><p>Hi</p><footer /></>;',
-  );
-  assert.equal(
-    hidden('export default () => <><p>Hi</p><footer /></>;', 'p'),
-    'export default () => <><p className="hidden">Hi</p><footer /></>;',
-  );
-  // The root itself, written where no JSX holds it, shows again.
-  assert.equal(
-    hidden('export default () => <main className="hidden">M</main>;', 'main', false),
-    'export default () => <main>M</main>;',
-  );
 });

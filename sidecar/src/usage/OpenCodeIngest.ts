@@ -15,7 +15,6 @@ const DEFAULT_PAGE_SIZE = 8;
 const DEFAULT_MAX_PAGES = 16;
 const DEFAULT_MAX_ROWS = 1_024;
 const DEFAULT_MAX_BYTES = 8 * 1_024 * 1_024;
-const MAX_BYTES_PER_RECONCILE = 64 * 1_024 * 1_024;
 const MAX_ROW_DATA_BYTES = 1_024 * 1_024;
 const MAX_ROOTS = 32;
 const MAX_DATABASES_PER_ROOT = 64;
@@ -24,7 +23,7 @@ const DATABASE_NAME = /^opencode(?:-[a-zA-Z0-9_-]+)?\.db$/;
 const TABLES = ['message', 'session_message'] as const;
 type OpenCodeTable = (typeof TABLES)[number];
 // prettier-ignore
-export interface OpenCodeIngestOptions { store: OpaqueUsageSourceStore; roots?: readonly string[]; pageSize?: number; maxPagesPerReconcile?: number; maxRowsPerReconcile?: number; maxBytesPerReconcile?: number }
+export interface OpenCodeIngestOptions { store: OpaqueUsageSourceStore; roots?: readonly string[]; pageSize?: number; maxPagesPerReconcile?: number; maxRowsPerReconcile?: number }
 // prettier-ignore
 export interface OpenCodeReconcileResult { discoveredDatabases: number; processedDatabases: number; insertedEvents: number; malformedRows: number; unavailableSources: number; backlog: boolean }
 // prettier-ignore
@@ -48,24 +47,15 @@ export class OpenCodeIngest {
   private readonly pageSize: number;
   private readonly maxPages: number;
   private readonly maxRows: number;
-  private readonly maxBytes: number;
   private nextDatabasePath: string | null = null;
   constructor(private readonly options: OpenCodeIngestOptions) {
     this.roots = normalizeRoots(options.roots ?? openCodeDataRoots());
     this.pageSize = boundedInteger(options.pageSize ?? DEFAULT_PAGE_SIZE, 'page size', 1_000);
     this.maxPages = positiveInteger(options.maxPagesPerReconcile ?? DEFAULT_MAX_PAGES, 'pages');
     this.maxRows = positiveInteger(options.maxRowsPerReconcile ?? DEFAULT_MAX_ROWS, 'rows');
-    this.maxBytes = boundedInteger(
-      options.maxBytesPerReconcile ?? DEFAULT_MAX_BYTES,
-      'bytes',
-      MAX_BYTES_PER_RECONCILE,
-    );
-    if (this.maxBytes < MAX_ROW_DATA_BYTES) {
-      throw new Error(`OpenCode bytes must be at least ${String(MAX_ROW_DATA_BYTES)}.`);
-    }
   }
   async reconcile(): Promise<OpenCodeReconcileResult> {
-    const budget = { pages: this.maxPages, rows: this.maxRows, bytes: this.maxBytes };
+    const budget = { pages: this.maxPages, rows: this.maxRows, bytes: DEFAULT_MAX_BYTES };
     const result: OpenCodeReconcileResult = {
       discoveredDatabases: 0,
       processedDatabases: 0,

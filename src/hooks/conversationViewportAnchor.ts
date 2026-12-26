@@ -59,7 +59,7 @@ function anchorAt(element: HTMLDivElement, rowId: string, rowOffsetTop: number):
   };
 }
 
-export function rowIntersectsViewport({
+function rowIntersectsViewport({
   viewportTop,
   viewportBottom,
   rowTop,

@@ -26,7 +26,7 @@ const SECONDARY_TEXT = 6.2;
 // WCAG non-text contrast, the floor for the keyboard focus ring.
 const FOCUS_RING_CONTRAST = 3;
 
-export const SKILL_COLORS = {
+const SKILL_COLORS = {
   dark: '#93c5fd',
   light: '#1d4ed8',
 } as const;
@@ -34,7 +34,7 @@ export const SKILL_COLORS = {
 // The sidebar's update pill is a system signal, not chrome, so it keeps a fixed
 // blue in both schemes the way the status colors do: a monochrome accent must
 // never tint "an update is waiting" into the surrounding UI.
-export const UPDATE_COLORS = {
+const UPDATE_COLORS = {
   base: '#005fc8',
   hover: '#0054b2',
   label: '#ffffff',
@@ -47,7 +47,7 @@ const VISUALIZE_MARK_COLORS = { dark: '#f472b6', light: '#b8307a' } as const;
 // do: the neutral accent cannot say "this one is different" when it is the same
 // tone the rest of the chrome already uses. Each scheme carries the shade that
 // keeps AA for 12px label text on its composer surface (--elevated).
-export const ULTRA_COLORS = {
+const ULTRA_COLORS = {
   dark: '#bba6ff',
   light: '#6d28d9',
 } as const;
@@ -92,7 +92,7 @@ const ASKING_COLORS = { dark: '#facc15', light: '#e6b000' } as const;
 // keeps AA on it; `label` is the blue a selected name is written in, AA on the
 // board and its raised chrome in every built-in preset. On dark, a blue light
 // enough for that is too light to carry white, so the two part.
-export const SELECTION_COLORS = {
+const SELECTION_COLORS = {
   dark: { line: '#1d6cff', label: '#7cb2ff', text: '#ffffff' },
   light: { line: '#1a64dc', label: '#1a64dc', text: '#ffffff' },
 } as const;
@@ -123,7 +123,7 @@ export const PRESENCE_COLORS = {
   },
 } as const;
 
-export const PRESENCE_TEXT = {
+const PRESENCE_TEXT = {
   dark: '#111111',
   light: '#ffffff',
 } as const;
@@ -359,7 +359,7 @@ function annotationTokens(theme: { bg: string; surface: string; fg: string }): T
  * with light text) admits no colour that reads on both, so the pull keeps to
  * the board, where the marks are drawn.
  */
-export function annotationColors(theme: { bg: string; surface: string; fg: string }) {
+function annotationColors(theme: { bg: string; surface: string; fg: string }) {
   const bgIsDark = isDarkCanvas(theme.bg);
   const raised = raisedSurfaceColor(theme);
   return Object.fromEntries(
@@ -376,7 +376,7 @@ export function annotationColors(theme: { bg: string; surface: string; fg: strin
 // The ground source sits on, a few percent off the raised drawer that holds it
 // rather than a block of its own. Comments are as quiet as AA allows on the
 // harder of that ground and the transcript's elevated code cards.
-export function codeColors(theme: { bg: string; surface: string; fg: string }) {
+function codeColors(theme: { bg: string; surface: string; fg: string }) {
   const bgIsDark = isDarkCanvas(theme.bg);
   const bg = mixHex(raisedSurfaceColor(theme), theme.bg, bgIsDark ? 0.35 : 0.5);
   const elevated = elevatedSurfaceColor(theme);
@@ -461,13 +461,13 @@ export function sidebarColor(theme: { bg: string; surface: string }): string {
 // surface ABOVE the canvas with nothing left above it, so their rungs step
 // darker, measured from the canvas: stepping down from the surface would land
 // the first rung back on the canvas and make every tint vanish.
-export function surfaceStep(theme: { bg: string; surface: string }, rung: Rung): string {
+function surfaceStep(theme: { bg: string; surface: string }, rung: Rung): string {
   return isDarkCanvas(theme.bg)
     ? adjustColor(theme.surface, RUNG_STEPS.dark[rung])
     : adjustColor(theme.bg, -RUNG_STEPS.light[rung]);
 }
 
-export function elevatedSurfaceColor(theme: { bg: string; surface: string }): string {
+function elevatedSurfaceColor(theme: { bg: string; surface: string }): string {
   return surfaceStep(theme, 'elevated');
 }
 
@@ -476,7 +476,7 @@ export function elevatedSurfaceColor(theme: { bg: string; surface: string }): st
 // a grey hole in the page, so they lift to near-white and rely on the shadow's
 // ring for their edge. Dark themes already lighten upward, so they share the
 // elevated rung.
-export function raisedSurfaceColor(theme: { bg: string; surface: string }): string {
+function raisedSurfaceColor(theme: { bg: string; surface: string }): string {
   return isDarkCanvas(theme.bg)
     ? elevatedSurfaceColor(theme)
     : mixHex(theme.surface, '#ffffff', 0.6);
@@ -563,7 +563,7 @@ function linearChannel(channel: number): number {
 }
 
 // WCAG relative luminance (0 = black, 1 = white).
-export function relativeLuminance(hex: string): number {
+function relativeLuminance(hex: string): number {
   const [r, g, b] = rgbChannels(hex).map(linearChannel);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }

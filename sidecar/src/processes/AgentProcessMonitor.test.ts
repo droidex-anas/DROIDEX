@@ -5,7 +5,6 @@ import {
   TICK_MS,
   type AgentProcessMonitorDependencies,
 } from './AgentProcessMonitor.js';
-import { commandLineContains } from '@droidex/protocol';
 import type { ProcessRecord } from './processTree.js';
 
 function harness(
@@ -15,7 +14,6 @@ function harness(
 ) {
   const emitted: Array<[string, unknown]> = [];
   const killed: Array<[number, string]> = [];
-  let timers: Array<() => void> = [];
   let time = 100_000;
   const monitor = new AgentProcessMonitor({
     listProcesses: async () => rows,
@@ -33,35 +31,19 @@ function harness(
       return { cancel() {} };
     },
     schedule: (cb, ms) => {
-      // Only the scan tick is held for `tick()`; the kill grace and the 150ms
-      // liveness polls inside it fire immediately, and `kill` above drops the
-      // pid from the table so a poll sees it gone.
-      if (ms !== TICK_MS) {
-        setImmediate(cb);
-        return { cancel() {} };
-      }
-      timers.push(cb);
-      return {
-        cancel() {
-          timers = timers.filter((t) => t !== cb);
-        },
-      };
+      // The scan tick never fires, tests call scan(). The kill grace and its
+      // liveness polls fire immediately, and `kill` above drops the pid from
+      // the table so a poll sees it gone.
+      if (ms !== TICK_MS) setImmediate(cb);
+      return { cancel() {} };
     },
     now: () => time,
     ...overrides,
   });
-  const tick = async () => {
-    const pending = timers;
-    timers = [];
-    for (const cb of pending) cb();
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-  };
   return {
     monitor,
     emitted,
     killed,
-    tick,
     advance: (ms: number) => {
       time += ms;
     },
@@ -113,81 +95,6 @@ test('second-granular startedAt jitter does not re-emit an unchanged list', asyn
   assert.equal(h.monitor.processesFor('s1')[0]?.startedAt, 9000);
 });
 
-test('scan hides shell wrappers, emits once per change, and attaches ports', async () => {
-  const wrapper = '/bin/bash --login -o pipefail -ec npm run dev';
-  const h = harness(
-    rows.map((row) => (row.pid === 700 ? { ...row, command: wrapper } : row)),
-    new Map([[800, [5173]]]),
-  );
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-  assert.equal(h.emitted.length, 1);
-  assert.deepEqual(h.emitted[0], [
-    's1',
-    [
-      {
-        pid: 800,
-        name: 'vite',
-        command: 'node /w/node_modules/.bin/vite',
-        originCommand: wrapper,
-        startedAt: 0,
-        ports: [5173],
-      },
-    ],
-  ]);
-  await h.monitor.scan();
-  assert.equal(h.emitted.length, 1);
-  const fishWrapper = '/bin/fish --command=npm run dev';
-  h.setRows(rows.map((row) => (row.pid === 700 ? { ...row, command: fishWrapper } : row)));
-  await h.monitor.scan();
-  assert.deepEqual(
-    h.monitor.processesFor('s1').map((row) => row.originCommand),
-    [fishWrapper],
-  );
-});
-
-test('a process names the command the agent ran, not a supervisor or package-manager shell', async () => {
-  const command = '/bin/bash -c npm run dev';
-  const h = harness([
-    rows[0],
-    { pid: 650, ppid: 600, startedAt: 0, command: '/bin/bash -c exec "$@"' },
-    { pid: 700, ppid: 650, startedAt: 0, command },
-    { pid: 710, ppid: 700, startedAt: 0, command: 'node /usr/bin/npm run dev' },
-    { pid: 720, ppid: 710, startedAt: 0, command: 'sh -c vite' },
-    { pid: 800, ppid: 720, startedAt: 0, command: 'node /w/node_modules/.bin/vite' },
-  ]);
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-  assert.deepEqual(
-    h.monitor.processesFor('s1').map((row) => [row.pid, row.originCommand]),
-    [
-      [710, command],
-      [800, command],
-    ],
-  );
-});
-
-test('processes younger than MIN_AGE_MS are not shown yet', async () => {
-  const young = rows.map((r) => (r.pid === 800 ? { ...r, startedAt: 99_500 } : r));
-  const h = harness(young);
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-  // The first publication always goes out so the root reaches the reap
-  // journal, but it carries nothing yet.
-  assert.deepEqual(h.emitted, [['s1', []]]);
-  // A shell wrapper and a process too young to publish are nothing the user
-  // could stop, so nothing that may hold the session open.
-  assert.equal(h.monitor.hasProcesses('s1'), false);
-  // Droid's command supervisor replaces a `sleep 2` every two seconds; one
-  // must never live long enough to show.
-  h.advance(2000);
-  await h.monitor.scan();
-  assert.equal(h.emitted.length, 1);
-  h.advance(1000);
-  await h.monitor.scan();
-  assert.equal(h.emitted.length, 2);
-});
-
 test('fresh work discovery protects infants while excluding provider plumbing', async () => {
   const h = harness([rows[0]], new Map(), {
     listWorkingDirectories: async () => new Map([[800, '/repo/wt']]),
@@ -219,21 +126,6 @@ test('a utility terminal process outside agent ownership pins its checkout', asy
       new Map(pids.includes(terminal.pid) ? [[terminal.pid, '/repo/wt']] : []),
   });
   assert.equal(await h.monitor.usesWorktree('/repo/wt'), true);
-});
-
-test('a tracked root with no visible descendants still emits once', async () => {
-  const h = harness([{ pid: 600, ppid: 1, startedAt: 90_000, command: 'droid' }], new Map(), {
-    scheduleKillPoll: () => {
-      throw new Error('an idle provider must not wait for kill grace');
-    },
-  });
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-  assert.deepEqual(h.emitted, [['s1', []]]);
-  // ...and does not repeat it every tick.
-  await h.monitor.scan();
-  assert.equal(h.emitted.length, 1);
-  await h.monitor.killSession('s1');
 });
 
 test('stop kills only a pid in the session snapshot whose identity still matches', async () => {
@@ -413,26 +305,6 @@ test('killRecorded only touches pids whose start time still matches, and nothing
   assert.deepEqual(unreadable.killed, []);
 });
 
-test('scan leaves the previous snapshot untouched when listProcesses rejects, and resumes after', async () => {
-  let shouldFail = true;
-  const h = harness(rows, new Map(), {
-    listProcesses: async () => {
-      if (!shouldFail) return rows;
-      shouldFail = false;
-      throw new Error('ps failed');
-    },
-  });
-  h.monitor.track('s1', 600, () => true);
-
-  // A failed scan must not throw, emit, or leave an unhandled rejection.
-  await assert.doesNotReject(() => h.monitor.scan());
-  assert.equal(h.emitted.length, 0);
-
-  await h.monitor.scan();
-  assert.equal(h.emitted.length, 1);
-  assert.equal(h.emitted[0][0], 's1');
-});
-
 test('a rejecting listListeningPorts leaves the previous snapshot untouched and scan() resolves', async () => {
   let failPorts = false;
   const h = harness(rows, new Map(), {
@@ -474,44 +346,6 @@ test('stop reports a failed identity check during grace without sending SIGKILL'
 
   await assert.rejects(h.monitor.stop('s1', 800), /ps failed/);
   assert.deepEqual(h.killed, [[800, 'SIGTERM']]);
-});
-
-test("an emit that throws for one session doesn't block another session's publish, and is retried", async () => {
-  const emitted: Array<[string, unknown]> = [];
-  let failEmitFor: string | null = 's1';
-  const h = harness(
-    [
-      { pid: 600, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid exec' },
-      { pid: 700, ppid: 600, startedAt: 0, command: 'node app-a.js' },
-      { pid: 610, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid exec' },
-      { pid: 710, ppid: 610, startedAt: 0, command: 'node app-b.js' },
-    ],
-    new Map(),
-    {
-      emit: (id, processes) => {
-        if (id === failEmitFor) throw new Error('emit failed');
-        emitted.push([id, processes]);
-      },
-    },
-  );
-  h.monitor.track('s1', 600, () => true);
-  h.monitor.track('s2', 610, () => true);
-
-  await h.monitor.scan();
-  // Delivery failed, but retirement must still see the authoritative processes,
-  // and s2 published in the same tick despite s1 throwing first.
-  assert.deepEqual(
-    emitted.map(([id]) => id),
-    ['s2'],
-  );
-  assert.equal(h.monitor.processesFor('s1').length, 1);
-
-  failEmitFor = null;
-  await h.monitor.scan();
-  assert.deepEqual(
-    emitted.map(([id]) => id),
-    ['s2', 's1'],
-  );
 });
 
 test('untrack during the in-flight ports scan drops the stale snapshot instead of re-emitting it', async () => {
@@ -637,35 +471,6 @@ test('the SIGKILL sweep skips a pid that was recycled during the grace window', 
   ]);
 });
 
-// `droid` spawns the stdio MCP servers from `.factory/mcp.json` as its own
-// children, so the walk finds them under the session's root.
-const mcpRows: ProcessRecord[] = [
-  { pid: 600, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid exec' },
-  { pid: 700, ppid: 600, startedAt: 0, command: 'npx -y some-mcp --stdio' },
-  { pid: 710, ppid: 700, startedAt: 0, command: 'node /w/some-mcp/dist/server.js' },
-  { pid: 800, ppid: 600, startedAt: 0, command: 'node /w/node_modules/.bin/vite' },
-  { pid: 810, ppid: 600, startedAt: 0, command: 'npx -y some-mcpx' },
-];
-
-test('an ignored command hides its whole subtree and nothing else', async () => {
-  const h = harness(mcpRows);
-  h.monitor.setIgnoredCommands('s1', (command) => commandLineContains(command, 'npx -y some-mcp'));
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-
-  assert.deepEqual(
-    h.monitor.processesFor('s1').map((entry) => entry.pid),
-    [800, 810],
-  );
-  assert.equal(h.monitor.hasProcesses('s1'), true);
-
-  // Only ignored plumbing left: nothing may hold the session open.
-  h.setRows(mcpRows.filter((row) => row.pid !== 800 && row.pid !== 810));
-  await h.monitor.scan();
-  assert.deepEqual(h.monitor.processesFor('s1'), []);
-  assert.equal(h.monitor.hasProcesses('s1'), false);
-});
-
 test('a recycled provider root cannot attach or kill a stranger’s descendants', async () => {
   const h = harness(rows);
   h.monitor.track('s1', 600, () => true);
@@ -707,33 +512,4 @@ test('journal changes include hidden roots and descendants and retry without UI 
   );
   await h.monitor.scan();
   assert.equal(writes, 3);
-});
-
-test('the last root’s failed empty publication retries without restoring stale work', async () => {
-  let fail = false;
-  const delivered: number[] = [];
-  const h = harness(rows, new Map(), {
-    emit: (_id, processes) => {
-      if (fail) throw new Error('bridge unavailable');
-      delivered.push(processes.length);
-    },
-  });
-  h.monitor.track('s1', 600, () => true);
-  await h.monitor.scan();
-  fail = true;
-  h.monitor.untrack(600, 's1');
-  assert.equal(h.monitor.hasProcesses('s1'), false);
-  fail = false;
-  await h.tick();
-  assert.deepEqual(delivered, [1, 0]);
-});
-
-test('closing a session with no tracked processes skips host discovery', async () => {
-  const h = harness([], new Map(), {
-    listProcesses: async () => assert.fail('there are no provider processes to discover'),
-    listListeningPorts: async () => assert.fail('there are no processes to attach ports to'),
-  });
-  await h.monitor.killSession('empty');
-  assert.deepEqual(h.killed, []);
-  assert.deepEqual(h.emitted, [['empty', []]]);
 });

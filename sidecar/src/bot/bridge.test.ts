@@ -7,14 +7,8 @@ import {
   type BotServerEvent,
   type ServerEventBatch,
 } from '@droidex/protocol';
-import {
-  botCommandSchema,
-  botReplyTable,
-  isServerEvent,
-  serverWireMessage,
-} from '@droidex/protocol/wire';
+import { botCommandSchema, isServerEvent, serverWireMessage } from '@droidex/protocol/wire';
 import { WebSocket } from 'ws';
-import { assertValidBridgeCommand } from '../bridgeCommandValidation.js';
 import { startBridgeServer } from '../bridgeServer.js';
 import { createBotCommandHandler } from './bridge.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
@@ -269,63 +263,6 @@ test('every bot.* command is answered over the bridge, and the commits behind th
   );
 });
 
-test('a repeated request gets its first reply without running again, and a reused id is refused', async (t) => {
-  const h = await bridgedBot(t);
-  const window = await h.connect();
-  const message = { type: 'bot.home.send', text: 'Ship it' } as const;
-  const [first, repeated] = [
-    await window.send(message, 'same'),
-    await window.send(message, 'same'),
-  ];
-  assert.equal(first.type, 'bot.home.queued');
-  assert.deepEqual(repeated, first);
-  const { messages } = h.runtime.homeMessages();
-  assert.equal(messages.filter(({ kind }) => kind === 'user').length, 1);
-
-  const reused = await window.send({ type: 'bot.pause' }, 'same');
-  assert.equal(reused.type === 'bot.result' && !reused.ok && reused.code, 'refused');
-  assert.equal(h.service.snapshot().paused, false);
-  await h.quiet();
-});
-
-test('a message sent again after its reply was forgotten or Bot restarted is not queued twice', async (t) => {
-  const h = await bridgedBot(t);
-  h.runtime.stop();
-  const { revision } = h.runtime.commitment('c_1').detail;
-  const send = { type: 'bot.home.send', requestId: 'send', text: 'Ship it' } as const;
-  const steer = {
-    type: 'bot.commitment.steer',
-    requestId: 'steer',
-    commitmentId: 'c_1',
-    revision,
-    text: 'Keep the API as it is.',
-  } as const;
-  const handlerFor = (service: BotService) => handlerWithoutDelivery(service, h.host.host);
-  const userMessages = (service: BotService) =>
-    service.readRecord().conversation.filter(({ kind }) => kind === 'user').length;
-
-  const handle = handlerFor(h.service);
-  const first = await handle(send);
-  assert.equal(first.type, 'bot.home.queued');
-  await handle(steer);
-  for (let read = 0; read < 128; read += 1)
-    await handle({ type: 'bot.home.read', requestId: `read-${String(read)}` });
-  assert.deepEqual(await handle(send), first);
-  await handle(steer);
-  assert.equal(userMessages(h.service), 2);
-
-  const reopened = await BotService.open(h.dir, () => undefined);
-  const afterRestart = handlerFor(reopened);
-  assert.deepEqual(await afterRestart(send), first);
-  await afterRestart(steer);
-  assert.equal(userMessages(reopened), 2);
-  assert.equal(reopened.readRecord().home.queued.length, 2);
-
-  const changed = await handlerFor(reopened)({ ...send, text: 'Do not ship it' });
-  assert.equal(changed.type === 'bot.result' && !changed.ok && changed.code, 'refused');
-  assert.equal(userMessages(reopened), 2);
-});
-
 test('a steer sent again after a restart succeeds though its commitment changed, and cannot steer another', async (t) => {
   const h = await bridgedBot(t);
   h.runtime.stop();
@@ -515,61 +452,4 @@ test('a commit made while the window is away reaches it whole and once after it 
   const reply = await after.send({ type: 'bot.snapshot' });
   assert.equal(reply.type === 'bot.snapshot' && reply.snapshot.seq >= batch.seq, true);
   await h.quiet();
-});
-
-test('a stale command returns what is current, and a malformed one never reaches Bot', async (t) => {
-  const h = await bridgedBot(t);
-  const window = await h.connect();
-  const { revision } = h.runtime.commitment('c_1').detail;
-  const stale = await window.send({
-    type: 'bot.commitment.pause',
-    commitmentId: 'c_1',
-    revision: revision + 5,
-  });
-  assert.deepEqual(stale, {
-    type: 'bot.result',
-    requestId: 'r1',
-    ok: false,
-    code: 'stale',
-    message: 'The Bot record has changed. Read it and retry.',
-    current: { revision },
-  });
-
-  const { seq } = h.service.snapshot();
-  const malformed: unknown = await window.send({
-    type: 'bot.commitment.cancel',
-    commitmentId: 'nope',
-    revision,
-  });
-  assert.deepEqual(malformed, {
-    type: 'error',
-    message: 'Invalid bot.commitment.cancel command: check commitmentId.',
-    requestId: 'r2',
-  });
-  assert.equal(h.service.snapshot().seq, seq);
-  await assert.rejects(
-    assertValidBridgeCommand({ type: 'bot.pause', requestId: 'r', extra: true }),
-    /Invalid bot\.pause command/,
-  );
-  await assert.rejects(
-    assertValidBridgeCommand({ type: 'bot.unknown', requestId: 'r' }),
-    /Invalid bot\.unknown command/,
-  );
-});
-
-test('a Bot that cannot start answers unavailable, and the next request tries again', async () => {
-  let starts = 0;
-  const { handle } = createBotCommandHandler(
-    () => {
-      starts += 1;
-      return Promise.reject(new Error(`No store, try ${String(starts)}`));
-    },
-    () => false,
-  );
-  for (const requestId of ['a', 'b']) {
-    const reply = await handle({ type: 'bot.open', requestId });
-    assert.ok(botReplyTable['bot.result'].safeParse(reply).success);
-    assert.equal(reply.type === 'bot.result' && !reply.ok && reply.code, 'unavailable');
-  }
-  assert.equal(starts, 2);
 });

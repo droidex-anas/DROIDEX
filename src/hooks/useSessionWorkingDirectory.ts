@@ -96,17 +96,16 @@ export function createWorkingDirectoryTranscriptSelector(
 // spawning Git on every tool result in a genuine non-repository while still
 // letting a transient first probe recover on a later revision or visibility
 // change.
-export function isWorktreeDiscoveryStable(
+function isWorktreeDiscoveryStable(
   snapshot: WorktreeSnapshot | null,
   sessionKey: string,
   cwd: string,
   revision: string,
-  now = Date.now(),
 ): boolean {
   if (!snapshot) return false;
   if (snapshot.sessionKey !== sessionKey || snapshot.cwd !== cwd) return false;
   if (snapshot.worktrees.length === 0) {
-    return now - snapshot.discoveredAt < EMPTY_DISCOVERY_RETRY_MS;
+    return Date.now() - snapshot.discoveredAt < EMPTY_DISCOVERY_RETRY_MS;
   }
   return snapshot.revision === revision;
 }

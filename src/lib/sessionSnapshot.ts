@@ -17,8 +17,8 @@ import { getLocalStorage } from './localStorage';
 const SESSION_SNAPSHOT_STORAGE_KEY = 'droid-session-snapshot-v2';
 // Nothing reads it; a v2 write clears what earlier builds left behind.
 const OBSOLETE_SESSION_SNAPSHOT_STORAGE_KEY = 'droid-session-snapshot-v1';
-export const MAX_SNAPSHOT_SESSIONS = 200;
-export const MAX_SNAPSHOT_SUMMARY_BYTES = 512 * 1024;
+const MAX_SNAPSHOT_SESSIONS = 200;
+const MAX_SNAPSHOT_SUMMARY_BYTES = 512 * 1024;
 export const MAX_SNAPSHOT_TRANSCRIPT_EVENTS = 40;
 export const MAX_SNAPSHOT_TRANSCRIPT_BYTES = 256 * 1024;
 

@@ -57,7 +57,7 @@ export interface CanvasMotion {
 const ease: readonly [number, number, number, number] = Object.freeze([0.22, 1, 0.36, 1]);
 const easeCss = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-export const canvasMotion: CanvasMotion = Object.freeze({
+const canvasMotion: CanvasMotion = Object.freeze({
   focusMs: 220,
   popoverMs: 120,
   frameArrivalMs: 180,

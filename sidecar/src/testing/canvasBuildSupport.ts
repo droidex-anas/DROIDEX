@@ -15,11 +15,8 @@ import type { TestContext } from 'node:test';
 import { CanvasBuilds, type BuildDeadline } from '../canvas/CanvasBuilds.js';
 import type { BuildTarget, CanvasBuildHost } from '../canvas/canvasBuildHost.js';
 import {
-  COMPILER_UNAVAILABLE,
   CompileCancelledError,
   CompileFailedError,
-  CompilerUnavailableError,
-  RUNTIME_UNAVAILABLE,
   type CompiledDesign,
   type DesignCompileInput,
 } from '../canvas/compiler.js';
@@ -55,9 +52,6 @@ export interface HeldCompile {
   client: DesignCompiler;
   ready(artifactId: string, elements?: SourceElement[], diagnostics?: CanvasDiagnostic[]): void;
   failed(code: string, details?: Omit<CanvasDiagnostic, 'code'>): void;
-  unavailable(): void;
-  /** The compiler refused the runtime the app staged, which no restart fixes. */
-  damagedRuntime(): void;
 }
 
 /**
@@ -151,12 +145,6 @@ class FakeCompiler implements DesignCompiler {
         },
         failed: (code, details = { message: COMPILE_FAILED }) => {
           reject(new CompileFailedError([{ code, ...details }]));
-        },
-        unavailable: () => {
-          reject(new CompilerUnavailableError('lost-compiler', COMPILER_UNAVAILABLE));
-        },
-        damagedRuntime: () => {
-          reject(new CompilerUnavailableError('damaged-runtime', RUNTIME_UNAVAILABLE));
         },
       });
     });
@@ -318,8 +306,6 @@ export interface Board {
   changes: CanvasChange[];
   frame(designId: string): CanvasFrame;
   create(...names: string[]): Promise<string[]>;
-  /** A frame seeded from a saved revision, which arrives with source. */
-  createSeeded(name: string, designId: string, revisionId: string): Promise<string>;
   write(designId: string, expected: string | null, text: string): Promise<WriteReceipt>;
   /** Resolves once a change published from now on reports that state. */
   reported(designId: string, status: CanvasBuildState['status']): Promise<void>;
@@ -454,25 +440,6 @@ export async function board(t: TestContext, options: BoardOptions = {}): Promise
         }),
       );
       return created.frames.map((frame) => frame.designId);
-    },
-    createSeeded: async (name, designId, revisionId) => {
-      const created = await under((scope) =>
-        workspace.create(scope, {
-          mutationId: `seed-${name}`,
-          frames: [
-            {
-              name,
-              width: 720,
-              height: 720,
-              designSystem,
-              seed: { kind: 'revision', canvasId, revision: { designId, revisionId } },
-            },
-          ],
-        }),
-      );
-      const seeded = created.frames[0]?.designId;
-      assert.ok(seeded, 'the seeded frame was created');
-      return seeded;
     },
     write: (designId, expected, text) =>
       under((scope) =>

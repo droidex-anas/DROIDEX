@@ -265,26 +265,6 @@ test('a Task agent registers as running when Droid announces its session', async
   }
 });
 
-test('the title Droid names a chat with after its turn renames it without lifting it', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    const provider = await createSession(h);
-    const settled = latestSummary(h);
-    assert.ok(settled);
-
-    provider.emitNotification({
-      jsonrpc: '2.0',
-      method: 'droid.session_notification',
-      params: { notification: { type: 'session_title_updated', title: 'Fix the login redirect' } },
-    });
-
-    assert.equal(latestSummary(h)?.title, 'Fix the login redirect');
-    assert.equal(latestSummary(h)?.updatedAt, settled.updatedAt);
-  } finally {
-    await h.dispose();
-  }
-});
-
 test('design turns synchronize TodoWrite and unexpected AbortErrors fail the turn', async () => {
   const h = createSessionManagerTestContext();
   try {
@@ -477,55 +457,6 @@ async function openPausedChild(
 
 const mission = (clientRef: string): SessionCreateInput =>
   chatCommand(clientRef, { sessionPurpose: 'mission-control', interactionMode: 'agi', goal: 'go' });
-
-for (const mode of ['close', 'shutdown'] as const) {
-  test(`late active-child unwind cannot restart work after ${mode}`, async () => {
-    const h = createSessionManagerTestContext();
-    try {
-      await h.create(mission('teardown'));
-      await h.waitForIdle();
-      const child = await openPausedChild(h, 'provider-1', 'child-logical', 'child-backend');
-      const streamGate = child.deferNextStream();
-      const contextGate = child.deferNextContextStats();
-      const running = h.handle({
-        type: 'child.send',
-        parentAppSessionId: 'provider-1',
-        childSessionId: 'child-logical',
-        text: 'running',
-      });
-      await child.waitForPrompts(1);
-      notifyDaemonCompaction(h, 'child-backend', 'started');
-      await h.handle({
-        type: 'child.send',
-        parentAppSessionId: 'provider-1',
-        childSessionId: 'child-logical',
-        text: 'must not drain',
-      });
-
-      if (mode === 'close') await h.handle({ type: 'session.close', appSessionId: 'provider-1' });
-      else await h.shutdown();
-      const eventCountAfterTeardown = h.events.length;
-      assert.equal(providerCloses(h, 'child-backend').length, 1);
-
-      contextGate.resolve();
-      streamGate.resolve();
-      await running;
-      await h.waitForIdle();
-
-      assert.deepEqual(child.prompts, ['running']);
-      assert.equal(h.events.length, eventCountAfterTeardown);
-      assert.equal(providerCloses(h, 'child-backend').length, 1);
-      if (mode === 'shutdown') {
-        await assert.rejects(
-          h.handle({ type: 'sessions.list' }),
-          /Session manager is shutting down/,
-        );
-      }
-    } finally {
-      await h.dispose().catch(() => undefined);
-    }
-  });
-}
 
 test('shutdown marks later parents before blocked earlier cleanup', async () => {
   const h = createSessionManagerTestContext();

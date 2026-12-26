@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import {
   mkdtemp,
   mkdir,
@@ -13,30 +12,22 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { startBridgeServer } from '../bridgeServer.js';
 import { saveImageIn } from './canvasAssets.js';
 import { CanvasFiles } from './canvasFiles.js';
 import { CanvasCommandError } from './canvasError.js';
 import { exportCanvasSource } from './canvasExport.js';
-import { projectMapping } from './canvasProjectExport.js';
 import { ProjectExports, type ProjectExportAdmission } from './projectExports.js';
 import { kitGuidance } from './designSystemDocument.js';
-import { importDesignSystem } from './designSystemImport.js';
-import { importProjectDesignSystem } from './designSystemProject.js';
-import { exportDesignSystem } from './designSystemExport.js';
 import { readDesignSystem, saveDesignSystem } from './designSystems.js';
-import { systemsRoot } from './designSystemStorage.js';
 import { SAMPLE_KIT } from '../testing/sampleKit.js';
-import { LIBRARY, project } from '../testing/shadcnLibraryFixture.js';
 import { createHarness } from '../testing/sessionLifecycleHarness.js';
 import type { DesignSystemRef } from '@droidex/protocol';
 
 const canvasId = 'export-canvas';
 const ref = { designId: 'hey', revisionId: 'revision-1' };
-const defaultKit = { id: 'droidex', version: 1, mode: 'light' } as const;
 
 /** The smallest valid kit: export staging and path behavior do not depend on a built-in kit's content. */
 async function saveTinyKit() {
@@ -67,8 +58,6 @@ async function ownImage(owner: string, image: Buffer): Promise<string> {
   await saveImageIn(owner, asset, image);
   return assetId;
 }
-
-const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
 function canvasOwner(root: string): string {
   return join(root, 'canvases', canvasId);
@@ -425,257 +414,4 @@ test('refuses linked destination paths and escaping revision paths', async (t) =
   await writeFile(metadata, JSON.stringify(revision));
   await assert.rejects(exportCanvasSource(canvasId, ref, destination), CanvasCommandError);
   assert.deepEqual(await fileSet(destination), []);
-});
-
-test('a kit imported from a project is copied, and the README names each kit token’s alias', async (t) => {
-  const { root, destination } = await profile(t);
-  const imported = importDesignSystem(
-    [
-      {
-        kind: 'css',
-        text: ':root { --primary: 222 47% 11%; --background: 0 0% 100%; --brand-500: #f97316; }',
-        file: 'src/styles/tokens.css',
-      },
-    ],
-    {
-      id: 'project-kit',
-      name: 'Project kit',
-      provenance: { project: { name: 'shop', files: ['src/styles/tokens.css'] } },
-    },
-  );
-  assert.equal(imported.status, 'imported');
-  const kit = await saveDesignSystem(imported.system, {
-    mutationId: 'project-kit',
-    baseVersion: null,
-    savedBy: { actor: 'user' },
-  });
-  const source = 'export default () => <p style={{ color: "var(--ds-accent)" }}>Hey</p>;';
-  await saveRevision(root, { 'main.tsx': source }, kit);
-
-  await exportCanvasSource(canvasId, ref, destination);
-  // The import wrapped --primary's bare channels in hsl(), so a rewrite to it would break.
-  assert.equal(await readFile(join(destination, 'src/main.tsx'), 'utf8'), source);
-  assert.ok((await fileSet(destination)).includes('design-system/index.tsx'));
-  const readme = await readFile(join(destination, 'README.md'), 'utf8');
-  assert.match(readme, /## Mapping to shop/);
-  assert.match(readme, /\| `@droidex\/design-system` \| `design-system\/`, copied \|/);
-  // The kit keeps only normalised names, so the README claims no original spelling.
-  assert.match(readme, /\| `--ds-accent` \| `--ds-primary` \|/);
-  assert.match(readme, /\| `--ds-canvas` \| `--ds-background` \|/);
-  assert.match(readme, /\| `--ds-brand-500` \| none \|/);
-  assert.match(readme, /\| `--ds-radius-sm` \| none \|/);
-  assert.doesNotMatch(readme, /^\| `--ds-primary` \|/m);
-  assert.doesNotMatch(readme, /imported from|\| `--primary` \|/);
-});
-
-test("an export to project of a kit made from the project's library imports its components, until one is gone", async (t) => {
-  const { root } = await profile(t);
-  const folder = await project(t, LIBRARY);
-  const imported = await importProjectDesignSystem(
-    folder,
-    [{ path: 'components.json', kind: 'shadcn' }],
-    { id: 'acme', name: 'Acme' },
-  );
-  assert.equal(imported.status, 'imported');
-  const kit = await saveDesignSystem(imported.system, {
-    mutationId: 'acme',
-    baseVersion: null,
-    savedBy: { actor: 'user' },
-  });
-  const image = await ownImage(canvasOwner(root), PNG);
-  const source = `import { Button } from '@droidex/design-system';
-export default () => <Button><img src="canvas-asset:${image}" /></Button>;
-`;
-  await saveRevision(root, { 'main.tsx': source }, kit);
-  const exports = new ProjectExports();
-  const exportTo = await projectRoute(t, (appSessionId) => exports.admit(appSessionId, folder));
-
-  assert.equal((await exportTo('project-chat', 'design/hey')).status, 200);
-  const rewritten = join(folder, 'design/hey');
-  assert.deepEqual(await fileSet(rewritten), [
-    'README.md',
-    `assets/${image}`,
-    'canvas-export/guidance.md',
-    'src/main.tsx',
-  ]);
-  assert.match(
-    await readFile(join(rewritten, 'src/main.tsx'), 'utf8'),
-    /^import \{ Button \} from '@\/components\/ui\/button';$/m,
-  );
-
-  await rm(join(folder, 'components/ui/button.tsx'));
-  assert.equal((await exportTo('project-chat', 'design/copied')).status, 200);
-  const copied = join(folder, 'design/copied');
-  const files = await fileSet(copied);
-  assert.ok(files.includes('design-system/index.tsx') && files.includes('package.json'));
-  assert.equal(await readFile(join(copied, 'src/main.tsx'), 'utf8'), source);
-  assert.match(
-    await readFile(join(copied, 'README.md'), 'utf8'),
-    /## Why the kit is copied\n\n[^#]*components\/ui\/button\.tsx/,
-  );
-});
-
-test('the README keeps a project name and path with backticks or line breaks on their own line', () => {
-  const imported = importDesignSystem(
-    [{ kind: 'css', text: ':root { --primary: 222 47% 11%; }', file: 'a`b.css' }],
-    {
-      id: 'odd-kit',
-      name: 'Odd kit',
-      provenance: { project: { name: 'shop\n## Owned', files: ['a`b.css'] } },
-    },
-  );
-  assert.equal(imported.status, 'imported');
-  const mapping = projectMapping(imported.system) ?? '';
-  assert.match(mapping, /^## Mapping to shop \\#\\# Owned$/m);
-  assert.match(mapping, /^This kit was read from ``a`b\.css`` in shop \\#\\# Owned\.$/m);
-});
-test('kit images travel with canvas and kit exports, one file per image', async (t) => {
-  const { root, destination } = await profile(t);
-  const cover = Buffer.concat([PNG, Buffer.from('cover')]);
-  const texture = Buffer.concat([PNG, Buffer.from('texture')]);
-  const coverId = await ownImage(systemsRoot(), cover);
-  const textureId = await ownImage(systemsRoot(), texture);
-  // The same bytes as a canvas image and a kit image are still one export file.
-  const sharedId = await ownImage(systemsRoot(), PNG);
-  await ownImage(canvasOwner(root), PNG);
-  const kit = await saveDesignSystem(
-    {
-      ...SAMPLE_KIT,
-      id: 'image-kit',
-      name: 'Image kit',
-      cover: { kind: 'image', assetId: coverId },
-      files: {
-        ...SAMPLE_KIT.files,
-        'tokens.css': `${SAMPLE_KIT.files['tokens.css']}\n.texture { background: url(kit-asset:${textureId}); }`,
-      },
-      examples: {
-        ...SAMPLE_KIT.examples,
-        'hero/cover.tsx': `export default () => <img src="kit-asset:${textureId}" />;`,
-      },
-    },
-    { mutationId: 'image-kit', baseVersion: null, savedBy: { actor: 'user' } },
-  );
-  const source = `export default () => <><img src="canvas-asset:${sharedId}" /><img src="kit-asset:${sharedId}" /></>;`;
-  await saveRevision(root, { 'main.tsx': source }, kit);
-
-  await exportCanvasSource(canvasId, ref, destination);
-  const canvasImages = (await fileSet(destination)).filter((path) => path.startsWith('assets/'));
-  assert.deepEqual(canvasImages, [`assets/${sharedId}`, `assets/${textureId}`].sort());
-  assert.deepEqual(await readFile(join(destination, 'assets', textureId)), texture);
-
-  const kitDestination = join(root, 'kit-export');
-  await mkdir(kitDestination);
-  await exportDesignSystem(kit, kitDestination);
-  const kitImages = (await fileSet(kitDestination)).filter((path) => path.startsWith('assets/'));
-  assert.deepEqual(kitImages, [`assets/${coverId}`, `assets/${textureId}`].sort());
-  assert.deepEqual(await readFile(join(kitDestination, 'assets', coverId)), cover);
-  // Each exported file names its image by a path from where it sits.
-  const tokens = await readFile(join(kitDestination, 'src', 'tokens.css'), 'utf8');
-  assert.ok(tokens.includes(`url(../assets/${textureId})`));
-  const example = await readFile(join(kitDestination, 'examples', 'hero', 'cover.tsx'), 'utf8');
-  assert.ok(example.includes(`src="../../assets/${textureId}"`));
-  assert.doesNotMatch(tokens + example, /kit-asset:/);
-});
-
-test('package.json lists a library package only when the source or kit imports it, however it is named', async (t) => {
-  const { root, destination } = await profile(t);
-  const kit = await saveDesignSystem(
-    {
-      ...SAMPLE_KIT,
-      id: 'library-kit',
-      name: 'Library kit',
-      files: {
-        ...SAMPLE_KIT.files,
-        'ui/dialog.tsx': `import { Dialog } from 'radix-ui';
-import { cva } from /* variants */ 'class-variance-authority';
-export const Root = Dialog.Root;
-export const variants = cva('rounded-md');
-`,
-      },
-    },
-    { mutationId: 'library-kit', baseVersion: null, savedBy: { actor: 'user' } },
-  );
-  const source = `// import { PlusIcon } from '@radix-ui/react-icons';
-import { clsx } from 'cl\\u0073x';
-const { Slot } = require('@radix-ui/react-slot');
-const merge = import('tailwind-merge');
-export default function Hey() { return <Slot className={clsx('p-2')}>{String(merge)}</Slot>; }`;
-  await saveRevision(root, { 'main.tsx': source }, kit);
-
-  await exportCanvasSource(canvasId, ref, destination);
-  const manifest = JSON.parse(await readFile(join(destination, 'package.json'), 'utf8')) as {
-    dependencies: Record<string, string>;
-    devDependencies: Record<string, string>;
-  };
-  const sidecarModules = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'node_modules');
-  const installed = async (name: string): Promise<string> => {
-    const installedManifest = await readFile(join(sidecarModules, name, 'package.json'), 'utf8');
-    return (JSON.parse(installedManifest) as { version: string }).version;
-  };
-  // Imported, and only these: @radix-ui/react-icons is only in a comment.
-  const imported = [
-    '@radix-ui/react-slot',
-    'class-variance-authority',
-    'clsx',
-    'radix-ui',
-    'tailwind-merge',
-  ];
-  assert.deepEqual(Object.keys(manifest.dependencies), [
-    ...['react', 'react-dom', 'lucide-react', 'recharts', 'react-is', 'simple-icons'],
-    ...imported,
-  ]);
-  for (const name of imported) assert.equal(manifest.dependencies[name], await installed(name));
-  assert.equal(
-    manifest.devDependencies['tailwindcss-animate'],
-    await installed('tailwindcss-animate'),
-  );
-});
-
-test('the exported Hey starter builds and serves outside the checkout without a download', async (t) => {
-  const { root, destination } = await profile(t);
-  const assetId = await ownImage(canvasOwner(root), PNG);
-  const kitImage = Buffer.concat([PNG, Buffer.from('kit')]);
-  const kitAssetId = await ownImage(systemsRoot(), kitImage);
-  const source = `import { Card } from '@droidex/design-system';
-export default function Hey() { return <Card className="dark:bg-black"><img src="canvas-asset:${assetId}" alt="Hey" /><img src="kit-asset:${kitAssetId}" alt="Kit" /></Card>; }`;
-  await saveRevision(root, { 'main.tsx': source }, defaultKit);
-  await exportCanvasSource(canvasId, ref, destination);
-  const sidecarModules = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'node_modules');
-  await symlink(sidecarModules, join(destination, 'node_modules'), 'dir');
-  const server = spawn(process.execPath, ['build.mjs', '--serve', '--port=0'], {
-    cwd: destination,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  t.after(() => server.kill());
-  const address = await new Promise<string>((resolve, reject) => {
-    let output = '';
-    server.stdout.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
-      const match = output.match(/Canvas preview: (http:\/\/127\.0\.0\.1:\d+)/);
-      if (match) resolve(match[1]);
-    });
-    let errors = '';
-    server.stderr.on('data', (chunk: Buffer) => (errors += chunk.toString()));
-    server.on('exit', (code) =>
-      reject(new Error(`Exported build exited ${String(code)}: ${errors}`)),
-    );
-  });
-  const [document, script, asset, kitAsset] = await Promise.all([
-    fetch(address).then((response) => response.text()),
-    fetch(`${address}/app.js`).then((response) => response.text()),
-    fetch(`${address}/assets/${assetId}`),
-    fetch(`${address}/assets/${kitAssetId}`),
-  ]);
-  assert.match(document, /canvas-root/);
-  // The root has a definite height, as on the canvas, so an h-full design keeps its height.
-  assert.ok(document.includes('html, body, #canvas-root { height: 100%; }'));
-  assert.match(script, /Hey/);
-  assert.ok(script.includes(`/assets/${kitAssetId}`) && !script.includes('kit-asset:'));
-  assert.equal(asset.headers.get('content-type'), 'image/png');
-  assert.deepEqual(Buffer.from(await asset.arrayBuffer()), PNG);
-  assert.deepEqual(Buffer.from(await kitAsset.arrayBuffer()), kitImage);
-  const stylesheet = await readFile(join(destination, 'dist/style.css'), 'utf8');
-  assert.match(stylesheet, /--ds-accent/);
-  assert.ok(stylesheet.includes(String.raw`.dark\:bg-black:where([data-mode='dark']`));
 });

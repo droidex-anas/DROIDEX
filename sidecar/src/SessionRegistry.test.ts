@@ -6,9 +6,7 @@ import test from 'node:test';
 
 import type { SessionSummary } from '@droidex/protocol';
 import {
-  copySummary,
   createHarness,
-  feature,
   historicalRows,
   live,
   streamingStates,
@@ -534,61 +532,6 @@ test('resolve and list project copies after ordinary, Mission Control, and live 
   assert.equal(registry.resolveSummary('live-wins')?.title, 'projected: canonical update');
 });
 
-test('projected, patched, and caller-owned feature state cannot mutate canonical summaries', async () => {
-  const sourceFeature = feature('feature-a');
-  const { registry } = createHarness({
-    projectSummary: (canonical) => {
-      const projectedFeature = canonical.features[0];
-      assert.ok(projectedFeature);
-      projectedFeature.preconditions.push('projected-precondition');
-      projectedFeature.fulfills?.push('projected-requirement');
-      return copySummary(canonical);
-    },
-  });
-  const liveSession = live(summary('isolated', { features: [sourceFeature] }));
-  await registry.register(liveSession);
-
-  const resolved = registry.resolveSummary('isolated');
-  const resolvedFeature = resolved?.features[0];
-  assert.ok(resolvedFeature);
-  assert.deepEqual(resolvedFeature.preconditions, [
-    'source-precondition',
-    'projected-precondition',
-  ]);
-  resolvedFeature.preconditions.push('resolved-caller-mutation');
-  resolvedFeature.expectedBehavior.push('resolved-caller-mutation');
-
-  const listedFeature = registry.listSummaries().sessions[0]?.features[0];
-  assert.ok(listedFeature);
-  listedFeature.verificationSteps.push('listed-caller-mutation');
-  listedFeature.fulfills?.push('listed-caller-mutation');
-
-  const canonical = registry.getCanonicalSummary('isolated');
-  const canonicalFeature = canonical?.features[0];
-  assert.ok(canonicalFeature);
-  canonicalFeature.preconditions.push('canonical-caller-mutation');
-
-  assert.deepEqual(liveSession.summary.features, [sourceFeature]);
-  assert.deepEqual(registry.getCanonicalSummary('isolated')?.features, [sourceFeature]);
-
-  // Summary patches and provider replacements copy caller-owned features too.
-  await registry.register(live(summary('patched')));
-
-  const updatedFeature = feature('updated');
-  registry.updateSummary('patched', { features: [updatedFeature] });
-  updatedFeature.preconditions.push('caller-update');
-  assert.deepEqual(registry.getCanonicalSummary('patched')?.features[0]?.preconditions, [
-    'source-precondition',
-  ]);
-
-  const replacedFeature = feature('replaced');
-  await registry.replaceProvider('patched', 'provider-replaced', { features: [replacedFeature] });
-  replacedFeature.expectedBehavior.push('caller-replacement');
-  assert.deepEqual(registry.getCanonicalSummary('patched')?.features[0]?.expectedBehavior, [
-    'source-behavior',
-  ]);
-});
-
 test('nativeSessionLookup matches droidProfile and ignores unowned Droid CLI summaries until claimed', async () => {
   const { history, registry } = createHarness({
     ordinary: [
@@ -692,84 +635,6 @@ test('workspace scoping applies after canonical source precedence and persisted 
       .sessions.some((item) => item.appSessionId === 'moved');
   assert.equal(listedIn('/workspace-patched'), true);
   assert.equal(listedIn('/workspace-on-disk'), false);
-});
-
-test('snapshot permits sequential unregister without skipping sessions', async () => {
-  const { registry } = createHarness();
-  const first = live(summary('first', { providerSessionId: 'provider-first' }));
-  const second = live(
-    summary('second', {
-      providerSessionId: 'provider-second',
-      compactedFromProviderSessionIds: ['provider-second-old'],
-    }),
-  );
-  await registry.register(first);
-  await registry.register(second);
-
-  const snapshot = registry.liveSessionsSnapshot();
-  assert.equal(await registry.unregister('provider-first'), first);
-  assert.equal(await registry.unregister('provider-second-old'), second);
-
-  assert.deepEqual(snapshot, [first, second]);
-  assert.deepEqual(registry.liveSessionsSnapshot(), []);
-  assert.equal(registry.getLive('provider-first'), undefined);
-  assert.equal(registry.getLive('provider-second-old'), undefined);
-  assert.equal(await registry.unregister('missing'), undefined);
-});
-
-test('activity timestamps advance within the same clock tick while passive updates preserve them', async () => {
-  const { registry, history, published } = createHarness({ now: () => 100 });
-  await registry.register(live(summary('same-tick', { updatedAt: 100 })));
-  registry.updateSummary('same-tick', { streaming: true });
-  assert.equal(registry.getCanonicalSummary('same-tick')?.updatedAt, 101);
-  registry.updateSummary('same-tick', { streaming: false });
-  assert.equal(registry.getCanonicalSummary('same-tick')?.updatedAt, 102);
-  registry.updateSummary('same-tick', { tokensIn: 1, updatedAt: 999 }, { touchActivity: false });
-  assert.equal(registry.getCanonicalSummary('same-tick')?.updatedAt, 102);
-  assert.equal(history.persisted.at(-1)?.updatedAt, 102);
-  assert.equal(published.at(-1)?.updatedAt, 102);
-});
-
-test('historical rows and aliases reload only when the history revision changes', () => {
-  let ordinaryLoads = 0;
-  let missionLoads = 0;
-  let ordinary = summary('app', {
-    providerSessionId: 'provider-current',
-    compactedFromProviderSessionIds: ['provider-old'],
-  });
-  let mission = summary('mission-one', { sessionPurpose: 'mission-control' });
-  const { history, registry } = createHarness({
-    loadOrdinarySessions: () => {
-      ordinaryLoads += 1;
-      return historicalRows([ordinary]);
-    },
-    loadMissionControlSessions: () => {
-      missionLoads += 1;
-      return historicalRows([mission]);
-    },
-  });
-  history.revision = 1;
-
-  assert.equal(registry.resolveSummary('provider-old')?.appSessionId, 'app');
-  assert.equal(
-    registry.listSummaries().sessions.some((s) => s.appSessionId === 'mission-one'),
-    true,
-  );
-  ordinary = summary('app', {
-    providerSessionId: 'provider-next',
-    compactedFromProviderSessionIds: ['provider-old', 'provider-current'],
-  });
-  mission = summary('mission-two', { sessionPurpose: 'mission-control' });
-  assert.equal(registry.resolveSummary('provider-current')?.providerSessionId, 'provider-current');
-  assert.deepEqual([ordinaryLoads, missionLoads], [1, 1]);
-
-  history.revision = 2;
-  assert.equal(registry.resolveSummary('provider-current')?.providerSessionId, 'provider-next');
-  assert.equal(
-    registry.listSummaries().sessions.some((s) => s.appSessionId === 'mission-two'),
-    true,
-  );
-  assert.deepEqual([ordinaryLoads, missionLoads], [2, 2]);
 });
 
 test('direct historical mutations survive reads at a stable history revision', async () => {

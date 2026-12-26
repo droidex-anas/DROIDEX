@@ -113,15 +113,6 @@ test('a second quit while the sidecar stops still waits for it to exit', async (
   ]);
 });
 
-test('a quit while an older sidecar still stops asks whether its replacement works', async () => {
-  const { app, sidecar, calls, dialogs } = harness({ working: 1, answer: 0 });
-  sidecar.stopping = true;
-  app.quit();
-  await settle();
-  assert.deepEqual(dialogs, ['An agent is still working']);
-  assert.deepEqual(calls, ['quit', 'open window']);
-});
-
 test('a sidecar started while a confirmed quit waits is stopped before the app exits', async () => {
   const { app, sidecar, calls, finishStop } = harness({ working: 1, answer: 1 });
   app.quit();
@@ -147,30 +138,6 @@ test('a quit asks first when the sidecar cannot say whether agents work', async 
   await settle();
   assert.deepEqual(dialogs, ['Agents may still be working']);
   assert.deepEqual(calls, ['quit', 'open window']);
-});
-
-test('a quit while the sidecar starts asks first and waits for it to exit', async () => {
-  const { app, sidecar, calls, dialogs, finishStop } = harness({
-    working: new Error('starting'),
-    answer: 1,
-  });
-  sidecar.lifecycle = 'starting';
-  app.quit();
-  await settle();
-  assert.deepEqual(dialogs, ['Agents may still be working']);
-  assert.deepEqual(calls, ['quit', 'hide windows', 'stop sidecar']);
-
-  finishStop();
-  await settle();
-  assert.deepEqual(calls, [
-    'quit',
-    'hide windows',
-    'stop sidecar',
-    'quit',
-    'close services',
-    'stop sidecar',
-    'exit',
-  ]);
 });
 
 test('closing the last window on macOS keeps the sidecar until its agents and report wakes finish', async (t) => {

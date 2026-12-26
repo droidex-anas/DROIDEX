@@ -19,7 +19,6 @@
  *   writeDocument(rootDir, relativePath, change)    -> Promise<void>
  *   openDefault(rootDir, relativePath, shell)       -> Promise<OpenResult>
  *   revealInFolder(rootDir, relativePath, shell)    -> Promise<OpenResult>
- *   classifyByName(name)                             -> FilePreviewPayload['category']
  */
 
 const fs = require('node:fs');
@@ -487,7 +486,4 @@ module.exports = {
   writeDocument,
   openDefault,
   revealInFolder,
-  classifyByName,
-  // constants (also useful to consumers / tests)
-  TEXT_PREVIEW_CAP_BYTES,
 };

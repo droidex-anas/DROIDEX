@@ -35,7 +35,7 @@ export function openCodeAuthRequiredError(error: unknown): Error | undefined {
   return undefined;
 }
 
-export const OPENCODE_CATALOG_OPTIONS: AcpCatalogOptions = {
+const OPENCODE_CATALOG_OPTIONS: AcpCatalogOptions = {
   provider: 'opencode',
   clientOwnedCommands: new Set(['build', 'plan']),
   deduplicate: true,

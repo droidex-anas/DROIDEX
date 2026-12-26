@@ -30,8 +30,8 @@ export const TICK_MS = 2000;
 // provider with no work descendants backs off further until activity resumes.
 // Registration, turn starts, and new descendants keep the fast cadence for a
 // window, because that is when dev servers and build processes actually appear.
-export const IDLE_TICK_MS = 10000;
-export const QUIET_TICK_MS = 60_000;
+const IDLE_TICK_MS = 10000;
+const QUIET_TICK_MS = 60_000;
 const ACTIVE_WINDOW_MS = 60_000;
 const PORT_SCAN_EVERY = 3;
 

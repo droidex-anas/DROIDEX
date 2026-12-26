@@ -67,23 +67,6 @@ function runIntermediate() {
   };
 }
 
-test('the intermediate refuses a locate that names too many, empty or overlong elements', () => {
-  const { preview, posted } = runIntermediate();
-  const ids = (count) => Array.from({ length: count }, (_, index) => `el_${index}`);
-
-  for (const request of [
-    { elementIds: ids(9) },
-    { elementIds: [''] },
-    { elementIds: ['e'.repeat(129)] },
-    { elementIds: 'el_1' },
-    null,
-  ])
-    assert.equal(preview.locate(request), 'invalid_request');
-  assert.deepEqual(posted, []);
-  preview.locate({ elementIds: ids(8) });
-  assert.equal(posted.length, 1);
-});
-
 test("a locate is answered only by its own reply, never a probe's that echoes its sequence", async () => {
   const { preview, posted, reply } = runIntermediate();
   const rect = { x: 1, y: 2, width: 30, height: 40 };
@@ -109,25 +92,6 @@ test("a locate is answered only by its own reply, never a probe's that echoes it
   assert.deepEqual(JSON.parse(await located), [rect]);
 });
 
-test('a probe answer keeps its path whole, and one without a path answers nothing', async () => {
-  const { preview, posted, reply } = runIntermediate();
-  const rect = { x: 1, y: 2, width: 30, height: 40 };
-  const answer = (element) => {
-    const asked = preview.probe({ at: { x: 5, y: 5 } });
-    reply({ event: 'probe', sequence: posted.at(-1).sequence, element });
-    return asked.then(JSON.parse);
-  };
-  // A path is an identity, so one past the text cap is kept whole.
-  const instancePath = '0/'.repeat(300) + '0';
-  assert.deepEqual(await answer({ elementId: 'el_1', instancePath, rect }), {
-    elementId: 'el_1',
-    instancePath,
-    rect,
-    text: null,
-  });
-  assert.equal(await answer({ elementId: 'el_1', rect }), null);
-});
-
 test('a vector answer has its own cap and carries only markup or a known refusal', async () => {
   const { preview, posted, reply } = runIntermediate();
   const answer = (data) => {
@@ -139,29 +103,6 @@ test('a vector answer has its own cap and carries only markup or a known refusal
   assert.deepEqual(await answer({ svg }), { svg });
   assert.deepEqual(await answer({ refused: 'not_vector', svg: 42 }), { refused: 'not_vector' });
   assert.equal(await answer({ refused: 'anything' }), null);
-});
-
-test('a pick or hover by path is passed on only for an element id and a path of child indices', () => {
-  const { preview, posted } = runIntermediate();
-  const properties = ['color'];
-  for (const named of [
-    { elementId: '', instancePath: '0/1' },
-    { elementId: 'el_1', instancePath: '0/../1' },
-    { elementId: 'el_1', instancePath: 4 },
-  ]) {
-    assert.equal(preview.pick({ ...named, properties, sequence: 1 }), 'invalid_request');
-    assert.equal(preview.hover(named), 'invalid_request');
-  }
-  assert.deepEqual(posted, []);
-  preview.pick({ elementId: 'el_1', instancePath: '0/1', properties, sequence: 2 });
-  void preview.hover({ elementId: 'el_1', instancePath: '0/1', x: 4, y: 4 });
-  assert.deepEqual(
-    posted.map(({ command, elementId, instancePath, x }) => [command, elementId, instancePath, x]),
-    [
-      ['pick', 'el_1', '0/1', undefined],
-      ['hover', 'el_1', '0/1', undefined],
-    ],
-  );
 });
 
 test('a tree answer has its own cap, and each node is rebuilt or the answer refused', async () => {

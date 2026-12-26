@@ -19,12 +19,12 @@ const RESTART_AFTER_MS = 250;
 // per-publish chunk instead of spinning back up to 60 fps.
 const PUBLISH_INTERVAL_MS = 48;
 
-export function easedRevealRate(rate: number, backlog: number, elapsedMs: number): number {
+function easedRevealRate(rate: number, backlog: number, elapsedMs: number): number {
   const target = Math.max(MIN_CODE_POINTS_PER_MS, backlog / TARGET_LAG_MS);
   return rate + (target - rate) * Math.min(1, elapsedMs / RATE_EASE_MS);
 }
 
-export function nextRevealedText(
+function nextRevealedText(
   latest: string,
   current: string,
   codePoints: number,

@@ -120,7 +120,7 @@ export function resolvePrRepoScope(
   return repositoryCwds.find((cwd) => comparablePath(cwd) === requested) ?? null;
 }
 
-export function applyQuickFilter(
+function applyQuickFilter(
   prs: InboxPullRequest[],
   filter: PrQuickFilter,
   viewerLogin: string | null,
@@ -149,7 +149,7 @@ function timestamp(value: string | null): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function sortBoardPullRequests(
+function sortBoardPullRequests(
   prs: InboxPullRequest[],
   sort: PrSortOrder,
   viewerLogin: string | null,

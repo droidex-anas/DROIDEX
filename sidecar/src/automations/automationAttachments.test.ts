@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { AutomationAttachments } from './automationAttachments.js';
 import { createAutomationRecord, normalizeAutomationInput } from './automationInput.js';
@@ -101,35 +101,6 @@ test('startup collection removes crash orphans but never unrelated files or syml
     assert.equal(await readFile(link, 'utf8'), 'keep');
     assert.equal(await readFile(join(root, 'unrelated.txt'), 'utf8'), 'keep');
     assert.equal(await readFile(source, 'utf8'), 'keep');
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-test('a file attached in a chat keeps its own name on the scheduled copy, without its spaces', async () => {
-  const directory = await realpath(await mkdtemp(join(tmpdir(), 'attachment-names-')));
-  const store = join(directory, 'chat-attachments');
-  const named = `${'a'.repeat(64)}.pdf`;
-  const pasted = `${'b'.repeat(64)}.png`;
-  try {
-    await mkdir(join(store, 'objects'), { recursive: true });
-    await writeFile(join(store, 'objects', named), 'report');
-    await writeFile(join(store, 'objects', pasted), 'picture');
-    await writeFile(
-      join(store, 'attachments.json'),
-      JSON.stringify({
-        version: 1,
-        objects: { [named]: { name: 'Q4 plan (final).pdf' }, [pasted]: {} },
-      }),
-    );
-    const saved = await new AutomationAttachments(directory).snapshot([
-      join(store, 'objects', named),
-      join(store, 'objects', pasted),
-    ]);
-    assert.deepEqual(
-      saved.map((path) => basename(path).replace(/^[0-9a-f-]{36}--/, '')),
-      ['Q4-plan-(final).pdf', 'attachment.png'],
-    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

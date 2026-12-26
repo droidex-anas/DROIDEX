@@ -19,7 +19,7 @@ export interface FinishNotificationSettings {
   notifyActiveSession: boolean;
 }
 
-export const DEFAULT_FINISH_NOTIFICATION_SETTINGS: FinishNotificationSettings = {
+const DEFAULT_FINISH_NOTIFICATION_SETTINGS: FinishNotificationSettings = {
   enabled: true,
   inApp: true,
   playSound: true,
@@ -29,7 +29,7 @@ export const DEFAULT_FINISH_NOTIFICATION_SETTINGS: FinishNotificationSettings = 
 const STORAGE_KEY = 'droid-finish-notifications-v1';
 const NOTIFICATION_SNIPPET_MAX = 160;
 
-export function normalizeFinishNotificationSettings(value: unknown): FinishNotificationSettings {
+function normalizeFinishNotificationSettings(value: unknown): FinishNotificationSettings {
   const base = { ...DEFAULT_FINISH_NOTIFICATION_SETTINGS };
   if (!value || typeof value !== 'object') return base;
   const raw = value as Record<string, unknown>;

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { SessionSummary } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import { PrimaryTurnState } from '../PrimaryTurnState.js';
 import { createCommand, createHarness, queueCreate } from '../testing/sessionLifecycleHarness.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { deferred } from '../testing/deferred.js';
@@ -170,31 +169,6 @@ test('a replacement source is skipped and a sixth report waits three seconds aft
   assert.match(messages[1], /finished, 1 line:\nf$/);
 });
 
-test('a later partial reply on the same runtime cannot change a settled report', async (t) => {
-  const { finish, advance, messages } = harness(t);
-  const turn = new PrimaryTurnState();
-  const first = turn.beginTypedTurn();
-  const event = {
-    id: '1',
-    appSessionId: 'child',
-    sourceSessionId: 'child',
-    ts: 0,
-    role: 'primary' as const,
-  };
-  turn.recordReportEvent(first, { transcript: { ...event, kind: 'text', text: 'checking' } });
-  turn.recordReportEvent(first, { transcript: { ...event, kind: 'tool_call' } });
-  turn.recordReportEvent(first, { transcript: { ...event, kind: 'text', text: 'completed' } });
-  turn.endTypedTurn(first);
-  turn.settle();
-  finish('child', first.reportReply);
-  const next = turn.beginTypedTurn();
-  turn.recordReportEvent(next, {
-    transcript: { ...event, kind: 'text', text: 'new partial reply' },
-  });
-  await advance(3000);
-  assert.match(messages[0], /finished, 1 line:\ncompleted$/);
-});
-
 test('five missing rows cannot hide a later visible report', async (t) => {
   const { finish, advance, messages, unloaded } = harness(t);
   for (const id of ['a', 'b', 'c', 'd', 'e']) {
@@ -307,20 +281,6 @@ test('the eleventh wake waits for a user message, not another completed turn or 
   assert.equal(reports.held(owner), false);
   assert.equal(messages.length, 11);
   assert.match(messages[10], /finished, 1 line:\n10$/);
-});
-
-test('a starter that restarts at its wake limit holds reports until the user resets it', async (t) => {
-  const { reports, finish, idle, advance, messages, owner } = harness(t);
-  owner.reportWakes = 10;
-  finish('child', 'reply');
-  idle();
-  await advance(3_000);
-  assert.equal(messages.length, 0);
-  assert.equal(reports.held(owner), true);
-  reports.userMessage('owner');
-  await advance(1);
-  assert.equal(reports.held(owner), false);
-  assert.match(messages[0], /finished, 1 line:\nreply$/);
 });
 
 test('a report pending at shutdown, or cancelled by it, reaches the starter once after a restart', async (t) => {

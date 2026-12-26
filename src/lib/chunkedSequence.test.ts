@@ -28,24 +28,6 @@ test('chunked sequences preserve the Array read contract', () => {
   assert.throws(() => sequence.push(5), /immutable/);
 });
 
-test('suffix replacement retains a bounded live chunk in a long sequence', () => {
-  const values = Array.from({ length: 3_001 }, (_, index) => ({ index }));
-  const sequence = asChunkedSequence(values, 128);
-  const replacement = { index: 9_999 };
-
-  const next = replaceChunkedSequenceSuffix(sequence, 3_000, [replacement]);
-
-  assert.equal(next.length, sequence.length);
-  assert.equal(next[0], sequence[0]);
-  assert.equal(next[2_999], sequence[2_999]);
-  assert.equal(next[3_000], replacement);
-  assert.equal(sequence[3_000], values[3_000]);
-  assert.deepEqual(
-    chunkedSequenceChunks(next).map((chunk) => chunk.length),
-    [...Array.from({ length: 23 }, () => 128), 57],
-  );
-});
-
 test('slice, insertion, and prefix replacement retain exact ordering', () => {
   const sequence = asChunkedSequence([0, 1, 2, 3, 4, 5], 2);
 

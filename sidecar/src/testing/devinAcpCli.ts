@@ -303,6 +303,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const command = ['terminal-args', 'terminal-env'].includes(text) ? process.execPath
         : text === 'terminal-truncate' ? "printf '123ééZ'"
         : text === 'terminal-empty' ? 'true'
+        // The sidecar drains a finished command's output for one second, less than Node may take to start.
+        : text === 'terminal-background-exit' ? "{ printf 'READY:'; exec sleep 1000; } &"
         : JSON.stringify(process.execPath) + ' -e ' + JSON.stringify(script) + (text.startsWith('terminal-background') ? ' &' : '');
       try {
         const { terminalId } = await terminalCall('create', { command,

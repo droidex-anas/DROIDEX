@@ -331,7 +331,7 @@ export class DroidSettingsIngest {
   }
 }
 
-export function droidSettingsRoots(homeDir = homedir()): string[] {
+function droidSettingsRoots(homeDir = homedir()): string[] {
   return [resolve(homeDir, '.factory/sessions')];
 }
 

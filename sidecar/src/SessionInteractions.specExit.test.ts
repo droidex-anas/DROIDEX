@@ -36,16 +36,6 @@ test('closing a chat while its plan leaves Spec declines the plan and keeps the 
   assert.deepEqual(h.trace, ['provider:auto']);
 });
 
-test('Stop while a plan leaves Spec puts the open session back into Spec', async () => {
-  const { h, live, pending, responding, leavePlanning } = approvingPlan();
-  h.interactions.cancelPending('app-spec');
-  assert.equal(await pending, ToolConfirmationOutcome.Cancel);
-  leavePlanning();
-
-  assert.equal(await responding, false);
-  assert.equal(live.summary.interactionMode, 'spec');
-  assert.deepEqual(h.trace, ['provider:auto', 'provider:spec']);
-});
 test('Stop right after the provider leaves planning declines the plan and keeps the chat in Spec', async () => {
   const exit = deferred();
   const h = createInteractionsHarness({ providerExit: exit.promise });

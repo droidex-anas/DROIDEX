@@ -38,9 +38,8 @@ export default function ComposerDock({ appSessionId }: { appSessionId: string | 
 
 /** The docked line is derived from the session's registered children alone: the
     composer re-renders on every streamed token, and reading the transcript here
-    would put a scan of it on that path. Exported so that contract stays
-    checkable: appending a transcript event must leave this shallow-equal. */
-export function selectDockedAgents(state: AppState, appSessionId: string | null) {
+    would put a scan of it on that path. */
+function selectDockedAgents(state: AppState, appSessionId: string | null) {
   const session = appSessionId ? state.sessions[appSessionId] : null;
   // Keyed renderer maps are typed as always-present; Partial keeps the lookup
   // honest without changing runtime behavior.

@@ -437,7 +437,7 @@ function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string
   );
 }
 
-export function imageMimeType(fileName: string): string {
+function imageMimeType(fileName: string): string {
   switch (extensionOf(fileName)) {
     case 'svg':
       return 'image/svg+xml';

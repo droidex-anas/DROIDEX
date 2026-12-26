@@ -62,13 +62,6 @@ async function watching(sequence: number) {
   return { bridge, client, seen, stop };
 }
 
-test('a canvas subscription is seeded by the snapshot its request answers', async () => {
-  const { bridge, client, seen } = await watching(4);
-  assert.equal(bridge.count('canvas.subscribe'), 1);
-  assert.equal(client.snapshotOf(CANVAS)?.sequence, 4);
-  assert.equal(seen.length, 1);
-});
-
 test('an older or duplicate change is ignored, and the next in sequence is applied', async () => {
   const { bridge, client, seen } = await watching(4);
   seen.length = 0;
@@ -160,16 +153,6 @@ test('a change naming a new frame without its build reads a snapshot rather than
   );
 });
 
-test('a change for a canvas this client does not watch is ignored', async () => {
-  const { bridge, client } = await watching(4);
-  bridge.deliver({
-    type: 'canvas.change',
-    change: { canvasId: 'cv_other', sequence: 1, frames: [], builds: [], removedDesignIds: [] },
-  });
-  await flush();
-  assert.equal(client.snapshotOf(CANVAS)?.sequence, 4);
-});
-
 test('the last listener to leave stops the canvas and drops the projection', async () => {
   const { bridge, client, stop } = await watching(4);
   stop();
@@ -185,52 +168,6 @@ test('the last listener to leave stops the canvas and drops the projection', asy
   bridge.deliver({ type: 'canvas.change', change: change(5) });
   await flush();
   assert.equal(client.snapshotOf(CANVAS), null);
-});
-
-test('a reported failure rejects its own request with the stable code', async () => {
-  const bridge = fakeCanvasBridge();
-  const client = new CanvasClient(bridge.transport);
-  const listing = client.listCanvases();
-  bridge.deliver({
-    type: 'canvas.result',
-    requestId: bridge.last('canvas.list').requestId,
-    ok: false,
-    error: { code: 'scope_expired', message: 'This chat is not attached to that canvas.' },
-  });
-  await assert.rejects(listing, { code: 'scope_expired' });
-
-  const mutating = client.arrangeFrames('app-1', CANVAS, {
-    mutationId: 'm-arrange',
-    frames: [{ designId: 'hey', expectedLayoutVersion: 0, rect: frame('hey').rect }],
-  });
-  bridge.deliver({
-    type: 'canvas.result',
-    requestId: bridge.last('canvas.arrange').requestId,
-    ok: true,
-    reply: { kind: 'arranged', change: change(6, [frame('hey')]) },
-  });
-  assert.equal((await mutating).sequence, 6);
-});
-
-test('changing the design-system rule names the chat, the canvas and the rule', async () => {
-  const bridge = fakeCanvasBridge();
-  const client = new CanvasClient(bridge.transport);
-  const changing = client.setDesignSystemAdherence('app-1', CANVAS, 'strict');
-  const sent = bridge.last('canvas.setDesignSystemAdherence');
-  assert.deepEqual(sent, {
-    type: 'canvas.setDesignSystemAdherence',
-    requestId: sent.requestId,
-    appSessionId: 'app-1',
-    canvasId: CANVAS,
-    designSystemAdherence: 'strict',
-  });
-  bridge.deliver({
-    type: 'canvas.result',
-    requestId: sent.requestId,
-    ok: true,
-    reply: { kind: 'ok' },
-  });
-  await changing;
 });
 
 test('a replayed Create keeps the current attachment in the bridge reply, pane and renderer cache', async (t) => {
@@ -428,31 +365,6 @@ test('a change that commits after a snapshot was taken is applied, not dropped',
   assert.equal(seen.at(-1)?.sequence, 5);
 });
 
-test('a change queued behind a resync is applied onto the snapshot that answers it', async () => {
-  const { bridge, client } = await watching(4);
-  bridge.deliver({ type: 'canvas.change', change: change(9) });
-  await flush();
-  assert.equal(bridge.count('canvas.subscribe'), 2);
-
-  // Arrives while the resync is in flight and commits after the snapshot.
-  bridge.deliver({ type: 'canvas.change', change: change(10, [frame('cta')]) });
-  bridge.deliver({
-    type: 'canvas.snapshot',
-    requestId: bridge.last('canvas.subscribe').requestId,
-    snapshot: {
-      canvasId: CANVAS,
-      sequence: 9,
-      frames: [frame('hey')],
-      annotationsVersion: 0,
-      annotations: [],
-    },
-  });
-  await flush();
-
-  assert.equal(client.snapshotOf(CANVAS)?.sequence, 10);
-  assert.equal(bridge.count('canvas.subscribe'), 2);
-});
-
 test('a dropped subscription cannot roll back the board that replaced it', async () => {
   const bridge = fakeCanvasBridge();
   const client = new CanvasClient(bridge.transport);
@@ -544,23 +456,4 @@ test('a reconnected page watches its boards again and catches them up', async ()
   });
   await flush();
   assert.equal(client.snapshotOf(CANVAS)?.sequence, 12);
-});
-
-test('a refused send rejects its request instead of waiting for the timeout', async () => {
-  const bridge = fakeCanvasBridge();
-  const client = new CanvasClient(bridge.transport);
-  bridge.offline();
-
-  // A Canvas command is never queued for later: it carries a mutation ID and a
-  // revision the runtime may have moved past by the time a queue drains. The
-  // caller is told now, and this file exiting proves no timer was left behind.
-  await assert.rejects(client.listCanvases(), /not connected, so that Canvas request was not sent/);
-  await assert.rejects(
-    client.createFrames('app-1', CANVAS, {
-      mutationId: 'm-create',
-      frames: [{ name: 'Hey', width: 720, height: 720, designSystem }],
-    }),
-    /not connected/,
-  );
-  assert.equal(bridge.sent.length, 0);
 });

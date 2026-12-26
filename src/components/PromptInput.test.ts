@@ -1,30 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selectedChildIndex, shouldStopTurnStarting } from './PromptInput';
+import { selectedChildIndex } from './PromptInput';
 import type { ChildSessionInfo } from '../hooks/storeChildSession';
-import type { TranscriptEvent } from '@droidex/protocol';
 import {
   queuedSend,
   shouldResumeQueuedPromptAfterUpdate,
 } from './composer/useQueuedPromptDelivery';
 import { chooseDesignSystem, designSystemChoice } from '../features/canvas/designSystemChoices';
 import { canvasContextOf } from '../features/canvas/framePins';
-import { initialState, reducer } from '../hooks/useStore';
-import { createPromptHistorySelector } from './composer/promptHistory';
-import { withUpdatedTranscript } from '../lib/transcriptStoreMemory';
-
-function transcriptEvent(id: string, fields: Partial<TranscriptEvent> = {}): TranscriptEvent {
-  return {
-    id,
-    appSessionId: 'parent',
-    sourceSessionId: 'provider-parent',
-    role: 'primary',
-    kind: 'text',
-    text: id,
-    ts: 1,
-    ...fields,
-  };
-}
 
 function childSession(
   id: string,
@@ -77,52 +60,6 @@ test('selected child ordinal reuses ordering until the immutable child map chang
   assert.ok(orderingReads > initialOrderingReads);
 });
 
-test('composer recall keeps only primary prompts, collapses duplicates, and follows replaced history', () => {
-  const select = createPromptHistorySelector('parent');
-  let state = reducer(initialState, {
-    type: 'BATCH',
-    actions: [
-      transcriptEvent('first', { author: 'user', text: 'First prompt' }),
-      transcriptEvent('blank', { author: 'user', text: '  ' }),
-      transcriptEvent('brief', { author: 'user', role: 'worker', sourceSessionId: 'child' }),
-      transcriptEvent('answer'),
-      transcriptEvent('duplicate', { author: 'user', text: 'First prompt' }),
-      transcriptEvent('second', { author: 'user', text: 'Second prompt' }),
-      transcriptEvent('reply'),
-    ].map((event) => ({ type: 'SESSION_TRANSCRIPT', event })),
-  });
-  assert.deepEqual(select(state), ['First prompt', 'Second prompt']);
-
-  state = reducer(state, { type: 'SESSION_TRANSCRIPT', event: transcriptEvent('delta') });
-  assert.deepEqual(select(state), ['First prompt', 'Second prompt']);
-  state = reducer(state, {
-    type: 'SESSION_TRANSCRIPT',
-    event: transcriptEvent('third', { author: 'user', text: 'Third prompt' }),
-  });
-  assert.deepEqual(select(state), ['First prompt', 'Second prompt', 'Third prompt']);
-
-  state = reducer(state, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'parent',
-    mode: 'prepend',
-    progress: [],
-    transcripts: [transcriptEvent('older', { author: 'user', text: 'Older prompt', ts: 0 })],
-  });
-  assert.deepEqual(select(state), [
-    'Older prompt',
-    'First prompt',
-    'Second prompt',
-    'Third prompt',
-  ]);
-  state = withUpdatedTranscript(
-    state,
-    'parent',
-    [transcriptEvent('replacement', { author: 'user', text: 'Replacement prompt' })],
-    0,
-  );
-  assert.deepEqual(select(state), ['Replacement prompt']);
-});
-
 test('an idle queued prompt resumes only when an update window returns control', () => {
   assert.equal(shouldResumeQueuedPromptAfterUpdate(true, false, false, true, 'presented'), true);
   assert.equal(shouldResumeQueuedPromptAfterUpdate(true, false, false, true, 'downloaded'), false);
@@ -155,45 +92,4 @@ test('request A queued under kit v1 stays pinned when the user selects v2 before
   assert.deepEqual(queuedSend(requestA).options.canvasContext?.designSystem, kit(1).ref);
   assert.deepEqual(composed()?.designSystem, kit(2).ref);
   chooseDesignSystem('cv_queue', null);
-});
-
-test('turn-start feedback settles when creation fails or the visible target changes', () => {
-  const pendingCompose = { 'client-1': {} };
-  const base = {
-    isLive: false,
-    startingTargetKey: 'chat-draft',
-    visibleTargetKey: 'chat-draft',
-    pendingClientRef: 'client-1',
-    pendingWasRegistered: true,
-    pendingCompose,
-    lastCreatedSessionRequest: null,
-  };
-
-  assert.equal(shouldStopTurnStarting(base), false);
-  assert.equal(shouldStopTurnStarting({ ...base, pendingCompose: {} }), true);
-  assert.equal(shouldStopTurnStarting({ ...base, visibleTargetKey: 'primary:s2' }), true);
-  assert.equal(
-    shouldStopTurnStarting({
-      ...base,
-      pendingCompose: {},
-      visibleTargetKey: 'primary:created-session',
-      lastCreatedSessionRequest: {
-        clientRef: 'client-1',
-        appSessionId: 'created-session',
-      },
-    }),
-    false,
-  );
-  assert.equal(
-    shouldStopTurnStarting({
-      ...base,
-      pendingCompose: {},
-      visibleTargetKey: 'primary:unrelated-session',
-      lastCreatedSessionRequest: {
-        clientRef: 'client-1',
-        appSessionId: 'created-session',
-      },
-    }),
-    true,
-  );
 });

@@ -338,7 +338,7 @@ function markerPairs(deltas: number, every: number): number {
   return Math.max(0, Math.floor(deltas / every));
 }
 
-export function mulberry32(seed: number): () => number {
+function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;

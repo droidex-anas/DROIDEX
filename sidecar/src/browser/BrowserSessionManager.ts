@@ -46,7 +46,6 @@ export interface BrowserSessionManagerOptions {
     viewport: BrowserViewport,
     appSessionId: string,
   ) => BrowserRuntime;
-  writePack?: typeof writeDesignPromptPack;
   browserDataDir?: string;
 }
 
@@ -487,7 +486,7 @@ export class BrowserSessionManager {
           : await this.snapshot(input.appSessionId, session, reference, reference.screenshot),
       );
     }
-    const { path } = await (this.options.writePack ?? writeDesignPromptPack)({
+    const { path } = await writeDesignPromptPack({
       appSessionId: input.appSessionId,
       browserSessionId: session?.id,
       instruction,

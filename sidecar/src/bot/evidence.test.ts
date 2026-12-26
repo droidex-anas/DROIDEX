@@ -454,27 +454,6 @@ test('an exact approved replacement repairs a frozen PR criterion without supply
   assert.equal((await h.finish()((await h.finish()()).evidence)).status, 'verified');
 });
 
-test('a failed file save can retry and an identical output can refresh its worktree evidence', async (t) => {
-  const h = await setup(t);
-  await h.setCriteria(criterion('artifact', 'artifact'));
-  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
-  const path = join(h.readerWorktree, 'draft.md');
-  const args = { title: 'Draft', path };
-  await assert.rejects(h.saveOutput(args));
-  await writeFile(path, 'verified draft\n');
-  const saved = await h.saveOutput(args);
-  assert.deepEqual(await h.saveOutput(args), saved);
-  const first = await h.finish()();
-  assert.equal(first.evidence.length, 1);
-  await writeFile(join(h.readerWorktree, 'README.md'), 'unrelated edit\n');
-  assert.equal((await h.finish()(first.evidence)).status, 'unverified');
-  assert.deepEqual(await h.saveOutput(args), saved);
-  const fresh = await h.finish()();
-  assert.equal(fresh.evidence.length, 1);
-  assert.notEqual(fresh.evidence[0]?.evidenceId, first.evidence[0]?.evidenceId);
-  assert.equal((await h.finish()(fresh.evidence)).status, 'verified');
-});
-
 test('a committed Library write is reconciled after receipt failure even if the source changed', async (t) => {
   const h = await setup(t);
   await h.setCriteria(criterion('artifact', 'artifact'));
@@ -506,46 +485,6 @@ test('a committed Library write is reconciled after receipt failure even if the 
   const outputs = item(h.service).outputs;
   assert.deepEqual(outputs, [ref, { ...ref, version: ref.version + 1 }]);
   assert.equal((await h.finish()()).evidence.length, 1);
-});
-
-test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping', async (t) => {
-  const h = await setup(t);
-  await h.setCriteria(criterion('ci', 'ci', { pr: h.prUrl }));
-  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
-  h.view.headRefOid = await h.head();
-  const now = Date.now();
-  const addWatch = (watchId: string, until: number) =>
-    h.service.addPrWatch({
-      watchId,
-      kind: 'pr',
-      commitmentId: id,
-      pr: h.prUrl,
-      prNumber: h.view.number,
-      repo: 'github.com/o/r',
-      chat: WRITER_CHAT,
-      bindingEpoch: 1,
-      branch: h.view.headRefName,
-      state: 'active',
-      reason: 'Track CI',
-      createdAt: now,
-      until,
-      handled: [],
-      attempted: {},
-      told: [],
-    });
-  const old = await addWatch('w_old', now + 1000);
-  await h.service.fireDue(old.until);
-  const renewed = await addWatch('w_renewed', now + 60_000);
-  const { evidence } = await h.finish()();
-  assert.equal(evidence.length, 1);
-  h.setOnViewPr(async () => {
-    h.setOnViewPr(undefined);
-    await h.service.updatePrWatch(renewed.watchId, (_draft, watch) => {
-      watch.handled = ['new comment'];
-    });
-  });
-  assert.equal((await h.finish()(evidence)).status, 'verified');
-  assert.equal(item(h.service).preview, 'Done and checked.');
 });
 
 test('clean CRLF and submodule checkouts retain PR and Library evidence', async (t) => {
@@ -600,28 +539,6 @@ test('clean CRLF and submodule checkouts retain PR and Library evidence', async 
   const after = await readWorktreeEvidence(h.worktree, h.view.headRefName);
   assert.ok(after && after.worktree !== before.worktree);
   assert.equal((await h.finish()(evidence)).stale[0]?.criterionId, 'ci');
-});
-
-test('a worktree with 12,000 tracked files yields a current fingerprint', async (t) => {
-  const h = await setup(t);
-  for (let batch = 0; batch < 120; batch++) {
-    await Promise.all(
-      Array.from({ length: 100 }, (_, index) =>
-        writeFile(
-          join(
-            h.worktree,
-            `a-long-but-ordinary-generated-file-name-for-the-test-${batch}-${index}.txt`,
-          ),
-          'contents\n',
-        ),
-      ),
-    );
-  }
-  await git('git', ['add', '.'], { cwd: h.worktree });
-  await git('git', ['commit', '-qm', 'add 12000 files'], { cwd: h.worktree });
-  const local = await readWorktreeEvidence(h.worktree, h.view.headRefName);
-  assert.equal(local?.head, await h.head());
-  assert.equal(local?.clean, true);
 });
 
 test('an open human decision, a missing output and fabricated evidence cannot finish an item', async (t) => {

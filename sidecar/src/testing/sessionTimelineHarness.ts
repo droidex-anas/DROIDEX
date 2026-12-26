@@ -17,7 +17,6 @@ export interface SessionTimelineHarnessOptions {
   childSessions?: ChildSessionSummary[];
   loaders?: Partial<SessionTimelineLoaders>;
   useProductionLoaders?: boolean;
-  now?: () => number;
   onRecordEvent?: (event: TranscriptEvent) => void;
   streamingCoalesceMs?: number;
   liveSessionFile?: (providerSessionId: string) => string | undefined;
@@ -68,7 +67,6 @@ export function createSessionTimelineHarness(options: SessionTimelineHarnessOpti
       errors.push(error);
     },
     ...(options.useProductionLoaders ? {} : { loaders }),
-    ...(options.now ? { now: options.now } : {}),
     ...(options.liveSessionFile ? { liveSessionFile: options.liveSessionFile } : {}),
     ...(options.streamingCoalesceMs !== undefined
       ? { streamingCoalesceMs: options.streamingCoalesceMs }

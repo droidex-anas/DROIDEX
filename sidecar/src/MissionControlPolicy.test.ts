@@ -10,7 +10,7 @@ import type {
 } from './ChildSessionState.js';
 import { isSettledChildStatus } from './childWaveWake.js';
 import type { NormalizedSideEffects } from './SessionEventFlow.js';
-import type { BridgeFeature, ServerEvent, SessionSummary } from '@droidex/protocol';
+import type { ServerEvent, SessionSummary } from '@droidex/protocol';
 import { FakeFactorySession, type RecordedCall } from './testing/fakeFactoryRuntime.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
@@ -260,7 +260,7 @@ test('ignores Mission effects for ordinary auto, spec, and agi chat sessions', (
   }
 });
 
-test('owns Mission defaults, features, phase, and teardown-only correlation state', () => {
+test('resolves Mission child defaults and forgets correlation state on teardown', () => {
   const h = createHarness();
   h.summary.workerModelId = 'worker-model';
   h.summary.workerReasoningEffort = ReasoningEffort.High;
@@ -273,28 +273,7 @@ test('owns Mission defaults, features, phase, and teardown-only correlation stat
     reasoningEffort: ReasoningEffort.Medium,
   });
 
-  const feature: BridgeFeature = {
-    id: 'feature-1',
-    description: 'Workers keep their own model',
-    status: 'completed',
-    skillName: 'mission-control',
-    preconditions: ['A Mission exists'],
-    expectedBehavior: ['A worker uses its configured model'],
-    verificationSteps: ['Start a worker'],
-  };
-  h.apply({
-    features: [feature],
-    missionState: 'completed',
-    missionChild: { event: 'started', providerSessionId: 'provider-stale' },
-  });
-  assert.equal(h.summary.phase, 'completed');
-  assert.deepEqual(h.summary.features, [feature]);
-  assert.deepEqual(h.events[0], {
-    type: 'mission.features',
-    appSessionId: 'parent-app',
-    missionId: 'mission-1',
-    features: [feature],
-  });
+  h.apply({ missionChild: { event: 'started', providerSessionId: 'provider-stale' } });
 
   h.policy.forget('parent-app');
   h.apply({ progress: [workerStarted('provider-stale', 'spawn-fresh')] });

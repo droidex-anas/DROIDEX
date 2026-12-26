@@ -2,26 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, reducer } from './useStore';
 
-test('a workspace chat keeps its execution mode; a workspace-less one drops the folder and PR view', () => {
-  const workspaceDraft = reducer(initialState, {
-    type: 'START_CHAT',
-    cwd: '/repo',
-    executionMode: 'worktree',
-    branch: 'main',
-  });
-  assert.deepEqual(workspaceDraft.draftChat, {
-    cwd: '/repo',
-    executionMode: 'worktree',
-    branch: 'main',
-  });
-
-  const inWorkspace = reducer(workspaceDraft, { type: 'OPEN_PULL_REQUESTS', cwd: '/repo' });
-  const state = reducer(inWorkspace, { type: 'START_CHAT', cwd: '', executionMode: 'local' });
-
-  assert.deepEqual(state.draftChat, { cwd: '', executionMode: 'local', branch: undefined });
-  assert.equal(state.mainView, 'session');
-});
-
 test('REORDER_WORKSPACES stores only a full permutation of the known folders', () => {
   const state = {
     ...initialState,

@@ -166,7 +166,7 @@ function useArtifact(
  * The element is created outside React: the runtime drives it through the webview
  * element API, and removing it on unmount is what releases the guest's processes.
  */
-export function PreviewGuestFrame({
+function PreviewGuestFrame({
   canvasId,
   designId,
   revisionId,

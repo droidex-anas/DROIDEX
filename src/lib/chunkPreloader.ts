@@ -6,7 +6,6 @@ const warmed = new Set<LazySurface>();
 const intentCleanups = new Map<LazySurface, () => void>();
 let idleHandle: IdleCallbackHandle | null = null;
 let idleGeneration = 0;
-let loaderOverride: Partial<Record<LazySurface, () => Promise<unknown>>> | null = null;
 
 const IDLE_SURFACES: LazySurface[] = [
   'settings',
@@ -22,7 +21,7 @@ const IDLE_SURFACES: LazySurface[] = [
 export function preloadLazySurface(surface: LazySurface): void {
   if (warmed.has(surface)) return;
   warmed.add(surface);
-  void (loaderOverride?.[surface] ?? LAZY_SURFACE_LOADERS[surface])().catch(() => {
+  void LAZY_SURFACE_LOADERS[surface]().catch(() => {
     warmed.delete(surface);
   });
 }
@@ -92,16 +91,4 @@ export function cancelIdleLazyWarmup(): void {
     .cancelIdleCallback;
   if (cancelIdle) cancelIdle(handle);
   else clearTimeout(handle);
-}
-
-/** @internal Reset module state for deterministic tests. */
-export function __resetChunkPreloaderForTest(options?: {
-  loaders?: Partial<Record<LazySurface, () => Promise<unknown>>>;
-}): void {
-  for (const cleanup of intentCleanups.values()) cleanup();
-  intentCleanups.clear();
-  cancelIdleLazyWarmup();
-  warmed.clear();
-  loaderOverride = options?.loaders ?? null;
-  idleGeneration += 1;
 }

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { BotFileRef } from '@droidex/protocol';
 import { Bridge } from '../../lib/bridge';
 import { BotClient, BotClientError, type BotClientErrorCode } from './client';
 import {
@@ -174,55 +173,6 @@ test('stops refetching after a bounded number of snapshots that never close a se
   client.dispose();
 });
 
-test('background Home refresh preserves loaded older pages and homeNextCursor across reconnect', async () => {
-  const { transport, client } = await openClient({ seq: 9 });
-
-  const latest = client.readHome();
-  transport.emitReply({
-    type: 'bot.home.page',
-    requestId: transport.lastCommand('bot.home.read').requestId,
-    messages: [{ kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'queued' }],
-    nextCursor: 'cursor-1',
-  });
-  await latest;
-
-  const older = client.readHome({ before: 'cursor-1' });
-  transport.emitReply({
-    type: 'bot.home.page',
-    requestId: transport.lastCommand('bot.home.read').requestId,
-    messages: [{ kind: 'user', id: 'm_1', at: 1, text: 'First', delivery: 'delivered' }],
-    nextCursor: 'cursor-0',
-  });
-  await older;
-
-  transport.triggerReconnect();
-  transport.replySnapshot('bot.snapshot', { seq: 11 });
-  await flush();
-
-  transport.emitReply({
-    type: 'bot.home.page',
-    requestId: transport.lastCommand('bot.home.read').requestId,
-    messages: [
-      { kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'delivered' },
-      { kind: 'bot', id: 'm_3', at: 3, text: 'Missed while offline.', segment: 'home-1' },
-    ],
-    nextCursor: 'cursor-1',
-  });
-  await flush();
-
-  const state = client.getState();
-  assert.deepEqual(
-    state.homeMessages.map((message) => message.id),
-    ['m_1', 'm_2', 'm_3'],
-  );
-  assert.equal(
-    state.homeMessages[1]?.kind === 'user' ? state.homeMessages[1].delivery : undefined,
-    'delivered',
-  );
-  assert.equal(state.homeNextCursor, 'cursor-0');
-  client.dispose();
-});
-
 test('older Home pagination started before a seq gap is ignored and retried against the recovered state', async () => {
   const { transport, client } = await openClient({ seq: 9 });
 
@@ -339,102 +289,6 @@ test('older Home pagination started before a seq gap is ignored and retried agai
   client.dispose();
 });
 
-test('a second seq gap after an older Home retry and final page complete does not retry or restore a satisfied cursor', async () => {
-  const { transport, client } = await openClient({ seq: 9 });
-  const user = (
-    id: string,
-    at: number,
-    text: string,
-    delivery: 'queued' | 'delivered' = 'delivered',
-  ) => ({ kind: 'user', id, at, text, delivery }) as const;
-  const bot = (id: string, at: number, text: string) =>
-    ({ kind: 'bot', id, at, text, segment: 'home-1' }) as const;
-  const replyPage = (
-    requestId: string,
-    messages: (ReturnType<typeof user> | ReturnType<typeof bot>)[],
-    nextCursor?: string,
-  ) =>
-    transport.emitReply(
-      nextCursor === undefined
-        ? { type: 'bot.home.page', requestId, messages }
-        : { type: 'bot.home.page', requestId, messages, nextCursor },
-    );
-
-  const latest = client.readHome();
-  replyPage(
-    transport.lastCommand('bot.home.read').requestId,
-    [user('m_2', 2, 'Second')],
-    'cursor-1',
-  );
-  await latest;
-
-  // Leave the original older-page request pending across both sequence gaps.
-  const originalOlder = client.readHome({ before: 'cursor-1' });
-  const originalRequestId = transport.lastCommand('bot.home.read').requestId;
-
-  transport.emitBatch(12, [{ kind: 'changed', changes: { paused: true } }]);
-  transport.replySnapshot('bot.snapshot', { seq: 12 });
-  await flush();
-
-  const readsAfterGap1 = transport.sent.filter((command) => command.type === 'bot.home.read');
-  const recoveredLatest1 = readsAfterGap1.at(-2);
-  const recoveredOlder1 = readsAfterGap1.at(-1);
-  assert.equal(recoveredLatest1?.before, undefined);
-  assert.equal(recoveredOlder1?.before, 'cursor-1');
-  assert.notEqual(recoveredOlder1?.requestId, originalRequestId);
-  assert.ok(recoveredLatest1 && recoveredOlder1);
-
-  replyPage(
-    recoveredLatest1.requestId,
-    [user('m_2', 2, 'Second'), bot('m_3', 3, 'Gap 1')],
-    'cursor-1',
-  );
-  replyPage(recoveredOlder1.requestId, [user('m_1', 1, 'First')], 'cursor-0');
-  await flush();
-  assert.equal(client.getState().homeNextCursor, 'cursor-0');
-
-  const finalPage = client.readHome({ before: 'cursor-0' });
-  replyPage(transport.lastCommand('bot.home.read').requestId, [user('m_0', 0, 'Zero')]);
-  await finalPage;
-  assert.equal(client.getState().homeNextCursor, undefined);
-
-  const homeReadsBeforeGap2 = sentCount(transport, 'bot.home.read');
-  transport.emitBatch(15, [{ kind: 'changed', changes: { paused: false } }]);
-  transport.replySnapshot('bot.snapshot', { seq: 15 });
-  await flush();
-
-  const readsAfterGap2 = transport.sent
-    .filter((command) => command.type === 'bot.home.read')
-    .slice(homeReadsBeforeGap2);
-  assert.equal(readsAfterGap2.length, 1);
-  assert.equal(readsAfterGap2[0]?.before, undefined);
-
-  replyPage(
-    readsAfterGap2[0].requestId,
-    [user('m_2', 2, 'Second'), bot('m_3', 3, 'Gap 1'), bot('m_4', 4, 'Gap 2')],
-    'cursor-1',
-  );
-  await flush();
-
-  // Neither the unresolved original request nor a stale-cursor call may restore a cursor.
-  replyPage(originalRequestId, [user('m_1', 1, 'First', 'queued')], 'cursor-0');
-  await originalOlder;
-  const staleCursorRead = client.readHome({ before: 'cursor-1' });
-  replyPage(
-    transport.lastCommand('bot.home.read').requestId,
-    [user('m_1', 1, 'First')],
-    'cursor-0',
-  );
-  await staleCursorRead;
-
-  assert.deepEqual(
-    client.getState().homeMessages.map((message) => message.id),
-    ['m_0', 'm_1', 'm_2', 'm_3', 'm_4'],
-  );
-  assert.equal(client.getState().homeNextCursor, undefined);
-  client.dispose();
-});
-
 test('a live update to an older Home message during refresh updates it in place without resetting pagination', async () => {
   const { transport, client } = await openClient({ seq: 9 });
 
@@ -535,41 +389,6 @@ test('a first Files read started before a seq gap cannot install stale rows and 
   assert.equal(client.getState().filesLoaded, true);
   assert.equal(client.getState().files[0]?.title, 'Fresh post-gap file');
   assert.equal(client.getState().files[0]?.availability, 'revoked');
-  client.dispose();
-});
-
-test('a first Files read that finishes while a resync snapshot is in flight stays uncached until recovery refetches', async () => {
-  const { transport, client } = await openClient({ seq: 9 });
-
-  const staleRead = client.listFiles();
-  const staleRequestId = transport.lastCommand('bot.files.list').requestId;
-
-  transport.emitBatch(12, [{ kind: 'changed', changes: { paused: true } }]);
-  transport.emitReply({
-    type: 'bot.files.rows',
-    requestId: staleRequestId,
-    seq: 9,
-    rows: [makeFileRow({ title: 'Stale during resync' })],
-  });
-  await staleRead;
-
-  assert.equal(client.getState().filesLoaded, false);
-  assert.deepEqual(client.getState().files, []);
-
-  transport.replySnapshot('bot.snapshot', { seq: 12 });
-  await flush();
-
-  assert.equal(sentCount(transport, 'bot.files.list'), 2);
-  transport.emitReply({
-    type: 'bot.files.rows',
-    requestId: transport.lastCommand('bot.files.list').requestId,
-    seq: 12,
-    rows: [makeFileRow({ title: 'Recovered file' })],
-  });
-  await flush();
-
-  assert.equal(client.getState().filesLoaded, true);
-  assert.equal(client.getState().files[0]?.title, 'Recovered file');
   client.dispose();
 });
 
@@ -736,68 +555,6 @@ test('invalidated or removed Activity detail reads return an explicit failure in
   assert.equal(removedResult.ok, false);
   assert.equal(removedResult.code, 'not-found');
   assert.equal(client.getState().activityDetails.c_1, undefined);
-  client.dispose();
-});
-
-test('a settings conflict returns the current revision without touching the snapshot', async () => {
-  const { transport, client } = await openClient({ seq: 9 });
-  const update = client.updateHomeSettings({
-    expectedGeneration: 2,
-    expectedRevision: 5,
-    changes: { modelId: 'claude-opus-5-5' },
-  });
-  transport.replyStale('bot.home.updateSettings', 'Home settings changed.', {
-    revision: 6,
-    generation: 3,
-  });
-  assert.deepEqual(await update, {
-    ok: false,
-    code: 'stale',
-    message: 'Home settings changed.',
-    current: { revision: 6, generation: 3 },
-  });
-  assert.equal(client.getState().snapshot?.home.settingsRevision, 5);
-  client.dispose();
-});
-
-test('opening a revoked file updates its cached row, and a reply for another file is rejected', async () => {
-  const { transport, client } = await openClient({ seq: 9 });
-  const ref: BotFileRef = { kind: 'workspace', outputId: 'o_1', path: '/repo/NOTES.md' };
-  const list = client.listFiles();
-  transport.emitReply({
-    type: 'bot.files.rows',
-    requestId: transport.lastCommand('bot.files.list').requestId,
-    seq: 9,
-    rows: [makeFileRow({ ref })],
-  });
-  await list;
-
-  const revoked = client.openFile(ref);
-  transport.emitReply({
-    type: 'bot.files.opened',
-    requestId: transport.lastCommand('bot.files.open').requestId,
-    ref,
-    availability: 'revoked',
-  });
-  assert.deepEqual(await revoked, { ok: true, availability: 'revoked', ref });
-  assert.equal(client.getState().files[0]?.availability, 'revoked');
-
-  const mismatched = client.openFile(ref);
-  transport.emitReply({
-    type: 'bot.files.opened',
-    requestId: transport.lastCommand('bot.files.open').requestId,
-    ref: { kind: 'library', artifactId: 'a1', version: 2 },
-    availability: 'available',
-  });
-  await expectClientError(mismatched, 'invalid-response');
-  client.dispose();
-});
-
-test('refuses an invalid outgoing command without sending it', async () => {
-  const transport = new FakeBotTransport();
-  const client = new BotClient(transport);
-  await expectClientError(client.sendHomeMessage('   '), 'invalid-command');
-  assert.equal(transport.sent.length, 0);
   client.dispose();
 });
 

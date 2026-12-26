@@ -151,7 +151,7 @@ export function retirableSessions(
   return selected.map((candidate) => candidate.appSessionId);
 }
 
-export function nextSessionRetirementAt(
+function nextSessionRetirementAt(
   facts: Iterable<SessionRetirementFacts>,
   now: number,
   idleMs: number,

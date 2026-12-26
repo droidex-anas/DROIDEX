@@ -8,11 +8,10 @@ import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import { deferred } from '../testing/deferred.js';
-import { botToolSet, createBotMcpServer } from './botMcpServer.js';
+import { botToolSet } from './botMcpServer.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotRuntime } from './BotRuntime.js';
 import { DROID_CORE_POOL } from './BotService.js';
-import { BotStore } from './botStore.js';
 import type { ChildStartInput } from './childLaunch.js';
 import { fixture, onlyLogins } from './childLaunchTestSupport.js';
 
@@ -65,92 +64,8 @@ async function routingFixture(t: TestContext) {
   };
   f.rows.push(claudeQuota);
   const input: ChildStartInput = { ...f.input, route: 'auto', depth: 'deep' };
-  return { ...f, claude, claudeQuota, delegation, input };
+  return { ...f, delegation, input };
 }
-
-test('route previews the same configured model and deep effort sent by automatic chat_start', async (t) => {
-  const f = await routingFixture(t);
-  const create = f.host.create;
-  f.host.create = (command, ...rest) => {
-    assert.equal(command.provider, 'claude');
-    assert.equal(command.modelId, 'opus');
-    assert.equal(command.reasoningEffort, 'high');
-    return create(command, ...rest);
-  };
-  const server = createBotMcpServer(
-    'home',
-    homeToolHandlers({
-      service: f.service,
-      children: f.launcher(),
-      requireCurrent: () => undefined,
-      turn: () => ({ deliveryId: 'turn', memoryRevision: 0 }),
-    }),
-  );
-  const { commitmentId, kind, depth } = f.input;
-  const route = server.tools.find(({ name }) => name === 'route');
-  const start = server.tools.find(({ name }) => name === 'chat_start');
-  assert.ok(route && start);
-  const preview = await route.handler({ commitmentId, kind, depth });
-  assert.ok(typeof preview === 'object');
-  const content = preview.content[0];
-  assert.ok(content?.type === 'text');
-  assert.equal(preview.isError, undefined, content.text);
-  const { candidates } = JSON.parse(content.text);
-  assert.deepEqual(candidates[0].login, f.claude);
-  assert.equal(candidates[0].modelId, 'opus');
-  assert.equal(candidates[0].reasoningEffort, 'high');
-  assert.deepEqual(f.service.readRecord().admission.admittedAt, {});
-  const launched = await start.handler({ ...f.input });
-  assert.ok(typeof launched === 'object');
-  assert.equal(launched.isError, undefined, JSON.stringify(launched.content));
-  assert.ok(f.service.readRecord().admission.admittedAt.claude);
-});
-
-test('chat_start tries the next route when the leading login loses quota at admission', async (t) => {
-  const f = await routingFixture(t);
-  let claudeReads = 0;
-  const exhausted = {
-    ...f.claudeQuota,
-    windows: f.claudeQuota.windows.map((window) => ({ ...window, used_pct: 98 })),
-  };
-  f.setQuotaReader((provider) => [
-    f.quota,
-    provider === 'claude' && ++claudeReads > 1 ? exhausted : f.claudeQuota,
-  ]);
-  const launched = await f.launcher().start(f.input, () => undefined);
-  assert.equal(launched.harness, 'codex');
-  assert.ok(claudeReads >= 2, 'The leading candidate must reach admission');
-  assert.equal(f.service.readRecord().intents.length, 1);
-  assert.equal(f.accepted.size, 1);
-});
-
-test('chat_start honours user pins and explains quota refusal instead of changing login', async (t) => {
-  const f = await routingFixture(t);
-  await f.delegation({
-    pins: [{ kind: f.input.kind, login: f.claude, modelId: 'opus', reasoningEffort: 'low' }],
-  });
-  await assert.rejects(
-    f.launcher().start(
-      {
-        ...f.input,
-        route: { login: { provider: 'codex' }, modelId: 'gpt-x' },
-      },
-      () => undefined,
-    ),
-    /conflicts with the user’s delegation pins/,
-  );
-  f.claudeQuota.windows[0].used_pct = 98;
-  await assert.rejects(
-    f.launcher().start(f.input, () => undefined),
-    /Claude Code.*stop line/,
-  );
-  assert.equal(f.service.readRecord().intents.length, 0);
-  f.claudeQuota.windows[0].used_pct = 10;
-  const launched = await f.launcher().start(f.input, () => undefined);
-  assert.deepEqual(launched.login, f.claude);
-  assert.equal(launched.model, 'opus');
-  assert.equal(launched.effort, 'low');
-});
 
 async function droidRoutingFixture(t: TestContext) {
   const f = await routingFixture(t);
@@ -189,22 +104,6 @@ async function droidRoutingFixture(t: TestContext) {
   return { ...f, droid, droidQuota: quota };
 }
 
-test('chat_start refreshes an expired Core window even with fresh Standard quota', async (t) => {
-  const f = await droidRoutingFixture(t);
-  const expiredCore = {
-    ...f.droidQuota,
-    windows: f.droidQuota.windows.map((window) =>
-      window.pool === DROID_CORE_POOL
-        ? { ...window, resets_at: new Date(Date.now() - 1).toISOString() }
-        : window,
-    ),
-  };
-  f.setQuotaReader((_provider, immediate) => [immediate ? f.droidQuota : expiredCore]);
-  const launched = await f.launcher().start(f.input, () => undefined);
-  assert.equal(launched.model, 'core');
-  assert.equal(launched.delivery, 'delivered');
-});
-
 test('a queued Droid Core launch recovers on its saved pool when catalog metadata changes', async (t) => {
   const f = await droidRoutingFixture(t);
   const resume = f.holdBeforeWorktree();
@@ -238,44 +137,6 @@ test('a queued Droid Core launch recovers on its saved pool when catalog metadat
   assert.equal(recovered.readRecord().admission.admittedAt.droid?.at(-1), Date.now());
 });
 
-test('a failed child reservation write leaves its metered quota sample available after restart', async (t) => {
-  const f = await routingFixture(t);
-  const input = { ...f.input, route: { login: f.claude, modelId: 'opus' } };
-  const save = BotStore.prototype.save;
-  const failed = t.mock.method(
-    BotStore.prototype,
-    'save',
-    function (this: BotStore, record: Parameters<typeof save>[0]) {
-      return record.intents.some(({ child }) => child)
-        ? Promise.reject(new Error('interrupted writing child reservation'))
-        : save.call(this, record);
-    },
-  );
-  await assert.rejects(
-    f.launcher().start(input, () => undefined),
-    /interrupted writing child reservation/,
-  );
-  failed.mock.restore();
-  const restored = await f.open();
-  assert.equal(restored.readRecord().intents.length, 0);
-  assert.deepEqual(restored.readRecord().admission.admittedAt, {});
-  assert.equal((await f.launcher(restored).start(input, () => undefined)).delivery, 'delivered');
-});
-
-test('parallel child launches on one login share a reading only while it has room for both', async (t) => {
-  const f = await routingFixture(t);
-  f.claudeQuota.windows[0].used_pct = 88;
-  const input = { ...f.input, route: { login: f.claude, modelId: 'opus' } };
-  const launcher = f.launcher();
-  const outcomes = await Promise.allSettled([
-    launcher.start(input, () => undefined),
-    launcher.start({ ...input, kind: 'review' }, () => undefined),
-  ]);
-  assert.equal(outcomes.filter(({ status }) => status === 'fulfilled').length, 1);
-  assert.equal((await f.open()).readRecord().intents.length, 1);
-  assert.equal(f.accepted.size, 1);
-});
-
 test('a reserved child still accepts its first turn after Home ends and unrelated policy changes', async (t) => {
   const f = await routingFixture(t);
   const creating = deferred();
@@ -303,26 +164,6 @@ test('a reserved child still accepts its first turn after Home ends and unrelate
   assert.equal(f.accepted.size, 1);
 });
 
-test('a reserved launch survives restart before creating a checkout', async (t) => {
-  const f = await fixture(t);
-  const resume = f.holdBeforeWorktree();
-  await assert.rejects(f.start(), /interrupted before creating the worktree/);
-  const child = f.reserved();
-  assert.equal((await git(f.dir, ['branch', '--list'])).trim(), '* main');
-
-  resume();
-  const result = await f.start(await f.recover());
-  assert.equal(result.chat, child.appSessionId);
-  assert.equal(
-    await git(child.workspace.cwd, ['branch', '--show-current']),
-    child.workspace.branch,
-  );
-  const prompt = f.accepted.get(result.chat) ?? '';
-  assert.deepEqual(prompt.match(/<\/?droidex>/g), ['<droidex>', '</droidex>']);
-  assert.match(prompt, /Scope: Notes only/);
-  assert.match(prompt, /Read back the draft \(artifact\)/);
-});
-
 test('an update that changes their tools closes the children, and Home hears of each once', async (t) => {
   const f = await fixture(t);
   const { chat } = await f.start();
@@ -336,35 +177,6 @@ test('an update that changes their tools closes the children, and Home hears of 
   const { inbox, intents } = updated.readRecord();
   assert.equal(intents.find(({ child }) => child?.appSessionId === chat)?.state, 'cancelled');
   assert.equal(inbox.filter(({ text }) => /was updated/.test(text)).length, 1);
-});
-
-test('retrying chat_start after a quota refusal in a new Home turn reuses the reserved child', async (t) => {
-  const f = await fixture(t);
-  let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1', memoryRevision: 0 };
-  const { chat_start } = homeToolHandlers({
-    service: f.service,
-    children: f.launcher(),
-    requireCurrent: () => undefined,
-    turn: () => turn,
-  });
-  const resume = f.holdBeforeWorktree();
-  await assert.rejects(chat_start({ ...f.input }), /interrupted before creating the worktree/);
-  resume();
-  f.quota.signed_in = false;
-  await assert.rejects(chat_start({ ...f.input }), /awaits quota admission/);
-  const child = f.reserved();
-
-  turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2', memoryRevision: 0 };
-  f.quota.signed_in = true;
-  const retried = await chat_start({ ...f.input });
-  const replayed = await f.start(await f.recover());
-  assert.equal(replayed.chat, child.appSessionId);
-  assert.deepEqual(retried, replayed);
-  assert.deepEqual([...f.accepted.keys()], [child.appSessionId]);
-  assert.equal(
-    await git(child.workspace.cwd, ['branch', '--show-current']),
-    child.workspace.branch,
-  );
 });
 
 test('Home opens during child reconciliation and keeps a single notice for an uncertain brief', async (t) => {

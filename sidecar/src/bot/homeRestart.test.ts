@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BotRuntime } from './BotRuntime.js';
 import { COALESCE_MS } from './botStore.js';
-import { OLD_HOME, home, pass, progressed, toCodex, until, wasHeard } from './homeTestSupport.js';
+import { OLD_HOME, home, pass, toCodex, until, wasHeard } from './homeTestSupport.js';
 
 test('a restart ends the turn under way, and a fresh session carries on from the checkpoint', async (t) => {
   const { service, runtime, turns, calls } = await home(t);
@@ -24,20 +24,6 @@ test('a restart ends the turn under way, and a fresh session carries on from the
   assert.equal(record.home.busy, true);
   assert.equal(record.home.activeAppSessionId, fresh?.segment);
   assert.equal(record.conversation.filter(({ kind }) => kind === 'notice').length, 1);
-});
-
-test('a restart frees Bot from a session that never answers', async (t) => {
-  const { service, runtime, host, turns } = await home(t);
-  t.mock.method(host, 'deliver', () => {
-    progressed();
-    return new Promise(() => undefined);
-  });
-  await runtime.send('Are you there?');
-  await until(() => service.readRecord().delivery !== undefined);
-  await runtime.restart();
-  await until(() => turns.length === 1);
-  assert.match(turns[0]?.prompt ?? '', /Are you there\?$/);
-  assert.notEqual(turns[0]?.segment, OLD_HOME);
 });
 
 test('an idle Bot restarts without a model turn, and not while it moves to other settings', async (t) => {

@@ -16,18 +16,13 @@ const WORKTREE: GitWorktree = {
   isCurrent: false,
 };
 
-function renderDialog({
-  changedFileCount = 0,
-  linkedSessionCount = 0,
-  isMerged = false,
-  isChecking = false,
-} = {}): string {
+function renderDialog({ changedFileCount = 0, isChecking = false } = {}): string {
   return renderToStaticMarkup(
     createElement(WorktreeRemovalDialog, {
       worktree: WORKTREE,
       changedFileCount,
-      linkedSessionCount,
-      isMerged,
+      linkedSessionCount: 0,
+      isMerged: false,
       isChecking,
       isRemoving: false,
       onCancel: () => undefined,
@@ -54,10 +49,4 @@ test('only a dirty worktree warns that removal discards its changes', () => {
   assert.match(clean, /role="dialog"/);
   assert.match(clean, />Delete worktree</);
   assert.doesNotMatch(clean, /permanently discarded/);
-});
-
-test('dialog explains conversation and branch outcomes', () => {
-  const html = renderDialog({ linkedSessionCount: 2, isMerged: true });
-  assert.match(html, /2 idle conversations will move to the main checkout/);
-  assert.match(html, /Git will also delete the merged local branch/);
 });

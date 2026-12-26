@@ -37,7 +37,7 @@ export function monthDays(month: Date): (Date | null)[] {
 }
 
 /** When a reminder first comes on a day, as the bot's backend counts its repeats (sidecar/src/bot/reminders.ts). */
-export function timeOn({ at, repeat, until }: BotReminder, day: Date): number | undefined {
+function timeOn({ at, repeat, until }: BotReminder, day: Date): number | undefined {
   const start = day.getTime();
   const end = addDays(day, 1).getTime();
   if (at >= start && at < end) return at;

@@ -37,7 +37,7 @@ export function revisionNumber(list: RevisionList, revisionId: string | null): n
 
 const LOADING: RevisionList = { status: 'loading' };
 
-export const CHANGED_SINCE_READ = 'This frame changed since its versions were read. Pick again.';
+const CHANGED_SINCE_READ = 'This frame changed since its versions were read. Pick again.';
 
 export class FrameHistory {
   private target: HistoryTarget | null = null;

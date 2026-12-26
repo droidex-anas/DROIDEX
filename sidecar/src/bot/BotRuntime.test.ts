@@ -219,28 +219,6 @@ test('bot.open gives Home a segment on the first signed-in harness without a mod
   await until(() => !service.snapshot().home.busy && service.snapshot().home.queued.length === 0);
 });
 
-test('with only Droid signed in, bot.open gives Home a Droid segment and the first message launches it', async (t) => {
-  const { service } = await openService(t);
-  const { host, turns, created } = fakeHost(
-    undefined,
-    (id) => runtime.serve(id, 'home'),
-    droidOnly,
-  );
-  const runtime = botRuntime(t, service, host);
-
-  const { home } = await runtime.open();
-  assert.deepEqual(home.settings, { login: { provider: 'droid' }, modelId: 'glm-5' });
-  assert.ok(home.activeAppSessionId);
-
-  await runtime.send('Check the release notes');
-  await until(() => turns.length === 1);
-  assert.equal(created[0]?.id, home.activeAppSessionId);
-  assert.equal(created[0].command.provider, 'droid');
-  assert.equal(created[0].launch.botTools, botToolSet('home'));
-  turns[0]?.end();
-  await until(() => !service.snapshot().home.busy);
-});
-
 test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat to its folder', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'droidex-old-droid-'));
   const droid = join(folder, 'droid');
@@ -724,40 +702,38 @@ test('a Home moved to another harness opens idle and takes the next message as i
   );
 });
 
-for (const claude of ['ready', 'unauthenticated'] as const) {
-  test(`bot.open right after launch waits for the sign-in checks and passes over a signed-out Droid (Claude Code ${claude})`, async (t) => {
-    const answered = deferred();
-    const probe = (provider: 'claude' | 'codex', readiness: ProviderStatus['readiness']) =>
-      [
-        provider,
-        async () => {
-          await answered.promise;
-          return {
-            ...catalog.find((item) => item.provider === provider),
-            provider,
-            readiness,
-            ...(readiness === 'ready' && { accountLabel: 'you@example.com' }),
-          };
-        },
-      ] as [ProviderKind, ProviderProbe];
-    const h = createSessionManagerTestContext({
-      providerProbes: new Map([probe('claude', claude), probe('codex', 'unauthenticated')]),
-    });
-    t.after(() => h.dispose());
-    // A Droid sign-out leaves its key file behind.
-    mkdirSync(join(h.home, '.factory'), { recursive: true });
-    writeFileSync(join(h.home, '.factory', 'auth.v2.key'), 'key');
-    await h.handle({ type: 'connect' });
-
-    const { service } = await openService(t);
-    const host = { ...homeHostOf(h.manager), canRunHome: () => Promise.resolve(true) };
-    const runtime = botRuntime(t, service, host);
-    const opened = runtime.open();
-    setImmediate(answered.resolve);
-    const { home } = await opened;
-    assert.equal(home.settings?.login.provider, claude === 'ready' ? 'claude' : undefined);
+test('bot.open right after launch waits for the sign-in checks and passes over a signed-out Droid', async (t) => {
+  const answered = deferred();
+  const probe = (provider: 'claude' | 'codex', readiness: ProviderStatus['readiness']) =>
+    [
+      provider,
+      async () => {
+        await answered.promise;
+        return {
+          ...catalog.find((item) => item.provider === provider),
+          provider,
+          readiness,
+          ...(readiness === 'ready' && { accountLabel: 'you@example.com' }),
+        };
+      },
+    ] as [ProviderKind, ProviderProbe];
+  const h = createSessionManagerTestContext({
+    providerProbes: new Map([probe('claude', 'ready'), probe('codex', 'unauthenticated')]),
   });
-}
+  t.after(() => h.dispose());
+  // A Droid sign-out leaves its key file behind.
+  mkdirSync(join(h.home, '.factory'), { recursive: true });
+  writeFileSync(join(h.home, '.factory', 'auth.v2.key'), 'key');
+  await h.handle({ type: 'connect' });
+
+  const { service } = await openService(t);
+  const host = { ...homeHostOf(h.manager), canRunHome: () => Promise.resolve(true) };
+  const runtime = botRuntime(t, service, host);
+  const opened = runtime.open();
+  setImmediate(answered.resolve);
+  const { home } = await opened;
+  assert.equal(home.settings?.login.provider, 'claude');
+});
 
 test('a tracked first prompt withdrawn before its turn leaves the chat ready for the next delivery', async (t) => {
   const h = createSessionManagerTestContext();

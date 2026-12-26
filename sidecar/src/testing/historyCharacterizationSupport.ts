@@ -247,11 +247,9 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
   // listHistoricalSessions implementation already scans the test directory.
   // Counters stay out of the recorded-call log so strict call-sequence
   // assertions are unaffected by the boot reconcile.
-  fullReconcileCalls = 0;
   readonly targetedReconcileCalls: SessionFileChange[][] = [];
 
   reconcileSessionFiles(): Promise<number> {
-    this.fullReconcileCalls += 1;
     return Promise.resolve(0);
   }
 

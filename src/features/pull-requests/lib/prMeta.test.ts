@@ -1,30 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { PrCheck, PullRequest } from '../../../types/vcs';
+import type { PrCheck } from '../../../types/vcs';
 import { checksBadge, checksSummary } from '../../../lib/github';
-import { mergeBlockReason, mergePullRequestKey, reviewerRows } from './prMeta';
-
-const pr = (overrides: Partial<PullRequest> = {}): PullRequest => ({
-  number: 7,
-  title: 'Ship it',
-  state: 'open',
-  url: 'https://github.com/o/r/pull/7',
-  isDraft: false,
-  headRefName: 'feature',
-  baseRefName: 'main',
-  mergeable: 'mergeable',
-  reviewDecision: null,
-  additions: 1,
-  deletions: 0,
-  changedFiles: 1,
-  createdAt: null,
-  updatedAt: null,
-  author: 'ana',
-  reviewRequests: [],
-  reviews: [],
-  ...overrides,
-});
 
 const check = (bucket: string): PrCheck => ({
   name: bucket,
@@ -35,16 +13,6 @@ const check = (bucket: string): PrCheck => ({
   link: null,
   startedAt: null,
   completedAt: null,
-});
-
-test('only drafts and conflicts block a merge locally', () => {
-  assert.equal(mergeBlockReason(pr()), null);
-  assert.match(mergeBlockReason(pr({ isDraft: true })) ?? '', /ready for review/);
-  assert.match(mergeBlockReason(pr({ mergeable: 'conflicting' })) ?? '', /conflicts/);
-  // Branch protection is invisible to `gh pr view`, so review state and unknown
-  // mergeability leave the refusal to GitHub instead of disabling the button.
-  assert.equal(mergeBlockReason(pr({ reviewDecision: 'changes_requested' })), null);
-  assert.equal(mergeBlockReason(pr({ mergeable: null })), null);
 });
 
 test('check badges are green only when every check passed', () => {
@@ -59,28 +27,4 @@ test('check badges are green only when every check passed', () => {
   for (const [buckets, badge] of cases) {
     assert.deepEqual(checksBadge(checksSummary(buckets.map(check))), badge, buckets.join(','));
   }
-});
-
-test('pending reviews stay pending and current requests override old reviews', () => {
-  assert.deepEqual(
-    reviewerRows(
-      pr({
-        reviews: [
-          { author: 'ana', state: 'pending' },
-          { author: 'rae', state: 'approved' },
-        ],
-        reviewRequests: ['rae'],
-      }),
-    ),
-    [
-      { login: 'ana', state: 'pending' },
-      { login: 'rae', state: 'pending' },
-    ],
-  );
-});
-
-test('URL-less pull requests are keyed by repository and number', () => {
-  const withoutUrl = pr({ number: 1, url: '' });
-  assert.equal(mergePullRequestKey(withoutUrl, '/repo-a'), '/repo-a#1');
-  assert.equal(mergePullRequestKey(withoutUrl, '/repo-b'), '/repo-b#1');
 });

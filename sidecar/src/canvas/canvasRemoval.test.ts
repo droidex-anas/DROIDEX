@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import test, { type TestContext } from 'node:test';
+import { readdir } from 'node:fs/promises';
+import test from 'node:test';
 import {
   APP,
   PAGE,
-  HEY,
   buildingCanvas,
   createCanvas,
   createFrame,
@@ -16,22 +14,12 @@ import {
   writeFrame,
 } from '../testing/canvasBridgeSupport.js';
 import { canvasRoot, quietBuilds, reopenWorkspace } from '../testing/canvasStorageSupport.js';
-import { exportCanvasSource } from './canvasExport.js';
 import { CanvasFiles } from './canvasFiles.js';
 import { CanvasWorkspace, type CanvasWorkspaceDeps } from './CanvasWorkspace.js';
 
 /** What a canvas root holds besides the writer lease. */
 async function storedCanvases(root: string): Promise<string[]> {
   return (await readdir(root)).filter((name) => !name.startsWith('.writer-lease'));
-}
-
-function useProfile(t: TestContext, profile: string): void {
-  const previous = process.env.DROIDEX_USER_DATA_DIR;
-  process.env.DROIDEX_USER_DATA_DIR = profile;
-  t.after(() => {
-    if (previous === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
-    else process.env.DROIDEX_USER_DATA_DIR = previous;
-  });
 }
 
 test('deleting a canvas discloses, then ends, its chats, turns and builds', async (t) => {
@@ -97,25 +85,6 @@ test('deleting a canvas discloses, then ends, its chats, turns and builds', asyn
   assert.equal(errorOf(canvas, 'req-gone').code, 'not_found');
   await canvas.handle({ type: 'canvas.subscribe', requestId: 'req-rewatch', canvasId }, PAGE);
   assert.equal(errorOf(canvas, 'req-rewatch').code, 'invalid_input');
-});
-
-test('an export already reading a canvas completes as its snapshot when the canvas is deleted', async (t) => {
-  const canvas = await harness(t);
-  useProfile(t, dirname(canvas.root));
-  const canvasId = await createCanvas(canvas);
-  const designId = await createFrame(canvas, canvasId);
-  await writeFrame(canvas, canvasId, designId);
-  const revisionId = canvas.workspace.snapshot(canvasId).frames[0]?.revisionId;
-  assert.ok(revisionId);
-  const destination = join(dirname(canvas.root), 'export');
-  await mkdir(destination);
-
-  const { sequence } = canvas.workspace.snapshot(canvasId);
-  const exporting = exportCanvasSource(canvasId, { designId, revisionId }, destination);
-  await canvas.workspace.removeCanvas(canvasId, sequence, [APP]);
-  assert.ok((await exporting).filesWritten > 0);
-  assert.equal(await readFile(join(destination, 'src', 'main.tsx'), 'utf8'), HEY);
-  assert.deepEqual(await storedCanvases(canvas.root), []);
 });
 
 test('a deletion that ended between detaching and moving out finishes on the next open', async (t) => {

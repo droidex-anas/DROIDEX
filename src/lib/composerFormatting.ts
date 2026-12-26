@@ -25,7 +25,7 @@ export type DraftFormatAction =
 
 // Wraps or unwraps an inline marker such as **, *, or ` around the selection.
 // An empty selection inserts the markers and leaves the caret between them.
-export function toggleWrap(text: string, start: number, end: number, marker: string): DraftEdit {
+function toggleWrap(text: string, start: number, end: number, marker: string): DraftEdit {
   const selected = text.slice(start, end);
   if (
     selected.length >= marker.length * 2 &&
@@ -67,12 +67,7 @@ const LIST_MARKER = /^(?:- (?:\[[ xX]\] )?|\d+\.\s)/;
 // to all when any line lacks it, strip it from all when every line has it.
 // '1. ' numbers the lines instead of repeating a literal one. A line that is
 // already in another kind of list changes kind.
-export function toggleLinePrefix(
-  text: string,
-  start: number,
-  end: number,
-  prefix: LinePrefix,
-): DraftEdit {
+function toggleLinePrefix(text: string, start: number, end: number, prefix: LinePrefix): DraftEdit {
   const bounds = lineBounds(text, start, end);
   const lines = text.slice(bounds.start, bounds.end).split('\n');
   const strip = LINE_PREFIXES[prefix];
@@ -99,7 +94,7 @@ export function toggleLinePrefix(
 
 // Applies one heading level to the line the selection starts on. Re-applying
 // the level the line already carries removes the heading.
-export function toggleHeading(text: string, start: number, end: number, level: number): DraftEdit {
+function toggleHeading(text: string, start: number, end: number, level: number): DraftEdit {
   const bounds = lineBounds(text, start, start);
   const line = text.slice(bounds.start, bounds.end);
   // A heading needs a space after its hashes: `#release` is a word.
@@ -121,7 +116,7 @@ const CODE_FENCE_SKELETON = '```\n\n```';
 
 // Inserts a block snippet at the caret on lines of its own, keeping it clear of
 // surrounding prose, and places the caret at `caretOffset` inside the snippet.
-export function insertBlock(
+function insertBlock(
   text: string,
   start: number,
   end: number,
@@ -144,7 +139,7 @@ export function insertBlock(
 // Wraps the selection as [text](url) and selects the URL placeholder. With
 // nothing selected it offers a label placeholder selected instead, since that
 // is what gets typed first.
-export function insertLink(text: string, start: number, end: number): DraftEdit {
+function insertLink(text: string, start: number, end: number): DraftEdit {
   const selected = text.slice(start, end);
   if (selected === '') {
     return {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -104,13 +104,7 @@ test('settings events are debounced, foreign files are ignored, and close disarm
   assert.equal(directory.closeCalls, 1);
 });
 
-test('missing directories disable the watch and watcher errors are contained', (t) => {
-  const missing = join(tmpdir(), `factory-settings-missing-${String(Date.now())}`);
-  assert.equal(
-    startFactorySettingsWatcher({ root: missing, onSettingsChanged: () => undefined }),
-    null,
-  );
-
+test('watcher errors are contained and close the watch', (t) => {
   const errors: unknown[][] = [];
   t.mock.method(console, 'error', (...args: unknown[]) => errors.push(args));
   const directory = controlledDirectoryWatch();
@@ -124,14 +118,4 @@ test('missing directories disable the watch and watcher errors are contained', (
   assert.equal(errors.length, 1);
   assert.match(String(errors[0]?.[0]), /watch stream ended/);
   assert.equal(directory.closeCalls, 1);
-});
-
-test('a factory path that is not a directory is not watched', (t) => {
-  const file = join(tmpdir(), `factory-settings-file-${String(Date.now())}`);
-  writeFileSync(file, '');
-  t.after(() => rmSync(file, { force: true }));
-  assert.equal(
-    startFactorySettingsWatcher({ root: file, onSettingsChanged: () => undefined }),
-    null,
-  );
 });

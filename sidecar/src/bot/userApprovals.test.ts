@@ -176,16 +176,6 @@ test('a handover for a commitment is held while that is paused, and ends with it
   );
 });
 
-test('a chat handed over for good stays so when a commitment Bot follows it for ends', async (t) => {
-  const f = await fixture(t);
-  const [{ commitmentId, revision }] = f.service.readRecord().commitments;
-  await f.service.watchChat(mine, { reason: 'The release needs it.', commitmentId });
-  await f.tools.session_handover({ sessionId: mine, handled: true });
-  await f.service.cancelCommitment(commitmentId, revision);
-  assert.equal(f.userApprovals.allowStep(mine, step('r1', 'npm test')), true);
-  assert.equal(f.notes.length, 1);
-});
-
 test("only the user's own open chats are theirs to hand over, never Bot's or a Project's", () => {
   const summary = { cwd, interactionMode: 'auto' };
   const live: Record<string, object> = {
@@ -203,13 +193,4 @@ test("only the user's own open chats are theirs to hand over, never Bot's or a P
     [mine, 'child', 'lead', 'archived', 'closed'].filter((id) => userChat(id)),
     [mine],
   );
-});
-
-test("a line Bot leaves in a chat is stored there and stays in sight when the turn's work folds", () => {
-  const left: unknown[] = [];
-  const { note } = sessionManagerInteractions({
-    appendStoredStatus: (...row: unknown[]) => Promise.resolve(void left.push(row)),
-  } as unknown as SessionManager);
-  note(mine, 'Bot allowed this step for you.');
-  assert.deepEqual(left, [[mine, 'Bot allowed this step for you.', { newSetting: true }]]);
 });

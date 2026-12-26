@@ -116,13 +116,7 @@ function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: (
 // Older history loads by itself once the reader settles near the top. While
 // more history exists the top edge reserves the skeleton's height, so starting
 // or finishing a page never moves the rows underneath it.
-export function EarlierHistoryControl({
-  hasMore,
-  loading,
-}: {
-  hasMore: boolean;
-  loading: boolean;
-}) {
+function EarlierHistoryControl({ hasMore, loading }: { hasMore: boolean; loading: boolean }) {
   return (
     <div className={hasMore || loading ? 'h-32 overflow-hidden' : 'h-0 overflow-hidden'}>
       <div aria-atomic="true" aria-live="polite" className="sr-only">

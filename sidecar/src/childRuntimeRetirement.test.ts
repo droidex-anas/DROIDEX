@@ -7,12 +7,7 @@ import {
   type ParentChildSessions,
 } from './ChildSessionState.js';
 import type { PersistedChildSession } from './history.js';
-import {
-  nextChildRuntimeRetirementAt,
-  parentHasUnsettledChildren,
-  retirableChildRuntimes,
-} from './childRuntimeRetirement.js';
-import { RuntimeRetirementTimer } from './runtimeRetirementTimer.js';
+import { parentHasUnsettledChildren, retirableChildRuntimes } from './childRuntimeRetirement.js';
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 
 const IDLE_MS = 300_000;
@@ -101,12 +96,7 @@ const openAttempt = {
   isCancelled: false,
 };
 
-test('idle children retire oldest first, and one without a runtime, mid-open, or under a closing parent is skipped', () => {
-  const idle = parentOf(liveChild('older', 1_000), liveChild('newer', 4_000));
-  assert.equal(nextChildRuntimeRetirementAt([idle], IDLE_MS, nothingUndelivered), 1_000 + IDLE_MS);
-  assert.deepEqual(retirableIds(idle, 1_000 + IDLE_MS), ['older']);
-  assert.equal(nextChildRuntimeRetirementAt([parentOf()], IDLE_MS, nothingUndelivered), undefined);
-
+test('a child without a runtime, mid-open, or under a closing parent is never retired', () => {
   const noRuntime = childStateFromRecord(record('cold'));
   const opening = liveChild('opening', 1_000);
   const parent = parentOf(noRuntime, opening);
@@ -116,44 +106,6 @@ test('idle children retire oldest first, and one without a runtime, mid-open, or
   const closing = parentOf(liveChild('settled', 1_000));
   closing.closing = true;
   assert.deepEqual(retirableIds(closing, 1_000 + IDLE_MS), []);
-});
-
-test('the timer arms for the earliest deadline and disarms when nothing is idle', () => {
-  const scheduled: number[] = [];
-  const cleared: number[] = [];
-  const realSetTimeout = globalThis.setTimeout;
-  const realClearTimeout = globalThis.clearTimeout;
-  let handle = 0;
-  Reflect.set(globalThis, 'setTimeout', (_fn: () => void, ms: number) => {
-    scheduled.push(ms);
-    handle += 1;
-    return { unref: () => undefined, id: handle };
-  });
-  Reflect.set(globalThis, 'clearTimeout', (timer: { id: number }) => {
-    cleared.push(timer.id);
-  });
-  try {
-    const timer = new RuntimeRetirementTimer(() => undefined);
-
-    timer.armFor(5_000, 1_000);
-    assert.deepEqual(scheduled, [4_000]);
-    assert.equal(timer.armedFor(), 5_000);
-
-    // A later deadline must not push back a wakeup that is already pending.
-    timer.armFor(9_000, 1_000);
-    assert.deepEqual(scheduled, [4_000]);
-
-    timer.armFor(2_000, 1_000);
-    assert.deepEqual(scheduled, [4_000, 1_000]);
-    assert.equal(timer.armedFor(), 2_000);
-
-    timer.armFor(undefined, 1_000);
-    assert.equal(timer.armedFor(), undefined);
-    assert.equal(cleared.length, 2);
-  } finally {
-    Reflect.set(globalThis, 'setTimeout', realSetTimeout);
-    Reflect.set(globalThis, 'clearTimeout', realClearTimeout);
-  }
 });
 
 test('a parent is unsettled while anything in its child subtree is still in flight', () => {

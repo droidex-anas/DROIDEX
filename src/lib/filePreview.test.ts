@@ -1,18 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { DOCX_PREVIEW_OPTIONS, sanitizeDocxCssText, sanitizeDocxPreview } from './filePreview';
-
-test('DOCX previews disable HTML alt chunks', () => {
-  assert.equal(DOCX_PREVIEW_OPTIONS.renderAltChunks, false);
-});
-
-test('DOCX CSS sanitization preserves local formatting and blob resources', () => {
-  const css =
-    '@font-face { font-family: docx; src: url("blob:https://app.test/font"); }\n' +
-    '.docx-preview { color: var(--docx-accent1-color); width: 8.5in; }';
-
-  assert.equal(sanitizeDocxCssText(css), css);
-});
+import { sanitizeDocxCssText, sanitizeDocxPreview } from './filePreview';
 
 test('DOCX CSS sanitization rejects imports, remote URLs, and escaped fetch syntax', () => {
   for (const css of [

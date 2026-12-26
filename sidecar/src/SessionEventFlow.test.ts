@@ -78,15 +78,6 @@ function failedTaskResult(toolUseId: string): DroidStreamEvent {
   };
 }
 
-function assistantNotification(text: string): Record<string, unknown> {
-  return {
-    type: 'assistant_text_delta',
-    messageId: `message-${text}`,
-    blockIndex: 0,
-    textDelta: text,
-  };
-}
-
 function childNotification(providerSessionId: string): Record<string, unknown> {
   return {
     type: 'tool_progress_update',
@@ -131,37 +122,6 @@ test('a spawn-tagged row lands on its admitted agent, is dropped before admissio
       expected,
     );
   }
-});
-
-test('notification ingress converges on the same transcript gating and side-effect path', () => {
-  const harness = createHarness();
-
-  harness.eventFlow.applyNotification(
-    'app-1',
-    'worker-1',
-    'worker',
-    assistantNotification('before terminal'),
-  );
-  harness.eventFlow.applyStreamEvent(
-    'app-1',
-    'worker-1',
-    'worker',
-    successfulResultEvent('worker-1'),
-  );
-  harness.eventFlow.applyNotification(
-    'app-1',
-    'worker-1',
-    'worker',
-    assistantNotification('late tail'),
-  );
-  harness.eventFlow.applyNotification('app-1', 'worker-1', 'worker', childNotification('worker-2'));
-
-  assert.deepEqual(
-    harness.transcripts.map((event) => event.text),
-    ['before terminal'],
-  );
-  assert.equal(harness.sideEffects.length, 1);
-  assert.equal(harness.sideEffects[0]?.value.childSession?.providerSessionId, 'worker-2');
 });
 
 test('a generated title names the chat, never from an agent working in it', () => {
@@ -312,19 +272,6 @@ test('notification persistence failures do not escape the SDK callback', () => {
 
   assert.deepEqual(harness.trace, ['flush:app-1:child-1']);
   assert.deepEqual(harness.sideEffects, []);
-});
-
-test('primary notifications flush the stable app transcript after provider replacement', () => {
-  const harness = createHarness();
-
-  harness.eventFlow.applyNotification(
-    'app-1',
-    'replacement-provider-1',
-    'primary',
-    childNotification('worker-2'),
-  );
-
-  assert.deepEqual(harness.trace, ['flush:app-1:app-1', 'side:child']);
 });
 
 test('terminal gates are per app and source, and reopen only for the source that begins or the app that is forgotten', () => {

@@ -3,7 +3,6 @@ function createAppUpdater(options) {
   const platform = options.platform || process.platform;
   const arch = options.arch || process.arch;
   const installMode = options.installMode || 'automatic';
-  const fetchText = options.fetchText || defaultFetchText;
   let updater = null;
 
   // electron-updater is a large cold require, and Sparkle/dev builds never use
@@ -34,7 +33,7 @@ function createAppUpdater(options) {
           options.sparkleUpdater().checkForUpdates(true, true, false);
         }
         try {
-          latest = parseSparkleVersion(await fetchText(options.sparkleFeedUrl));
+          latest = parseSparkleVersion(await defaultFetchText(options.sparkleFeedUrl));
         } catch (error) {
           options.logError?.('Sparkle appcast check failed', error);
         }
@@ -133,4 +132,4 @@ function compareSemverParts(a, b) {
   return 0;
 }
 
-module.exports = { createAppUpdater, compareSemverParts, parseSparkleVersion, readBoundedText };
+module.exports = { createAppUpdater };

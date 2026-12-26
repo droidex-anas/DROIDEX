@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 // so scrolling the same rows re-parses them every time unless the trees survive
 // unmounting. The byte weight is a heuristic for the retained element graph,
 // not merely the source length; the entry cap keeps many tiny rows bounded too.
-export const MARKDOWN_OUTPUT_CACHE_BYTE_BUDGET = 2 * 1024 * 1024;
+const MARKDOWN_OUTPUT_CACHE_BYTE_BUDGET = 2 * 1024 * 1024;
 const MARKDOWN_OUTPUT_CACHE_ENTRY_LIMIT = 128;
 const ENTRY_OVERHEAD_BYTES = 4096;
 const OUTPUT_GRAPH_FACTOR = 8;

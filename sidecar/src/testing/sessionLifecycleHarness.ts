@@ -54,7 +54,6 @@ export function createHarness(
   const calls: RecordedCall[] = [];
   const events: ServerEvent[] = [];
   const publicationRegistration: boolean[] = [];
-  const runtimeLoads: number[] = [];
   const forgettingAfterUnregister: boolean[] = [];
   const eventFlowForgettingAfterUnregister: boolean[] = [];
   const missionForgettingAfterUnregister: boolean[] = [];
@@ -72,9 +71,6 @@ export function createHarness(
   let capacityReleases = 0;
   let closeChildren: (appSessionId: string) => Promise<void> = () => Promise.resolve();
   let killProcesses: (appSessionId: string) => Promise<void> = () => Promise.resolve();
-  let emitSessionList: (closedProviderSessionId: string) => void | Promise<void> = () => {
-    recordEvent({ type: 'sessions.list', ...registry.listSummaries() });
-  };
   let nextEmitFailure: { type: ServerEvent['type']; error: Error } | undefined;
   let now = 10_000;
   let mcpId = 0;
@@ -102,7 +98,6 @@ export function createHarness(
     onSummaryUpdated: (session) => {
       recordEvent({ type: 'session.updated', session });
     },
-    onLiveSetChanged: () => runtimeLoads.push(lifecycle.runtimeLoad().live),
     now: () => {
       now += 1;
       return now;
@@ -287,7 +282,9 @@ export function createHarness(
       record('protocol', 'appendSteer', appSessionId, text, steerId);
     },
     catalogUpdated: () => undefined,
-    emitSessionList: (closedProviderSessionId) => emitSessionList(closedProviderSessionId),
+    emitSessionList: () => {
+      recordEvent({ type: 'sessions.list', ...registry.listSummaries() });
+    },
     ...overrides,
   });
 
@@ -301,7 +298,6 @@ export function createHarness(
     canvasTurns,
     canvasScopes,
     publicationRegistration,
-    runtimeLoads,
     forgettingAfterUnregister,
     eventFlowForgettingAfterUnregister,
     missionForgettingAfterUnregister,
@@ -329,9 +325,6 @@ export function createHarness(
     },
     setCompactionLimit: (action: () => Promise<number>) => {
       compactionLimit = action;
-    },
-    setEmitSessionList: (action: (closedProviderSessionId: string) => void | Promise<void>) => {
-      emitSessionList = action;
     },
     setShutdownStarted: (started: boolean) => {
       shutdownStarted = started;

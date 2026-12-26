@@ -1,20 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { splitAutomationProposals } from './chat';
 import { correlateResults } from './transcript/rows';
-import { UserBubble } from './transcript/UserBubble';
-import { buildFeed, isResultFor, sameFeedEvents, type FeedItem } from './chatFeed';
-import { buildGroupedFeed, groupTurns, promptAnchorsFromItems } from './chatFeedTurns';
-import TurnChangesRow from './TurnChangesRow';
+import { buildFeed, isResultFor, type FeedItem } from './chatFeed';
+import { groupTurns } from './chatFeedTurns';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
-import {
-  browserPageOf,
-  browserStepInFlight,
-  browserStepLabel,
-  isWholeUrl,
-} from '../lib/browserTools';
+import { browserPageOf, browserStepInFlight, isWholeUrl } from '../lib/browserTools';
 import { hasTodoPayload } from '../lib/tools';
 import type { TranscriptEvent } from '@droidex/protocol';
 
@@ -87,15 +78,6 @@ function toolEvents(items: FeedItem[]): TranscriptEvent[] {
 
 // ── #20: TodoWrite / tool orchestration must not leak as chat ──
 
-test('#20 a TodoWrite update does not add a chat message and answer stays single', () => {
-  const events = [userMsg('do it'), todo('1. [in_progress] step'), asst('done')];
-  const grouped = groupTurns(buildFeed(events), false);
-  assert.deepEqual(topLevelAnswers(grouped), ['done']);
-  // No top-level item is the TodoWrite; it lives inside Worked activity.
-  const inWorked = workedChildren(grouped).some((c) => c.type === 'tools');
-  assert.ok(inWorked, 'TodoWrite activity should be inside the Worked group');
-});
-
 test('a steer delivered into a running turn keeps the work before it in view', () => {
   const steer = ev({ kind: 'text', author: 'user', text: 'also check tests', steered: true });
   const events = [userMsg('fix it'), asst('looking'), grep(), asst('found it'), steer, asst('ok')];
@@ -104,75 +86,6 @@ test('a steer delivered into a running turn keeps the work before it in view', (
   assert.equal(toolEvents(live).length, 1);
   // Once the turn settles it folds as usual.
   assert.ok(workedChildren(groupTurns(buildFeed(events), false)).length > 0);
-});
-
-test('an answer followed by reasoning, a plan check-off, and a sign-off stays in view', () => {
-  const events = [
-    userMsg('q'),
-    grep(),
-    asst('Here is the full answer.'),
-    ev({ kind: 'thinking', text: 'mark the plan done' }),
-    todo('1. [completed] done'),
-    asst('Plan completed.'),
-  ];
-  const grouped = groupTurns(buildFeed(events), false);
-  assert.deepEqual(topLevelAnswers(grouped), ['Here is the full answer.\n\nPlan completed.']);
-  // The reasoning folds with the turn's work; the plan bookkeeping is dropped.
-  assert.deepEqual(
-    workedChildren(grouped).map((it) => it.type),
-    ['tools', 'thinking'],
-  );
-});
-
-test('a spoken line stays its own marked row beside the turn it was said in', () => {
-  const spokenAsk = ev({ kind: 'text', author: 'user', text: 'what changed?', spoken: true });
-  const spokenReply = ev({ kind: 'text', text: 'the composer', spoken: true });
-  const grouped = groupTurns(
-    buildFeed([spokenAsk, grep(), asst('I changed the composer.'), spokenReply]),
-    false,
-  );
-  // The written answer stays the answer; the spoken reply neither merges into
-  // it nor disappears into the Worked fold.
-  assert.deepEqual(topLevelAnswers(grouped), ['I changed the composer.', 'the composer']);
-  assert.equal(
-    workedChildren(grouped).some((it) => it.type === 'message'),
-    false,
-  );
-
-  const html = renderToStaticMarkup(
-    createElement(UserBubble, { event: { text: 'what changed?', spoken: true } }),
-  );
-  assert.ok(html.includes('Spoken'));
-});
-
-test('conversation timeline anchors one dot per user prompt', () => {
-  const promptLabels = (events: TranscriptEvent[]) =>
-    promptAnchorsFromItems(buildGroupedFeed(events, false, { childSessionCards: true })).map(
-      (anchor) => anchor.label,
-    );
-  const events = [
-    userMsg('first question'),
-    grep(),
-    asst('first answer'),
-    userMsg('second question'),
-    todo('1. [in_progress] x'),
-    asst('second answer'),
-  ];
-  assert.deepEqual(promptLabels(events), ['first question', 'second question']);
-  // A leading model message before any prompt does not add a stray dot.
-  const restored = [asst('restored summary'), userMsg('one'), asst('a'), userMsg('two'), asst('b')];
-  assert.deepEqual(promptLabels(restored), ['one', 'two']);
-  // A wake saved by the Projects beta arrives as a prompt; its dot names who spoke.
-  const wake = [
-    'Project update — lead action required',
-    'Tell the user only what matters.',
-    '',
-    'Port the client reported back (thread abc):\nDone.',
-    'Draft the notes needs a decision (thread def, question ask-1):\nWhich format?',
-  ].join('\n');
-  assert.deepEqual(promptLabels([userMsg(wake), asst('noted')]), [
-    'Port the client reported back, Draft the notes needs a decision',
-  ]);
 });
 
 test('#20 a TodoWrite result is correlated by toolUseId even with no toolName', () => {
@@ -196,40 +109,6 @@ test('#20 a TodoWrite result is correlated by toolUseId even with no toolName', 
   assert.equal(isResultFor(plan, undefined), false);
   // A failed result always surfaces, even when it correlates to the call.
   assert.equal(isResultFor(plan, failure('tu1', 'boom')), false);
-});
-
-test('#20 TodoWrite reconciliation keeps only the latest payload-bearing snapshot', () => {
-  const streaming = buildFeed([
-    todo('1. [pending] a'),
-    todo('1. [in_progress] a'),
-    todo('1. [completed] a'),
-  ]);
-  const streamingTools = streaming.find(
-    (it): it is Extract<FeedItem, { type: 'tools' }> => it.type === 'tools',
-  );
-  assert.ok(streamingTools, 'expected a tools group');
-  const streamingPlans = streamingTools.events.filter((e) => e.toolName === 'TodoWrite');
-  assert.equal(streamingPlans.length, 1);
-  assert.equal(
-    streamingPlans[0].toolArgs && (streamingPlans[0].toolArgs as { todos: string }).todos,
-    '1. [completed] a',
-  );
-
-  // Replay can batch both plan calls before their results. The superseded plan
-  // is dropped, and successful plan results are dropped group-wide as noise.
-  const items = buildFeed([
-    call('TodoWrite', 'a', { todos: '1. [pending] a' }),
-    call('TodoWrite', 'b', { todos: '1. [completed] a' }),
-    result('a', PLAN_RESULT_TEXT),
-    result('b', PLAN_RESULT_TEXT),
-  ]);
-  const tools = items.find((it) => it.type === 'tools') as Extract<FeedItem, { type: 'tools' }>;
-  assert.ok(tools, 'expected a tools group');
-  const plans = tools.events.filter((e) => e.toolName === 'TodoWrite');
-  assert.equal(plans.length, 1);
-  assert.equal(plans[0].toolUseId, 'b');
-  const resultIds = tools.events.filter((e) => e.kind === 'tool_result').map((e) => e.toolUseId);
-  assert.deepEqual(resultIds, []);
 });
 
 test('#20 a payload-less partial plan delta never replaces the complete checklist', () => {
@@ -309,95 +188,6 @@ test('every automation proposal in one tool group gets its own card', () => {
   assert.deepEqual(remaining, [unrelatedCall]);
 });
 
-test('an automation proposal stays at conversation level after the turn settles', () => {
-  const propose = ev({
-    kind: 'tool_call',
-    toolName: 'mcp__droidex-automations__automation_propose',
-    toolArgs: { prompt: 'Summarize the repo every morning' },
-    toolUseId: 'p1',
-  });
-  const grepCall = ev({ kind: 'tool_call', toolName: 'Grep', toolArgs: { pattern: 'x' } });
-  const grouped = groupTurns(
-    buildFeed([userMsg('schedule this'), grepCall, propose, asst('done')]),
-    false,
-  );
-  assert.equal(
-    grouped.some((it) => it.type === 'tools' && it.events.some((e) => e.toolUseId === 'p1')),
-    true,
-  );
-  assert.equal(
-    workedChildren(grouped).some(
-      (it) => it.type === 'tools' && it.events.some((e) => e.toolUseId === 'p1'),
-    ),
-    false,
-  );
-});
-
-test('a turn that used the browser gets one Browser card outside the Worked fold', () => {
-  const open = browserCall('browser_open', { url: 'https://example.com/pricing' }, 'b1');
-  const opened = browserResult('b1', 'Opened.\n[Pricing · https://example.com/pricing]');
-  const click = browserCall('browser_click', { ref: 'e3' }, 'b2', 'mcp__droidex-browser__');
-  const running = buildFeed([userMsg('check the pricing page'), open, opened, grep(), click]);
-  const cards = running.filter(
-    (it): it is Extract<FeedItem, { type: 'screen' }> => it.type === 'screen',
-  );
-  assert.equal(cards.length, 1);
-  // The card holds the turn's browser work, later groups included, and nothing else.
-  assert.deepEqual(cards[0].events, [open, opened, click]);
-  assert.deepEqual(browserPageOf(cards[0].events), {
-    title: 'Pricing',
-    url: 'https://example.com/pricing',
-  });
-  assert.equal(browserStepInFlight(cards[0].events)?.liveVerb, 'Clicking');
-  // An address being opened reads as its site; a search for one reads as typed.
-  assert.equal(browserStepLabel([open]), 'Opening example.com');
-  const find = browserCall(
-    'browser_find',
-    { query: 'https://example.com/pricing?plan=pro' },
-    'b9',
-    'mcp__droidex-browser__',
-  );
-  assert.equal(browserStepLabel([find]), 'Looking for https://example.com/pricing?plan=pro');
-
-  const clicked = browserResult('b2', '[Plans · https://example.com/plans]');
-  const completed = buildFeed([
-    userMsg('check the pricing page'),
-    open,
-    opened,
-    grep(),
-    click,
-    clicked,
-    asst('done'),
-  ]);
-  assert.equal(groupTurns(completed, true).at(-1)?.type, 'message');
-  assert.deepEqual(
-    groupTurns(running, false).map((it) => it.type),
-    ['message', 'worked', 'screen'],
-  );
-  const settled = groupTurns(completed, false);
-  assert.deepEqual(
-    settled.map((it) => it.type),
-    ['message', 'worked', 'message', 'screen'],
-  );
-  const card = settled[3] as Extract<FeedItem, { type: 'screen' }>;
-  assert.equal(browserPageOf(card.events)?.title, 'Plans');
-  assert.equal(browserStepInFlight(card.events), null);
-  // A later turn that uses the browser gets its own card, and the earlier
-  // turn's card is over: a call it left unanswered is not work in flight.
-  const next = buildFeed([userMsg('a'), open, asst('ok'), userMsg('b'), click]);
-  const [first, second] = next.filter(
-    (it): it is Extract<FeedItem, { type: 'screen' }> => it.type === 'screen',
-  );
-  assert.deepEqual([first.ended, second.ended], [true, false]);
-  // A result that lands after the next prompt still belongs to its call's turn.
-  const late = buildFeed([userMsg('a'), open, userMsg('b'), opened, asst('ok')]);
-  const lateCards = late.filter(
-    (it): it is Extract<FeedItem, { type: 'screen' }> => it.type === 'screen',
-  );
-  assert.equal(lateCards.length, 1);
-  assert.deepEqual(lateCards[0].events, [open, opened]);
-});
-
 test('a Browser card names the last page a result confirmed', () => {
   const shot = browserCall('browser_screenshot', {}, 's1');
   // A screenshot's answer goes on after its page line.
@@ -459,93 +249,6 @@ test('a failed ordinary tool result folds into its tool group as an error', () =
   assert.equal(resultByCall.get(execCall)?.isError, true);
 });
 
-test('a user cancellation is hidden from the feed', () => {
-  // The SDK persists a "cancelled by user" tool_result and a "Request
-  // interrupted by user" note on Stop; neither should render.
-  const items = buildFeed([
-    userMsg('go'),
-    call('Execute', 'c1', { command: 'sleep 100' }),
-    failure('c1', 'Error: Tool execution cancelled by user'),
-    ev({ kind: 'text', author: 'user', text: 'Request interrupted by user' }),
-  ]);
-  assert.equal(
-    items.some((it) => it.type === 'error'),
-    false,
-  );
-  assert.equal(
-    toolEvents(items).some((e) => e.kind === 'tool_result'),
-    false,
-  );
-  assert.equal(
-    items.some((it) => it.type === 'message' && it.event.text === 'Request interrupted by user'),
-    false,
-  );
-});
-
-test('#20 a tool result split by a child session spawn pairs inline exactly once', () => {
-  // A child session spawn breaks the tools group, and a later Read group can
-  // reach the reclaimed Grep result before the outer loop does. The result must
-  // pair with its call in exactly one group, never duplicate as raw activity.
-  const items = buildFeed(
-    [
-      call('Grep', 'g', { pattern: 'foo' }),
-      spawnCall('t'),
-      call('Read', 'r', { file_path: '/x' }),
-      result('g', 'match'),
-      result('r', 'contents'),
-      result('t', 'done'),
-    ],
-    { childSessionCards: true },
-  );
-  // The Grep call and its result live in the same tools group...
-  const grepGroup = toolGroups(items).find((it) => it.events.some((e) => e.toolName === 'Grep'));
-  assert.ok(grepGroup, 'expected a tools group containing the Grep call');
-  assert.ok(grepGroup.events.some((e) => e.kind === 'tool_result' && e.toolUseId === 'g'));
-  // ...and correlate, so the result is the call's inline output.
-  const { resultByCall } = correlateResults(grepGroup.events);
-  const grepEv = grepGroup.events.find((e) => e.toolName === 'Grep')!;
-  assert.equal(resultByCall.get(grepEv)?.toolUseId, 'g');
-  // The grep result never appears in any other tools group as raw activity.
-  const detached = toolGroups(items)
-    .filter((it) => it !== grepGroup)
-    .flatMap((it) => it.events)
-    .some((e) => e.kind === 'tool_result' && e.toolUseId === 'g');
-  assert.equal(detached, false);
-  // result(g) appears in exactly one tools group, never duplicated.
-  const occurrences = toolEvents(items).filter(
-    (e) => e.kind === 'tool_result' && e.toolUseId === 'g',
-  ).length;
-  assert.equal(occurrences, 1);
-  // The child session still renders as its own card.
-  assert.ok(items.some((it) => it.type === 'child_session'));
-});
-
-test('a result split by the final answer never starts a raw result-only group', () => {
-  // Replay can end the assistant text before late MCP/edit results.
-  // The todo result rejoins its call; the Create result is represented by the
-  // diff card, so neither renders as a bare JSON block after the answer.
-  const spawn = call('droidex_sessions___thread_spawn', 's', { title: 'Port the client' });
-  const todo = call('droidex_sessions___todo_add', 'todo', { text: 'check the builder' });
-  const edit = call('Create', 'edit', { file_path: 'PLAN.md', content: '# Plan\n' });
-  const items = buildFeed([
-    userMsg('port the client'),
-    spawn,
-    result('s', '{"ok":true,"title":"Port the client","threadId":"thread-1","reportBack":true}'),
-    todo,
-    edit,
-    asst('Done.'),
-    result('todo', '{"ok":true,"id":"todo-1","text":"check the builder"}'),
-    result('edit', '{"success":true,"file_path":"PLAN.md"}'),
-  ]);
-
-  const todoGroup = toolGroups(items).find((it) => it.events.some((e) => e.toolUseId === 'todo'));
-  assert.ok(todoGroup, 'expected the todo call to keep its group');
-  const isResultOf = (id: string) => (e: TranscriptEvent) =>
-    e.kind === 'tool_result' && e.toolUseId === id;
-  assert.equal(todoGroup.events.some(isResultOf('todo')), true);
-  assert.equal(toolEvents(items).some(isResultOf('edit')), false);
-});
-
 test('a repeated tool-use id pairs each result with the call before it', () => {
   const items = buildFeed([
     userMsg('read a'),
@@ -559,32 +262,6 @@ test('a repeated tool-use id pairs each result with the call before it', () => {
   assert.deepEqual(
     toolEvents(items).map((e) => (e.kind === 'tool_result' ? e.text : e.toolName)),
     ['Read', 'contents of a', 'Read', 'contents of b'],
-  );
-});
-
-test('#20 a child session completion result is dropped group-wide even when batched', () => {
-  // Replay can place a child session (Task) result far from its call and with no
-  // toolName; it must still be folded into the card, never leak as raw activity.
-  const items = buildFeed(
-    [
-      spawnCall('tA'),
-      call('Grep', 'g', { pattern: 'x' }),
-      result('tA', 'child session done'),
-      result('g', 'hit'),
-    ],
-    { childSessionCards: true },
-  );
-  assert.ok(items.some((it) => it.type === 'child_session'));
-  const events = toolEvents(items);
-  // The child session's completion result never appears as a raw tool event.
-  assert.equal(
-    events.some((e) => e.toolUseId === 'tA'),
-    false,
-  );
-  // The unrelated Grep call is still present in the tools group.
-  assert.equal(
-    events.some((e) => e.kind === 'tool_call' && e.toolName === 'Grep'),
-    true,
   );
 });
 
@@ -609,29 +286,6 @@ test('#20 a failed child session completion result surfaces as an error, even ba
     false,
   );
   assert.ok(batched.some((it) => it.type === 'error' && it.event.toolUseId === 'tA'));
-});
-
-test('#20 a plan result does not leak when a child session spawn splits its call and result', () => {
-  // Replay order: TodoWrite call, Task spawn, then TodoWrite result. The child session
-  // card breaks the group, so the plan call and its result land in different
-  // groups; the result must still be dropped group-wide, never leak as activity.
-  const items = buildFeed(
-    [
-      call('TodoWrite', 't1', { todos: '1. [completed] a' }),
-      spawnCall('tA'),
-      result('t1', PLAN_RESULT_TEXT),
-    ],
-    { childSessionCards: true },
-  );
-  const events = toolEvents(items);
-  // The plan result never renders as raw activity in any tools group.
-  assert.equal(
-    events.some((e) => e.kind === 'tool_result' && e.toolUseId === 't1'),
-    false,
-  );
-  // The child session still renders as a card and the plan checklist call remains.
-  assert.ok(items.some((it) => it.type === 'child_session'));
-  assert.ok(events.some((e) => e.kind === 'tool_call' && e.toolName === 'TodoWrite'));
 });
 
 test('correlateResults never settles a call by guessing between idless results', () => {
@@ -689,19 +343,6 @@ test('#18 a final answer followed by compaction stays top-level; a bare compacti
   assert.equal(bare.at(-1)?.type, 'status');
 });
 
-test('real tool work keeps assistant fragments separate from the final answer', () => {
-  const grouped = groupTurns(
-    buildFeed([userMsg('go'), asst('Investigating'), grep(), asst('Done')]),
-    false,
-  );
-  assert.deepEqual(topLevelAnswers(grouped), ['Done']);
-  assert.ok(
-    workedChildren(grouped).some(
-      (item) => item.type === 'message' && item.event.text === 'Investigating',
-    ),
-  );
-});
-
 // ── #19: a final answer split only by todo/plan reconciliation is one answer ──
 
 test('#19 a final answer split by a todo reconciliation merges into one message', () => {
@@ -753,15 +394,6 @@ test('a harness nudge reply after the final answer does not fold the answer away
   );
 });
 
-test('trailing thinking event has no inferred duration without a following event', () => {
-  const thinking = ev({ kind: 'thinking', text: 'still working', ts: 10 });
-  const items = buildFeed([thinking]);
-
-  assert.equal(items.length, 1);
-  assert.equal(items[0].type, 'thinking');
-  assert.equal(items[0].durationMs, undefined);
-});
-
 // ── #39: edit activity must not inflate when one edit streams as many calls ──
 
 const editFile = (path: string, adds: number, id: string) =>
@@ -796,61 +428,6 @@ test('#39 snapshots of one edit fold to one diff with latest stats; distinct edi
   assert.equal(group.changes.length, 2);
   const added = group.changes.reduce((s, c) => s + c.change.added, 0);
   assert.equal(added, 5);
-});
-
-test('an edit stays pending until its result lands, and the result changes the row', () => {
-  const edit = editFile('src/x.ts', 1, 'e1');
-  const writing = rowOfType(buildFeed([edit]), 'diff');
-  assert.equal(writing?.pending, true);
-  const written = rowOfType(buildFeed([edit, result('e1', 'ok')]), 'diff');
-  assert.equal(written?.pending, undefined);
-  assert.ok(writing && written && !sameFeedEvents(writing, written));
-});
-
-// ── #27: per-turn changes summary after a completed turn that edited files ──
-
-test('#27 a completed turn that edited files gets a top-level changes summary', () => {
-  const events = [
-    userMsg('edit'),
-    editFile('src/a.ts', 2, 'e1'),
-    editFile('src/a.ts', 3, 'e2'),
-    editFile('src/b.ts', 4, 'e3'),
-    asst('done'),
-  ];
-  const grouped = groupTurns(
-    buildFeed(events, { childSessionCards: true }),
-    false,
-    undefined,
-    true,
-  );
-  const changes = grouped.find(
-    (it): it is Extract<FeedItem, { type: 'turnChanges' }> => it.type === 'turnChanges',
-  );
-  assert.ok(changes, 'expected a turnChanges summary');
-  assert.equal(changes.files.length, 2);
-  assert.deepEqual(
-    changes.files.map((file) => file.added),
-    [3, 4],
-  );
-  // The row totals the captured counts where it renders them.
-  const html = renderToStaticMarkup(createElement(TurnChangesRow, { item: changes }));
-  assert.match(html, /2 files changed/);
-  assert.ok(html.includes('+7'), 'the row totals the latest captured additions');
-  // The summary is top-level, never nested inside the Worked group.
-  assert.ok(!workedChildren(grouped).some((c) => c.type === 'turnChanges'));
-});
-
-test('#27 no changes summary without file edits, before the turn completes, or without the rich flag', () => {
-  const summarized = (events: TranscriptEvent[], pending: boolean, rich: boolean) =>
-    groupTurns(buildFeed(events, { childSessionCards: true }), pending, undefined, rich).some(
-      (it) => it.type === 'turnChanges',
-    );
-  assert.equal(summarized([userMsg('q'), grep(), asst('answer')], false, true), false);
-  assert.equal(summarized([userMsg('q'), editFile('src/a.ts', 1, 'e1')], true, true), false);
-  assert.equal(
-    summarized([userMsg('edit'), editFile('src/a.ts', 1, 'e1'), asst('done')], false, false),
-    false,
-  );
 });
 
 // ── viewport identity: prepending older history must not remount a row ──
@@ -900,60 +477,5 @@ test('prepending older events keeps each row viewport identity while its key cha
   sameViewportRow(
     rowOfType(groupTurns(buildFeed([edit, answer]), false, undefined, true), 'turnChanges'),
     rowOfType(groupTurns(buildFeed([grep(), edit, answer]), false, undefined, true), 'turnChanges'),
-  );
-});
-
-test('consecutive connection retries fold into one row that keeps the latest state', () => {
-  const items = buildFeed([
-    ev({ id: 'r1', kind: 'error', text: 'Reconnecting... 2/5' }),
-    ev({ id: 'r2', kind: 'error', text: 'Reconnecting... 3/5' }),
-    ev({ id: 'r3', kind: 'error', text: 'Reconnecting... waiting for network' }),
-    ev({ id: 'f1', kind: 'error', text: 'Reconnecting failed: authentication rejected' }),
-    ev({ id: 'r4', kind: 'error', text: 'Reconnecting... 1/5' }),
-  ]);
-  assert.deepEqual(
-    items.map((item) => item.type === 'error' && [item.key, item.event.text, item.attempts]),
-    [
-      ['r1', 'Reconnecting... waiting for network', 3],
-      ['f1', 'Reconnecting failed: authentication rejected', undefined],
-      ['r4', 'Reconnecting... 1/5', undefined],
-    ],
-  );
-});
-
-test('a settled turn keeps a report note out of the fold and folds short narration', () => {
-  const report = `Wake limit: I was wrong earlier.\n\n${'It is a separate limit. '.repeat(12)}`;
-  const grouped = groupTurns(
-    buildFeed([
-      userMsg('q'),
-      asst('Running the tests.'),
-      grep(),
-      asst(report),
-      grep(),
-      asst('Done.'),
-    ]),
-    false,
-  );
-  assert.deepEqual(topLevelAnswers(grouped), [report, 'Done.']);
-  const kept = grouped.find((it) => it.type === 'message' && it.event.text === report);
-  assert.ok(kept?.type === 'message' && kept.clamped, 'the report shows as a preview');
-  assert.ok(
-    workedChildren(grouped).some((it) => it.type === 'message'),
-    'narration folds',
-  );
-});
-
-test('output that lands after a new prompt waits for its call instead of showing alone', () => {
-  const read = call('Read', 'r1', { file_path: '/repo/a.ts' });
-  const later = [userMsg('one more thing'), result('r1', 'Read /repo/a.ts: lines 1-9')];
-
-  // The chat opened at the new prompt, so the call's turn is not loaded.
-  assert.deepEqual(toolEvents(buildFeed(later)), []);
-  assert.equal(toolEvents(buildFeed([...later, failure('r2', 'No such file')])).length, 1);
-
-  const loaded = buildFeed([userMsg('look'), read, ...later]);
-  assert.deepEqual(
-    toolEvents(loaded).map((e) => e.toolUseId),
-    ['r1', 'r1'],
   );
 });

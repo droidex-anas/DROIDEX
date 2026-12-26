@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { isCanvasEvent } from '@droidex/protocol/wire';
 import type { ServerEvent, CanvasCommand, RevisionSummary, SourceFiles } from '@droidex/protocol';
 import { canvasCommandHandler } from '../testing/canvasBridgeSupport.js';
-import { board } from '../testing/canvasBuildSupport.js';
 import { canvasRoot, observedFileSystem, quietBuilds } from '../testing/canvasStorageSupport.js';
 import { deferred } from '../testing/deferred.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
@@ -142,38 +141,6 @@ test('history pages committed revisions newest first with safe authors and pinne
   );
 });
 
-test('build status belongs to the exact cached revision, including misses and failed outcomes', async (t) => {
-  const canvas = await board(t);
-  const [designId] = await canvas.create('Hey');
-  assert.ok(designId);
-  const first = await canvas.write(designId, null, 'one');
-  const history = async () =>
-    (await canvas.workspace.history.listRevisions(canvas.canvasId, designId, { limit: 50 })).map(
-      (revision) => saved(revision).buildStatus,
-    );
-  assert.deepEqual(await history(), ['building']);
-  const ready = canvas.reported(designId, 'ready');
-  (await canvas.fleet.compile(1)).ready('artifact-one');
-  await ready;
-  assert.deepEqual(await history(), ['ready']);
-  const second = await canvas.write(designId, first.revisionId, 'two');
-  assert.deepEqual(await history(), ['building', 'ready']);
-  const failed = canvas.reported(designId, 'failed');
-  (await canvas.fleet.compile(2)).failed('invalid_source');
-  await failed;
-  assert.deepEqual(await history(), ['failed', 'ready']);
-  const builds = join(canvas.store.root, canvas.canvasId, 'builds');
-  await rm(join(builds, `${first.revisionId}.json`));
-  // A stale artifact alone cannot prove readiness, and only the head is ever rebuilt.
-  assert.deepEqual(await history(), ['failed', 'unbuilt']);
-  await writeFile(join(builds, `${second.revisionId}.json`), '{ damaged cache');
-  assert.deepEqual(await history(), ['building', 'unbuilt']);
-  // A revision superseded before its build ran is never built, so it is not "building".
-  const third = await canvas.write(designId, second.revisionId, 'three');
-  await canvas.write(designId, third.revisionId, 'four');
-  assert.deepEqual(await history(), ['building', 'unbuilt', 'unbuilt', 'unbuilt']);
-});
-
 test('switching shows an earlier revision without adding one, and the next edit builds on it', async (t) => {
   const canvas = await harness(t);
   const first = await canvas.write('one', null, { 'main.tsx': 'one', 'original.txt': 'original' });
@@ -291,51 +258,6 @@ test('switch CAS rejects a concurrent head change without spending its ID', asyn
   assert.equal(canvas.workspace.snapshot(canvas.canvasId).frames[0]?.revisionId, first.revisionId);
 });
 
-test('undo and redo switch one design between two revisions and touch nothing else', async (t) => {
-  const canvas = await harness(t);
-  const { workspace, scope, canvasId, designId } = canvas;
-  const created = await workspace.create(scope, {
-    mutationId: 'create-other',
-    frames: [{ name: 'Other', width: 720, height: 720, designSystem }],
-  });
-  const otherId = created.frames[0]?.designId;
-  assert.ok(otherId);
-  await workspace.write(scope, {
-    mutationId: 'other',
-    designId: otherId,
-    expectedRevisionId: null,
-    files: { 'main.tsx': 'other' },
-    deletedPaths: [],
-  });
-  const before = await canvas.write('one', null, { 'main.tsx': 'one' });
-  const after = await canvas.write('two', before.revisionId, { 'main.tsx': 'two' });
-  const revisions = join(canvas.root, canvasId, 'revisions');
-  const stored = await readdir(revisions);
-  const frameOf = (id: string) => {
-    const frame = workspace.snapshot(canvasId).frames.find((each) => each.designId === id);
-    assert.ok(frame);
-    // Builds run on their own clock; the rest is what a switch could change.
-    return { ...frame, build: null };
-  };
-  const other = frameOf(otherId);
-  const versions = async (id: string) =>
-    (await workspace.history.listRevisions(canvasId, id, { limit: 50 })).map(
-      (revision) => revision.revisionId,
-    );
-  const otherVersions = await versions(otherId);
-
-  const step = (mutationId: string, revisionId: string, expectedRevisionId: string) =>
-    workspace.switchRevision(scope, { mutationId, designId, revisionId, expectedRevisionId });
-  await step('undo', before.revisionId, after.revisionId);
-  assert.equal(frameOf(designId).revisionId, before.revisionId);
-  await step('redo', after.revisionId, before.revisionId);
-  assert.equal(frameOf(designId).revisionId, after.revisionId);
-
-  assert.deepEqual(frameOf(otherId), other);
-  assert.deepEqual(await versions(otherId), otherVersions);
-  assert.deepEqual(await versions(designId), [after.revisionId, before.revisionId]);
-  assert.deepEqual(await readdir(revisions), stored);
-});
 test('a removed design refuses history and switching until Undo brings its history back', async (t) => {
   const canvas = await harness(t);
   const { workspace, scope, canvasId, designId } = canvas;

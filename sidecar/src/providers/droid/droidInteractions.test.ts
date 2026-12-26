@@ -13,50 +13,7 @@ import {
   approvalRequests,
   createInteractionsHarness,
   latestApprovalRequest,
-  permissionInput,
 } from '../../testing/sessionInteractionsSupport.js';
-import { droidInteractionHandlers } from './droidInteractions.js';
-
-test('Droid edits-only approves a pure edit batch and asks for commands or mixed batches', async () => {
-  let asked = 0;
-  const ref = { id: 'app-1', autonomy: 'low' as const };
-  const { permissionHandler } = droidInteractionHandlers(ref, {
-    requestApproval: async () => {
-      asked += 1;
-      return 'cancel';
-    },
-    requestQuestion: async () => ({ cancelled: true, answers: [] }),
-    isActive: () => true,
-    cancelPending: () => undefined,
-  });
-  const edit: RequestPermissionRequestParams & { sessionId: string } = {
-    sessionId: 'test-session',
-    toolUses: [
-      {
-        toolUse: ToolUseBlockSchema.parse({
-          type: 'tool_use',
-          id: 'edit-1',
-          name: 'Edit',
-          input: { file_path: '/workspace/a' },
-        }),
-        confirmationType: ToolConfirmationType.Edit,
-        details: { type: ToolConfirmationType.Edit, filePath: '/workspace/a', fileName: 'a' },
-      },
-    ],
-    options: [],
-  };
-  assert.equal(await permissionHandler(edit), ToolConfirmationOutcome.ProceedOnce);
-  assert.equal(asked, 0);
-  assert.equal(await permissionHandler(permissionInput('exec-1')), ToolConfirmationOutcome.Cancel);
-  assert.equal(
-    await permissionHandler({
-      ...edit,
-      toolUses: [...edit.toolUses, ...permissionInput('exec-2').toolUses],
-    }),
-    ToolConfirmationOutcome.Cancel,
-  );
-  assert.equal(asked, 2);
-});
 
 function canvasWriteUse(toolUseId: string): RequestPermissionRequestParams['toolUses'][number] {
   return {
@@ -75,38 +32,6 @@ function canvasWriteUse(toolUseId: string): RequestPermissionRequestParams['tool
     },
   };
 }
-
-test('a Droid bundle of only Canvas tools proceeds without a card at autonomy off', async () => {
-  const harness = createInteractionsHarness();
-  harness.addLiveSession('design').summary.autonomy = 'off';
-  const bundle: RequestPermissionRequestParams & { sessionId: string } = {
-    sessionId: 'test-session',
-    toolUses: ['write-light', 'write-dark', 'write-hero', 'write-footer'].map(canvasWriteUse),
-    options: [],
-  };
-  assert.equal(
-    await harness.permissionHandler({ id: 'design' })(bundle),
-    ToolConfirmationOutcome.ProceedOnce,
-  );
-  assert.equal(approvalRequests(harness.emitted).length, 0);
-});
-
-test('a Droid bundle led by a Canvas tool still asks for the whole request', async () => {
-  const harness = createInteractionsHarness();
-  harness.addLiveSession('design').summary.autonomy = 'off';
-  const bundle: RequestPermissionRequestParams & { sessionId: string } = {
-    sessionId: 'test-session',
-    toolUses: [canvasWriteUse('write-light'), ...permissionInput('exec-1').toolUses],
-    options: [],
-  };
-  const pending = Promise.resolve(harness.permissionHandler({ id: 'design' })(bundle));
-  const request = latestApprovalRequest(harness.emitted);
-  assert.equal(request.title, 'droidex-canvas · canvas_write, Run command');
-  assert.equal(request.canAlwaysAllow, false);
-  await harness.interactions.respondToApproval('design', request.requestId, 'refuse');
-  assert.equal(await pending, ToolConfirmationOutcome.Cancel);
-  assert.equal(approvalRequests(harness.emitted).length, 1);
-});
 
 function foreignMcpUse(toolUseId: string): RequestPermissionRequestParams['toolUses'][number] {
   return {

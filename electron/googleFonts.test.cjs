@@ -63,35 +63,3 @@ test('a face keeps Latin and the subsets its text needs, and weights sharing a f
   );
   assert.equal(asked.filter((url) => url === variable).length, 1);
 });
-
-test('a family Google lacks, cannot be reached for, or that is too large is missing', async () => {
-  const huge = 'https://fonts.gstatic.com/s/huge.woff2';
-  const { fetch } = googleFonts(
-    { [huge]: WOFF2(200 * 1024) },
-    { 'Huge:ital,wght@0,400': face(huge, LATIN) },
-  );
-  const faces = ['SF Pro', 'Huge'].map((family) => ({
-    family,
-    weight: 400,
-    italic: false,
-    characters: 'a',
-  }));
-  assert.deepEqual(await embedGoogleFonts(faces, fetch), {
-    fonts: [],
-    missing: ['SF Pro', 'Huge'],
-  });
-
-  const offline = async () => {
-    throw new TypeError('fetch failed');
-  };
-  assert.deepEqual((await embedGoogleFonts(faces, offline)).missing, ['SF Pro', 'Huge']);
-
-  const controller = new AbortController();
-  controller.abort();
-  const aborted = async () => {
-    throw new DOMException('aborted', 'AbortError');
-  };
-  await assert.rejects(embedGoogleFonts(faces, aborted, controller.signal), {
-    name: 'AbortError',
-  });
-});

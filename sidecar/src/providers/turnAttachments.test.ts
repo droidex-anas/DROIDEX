@@ -10,7 +10,6 @@ import {
   buildClaudeUserMessageContent,
   buildCodexImageInputs,
   buildDroidTurnMedia,
-  promptWithTurnAttachments,
 } from './turnAttachments.js';
 
 // Minimal valid 1x1 PNG bytes.
@@ -88,20 +87,6 @@ function withFixtureFiles(
     rmSync(dir, { recursive: true, force: true });
   }
 }
-
-test('promptWithTurnAttachments appends exact versioned paths and leaves empty list untouched', () => {
-  assert.equal(promptWithTurnAttachments('Hello', undefined), 'Hello');
-  assert.equal(promptWithTurnAttachments('Hello', []), 'Hello');
-
-  withFixtureFiles(({ doc, png }) => {
-    const out = promptWithTurnAttachments('Review these', [doc, png]);
-    assert.ok(out.startsWith('Review these\n\n<attached-library-files>'));
-    assert.ok(out.includes(doc.path));
-    assert.ok(out.includes(png.path));
-    assert.ok(out.includes('version="v2"'));
-    assert.ok(out.includes('mime="image/png"'));
-  });
-});
 
 test('buildClaudeUserMessageContent delivers native base64 images and surfaces unsupported image formats', () => {
   withFixtureFiles(({ png, svg, doc }) => {

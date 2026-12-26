@@ -10,7 +10,7 @@ import { claudeAutoFixHook } from '../providers/claude/claudePermissions.js';
 import { openCodePermission } from '../providers/opencode/opencodePermissions.js';
 import { startOutsideEndpoint } from '../secrets/outsideEndpoint.js';
 import { createSecretsChannel } from '../secrets/secretsChannel.js';
-import { sessionsToolDisplay, shouldAutoApproveSessionsTool } from '../sessionsMcpPolicy.js';
+import { shouldAutoApproveSessionsTool } from '../sessionsMcpPolicy.js';
 import { deferred } from '../testing/deferred.js';
 import {
   chatCommand,
@@ -648,13 +648,6 @@ test('the watch tools reach only their own chat, and ask as their autonomy says'
     assert.ok(!approves(name, 'high', input, true));
     for (const level of ['low', 'medium', 'high']) assert.ok(approves(name, level, input));
   }
-  assert.deepEqual(
-    sessionsToolDisplay(server, set.name, { mode: 'fix', pr: 12, max_wakes: 3, reset_cap: true }),
-    {
-      title: 'Turn on Auto-fix for a PR',
-      detail: 'PR: #12\nMax wakes: 3\nStarts its wake count over',
-    },
-  );
 });
 
 test(

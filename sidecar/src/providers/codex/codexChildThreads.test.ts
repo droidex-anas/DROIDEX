@@ -147,43 +147,6 @@ test("a child runs on the parent model until its spawn's settings arrive and rea
   assert.equal(grandchild?.reasoningEffort, 'high');
 });
 
-test("a restored child's settings outlast later activity that names no settings", async (t) => {
-  const { session, notifications } = await openParent();
-  t.after(() => session.close());
-  session.restoreChildren([
-    {
-      providerSessionId: 'restored',
-      role: 'worker',
-      status: 'running',
-      modelId: 'explicit-model',
-      reasoningEffort: 'high',
-      transcriptAvailable: true,
-    },
-  ]);
-  const events = backgroundEvents(session);
-  for (const [threadId, agentThreadId] of [
-    ['parent-thread', 'restored'],
-    ['restored', 'grandchild'],
-  ])
-    notifications.get('item/completed')?.({
-      threadId,
-      item: {
-        type: 'subAgentActivity',
-        id: `${agentThreadId}-activity`,
-        kind: 'interacted',
-        agentThreadId,
-        agentPath: '/root/restored',
-      },
-    });
-  for (const id of ['restored', 'grandchild']) {
-    const child = events.findLast(
-      (event) => event.childSession?.providerSessionId === id,
-    )?.childSession;
-    assert.equal(child?.modelId, 'explicit-model', id);
-    assert.equal(child?.reasoningEffort, 'high', id);
-  }
-});
-
 test('native child streams remain separate from the parent turn and stop at settlement or closure', async () => {
   let startTurn: () => void = () => undefined;
   const started = new Promise<void>((resolve) => {

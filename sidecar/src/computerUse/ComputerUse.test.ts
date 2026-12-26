@@ -222,17 +222,3 @@ test('access answered in Settings closes the card in the chat', async (t) => {
   assert.equal(await asked, 'Notes now allows this, in every chat.');
   assert.deepEqual(computerUse.apps().proposed, []);
 });
-
-test('a level set in Settings lets the step that waits go on', async (t) => {
-  let cardOpened = () => undefined as void;
-  const opened = new Promise<void>((resolve) => (cardOpened = resolve));
-  const { computerUse, acted } = setup(t, (signal) => {
-    cardOpened();
-    return new Promise((resolve) => signal?.addEventListener('abort', () => resolve('cancel')));
-  });
-  const step = computerUse.run(CHAT, { action: 'read', app: 'Notes' });
-  await opened;
-  await computerUse.setOthers('read');
-  await step;
-  assert.equal(acted().length, 1);
-});

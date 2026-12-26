@@ -51,7 +51,7 @@ function sourceKey(name: string): string {
 
 // The one way hosts get in here. Servers a catalog leaves out keep whatever it
 // said about them last, so a project-scoped catalog never blanks a user one.
-export function recordMcpCatalog(servers: readonly McpServerInfo[]): void {
+function recordMcpCatalog(servers: readonly McpServerInfo[]): void {
   let changed = false;
   for (const server of servers) {
     const key = sourceKey(server.name);
@@ -107,7 +107,7 @@ export function useToolMarkCatalog(cwd: string | undefined): void {
   }, [cwd]);
 }
 
-export function toolSourceMark(source: string | undefined): LinkPresentation | null {
+function toolSourceMark(source: string | undefined): LinkPresentation | null {
   if (!source) return null;
   const memoised = marks.get(source);
   if (memoised !== undefined) return memoised;

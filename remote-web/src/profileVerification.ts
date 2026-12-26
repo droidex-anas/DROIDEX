@@ -15,19 +15,13 @@ export type ProfileLoadResult =
   | { status: 'unavailable' }
   | { status: 'unverified' };
 
-interface ProfileSource {
-  relayUrl?: string;
-  request?: (url: URL, init: RequestInit) => Promise<Response>;
-}
-
 export async function loadPublishedProfile(
   username: string,
   signal: AbortSignal,
-  source: ProfileSource = {},
 ): Promise<ProfileLoadResult> {
   if (!HANDLE_PATTERN.test(username)) return { status: 'unverified' };
   try {
-    const response = await (source.request ?? fetch)(profileUrl(username, source), {
+    const response = await fetch(profileUrl(username), {
       method: 'GET',
       cache: 'no-store',
       signal,
@@ -75,8 +69,8 @@ async function boundedJson(response: Response): Promise<unknown> {
   }
 }
 
-function profileUrl(username: string, source: ProfileSource): URL {
-  const configured: unknown = source.relayUrl ?? import.meta.env.VITE_REMOTE_RELAY_URL;
+function profileUrl(username: string): URL {
+  const configured: unknown = import.meta.env.VITE_REMOTE_RELAY_URL;
   const relayUrl = typeof configured === 'string' ? configured : '';
   const base = relayUrl.trim();
   const url = new URL(base.length > 0 ? base : DEFAULT_RELAY_URL);

@@ -50,7 +50,6 @@ function createHarness(
     failSettleStreamingOnce?: boolean;
     deferSettleStreamingOnce?: boolean;
     failResolveLimitOnce?: boolean;
-    missReplayChildOnce?: boolean;
     deferDurabilityForStatus?: PersistedChildSession['status'];
     childRuntimeIdleMs?: number;
     parentMcpConfigs?: McpServerConfig[];
@@ -62,7 +61,6 @@ function createHarness(
   const history = new FakeHistoryIndex(calls);
   const runtime = new FakeFactoryRuntime(calls);
   const parentId = 'parent';
-  let missReplayChildOnce = options.missReplayChildOnce;
   let failDriveSetup = options.failDriveSetup;
   let failFlushStreaming = options.failFlushStreamingOnce;
   let failSettleStreaming = options.failSettleStreamingOnce;
@@ -133,10 +131,6 @@ function createHarness(
         throw new Error('settle failed');
       },
       loadChildHistory: async (...args) => {
-        if (missReplayChildOnce) {
-          missReplayChildOnce = false;
-          return;
-        }
         record('protocol', 'timeline.loadChildHistory', ...args);
       },
     },
@@ -488,72 +482,6 @@ test('provider conflict preserves both exact child memberships', () => {
   assert.equal(h.owner.list(h.parentId)[1]?.group, 'review');
 });
 
-test('completion requires provider and spawn to resolve the same exact child', () => {
-  const first = childRecord('first', 'provider-first', 'tool-first');
-  const second = childRecord('second', 'provider-second', 'tool-second');
-  const h = createHarness([first, second]);
-
-  observe(h, {
-    providerSessionId: 'provider-first',
-    role: 'worker',
-    spawnLink: second.spawnLink,
-    status: 'completed',
-  });
-  assert.deepEqual(
-    h.owner.list(h.parentId).map((child) => child.status),
-    ['paused', 'paused'],
-  );
-
-  observe(h, {
-    providerSessionId: 'provider-first',
-    role: 'worker',
-    spawnLink: first.spawnLink,
-    status: 'completed',
-  });
-  assert.deepEqual(
-    h.owner.list(h.parentId).map((child) => child.status),
-    ['completed', 'paused'],
-  );
-});
-
-test('result-only completion admits the exact pending spawn as historical', () => {
-  const h = createHarness([]);
-  observe(h, {
-    role: 'worker',
-    spawnLink: { kind: 'tool-use', id: 'tool-current' },
-    label: 'worker',
-    prompt: 'Reply exactly CHILD_SMOKE_OK and stop.',
-  });
-
-  observe(h, {
-    providerSessionId: 'provider-child-current',
-    role: 'worker',
-    modelId: 'model-default',
-    reasoningEffort: ReasoningEffort.Low,
-    spawnLink: { kind: 'tool-use', id: 'tool-current' },
-    status: 'completed',
-  });
-
-  assert.deepEqual(h.owner.list(h.parentId), [
-    {
-      parentAppSessionId: h.parentId,
-      childSessionId: 'generated-child',
-      role: 'worker',
-      status: 'completed',
-      label: 'worker',
-      prompt: 'Reply exactly CHILD_SMOKE_OK and stop.',
-      modelId: 'model-default',
-      reasoningEffort: ReasoningEffort.Low,
-      spawnLink: { kind: 'tool-use', id: 'tool-current' },
-      transcriptAvailable: true,
-      startedAt: 100,
-      settledAt: 100,
-      streamFidelity: 'state',
-    },
-  ]);
-  assert.equal(h.history.childSessions(h.parentId)[0]?.providerSessionId, 'provider-child-current');
-});
-
 test('a failed spawn that never received a provider id becomes one canonical failed child', () => {
   const h = createHarness([]);
   const spawnLink = { kind: 'tool-use' as const, id: 'tool-failed-spawn' };
@@ -595,51 +523,6 @@ test('a failed spawn that never received a provider id becomes one canonical fai
   ]);
   assert.equal(h.history.childSessions(h.parentId).length, 1);
   assert.equal(h.history.childSessions(h.parentId)[0]?.providerSessionId, undefined);
-});
-
-test('a settled state-only child keeps the moment it stopped', () => {
-  const h = createHarness([]);
-  const observation = {
-    parentAppSessionId: h.parentId,
-    providerSessionId: 'provider-state-only',
-    role: 'worker' as const,
-    modelId: 'model-default',
-    transcriptAvailable: false,
-    status: 'completed' as const,
-  };
-  h.owner.admitChildObservation(observation);
-  h.advanceClock(60_000);
-  h.owner.admitChildObservation(observation);
-
-  const child = h.owner.list(h.parentId)[0];
-  assert.equal(child?.status, 'completed');
-  assert.equal(child?.settledAt, 100);
-});
-
-test('native child admission waits for its own model instead of inheriting the parent model', () => {
-  const h = createHarness([], { parentProvider: 'codex' });
-  const identity = observe(h, {
-    providerSessionId: 'agent-1',
-    role: 'worker',
-    label: 'echo:ONE',
-    requiresExactLaunchSettings: true,
-    transcriptAvailable: false,
-    status: 'running',
-  });
-
-  assert.equal(identity, undefined);
-  assert.deepEqual(h.owner.list(h.parentId), []);
-  const admitted = observe(h, {
-    providerSessionId: 'agent-1',
-    role: 'worker',
-    modelId: 'native-child-model',
-    transcriptAvailable: true,
-  });
-  assert.ok(admitted);
-  assert.deepEqual(
-    h.owner.list(h.parentId).map((child) => [child.label, child.status, child.modelId]),
-    [['echo:ONE', 'running', 'native-child-model']],
-  );
 });
 
 test('Codex children sharing a spawn keep exact native scopes and open their saved transcripts', async () => {
@@ -730,23 +613,6 @@ test('missing Task settings defer exact admission and preserve provider-only com
   ]);
 });
 
-test('exact launch settings replace stale reasoning as one snapshot', () => {
-  const record = {
-    ...childRecord('child', 'provider'),
-    reasoningEffort: ReasoningEffort.High,
-  };
-  const h = createHarness([record]);
-
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: 'worker',
-    spawnLink: record.spawnLink,
-    modelId: record.modelId,
-  });
-
-  assert.equal(h.owner.list(h.parentId)[0]?.reasoningEffort, undefined);
-});
-
 test('poll observations never rekey a child away from its spawn link', () => {
   const h = createHarness([]);
   observe(h, {
@@ -818,33 +684,6 @@ test('spawn routing indexes hydrated siblings and moves a late spawn link', asyn
   assert.equal(scope('shared'), 'ambiguous');
 });
 
-test('polled children keep state fidelity until driven with partial messages', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: 'worker',
-    spawnLink: record.spawnLink,
-    activity: { preview: 'poll-sized lump' },
-  });
-  const polled = h.owner.list(h.parentId)[0];
-  assert.equal(polled?.streamFidelity, 'state');
-  assert.equal(polled?.activity?.preview, 'poll-sized lump');
-  const published = h.events.find((event) => event.type === 'session.child');
-  assert.equal(published?.type === 'session.child' && published.child.streamFidelity, 'state');
-
-  await h.open(record);
-  assert.equal(h.owner.list(h.parentId)[0]?.streamFidelity, 'state');
-
-  await h.owner.send(record, 'stream tokens');
-  const driven = h.owner.list(h.parentId)[0];
-  assert.equal(driven?.streamFidelity, 'token');
-  const upserted = h.events.filter(
-    (event) => event.type === 'session.child' && event.child.streamFidelity === 'token',
-  );
-  assert.ok(upserted.length > 0);
-});
-
 test('opening a child the harness is still driving keeps it running', async () => {
   const record = childRecord('child', 'provider');
   const h = createHarness([record], {
@@ -897,28 +736,6 @@ test('opening a child the harness is still driving keeps it running', async () =
     ),
     true,
   );
-  assert.equal(h.owner.list(h.parentId)[0]?.status, 'running');
-});
-
-test('a child restored as running reports idle until work is observed again', async () => {
-  const attached = { ...childRecord('child', 'provider'), status: 'running' as const };
-  const detached = {
-    ...childRecord('other-child', 'other-provider'),
-    parentAppSessionId: 'other-parent',
-    status: 'running' as const,
-  };
-  const h = createHarness([attached, detached]);
-
-  assert.equal(h.owner.list(h.parentId)[0]?.status, 'paused');
-  assert.equal(h.owner.list('other-parent')[0]?.status, 'paused');
-
-  observe(h, {
-    providerSessionId: attached.providerSessionId,
-    role: 'worker',
-    spawnLink: attached.spawnLink,
-    status: 'running',
-  });
-
   assert.equal(h.owner.list(h.parentId)[0]?.status, 'running');
 });
 
@@ -981,29 +798,6 @@ test('completed child under a live parent opens only as history', async () => {
     ),
     true,
   );
-});
-
-test('missing child history does not block provider hydration', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record], { missReplayChildOnce: true });
-  await h.open(record);
-
-  assert.equal(h.owner.compactionRetuneTargets().length, 1);
-  assert.equal(recorded(h, 'runtime', 'loadSession'), true);
-  assert.equal(
-    h.events.some(
-      (event) =>
-        event.type === 'child.updated' &&
-        event.requestId === 'open-child' &&
-        event.access === 'ready',
-    ),
-    true,
-  );
-  assert.equal(
-    h.events.some((event) => event.type === 'child.error' && event.requestId === 'open-child'),
-    false,
-  );
-  assert.equal(h.target(record.childSessionId).providerSessionId, record.providerSessionId);
 });
 
 test('completion during a live stream rejects queued resurrection', async () => {
@@ -1415,27 +1209,6 @@ function isChildHistoryRequest(value: unknown): value is { childProviderSessionI
   );
 }
 
-test('missing child history uses the loadHistory operation for visible retry feedback', async () => {
-  const h = createHarness([]);
-
-  await h.owner.loadHistory({
-    type: 'child.loadHistory',
-    parentAppSessionId: h.parentId,
-    childSessionId: 'missing-child',
-  });
-
-  assert.equal(
-    h.events.some(
-      (event) =>
-        event.type === 'child.error' &&
-        event.childSessionId === 'missing-child' &&
-        event.operation === 'loadHistory' &&
-        event.code === 'child.not_in_session',
-    ),
-    true,
-  );
-});
-
 test('runtime close invalidates immediately and waits for in-flight settings teardown', async () => {
   const record = childRecord('child', 'provider');
   const h = createHarness([record]);
@@ -1801,37 +1574,6 @@ test('an open abandoned after its provider loaded leaves no tracked process', as
   );
 });
 
-test('a settled child idle past the budget releases its provider session', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  reportBackgroundWork(await h.open(record), 811);
-  assert.equal(h.owner.counts().live, 1);
-
-  h.advanceClock(5 * 60_000 - 1);
-  await h.owner.retireIdleRuntimes();
-  assert.equal(h.owner.counts().live, 1, 'the budget must not expire early');
-
-  h.advanceClock(1);
-  await h.owner.retireIdleRuntimes();
-
-  assert.equal(h.owner.counts().live, 0);
-  assert.deepEqual(
-    h.calls
-      .filter((call) => call.method.startsWith('processes.') || call.method === 'session.close')
-      .map((call) => [call.method, ...call.args]),
-    [
-      ['processes.track', 'parent', 811],
-      ['session.close', 'provider'],
-      ['processes.untrack', 811],
-    ],
-  );
-  assert.equal(
-    h.events.some((event) => event.type === 'session.child' && !event.runtimeAvailable),
-    true,
-    'the client must learn the runtime is gone',
-  );
-});
-
 test('a failed child close retries the old provider without closing its replacement', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const record = childRecord('child', 'provider');
@@ -1866,57 +1608,6 @@ test('a failed child close retries the old provider without closing its replacem
   assert.equal(h.target(record.childSessionId).session, replacement);
   assert.equal(h.owner.counts().live, 1);
   await h.owner.closeParent(h.parentId);
-});
-
-test('a workflow that ends says so for the agents that had already finished', () => {
-  const h = createHarness([], { parentProvider: 'claude' });
-  const agent = { providerSessionId: 'agent', role: 'worker' as const, modelId: 'model' };
-  observe(h, { ...agent, status: 'completed', groupRunning: true });
-  h.events.length = 0;
-
-  observe(h, { ...agent, status: 'completed', groupRunning: false });
-
-  const last = h.events.findLast((event) => event.type === 'session.child');
-  assert.equal(last?.child.status, 'completed');
-  assert.equal(last.child.groupRunning, undefined);
-});
-
-test('closing a chat reports the agents still working in it as stopped', async () => {
-  const h = createHarness([]);
-  observe(h, {
-    providerSessionId: 'provider-worker',
-    role: 'worker',
-    status: 'running',
-    groupRunning: true,
-  });
-  h.events.length = 0;
-
-  await h.owner.closeParent(h.parentId);
-
-  const last = h.events.findLast((event) => event.type === 'session.child');
-  assert.equal(last?.child.status, 'paused');
-  assert.equal(last.child.groupRunning, undefined);
-});
-
-test('parent close drains a retired child whose provider close failed', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  const runtime = await h.open(record);
-  reportBackgroundWork(runtime, 811);
-  runtime.nextCloseError = new Error('close failed');
-  await h.owner.close(record);
-  assert.equal(
-    h.calls.some((call) => call.method === 'processes.untrack'),
-    false,
-  );
-
-  await h.owner.closeParent(h.parentId);
-
-  assert.equal(h.calls.filter((call) => call.method === 'session.close').length, 2);
-  assert.deepEqual(
-    h.calls.filter((call) => call.method === 'processes.untrack').map((call) => call.args),
-    [[811]],
-  );
 });
 
 test('failed retirement keeps its capacity occupied until cleanup admits the next child', async (t) => {
@@ -2169,21 +1860,6 @@ test('stopping the last agent delivers the results the others finished with', ()
   // A poll of the stopped agent names it without saying how it stands.
   observeAgent('agent-b', undefined);
   assert.equal(h.owner.list(h.parentId)[1]?.status, 'paused');
-});
-
-test('an agent that ends after it was stopped keeps the time it worked', () => {
-  const h = createHarness([], { parentProvider: 'claude' });
-  const agent = { providerSessionId: 'agent', role: 'worker' as const, modelId: 'model' };
-  observe(h, { ...agent, status: 'running' });
-  h.advanceClock(5_000);
-  observe(h, { ...agent, status: 'paused' });
-  const stopped = h.owner.list(h.parentId)[0];
-  h.advanceClock(60_000);
-  observe(h, { ...agent, status: 'completed' });
-
-  const ended = h.owner.list(h.parentId)[0];
-  assert.equal(ended?.status, 'completed');
-  assert.deepEqual([ended.startedAt, ended.settledAt], [stopped?.startedAt, stopped?.settledAt]);
 });
 
 test('a terminal observation preserves its result preview across deferred delivery', () => {

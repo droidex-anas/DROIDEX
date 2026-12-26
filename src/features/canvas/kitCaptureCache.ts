@@ -21,10 +21,6 @@ export class KitCaptureCache {
     return url === READ_FAILED ? null : url;
   }
 
-  has(key: string): boolean {
-    return this.urls.has(key);
-  }
-
   needsRead(key: string): boolean {
     const url = this.urls.get(key);
     return url === undefined || url === READ_FAILED;

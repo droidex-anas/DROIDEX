@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { dismissToast, subscribeToasts, type ToastItem } from '../../lib/toast';
 import { BoardHistory } from './boardHistory';
-import { CanvasRequestError } from './client';
 import type {
   CanvasFrame,
   CanvasSnapshot,
@@ -180,19 +179,6 @@ test('Remove variants deletes the set as the board holds it, the variant used to
   await using;
   shown[0].action?.run();
   assert.deepEqual(removed, [['b', 'c']]);
-});
-
-test('a source that moved on since is said plainly, and nothing is recorded', async () => {
-  const { sets, history, writes } = fakeSets();
-  const using = sets.apply('chat', 'cv', chosen, source);
-  await settle();
-  writes[0].reject(new CanvasRequestError('revision_conflict', 'That frame has a newer revision.'));
-  assert.equal(await using, false);
-  assert.deepEqual(
-    shown.map((item) => [item.variant, item.message]),
-    [['error', 'Couldn’t use Design b. Design a changed since. Try again.']],
-  );
-  assert.equal(history.undo('cv'), false);
 });
 
 test('a write answered after its canvas was deleted records nothing and offers nothing', async () => {

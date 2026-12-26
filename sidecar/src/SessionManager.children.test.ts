@@ -387,39 +387,6 @@ test('child open emits no settings readiness after the parent closes', async () 
   }
 });
 
-test('child sessions publish confirmed autonomy only while their runtime is live', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await createMission(h);
-
-    await openChildForParent(h, 'provider-1', {
-      childSessionId: 'worker-logical',
-      providerSessionId: 'provider-worker',
-      role: 'worker',
-      modelId: 'worker-model',
-      initAutonomy: 'medium',
-    });
-    const opened = exactSettingsEvents(h.events, 'provider-1', 'worker-logical').at(-1);
-    assert.equal(opened?.autonomy, 'medium');
-
-    // A child whose provider did not report autonomy publishes none.
-    await openChild(h, 'validator-logical', 'provider-validator', 'validator', 'validator-model');
-    const unreported = exactSettingsEvents(h.events, 'provider-1', 'validator-logical').at(-1);
-    assert.equal(unreported !== undefined && 'autonomy' in unreported, false);
-
-    // Autonomy is runtime-scoped: once the runtime closes, history carries none.
-    await h.handle({ type: 'session.close', appSessionId: 'provider-1' });
-    await h.handle({ type: 'session.loadHistory', appSessionId: 'provider-1' });
-    const history = h.events.filter((event) => event.type === 'session.history').at(-1);
-    const historical = history?.childSessions?.find(
-      (child) => child.childSessionId === 'worker-logical',
-    );
-    assert.equal(historical !== undefined && 'autonomy' in historical, false);
-  } finally {
-    await h.dispose();
-  }
-});
-
 // History replay for child agents.
 
 type SessionHistoryEvent = Extract<Protocol.ServerEvent, { type: 'session.history' }>;

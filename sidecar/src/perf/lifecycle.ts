@@ -33,7 +33,7 @@ export function runScenario(spec: PerfScenarioSpec): Promise<ReplayReport> {
   return runReplay({ spec });
 }
 
-export async function runSoak(spec: PerfScenarioSpec): Promise<ReplayReport> {
+async function runSoak(spec: PerfScenarioSpec): Promise<ReplayReport> {
   const home = mkdtempSync(join(tmpdir(), 'droidex-perf-soak-'));
   const previousHome = process.env.HOME;
   process.env.HOME = home;

@@ -77,11 +77,11 @@ let appendedReceived = 0;
 let pending: PendingEvent[] = [];
 let awaitingPaint: PendingEvent[] = [];
 let paintScheduled = false;
-let longTasks = { count: 0, totalMs: 0, maxMs: 0, over50Ms: 0 };
+const longTasks = { count: 0, totalMs: 0, maxMs: 0, over50Ms: 0 };
 let mountedFeedRows = 0;
 let mountedFeedRowsMax = 0;
 let observersStarted = false;
-let feedProjection = {
+const feedProjection = {
   fullBuilds: 0,
   incrementalBuilds: 0,
   cacheHits: 0,
@@ -226,41 +226,6 @@ export function getRendererPerfSnapshot(): RendererPerfSnapshot {
       durationMs: stats(feedProjectionDuration, 'feed'),
     },
   };
-}
-
-/** @internal Reset module state for deterministic tests. */
-export function resetRendererPerfForTest(): void {
-  cursors.commit = 0;
-  cursors.paint = 0;
-  cursors.append = 0;
-  cursors.feed = 0;
-  counts.commit = 0;
-  counts.paint = 0;
-  counts.append = 0;
-  counts.feed = 0;
-  eventsReceived = 0;
-  appendedReceived = 0;
-  pending = [];
-  awaitingPaint = [];
-  paintScheduled = false;
-  longTasks = { count: 0, totalMs: 0, maxMs: 0, over50Ms: 0 };
-  mountedFeedRows = 0;
-  mountedFeedRowsMax = 0;
-  feedProjection = {
-    fullBuilds: 0,
-    incrementalBuilds: 0,
-    cacheHits: 0,
-    invisibleAppendHits: 0,
-    eventsRebuilt: 0,
-    eventsReused: 0,
-  };
-  startedAt = 0;
-  startupPhases.rendererHtmlLoaded = undefined;
-  startupPhases.firstMeaningfulShellPaint = undefined;
-  startupPhases.sidecarConnected = undefined;
-  startupPhases.sessionListReady = undefined;
-  composerInteractiveStatus = { status: 'pending' };
-  observersStarted = false;
 }
 
 // Entries older than the staleness threshold can no longer describe a real
