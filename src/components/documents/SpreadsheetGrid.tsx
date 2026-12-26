@@ -91,16 +91,15 @@ export function SpreadsheetGrid({
   }, [grid]);
 
   // Evaluate formulas only when grid contents change, never on selection moves.
-  const displayGrid = useMemo(
-    () =>
-      grid.map((row, rowIndex) =>
-        Array.from({ length: colCount }, (_, colIndex) => {
-          const raw = row[colIndex] ?? '';
-          return raw.startsWith('=') ? evaluateCellDisplay(grid, rowIndex, colIndex) : raw;
-        }),
-      ),
-    [grid, colCount],
-  );
+  const displayGrid = useMemo(() => {
+    const pass = { results: new Map<string, string>(), cyclesMet: 0 };
+    return grid.map((row, rowIndex) =>
+      Array.from({ length: colCount }, (_, colIndex) => {
+        const raw = row[colIndex] ?? '';
+        return raw.startsWith('=') ? evaluateCellDisplay(grid, rowIndex, colIndex, pass) : raw;
+      }),
+    );
+  }, [grid, colCount]);
 
   const safeRow = Math.min(selected.row, Math.max(0, rowCount - 1));
   const safeCol = Math.min(selected.col, Math.max(0, colCount - 1));
