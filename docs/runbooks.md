@@ -61,7 +61,7 @@ These runbooks cover local development and release triage for DROIDEX.
    authenticated preload bridge; there is no unauthenticated local mode.
 2. Run sidecar tests and typecheck:
    ```bash
-   npm --prefix sidecar run test
+   node tools/run-tests.mjs sidecar
    npm run sidecar:typecheck
    ```
 3. In development, rebuild the canonical sidecar entry with
@@ -140,7 +140,7 @@ make hidden chats reappear.
 3. Remove stale `DROID_PATH` values if the binary was moved.
 4. Re-run sidecar environment tests:
    ```bash
-   npm --prefix sidecar run test
+   node tools/run-tests.mjs sidecar
    ```
 
 ## Factory API key problems
@@ -160,8 +160,7 @@ make hidden chats reappear.
    npm run typecheck
    npm run sidecar:typecheck
    npm run electron:check
-   npm run test
-   npm --prefix sidecar run test
+   npm run test:all
    npm run build
    ```
 3. Check whether generated docs are stale. If so, run `npm run docs:generate` and commit the generated file.

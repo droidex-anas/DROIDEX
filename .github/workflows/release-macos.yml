@@ -72,8 +72,7 @@ jobs:
       # Linux runs the other release gates.
       - name: Run the test suites on macOS
         run: |
-          npm run test
-          npm --prefix sidecar run test
+          npm run test:all
           npm run security:audit-report
 
       - name: Import stable self-signed release certificate

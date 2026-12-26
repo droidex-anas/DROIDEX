@@ -361,7 +361,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 17 as const;
+export const BRIDGE_PROTOCOL_VERSION = 18 as const;
 
 export interface SequencedServerEvent {
   seq: number;

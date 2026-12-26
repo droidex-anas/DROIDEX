@@ -493,3 +493,23 @@ test('rescue and move_task refuse until the task is paused and its handoff fits 
   assert.deepEqual(item.choices?.at(-1), { kind: 'keep-paused' });
   assert.ok(item.choices?.slice(0, -1).every((choice) => choice.kind === 'move'));
 });
+
+for (const tool of ['route', 'check_limits']) {
+  test(`${tool} refuses stale leads and archived Projects, including during usage reads`, async (t) => {
+    const { call, port, service, id } = await project(t);
+    await call('update_plan', plan);
+    const input = tool === 'route' ? { task: 'T1' } : {};
+    let active = true;
+    port.isCurrent = () => active;
+    port.limits = async () => {
+      active = false;
+      return { harnesses: [] };
+    };
+    await call(tool, input, /no longer active/);
+    port.limits = async () => assert.fail('An inactive lead must not read limits');
+    await call(tool, input, /no longer active/);
+    active = true;
+    await service.archive(id, true);
+    await call(tool, input, /This Project was archived/);
+  });
+}

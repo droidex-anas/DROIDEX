@@ -39,8 +39,7 @@ npm run docs:check
 npm run typecheck
 npm run sidecar:typecheck
 npm run electron:check
-npm run test
-npm --prefix sidecar run test
+npm run test:all
 npm run quality:file-size
 npm run quality:tech-debt
 npm run quality:boundaries

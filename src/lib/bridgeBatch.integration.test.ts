@@ -4,7 +4,11 @@ import test, { afterEach, beforeEach } from 'node:test';
 import { Bridge } from './bridge';
 import { initialState, reducer } from '../hooks/useStore';
 import { adaptEvent } from '../hooks/storeEvents';
-import type { ServerEvent, ServerEventBatch } from '@droidex/protocol';
+import {
+  BRIDGE_PROTOCOL_VERSION,
+  type ServerEvent,
+  type ServerEventBatch,
+} from '@droidex/protocol';
 
 class FakeWebSocket {
   static readonly OPEN = 1;
@@ -211,7 +215,7 @@ test('bridge refreshes sidecar identity and keeps its page ID when reconnecting'
   assert.ok(first);
   assert.equal(
     withoutPageId(first.url),
-    'ws://127.0.0.1:43001?token=first-token&bridgeProtocol=17',
+    `ws://127.0.0.1:43001?token=first-token&bridgeProtocol=${String(BRIDGE_PROTOCOL_VERSION)}`,
   );
   assert.equal(bridge.sendIfConnected({ type: 'runtime.status' }), false);
   assert.deepEqual(first.sent, []);
@@ -225,7 +229,7 @@ test('bridge refreshes sidecar identity and keeps its page ID when reconnecting'
   assert.ok(second);
   assert.equal(
     withoutPageId(second.url),
-    'ws://127.0.0.1:43002?token=second-token&bridgeProtocol=17',
+    `ws://127.0.0.1:43002?token=second-token&bridgeProtocol=${String(BRIDGE_PROTOCOL_VERSION)}`,
   );
   assert.equal(
     new URL(second.url).searchParams.get('pageId'),
@@ -276,7 +280,10 @@ test('[R1] Renderer command round trip', async () => {
     socket.message(batch('test-generation', seq, seq, [event]));
   };
 
-  assert.equal(withoutPageId(socket.url), 'ws://127.0.0.1:43123?token=r1-token&bridgeProtocol=17');
+  assert.equal(
+    withoutPageId(socket.url),
+    `ws://127.0.0.1:43123?token=r1-token&bridgeProtocol=${String(BRIDGE_PROTOCOL_VERSION)}`,
+  );
   assert.deepEqual(socket.sent, []);
   socket.open();
   assert.equal(socket.sent.length, 3);
