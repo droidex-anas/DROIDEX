@@ -37,10 +37,7 @@ import { useScrolling } from './ui/useScrolling';
 import { ConversationTimeline } from './ConversationTimeline';
 import { NewChatHeading } from './NewChatHome';
 import { isChatWorktreePath } from '../lib/chatWorkspace';
-import {
-  CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT,
-  useConversationScrollWindow,
-} from '../hooks/useConversationScrollWindow';
+import { useConversationScrollWindow } from '../hooks/useConversationScrollWindow';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { useConversationTimeline } from '../hooks/useConversationTimeline';
 import { useTurnSliceLoader } from '../hooks/useTurnSliceLoader';
@@ -432,7 +429,7 @@ export default function ChatView({
       requestOlderSlice();
       return;
     }
-    requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
+    requestOlderHistory();
   }, [hasTurnOutline, hasUnloadedOutlineTurns, requestOlderHistory, requestOlderSlice]);
 
   const scrollToRow = useCallback((rowId: string) => {
