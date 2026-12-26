@@ -36,8 +36,8 @@ export function defaultCommandRunner(
   });
 }
 
-// `lsof` can hang on a network mount that went away.
-const TOLERANT_TIMEOUT_MS = 10_000;
+// `lsof` can hang on a network mount that went away. It gives up on one by itself after 15 seconds.
+const TOLERANT_TIMEOUT_MS = 30_000;
 
 // `lsof` exits 1 both when nothing is listening and when it prints a warning
 // alongside perfectly good output, so stdout is authoritative whenever it is

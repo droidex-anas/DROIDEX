@@ -164,19 +164,8 @@ export async function createThreadWorkspace(
 
   await ensureWorktreeDirectoryIgnored(root);
   await requireRealDirectoryPath(home, target, OUTSIDE_REPOSITORY);
-  const workspace = { cwd: target, branch, baseCommit: commit };
-  await addThreadWorktree(root, workspace);
-  return workspace;
-}
-
-async function addThreadWorktree(root: string, workspace: ThreadWorkspace): Promise<void> {
-  try {
-    await addWorktree(root, workspace.cwd, workspace.baseCommit, workspace.branch);
-  } catch (error) {
-    // A failed add can leave its new branch behind, and a failing hook its checkout too.
-    await removeThreadWorkspace(root, workspace).catch(() => undefined);
-    throw error;
-  }
+  await addWorktree(root, target, commit, branch);
+  return { cwd: target, branch, baseCommit: commit };
 }
 
 /**
@@ -212,7 +201,13 @@ export async function createIntegrationWorkspace(
   };
   await ensureWorktreeDirectoryIgnored(root);
   await requireRealDirectoryPath(home, workspace.cwd, OUTSIDE_REPOSITORY);
-  await addThreadWorktree(root, workspace);
+  try {
+    await addWorktree(root, workspace.cwd, commit, branch);
+  } catch (error) {
+    // A failed add can leave its new branch behind, and a failing hook its checkout too.
+    await removeThreadWorkspace(root, workspace).catch(() => undefined);
+    throw error;
+  }
   return { ...workspace, folder: resolve(workspace.cwd, prefix) };
 }
 

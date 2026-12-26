@@ -235,6 +235,11 @@ test('a style no class can say, or one a class would not win for, is written inl
       styles: [{ property: 'width', resolution: raw('321px') }],
       changed: '<h1 title="a" // size\n id="b" style={{ width: 321 }}>Hi</h1>',
     },
+    {
+      markup: '<h1 title="a" /* https://x.test */ className="w-4" id="b">Hi</h1>',
+      styles: [{ property: 'width', resolution: raw('321px') }],
+      changed: '<h1 title="a" /* https://x.test */ id="b" style={{ width: 321 }}>Hi</h1>',
+    },
   ];
   for (const { markup, styles, changed } of cases) {
     const files = { 'main.tsx': `export default () => ${markup};\n` };

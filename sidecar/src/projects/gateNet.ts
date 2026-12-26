@@ -147,8 +147,9 @@ function shellSequenceGate(
       if (script) kind = shellSequenceGate(shellCommands(script), context, commandCwd);
     } else if (tool === 'eval') {
       // As written, since the script may set the variables it names, then filled in, since one may hold it.
-      for (const script of [written.slice(written.length - args.length), args])
-        kind ??= shellSequenceGate(shellCommands(script.join(' ')), context, commandCwd);
+      const asWritten = written.slice(written.length - args.length).join(' ');
+      for (const script of new Set([asWritten, args.join(' ')]))
+        kind ??= shellSequenceGate(shellCommands(script), context, commandCwd);
     } else {
       const run = commandRunBy(tool, args, piped.length > 0 ? piped : ['.']);
       kind =
