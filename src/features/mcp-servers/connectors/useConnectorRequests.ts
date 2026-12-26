@@ -7,7 +7,7 @@ import {
   connectService,
   disconnectService,
   signInToConnector,
-} from '../../../lib/commands';
+} from '../client';
 import { openExternal } from '../../../lib/onboarding';
 
 interface Pending {

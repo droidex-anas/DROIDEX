@@ -11,9 +11,6 @@ import type {
   HarnessCliProvider,
   InstallChannel,
   LibraryAttachmentRef,
-  ConnectorInput,
-  McpServerInput,
-  McpSwitchTarget,
   NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
@@ -120,29 +117,6 @@ export const listSkills = (providerSessionId?: string) => {
 export const listMcpServers = (requestId: string, cwd?: string) => {
   bridge.send({ type: 'mcp.list', requestId, ...(cwd ? { cwd } : {}) });
 };
-export const addMcpServer = (requestId: string, server: McpServerInput, cwd?: string) => {
-  bridge.send({ type: 'mcp.add', requestId, server, ...(cwd ? { cwd } : {}) });
-};
-export const removeMcpServer = (requestId: string, serverName: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.remove', requestId, serverName, ...(cwd ? { cwd } : {}) });
-};
-/** Every harness's servers, answered as each harness replies. */
-export const listEveryMcpServer = (requestId: string, refresh: boolean, cwd?: string) => {
-  bridge.send({
-    type: 'mcp.list',
-    requestId,
-    overview: true,
-    refresh,
-    ...(cwd ? { cwd } : {}),
-  });
-};
-export const switchMcpServers = (
-  requestId: string,
-  change: { targets: McpSwitchTarget[]; enabled: boolean; restartOpenChats?: boolean },
-  cwd?: string,
-) => {
-  bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
-};
 export const listChatConnectors = (
   requestId: string,
   connectorsFor: ProviderKind,
@@ -153,46 +127,6 @@ export const listChatConnectors = (
     requestId,
     connectorsFor,
     ...(appSessionId ? { appSessionId } : {}),
-  });
-};
-/** Every skill the harnesses can load, where `listSkills` is a composer's own harness. */
-export const listEverySkill = (requestId: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.list', requestId, skills: true, ...(cwd ? { cwd } : {}) });
-};
-export const switchSkill = (
-  requestId: string,
-  change: { skillName: string; harnesses: ProviderKind[]; enabled: boolean },
-  cwd?: string,
-) => {
-  bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
-};
-/** Copies the skill in this folder to the one every harness can share. */
-export const shareSkill = (
-  requestId: string,
-  copy: { skillPath: string; copyId: string },
-  cwd?: string,
-) => {
-  bridge.send({ type: 'mcp.add', requestId, ...copy, ...(cwd ? { cwd } : {}) });
-};
-export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });
-};
-export const connectService = (requestId: string, connector: ConnectorInput) => {
-  bridge.send({ type: 'mcp.add', requestId, connector });
-};
-export const disconnectService = (requestId: string, serverName: string) => {
-  bridge.send({ type: 'mcp.remove', requestId, serverName, owner: 'connector' });
-};
-export const signInToConnector = (requestId: string, serverName: string) => {
-  bridge.send({ type: 'mcp.authenticate', requestId, serverName, owner: 'connector' });
-};
-export const cancelConnectorSignIn = (requestId: string, serverName: string) => {
-  bridge.send({
-    type: 'mcp.authenticate',
-    requestId,
-    serverName,
-    owner: 'connector',
-    cancel: true,
   });
 };
 export const listFactoryDefaults = () => {

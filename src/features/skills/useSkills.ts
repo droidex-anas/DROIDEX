@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProviderKind, SkillCatalog, SkillCopy } from '@droidex/protocol';
 
 import { bridge } from '../../lib/bridge';
-import { listEverySkill, shareSkill, switchSkill } from '../../lib/commands';
+import { listEverySkill, shareSkill, switchSkill } from './client';
 import { pushToast } from '../../lib/toast';
 import { SHARED_FOLDER } from './skillList';
 

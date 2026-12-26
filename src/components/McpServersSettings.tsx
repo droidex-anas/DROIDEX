@@ -18,7 +18,7 @@ import {
   listEveryMcpServer,
   removeMcpServer,
   switchMcpServers,
-} from '../lib/commands';
+} from '../features/mcp-servers/client';
 import { AddMcpServerDialog } from './McpServerForm';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
