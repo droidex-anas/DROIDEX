@@ -36,7 +36,8 @@ async function loadMermaid(scheme: ColorScheme): Promise<Mermaid> {
   if (mermaidScheme !== scheme) {
     mermaid.initialize({
       startOnLoad: false,
-      securityLevel: 'loose',
+      // Agents write these diagrams, so a link in one must not run script.
+      securityLevel: 'strict',
       theme: scheme === 'dark' ? 'dark' : 'neutral',
       themeVariables: {
         fontFamily: 'ui-sans-serif, system-ui, sans-serif',
