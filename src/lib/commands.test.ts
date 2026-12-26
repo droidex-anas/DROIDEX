@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { bridge } from './bridge';
 import {
   exportSessionMarkdown,
-  removeUnusedTemporaryWorktree,
   sendToSession,
   setBackgroundWork,
   setHistoryIndexingIdle,
   settleNeedsYou,
   withdrawSteer,
 } from './commands';
+import { removeUnusedTemporaryWorktree } from './worktreeCommands';
 import { resetRuntimeHealthForTests, setTransportHealth } from './runtimeHealth';
 import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 

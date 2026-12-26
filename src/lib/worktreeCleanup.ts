@@ -1,5 +1,5 @@
 import { temporaryWorktreeCandidates, type TemporaryWorktreeCandidate } from './worktreeSettings';
-import { removeUnusedTemporaryWorktree } from './commands';
+import { removeUnusedTemporaryWorktree } from './worktreeCommands';
 import { getGitWorktreeCleanupSafety, getGitWorktrees, isWorktreeInUse } from './git';
 
 // Re-read the Git-owned shape at deletion time: a user may have attached a

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { RefreshCw, Worktree } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
+import { reanchorSessionsForWorktreeRemoval } from '../lib/worktreeCommands';
 import {
   getGitBranches,
   getGitDiffStat,

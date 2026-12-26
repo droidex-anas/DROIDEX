@@ -257,9 +257,9 @@ test('[R1] Renderer command round trip', async () => {
     interruptVisibleSession,
     loadChildHistory,
     openChild,
-    reanchorSessionsForWorktreeRemoval,
     updateChildSettings,
   } = await import('./commands.js');
+  const { reanchorSessionsForWorktreeRemoval } = await import('./worktreeCommands.js');
   const { bridge } = await import('./bridge.js');
   const seen: ServerEvent[] = [];
   const unsubscribe = bridge.subscribe((event) => seen.push(event));

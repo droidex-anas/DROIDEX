@@ -11,7 +11,7 @@ import { activeSessionCwds } from '../../lib/sessions';
 import { selectedChats } from '../../features/tabs/tabStrip';
 import { utilityTerminalCwds } from '../../lib/utilityPanel';
 import { toast } from '../../lib/toast';
-import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
+import { reanchorSessionsForWorktreeRemoval } from '../../lib/worktreeCommands';
 import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
 import { PickedMark } from '../ui/PickedMark';
