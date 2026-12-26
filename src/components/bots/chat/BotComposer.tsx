@@ -6,7 +6,9 @@ import { bot } from '../../../features/bot/bot';
 import { markdownToPlainText } from '../../../lib/markdownText';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
+import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import { Button } from '../../ui/Button';
+import { isTextEntry } from '../../ui/openingFocus';
 import { reactBot } from '../botReactions';
 import { nameOf } from '../botView';
 import { attempt, settle } from './act';
@@ -64,9 +66,13 @@ export function BotComposer({
       : [];
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
+  // A touch screen raises its keyboard only for a tap, so there the field
+  // takes focus only from a field that has one.
+  const { touch } = useViewportLayout();
   useEffect(() => {
-    if (met && ready) field.current?.focus();
-  }, [met, ready]);
+    const active = document.activeElement;
+    if (met && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();
+  }, [met, ready, touch]);
   useBotEscape(cancelReply, answering !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
@@ -96,6 +102,7 @@ export function BotComposer({
       layout="position"
       layoutDependency={besidePanel}
       transition={SPRING.panel}
+      data-keyboard-motion="avoid"
       className="bot-measure shrink-0 pb-4"
     >
       {isHeld(snapshot) || holdsPage ? (

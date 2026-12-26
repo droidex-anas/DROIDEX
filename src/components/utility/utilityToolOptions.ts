@@ -18,15 +18,41 @@ interface UtilityToolOption {
   // Left out where no icon says it clearly: the word alone names the tool.
   icon?: IconComponent;
   shortcut?: string;
+  /** One line under the label in the phone's tool list; picker tools only. */
+  description?: string;
 }
 
 export const UTILITY_TOOL_OPTIONS: Record<UtilityTool, UtilityToolOption> = {
-  review: { label: 'Review', icon: Changes, shortcut: '⌘⇧R' },
-  terminal: { label: 'Terminal', icon: SquareTerminal, shortcut: '⌃`' },
-  browser: { label: 'Browser', icon: Browser, shortcut: '⌘⇧B' },
-  files: { label: 'Files', icon: Files, shortcut: '⌘⇧E' },
+  review: {
+    label: 'Review',
+    icon: Changes,
+    shortcut: '⌘⇧R',
+    description: 'See what changed in the workspace',
+  },
+  terminal: {
+    label: 'Terminal',
+    icon: SquareTerminal,
+    shortcut: '⌃`',
+    description: 'Run commands in the workspace',
+  },
+  browser: {
+    label: 'Browser',
+    icon: Browser,
+    shortcut: '⌘⇧B',
+    description: 'Preview a page beside the chat',
+  },
+  files: {
+    label: 'Files',
+    icon: Files,
+    shortcut: '⌘⇧E',
+    description: 'Browse and read the workspace files',
+  },
   // A blank one from the picker; a doc in a chat opens its own tab.
-  document: { label: 'New doc', icon: FileText },
+  document: {
+    label: 'New doc',
+    icon: FileText,
+    description: 'Write a page and keep it in the Library',
+  },
   // Opened from an agent row.
   agents: { label: 'Subagents' },
   // Opened by an artifact card's Open or the design entry point: Canvas belongs
@@ -44,4 +70,25 @@ export const UTILITY_TOOL_OPTIONS: Record<UtilityTool, UtilityToolOption> = {
 };
 
 /** What the picker offers in every chat. The other tools open from what they show. */
-export const PICKER_TOOLS: UtilityTool[] = ['review', 'terminal', 'browser', 'files', 'document'];
+const PICKER_TOOLS: UtilityTool[] = ['review', 'terminal', 'browser', 'files', 'document'];
+
+/** Where the pane runs: a phone-width layout, and a Remote client rather than the laptop. */
+interface ToolHost {
+  phone: boolean;
+  remote: boolean;
+}
+
+// A phone has no terminal and no Canvas, by product decision, and neither a
+// phone nor a Remote browser has the laptop window's native webview.
+const NOT_ON_PHONE: ReadonlySet<UtilityTool> = new Set(['terminal', 'browser', 'canvas']);
+
+/** Whether the tool can open, or show an open tab, on this host. */
+export function toolAvailable(tool: UtilityTool, host: ToolHost): boolean {
+  if (host.phone && NOT_ON_PHONE.has(tool)) return false;
+  return !(host.remote && tool === 'browser');
+}
+
+/** The tools the picker offers on this host. */
+export function pickerTools(host: ToolHost): UtilityTool[] {
+  return PICKER_TOOLS.filter((tool) => toolAvailable(tool, host));
+}

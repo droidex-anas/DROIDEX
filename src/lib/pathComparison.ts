@@ -45,5 +45,6 @@ export function isPathInside(
   if (!root || !path) return false;
   const base = comparablePath(root);
   const target = comparablePath(path);
-  return target === base || target.startsWith(`${base}/`);
+  // The root of a disk already ends in its slash.
+  return target === base || target.startsWith(base.endsWith('/') ? base : `${base}/`);
 }

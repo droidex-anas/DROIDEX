@@ -22,6 +22,28 @@ test('usage worker does not start for construction or close before first demand'
   assert.equal(created, 0);
 });
 
+test('starting the usage worker boots it ahead of any request', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'droidex-usage-worker-start-'));
+  const client = new UsageWorkerClient({
+    workerData: {
+      databasePath: join(directory, 'usage.sqlite'),
+      roots: [],
+      openCodeRoots: [],
+      droidSettingsRoots: [],
+      timeZone: 'UTC',
+    },
+  });
+  try {
+    assert.equal(client.started, false);
+    client.start();
+    assert.equal(client.started, true);
+    assert.equal((await readySnapshot(client)).totals.events, 0);
+  } finally {
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('usage worker owns the ledger and returns an empty snapshot', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-usage-worker-'));
   const client = new UsageWorkerClient({

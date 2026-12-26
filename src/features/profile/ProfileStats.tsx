@@ -1,99 +1,43 @@
-import { motion } from 'framer-motion';
-import { Flame } from '@droidex/icons';
-import type { ReactNode } from 'react';
-import { hasReportedTokens } from '../../../packages/remote/src';
-import type { ProfileUsageSnapshot } from './profileShare';
-import { tokenGap } from './usageGap';
-import { useCountUp } from './useCountUp';
-import { TRANSITION } from '../../lib/motion';
+import { Card } from '../../components/ui/Card';
+import { cn } from '../../components/ui/cn';
 
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-
-function dayCount(count: number) {
-  return `${String(count)} ${count === 1 ? 'day' : 'days'}`;
-}
-
-export function StatsSkeleton() {
-  return (
-    <div
-      role="status"
-      aria-label="Reading your local activity"
-      className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4"
-    >
-      {[0, 1, 2, 3].map((block) => (
-        <div
-          key={block}
-          className="h-16 animate-pulse rounded-lg bg-elevated/60"
-          style={{ animationDelay: `${String(block * 90)}ms` }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function Stat({
-  raw,
-  format,
-  label,
-  index,
-  prefix,
-  icon,
+/** Five all-time numbers in one strip, a skeleton in place of each still unknown. */
+export function ProfileStats({
+  stats,
 }: {
-  raw: number | null;
-  format: (value: number) => string;
-  label: string;
-  index: number;
-  prefix?: string;
-  icon?: ReactNode;
+  stats: readonly { label: string; value: string | null }[];
 }) {
-  const value = useCountUp(raw ?? 0);
   return (
-    <motion.div
-      className="rounded-lg bg-elevated/60 px-4 py-3"
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ ...TRANSITION.move, delay: 0.1 + index * 0.05 }}
+    <Card
+      as="section"
+      aria-label="All-time usage"
+      aria-busy={stats.some(({ value }) => value === null)}
+      className="py-5 phone:px-2"
     >
-      <div className="flex items-center gap-2 text-heading tabular-nums text-primary">
-        {prefix && <span className="font-normal text-muted">{prefix}</span>}
-        {raw === null ? 'Unknown' : format(value)}
-        {icon}
-      </div>
-      <div className="mt-0.5 text-caption text-muted">{label}</div>
-    </motion.div>
-  );
-}
-
-export function HeroStats({ usage, color }: { usage: ProfileUsageSnapshot; color: string }) {
-  const minimum = tokenGap(usage).isMaterial;
-  const measuredTokens = hasReportedTokens(usage);
-  return (
-    <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <Stat
-        index={0}
-        raw={measuredTokens ? usage.lifetimeTokens : null}
-        format={(v) => compact.format(v)}
-        prefix={measuredTokens && minimum ? '≥' : undefined}
-        label={measuredTokens && minimum ? 'Measured tokens' : 'Lifetime tokens'}
-      />
-      <Stat
-        index={1}
-        raw={usage.sessions}
-        format={(v) => v.toLocaleString()}
-        label="DROIDEX sessions"
-      />
-      <Stat
-        index={2}
-        raw={usage.currentStreak}
-        format={dayCount}
-        label="Current streak"
-        icon={
-          usage.currentStreak > 0 ? (
-            <Flame className="size-icon-md" aria-hidden="true" style={{ color }} />
-          ) : undefined
-        }
-      />
-      <Stat index={3} raw={usage.longestStreak} format={dayCount} label="Longest streak" />
-    </div>
+      <dl className="grid grid-cols-5 phone:grid-cols-2 phone:gap-y-4">
+        {stats.map(({ label, value }, index) => (
+          <div
+            key={label}
+            className={cn(
+              'flex min-w-0 flex-col-reverse items-center gap-1 px-1 text-center',
+              // The first over two pairs, so five stats fill a phone's rows without a gap.
+              index === 0 && 'phone:col-span-2',
+            )}
+          >
+            <dt className="max-w-full truncate text-caption text-muted">{label}</dt>
+            <dd className="flex max-w-full items-center text-heading tabular-nums text-primary">
+              {value !== null ? (
+                <span className="truncate">{value}</span>
+              ) : (
+                <span className="invisible">0</span>
+              )}
+              {value === null && (
+                <span aria-hidden="true" className="skeleton-block h-3 w-14 rounded-full" />
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
   );
 }

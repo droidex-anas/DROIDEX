@@ -19,6 +19,7 @@ import {
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import { UltracodeSwitch } from './UltracodeSwitch';
 import { ultracodeBlockedReason } from '../lib/ultracode';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown, SettingRow } from './settingsKit';
 import { Card } from './ui/Card';
@@ -89,6 +90,8 @@ function HarnessModelRow({
   const reasoning = efforts.length > 0 ? draftEffortFor(model, saved.reasoning) : undefined;
 
   const unavailable = providerUnavailableReason(status);
+  // A phone has no room beside the label: both pickers drop under it, full width.
+  const { phone } = useViewportLayout();
 
   const modelOptions = [
     {
@@ -142,7 +145,7 @@ function HarnessModelRow({
               value={modelId ?? DEFAULT_VALUE}
               options={modelOptions}
               placeholder={saved.modelId ?? 'Default'}
-              width="w-56"
+              width={phone ? 'w-full' : 'w-56'}
               onChange={selectModel}
             />
             {efforts.length > 0 ? (
@@ -155,7 +158,7 @@ function HarnessModelRow({
               />
             ) : (
               // Keeps the model column aligned across harnesses.
-              <div className="w-36" aria-hidden />
+              <div className="w-36 phone:hidden" aria-hidden />
             )}
           </div>
         )}

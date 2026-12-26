@@ -6,6 +6,7 @@ import { Tooltip } from './ui/Tooltip';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 import { TRANSITION } from '../lib/motion';
+import { useLongPress } from '../hooks/useLongPress';
 
 const MENU_WIDTH = 200;
 
@@ -72,6 +73,9 @@ export function SidebarWorkspaceRow({
     setMenuPoint(null);
   }, []);
   const reorderable = dragControls !== undefined && onMove !== undefined;
+  const longPress = useLongPress((point) => {
+    setMenuPoint({ x: point.clientX, y: point.clientY });
+  });
 
   return (
     <div>
@@ -80,12 +84,9 @@ export function SidebarWorkspaceRow({
           ref={rowButtonRef}
           type="button"
           onClick={onToggle}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            setMenuPoint({ x: event.clientX, y: event.clientY });
-          }}
+          {...longPress}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md text-left"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md text-left active:bg-raised-hover"
         >
           <WorkspaceFolderIcon open={open} reorderable={reorderable} />
           <Tooltip label={name} className="min-w-0 flex-1">
@@ -142,7 +143,7 @@ export function SidebarWorkspaceRow({
             type="button"
             onClick={onNewChat}
             aria-label={`New chat in ${name}`}
-            className="-m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted/0 transition-colors focus-visible:text-primary group-hover:text-muted hover:text-primary"
+            className="touch-target -m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors can-hover:text-muted/0 focus-visible:text-primary group-hover:text-muted hover:text-primary"
           >
             <SquarePen className="size-icon-md" />
           </button>

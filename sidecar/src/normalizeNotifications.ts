@@ -69,6 +69,11 @@ export function classifyNotification(
   if (skillActivation) return { kind: 'text', text: skillActivation.message };
   // The primary turn stream already emits tool calls from these messages.
   if (role === 'primary' && raw.type === 'create_message') return undefined;
+  // The SDK conversion retypes this tally as `token_usage_update` and drops
+  // `lastCallTokenUsage`, which would make normalize read the cumulative
+  // lifetime totals as the current context window. Forward the raw shape so
+  // the meter only ever counts the last call.
+  if (raw.type === 'session_token_usage_changed') return { kind: 'stream', messages: [raw] };
   const converted = convertNotificationToStreamMessage(raw);
   return { kind: 'stream', messages: notificationMessages(converted) };
 }

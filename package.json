@@ -82,9 +82,12 @@
     "format:check": "prettier --check .",
     "preview": "vite preview",
     "remote:dev": "vite --config remote-web/vite.config.ts",
+    "remote:preview": "node remote-web/preview.mjs",
+    "remote:deploy": "npx --yes vercel@69 deploy --prod --local-config remote-web/vercel.json",
     "remote:typecheck": "tsc -p remote-web/tsconfig.json",
     "remote:build": "npm run remote:typecheck && vite build --config remote-web/vite.config.ts",
-    "relay:typecheck": "tsc -p relay/tsconfig.json --noEmit"
+    "relay:typecheck": "tsc -p relay/tsconfig.json --noEmit",
+    "relay:deploy": "npx --yes wrangler@4 deploy --config relay/wrangler.jsonc"
   },
   "dependencies": {
     "@napi-rs/canvas": "1.0.2",

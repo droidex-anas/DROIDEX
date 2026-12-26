@@ -11,7 +11,6 @@ import { SHORTCUT_DEFINITIONS } from './shortcuts';
 export type SettingsTab =
   | 'General'
   | 'Setup & updates'
-  | 'Profile'
   | 'Personalisation'
   | 'Remote'
   | 'Appearance'
@@ -44,16 +43,6 @@ const SHORTCUT_KEYWORDS = ['hotkeys', 'keymap', 'bindings', 'shortcuts', 'cmd'];
 
 /** Indexed settings content for every tab, plus each tab's name and common aliases. */
 const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
-  e('Profile', 'Profile and usage', [
-    'username',
-    'name',
-    'tokens',
-    'activity',
-    'heatmap',
-    'harness',
-    'models',
-    'share',
-  ]),
   e('Personalisation', 'Personalisation & memory', [
     'personalisation',
     'personalization',
@@ -312,7 +301,6 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   ),
 
   // ── Tab names and common aliases ─────────────────────────────────────────
-  e('Profile', 'Profile', ['account', 'user', 'avatar', 'identity']),
   e('Computer use', 'Computer use', [
     'macos permissions',
     'accessibility',

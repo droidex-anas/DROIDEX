@@ -9,7 +9,11 @@ import {
   readDroidSettingsDirectoryPage,
   safeDroidSettingsDirectory,
 } from './DroidSettingsDirectory.js';
-import { ingestDroidSettingsFile, type DroidSettingsFileResult } from './DroidSettingsFile.js';
+import {
+  ingestDroidSettingsFile,
+  type DroidSettingsFileResult,
+  type DroidSettingsStore,
+} from './DroidSettingsFile.js';
 import type { OpaqueUsageCursor, OpaqueUsageSourceStore } from './UsageSourceContract.js';
 
 const DISCOVERY_ADAPTER = 'droid-settings-discovery';
@@ -25,7 +29,7 @@ const RETRY_BASE_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 60_000;
 
 export interface DroidSettingsIngestOptions {
-  store: OpaqueUsageSourceStore;
+  store: DroidSettingsStore;
   roots?: readonly string[];
   homeDir?: string;
   maxFilesPerReconcile?: number;

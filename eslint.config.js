@@ -194,7 +194,7 @@ export default tseslint.config(
   },
 
   {
-    files: ['packages/icons/**/*.mjs'],
+    files: ['packages/icons/**/*.mjs', 'remote-web/*.mjs'],
     languageOptions: { globals: globals.node },
   },
 

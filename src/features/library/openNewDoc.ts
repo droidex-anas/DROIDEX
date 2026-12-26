@@ -6,7 +6,7 @@ import { projectOfChat } from '../projects/projectOfChat';
 import { openDocTab } from './docTab';
 import { createLibraryArtifact } from './libraryClient';
 
-let creating = false;
+const creatingBeside = new Set<string>();
 
 /** Starts a blank Library doc in a tab beside a chat, filed in the chat's project. */
 export async function openNewDoc(
@@ -15,8 +15,8 @@ export async function openNewDoc(
   cwd: string,
 ): Promise<void> {
   // A double click asks for one doc, not two.
-  if (creating) return;
-  creating = true;
+  if (creatingBeside.has(appSessionId)) return;
+  creatingBeside.add(appSessionId);
   try {
     const project = projectOfChat(readProjects().projects, appSessionId, cwd);
     const doc = await createLibraryArtifact({
@@ -29,6 +29,6 @@ export async function openNewDoc(
   } catch (cause) {
     toast.error(cause instanceof Error ? cause.message : 'Could not create the doc.');
   } finally {
-    creating = false;
+    creatingBeside.delete(appSessionId);
   }
 }

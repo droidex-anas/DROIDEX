@@ -8,6 +8,7 @@ import { usePreloadedNeighbours, type ViewerPages } from '../media/viewerChrome'
 import { FloatingBar } from '../ui/FloatingBar';
 import { PreviewProblem } from './PreviewStatus';
 import { StageAction, StagePager, StageZoom } from './stageControls';
+import './imageStage.css';
 
 /**
  * A picture in a pane: fitted to it, with zoom, pan, copy and save on the bar

@@ -10,6 +10,7 @@ import {
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { activeProduct } from '../features/tabs/tabStrip';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { isEmbedded } from '../lib/embed';
 import { formatChord } from '../lib/shortcuts';
 import type { UtilityTool } from '../lib/utilityPanel';
@@ -25,13 +26,17 @@ export interface PaletteCommand {
 export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): PaletteCommand[] {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
-  const hasActiveSession = useStoreSelector((current) => current.activeAppSessionId !== null);
+  const chatShown = useStoreSelector(
+    (current) => current.activeAppSessionId !== null && current.mainView === 'session',
+  );
   const shortcutBindings = useStoreSelector((current) => current.shortcutBindings);
+  const { phone } = useViewportLayout();
 
   return useMemo(() => {
-    // An embedded app has no tabs, and a terminal needs a session.
+    // An embedded app has no tabs, and a terminal or a doc opens beside a chat. A phone
+    // shows one tab and has no terminal.
     const commands: PaletteCommand[] = [];
-    if (!isEmbedded()) {
+    if (!isEmbedded() && !phone) {
       commands.push({
         label: 'New Tab',
         icon: SquarePen,
@@ -41,7 +46,7 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
         },
       });
     }
-    if (hasActiveSession) {
+    if (chatShown && !phone) {
       commands.push({
         label: 'New Terminal',
         icon: SquareTerminal,
@@ -50,6 +55,8 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
           onOpenTool('terminal');
         },
       });
+    }
+    if (chatShown) {
       commands.push({
         label: 'New Doc',
         icon: FileText,
@@ -94,7 +101,7 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
       },
     );
     return commands;
-  }, [dispatch, store, hasActiveSession, shortcutBindings, onOpenTool]);
+  }, [dispatch, store, chatShown, shortcutBindings, onOpenTool, phone]);
 }
 
 // Shorter than this, a query is as likely the start of a chat's title.

@@ -17,7 +17,7 @@ export const ROW_LAYER =
  *  they hold more than `Row` does: a tint on hover, a full step when selected. */
 export function rowFill(active: boolean): string {
   return `${ROW_LAYER} before:transition-colors ${
-    active ? 'before:bg-active' : 'hover:before:bg-raised-hover'
+    active ? 'before:bg-active' : 'hover:before:bg-raised-hover active:before:bg-raised-hover'
   }`;
 }
 
@@ -88,7 +88,8 @@ export function Row({
       {trailing}
     </>
   );
-  const layout = 'flex min-h-control-md w-full items-center gap-2.5 rounded-md px-3 text-left';
+  const layout =
+    'flex min-h-control-md w-full phone:min-h-control-touch items-center gap-2.5 rounded-md px-3 text-left';
   if (!onClick) {
     return (
       <div {...rest} className={cn(layout, className)}>

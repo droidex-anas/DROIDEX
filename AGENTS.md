@@ -58,7 +58,14 @@ ad-hoc UI, use design tokens and the sizes in `rules.md` rather than raw values,
 and check both light and dark in the running app for visual work.
 
 Controls must work, be keyboard-accessible, and represent loading, empty, and
-error states. Large lists mount only what is visible; measure real render cost
+error states.
+
+The phone (Remote) renders these same screens. Build and check for desktop; do
+not open, screenshot or test a phone unless the task is about it.
+`tests/integration/phone.spec.ts` checks phone layouts in CI, and each release
+deploys the phone app by itself.
+
+Large lists mount only what is visible; measure real render cost
 before shipping list-shaped changes.
 
 ## Tests and verification

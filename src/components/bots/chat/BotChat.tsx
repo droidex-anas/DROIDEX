@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, type PointerEvent, type ReactNode } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
@@ -38,16 +38,33 @@ function open() {
 }
 
 /** The bot's chat, filling the main pane: you text it like a person. */
-export default function BotChat() {
+export default function BotChat({ phoneNav }: { phoneNav?: ReactNode }) {
   const snapshot = useBot((state) => state.snapshot);
   const failure = useBot(({ status, error }) => (status === 'error' ? error : null));
 
   useEffect(open, []);
 
-  return snapshot ? (
-    <Conversation snapshot={snapshot} />
-  ) : (
-    <NotHereYet failure={failure} onRetry={open} />
+  return (
+    <div className="relative min-h-0 min-w-0 flex-1 phone:pt-safe">
+      {snapshot ? (
+        <Conversation snapshot={snapshot} />
+      ) : (
+        <NotHereYet failure={failure} onRetry={open} />
+      )}
+      {phoneNav && <PhoneNav>{phoneNav}</PhoneNav>}
+    </div>
+  );
+}
+
+/** The phone's way out, over the chat and its welcome but never over the open panel. */
+function PhoneNav({ children }: { children: ReactNode }) {
+  const { met } = useBotStatus();
+  const { panel } = useBotUi();
+  if (met && panel.open) return null;
+  return (
+    <div className="absolute left-0 top-0 z-40 pt-safe">
+      <div className="window-strip flex items-center gap-2 px-2">{children}</div>
+    </div>
   );
 }
 
@@ -163,8 +180,12 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
 /** Below this the chat gets too thin beside the panel, so the panel goes over it. */
 const CHAT_MIN_PX = 440;
 
-/** As wide as DROIDEX's context panel; what there is to read or watch takes about half. */
+/**
+ * As wide as DROIDEX's context panel; what there is to read or watch takes about
+ * half. On a phone it takes the whole width, 0 being a chat not laid out yet.
+ */
 function panelWidthFor(page: PanelPage, width: number): number {
+  if (width > 0 && width < CHAT_MIN_PX) return width;
   if (page.kind === 'about') return 312;
   if (page.kind === 'job') return 400;
   return Math.round(Math.min(720, Math.max(400, width * 0.52)));

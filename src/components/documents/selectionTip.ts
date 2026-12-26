@@ -17,7 +17,12 @@ function middleOfSelection(view: EditorView, width: number) {
   const oneLine = start && end && end.top < start.bottom;
   const middle = oneLine ? (start.left + end.right) / 2 : (page.left + page.right) / 2;
   const left = middle - width / 2;
-  return { left, right: left, top: start?.top ?? page.top, bottom: end?.bottom ?? page.bottom };
+  return {
+    left,
+    right: left + width,
+    top: start?.top ?? page.top,
+    bottom: end?.bottom ?? page.bottom,
+  };
 }
 
 /**

@@ -1,3 +1,5 @@
+import type { SendLimits } from './tunnel';
+
 export * from './crypto';
 export * from './profile';
 export * from './totp';
@@ -7,7 +9,14 @@ export * from './usage';
 export const MAX_RELAY_FRAME_BYTES = 65_536;
 
 export type RelayMessage =
-  | { type: 'relay-ready'; peerId: string; challenge: string; laptopOnline: boolean }
+  | {
+      type: 'relay-ready';
+      peerId: string;
+      challenge: string;
+      laptopOnline: boolean;
+      /** What an approved browser may send. Older relays leave it out. */
+      limits?: SendLimits;
+    }
   | { type: 'host-auth'; publicKey: JsonWebKey; signature: string }
   | { type: 'host-ready' }
   | { type: 'authorize-peer'; peerId: string }

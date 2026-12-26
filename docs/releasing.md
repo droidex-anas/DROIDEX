@@ -234,7 +234,31 @@ The permanent website download links are:
 
 Those URLs do not change between versions.
 
-## 4. Manual recovery path
+## 4. The phone app
+
+The phone runs the desktop's own interface in a browser, so there is no second
+app to build. `.github/workflows/deploy-remote.yml` ships it:
+
+| What | When it deploys | By hand |
+| --- | --- | --- |
+| Browser client | A release was published, from the same commit | `npm run remote:deploy` |
+| Relay | A change to `relay/` or `packages/remote/` reached `main` | `npm run relay:deploy` |
+
+The client goes with releases rather than every merge because it must speak the
+bridge version of the laptops it connects to. To send an interface fix to phones
+between releases, run the workflow by hand (**Actions → Deploy Remote**, target
+`client`); that is safe as long as `BRIDGE_PROTOCOL_VERSION` has not changed since
+the last release.
+
+Set it up once: create the GitHub environment `remote-production`, limited to
+`main`, with the secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (the
+`droidex-remote` project) and `CLOUDFLARE_API_TOKEN`. Until then the workflow
+builds, warns about the missing secret and deploys nothing.
+
+`tests/integration/phone.spec.ts` opens the main screens at phone sizes on every
+pull request, so a desktop change that breaks the phone fails CI.
+
+## 5. Manual recovery path
 
 Use this only if the tag workflow cannot run and the release owner has approved
 a manual publication. Build and pass the unsigned preflight first, then create
@@ -314,7 +338,7 @@ for asset in \
 done
 ```
 
-## 5. Prove the update works
+## 6. Prove the update works
 
 Release work is not complete until the public files work end to end:
 
