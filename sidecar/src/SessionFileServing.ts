@@ -6,6 +6,8 @@ import type { SessionFileWatcher, SessionFileWatcherOptions } from './sessionFil
 import { errMsg } from './errors.js';
 
 interface SessionFileServingHistory {
+  /** Goes up when a chat changes. Without one, every reconcile may have changed a chat. */
+  readonly revision?: number;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
 }
@@ -38,6 +40,7 @@ export class SessionFileServing {
   private watchers: SessionFileWatcher[] = [];
   private lastListOptions?: SessionListFilterOptions;
   private lastEmittedListKey?: string;
+  private listedRevision?: number;
 
   constructor(private readonly dependencies: SessionFileServingDependencies) {}
 
@@ -116,15 +119,21 @@ export class SessionFileServing {
     return undefined;
   }
 
+  private listPage(options?: SessionListFilterOptions) {
+    this.listedRevision = this.dependencies.history.revision;
+    return this.dependencies.listSummaries(options);
+  }
+
   private emit(options?: SessionListFilterOptions): void {
-    const page = this.dependencies.listSummaries(options);
+    const page = this.listPage(options);
     const key = JSON.stringify(page);
     this.dependencies.emitList(page);
     this.lastEmittedListKey = key;
   }
 
   private emitChangedList(options?: SessionListFilterOptions): void {
-    const page = this.dependencies.listSummaries(options);
+    if (this.dependencies.isShutdownStarted()) return;
+    const page = this.listPage(options);
     const key = JSON.stringify(page);
     if (key === this.lastEmittedListKey) return;
     this.dependencies.emitList(page);
@@ -150,7 +159,13 @@ export class SessionFileServing {
               this.rememberBootChanges(changes);
               return;
             }
-            const reconcile = this.queueReconcile(() => this.reconcileExternal(changes));
+            const reconcile = this.queueReconcile(async () => {
+              await this.reconcileFiles(changes);
+              // A working subagent keeps writing its own file, which lists no chat.
+              const { revision } = this.dependencies.history;
+              if (revision === undefined || revision !== this.listedRevision)
+                this.emitChangedList(this.lastListOptions);
+            });
             void reconcile.catch((error: unknown) => {
               this.markCacheStale();
               console.error(`Session file cache reconcile failed: ${errMsg(error)}`);
@@ -216,6 +231,11 @@ export class SessionFileServing {
   }
 
   private async reconcileExternal(changes: SessionFileChange[] | null): Promise<void> {
+    await this.reconcileFiles(changes);
+    this.emitChangedList(this.lastListOptions);
+  }
+
+  private async reconcileFiles(changes: SessionFileChange[] | null): Promise<void> {
     if (this.dependencies.isShutdownStarted()) return;
     if (changes) await this.dependencies.history.reconcileSessionFilePaths(changes);
     else await this.dependencies.history.reconcileSessionFiles();
@@ -224,6 +244,5 @@ export class SessionFileServing {
       changes?.map(({ providerSessionId }) => providerSessionId),
     );
     this.dependencies.onFilesReconciled?.(changes);
-    this.emitChangedList(this.lastListOptions);
   }
 }

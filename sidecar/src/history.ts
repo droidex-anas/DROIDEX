@@ -277,6 +277,10 @@ export class HistoryIndex {
     return rows.sort((a, b) => b.summary.updatedAt - a.summary.updatedAt);
   }
 
+  changedChats(result: SessionFileReconciliation): number {
+    return this.sessionFiles.changedChats(result);
+  }
+
   applySessionFileReconciliation(result: SessionFileReconciliation): boolean {
     if (!this.sessionFiles.applyReconciliation(result)) return false;
     updateSessionIndex(result, this.sessionFiles);
