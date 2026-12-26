@@ -26,7 +26,7 @@ import { RemoteBridgeSocket, RemoteTerminalChannel } from './remoteChannels';
 const DEFAULT_RELAY_URL = 'wss://droidex-relay.mdanas7869292.workers.dev';
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 const HEARTBEAT_MS = 30_000;
-const SILENCE_LIMIT_MS = 65_000;
+const MAX_UNANSWERED_PINGS = 2;
 // How often a phone in use checks that its line to the relay is alive, and how
 // long an answer may take behind a large frame on a slow network.
 const LINE_CHECK_MS = 10_000;
@@ -75,8 +75,8 @@ export class RemoteConnection {
   private disposed = false;
   private nextId = 1;
   private lastReceivedAt = 0;
-  /** The relay answers for itself, so only a forwarded frame shows the laptop is there. */
-  private laptopHeardAt = 0;
+  /** Pings to the laptop since its last frame. The relay's own answers say nothing about it. */
+  private unansweredPings = 0;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private heartbeat: ReturnType<typeof setInterval> | undefined;
   private lineCheck: ReturnType<typeof setInterval> | undefined;
@@ -237,6 +237,7 @@ export class RemoteConnection {
     link.socket.send('ping');
     clearTimeout(this.lineTimer);
     this.lineTimer = setTimeout(() => {
+      this.lineTimer = undefined;
       if (this.link === link && this.lastReceivedAt === heardAt) this.retry();
     }, patienceMs);
   }
@@ -285,6 +286,13 @@ export class RemoteConnection {
         this.setStatus({ kind: 'offline' });
         if (socket.readyState === WebSocket.CONNECTING) socket.close();
       }, HANDSHAKE_TIMEOUT_MS);
+      socket.onopen = () => {
+        if (this.link !== link) return;
+        this.lineCheck = setInterval(() => {
+          // A check already running may be the quicker one made on waking.
+          if (this.lineTimer === undefined) this.checkLine(LINE_PATIENCE_MS);
+        }, LINE_CHECK_MS);
+      };
       let incoming = Promise.resolve();
       socket.onmessage = (event: MessageEvent<unknown>) => {
         const data = event.data;
@@ -342,7 +350,7 @@ export class RemoteConnection {
       return;
     }
     if (message.type !== 'forward') throw new Error('Invalid relay response.');
-    this.laptopHeardAt = Date.now();
+    this.unansweredPings = 0;
     if (typeof message.deliveryId === 'number')
       link.socket.send(JSON.stringify({ type: 'received', deliveryId: message.deliveryId }));
     if (!link.channel) {
@@ -454,13 +462,13 @@ export class RemoteConnection {
     }
     clearInterval(this.heartbeat);
     this.heartbeat = setInterval(() => {
-      if (Date.now() - this.laptopHeardAt > SILENCE_LIMIT_MS) this.link?.socket.close();
-      else this.send({ type: 'ping' });
+      if (this.unansweredPings === MAX_UNANSWERED_PINGS) {
+        this.link?.socket.close();
+        return;
+      }
+      this.unansweredPings++;
+      this.send({ type: 'ping' });
     }, HEARTBEAT_MS);
-    clearInterval(this.lineCheck);
-    this.lineCheck = setInterval(() => {
-      this.checkLine(LINE_PATIENCE_MS);
-    }, LINE_CHECK_MS);
     this.setStatus({ kind: 'ready', pushPublicKey: message.pushPublicKey });
     for (const [socketId, params] of this.waitingBridges)
       this.send({ type: 'bridge.open', socketId, params });
@@ -519,6 +527,8 @@ export class RemoteConnection {
     clearInterval(this.heartbeat);
     clearInterval(this.lineCheck);
     clearTimeout(this.lineTimer);
+    this.lineTimer = undefined;
+    this.unansweredPings = 0;
     const link = this.link;
     this.link = null;
     link?.tunnel?.close();
