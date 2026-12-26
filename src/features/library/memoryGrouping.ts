@@ -96,30 +96,18 @@ export function buildMemorySearchIndex(memories: readonly MemoryEntry[]): Map<st
 export function groupBuiltMemories(
   memories: readonly MemoryEntry[],
   profile: LibraryUserProfile,
-  options?: {
-    includeRetired?: boolean;
-    query?: string;
-    searchIndex?: ReadonlyMap<string, string>;
+  options: {
+    includeRetired: boolean;
+    query: string;
+    searchIndex: ReadonlyMap<string, string>;
   },
 ): GroupedMemoryModel {
-  const includeRetired = options?.includeRetired ?? false;
-  const q = (options?.query ?? '').trim().toLowerCase();
-  const searchIndex = options?.searchIndex;
+  const { includeRetired, searchIndex } = options;
+  const q = options.query.trim().toLowerCase();
 
   const visible = memories.filter((item) => {
     if (item.status === 'retired' && !includeRetired) return false;
-    if (!q) return true;
-    if (searchIndex) return searchIndex.get(item.id)?.includes(q) ?? false;
-    return [
-      item.text,
-      item.whenCondition ?? '',
-      item.projectTitle ?? '',
-      item.workspaceLabel ?? '',
-      ...item.topics,
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(q);
+    return !q || (searchIndex.get(item.id)?.includes(q) ?? false);
   });
 
   const profileEntries: MemoryEntry[] = [];

@@ -129,56 +129,23 @@ export function LibraryView({
     ? (snapshotArtifact ?? (fallbackArtifact?.id === openArtifactId ? fallbackArtifact : null))
     : null;
 
-  const {
-    files,
-    changes,
-    localActiveFilesCount,
-    localArchivedFilesCount,
-    localActiveChangesCount,
-    localArchivedChangesCount,
-  } = useMemo(() => {
+  const { files, changes } = useMemo(() => {
     const files: ArtifactRecord[] = [];
     const changes: ArtifactRecord[] = [];
-    let localActiveFilesCount = 0;
-    let localArchivedFilesCount = 0;
-    let localActiveChangesCount = 0;
-    let localArchivedChangesCount = 0;
     for (const item of snapshot?.artifacts ?? []) {
-      if (item.kind === 'change') {
-        changes.push(item);
-        if (item.archived) localArchivedChangesCount += 1;
-        else localActiveChangesCount += 1;
-      } else {
-        files.push(item);
-        if (item.archived) localArchivedFilesCount += 1;
-        else localActiveFilesCount += 1;
-      }
+      (item.kind === 'change' ? changes : files).push(item);
     }
-    return {
-      files,
-      changes,
-      localActiveFilesCount,
-      localArchivedFilesCount,
-      localActiveChangesCount,
-      localArchivedChangesCount,
-    };
+    return { files, changes };
   }, [snapshot?.artifacts]);
 
-  const localActiveMemoryCount = useMemo(() => {
-    let count = 0;
-    for (const item of snapshot?.memories ?? []) {
-      if (item.status === 'active') count += 1;
-    }
-    return count;
-  }, [snapshot?.memories]);
-
-  const activeFilesCount = snapshot?.counts?.activeFiles ?? localActiveFilesCount;
-  const archivedFilesCount = snapshot?.counts?.archivedFiles ?? localArchivedFilesCount;
+  const counts = snapshot?.counts;
+  const activeFilesCount = counts?.activeFiles ?? 0;
+  const archivedFilesCount = counts?.archivedFiles ?? 0;
   const totalFilesCount = activeFilesCount + archivedFilesCount;
-  const activeChangesCount = snapshot?.counts?.activeChanges ?? localActiveChangesCount;
-  const archivedChangesCount = snapshot?.counts?.archivedChanges ?? localArchivedChangesCount;
+  const activeChangesCount = counts?.activeChanges ?? 0;
+  const archivedChangesCount = counts?.archivedChanges ?? 0;
   const totalChangesCount = activeChangesCount + archivedChangesCount;
-  const activeMemoryCount = snapshot?.counts?.activeMemories ?? localActiveMemoryCount;
+  const activeMemoryCount = counts?.activeMemories ?? 0;
 
   const sections: { value: LibraryTab; label: string; count: number }[] = [
     { value: 'artifacts', label: 'Artifacts', count: activeFilesCount },

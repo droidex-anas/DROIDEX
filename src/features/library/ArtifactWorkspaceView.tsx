@@ -1,7 +1,7 @@
 // Full-bleed workspace viewer/editor for any Library artifact.
 // Fills the Library page, or an ArtifactViewerDialog over a chat or a Project.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
 import {
   Picture,
   Archive,
@@ -32,6 +32,7 @@ import { canvasClient, reportPreview } from '../canvas/canvasClient';
 import { coverRevision, useCanvasCover } from '../canvas/canvasCovers';
 import { DesignPreview } from '../canvas/DesignPreview';
 import { useCanvases } from '../canvas/useCanvases';
+import { useFitScale } from '../canvas/systemDocument/useFitScale';
 import { useOpenCanvas } from '../canvas/useOpenCanvas';
 import { DocPageSkeleton } from '../../components/documents/DocPage';
 import { PreviewBusyChip, PreviewProblem } from '../../components/files/PreviewStatus';
@@ -505,21 +506,6 @@ function DesignFullStage({
   const { openCanvas, startCanvasChat } = useOpenCanvas();
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const [stageWidth, setStageWidth] = useState(0);
-
-  useLayoutEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const measure = () => {
-      setStageWidth(el.clientWidth);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
 
   const readArtifact = useCallback(
     (cId: string, designId: string, revisionId: string) =>
@@ -533,7 +519,7 @@ function DesignFullStage({
 
   const naturalWidth = Math.max(320, frame?.rect.width ?? 1280);
   const naturalHeight = Math.max(240, frame?.rect.height ?? 800);
-  const fitScale = stageWidth > 0 ? Math.min(1, stageWidth / naturalWidth) : 1;
+  const fitScale = useFitScale(stageRef, naturalWidth) || 1;
   const scaledHeight = Math.max(240, Math.round(naturalHeight * fitScale));
 
   const matchedBoard =
