@@ -151,35 +151,17 @@ export interface SessionTermination {
   readonly cleanExit: boolean;
 }
 
+const SESSION_TERMINATIONS = new Map<unknown, SessionTermination>([
+  ['session_process_exited', { message: 'Droid session process exited', cleanExit: false }],
+  ['session_inactivity', { message: 'Droid session timed out due to inactivity', cleanExit: true }],
+  ['session_closed', { message: 'Droid session closed', cleanExit: false }],
+]);
+
 export function sessionTermination(raw: Record<string, unknown>): SessionTermination | undefined {
-  switch (raw.type) {
-    case 'session_process_exited':
-      return {
-        message:
-          typeof raw.message === 'string' && raw.message.trim()
-            ? raw.message.trim()
-            : 'Droid session process exited',
-        cleanExit: false,
-      };
-    case 'session_inactivity':
-      return {
-        message:
-          typeof raw.message === 'string' && raw.message.trim()
-            ? raw.message.trim()
-            : 'Droid session timed out due to inactivity',
-        cleanExit: true,
-      };
-    case 'session_closed':
-      return {
-        message:
-          typeof raw.message === 'string' && raw.message.trim()
-            ? raw.message.trim()
-            : 'Droid session closed',
-        cleanExit: false,
-      };
-    default:
-      return undefined;
-  }
+  const termination = SESSION_TERMINATIONS.get(raw.type);
+  if (!termination) return undefined;
+  const message = typeof raw.message === 'string' ? raw.message.trim() : '';
+  return message ? { ...termination, message } : termination;
 }
 
 export function extractBackgroundProcessesSnapshot(
