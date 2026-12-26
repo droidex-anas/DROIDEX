@@ -1,17 +1,28 @@
-import { lazy, Suspense, useRef, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
 import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
+import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
 import { toast } from '../../../lib/toast';
 import { commitOwnedAttachments } from '../../composer/commitOwnedAttachments';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
 import { AddToMessage } from './AddToMessage';
-import { editDraft, restoreDraft, useAddFiles, useDraft, type Said } from './draft';
+import {
+  addPaste,
+  appendToDraft,
+  editDraft,
+  isBlank,
+  restoreDraft,
+  useAddFiles,
+  useDraft,
+  type Said,
+} from './draft';
 import { DraftFiles } from './MessageFiles';
+import { writeMessage } from './thread';
 
 const MessageEditor = lazy(() => import('./MessageEditor'));
-const NOTHING = { files: [], library: [] } satisfies Partial<Said>;
+const NOTHING = { pasted: [], files: [], library: [] } satisfies Partial<Said>;
 
 /**
  * Where you write to the bot, in its chat and beside a job: a plain rounded
@@ -21,15 +32,21 @@ export function MessageField({
   draftId,
   label,
   placeholder,
+  prediction,
+  onDismissPrediction,
   wordsAlone = false,
   above,
   field,
   onReady,
+  onOpenPaste,
   onSend,
 }: {
   draftId: string;
   label: string;
   placeholder: string;
+  /** What you might send next, in grey while the field is empty. Tab takes it, Escape drops it. */
+  prediction?: string;
+  onDismissPrediction?: () => void;
   /** Nothing goes along, so what you added waits for your next message. */
   wordsAlone?: boolean;
   /** What this goes with, over the words. */
@@ -37,36 +54,57 @@ export function MessageField({
   field: RefObject<ComposerHandle | null>;
   /** The field has loaded and can take the focus. */
   onReady?: () => void;
+  /** Opens something you pasted, where there is a better place than its own dialog. */
+  onOpenPaste?: (paste: ComposerDraftPastedText) => void;
   /** Whether it went. What didn't go comes back into the field. */
   onSend: (said: Said) => Promise<boolean>;
 }) {
   const draft = useDraft(draftId);
   const addFiles = useAddFiles(draftId);
   const frame = useRef<HTMLFormElement>(null);
-  const { files, library } = wordsAlone ? NOTHING : draft;
-  const empty = !draft.text.trim() && files.length + library.length === 0;
+  const { pasted, files, library } = wordsAlone ? NOTHING : draft;
+  const empty = isBlank({ text: draft.text, pasted, files, library });
 
   // Words the field did not see you type leave the caret before them.
   const caretToEnd = () => field.current?.select(Infinity);
 
+  // A text the app put here is yours to finish.
+  useEffect(() => {
+    if (draft.started === 0) return;
+    field.current?.select(Infinity);
+    field.current?.focus();
+  }, [draft.started, field]);
+
   const send = async () => {
     if (empty || draft.saving > 0) return;
     const text = draft.text.trim();
-    if (text.length > BOT_MESSAGE_LIMIT) {
+    const said = { text, pasted, files, library };
+    if (writeMessage(said).length > BOT_MESSAGE_LIMIT) {
       toast.error(`A message can be up to ${BOT_MESSAGE_LIMIT.toLocaleString()} characters.`);
       return;
     }
     editDraft(draftId, wordsAlone ? { text: '' } : { text: '', ...NOTHING });
-    if ((await commitOwnedAttachments([...files])) && (await onSend({ text, files, library })))
-      return;
+    if ((await commitOwnedAttachments([...files])) && (await onSend(said))) return;
     flushSync(() => {
-      restoreDraft(draftId, { text, files, library });
+      restoreDraft(draftId, said);
     });
     caretToEnd();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    const { key, shiftKey, metaKey, altKey, ctrlKey, isComposing } = event;
+    const modified = shiftKey || metaKey || altKey || ctrlKey || isComposing;
+    if (prediction && key === 'Tab' && !modified) {
+      event.preventDefault();
+      event.stopPropagation();
+      appendToDraft(draftId, prediction);
+      return;
+    }
+    if (prediction && key === 'Escape' && !modified) {
+      onDismissPrediction?.();
+      return;
+    }
+    if (key !== 'Enter' || shiftKey || isComposing) return;
     event.preventDefault();
     void send();
   };
@@ -81,7 +119,13 @@ export function MessageField({
       className="bot-field bg-elevated p-1.5"
     >
       {above}
-      <DraftFiles draftId={draftId} files={files} library={library} />
+      <DraftFiles
+        draftId={draftId}
+        pasted={pasted}
+        files={files}
+        library={library}
+        onOpenPaste={onOpenPaste}
+      />
       <div className="flex items-end gap-1">
         {!wordsAlone && <AddToMessage draftId={draftId} frame={frame} field={field} />}
         <div className="min-h-control-md min-w-0 flex-1">
@@ -97,6 +141,7 @@ export function MessageField({
               value={draft.text}
               ariaLabel={label}
               placeholder={placeholder}
+              prediction={prediction}
               onChange={(text) => {
                 editDraft(draftId, { text });
               }}
@@ -104,7 +149,10 @@ export function MessageField({
               onPasteFiles={(pasted) => {
                 if (!wordsAlone) addFiles(pasted);
               }}
-              onPasteLongText={(pasted) => field.current?.insert(pasted)}
+              onPasteLongText={(long) => {
+                if (wordsAlone) field.current?.insert(long);
+                else addPaste(draftId, long);
+              }}
               onReady={() => {
                 if (draft.text) caretToEnd();
                 onReady?.();

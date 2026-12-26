@@ -54,6 +54,8 @@ function pageNavigation(page: FocusedPage): Action {
       return { type: 'OPEN_PROJECT', projectId: page.projectId };
     case 'library':
       return { type: 'OPEN_LIBRARY' };
+    case 'profile':
+      return { type: 'OPEN_PROFILE' };
   }
 }
 

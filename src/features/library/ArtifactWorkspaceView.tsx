@@ -1,7 +1,7 @@
 // Full-bleed workspace viewer/editor for any Library artifact.
 // Fills the Library page, or an ArtifactViewerDialog over a chat or a Project.
 
-import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Picture,
   Archive,
@@ -53,15 +53,15 @@ import {
 } from './libraryFormat';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { DocStudioView } from './DocStudioView';
-import { reportFailure } from './reportFailure';
+import { reportFailure } from './useLibraryDoc';
 import { SheetStudioView } from './SheetStudioView';
 import { useLibraryObjectUrl } from './useLibrary';
 import { WorkbookPreview } from './WorkbookPreview';
 
 interface ArtifactWorkspaceViewProps {
   artifact: ArtifactRecord;
-  /** Given by a dialog that shows this over another view: asks to close, a sheet's unsaved edits first. */
-  closeRef?: Ref<() => void>;
+  /** Shown in a dialog over another view rather than as the Library's page. */
+  overView?: boolean;
   onBack: () => void;
   onUpdate: (patch: {
     id: string;
@@ -79,7 +79,7 @@ interface ArtifactWorkspaceViewProps {
 
 export function ArtifactWorkspaceView({
   artifact,
-  closeRef,
+  overView = false,
   onBack,
   onUpdate,
   onDelete,
@@ -163,7 +163,7 @@ export function ArtifactWorkspaceView({
         key={artifact.id}
         artifact={artifact}
         detail={currentDetail}
-        frame={closeRef ? 'dialog' : 'library'}
+        frame={overView ? 'dialog' : 'library'}
         onBack={onBack}
         onUpdate={onUpdate}
         onDelete={onDelete}
@@ -184,9 +184,9 @@ export function ArtifactWorkspaceView({
         key={artifact.id}
         artifact={artifact}
         detail={currentDetail}
-        closeRef={closeRef}
+        overView={overView}
         onBack={onBack}
-        onSave={onUpdate}
+        onUpdate={onUpdate}
         onDelete={onDelete}
         onAddToChat={onAddToChat}
         downloadUrl={downloadUrl}
@@ -199,7 +199,7 @@ export function ArtifactWorkspaceView({
       key={artifact.id}
       artifact={artifact}
       detail={currentDetail}
-      overView={closeRef !== undefined}
+      overView={overView}
       snapshot={snapshot}
       previewUrl={previewUrl}
       downloadUrl={downloadUrl}

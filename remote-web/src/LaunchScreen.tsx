@@ -1,7 +1,7 @@
 import { MotionConfig, motion } from 'framer-motion';
 import { Spinner } from '@droidex/icons';
 import { BrandMark } from '../../src/components/BrandMark';
-import { EASE_OUT } from './GateLayout';
+import { EASE_OUT } from '../../src/lib/motion';
 
 /**
  * What a browser shows while it reaches the laptop. A trusted browser usually

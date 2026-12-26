@@ -7,7 +7,9 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { askedBy, awaitsUser } from './decisions.js';
+import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
+import { briefOf } from './homeConversation.js';
+import { stillAhead } from './lineup.js';
 import { localTime, rhythmNote } from './reminders.js';
 import { childState, openDecisions } from './views.js';
 
@@ -17,20 +19,28 @@ const CHECKPOINT_STATE_CHARS = 16_000;
 const CHECKPOINT_ENTRY_CHARS = 4_000;
 /** How many commitments Home is reminded of on its turns. */
 const LISTED_WORK = 12;
+const NOBODY_WORKS =
+  'nobody works on it now. Take its next step, or finish it with item_finish if it is done';
 
 /**
  * The end of the conversation, oldest first, as far as it fits: what the user
- * said in full, and what Bot said unless `omitsBot`. The newest is kept even
+ * said in full, with the task it hands over until a commitment has that, and
+ * what Bot said unless `omitsBot`. The newest is kept even
  * when it alone does not fit.
  */
-function recentWords({ conversation }: BotRecord, omitsBot: boolean): string[] {
-  const words = conversation.flatMap((message) => {
+function recentWords(bot: BotRecord, omitsBot: boolean): string[] {
+  const taken = new Set(bot.commitments.map(({ sourceMessageId }) => sourceMessageId));
+  const words = bot.conversation.flatMap((message) => {
     if (message.kind === 'bot') return omitsBot ? [] : [`You: ${message.text}`];
     if (message.kind !== 'user') return [];
-    if (message.delivery === 'delivered') return [`User: ${message.text}`];
+    const brief = taken.has(message.id) ? undefined : briefOf(bot, message.id);
+    // Apart, since a long brief must not push out what the user said.
+    const withTask = (said: string) =>
+      brief === undefined ? [said] : [brief.slice(0, CHECKPOINT_ENTRY_CHARS), said];
+    if (message.delivery === 'delivered') return withTask(`User: ${message.text}`);
     // What is still queued goes to Home as its own input.
     return message.delivery === 'unknown'
-      ? [`User (you may never have read this): ${message.text}`]
+      ? withTask(`User (you may never have read this): ${message.text}`)
       : [];
   });
   const kept: string[] = [];
@@ -55,10 +65,13 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
     .filter(isOpenCommitment)
     .sort((left, right) => right.changedAt - left.changedAt);
   const withheld = new Set(
-    bot.intents.flatMap(({ child }) =>
-      child && !bot.delegation.workspaces.includes(child.workspaceGrant)
-        ? [child.commitmentId]
-        : [],
+    [
+      ...bot.intents.flatMap(({ child }) =>
+        child ? [{ ...child, workspace: child.workspaceGrant }] : [],
+      ),
+      ...bot.lineup.map(({ input }) => input),
+    ].flatMap(({ workspace, commitmentId }) =>
+      bot.delegation.workspaces.includes(workspace) ? [] : [commitmentId],
     ),
   );
   const openIds = new Set(open.map(({ commitmentId }) => commitmentId));
@@ -68,6 +81,7 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
       open.map((item) => commitmentEntry(item, withheld.has(item.commitmentId))),
     ],
     ['Children still assigned:', childEntries(bot, openIds)],
+    ['Children lined up:', linedUpEntries(bot, openIds)],
     [
       'Decisions waiting on the user:',
       bot.decisions
@@ -109,7 +123,8 @@ export function openWork(bot: BotRecord, isWorking: (chat: string) => boolean): 
     .sort((left, right) => left.commitmentId.localeCompare(right.commitmentId));
   const rows = listed.map((item) => {
     const movers = moversOf(bot, item.commitmentId, isWorking);
-    return `- ${item.commitmentId} "${item.title}" (${item.status}): ${movers.join('; ') || 'nothing is moving it'}`;
+    const still = item.status === 'paused' ? 'the user paused it' : NOBODY_WORKS;
+    return `- ${item.commitmentId} "${item.title}" (${item.status}): ${movers.join('; ') || still}`;
   });
   const left = open.length - rows.length;
   if (left > 0) rows.push(`- ${String(left)} more. Read them with item_list.`);
@@ -129,8 +144,21 @@ function moversOf(
       if (!child || !isOwn(child) || !isActiveChildIntent(intent)) return [];
       const { appSessionId: chat, kind, settings } = child;
       const state = childState(bot, intent, chat, isWorking);
-      return [`${kind} child ${chat} on ${settings.login.provider} is ${state}`];
+      // One that has said all it had to waits for nothing but Home.
+      if (state === 'idle') return [];
+      const forYou =
+        state === 'waiting' &&
+        !decisionsOf(bot, chat).some((decision) => awaitsUser(decision, bot.policyRevision));
+      return [
+        `${kind} child ${chat} on ${settings.login.provider} is ${state}${forYou ? ' for your answer' : ''}`,
+      ];
     }),
+    ...bot.lineup
+      .filter(({ input }) => isOwn(input))
+      .map(({ chat, input, after }) => {
+        const ahead = stillAhead(bot, after).join(' and ');
+        return `${input.kind} child ${chat} starts ${ahead ? `after ${ahead}` : 'next'}`;
+      }),
     ...bot.watches.flatMap((watch) => {
       if (watch.state !== 'active' || !isOwn(watch)) return [];
       if (watch.kind === 'time') return [`a reminder is due ${localTime(watch.at)}`];
@@ -181,6 +209,15 @@ function childEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
     return [
       `${assigned} on ${settings.login.provider} ${settings.modelId}, ${branch ? `branch ${branch}, ` : ''}workspace ${workspace.cwd}`,
     ];
+  });
+}
+
+function linedUpEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
+  return bot.lineup.flatMap(({ chat, input, after }) => {
+    const { commitmentId, kind, title, workspace } = input;
+    if (!openIds.has(commitmentId)) return [];
+    const named = bot.delegation.workspaces.includes(workspace) ? `, "${title}"` : '';
+    return [`- ${chat} for ${commitmentId}: ${kind}${named}, after ${after.join(' and ')}`];
   });
 }
 

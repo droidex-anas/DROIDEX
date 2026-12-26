@@ -32,7 +32,7 @@ type Step = 'connect' | 'link';
 const TOKEN_STEPS = [
   'Click Get Figma token below, then open the Security tab.',
   'Generate a personal access token with read access to file content.',
-  'Paste it below. It is saved in Settings › Secrets.',
+  'Paste it below. It is saved in Settings › Passwords & keys.',
 ];
 const PASTE_KEYS = PRIMARY_MODIFIER_LABEL === '⌘' ? '⌘V' : 'Ctrl+V';
 type Phase = 'idle' | 'importing';

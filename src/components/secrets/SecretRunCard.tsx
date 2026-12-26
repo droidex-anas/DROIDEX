@@ -1,13 +1,7 @@
-import { useState } from 'react';
 import type { SecretRun } from '@droidex/protocol';
-import { quoted, secretVault } from '../../lib/secrets';
-import { Approval, ApprovalAnswers, CommandBlock } from '../Approval';
-import { useVaultAction } from './useVaultAction';
-
-function listed(names: string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
+import { listed, quoted } from '../../lib/secrets';
+import { Approval, CommandBlock } from '../Approval';
+import { SecretApprovalAnswers } from './SecretApprovalAnswers';
 
 /**
  * The approval for one command that uses saved secrets. It shows the program
@@ -21,23 +15,10 @@ export function SecretRunCard({
   run: Omit<SecretRun, 'appSessionId'>;
   agent: string;
 }) {
-  const vault = secretVault();
-  const { busy, error, run: act } = useVaultAction<'run' | 'decline'>();
   const names = [
     ...run.secrets,
     ...(run.stdin && !run.secrets.includes(run.stdin) ? [run.stdin] : []),
   ];
-
-  // Answered: the card waits for the sidecar to retire it, with nothing left to press.
-  const [answered, setAnswered] = useState(false);
-  const settle = async (action: 'run' | 'decline') => {
-    const done = await act(action, () =>
-      action === 'run'
-        ? vault?.approveRun({ requestId: run.requestId })
-        : vault?.decline({ requestId: run.requestId }),
-    );
-    if (done) setAnswered(true);
-  };
 
   return (
     <Approval
@@ -66,31 +47,7 @@ export function SecretRunCard({
         program that disguises a secret some other way can still show it.
       </p>
 
-      {error && (
-        <p className="text-body text-danger" role="alert">
-          {error}
-        </p>
-      )}
-
-      {vault ? (
-        <ApprovalAnswers
-          busy={busy !== null || answered}
-          answers={[
-            {
-              label: 'Allow once',
-              means: 'Only this request.',
-              onPick: () => void settle('run'),
-            },
-            {
-              label: 'Deny',
-              means: `${agent} won't do this.`,
-              onPick: () => void settle('decline'),
-            },
-          ]}
-        />
-      ) : (
-        <p className="pb-1.5 text-body text-secondary">Answer this in DROIDEX on your Mac.</p>
-      )}
+      <SecretApprovalAnswers requestId={run.requestId} agent={agent} />
     </Approval>
   );
 }

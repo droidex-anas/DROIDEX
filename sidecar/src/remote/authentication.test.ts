@@ -68,4 +68,6 @@ test('five wrong pairing codes lock new pairing but not trusted devices', async 
     kind: 'trusted',
     device,
   });
+  // Each visit renews the trust, so regular use never asks for a code again.
+  assert.ok(device.expiresAt > Date.now() + (state.settings.trustDays - 1) * 86_400_000);
 });

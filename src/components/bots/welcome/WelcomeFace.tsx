@@ -35,7 +35,7 @@ export function WelcomeFace({
   onHome?: () => void;
 }) {
   const talking = useSpeaking(line);
-  const { size, top } = layout.face;
+  const { size, top, across } = layout.face;
   const face = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!arrives || !face.current || prefersReducedMotion()) return;
@@ -57,7 +57,12 @@ export function WelcomeFace({
     <div
       ref={face}
       className="bot-welcome-face"
-      style={{ top, left: `calc(50% - ${String(size / 2)}px)`, width: size, height: size }}
+      style={{
+        top,
+        left: `calc(${String(across * 100)}% - ${String(size / 2)}px)`,
+        width: size,
+        height: size,
+      }}
     >
       <motion.div layoutId={FACE_LAYOUT_ID} transition={FACE_FLIGHT}>
         <motion.div
@@ -80,7 +85,7 @@ export function WelcomeFace({
 }
 
 /** What it says, over its head, so nothing it says ever pulls the stage to one side. */
-export function WelcomeSpeech({ line, top }: { line: string; top: number }) {
+export function WelcomeSpeech({ line, top }: { line: string; top?: number }) {
   return (
     <div className="bot-welcome-speech" style={{ top }} aria-live="polite">
       <motion.p

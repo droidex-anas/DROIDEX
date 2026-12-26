@@ -51,6 +51,7 @@ const { createPowerTier } = require('./powerTier.cjs');
 const { createRootAccessRegistry } = require('./filesPathSecurity.cjs');
 const localImages = require('./localImages.cjs');
 const favicons = require('./favicons.cjs');
+const { createKeepAwake } = require('./keepAwake.cjs');
 const { createLinkPreviews } = require('./linkPreviews.cjs');
 const canvasPreview = require('./canvasPreview.cjs');
 const { createCanvasPreviewHosts } = require('./canvasPreviewHosts.cjs');
@@ -70,6 +71,8 @@ const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
 const { createAgentSecrets } = require('./agentSecrets.cjs');
 const { registerAgentSecretsIpc } = require('./agentSecretsIpc.cjs');
+const { createBrowserSignInImport } = require('./browserSignInImport.cjs');
+const { registerBrowserSignInsIpc } = require('./browserSignInsIpc.cjs');
 const { createMacPermissions, registerMacPermissionsIpc } = require('./macPermissions.cjs');
 const { createDesktopIpc } = require('./desktopIpc.cjs');
 const { createRemoteDesktop } = require('./remoteDesktop.cjs');
@@ -170,6 +173,7 @@ const agentSecrets = createAgentSecrets({
   notifyChanged: () => {
     if (isWindowUsable(getMainWindow())) getMainWindow().webContents.send('secrets-changed');
   },
+  browserLogins: () => nativeBrowserManager.logins,
 });
 const macPermissions = createMacPermissions({
   app,
@@ -179,6 +183,7 @@ const macPermissions = createMacPermissions({
   isSignedRelease: buildMetadata.isSignedRelease,
   logError: (message, error) => console.error('[permissions] %s:', message, error),
 });
+const keepAwakeForBot = createKeepAwake(powerSaveBlocker);
 const sidecarSupervisor = createSidecarSupervisor({
   initialEnvReady: loadLoginPath(),
   entryPath: sidecarEntry,
@@ -190,6 +195,10 @@ const sidecarSupervisor = createSidecarSupervisor({
   readFactoryApiKey: getApiKey,
   onUnexpectedExit: (error) => diagnostics.captureException(error, { process: 'sidecar' }),
   onMessage: (message, reply, runEnded) => {
+    if (message?.type === 'bot.keepAwake') {
+      keepAwakeForBot(message.isOn === true && !runEnded());
+      return;
+    }
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
@@ -198,6 +207,8 @@ const sidecarSupervisor = createSidecarSupervisor({
 const importCanvasImage = createCanvasImageImporter(nativeImage, sidecarSupervisor);
 const projectImageRequests = createProjectImageRequests(importCanvasImage, sidecarSupervisor);
 sidecarSupervisor.subscribe((status) => {
+  // Bot's work ends with its process, and the next one says when it starts again.
+  if (!status.processAlive) keepAwakeForBot(false);
   const mainWindow = getMainWindow();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('sidecar-status', status);
@@ -407,6 +418,14 @@ app.whenReady().then(async () => {
   });
   remoteAccess.registerIpc(desktopIpc);
   registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
+  void agentSecrets.startConnections();
+  registerBrowserSignInsIpc({
+    ipcMain,
+    assertRenderer: assertMainRenderer,
+    logins: nativeBrowserManager.logins,
+    profiles: nativeBrowserManager.profiles,
+    signInImport: createBrowserSignInImport({ cookieStore: nativeBrowserManager.cookieStore }),
+  });
   if (process.platform === 'darwin') {
     registerMacPermissionsIpc({ ipcMain, assertRenderer: assertMainRenderer, macPermissions });
     void macPermissions.removeOutdatedEntries();

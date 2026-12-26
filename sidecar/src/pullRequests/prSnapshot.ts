@@ -57,7 +57,6 @@ export const PENDING = new Set(['PENDING', 'EXPECTED']);
 export function readPullRequest(json: string) {
   const {
     headRefOid,
-    baseRefName,
     author,
     state,
     reviewDecision,
@@ -79,7 +78,6 @@ export function readPullRequest(json: string) {
     mergeable,
     counts,
     ...(headRefOid ? { headRefOid, author: author?.login } : {}),
-    ...(baseRefName ? { baseRefName } : {}),
   };
 }
 function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup']) {

@@ -11,19 +11,21 @@ import { OpensMark } from '../kit/BotCard';
 import { StatusIcon } from '../kit/status';
 import { showPage } from './botUi';
 import { JobPeek } from './JobPeek';
-import { isOver, standingOf, useJobDetail } from './jobs';
+import { isOver, standingOf } from './jobs';
 import { ShowEarlier } from './JobStory';
 import { MadeFile } from './MadeFile';
+import { SuggestedTasks } from './SuggestedTasks';
 
 const SHOWN_AT_FIRST = 8;
 
-/** What waits on you comes first, then what is going on, then what is behind it. */
-function groupOf(job: BotActivityRow): 'Needs you' | 'In progress' | 'Finished' {
+type Group = 'Needs you' | 'In progress' | 'Finished';
+
+function groupOf(job: BotActivityRow): Group {
   if (job.status === 'needs-user') return 'Needs you';
   return isOver(job) ? 'Finished' : 'In progress';
 }
 
-/** What the bot took on; a row opens everything about it. */
+/** What the bot took on: what waits on you, what is going on, what could come next and what is behind it. */
 export function ActivityTab({ snapshot }: { snapshot: BotSnapshot }) {
   const { activity } = snapshot;
   return (
@@ -36,27 +38,18 @@ export function ActivityTab({ snapshot }: { snapshot: BotSnapshot }) {
           description={`Work ${nameOf(snapshot)} does shows up here.`}
         />
       )}
-      {(['Needs you', 'In progress', 'Finished'] as const).map((group) => {
-        const its = activity.filter((job) => groupOf(job) === group);
-        return (
-          its.length > 0 && <JobGroup key={group} title={group} jobs={its} snapshot={snapshot} />
-        );
-      })}
+      <JobGroup title="Needs you" snapshot={snapshot} />
+      <JobGroup title="In progress" snapshot={snapshot} />
+      <SuggestedTasks />
+      <JobGroup title="Finished" snapshot={snapshot} />
     </div>
   );
 }
 
-function JobGroup({
-  title,
-  jobs,
-  snapshot,
-}: {
-  title: string;
-  /** Newest first. */
-  jobs: BotActivityRow[];
-  snapshot: BotSnapshot;
-}) {
+function JobGroup({ title, snapshot }: { title: Group; snapshot: BotSnapshot }) {
   const [all, setAll] = useState(false);
+  const jobs = snapshot.activity.filter((job) => groupOf(job) === title);
+  if (jobs.length === 0) return null;
   const earlier = jobs.length - SHOWN_AT_FIRST;
   return (
     <section aria-label={title}>
@@ -103,8 +96,7 @@ function OwnBrowser({ chat }: { chat: string | undefined }) {
 }
 
 function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot }) {
-  const detail = useJobDetail(job.commitmentId, job.status === 'running');
-  const status = standingOf(job, detail, snapshot);
+  const status = standingOf(job);
   const made = job.outputs.findLast((output) => output.kind === 'library');
   return (
     <li className="rounded-lg transition-colors duration-quick ease-out hover:bg-elevated">

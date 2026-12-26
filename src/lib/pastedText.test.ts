@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { splitPastedTexts, withPastedTexts } from './pastedText';
+import { isLongPaste, splitPastedTexts, withPastedTexts } from './pastedText';
+
+const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i}`).join('\n');
+
+test('a paste becomes a chip at 25 lines or 2,000 characters', () => {
+  assert.equal(isLongPaste(lines(24)), false);
+  assert.equal(isLongPaste(`${lines(24)}\n`), false);
+  assert.equal(isLongPaste(lines(25)), true);
+  assert.equal(isLongPaste('x'.repeat(1_999)), false);
+  assert.equal(isLongPaste('x'.repeat(2_000)), true);
+  assert.equal(isLongPaste('\n'.repeat(500)), false);
+});
 
 test('pasted texts come back word for word from the prompt they were sent in', () => {
   const pastes = [

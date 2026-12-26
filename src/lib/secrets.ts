@@ -1,4 +1,4 @@
-import type { SecretService, SecretStatus } from '@droidex/protocol';
+import type { SecretService } from '@droidex/protocol';
 import { desktopApi, isRemoteClient } from './desktop';
 import type { PendingSecret } from '../hooks/storeSessionInteractions';
 
@@ -11,34 +11,6 @@ export const SECRET_SERVICE_NOUN: Record<SecretService, string> = {
   factory: 'a Factory API key',
   figma: 'a Figma token',
   other: 'a secret',
-};
-
-export const SECRET_SERVICE_NAME: Record<SecretService, string> = {
-  github: 'GitHub',
-  openai: 'OpenAI',
-  anthropic: 'Anthropic',
-  npm: 'npm',
-  factory: 'Factory',
-  figma: 'Figma',
-  other: 'Other',
-};
-
-/** Where the user makes a secret of this service, opened from the paste card. */
-export const SECRET_SERVICE_TOKEN_PAGE: Partial<Record<SecretService, string>> = {
-  github: 'https://github.com/settings/personal-access-tokens/new',
-  openai: 'https://platform.openai.com/api-keys',
-  anthropic: 'https://platform.claude.com/settings/keys',
-  npm: 'https://docs.npmjs.com/creating-and-viewing-access-tokens',
-  factory: 'https://app.factory.ai/settings/api-keys',
-  // Personal access tokens are under Settings › Security.
-  figma: 'https://www.figma.com/settings',
-};
-
-export const SECRET_STATUS: Record<SecretStatus, { label: string; tone: 'danger' | 'neutral' }> = {
-  working: { label: 'Working', tone: 'neutral' },
-  expired: { label: 'Expired', tone: 'danger' },
-  invalid: { label: 'Not working', tone: 'danger' },
-  unchecked: { label: 'Not checked', tone: 'neutral' },
 };
 
 // Arguments are shown the way a shell would need them quoted, so what the
@@ -57,11 +29,29 @@ export function quoted(arg: string): string {
   return `'${visible.replaceAll("'", `'\\''`)}'`;
 }
 
+/** Names in a sentence: "A, B and C". */
+export function listed(names: string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** One line naming what a waiting secret card asks of the user, for lists and inboxes. */
 export function secretAsk(secret: PendingSecret): string {
-  return secret.kind === 'request'
-    ? `Needs ${SECRET_SERVICE_NOUN[secret.service]} · ${secret.reason}`
-    : `Run ${secret.argv.map(quoted).join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
+  switch (secret.kind) {
+    case 'request':
+      return `Needs ${SECRET_SERVICE_NOUN[secret.service]} · ${secret.reason}`;
+    case 'run':
+      return `Run ${secret.argv.map(quoted).join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
+    case 'connection':
+      return `Use ${secret.name} with ${secret.host}`;
+    case 'sign-in':
+      return `Sign in to ${new URL(secret.origin).host}`;
+  }
+}
+
+/** Whether the card asks for a yes to one step rather than for something to be typed. */
+export function isSecretApproval(card: { kind: PendingSecret['kind'] }): boolean {
+  return card.kind === 'run' || card.kind === 'connection';
 }
 
 /**

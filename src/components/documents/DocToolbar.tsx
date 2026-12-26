@@ -253,12 +253,10 @@ export function DocToolbar({
 /** The bar over selected text. */
 export function DocSelectionBar({ editorRef }: { editorRef: EditorRef }) {
   return (
-    <div className="pb-1.5">
-      <FloatingBar label="Format selection">
-        {[...INLINE, LINK].map((item) => (
-          <FormatButton key={item.action} item={item} editorRef={editorRef} />
-        ))}
-      </FloatingBar>
-    </div>
+    <FloatingBar label="Format selection">
+      {[...INLINE, LINK].map((item) => (
+        <FormatButton key={item.action} item={item} editorRef={editorRef} />
+      ))}
+    </FloatingBar>
   );
 }

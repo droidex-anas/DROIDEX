@@ -5,36 +5,87 @@
   /* Hover on a tone well: a step toward `active`, never a line. */
   --ob-hover: color-mix(in srgb, var(--active) 55%, transparent);
   --ob-well: color-mix(in srgb, var(--elevated) 45%, transparent);
+  display: flex;
 }
 
-/* The setup column on the left and the dot stage filling the rest. The column
-   keeps its width at every window size; the stage takes what is left. */
+/* Two panes at desk width: the content column on the left, the scene
+   filling the rest. Under 960px the scene steps back and the column centres
+   itself; on a phone it spans the window with the usual 16px edges. */
 .ob-column {
-  position: absolute;
-  top: 44px;
-  bottom: 0;
-  left: 88px;
   display: flex;
-  width: 440px;
+  width: 528px;
+  flex-shrink: 0;
+  flex-direction: column;
+  padding-left: 88px;
+}
+/* Ends where the column does, clear of the window's own controls. */
+.ob-top {
+  width: 528px;
+}
+.ob-column-inner {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
   flex-direction: column;
 }
 .ob-stage {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 520px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 12px 12px 12px 48px;
+}
+/* A tall pane instead of an announcement's 8 by 5 picture. */
+.ob-sky {
+  aspect-ratio: auto;
+}
+@media (max-width: 959px) {
+  .ob-top {
+    width: 100%;
+    padding-right: 12px;
+  }
+  .ob-column {
+    width: 100%;
+    padding: 0 24px;
+  }
+  .ob-column-inner {
+    margin: 0 auto;
+    max-width: 560px;
+  }
+  .ob-stage {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .ob-column {
+    padding: 0 16px;
+  }
 }
 
 /* A step scrolls when the window is short; the inset keeps focus rings and
-   pressed rows clear of the clipping edge, and the scroll padding keeps what
-   scrolls into view clear of the edge fades. */
+   pressed rows clear of the clipping edge. The footer lives inside the scroll
+   as a sticky bottom row, so it always shares the content's exact width —
+   gutter or no gutter, on every platform. */
 .ob-scroll {
+  display: flex;
   margin: 0 -6px;
-  padding: 0 6px;
+  padding-left: 6px;
+  padding-right: 6px;
+  flex-direction: column;
   overflow-y: auto;
   scroll-padding-block: 3rem;
   scrollbar-gutter: stable;
+}
+.ob-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  background: var(--bg);
+}
+/* Ghosts align by text: the Back button's label sits on the content edge, so
+   its box (pulled out by -ml-3) does not centre the label inside its min-width. */
+.ob-footer [data-back] {
+  justify-content: flex-start;
 }
 
 @keyframes ob-pop {
@@ -56,22 +107,9 @@
     stroke-dashoffset: 0;
   }
 }
-@keyframes ob-step-in {
-  from {
-    opacity: 0;
-    transform: translateX(calc(var(--ob-direction, 1) * 18px));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 
 .ob-pop {
   animation: ob-pop 240ms var(--ease-smooth-out) both;
-}
-.ob-step {
-  animation: ob-step-in 440ms var(--ease-smooth-out) both;
 }
 
 .ob-hero-mark {
@@ -101,83 +139,6 @@
   border-radius: 6px;
 }
 
-.ob-progress {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 0 -4px;
-  padding: 0;
-  list-style: none;
-}
-.ob-progress-step {
-  display: flex;
-  height: 28px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 4px;
-  border-radius: 9999px;
-  color: var(--text-quiet);
-  user-select: none;
-  transition:
-    background-color 150ms ease-out,
-    color 150ms ease-out;
-}
-.ob-progress-step:disabled {
-  cursor: default;
-}
-.ob-progress-dot {
-  display: flex;
-  width: 20px;
-  height: 20px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9999px;
-  background: var(--elevated);
-  color: var(--text-muted);
-  transition:
-    background-color 200ms ease-out,
-    color 200ms ease-out;
-}
-.ob-progress-step[data-state='current'] {
-  color: var(--text);
-}
-.ob-progress-step[data-state='current'] .ob-progress-dot {
-  background: var(--text);
-  color: var(--bg);
-}
-.ob-progress-step[data-state='done'] {
-  color: var(--text-muted);
-}
-.ob-progress-step[data-state='done'] .ob-progress-dot {
-  color: var(--text);
-}
-.ob-progress-dot .ob-tick path {
-  stroke-dasharray: 21;
-  animation: ob-draw 360ms var(--ease-smooth-out) 80ms both;
-}
-
-.ob-option {
-  display: flex;
-  width: 100%;
-  height: 64px;
-  align-items: center;
-  gap: 12px;
-  padding: 0 16px 0 14px;
-  border-radius: 12px;
-  background: var(--ob-well);
-  text-align: left;
-  user-select: none;
-  transition:
-    background-color 150ms ease-out,
-    transform 75ms ease-out;
-}
-.ob-option[aria-checked='true'] {
-  background: var(--elevated);
-}
-.ob-option:active {
-  transform: scale(0.99);
-}
-
 .ob-check {
   display: flex;
   width: 20px;
@@ -194,13 +155,13 @@
   opacity: 0;
   transition: opacity 100ms ease-out;
 }
-[aria-checked='true'] > .ob-check {
+[aria-checked='true'] .ob-check {
   background: var(--text);
 }
-[aria-checked='true'] > .ob-check > svg {
+[aria-checked='true'] .ob-check > svg {
   opacity: 1;
 }
-[aria-checked='true'] > .ob-check .ob-tick path {
+[aria-checked='true'] .ob-check .ob-tick path {
   stroke-dasharray: 21;
   animation: ob-draw 300ms var(--ease-smooth-out) both;
 }
@@ -213,31 +174,42 @@
 .ob-panel[data-open] {
   background: color-mix(in srgb, var(--elevated) 75%, transparent);
 }
-.ob-panel-head {
+
+/* An agent row: the main area toggles the pick, then the status glyph, the
+   expand action and the checkbox hold the right edge. */
+.ob-agent-row {
   display: flex;
-  width: 100%;
-  height: 60px;
+  min-height: 60px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 14px;
+}
+.ob-agent-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
   align-items: center;
   gap: 12px;
-  padding: 0 14px;
+  align-self: stretch;
   border-radius: 12px;
   text-align: left;
   user-select: none;
-  transition: background-color 150ms ease-out;
 }
-.ob-panel-head:disabled {
-  cursor: default;
+.ob-check-button {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
 }
 .ob-caret {
   flex-shrink: 0;
-  color: var(--text-muted);
   transition: transform 250ms var(--ease-smooth-out);
 }
-.ob-panel-head[aria-expanded='true'] .ob-caret {
+.ob-caret[data-open] {
   transform: rotate(180deg);
-}
-.ob-panel-head:disabled .ob-caret {
-  opacity: 0.4;
 }
 /* Inside an open panel, commands and logs sit a step below it rather than above. */
 .ob-panel .ob-inset {
@@ -309,18 +281,8 @@
 }
 
 @media (hover: hover) {
-  .ob-option:hover {
-    background: color-mix(in srgb, var(--elevated) 72%, transparent);
-  }
-  .ob-option[aria-checked='true']:hover {
-    background: color-mix(in srgb, var(--elevated) 70%, var(--active));
-  }
-  .ob-panel-head:not(:disabled):hover,
-  .ob-progress-step:not(:disabled):hover {
+  .ob-panel:not([data-open]):has(.ob-agent-main:hover) {
     background: var(--ob-hover);
-  }
-  .ob-progress-step:not(:disabled):hover {
-    color: var(--text-secondary);
   }
   .ob-segment:not(:disabled):not([aria-checked='true']):hover {
     color: var(--text-secondary);
@@ -328,8 +290,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ob-pop,
-  .ob-step {
+  .ob-pop {
     animation: none;
   }
   .ob-segment-pill,

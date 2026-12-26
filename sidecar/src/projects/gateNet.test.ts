@@ -4,12 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import {
-  classifyGatePrompt,
-  pullRequestMergeTarget,
-  type GateClassification,
-  type GatePrompt,
-} from './gateNet.js';
+import { classifyGatePrompt, type GateClassification, type GatePrompt } from './gateNet.js';
 
 const context = {
   worktree: '/tmp/wt',
@@ -99,6 +94,10 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'git branch -f topic HEAD',
     'git stash drop',
     'git worktree remove ../other',
+    // Git takes the end of another worktree's path for its name.
+    'git worktree remove --force other/app',
+    'git worktree remove ./"$OTHER"',
+    'git worktree list | cut -c1-9 | xargs git worktree remove --force',
     'git update-ref -d refs/heads/other',
   ]);
   commands('none', [
@@ -107,6 +106,7 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'git branch topic',
     'git stash pop',
     'git worktree list',
+    'git worktree remove --force ./scratch',
   ]);
   for (const branch of ['main', 'master', 'trunk']) {
     for (const command of [
@@ -114,6 +114,7 @@ test('pushes use destination refs, including multiple refs, not the source or a 
       'git push origin',
       'git push -u origin',
       'git push --force origin HEAD',
+      'git push origin @',
     ]) {
       check('merge-to-main', { command }, branch);
     }
@@ -622,45 +623,33 @@ test('a push or merge after checking out a default branch in the same command is
     'git -C . checkout -q master && git push',
     'git checkout -B main origin/main && git merge integration/bot && git push',
     'git checkout --track origin/main && git merge integration/bot',
+    // The switch away may not have worked, or did not last.
+    'git checkout main; git checkout -b integration/bot; git merge topic',
+    'git checkout main && git checkout -b integration/bot || git merge topic',
+    'git checkout main && git rev-parse integration/bot || git switch -c integration/bot && git merge topic',
+    'git checkout main && git switch topic || git switch integration/bot && git merge topic',
+    'for b in release/1.2 main; do git checkout $b && git merge topic; done',
+    'git checkout main && for b in $(git branch); do git switch $b && git merge topic; done',
+    // It restores a file, also one that is gone now.
+    'git checkout main && git checkout src/gone.ts && git commit -am x && git push',
+    'git checkout main && git checkout Makefile && git commit -am x && git push',
+    'git checkout main && cd "$(git rev-parse --show-toplevel)" && git checkout scripts/release && git merge topic',
+    '! git checkout main && ! git checkout -b integration/bot && git merge topic',
+    'git checkout main && git switch integration/bot && git switch - && git push origin HEAD',
+    'git checkout main && git switch integration/bot && git rebase topic main && git push origin HEAD',
+    'git checkout main && git checkout "$BRANCH" && git merge topic',
+    'git checkout main && git checkout -b integration/bot && git push origin integration/bot:main',
   ]);
   commands('none', [
+    'git checkout main && git checkout -b integration/bot && git merge topic && git push -u origin integration/bot',
+    'git checkout main && git pull --ff-only && git switch integration/bot &&\n git merge topic && git push origin HEAD',
+    'git checkout main && git checkout integration/bot && git merge topic && echo "$(git rev-parse HEAD)" && git push origin HEAD',
+    'git checkout main && git switch integration/bot || git switch -c integration/bot && git merge topic',
+    'git checkout main && git -C . checkout --no-track -b integration/bot origin/main && git -c core.editor=true merge topic && git push origin HEAD',
+    'git checkout main && git switch integration/bot && git stash pop && git rebase main && git push origin HEAD',
     'git checkout main && git pull --ff-only',
     'git checkout -b topic main && git push -u origin HEAD',
     'git checkout main -- file.ts && git push',
     'git checkout topic && git push',
   ]);
-});
-
-test('only a plain merge of a numbered pull request, with nothing gated after it, can skip the user', () => {
-  const branches: Record<string, string> = { '/repo': 'integration/bot', '/live': 'trunk' };
-  const target = (command: string) =>
-    pullRequestMergeTarget(command, { ...context, branchForDir: (dir) => branches[dir] });
-  for (const command of [
-    'gh pr merge 7 --squash',
-    'gh pr merge 7 --merge && gh pr view 7 --json state,mergeCommit,baseRefName',
-    'gh pr merge 7 --merge && git -C /repo fetch origin integration/bot && git -C /repo merge --ff-only origin/integration/bot',
-    'gh pr merge 7 --merge 2>&1 | tail -3; gh pr view 7 --json state,baseRefName',
-  ])
-    assert.equal(target(command), '7', command);
-  for (const command of [
-    'gh pr merge 7 --admin',
-    'gh pr merge 7 --squash>notes.md',
-    'gh pr merge 7 && git push origin main',
-    'gh pr merge 7 && git checkout main && git merge integration/bot && git push',
-    'gh pr merge 7; gh pr view 7\ngit push origin main',
-    'gh pr merge 7 && gh pr merge 8',
-    'gh pr merge 7 && git -C /live merge --ff-only origin/integration/bot',
-    'gh pr merge 7 && echo "$(git push origin main)"',
-    'gh pr merge 7 --repo other/repo',
-    'gh pr merge 7 --repo "a && b"',
-    'gh pr merge $(cat number) && gh pr view 7',
-    'gh pr merge 7 `cat flags`; gh pr view 7',
-    'gh pr merge 7 || gh pr view 7',
-    'gh pr merge 7 & gh pr view 7',
-    'gh pr merge 7 | tee notes.md',
-    'gh pr merge 7\ngh pr view 7',
-    'git status && gh pr merge 7',
-    'gh pr merge',
-  ])
-    assert.equal(target(command), undefined, command);
 });

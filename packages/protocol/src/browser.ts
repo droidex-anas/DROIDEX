@@ -174,6 +174,12 @@ interface BrowserNativeResultEnvelope {
   browserSessionId: string;
 }
 
+/** A site whose sign-in form is showing, and whether a login for it is saved. */
+export interface BrowserSignIn {
+  origin: string;
+  saved: boolean;
+}
+
 export type BrowserNativeOkResult = BrowserNativeResultEnvelope & {
   ok: true;
   snapshot?: BrowserNativeSnapshot;
@@ -190,6 +196,8 @@ export type BrowserNativeOkResult = BrowserNativeResultEnvelope & {
   matches?: number;
   /** For a scroll in a direction, whether anything moved. */
   scrolled?: boolean | undefined;
+  /** For fillCredentials, the site the user has not yet allowed a sign-in on: nothing was filled. */
+  signIn?: BrowserSignIn | undefined;
 };
 
 type BrowserNativeErrorResult = BrowserNativeResultEnvelope & {

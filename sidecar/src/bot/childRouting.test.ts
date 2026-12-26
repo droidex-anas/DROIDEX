@@ -9,7 +9,7 @@ import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { initWorktreeRepo } from '../testing/projectRuntimeFixture.js';
 import { BotService, DROID_CORE_POOL, loginKey } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
-import { noPrs, onlyLogins } from './childLaunchTestSupport.js';
+import { launched, noPrs, onlyLogins } from './childLaunchTestSupport.js';
 import { fakeHost } from './watchesTestSupport.js';
 
 async function fixture(t: TestContext) {
@@ -136,9 +136,8 @@ test('chat_start refuses an explicit model that conflicts with Customize for tha
   assert.equal(f.service.readRecord().intents.length, 0);
   assert.deepEqual(f.service.readRecord().admission.admittedAt, {});
   assert.equal(f.delivered.length, 0);
-  const launch = await launcher.start(
-    { ...f.input, route: { login: f.claude, modelId: 'opus' } },
-    requireCurrent,
+  const launch = await launched(
+    launcher.start({ ...f.input, route: { login: f.claude, modelId: 'opus' } }, requireCurrent),
   );
   assert.equal(launch.model, 'opus');
   assert.equal(launch.delivery, 'delivered');

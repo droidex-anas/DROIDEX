@@ -1,226 +1,295 @@
-import { useReducedMotion } from 'framer-motion';
-import { useMemo, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import {
   activityCalendar,
   dateFromDayKey,
-  dayKeyInTimeZone,
   heatFill,
   heatLevel,
+  type ActivityDay,
+  type CalendarDay,
 } from './activityCalendar';
-import type { ProfileUsageSnapshot } from './profileShare';
-import { tokenGap } from './usageGap';
-import { Card } from '../../components/ui/Card';
-import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { formatTokens } from './usageFormat';
 
 type Period = 'Daily' | 'Weekly' | 'Cumulative';
-const PERIOD_SEGMENTS = (['Daily', 'Weekly', 'Cumulative'] as const).map((value) => ({
+const PERIODS = (['Daily', 'Weekly', 'Cumulative'] as const).map((value) => ({
   value,
   label: value,
 }));
-const PERIOD_SUFFIX: Record<Period, string> = {
-  Daily: '',
-  Weekly: ' that week',
-  Cumulative: ' so far',
-};
-const WEEKS = 53;
-const DAY_LABELS = ['', 'Mon', '', 'Wed', '', 'Fri', ''];
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
-function unavailableDay(recorded: boolean) {
-  return recorded ? 'activity indexed; token count unavailable' : 'no indexed activity';
+const YEAR_WEEKS = 53;
+const CELL_PX = 10;
+// Cells at least this far apart; what is left of the width goes into the gaps.
+const MIN_PITCH_PX = 12;
+const MONTHS_PX = 24;
+const EMPTY_FILL = 'var(--elevated)';
+
+interface Week {
+  days: CalendarDay[];
+  tokens: number;
+  /** Every token up to the end of this week. */
+  cumulative: number;
 }
 
+function weeksOf(days: readonly CalendarDay[]): Week[] {
+  let cumulative = 0;
+  return Array.from({ length: days.length / 7 }, (_, index) => {
+    const week = days.slice(index * 7, index * 7 + 7);
+    const tokens = week.reduce((sum, day) => sum + day.tokens, 0);
+    cumulative += tokens;
+    return { days: week, tokens, cumulative };
+  });
+}
+
+function shortDate(date: Date): string {
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+/** The weeks that fit, newest last, spread edge to edge: the year on a page, half of it on a phone. */
+function useWeekColumns() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(YEAR_WEEKS * MIN_PITCH_PX);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      setWidth(element.clientWidth);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  const fit = Math.floor((width - CELL_PX) / MIN_PITCH_PX) + 1;
+  const weeks = Math.min(YEAR_WEEKS, Math.max(2, fit));
+  return { ref, weeks, pitch: (width - CELL_PX) / (weeks - 1) };
+}
+
+/** What the pointed day holds, over its cell and never past the map's edges. */
+function ActivityTip({ text, x, y, width }: { text: string; x: number; y: number; width: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [half, setHalf] = useState(0);
+  useLayoutEffect(() => {
+    setHalf((ref.current?.offsetWidth ?? 0) / 2);
+  }, [text]);
+  const left = Math.min(width - half, Math.max(half, x));
+  return (
+    <div
+      ref={ref}
+      aria-live="polite"
+      className="floating-layer pointer-events-none absolute left-0 top-0 z-10 w-max rounded-md bg-raised px-2 py-1 text-caption tabular-nums text-primary shadow-md transition-transform duration-quick ease-out motion-reduce:transition-none"
+      style={{ transform: `translate(${String(left - half)}px, calc(${String(y - 8)}px - 100%))` }}
+    >
+      {text}
+    </div>
+  );
+}
+
+export interface Activity {
+  days: readonly ActivityDay[];
+  /** Whether any agent said how many tokens it used. */
+  reported: boolean;
+}
+
+/**
+ * The year's tokens as a day map, or as weekly or running totals on the same
+ * columns. Without activity it stands empty at its full size, under `status`.
+ */
 export function ProfileActivity({
-  usage,
+  activity,
+  today,
   color,
-  tokensReported,
+  status,
 }: {
-  usage: ProfileUsageSnapshot;
+  activity: Activity | null;
+  /** The day the year ends on, as a day key. */
+  today: string;
   color: string;
-  tokensReported: boolean;
+  /** What to say while there are no tokens to describe. */
+  status: string;
 }) {
   const [period, setPeriod] = useState<Period>('Daily');
-  const [selected, setSelected] = useState('');
-  const [hovered, setHovered] = useState('');
-  const reduceMotion = useReducedMotion();
-  const recordedDays = useMemo(() => new Set(usage.days.map((day) => day.date)), [usage.days]);
-  const endDay = dayKeyInTimeZone(Date.now(), usage.timeZone);
-  const cells = useMemo(() => {
-    const days = activityCalendar(usage.days, dateFromDayKey(endDay), WEEKS);
-    let cumulative = 0;
-    let cumulativeComplete = true;
-    return days.map((day, index) => {
-      cumulative += day.tokens;
-      cumulativeComplete &&= day.tokensComplete;
-      const week = days.slice(index - (index % 7), index - (index % 7) + 7);
-      const totals: Record<Period, number> = {
-        Daily: day.tokens,
-        Weekly: week.reduce((sum, cell) => sum + cell.tokens, 0),
-        Cumulative: cumulative,
-      };
-      const exact: Record<Period, boolean> = {
-        Daily: day.tokensComplete,
-        Weekly: week.every((cell) => cell.tokensComplete),
-        Cumulative: cumulativeComplete,
-      };
-      return { ...day, totals, exact, recorded: recordedDays.has(day.key) };
-    });
-  }, [endDay, recordedDays, usage.days]);
-  const peak = Math.max(1, ...cells.map((cell) => cell.totals[period]));
-  const last = cells[cells.length - 1];
-  const minimum = (isExact: boolean) => (isExact ? '' : '≥ ');
-  // Hover previews a day in the readout; a click or keyboard focus selects it.
-  const focus = cells.find((cell) => cell.key === (hovered || selected));
-  const months = cells.filter((cell, index) => index % 7 === 0 && cell.date.getDate() <= 7);
-  const indexedDays = cells.filter((cell) => !cell.future && cell.recorded).length;
-  const isEmpty = tokensReported && last.totals.Cumulative === 0;
-  let summary = 'No token activity in the last year yet.';
-  if (!tokensReported) {
-    summary = `Token counts unavailable · ${indexedDays.toLocaleString()} indexed ${indexedDays === 1 ? 'day' : 'days'} in the last year`;
-  } else if (!isEmpty) {
-    const headlineExact = !tokenGap(usage).isMaterial;
-    summary = `${minimum(headlineExact)}${compact.format(last.totals.Cumulative)} tokens in the last year · peak day ${minimum(headlineExact)}${compact.format(usage.peakDayTokens)}`;
-  }
-  let focusSummary = `Tracking since ${dateFromDayKey(
-    dayKeyInTimeZone(usage.trackingSince, usage.timeZone),
-  ).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-  if (focus) {
-    const date = focus.date.toLocaleDateString(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
-    if (tokensReported) {
-      focusSummary = `${date} · ${minimum(focus.exact[period])}${compact.format(focus.totals[period])} tokens${PERIOD_SUFFIX[period]}${focus.exact[period] ? '' : ' (measured minimum)'}`;
-    } else {
-      focusSummary = `${date} · ${focus.recorded ? 'Activity indexed; token count unavailable' : 'No indexed activity'}`;
-    }
-  }
+  // The day under the pointer or the arrow keys, as an index into the shown days.
+  const [pointed, setPointed] = useState<number | null>(null);
+  const { ref, weeks, pitch } = useWeekColumns();
+  // Half pixels stay sharp on the screens this is seen on; anything finer blurs.
+  const at = (step: number) => Math.round(step * pitch * 2) / 2;
+  const mapHeight = at(6) + CELL_PX;
+  const readoutId = useId();
+  const reported = activity?.reported ?? false;
+  const year = useMemo(
+    () => weeksOf(activityCalendar(activity?.days ?? [], dateFromDayKey(today), YEAR_WEEKS)),
+    [activity?.days, today],
+  );
+  const shown = year.slice(-weeks);
+  const days = shown.flatMap((week) => week.days);
+  const lastDay = days.findLastIndex((day) => !day.future);
+  const recorded = new Set(activity?.days.map((day) => day.date));
+  const peakDay = Math.max(...days.map((day) => day.tokens));
+  const total = year[year.length - 1].cumulative;
+  const columnValue = (week: Week) => (period === 'Weekly' ? week.tokens : week.cumulative);
+  const peakColumn = Math.max(...shown.map(columnValue));
 
+  const describeDay = (day: CalendarDay) => {
+    if (reported) return `${formatTokens(day.tokens)} tokens on ${shortDate(day.date)}`;
+    return recorded.has(day.key)
+      ? `Active on ${shortDate(day.date)}, tokens not reported`
+      : `No activity on ${shortDate(day.date)}`;
+  };
+  const describe = (index: number) => {
+    const week = shown[Math.floor(index / 7)];
+    if (period === 'Daily') return describeDay(days[index]);
+    if (period === 'Weekly') {
+      return `${formatTokens(week.tokens)} tokens in the week of ${shortDate(week.days[0].date)}`;
+    }
+    const end = week.days.findLast((day) => !day.future) ?? week.days[0];
+    return `${formatTokens(week.cumulative)} tokens by ${shortDate(end.date)}`;
+  };
+  const summary = reported ? `${formatTokens(total)} tokens in the last year` : status;
+  const tip = activity && pointed !== null && pointed <= lastDay ? pointed : null;
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const week = period === 'Daily' ? 1 : 7;
+    const steps: Partial<Record<string, number>> = {
+      ArrowLeft: -7,
+      ArrowRight: 7,
+      ArrowUp: -week,
+      ArrowDown: week,
+      Home: -Infinity,
+      End: Infinity,
+    };
+    const step = steps[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    setPointed((from) => Math.min(lastDay, Math.max(0, (from ?? lastDay) + step)));
+  };
+
+  const width = at(weeks - 1) + CELL_PX;
+  const height = mapHeight + MONTHS_PX;
   return (
-    <Card as="section" padded aria-label="Token activity">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-body-strong text-primary">Activity</h3>
-          <p className="mt-0.5 text-caption tabular-nums text-muted">{summary}</p>
-        </div>
-        {tokensReported && (
+    <section aria-label="Token activity">
+      <SectionHeader
+        title="Activity"
+        action={
           <SegmentedControl
-            size="md"
-            label="Activity period"
-            options={PERIOD_SEGMENTS}
+            size="sm"
+            label="Token activity by"
+            options={PERIODS}
             value={period}
             onChange={setPeriod}
+            disabled={!reported}
+          />
+        }
+      />
+      <div ref={ref} className="relative mt-1">
+        {tip !== null && (
+          <ActivityTip
+            text={describe(tip)}
+            x={at(Math.floor(tip / 7)) + CELL_PX / 2}
+            y={period === 'Daily' ? at(tip % 7) : 0}
+            width={width}
           />
         )}
-      </div>
-
-      <div className="mt-5 overflow-x-auto pb-1">
-        <div className="flex gap-2" style={{ minWidth: 660 }}>
-          <div className="mt-5 grid shrink-0 grid-rows-7 gap-0.5 text-caption text-muted">
-            {DAY_LABELS.map((label, index) => (
-              <span key={index} className="flex items-center">
-                {label}
-              </span>
-            ))}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="relative mb-1.5 h-3.5 text-caption text-muted">
-              {months.map((cell) => (
-                <span
-                  key={cell.key}
-                  className="absolute"
-                  style={{ left: `${String((cells.indexOf(cell) / cells.length) * 100)}%` }}
-                >
-                  {cell.date.toLocaleDateString(undefined, { month: 'short' })}
-                </span>
-              ))}
-            </div>
-            <div
-              className="grid grid-flow-col grid-rows-7 gap-0.5"
-              onMouseLeave={() => {
-                setHovered('');
-              }}
-            >
-              {cells.map((cell, index) => {
-                const tokens = cell.totals[period];
-                const date = cell.date.toLocaleDateString(undefined, {
-                  month: 'long',
-                  day: 'numeric',
-                  year: 'numeric',
-                });
-                const label = tokensReported
-                  ? `${date}: ${minimum(cell.exact[period])}${tokens.toLocaleString()} tokens${PERIOD_SUFFIX[period]}`
-                  : `${date}: ${unavailableDay(cell.recorded)}`;
-                const isSelected = selected === cell.key;
-                let level = 0;
-                if (tokensReported) level = heatLevel(tokens, peak);
-                else if (cell.recorded) level = 2;
-                return (
-                  <button
-                    key={cell.key}
-                    disabled={cell.future}
-                    aria-label={label}
-                    aria-pressed={isSelected}
-                    title={label}
-                    onFocus={() => {
-                      setSelected(cell.key);
-                    }}
-                    onMouseEnter={() => {
-                      setHovered(cell.key);
-                    }}
-                    onClick={() => {
-                      setSelected(cell.key);
-                    }}
-                    className={`aspect-square rounded-xs transition-transform duration-150 ${
-                      cell.future ? 'invisible' : 'motion-safe:hover:scale-125'
-                    } ${isSelected ? 'relative z-10 scale-125 shadow-lg' : ''}`}
-                    style={{
-                      background: heatFill(level, color, 'var(--elevated)'),
-                      ...(reduceMotion
-                        ? {}
-                        : {
-                            // `backwards`: a held end frame would pin `transform` over the selected scale.
-                            animation: 'profile-cell-in 0.35s var(--ease-smooth-out) backwards',
-                            animationDelay: `${String(Math.min(Math.floor(index / 7) * 8, 420))}ms`,
-                          }),
-                    }}
+        <svg
+          role="img"
+          aria-label="Token activity map"
+          aria-describedby={readoutId}
+          tabIndex={activity ? 0 : -1}
+          width={width}
+          height={height}
+          viewBox={`0 0 ${String(width)} ${String(height)}`}
+          className="block touch-manipulation overflow-visible rounded-md"
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            setPointed(null);
+          }}
+          onPointerMove={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            const column = Math.floor((event.clientX - box.left) / pitch);
+            const row = Math.floor((event.clientY - box.top) / pitch);
+            const index = column * 7 + Math.min(6, Math.max(0, row));
+            setPointed(event.clientY - box.top <= mapHeight && index <= lastDay ? index : null);
+          }}
+          onPointerLeave={(event) => {
+            // A finger's tap leaves its day read out.
+            if (event.pointerType !== 'touch') setPointed(null);
+          }}
+        >
+          {period === 'Daily'
+            ? days.map((day, index) =>
+                day.future ? null : (
+                  <rect
+                    key={day.key}
+                    x={at(Math.floor(index / 7))}
+                    y={at(index % 7)}
+                    width={CELL_PX}
+                    height={CELL_PX}
+                    rx={2.5}
+                    fill={heatFill(
+                      reported ? heatLevel(day.tokens, peakDay) : recorded.has(day.key) ? 2 : 0,
+                      color,
+                      EMPTY_FILL,
+                    )}
+                    opacity={pointed === null || pointed === index ? 1 : 0.7}
+                    className="transition-opacity duration-quick"
                   />
+                ),
+              )
+            : shown.map((week, index) => {
+                const value = columnValue(week);
+                const barHeight = value > 0 ? Math.max(3, (value / peakColumn) * mapHeight) : 0;
+                const isPointed = pointed !== null && Math.floor(pointed / 7) === index;
+                return (
+                  <g key={week.days[0].key}>
+                    <rect
+                      x={at(index)}
+                      width={CELL_PX}
+                      height={mapHeight}
+                      rx={2.5}
+                      fill={EMPTY_FILL}
+                      opacity={0.6}
+                    />
+                    <rect
+                      x={at(index)}
+                      width={CELL_PX}
+                      rx={2.5}
+                      fill={color}
+                      opacity={pointed === null || isPointed ? 0.94 : 0.6}
+                      style={{ y: mapHeight - barHeight, height: barHeight }}
+                      className="transition-all duration-fast ease-smooth-out motion-reduce:transition-none"
+                    />
+                  </g>
                 );
               })}
-            </div>
-          </div>
-        </div>
+          {shown.map((week, index) => {
+            const first = week.days.find((day) => day.date.getDate() === 1);
+            // A name needs two columns, so the last column shows none.
+            if (!first || index > shown.length - 2) return null;
+            return (
+              <text
+                key={first.key}
+                x={at(index)}
+                y={mapHeight + 18}
+                fill="var(--text-muted)"
+                className="select-none text-caption"
+              >
+                {first.date.toLocaleDateString(undefined, { month: 'short' })}
+              </text>
+            );
+          })}
+        </svg>
       </div>
-
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-caption text-muted">
-        <p aria-live="polite" className="tabular-nums">
-          {focusSummary}
-        </p>
-        <div className="flex items-center gap-1" aria-hidden>
-          {tokensReported ? (
-            <>
-              Less
-              {[0, 1, 2, 3, 4].map((level) => (
-                <span
-                  key={level}
-                  className="mx-px size-2.5 rounded-xs"
-                  style={{ background: heatFill(level, color, 'var(--elevated)') }}
-                />
-              ))}
-              More
-            </>
-          ) : (
-            <>
-              <span
-                className="mx-px size-2.5 rounded-xs"
-                style={{ background: heatFill(2, color, 'var(--elevated)') }}
-              />
-              Indexed activity
-            </>
-          )}
-        </div>
-      </div>
-    </Card>
+      <p id={readoutId} className="mt-3 text-caption tabular-nums text-muted">
+        {summary}
+      </p>
+    </section>
   );
 }

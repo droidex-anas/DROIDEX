@@ -12,6 +12,7 @@ import type {
   BrowserNativeOkResult,
   BrowserNetworkEvent,
   BrowserViewport,
+  BrowserSignIn,
   BrowserViewportMode,
   DesignAnchor,
   DesignAnchorDetail,
@@ -117,6 +118,8 @@ export interface BrowserOutcome {
   text: string;
   /** For a scroll in a direction, whether anything moved. */
   scrolled?: boolean | undefined;
+  /** For a login to fill, the site the user has to be asked about first. */
+  signIn?: BrowserSignIn | undefined;
 }
 
 // The standard sizes an agent picks from; the renderer has the same ones for
@@ -640,7 +643,12 @@ export class BrowserSessionManager {
     this.assertCurrent(session);
     session.state = { ...session.state, ...result.snapshot };
     this.emitUpdated(session.state);
-    return { state: session.state, text: result.text, scrolled: result.scrolled };
+    return {
+      state: session.state,
+      text: result.text,
+      scrolled: result.scrolled,
+      signIn: result.signIn,
+    };
   }
 
   // A pick as the agent reads it: on the page, title and scroll it was made

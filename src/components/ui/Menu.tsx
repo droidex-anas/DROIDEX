@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useMergeRefs } from '@floating-ui/react';
 import { type IconComponent } from '@droidex/icons';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { cn } from './cn';
 import { Kbd } from './Kbd';
 import { isTypeaheadKey, navigationIndex, typeaheadIndex } from './menuKeys';
@@ -78,14 +79,17 @@ function MenuRoot({
   // Opening highlights the checked choice, or else the first item, so the
   // arrows start from where the user already is. Items that arrive after
   // opening (read asynchronously) get the same start while nothing is
-  // highlighted yet; the select blink also parks focus on the list.
-  useEffect(() => {
+  // highlighted yet; the select blink also parks focus on the list. Touch has
+  // no arrows to start, so nothing is highlighted before the finger lands.
+  const { touch } = useViewportLayout();
+  const focusOpeningItem = () => {
     const list = listRef.current;
-    if (!open || !list || document.activeElement !== list || blinkingRef.current) return;
+    if (!open || touch || !list || document.activeElement !== list || blinkingRef.current) return;
     const items = enabledItems(list);
     const checked = items.find((item) => item.getAttribute('aria-checked') === 'true');
     (checked ?? items.at(0))?.focus({ preventScroll: true });
-  }, [open, children]);
+  };
+  useEffect(focusOpeningItem, [open, touch, children]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
@@ -123,6 +127,13 @@ function MenuRoot({
         width={width}
         onClose={onClose}
         onKeyDown={handleKeyDown}
+        // The opening focus lands on the list itself whenever the panel mounts
+        // — in the commit the layer opens, or later in a lazy phone sheet —
+        // and a render after it is not guaranteed, so the move onto the
+        // opening item answers the focus itself rather than an effect's timing.
+        onFocus={(event) => {
+          if (event.target === listRef.current) focusOpeningItem();
+        }}
         className={cn('scrollbar-gutter-auto overflow-y-auto p-1.5', className)}
       >
         {children}
@@ -140,12 +151,13 @@ function enabledItems(list: HTMLElement | null): HTMLElement[] {
 export const ITEM_ROW = `flex min-h-control-md w-full select-none items-center gap-2 px-2 py-1.5 text-left text-body outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${ROW_LAYER}`;
 
 // The item highlight, by what moves it: keyboard focus in a menu, the active
-// option of a picker, or the pointer and keyboard focus on an action row.
+// option of a picker, or the pointer and keyboard focus on an action row. A
+// press shows it too, so a finger, which neither hovers nor focuses, sees it.
 export const ITEM_HIGHLIGHT = {
-  focus: 'focus:before:bg-raised-hover',
-  active: 'data-[highlighted]:before:bg-raised-hover',
+  focus: 'focus:before:bg-raised-hover active:before:bg-raised-hover',
+  active: 'data-[highlighted]:before:bg-raised-hover active:before:bg-raised-hover',
   pointer:
-    'hover:before:bg-raised-hover focus-visible:before:bg-raised-hover aria-expanded:before:bg-raised-hover',
+    'hover:before:bg-raised-hover active:before:bg-raised-hover focus-visible:before:bg-raised-hover aria-expanded:before:bg-raised-hover',
 };
 
 // The band of the window's tone that sets a footer, or a picker's search, apart.
@@ -153,7 +165,7 @@ export const BAND = 'bg-bg/40';
 
 const ITEM_TONE = {
   neutral: `text-primary ${ITEM_HIGHLIGHT.focus}`,
-  danger: 'text-danger focus:before:bg-danger-soft',
+  danger: 'text-danger focus:before:bg-danger-soft active:before:bg-danger-soft',
 };
 
 // An item's leading icon, its content and, for one choice of a set, the check
@@ -243,6 +255,8 @@ function MenuItem({
       }}
       onPointerMove={(event) => {
         onPointerMove?.(event);
+        // A finger scrolling the list is not pointing at what it crosses.
+        if (event.pointerType === 'touch') return;
         const item = itemRef.current;
         if (disabled || blinkingRef.current || item === document.activeElement) return;
         item?.focus({ preventScroll: true });
@@ -258,7 +272,8 @@ function MenuItem({
 
 // A trailing keyboard shortcut inside an item.
 function MenuShortcut({ className, ...rest }: HTMLAttributes<HTMLElement>) {
-  return <Kbd {...rest} className={cn('ml-auto', className)} />;
+  // A shortcut is a key to press; a touch device has none to show it to.
+  return <Kbd {...rest} className={cn('ml-auto hidden can-hover:inline', className)} />;
 }
 
 // Short trailing text inside an item: a count, a size, a time. Beside a
@@ -279,7 +294,8 @@ function MenuDescription({ className, ...rest }: HTMLAttributes<HTMLSpanElement>
 
 // An item's label with what it does beside it on the same line, aligned on
 // their baseline. The description gives way first: it truncates, and the label
-// only once the description has no room left.
+// only once the description has no room left. A phone sheet is too narrow to
+// share the line, so there the description sits under the label.
 function MenuText({
   description,
   className,
@@ -287,10 +303,18 @@ function MenuText({
   ...rest
 }: HTMLAttributes<HTMLSpanElement> & { description?: ReactNode }) {
   return (
-    <span {...rest} className={cn('flex min-w-0 flex-1 items-baseline gap-2', className)}>
-      <span className="min-w-0 truncate">{children}</span>
+    <span
+      {...rest}
+      className={cn(
+        'flex min-w-0 flex-1 items-baseline gap-2 phone:flex-col phone:items-start phone:gap-0',
+        className,
+      )}
+    >
+      <span className="min-w-0 truncate phone:w-full">{children}</span>
       {description && (
-        <span className="min-w-0 flex-1 truncate text-caption text-muted">{description}</span>
+        <span className="min-w-0 flex-1 truncate text-caption text-muted phone:w-full">
+          {description}
+        </span>
       )}
     </span>
   );

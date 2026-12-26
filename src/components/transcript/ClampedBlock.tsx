@@ -19,6 +19,7 @@ function ExpandButton({
       onClick={onClick}
       aria-expanded={expanded}
       aria-controls={controls}
+      className="touch-target"
     >
       {expanded ? 'Show less' : 'Show more'}
     </Button>

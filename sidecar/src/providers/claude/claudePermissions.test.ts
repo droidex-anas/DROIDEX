@@ -120,6 +120,51 @@ test('Claude Full access asks for Project worker PR comments, including during A
   assert.match(JSON.stringify(await hook('gh pr merge 2')), /"permissionDecision":"deny"/);
 });
 
+test('an approval of a Claude command names the folder the command starts in', async () => {
+  const approvals: ProviderApprovalRequest[] = [];
+  const { hooks, canUseTool } = sessionOptions(
+    {
+      appSessionId: 'chat',
+      executable: '/unused',
+      cwd: '/repo',
+      autonomy: 'off',
+      interactionMode: 'auto',
+      models: [],
+      mcpServers: {},
+      interactions: {
+        requestApproval: (approval) => {
+          approvals.push(approval);
+          return Promise.resolve('proceed_once');
+        },
+        requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
+        cancelPending: () => {},
+        isActive: () => true,
+      },
+    },
+    new AbortController(),
+    () => false,
+    () => undefined,
+    () => 'off',
+  );
+  const options = { signal: new AbortController().signal, toolUseID: 'use-1', requestId: 'r1' };
+  const input = { command: 'cd .. && git push origin HEAD' };
+  await hooks?.PreToolUse?.[0].hooks[0](
+    {
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Bash',
+      tool_input: input,
+      tool_use_id: options.toolUseID,
+      session_id: 'chat',
+      transcript_path: '/unused',
+      cwd: '/repo/sidecar',
+    },
+    options.toolUseID,
+    options,
+  );
+  await canUseTool?.('Bash', input, options);
+  assert.deepEqual(approvals[0]?.request.raw, { toolName: 'Bash', input, cwd: '/repo/sidecar' });
+});
+
 test('Auto is probed once, with one notice and default fallback when refused, withdrawn if the user moves on', async () => {
   const calls: PermissionMode[] = [];
   const query = {

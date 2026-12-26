@@ -57,6 +57,14 @@ export const CirclePause = createIcon(
   </>,
 );
 
+export const CircleX = createIcon(
+  'circle-x',
+  <>
+    {RING}
+    <path d="m9 9 6 6m0-6-6 6" strokeWidth="2" />
+  </>,
+);
+
 export const CircleUser = createIcon(
   'circle-user',
   <>

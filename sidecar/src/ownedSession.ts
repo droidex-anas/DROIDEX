@@ -49,20 +49,23 @@ const BOT_REFUSALS: Partial<Record<ClientCommand['type'], string>> = {
   'session.close': `${MANAGED_BY_BOT} Stop it with bot.home.stop or bot.chat.stop.`,
 };
 
-/** What the user may do with the page of a Bot chat, as with any other. */
-const PAGE_CONTROLS = new Set<ClientCommand['type']>([
+/** What the user may do with a Bot chat as with any other: use its page, watch it use an app, and take or leave the guess in its composer. */
+const USER_CONTROLS = new Set<ClientCommand['type']>([
   'browser.open',
   'browser.reload',
   'browser.resizeViewport',
   'browser.setUserControl',
   'browser.close',
+  'computerUse.picture',
+  'suggestions.drafting',
+  'suggestions.dismissPrediction',
 ]);
 
-export function isPageControl(command: ClientCommand): boolean {
-  return PAGE_CONTROLS.has(command.type);
+export function isUserControl(command: ClientCommand): boolean {
+  return USER_CONTROLS.has(command.type);
 }
 
-/** Why an ordinary command is refused on a Bot chat. All but a page's controls are: the Bot reaches its chats itself. */
+/** Why an ordinary command is refused on a Bot chat. All but the user's controls are: the Bot reaches its chats itself. */
 export function botRefusal(command: ClientCommand): string {
   return BOT_REFUSALS[command.type] ?? MANAGED_BY_BOT;
 }
@@ -111,7 +114,7 @@ function botChatEvent(event: ServerEvent): ServerEvent | undefined {
 
 /**
  * An event as a window may see it. A Bot chat is in no ordinary list, and its
- * own events reach only the Bot's views, as `bot.*` events, all but its browser's.
+ * own events reach only the Bot's views, as `bot.*` events, all but its browser's and its guess.
  */
 export function windowEvent(
   event: ServerEvent,
@@ -141,6 +144,7 @@ export function windowEvent(
         : { ...event, state: { ...event.state, bot: true } };
     case 'browser.closed':
     case 'browser.error':
+    case 'suggestions.prediction':
       return event;
     default:
       return namedChats(event).every(ordinary) ? event : botChatEvent(event);

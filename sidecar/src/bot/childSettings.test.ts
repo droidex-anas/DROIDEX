@@ -103,7 +103,11 @@ async function runningChild(t: TestContext, start: Partial<ChildStartInput>) {
         { chat, expectedRevision, ...fields },
       ),
     message: (bot: BotService = service, now = false) =>
-      messageChild({ service: bot, host, requireCurrent }, 'turn-1', { chat, text: 'Go on.', now }),
+      messageChild({ service: bot, host, requireCurrent }, 'turn-1', {
+        chat,
+        text: 'Go on.',
+        ...(now && { when: 'now' }),
+      }),
     delegate: async (change: Partial<typeof delegation>) => {
       const { revision: expected, ...current } = service.readRecord().delegation;
       await service.updateDelegation(expected, { ...current, ...change });

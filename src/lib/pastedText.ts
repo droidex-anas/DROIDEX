@@ -14,8 +14,8 @@ export interface PastedText {
   reply?: string;
 }
 
-const LONG_PASTE_CHARS = 10_000;
-const LONG_PASTE_LINES = 100;
+const LONG_PASTE_CHARS = 2_000;
+const LONG_PASTE_LINES = 25;
 
 export function lineCount(text: string): number {
   return text.replace(/\n$/, '').split('\n').length;

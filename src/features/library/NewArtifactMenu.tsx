@@ -7,6 +7,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { toast } from '../../lib/toast';
 import { useOpenCanvas } from '../canvas/useOpenCanvas';
 import { createLibraryArtifact } from './libraryClient';
+import { BLANK_TITLES } from './removeUnusedArtifact';
 
 function uploadedKind(fileName: string, mimeType: string): ArtifactKind {
   if (/\.(csv|tsv)$/i.test(fileName) || mimeType === 'text/csv') return 'table';
@@ -51,8 +52,9 @@ export function NewArtifactMenu({
   };
 
   const createBlank = (kind: 'doc' | 'table') => {
-    const title = kind === 'doc' ? 'Untitled' : 'Untitled sheet';
-    void create('Could not create the file.', () => Promise.resolve({ title, kind, content: '' }));
+    void create('Could not create the file.', () =>
+      Promise.resolve({ title: BLANK_TITLES[kind], kind, content: '' }),
+    );
   };
 
   const upload = async (event: ChangeEvent<HTMLInputElement>) => {

@@ -1,198 +1,149 @@
 import { useEffect, useState } from 'react';
-import { CircleCheckFilled, Copy, PairingCode } from '@droidex/icons';
-import type { RemoteSetup, RemoteState } from '../../packages/remote/src/desktop';
+import { Copy, ExternalLink } from '@droidex/icons';
+import type { RemoteState } from '../../packages/remote/src/desktop';
+import { CheckSwap } from '../features/remote/CheckSwap';
+import { remoteClientHost } from '../features/remote/remoteAddress';
+import { useRemoteQr } from '../features/remote/useRemoteQr';
+import { openExternal } from '../lib/onboarding';
 import { Button } from './ui/Button';
-import { Field, Input } from './ui/Field';
+import { Card } from './ui/Card';
+import { cn } from './ui/cn';
 
-function useRemoteQr(value: string, setError: (message: string) => void) {
-  const [qr, setQr] = useState({ value: '', image: '' });
-  useEffect(() => {
-    if (!value) return;
-    const api = window.droidex;
-    if (!api) return;
-    let active = true;
-    void api
-      .remoteQr(value)
-      .then((image) => {
-        if (active) setQr({ value, image });
-      })
-      .catch((cause: unknown) => {
-        if (active)
-          setError(cause instanceof Error ? cause.message : 'Could not create the pairing code.');
-      });
-    return () => {
-      active = false;
-    };
-  }, [value, setError]);
-  return qr.value === value ? qr.image : '';
-}
-
-// The code image carries its own white quiet zone, so it scans in either theme.
-function QrCode({ image, alt }: { image: string; alt: string }) {
-  if (!image)
+// The QR sits on a white tile so it scans in either theme; the tile is the
+// quiet zone, so it needs no border. Until the image arrives the same box is a
+// skeleton, never an empty white tile.
+export function QrTile({
+  image,
+  alt,
+  compact = false,
+}: {
+  image: string;
+  alt: string;
+  /** The smaller tile that fits the phone's preview band. */
+  compact?: boolean;
+}) {
+  const box = compact ? 'size-36' : 'size-48';
+  if (!image) {
     return (
       <div
         role="status"
         aria-label="Preparing code"
-        className="size-40 shrink-0 animate-pulse rounded-lg bg-elevated"
+        className={cn(
+          box,
+          'shrink-0 animate-pulse rounded-lg bg-active motion-reduce:animate-none',
+        )}
       />
-    );
-  return <img src={image} alt={alt} className="droid-rise size-40 shrink-0 rounded-lg" />;
-}
-
-export function RemoteAuthenticatorSetup({
-  busy,
-  run,
-  setError,
-}: {
-  busy: boolean;
-  run: (action: () => Promise<RemoteState>) => Promise<boolean>;
-  setError: (message: string) => void;
-}) {
-  const [setup, setSetup] = useState<RemoteSetup | null>(null);
-  const [code, setCode] = useState('');
-  const [starting, setStarting] = useState(false);
-  const [showKey, setShowKey] = useState(false);
-  const qr = useRemoteQr(setup?.uri ?? '', setError);
-  const api = window.droidex;
-  if (!api) return null;
-  const begin = async () => {
-    setStarting(true);
-    setError('');
-    try {
-      setSetup(await api.setupRemoteAuthenticator());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not set up the authenticator.');
-    } finally {
-      setStarting(false);
-    }
-  };
-  if (!setup) {
-    return (
-      <div>
-        <Button
-          variant="primary"
-          icon={PairingCode}
-          loading={starting}
-          disabled={busy || starting}
-          onClick={() => {
-            void begin();
-          }}
-        >
-          Show setup code
-        </Button>
-      </div>
     );
   }
   return (
-    <form
-      className="flex flex-col gap-6 sm:flex-row"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void run(async () => {
-          await api.confirmRemoteAuthenticator(code);
-          return api.configureRemote({ enabled: true });
-        });
-      }}
-    >
-      <QrCode image={qr} alt="Setup code for your authenticator app" />
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex flex-col items-start gap-1">
-          <p className="text-body text-secondary">
-            Scan it with 1Password, Google Authenticator or any authenticator app.
-          </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2.5"
-            aria-expanded={showKey}
-            onClick={() => {
-              setShowKey(!showKey);
-            }}
-          >
-            {showKey ? 'Hide setup key' : 'Can’t scan? Show the key'}
-          </Button>
-          {showKey && (
-            <code className="block select-all break-all rounded-md bg-elevated px-3 py-2 font-mono text-code-sm text-secondary">
-              {setup.secret}
-            </code>
-          )}
-        </div>
-        <Field label="Code from the app">
-          <Input
-            required
-            autoFocus
-            pattern="[0-9]{6}"
-            placeholder="000000"
-            className="max-w-48 font-mono tabular-nums tracking-widest"
-            value={code}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            onChange={(event) => {
-              setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
-            }}
-          />
-        </Field>
-        <div>
-          <Button
-            type="submit"
-            variant="primary"
-            loading={busy}
-            disabled={busy || code.length !== 6}
-          >
-            Verify and go live
-          </Button>
-        </div>
-      </div>
-    </form>
+    <div className={cn(box, 'shrink-0 rounded-lg bg-qr-tile p-3')}>
+      <img src={image} alt={alt} className="droid-rise size-full" />
+    </div>
   );
 }
 
-export function RemotePairingCode({
-  url,
-  setError,
+export function CopyButton({
+  value,
+  label,
+  showLabel = false,
+  onError,
 }: {
-  url: string;
-  setError: (message: string) => void;
+  value: string;
+  label: string;
+  showLabel?: boolean;
+  onError: (message: string) => void;
 }) {
-  const qr = useRemoteQr(url, setError);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
-    const timer = setTimeout(() => {
+    const timeout = window.setTimeout(() => {
       setCopied(false);
-    }, 1400);
+    }, 1200);
     return () => {
-      clearTimeout(timer);
+      window.clearTimeout(timeout);
     };
   }, [copied]);
   return (
-    <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-      <QrCode image={qr} alt="Pairing code: scan it with your other device’s camera" />
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-3">
-        <p className="text-body text-secondary">
-          Scan it with your phone or tablet camera, or copy the link to another computer.
-        </p>
-        <p className="text-caption text-muted">
-          The link carries this laptop’s key. Share it only with your own devices.
-        </p>
-        <Button
-          icon={copied ? CircleCheckFilled : Copy}
+    <Button
+      variant={showLabel ? undefined : 'ghost'}
+      size={showLabel ? undefined : 'sm'}
+      aria-label={label}
+      className="touch-target"
+      icon={
+        <CheckSwap swapped={copied} checkClassName="size-icon-md">
+          <Copy className="size-icon-md" aria-hidden="true" />
+        </CheckSwap>
+      }
+      onClick={() => {
+        navigator.clipboard.writeText(value).then(
+          () => {
+            setCopied(true);
+          },
+          () => {
+            onError('Could not copy. Scan the code instead.');
+          },
+        );
+      }}
+    >
+      {showLabel ? label : null}
+    </Button>
+  );
+}
+
+/**
+ * The one link to this laptop, first thing on the Remote page: open it here,
+ * copy it, or scan it with a phone. It carries the laptop's public key
+ * fingerprint, so it pairs a new browser and reopens a paired one alike.
+ */
+export function RemoteLink({
+  state,
+  setError,
+}: {
+  state: RemoteState;
+  setError: (message: string) => void;
+}) {
+  const url = state.pairingUrl ?? '';
+  const qr = useRemoteQr(state.enabled ? url : '', setError);
+  if (!url) return null;
+  return (
+    <Card className="flex items-center gap-6 p-4">
+      <div className="flex min-w-0 flex-1 flex-col items-start">
+        <h2 className="text-label text-muted">Your link</h2>
+        <button
+          type="button"
+          disabled={!state.enabled}
+          title={url}
+          className="mt-1 max-w-full truncate rounded-md text-heading text-primary underline-offset-4 enabled:hover:underline"
           onClick={() => {
-            void navigator.clipboard
-              .writeText(url)
-              .then(() => {
-                setCopied(true);
-              })
-              .catch(() => {
-                setError('Could not copy the pairing link. Scan the code instead.');
-              });
+            void openExternal(url);
           }}
         >
-          {copied ? 'Copied' : 'Copy pairing link'}
-        </Button>
+          {remoteClientHost(state)}/{state.profile.username}
+        </button>
+        <p className="mt-2 text-pretty text-body text-muted">
+          {state.enabled
+            ? 'Open it in any browser, or scan the code with your phone. A new device needs your authenticator code and your approval here.'
+            : 'Turn Remote access on to open it.'}
+        </p>
+        <div className="mt-4 flex gap-2">
+          <Button
+            variant="primary"
+            icon={ExternalLink}
+            disabled={!state.enabled}
+            onClick={() => {
+              void openExternal(url);
+            }}
+          >
+            Open
+          </Button>
+          <CopyButton value={url} label="Copy link" showLabel onError={setError} />
+        </div>
       </div>
-    </div>
+      {state.enabled && (
+        <div className="phone:hidden">
+          <QrTile image={qr} alt="QR code of your Remote link" compact />
+        </div>
+      )}
+    </Card>
   );
 }

@@ -1,9 +1,11 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { watch, type FSWatcher } from 'node:fs';
+import { readFileSync, watch, type FSWatcher } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { isRecord } from '@droidex/protocol';
 
 import type { RemoteUsageSync, UsageSyncState } from '../../../packages/remote/src/usage.js';
-import { DroidSettingsIngest } from './DroidSettingsIngest.js';
+import { rest, restAfterPass } from './backgroundPace.js';
+import { DroidSettingsIngest, droidSettingsRoots } from './DroidSettingsIngest.js';
 import { OpenCodeIngest, openCodeDataRoots } from './OpenCodeIngest.js';
 import { UsageDatabase } from './UsageDatabase.js';
 import { UsageIngest, type UsageSourceRoot } from './UsageIngest.js';
@@ -20,8 +22,10 @@ const data = validWorkerData(workerData);
 if (!parentPort || !data) throw new Error('Usage worker requires a parent port and database path.');
 const openCodeRoots = data.openCodeRoots ?? openCodeDataRoots();
 
+const droidRoots = data.droidSettingsRoots ?? droidSettingsRoots();
 const database = new UsageDatabase({
   databasePath: data.databasePath,
+  modelAliases: loadDroidModelAliases(droidRoots),
   ...(data.timeZone ? { timeZone: data.timeZone } : {}),
 });
 const sourceState: RemoteUsageSync['sources'] = {
@@ -52,7 +56,7 @@ const openCode = new OpenCodeIngest({
 });
 const droid = new DroidSettingsIngest({
   store: database,
-  ...(data.droidSettingsRoots ? { roots: data.droidSettingsRoots } : {}),
+  roots: droidRoots,
   onDirty: () => {
     droidDrain.wake(0);
   },
@@ -164,12 +168,13 @@ function sourceDrain(
       let retrySoon: boolean | undefined;
       do {
         const wakesAtStart = wakes;
+        const passStartedAt = performance.now();
         const pass = await reconcile();
         retrySoon = pass.retrySoon;
         more = pass.backlog || wakes !== wakesAtStart;
         if (more && !closed) {
           sourceState[source] = 'indexing';
-          await yieldToEventLoop();
+          await rest(restAfterPass(passStartedAt));
         }
       } while (more && !closed);
       if (closed) return;
@@ -264,16 +269,38 @@ function clearJsonlTimer(): void {
   jsonlRetryTimer = null;
 }
 
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
 function reply(port: UsageWorkerEnvelope['replyPort'], response: UsageWorkerResponse): void {
   try {
     port.postMessage(response);
   } finally {
     port.close();
   }
+}
+
+function loadDroidModelAliases(roots: readonly string[]): ReadonlyMap<string, string> {
+  const aliases = new Map<string, string>();
+  for (const root of roots) {
+    let settings: unknown;
+    try {
+      settings = JSON.parse(readFileSync(join(dirname(resolve(root)), 'settings.json'), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!isRecord(settings) || !Array.isArray(settings.customModels)) continue;
+    for (const model of settings.customModels) {
+      if (
+        isRecord(model) &&
+        typeof model.id === 'string' &&
+        model.id.length > 0 &&
+        typeof model.model === 'string' &&
+        model.model.length > 0 &&
+        !aliases.has(model.id)
+      ) {
+        aliases.set(model.id, model.model);
+      }
+    }
+  }
+  return aliases;
 }
 
 function validWorkerData(value: unknown): UsageWorkerData | null {

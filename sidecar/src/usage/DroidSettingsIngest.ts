@@ -12,6 +12,7 @@ import {
   isUnavailable,
   parseObject,
   type DroidSettingsFileResult,
+  type DroidSettingsStore,
 } from './DroidSettingsFile.js';
 import type { OpaqueUsageCursor, OpaqueUsageSourceStore } from './UsageSourceContract.js';
 
@@ -28,7 +29,7 @@ const RETRY_BASE_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 60_000;
 
 export interface DroidSettingsIngestOptions {
-  store: OpaqueUsageSourceStore;
+  store: DroidSettingsStore;
   roots?: readonly string[];
   maxFilesPerReconcile?: number;
   maxFileBytes?: number;
@@ -331,7 +332,7 @@ export class DroidSettingsIngest {
   }
 }
 
-function droidSettingsRoots(homeDir = homedir()): string[] {
+export function droidSettingsRoots(homeDir = homedir()): string[] {
   return [resolve(homeDir, '.factory/sessions')];
 }
 

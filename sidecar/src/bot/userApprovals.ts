@@ -1,13 +1,15 @@
 import { isAutomationMutationTool, splitNamespacedTool } from '../automations/permissionPolicy.js';
 import { gatePrompts } from '../projects/gateApproval.js';
+import { mergesElsewhere } from '../projects/mergeBases.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { ghRunner, type GhRunner } from '../pullRequests/prSnapshot.js';
 import { botStepRunsUnreviewed } from './botMcpServer.js';
 import type { BotService, ChatHandover } from './BotService.js';
 import { HOME_AUTONOMY } from './botRoles.js';
-import { botName, isPaused, type BotRecord } from './botStore.js';
+import { activeChild, botName, isPaused, type BotDecision, type BotRecord } from './botStore.js';
 import type { HomeToolContext } from './botTools.js';
-import { allowBotStep, botGate } from './childSteps.js';
-import type { BotInteractionPort } from './decisions.js';
+import { allowedMerges, botMerges, mayRun } from './childSteps.js';
+import { afterPutOff, decisionsOf, isForHome, type BotInteractionPort } from './decisions.js';
 
 export interface SessionApprovalInput {
   sessionId: string;
@@ -16,12 +18,14 @@ export interface SessionApprovalInput {
 }
 
 const NOT_THEIRS =
-  "That is no open chat of the user's own. Your children's and a Project's approvals wait on the user's card.";
+  "That is no open chat of the user's own and no child of yours. A Project's approvals wait on the user's card.";
 
 /**
  * What the user's own chats ask to do, answered by Bot for them: one request on
  * their word, or every ordinary step of a chat they handed to Bot. A step that
  * the gates hold, a plan and the use of an app stay on the card in the chat.
+ * Bot also answers here what its own children ask of it, and may put off a child's
+ * step that waits for the user, so that the child goes on without it.
  */
 export class UserApprovals {
   /** The chats where Bot allows steps now. */
@@ -30,6 +34,7 @@ export class UserApprovals {
   constructor(
     private readonly service: BotService,
     private readonly interactions: BotInteractionPort,
+    private readonly gh: GhRunner = ghRunner(),
   ) {
     this.allowing = service.peek(allowingChats);
   }
@@ -55,67 +60,116 @@ export class UserApprovals {
 
   /** Whether a step in a chat that the user handed to Bot runs without them. */
   allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
+    return this.allowedMerges(chat, approval)?.length === 0;
+  }
+
+  /** What a step merges, when only that can keep it from running in a chat that the user handed to Bot. */
+  private allowedMerges(chat: string, approval: ProviderApprovalRequest) {
     const isAllowing = this.service.peek(allowingChats).has(chat);
     const own = isAllowing ? this.interactions.userChat(chat) : undefined;
     // While it plans, whatever it asks to do is the user's to weigh.
-    if (!own || own.isPlanning || approval.request.app) return false;
-    if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw)) return true;
-    return isJudged(approval) && allowBotStep(approval, { cwd: own.cwd }, HOME_AUTONOMY);
+    if (!own || own.isPlanning || approval.request.app) return undefined;
+    if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw)) return [];
+    return isJudged(approval)
+      ? allowedMerges(approval, { cwd: own.cwd }, HOME_AUTONOMY)
+      : undefined;
   }
 
   /** Everything the chat waits for approval of, whole, so that Bot judges the step and not its title. */
   waiting(chat: string) {
-    const cwd = this.folderOf(chat);
-    return this.interactions.pendingApprovals(chat).map((approval) => {
-      const { requestId, title, detail, plan, diff } = approval.request;
-      return {
-        requestId,
-        title,
-        detail,
-        ...(plan && { plan }),
-        ...(diff && { diff }),
-        onlyUser: isOnlyUsers(approval, cwd),
-      };
-    });
+    const isOnlyUsers = this.judge(chat);
+    return Promise.all(
+      this.interactions.pendingApprovals(chat).map(async (approval) => {
+        const { requestId, title, detail, plan, diff } = approval.request;
+        return {
+          requestId,
+          title,
+          detail,
+          ...(plan && { plan }),
+          ...(diff && { diff }),
+          onlyUser: await isOnlyUsers(approval),
+        };
+      }),
+    );
   }
 
-  /** Settles one request on the user's word; false when it no longer waits. */
-  async answer(chat: string, requestId: string, answer: 'allow' | 'deny'): Promise<boolean> {
-    const cwd = this.folderOf(chat);
+  /**
+   * Settles one request, in a chat of the user's on their word. Undefined when it no longer waits,
+   * and with the user's card when that was put off.
+   */
+  async answer(
+    chat: string,
+    requestId: string,
+    answer: 'allow' | 'deny',
+    requireCurrent: () => void,
+  ): Promise<{ putOff?: BotDecision } | undefined> {
+    const isOnlyUsers = this.judge(chat);
     const approval = this.interactions
       .pendingApprovals(chat)
       .find(({ request }) => request.requestId === requestId);
-    if (!approval) return false;
-    if (isOnlyUsers(approval, cwd))
-      throw new Error(
-        'Only the user answers this one, on the card in that chat. Tell them what it does and that it waits.',
-      );
+    if (!approval) return undefined;
+    let putOff: BotDecision | undefined;
+    if (await isOnlyUsers(approval)) {
+      const card = this.childsCard(chat, requestId);
+      putOff = answer === 'deny' ? card : undefined;
+      if (!putOff)
+        throw new Error(
+          card
+            ? 'Only the user can allow this one, on its card. Do not wait for them: deny it, which puts it off. The card stays with them for a yes later, and the child goes on.'
+            : 'Only the user can allow this one, on its card. Tell them what it does, and go on with what does not need it.',
+        );
+      requireCurrent();
+      // The user may answer it at the same moment, and then their answer stands.
+      if (!(await this.service.putOff(putOff.id, 'home'))) return undefined;
+    } else requireCurrent();
     const outcome = answer === 'allow' ? 'proceed_once' : 'refuse';
-    if (!(await this.interactions.respondToApproval(chat, requestId, outcome))) return false;
-    this.note(
-      chat,
-      answer === 'allow' ? 'allowed this step for you.' : 'declined this step for you.',
+    if (!(await this.interactions.respondToApproval(chat, requestId, outcome))) return undefined;
+    const forWhom = this.interactions.userChat(chat) ? ' for you' : '';
+    this.note(chat, `${answer === 'allow' ? 'allowed' : 'declined'} this step${forWhom}.`);
+    return { ...(putOff && { putOff }) };
+  }
+
+  /** The user's card for a step of a child, which Bot may put off. One about an app is only theirs. */
+  private childsCard(chat: string, requestId: string): BotDecision | undefined {
+    return this.service.peek(
+      (bot) =>
+        activeChild(bot, chat) &&
+        decisionsOf(bot, chat).find(
+          ({ subject }) => subject.kind === 'native-permission' && subject.requestId === requestId,
+        ),
     );
-    return true;
   }
 
   /** The user hands a chat to Bot, or takes it back. */
   async hand(chat: string, handover: ChatHandover, requireCurrent: () => void): Promise<void> {
     // One that is closed by now can still be taken back.
-    if (handover.handled) this.folderOf(chat);
+    if (handover.handled && !this.interactions.userChat(chat)) throw new Error(NOT_THEIRS);
     await this.service.handleChat(chat, handover, requireCurrent);
   }
 
-  private async allowWaiting(chat: string): Promise<void> {
+  /** Lets what waits in a chat go on, or this one request of it, as far as it needs no user. */
+  async allowWaiting(chat: string, requestId?: string): Promise<void> {
     for (const approval of this.interactions.pendingApprovals(chat))
-      if (this.allowStep(chat, approval))
+      if (
+        (requestId === undefined || approval.request.requestId === requestId) &&
+        (await mayRun(this.gh, () => this.allowedMerges(chat, approval)))
+      )
         await this.interactions.respondToApproval(chat, approval.request.requestId, 'proceed_once');
   }
 
-  private folderOf(chat: string): string {
-    const own = this.interactions.userChat(chat);
-    if (!own) throw new Error(NOT_THEIRS);
-    return own.cwd;
+  /** Tells which requests of a chat only the user answers. */
+  private judge(chat: string): (approval: ProviderApprovalRequest) => Promise<boolean> {
+    const users = this.interactions.userChat(chat);
+    if (users)
+      return async (approval) => {
+        if (approval.request.app || changesAutomation(approval)) return true;
+        const merges = botMerges(approval, { cwd: users.cwd, isAgreed: true });
+        return !merges || !(await mergesElsewhere(this.gh, merges));
+      };
+    if (!this.service.peek((bot) => activeChild(bot, chat))) throw new Error(NOT_THEIRS);
+    // BotDecisions sorted it when the child asked.
+    return ({ request }) =>
+      Promise.resolve(!this.service.peek((bot) => isForHome(bot, chat, request.requestId)));
   }
 
   private note(chat: string, did: string): void {
@@ -153,29 +207,31 @@ function changesAutomation(approval: ProviderApprovalRequest): boolean {
   });
 }
 
-function isOnlyUsers(approval: ProviderApprovalRequest, cwd: string): boolean {
-  return (
-    !!approval.request.app ||
-    changesAutomation(approval) ||
-    botGate(approval, { cwd, isAgreed: true }) !== 'none'
-  );
-}
-
 /** Home tool: `session_approval`. */
 export async function sessionApproval(
-  { userApprovals, news, turn }: HomeToolContext,
+  { userApprovals, news, service, turn }: HomeToolContext,
   { sessionId, requestId, answer }: SessionApprovalInput,
   requireTurn: () => void,
 ) {
   requireTurn();
   if (!userApprovals) throw new Error('Approvals cannot be answered here.');
-  if (!answer) return { sessionId, waiting: userApprovals.waiting(sessionId) };
+  if (!answer) return { sessionId, waiting: await userApprovals.waiting(sessionId) };
   if (!requestId)
     throw new Error('Read what waits first, without an answer, and pass the requestId you mean.');
-  requireUser(turn);
-  const answered = await userApprovals.answer(sessionId, requestId, answer);
-  if (answered) await news?.follow(sessionId, 'You answered it for the user.');
-  return { sessionId, requestId, result: answered ? answer : 'no longer waiting' };
+  const isChild = service.peek((bot) => activeChild(bot, sessionId)) !== undefined;
+  const requireCurrent = () => {
+    requireTurn();
+    if (!isChild) requireUser(turn);
+  };
+  requireCurrent();
+  const answered = await userApprovals.answer(sessionId, requestId, answer, requireCurrent);
+  if (answered && !isChild) await news?.follow(sessionId, 'You answered it for the user.');
+  return {
+    sessionId,
+    requestId,
+    result: answered ? answer : 'no longer waiting',
+    ...(answered?.putOff && { next: afterPutOff(answered.putOff) }),
+  };
 }
 
 /** Home tool: `session_handover`. */

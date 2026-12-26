@@ -3,15 +3,19 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, X } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
+import { dismissPrediction } from '../../../lib/commands';
 import { markdownToPlainText } from '../../../lib/markdownText';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
+import { usePromptPrediction } from '../../composer/usePromptPrediction';
+import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import { Button } from '../../ui/Button';
+import { isTextEntry } from '../../ui/openingFocus';
 import { reactBot } from '../botReactions';
 import { nameOf } from '../botView';
 import { attempt, settle } from './act';
-import { BOT_ID, cancelReply, setBotUi, useBotUi } from './botUi';
-import { CHAT_DRAFT, useDraft, type Said } from './draft';
+import { BOT_ID, cancelReply, read, setBotUi, useBotUi } from './botUi';
+import { CHAT_DRAFT, isBlank, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
 import { useHoldsPage } from './pageControl';
 import { MessageField } from './MessageField';
@@ -58,26 +62,28 @@ export function BotComposer({
     (panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat);
   const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
-  const suggestions =
-    met && draft.text === '' && draft.files.length + draft.library.length === 0 && !answering
-      ? suggestionsFor(snapshot, entries)
-      : [];
+  const drafting = !isBlank(draft);
+  const { touch } = useViewportLayout();
+  // A touch keyboard has no Tab to take the guess with.
+  const prediction = usePromptPrediction(
+    ownChat ?? null,
+    { drafting, free: met && !answering && !snapshot.home.busy && !touch },
+    'botPredictions',
+  );
+  const offers = met && !drafting && !answering && !prediction;
+  const suggestions = offers ? suggestionsFor(snapshot, entries) : [];
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
+  // A touch screen raises its keyboard only for a tap, so there the field
+  // takes focus only from a field that has one.
   useEffect(() => {
-    if (met && ready) field.current?.focus();
-  }, [met, ready]);
+    const active = document.activeElement;
+    if (met && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();
+  }, [met, ready, touch]);
   useBotEscape(cancelReply, answering !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
   }, [replyTo]);
-
-  // The calendar starts a text here for you to finish.
-  useEffect(() => {
-    if (draft.started === 0) return;
-    field.current?.select(Infinity);
-    field.current?.focus();
-  }, [draft.started]);
 
   const send = async (said: Said) => {
     cancelReply();
@@ -96,7 +102,8 @@ export function BotComposer({
       layout="position"
       layoutDependency={besidePanel}
       transition={SPRING.panel}
-      className="bot-measure shrink-0 pb-4"
+      data-keyboard-motion="avoid"
+      className="bot-measure relative z-20 col-start-1 row-start-2 pb-4"
     >
       {isHeld(snapshot) || holdsPage ? (
         <Held snapshot={snapshot} holdsPage={holdsPage} />
@@ -107,6 +114,10 @@ export function BotComposer({
         draftId={CHAT_DRAFT}
         label={`Message ${name}`}
         placeholder={asked ? 'Your answer' : `Message ${name}`}
+        prediction={prediction}
+        onDismissPrediction={() => {
+          if (ownChat) dismissPrediction(ownChat);
+        }}
         // An answer to a question is words alone.
         wordsAlone={asked}
         above={
@@ -117,6 +128,9 @@ export function BotComposer({
         field={field}
         onReady={() => {
           setReady(true);
+        }}
+        onOpenPaste={({ id, text }) => {
+          read({ text, pasteId: id });
         }}
         onSend={send}
       />

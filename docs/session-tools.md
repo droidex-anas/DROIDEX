@@ -16,7 +16,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
-| `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. | runs | never asks |
+| `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder required, and where tasks are off it is there and says so. | runs | never asks |
 | `task_withdraw` | Takes back a suggested task by its title | runs | never asks |
 | `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login | runs | never asks |
 
@@ -67,8 +67,8 @@ is refused, and so is an agent Bot started.
 Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
 `session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
 and `check_limits`, for every sidebar chat whatever that chat's autonomy, and the
-secret tools. It starts agents with its own `chat_start`, so `session_start` is
-left out, and no call asks. Its secret cards show where those of agents outside
+secret tools, and no call asks. Its `session_start` is on its own server, with
+the accounts and folders the user gave it; its agents start with `chat_start`. Its secret cards show where those of agents outside
 DROIDEX do, under Bot's name, since no window lists Bot's own chat, and end
 with its turn when the user stops it; each `secret_run` names its folder. Bot
 can read, message, stop and mark the user's Design sessions too, which other
