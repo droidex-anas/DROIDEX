@@ -132,6 +132,12 @@ export function SpreadsheetGrid({
     }
   }, [editing, safeRow, safeCol]);
 
+  const startEditing = (row: number, col: number) => {
+    valueBeforeEditRef.current = grid[row]?.[col] ?? '';
+    setSelected({ row, col });
+    setEditing(true);
+  };
+
   const moveSelection = (dRow: number, dCol: number) => {
     closeCell();
     const nextRow = Math.max(0, Math.min(Math.max(0, rowCount - 1), safeRow + dRow));
@@ -192,7 +198,7 @@ export function SpreadsheetGrid({
       }
     } else if (!readOnly && (event.key === 'Enter' || event.key === 'F2')) {
       event.preventDefault();
-      setEditing(true);
+      startEditing(safeRow, safeCol);
     } else if (!readOnly && (event.key === 'Backspace' || event.key === 'Delete')) {
       event.preventDefault();
       onCellChange?.(safeRow, safeCol, '');
@@ -204,8 +210,8 @@ export function SpreadsheetGrid({
       !event.altKey
     ) {
       event.preventDefault();
+      startEditing(safeRow, safeCol);
       onCellChange?.(safeRow, safeCol, event.key);
-      setEditing(true);
     }
   };
 
@@ -365,9 +371,8 @@ export function SpreadsheetGrid({
                             }
                           }}
                           onDoubleClick={() => {
-                            if (readOnly) return;
-                            setSelected({ row: rowIndex, col: colIndex });
-                            setEditing(true);
+                            if (readOnly || isEditingCell) return;
+                            startEditing(rowIndex, colIndex);
                           }}
                           className={cn(
                             'h-control-md cursor-cell select-text px-2.5 text-body text-primary transition-colors',
@@ -382,9 +387,6 @@ export function SpreadsheetGrid({
                               ref={cellInputRef}
                               type="text"
                               value={raw}
-                              onFocus={() => {
-                                valueBeforeEditRef.current = raw;
-                              }}
                               onChange={(event) => {
                                 onCellChange?.(rowIndex, colIndex, event.target.value);
                               }}
