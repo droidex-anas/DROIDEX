@@ -47,10 +47,7 @@ test('a session on screen, with work, unsaved intent, or a resource in use is ne
   const blocked: [string, Partial<SessionRetirementFacts>][] = [
     ['on-screen', { onScreen: true }],
     ['mid-turn', { streaming: true }],
-    ['mid-mission-turn', { phase: 'orchestrator_turn', streaming: true }],
-    ['still-initializing', { phase: 'initializing' }],
-    ['awaiting-plan-approval', { phase: 'awaiting_plan_approval' }],
-    ['awaiting-run-start', { phase: 'awaiting_run_start' }],
+    ['taking-in-its-first-prompt', { phase: 'intake' }],
     ['compacting', { compacting: true }],
     ['queued-prompt', { queuedSends: 1 }],
     ['interrupting', { interrupting: true }],

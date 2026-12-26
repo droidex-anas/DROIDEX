@@ -32,7 +32,6 @@ const KIND_PROMPT: Record<PermissionKind, string> = {
   apply_patch: 'wants to change files',
   mcp: 'wants to use a tool',
   spec: 'wants to finish planning',
-  mission_plan: 'proposed a mission plan',
   other: 'asks for your permission',
 };
 
@@ -166,8 +165,8 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
       provider: sessions[appSessionId]?.provider,
     };
   }, shallowEqual);
-  // Spec/mission plans use the dedicated approval bar (<PlanApprovalInline />).
-  const plan = request?.kind === 'spec' || request?.kind === 'mission_plan';
+  // Spec plans use the dedicated approval bar (<PlanApprovalInline />).
+  const plan = request?.kind === 'spec';
 
   return (
     <AnimatePresence mode="wait">

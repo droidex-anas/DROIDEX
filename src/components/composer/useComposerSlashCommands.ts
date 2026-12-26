@@ -31,7 +31,6 @@ const DROID_ONLY_COMMANDS = new Set(['/compact']);
 export function useComposerSlashCommands({
   appSessionId,
   activeSessionId,
-  canToggleSessionSpec,
   composerProvider,
   isSpecMode,
   primaryActionsEnabled,
@@ -42,7 +41,6 @@ export function useComposerSlashCommands({
 }: {
   appSessionId: string | null;
   activeSessionId: string | null;
-  canToggleSessionSpec: boolean;
   composerProvider: ProviderKind;
   isSpecMode: boolean;
   primaryActionsEnabled: boolean;
@@ -60,7 +58,7 @@ export function useComposerSlashCommands({
   // Toggle spec mode. When a live chat session exists, switch its interaction
   // mode for real (not just the compose flag used for brand-new chats).
   const toggleSpec = () => {
-    if (activeSessionId !== null && canToggleSessionSpec) {
+    if (activeSessionId !== null) {
       // Existing live chat: flip the session's real interaction mode and
       // optimistically update its interaction mode so the toggle reflects immediately.
       const turningOn = !isSpecMode;

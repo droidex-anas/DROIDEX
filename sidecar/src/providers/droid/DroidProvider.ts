@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 
+import { DroidInteractionMode } from '@factory/droid-sdk/node';
+
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import type { DroidProfile, Autonomy } from '@droidex/protocol';
@@ -106,8 +108,6 @@ export class DroidProvider implements Provider {
           droidLaunch?.compactionModel === 'current-model'
             ? undefined
             : droidLaunch?.compactionModel,
-          droidLaunch?.workerModelId,
-          droidLaunch?.validatorModelId,
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
@@ -191,6 +191,10 @@ export class DroidProvider implements Provider {
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
+      // Mission Control is gone, so an old mission carries on as an ordinary chat.
+      const mode = session.initResult.settings.interactionMode;
+      if (mode && mode !== DroidInteractionMode.Auto && mode !== DroidInteractionMode.Spec)
+        await providerSession.setInteractionMode('auto');
       if (botEnv) await containDroidBotSession(session, botTools);
       else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);

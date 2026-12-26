@@ -1,7 +1,6 @@
 import type {
   ChildSessionSummary,
   ContextStatsSnapshot,
-  ProgressEntry,
   SessionSummary,
   TranscriptEvent,
   TranscriptTurnOutline,
@@ -37,7 +36,6 @@ import {
 import { lookupChild } from './storeLookup';
 
 interface SessionRestoreStore extends ChildSessionStore {
-  progress: Record<string, ProgressEntry[]>;
   sessions: Record<string, SessionSummary>;
   contextStats: ChildSessionStore['contextStats'] & {
     primary: Record<string, ContextStatsSnapshot>;
@@ -234,7 +232,6 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
   action: {
     appSessionId: string;
     childSessionId?: string;
-    progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
     childSessions?: ChildSessionSummary[];
     mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
@@ -468,11 +465,6 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     // existing turn outline rather than discarding hydrated turn state.
     nextTurnHistory = prevOutline;
   }
-  // An empty restore (e.g. a live session with no persisted history yet)
-  // must not wipe progress already delivered by live events; only adopt the
-  // replayed progress when it actually carries entries.
-  const existingProgress = state.progress[action.appSessionId] ?? [];
-  const mergedProgress = action.progress.length > 0 ? action.progress : existingProgress;
   const historyState: S = {
     ...withHistorySettled(
       state,
@@ -481,7 +473,6 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
       mergedTranscript.length,
       hasMore,
     ),
-    progress: { ...state.progress, [action.appSessionId]: mergedProgress },
     childSessions,
     historyLoaded: { ...state.historyLoaded, [action.appSessionId]: true },
     ...turnOutlinePatch(state, action.appSessionId, prevOutline, nextTurnHistory),

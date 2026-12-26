@@ -332,7 +332,6 @@ async function bindLoadedChildRuntime(input: {
   const defaults = host.d.resolveDefaultSettings(
     parent.lease.summary,
     parentDroidSession(parent.lease).initResult,
-    child.role,
   );
   const settings = {
     modelId: actual.modelId ?? child.modelId,

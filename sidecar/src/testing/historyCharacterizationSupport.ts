@@ -105,10 +105,6 @@ type PersistedSummaryPatch = Pick<
   | 'reasoningEffort'
   | 'fastMode'
   | 'compactionModel'
-  | 'workerModelId'
-  | 'workerReasoningEffort'
-  | 'validatorModelId'
-  | 'validatorReasoningEffort'
   | 'autonomy'
   | 'tokensIn'
   | 'tokensOut'
@@ -338,14 +334,6 @@ function materializePersistedSummaryPatch(summary: Protocol.SessionSummary): Per
     ...whenDefined(summary.reasoningEffort, (reasoningEffort) => ({ reasoningEffort })),
     ...whenDefined(summary.fastMode, (fastMode) => ({ fastMode })),
     ...whenDefined(summary.compactionModel, (compactionModel) => ({ compactionModel })),
-    ...whenDefined(summary.workerModelId, (workerModelId) => ({ workerModelId })),
-    ...whenDefined(summary.workerReasoningEffort, (workerReasoningEffort) => ({
-      workerReasoningEffort,
-    })),
-    ...whenDefined(summary.validatorModelId, (validatorModelId) => ({ validatorModelId })),
-    ...whenDefined(summary.validatorReasoningEffort, (validatorReasoningEffort) => ({
-      validatorReasoningEffort,
-    })),
     autonomy: summary.autonomy,
     tokensIn: summary.tokensIn,
     tokensOut: summary.tokensOut,

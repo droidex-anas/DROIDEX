@@ -59,12 +59,28 @@ function readCachedSummary(
   if (text === undefined) return undefined;
   try {
     const cached = objectValue(JSON.parse(text));
-    return cached && isSessionSummary(cached.summary)
-      ? { cacheVersion: cached.cacheVersion, summary: cached.summary }
+    const summary = withoutMission(objectValue(cached?.summary));
+    return cached && isSessionSummary(summary)
+      ? { cacheVersion: cached.cacheVersion, summary }
       : undefined;
   } catch {
     return undefined;
   }
+}
+
+// Mission Control wrote its own purpose and mode. Its chats open as ordinary
+// ones. Remove this when upgrades from 1.8.0 and earlier are no longer supported.
+function withoutMission(
+  summary: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (summary?.interactionMode !== 'agi' && summary?.sessionPurpose !== 'mission-control')
+    return summary;
+  return {
+    ...summary,
+    sessionPurpose: summary.sessionPurpose === 'mission-control' ? 'chat' : summary.sessionPurpose,
+    interactionMode: summary.interactionMode === 'agi' ? 'auto' : summary.interactionMode,
+    features: [],
+  };
 }
 
 export function serializeCachedSessionSummary(summary: SessionSummary | null): string | null {
@@ -90,21 +106,10 @@ function hasRequiredSummaryFields(summary: Record<string, unknown>): boolean {
     // session file rather than published without one.
     oneOf(provider, PROVIDER_KINDS) &&
     oneOf(sessionPurpose, SESSION_PURPOSES) &&
-    oneOf(interactionMode, ['auto', 'spec', 'agi']) &&
+    oneOf(interactionMode, ['auto', 'spec']) &&
     oneOf(role, ['primary', 'user']) &&
     oneOf(autonomy, ['off', 'low', 'medium', 'high']) &&
-    oneOf(phase, [
-      'intake',
-      'planning',
-      'awaiting_plan_approval',
-      'awaiting_run_start',
-      'initializing',
-      'running',
-      'orchestrator_turn',
-      'paused',
-      'completed',
-      'failed',
-    ]) &&
+    oneOf(phase, ['intake', 'running', 'paused', 'completed', 'failed']) &&
     finiteNumbers(summary, ['tokensIn', 'tokensOut', 'contextTokens', 'createdAt', 'updatedAt']) &&
     Array.isArray(features) &&
     features.every(isBridgeFeature)
@@ -117,17 +122,11 @@ function hasOptionalSummaryFields(summary: Record<string, unknown>): boolean {
     optionalString(summary, [
       'providerSessionId',
       'resumeId',
-      'missionId',
       'modelId',
       'compactionModel',
-      'workerModelId',
-      'validatorModelId',
-      'proposal',
       'contextUpdatedAt',
     ]) &&
     optionalRecordKeyOf(summary, 'reasoningEffort', SESSION_FILE_REASONING_EFFORTS) &&
-    optionalRecordKeyOf(summary, 'workerReasoningEffort', SESSION_FILE_REASONING_EFFORTS) &&
-    optionalRecordKeyOf(summary, 'validatorReasoningEffort', SESSION_FILE_REASONING_EFFORTS) &&
     optionalRecordOneOf(summary, 'contextAccuracy', ['exact', 'estimated']) &&
     optionalRecordOneOf(summary, 'workspaceKind', ['folder', 'none']) &&
     optionalRecordOneOf(summary, 'canvasTools', ['v2', 'none']) &&

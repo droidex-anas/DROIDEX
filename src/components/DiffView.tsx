@@ -93,24 +93,6 @@ function ChangeVerb({ verb, running }: { verb: FileChange['verb']; running: bool
   );
 }
 
-function DiffHeader({ change, cwd }: { change: FileChange; cwd?: string }) {
-  const label = displayPath(change.path, cwd);
-  return (
-    <div className="flex items-center gap-2 px-3 h-9 bg-bg/40 shrink-0">
-      <span className="text-label text-secondary shrink-0 capitalize">{change.verb}</span>
-      <span title={change.path} className="text-caption text-muted truncate flex-1">
-        {label}
-      </span>
-      <span className="text-caption tabular-nums" style={{ color: ADD_FG }}>
-        +{change.added}
-      </span>
-      <span className="text-caption tabular-nums" style={{ color: DEL_FG }}>
-        −{change.removed}
-      </span>
-    </div>
-  );
-}
-
 export function DiffCard({
   change,
   cwd,
@@ -155,22 +137,6 @@ export function DiffCard({
         </RowEnd>
       </RowLine>
       <RowBody open={open}>{open ? <DiffPreview ops={change.ops} /> : null}</RowBody>
-    </div>
-  );
-}
-
-export function DiffFull({ change, cwd }: { change: FileChange; cwd?: string }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <DiffHeader change={change} cwd={cwd} />
-      <div
-        role="region"
-        aria-label={`Diff for ${displayPath(change.path, cwd)}`}
-        tabIndex={0}
-        className="flex-1 min-h-0 overflow-auto py-1"
-      >
-        <DiffLines ops={change.ops} />
-      </div>
     </div>
   );
 }

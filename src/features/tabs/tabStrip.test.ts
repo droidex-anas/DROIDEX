@@ -193,15 +193,6 @@ test('a chat sent from a tile opens nowhere once the tile is gone or shows anoth
   assert.deepEqual(strip(replaced), ['[a|b*]']);
   assert.equal(replaced.activeAppSessionId, 'b');
 
-  const mission: Action = {
-    type: 'SESSION_CREATED',
-    clientRef: 'c1',
-    session: { ...session('m'), sessionPurpose: 'mission-control' },
-  };
-  const missionReplaced = reduce(sent, { type: 'SET_ACTIVE_SESSION', id: 'b' }, mission);
-  assert.deepEqual(strip(missionReplaced), ['[a|b*]']);
-  assert.equal(missionReplaced.activeAppSessionId, 'b');
-
   // The tab closed down to the tile is still the place the chat was sent from,
   // until it shows another chat.
   const narrowed = reduce(sent, { type: 'CLOSE_TILE', tileId: tileIdShowing(sent, 'a') }, created);

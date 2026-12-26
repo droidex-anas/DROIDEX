@@ -11,7 +11,7 @@ import { SessionTranscriptReader, type TranscriptWindowCursor } from './sessionT
 import { sessionNoticesRevision } from './sessionNotices.js';
 import { canvasToolBindingsRevision } from './canvas/canvasToolBindings.js';
 
-// How many orchestrator scrollback events to load per page (initial open and
+// How many scrollback events to load per page (initial open and
 // each lazy older-page fetch). Kept lean so opening or switching chats stays
 // fast and older history loads on demand where the reader scrolls.
 export const DEFAULT_HISTORY_WINDOW = 120;

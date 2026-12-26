@@ -35,7 +35,6 @@ import {
   type ClientAskUserHandler,
   type ClientPermissionHandler,
   type DaemonAuthenticationCredential,
-  type DecompSessionType,
   type DroidStreamEvent,
   type InitializeSessionRequestParams,
   type McpServerConfig,
@@ -109,12 +108,6 @@ export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   specModeModelId?: string;
   specModeReasoningEffort?: ReasoningEffort;
   autonomyLevel?: Autonomy;
-  decompSessionType?: DecompSessionType;
-  missionId?: string;
-  workerModelId?: string;
-  workerReasoningEffort?: ReasoningEffort;
-  validatorModelId?: string;
-  validatorReasoningEffort?: ReasoningEffort;
   /** Makes this a session for one question, with no tools and only these instructions. */
   question?: { instructions: string; settingsPath: string };
 }
@@ -1381,11 +1374,7 @@ export function createInitializeSessionParams(
   if (options.specModeReasoningEffort)
     params.specModeReasoningEffort = factoryReasoningEffort(options.specModeReasoningEffort);
   if (options.autonomyLevel) params.autonomyLevel = mapAutonomy(options.autonomyLevel);
-  if (options.decompSessionType) params.decompSessionType = options.decompSessionType;
-  if (options.missionId) params.decompMissionId = options.missionId;
   if (options.mcpServers?.length) params.mcpServers = options.mcpServers;
-  const missionSettings = missionSettingsFor(options);
-  if (missionSettings) params.missionSettings = missionSettings;
   if (options.question) {
     params.systemPrompt = options.question.instructions;
     params.runtimeSettingsPath = options.question.settingsPath;
@@ -1399,7 +1388,6 @@ export function createInitializeSessionParams(
 
 export function mapInteractionMode(mode: SessionInteractionMode): DroidInteractionMode {
   if (mode === 'spec') return DroidInteractionMode.Spec;
-  if (mode === 'agi') return DroidInteractionMode.Mission;
   return DroidInteractionMode.Auto;
 }
 
@@ -1439,40 +1427,11 @@ export function factoryReasoningEffort(reasoning: ReasoningEffort): SdkReasoning
 }
 
 function tagsFor(options: CreateRuntimeSessionOptions): InitializeSessionRequestParams['tags'] {
-  let kind = 'chat';
-  if (options.interactionMode === 'agi') kind = 'mission_orchestrator';
-  else if (options.interactionMode === 'spec') kind = 'spec';
+  const kind = options.interactionMode === 'spec' ? 'spec' : 'chat';
   return [
     { name: DROIDEX_SESSION_TAG, metadata: { source: DROIDEX_SESSION_TAG } },
     { name: 'kind', metadata: { kind } },
-    ...(options.missionId
-      ? [{ name: 'missionId', metadata: { missionId: options.missionId } }]
-      : []),
   ];
-}
-
-function missionSettingsFor(
-  options: CreateRuntimeSessionOptions,
-): Record<string, unknown> | undefined {
-  if (
-    !options.workerModelId &&
-    !options.workerReasoningEffort &&
-    !options.validatorModelId &&
-    !options.validatorReasoningEffort
-  )
-    return undefined;
-  return {
-    ...(options.workerModelId ? { workerModel: options.workerModelId } : {}),
-    ...(options.workerReasoningEffort
-      ? { workerReasoningEffort: factoryReasoningEffort(options.workerReasoningEffort) }
-      : {}),
-    ...(options.validatorModelId ? { validationWorkerModel: options.validatorModelId } : {}),
-    ...(options.validatorReasoningEffort
-      ? {
-          validationWorkerReasoningEffort: factoryReasoningEffort(options.validatorReasoningEffort),
-        }
-      : {}),
-  };
 }
 
 function publicPermissionOptions(

@@ -92,8 +92,7 @@ export function enteredPlaceNavigation(state: LivePageSource, next: TabStrip): A
 
 /**
  * Where choosing a chat lands: the tile or tab already showing it, or its own
- * tab for a mission or a design chosen from a split tab. Otherwise the focused
- * place.
+ * tab for a design chosen from a split tab. Otherwise the focused place.
  */
 export function showChat(state: TabStripSource, appSessionId: string): TabStrip {
   const strip = state.tabStrip;
@@ -224,8 +223,7 @@ export function withComposeTileClosed(state: ComposeOrigins, tileId: string): Co
 /**
  * Where a chat sent from `origin` opens, and whether that is the focused place.
  * The tile it was sent from takes it, split or not, only while that tile still
- * shows the new chat, so no other chat or view is replaced. A mission started
- * from a split tab opens in a tab of its own.
+ * shows the new chat, so no other chat or view is replaced.
  */
 export function placeCreatedChat(
   state: TabStripSource,

@@ -2,8 +2,6 @@
 // to, and the summary a resumed runtime projects from its stored record.
 import type { CompactionTokenLimitPatch } from './compaction.js';
 import type { SessionInitResult } from './DroidRuntime.js';
-import { bridgeFeature } from './missionFeatures.js';
-import { phaseFromState } from './MissionControlPolicy.js';
 import { reasoningValue } from './modelCatalog.js';
 import { modelDefaultForMode, reasoningDefaultForMode } from './modeDefaults.js';
 import type {
@@ -12,7 +10,6 @@ import type {
   FactoryDefaultSettings,
   ReasoningEffort,
   SessionInteractionMode,
-  SessionPhase,
   SessionSummary,
   ProviderKind,
 } from '@droidex/protocol';
@@ -22,69 +19,18 @@ import { normalizeAutonomy, stringValue } from './values.js';
 function classifySession(
   init: SessionInitResult,
   historical?: SessionSummary,
-): Pick<SessionSummary, 'sessionPurpose' | 'interactionMode' | 'role' | 'missionId'> {
-  const session = init.session ?? {};
-  const decompType = stringValue(session.decompSessionType);
-  const missionId = stringValue(session.decompMissionId) ?? historical?.missionId;
-
+): Pick<SessionSummary, 'sessionPurpose' | 'interactionMode' | 'role'> {
+  const decompType = stringValue(init.session?.decompSessionType);
   if (decompType === 'worker' || decompType === 'validator') {
     throw new Error('Child provider sessions cannot be resumed as top-level sessions.');
   }
-
-  const mode = init.settings?.interactionMode ?? (init.mission ? 'agi' : undefined);
-  if (isMissionControl(init, historical, decompType, missionId)) {
-    return missionControlClassification(mode, historical, missionId);
-  }
-  return standardSessionClassification(mode, historical);
-}
-
-function standardSessionClassification(
-  mode: string | undefined,
-  historical?: SessionSummary,
-): ReturnType<typeof classifySession> {
-  const isSpec = mode === 'spec' || historical?.interactionMode === 'spec';
-  const chatMode = mode === 'agi' ? 'agi' : 'auto';
+  const isSpec =
+    init.settings?.interactionMode === 'spec' || historical?.interactionMode === 'spec';
   return {
     sessionPurpose: historical?.sessionPurpose ?? 'chat',
-    interactionMode: isSpec ? 'spec' : chatMode,
+    interactionMode: isSpec ? 'spec' : 'auto',
     role: 'primary',
   };
-}
-
-function isMissionControl(
-  init: SessionInitResult,
-  historical: SessionSummary | undefined,
-  decompType: string | undefined,
-  missionId: string | undefined,
-): boolean {
-  return (
-    decompType === 'orchestrator' ||
-    Boolean(missionId) ||
-    historical?.sessionPurpose === 'mission-control' ||
-    (Boolean(init.mission) && !historical?.sessionPurpose)
-  );
-}
-
-function missionControlClassification(
-  mode: string | undefined,
-  historical: SessionSummary | undefined,
-  missionId: string | undefined,
-): ReturnType<typeof classifySession> {
-  const resolvedMissionId = missionId ?? historical?.appSessionId;
-  const interactionMode =
-    mode === 'auto' || mode === 'spec' || mode === 'agi'
-      ? mode
-      : (historical?.interactionMode ?? 'agi');
-  return {
-    sessionPurpose: 'mission-control',
-    interactionMode,
-    role: 'primary',
-    ...(resolvedMissionId !== undefined ? { missionId: resolvedMissionId } : {}),
-  };
-}
-
-function phaseFromInit(init: SessionInitResult): SessionPhase {
-  return phaseFromState(init.mission?.state) ?? 'paused';
 }
 
 // session.create must carry an explicit autonomy snapshot chosen by the
@@ -124,12 +70,7 @@ function createModelDefaultsForMode(
   command: { modelId?: string; reasoningEffort?: ReasoningEffort },
   defaults: Pick<
     FactoryDefaultSettings,
-    | 'modelId'
-    | 'reasoningEffort'
-    | 'specModelId'
-    | 'specReasoningEffort'
-    | 'missionOrchestratorModelId'
-    | 'missionOrchestratorReasoningEffort'
+    'modelId' | 'reasoningEffort' | 'specModelId' | 'specReasoningEffort'
   >,
 ): { modelId?: string; reasoningEffort?: ReasoningEffort } {
   const modelId = command.modelId ?? modelDefaultForMode(mode, defaults);
@@ -140,52 +81,13 @@ function createModelDefaultsForMode(
   };
 }
 
-export function createMissionAgentDefaultsForMode(
-  mode: SessionInteractionMode,
-  command: {
-    workerModel?: string;
-    workerReasoning?: ReasoningEffort;
-    validatorModel?: string;
-    validatorReasoning?: ReasoningEffort;
-  },
-  defaults: Pick<
-    FactoryDefaultSettings,
-    'workerModelId' | 'workerReasoningEffort' | 'validatorModelId' | 'validatorReasoningEffort'
-  >,
-): Pick<
-  SessionSummary,
-  'workerModelId' | 'workerReasoningEffort' | 'validatorModelId' | 'validatorReasoningEffort'
-> {
-  if (mode !== 'agi') return {};
-  const workerModelId = command.workerModel ?? defaults.workerModelId;
-  const workerReasoningEffort = command.workerReasoning ?? defaults.workerReasoningEffort;
-  const validatorModelId = command.validatorModel ?? defaults.validatorModelId;
-  const validatorReasoningEffort = command.validatorReasoning ?? defaults.validatorReasoningEffort;
-  return {
-    ...(workerModelId !== undefined ? { workerModelId } : {}),
-    ...(workerReasoningEffort !== undefined ? { workerReasoningEffort } : {}),
-    ...(validatorModelId !== undefined ? { validatorModelId } : {}),
-    ...(validatorReasoningEffort !== undefined ? { validatorReasoningEffort } : {}),
-  };
-}
-
 type SessionCreateCommand = Extract<ClientCommand, { type: 'session.create' }>;
 
 export function createInteractionModeForCommand(
   command: SessionCreateCommand,
   defaults: FactoryDefaultSettings,
 ): SessionInteractionMode {
-  if (command.interactionMode) return command.interactionMode;
-  if (command.sessionPurpose === 'mission-control') return 'agi';
-  return defaults.interactionMode ?? 'auto';
-}
-
-export function createDefaultsModeForCommand(
-  command: SessionCreateCommand,
-  interactionMode: SessionInteractionMode,
-): SessionInteractionMode {
-  if (command.sessionPurpose === 'mission-control') return 'agi';
-  return interactionMode === 'spec' ? 'spec' : 'auto';
+  return command.interactionMode ?? defaults.interactionMode ?? 'auto';
 }
 
 export function buildCreatedSessionSummary(input: {
@@ -194,10 +96,6 @@ export function buildCreatedSessionSummary(input: {
   interactionMode: SessionInteractionMode;
   primary: ReturnType<typeof createModelDefaultsForProvider>;
   compactionModel: string;
-  agents: Pick<
-    SessionSummary,
-    'workerModelId' | 'workerReasoningEffort' | 'validatorModelId' | 'validatorReasoningEffort'
-  >;
   autonomy: Autonomy;
   provider: ProviderKind;
   // The provider's own handle for reopening the conversation, when it keeps one.
@@ -208,12 +106,11 @@ export function buildCreatedSessionSummary(input: {
   compactionTokenLimit?: number;
   now: number;
 }): SessionSummary {
-  const { command, appSessionId, primary, agents } = input;
+  const { command, appSessionId, primary } = input;
   const cwd = command.cwd ?? '';
   return {
     appSessionId,
     providerSessionId: appSessionId,
-    ...(command.sessionPurpose === 'mission-control' ? { missionId: appSessionId } : {}),
     provider: input.provider,
     ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
     ...(input.provider !== DEFAULT_PROVIDER ? { fastMode: command.fastMode ?? false } : {}),
@@ -234,7 +131,6 @@ export function buildCreatedSessionSummary(input: {
       : {}),
     ...(primary.reasoningEffort !== undefined ? { reasoningEffort: primary.reasoningEffort } : {}),
     compactionModel: input.compactionModel,
-    ...agents,
     autonomy: input.autonomy,
     phase: 'intake',
     streaming: false,
@@ -307,14 +203,10 @@ export function buildResumedSession(input: BuildResumedSessionInput): {
       ...classification,
       ...resumedLocation(input),
       ...resumedModelSettings(input),
-      phase:
-        classification.sessionPurpose === 'mission-control'
-          ? phaseFromInit(input.init)
-          : (input.historical?.phase ?? 'paused'),
+      phase: input.historical?.phase ?? 'paused',
       streaming: false,
       queuedSends: 0,
-      ...(input.historical?.proposal !== undefined ? { proposal: input.historical.proposal } : {}),
-      features: resumedFeatures(input.init, classification.sessionPurpose),
+      features: [],
       ...resumedUsage(input.historical),
       createdAt: input.historical?.createdAt ?? input.now,
       // Resuming (to read or to prepare a send) is not user-visible activity:
@@ -352,24 +244,12 @@ function resumedLocation(
 }
 
 type ResumedModelSettings = Pick<SessionSummary, 'autonomy' | 'compactionModel'> &
-  Partial<
-    Pick<
-      SessionSummary,
-      | 'modelId'
-      | 'reasoningEffort'
-      | 'workerModelId'
-      | 'workerReasoningEffort'
-      | 'validatorModelId'
-      | 'validatorReasoningEffort'
-      | 'maxContextTokens'
-    >
-  >;
+  Partial<Pick<SessionSummary, 'modelId' | 'reasoningEffort' | 'maxContextTokens'>>;
 
 function resumedModelSettings(input: BuildResumedSessionInput): ResumedModelSettings {
   return {
     ...resumedBaseModelSettings(input),
     ...resumedPrimaryModelSettings(input),
-    ...resumedAgentSettings(input.historical, input.defaults),
   };
 }
 
@@ -404,24 +284,6 @@ function resumedPrimaryModelSettings(
   };
 }
 
-function resumedAgentSettings(
-  historical: SessionSummary | undefined,
-  defaults: FactoryDefaultSettings,
-): Partial<ResumedModelSettings> {
-  const workerModelId = historical?.workerModelId ?? defaults.workerModelId;
-  const workerReasoningEffort = historical?.workerReasoningEffort ?? defaults.workerReasoningEffort;
-  const validatorModelId = historical?.validatorModelId ?? defaults.validatorModelId;
-  const validatorReasoningEffort =
-    historical?.validatorReasoningEffort ?? defaults.validatorReasoningEffort;
-  const settings: Partial<ResumedModelSettings> = {};
-  if (workerModelId !== undefined) settings.workerModelId = workerModelId;
-  if (workerReasoningEffort !== undefined) settings.workerReasoningEffort = workerReasoningEffort;
-  if (validatorModelId !== undefined) settings.validatorModelId = validatorModelId;
-  if (validatorReasoningEffort !== undefined)
-    settings.validatorReasoningEffort = validatorReasoningEffort;
-  return settings;
-}
-
 type ResumedUsage = Pick<SessionSummary, 'tokensIn' | 'tokensOut' | 'contextTokens'> &
   Partial<
     Pick<
@@ -442,13 +304,6 @@ function resumedUsage(historical?: SessionSummary): ResumedUsage {
       ? { autoCompactions: historical.autoCompactions }
       : {}),
   };
-}
-
-function resumedFeatures(
-  init: SessionInitResult,
-  purpose: SessionSummary['sessionPurpose'],
-): SessionSummary['features'] {
-  return purpose === 'mission-control' ? (init.mission?.features ?? []).map(bridgeFeature) : [];
 }
 
 function exposedCompaction(init: SessionInitResult): CompactionTokenLimitPatch {

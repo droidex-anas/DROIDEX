@@ -45,7 +45,6 @@ type IdentityField =
   | 'appSessionId'
   | 'providerSessionId'
   | 'compactedFromProviderSessionIds'
-  | 'missionId'
   | 'provider'
   | 'droidProfile';
 
@@ -65,7 +64,6 @@ type SummaryLoader = (options?: SessionListFilterOptions) => HistoricalSession[]
 export interface SessionRegistryDependencies {
   history: RegistryHistory;
   loadOrdinarySessions: SummaryLoader;
-  loadMissionControlSessions: SummaryLoader;
   projectSummary: (summary: Readonly<SessionSummary>) => SessionSummary;
   onSummaryUpdated: (summary: SessionSummary) => void;
   onLiveProviderReplaced?: (providerSessionId: string) => void;
@@ -508,13 +506,6 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       hiddenProviderSessionIds,
       canonicalCwds,
     );
-    this.mergeHistoricalSummaries(
-      summaries,
-      this.dependencies.loadMissionControlSessions(),
-      patches,
-      hiddenProviderSessionIds,
-      canonicalCwds,
-    );
 
     const nativeBindings = this.dependencies.history.sessionNativeBindings?.() ?? new Map();
     this.historicalPatches = patches;
@@ -693,7 +684,6 @@ function withoutIdentityFields(patch: Partial<SessionSummary>): SessionSummaryPa
   delete safePatch.appSessionId;
   delete safePatch.providerSessionId;
   delete safePatch.compactedFromProviderSessionIds;
-  delete safePatch.missionId;
   delete safePatch.provider;
   delete safePatch.droidProfile;
   return safePatch;

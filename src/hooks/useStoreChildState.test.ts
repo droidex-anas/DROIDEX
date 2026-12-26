@@ -9,8 +9,8 @@ import { childSummary } from '../test/childSummary';
 const session = (appSessionId: string) =>
   sessionSummary(appSessionId, {
     providerSessionId: `provider-${appSessionId}`,
-    sessionPurpose: 'mission-control',
-    interactionMode: 'agi',
+    sessionPurpose: 'chat',
+    interactionMode: 'auto',
     goal: 'test',
     cwd: '/workspace',
     workspaceKind: 'folder',
@@ -22,36 +22,6 @@ const contextStats = (used: number) => ({
   limit: 100,
   accuracy: 'exact' as const,
   updatedAt: '2026-07-30T00:00:00.000Z',
-});
-
-test('same-event sibling progress remains distinct by exact child identity', () => {
-  const state = reducer(initialState, {
-    type: 'SESSION_PROGRESS',
-    appSessionId: 'parent',
-    entries: [
-      {
-        id: 'progress-a',
-        timestamp: '2026-07-30T00:00:00.000Z',
-        type: 'worker_started',
-        title: 'Workers started',
-        featureId: 'feature',
-        workerChildSessionId: 'child-a',
-      },
-      {
-        id: 'progress-b',
-        timestamp: '2026-07-30T00:00:00.000Z',
-        type: 'worker_started',
-        title: 'Workers started',
-        featureId: 'feature',
-        workerChildSessionId: 'child-b',
-      },
-    ],
-  });
-
-  assert.deepEqual(
-    state.progress.parent?.map((entry) => entry.workerChildSessionId),
-    ['child-a', 'child-b'],
-  );
 });
 
 test('closing a parent preserves historical parent and child discovery but clears live targeting', () => {

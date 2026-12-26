@@ -304,7 +304,6 @@ test('OpenCode and Devin use ACP commands and locations, never opaque display JS
     approval('other', {}, 'Not a command'),
     approval('exec', { kind: 'execute', rawInput: {} }, '{}'),
     approval('spec', { toolName: 'ExitPlanMode' }, 'pwd'),
-    approval('mission_plan', { toolName: 'Plan' }),
     { ...approval('exec', { command: 'pwd' }), confirmationType: 'exit_spec_mode' },
   ]) {
     assert.equal(gate(value), 'unreadable');

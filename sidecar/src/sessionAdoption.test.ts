@@ -508,7 +508,7 @@ test('a session still needed is given its runtime back however long it has been 
       { identity: { lastActiveAt: NOW - SESSION_RUNTIME_IDLE_RETIREMENT_MS + 60_000 } },
     ],
     ['interrupted mid-turn', { identity: { phase: 'running', streaming: true } }],
-    ['awaiting plan approval', { identity: { phase: 'awaiting_plan_approval' } }],
+    ['still taking in its first prompt', { identity: { phase: 'intake' } }],
     [
       'children still running',
       {

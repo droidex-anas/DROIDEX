@@ -29,9 +29,7 @@ export function activityReason(status: ActivityStatus, ctx: ActivityContext): st
     case 'input':
       return ctx.question?.questions[0]?.question ?? (ctx.secret ? secretAsk(ctx.secret) : '');
     case 'plan':
-      return ctx.session.phase === 'awaiting_run_start'
-        ? 'Ready to start'
-        : 'Plan is ready for your approval';
+      return 'Plan is ready for your approval';
     case 'reports':
       return `${String(REPORT_WAKE_LIMIT)} reports since your last message`;
     case 'failed':

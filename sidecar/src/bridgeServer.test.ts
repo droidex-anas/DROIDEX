@@ -390,7 +390,7 @@ test('same-process reconnect replays batches after the acknowledged sequence', a
 
 test('resume reset flushes pending sequences before admitting the client', async (t) => {
   const harness = await bridgeServer(t);
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
+  harness.broadcast({ type: 'session.closed', appSessionId: 'app' });
 
   const { received } = await connect(t, harness, '&resumeSeq=999');
   await waitFor(() => received.length === 1);
@@ -621,7 +621,7 @@ test('a full renderer queue flushed into a slow admission arrives whole and in o
       return emptyRuntimeSnapshot();
     },
   );
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
+  harness.broadcast({ type: 'session.closed', appSessionId: 'app' });
 
   // What a reconnect sends live once its queue is flushed: re-watching each
   // canvas a pane has open, which arrives in the same admission window.
@@ -655,7 +655,7 @@ test('a client that floods a slow admission is closed as a policy violation', as
     await release.promise;
     return emptyRuntimeSnapshot();
   });
-  harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
+  harness.broadcast({ type: 'session.closed', appSessionId: 'app' });
 
   const socket = new WebSocket(bridgeUrl(harness, '&resumeGeneration=gone&resumeSeq=0'));
   t.after(() => closeSocket(socket));

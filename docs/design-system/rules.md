@@ -61,11 +61,9 @@ Leave surfaces that already work without lines alone.
 | Code, terminal | `code` | 12 / 18 mono | 400 | `text` or `text-secondary` |
 | Diff gutters, line numbers | `code-sm` | 11 / 16 mono | 400 | `text-muted` |
 
-`code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
+`code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design).
 
 Appearance sets text and spacing apart. The UI font size is the size of `body`, 13 by default. Titles and small text grow half as fast, so a larger size keeps its order: at 14, rows are 14 and section headers and times are still 12. `prose` has the chat font size, 14 by default. Font sizes never change a row, control or icon: Spacing does, in three steps, Compact, Comfortable (the sizes written here) and Roomy. Check a screen at 12, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
-
-Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the sizes above during the Mission Control redesign, when the aliases and this exception are removed.
 
 **Never use:**
 

@@ -105,7 +105,6 @@ import { Announcements } from './features/announcements/Announcements';
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
 import {
-  MissionControlSkeleton,
   PanelSkeleton,
   PullRequestsSkeleton,
   SidebarShellSkeleton,
@@ -125,7 +124,6 @@ import {
   LazyBackgroundWorkspace,
   LazyBotChat,
   LazyFilesWorkspace,
-  LazyMissionControl,
   LazyPullRequestsView,
   LazyFilePane,
   LazyLibraryDocPane,
@@ -334,9 +332,6 @@ export default function App() {
     setCanonicalWorkspaceCwds,
   );
   useWorkspaceSessionList(workspaceScopes, !embedded && workspaceScopesReady);
-  // Mission Control is active only for a session explicitly created for it,
-  // not merely because the compose preview is open.
-  const isMissionControlView = activeSession?.sessionPurpose === 'mission-control';
   const utilityPanel = utilityPanelForSession(state.utilityPanels, activeSession?.appSessionId);
   const activeUtilityTab =
     utilityPanel.tabs.find((tab) => tab.id === utilityPanel.activeTabId) ?? null;
@@ -391,24 +386,17 @@ export default function App() {
   );
   // An expanded browser keeps the chat's one composer: the chat column becomes
   // an overlay layer so the same composer moves under the page instead of a
-  // second one mounting there (which lost the draft on every switch). Mission
-  // Control owns its own composer and keeps the browser's for now.
-  const browserExpanded =
-    paneExpanded && activeUtilityTab?.tool === 'browser' && !isMissionControlView;
-  const focused = isMissionControlView;
+  // second one mounting there (which lost the draft on every switch).
+  const browserExpanded = paneExpanded && activeUtilityTab?.tool === 'browser';
   // A normal/spec session only has something worth showing once a message has
   // been sent (the first transcript is seeded from the opening prompt).
   const hasSessionContent = state.hasSessionContent;
-  // The context toggle is meaningful in Mission Control (always) and in a normal
-  // chat only after it has content; otherwise there is nothing to open.
-  const canToggleContext = isMissionControlView || hasSessionContent;
   // The context panel floats *over* the chat as an overlay (it does not shrink
   // the main scroll area), so the page scrollbar stays pinned to the window's
   // right edge instead of sliding inward and looking like a divider.
   // A design's chat opens its board instead, so the panel never shows there
   // in the moment before the board arrives.
   const rightPanelVisible =
-    !focused &&
     !fullContentRoute &&
     !showUtilityPane &&
     state.productMode === 'chat' &&
@@ -545,10 +533,10 @@ export default function App() {
 
   useEffect(() => {
     if (composerStartupResolved.current) return;
-    if (!isMissionControlView && !fullContentRoute) return;
+    if (!fullContentRoute) return;
     composerStartupResolved.current = true;
     noteComposerNotApplicable();
-  }, [isMissionControlView, fullContentRoute]);
+  }, [fullContentRoute]);
 
   useEffect(() => {
     if (rightPanelVisible) preloadLazySurface('rightPanel');
@@ -749,10 +737,8 @@ export default function App() {
       <SnowToggle />
       {!showUtilityPane && (
         <>
-          {workingDirectory && (
-            <EditorOpenMenu cwd={workingDirectory} hasRepo={!!repoStatus} variant="toolbar" />
-          )}
-          {canToggleContext && (
+          {workingDirectory && <EditorOpenMenu cwd={workingDirectory} hasRepo={!!repoStatus} />}
+          {hasSessionContent && (
             <Tooltip label="Toggle context" placement="bottom">
               <Button
                 ref={bindContextToggleIntent}
@@ -891,18 +877,6 @@ export default function App() {
                     <Suspense fallback={<PanelSkeleton title="library" />}>
                       <LazyLibraryRoute workspaceScopes={workspaceScopes} />
                     </Suspense>
-                  ) : isMissionControlView ? (
-                    <motion.div
-                      key="mission-control"
-                      className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
-                      initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
-                      animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
-                      transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                    >
-                      <Suspense fallback={<MissionControlSkeleton />}>
-                        <LazyMissionControl />
-                      </Suspense>
-                    </motion.div>
                   ) : (
                     <>
                       <ChatTiles
@@ -1135,7 +1109,6 @@ export default function App() {
                             return (
                               <LazyBrowserFocusWorkspace
                                 expanded={paneExpanded}
-                                ownComposer={paneExpanded && isMissionControlView}
                                 onToggleExpanded={toggleExpanded}
                               />
                             );

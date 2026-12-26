@@ -120,7 +120,6 @@ function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFold
       title = typeof c.title === 'string' ? c.title : 'Mission plan proposed';
       plan = typeof c.proposal === 'string' ? c.proposal : '';
       detail = plan;
-      kind = 'mission_plan';
       break;
     case 'start_mission_run':
       title = 'Start mission run';

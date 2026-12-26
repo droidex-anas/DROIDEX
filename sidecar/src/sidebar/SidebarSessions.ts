@@ -121,12 +121,11 @@ const NEEDS_YOU_NOTE =
 const NEEDS_YOU = new Set<SessionActivityStatus>([
   'approval',
   'input',
-  'plan',
   'reports',
   'failed',
   'interrupted',
 ]);
-const WAITING_ON_USER = new Set<SessionActivityStatus>(['approval', 'input', 'plan']);
+const WAITING_ON_USER = new Set<SessionActivityStatus>(['approval', 'input']);
 
 /**
  * The session tools' view of the user's sidebar, read from the sidecar's own

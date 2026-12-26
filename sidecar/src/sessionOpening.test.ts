@@ -29,17 +29,9 @@ function resume(init: SessionInitResult, historical?: SessionSummary) {
 }
 
 test('resume keeps what the app stored over provider metadata', () => {
-  // A cold resume keeps the persisted Mission Control proposal.
-  const mission = storedChat({
-    missionId: 'mission-id',
-    sessionPurpose: 'mission-control',
-    interactionMode: 'agi',
-    proposal: '# Persisted plan',
-  });
-  assert.equal(
-    resume({ settings: { interactionMode: 'agi' } }, mission).proposal,
-    '# Persisted plan',
-  );
+  // A chat Droid still holds in its mission mode opens as an ordinary one.
+  const mission = resume({ settings: { interactionMode: 'agi' } }, storedChat());
+  assert.deepEqual([mission.sessionPurpose, mission.interactionMode], ['chat', 'auto']);
 
   // Opening an old session resumes it in the background; that resume must not
   // stamp "now" into updatedAt or the session would jump to the top of the

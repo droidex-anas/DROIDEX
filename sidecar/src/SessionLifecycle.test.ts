@@ -1346,12 +1346,7 @@ test('close follows ownership order and closeAll closes its initial snapshot', a
   ]);
   assert.deepEqual(harness.forgettingAfterUnregister, [true]);
   assert.deepEqual(harness.eventFlowForgettingAfterUnregister, [true]);
-  assert.deepEqual(harness.missionForgettingAfterUnregister, [true]);
   assert.equal(harness.registry.getLive('owner'), undefined);
-  assert.ok(
-    harness.calls.findIndex((call) => call.method === 'missionControl.forget') <
-      harness.calls.findIndex((call) => call.method === 'session.closed'),
-  );
   assert.ok(
     harness.calls.findIndex((call) => call.method === 'pendingSettings.forget') <
       harness.calls.findIndex((call) => call.method === 'session.closed'),
@@ -2481,7 +2476,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
     emitError: (error) => assert.fail(error.message),
   });
   h.setSettingsWait(() => settings.waitForMutations('context-switch'));
-  const changed = settings.update('context-switch', 'primary', { contextWindowTokens: 200000 });
+  const changed = settings.update('context-switch', { contextWindowTokens: 200000 });
   await h.lifecycle.send('context-switch', 'next');
   assert.equal(live.summary.contextWindowTokens, 1000000);
   assert.equal(live.turn.closeMode, undefined);
@@ -2496,7 +2491,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   await requireLive(h, 'context-switch').turn.turnPromise;
   const beforeRejected = h.registry.getCanonicalSummary('context-switch');
   await assert.rejects(
-    settings.update('context-switch', 'primary', {
+    settings.update('context-switch', {
       modelId: 'unavailable',
       contextWindowTokens: 1000000,
     }),
@@ -2507,10 +2502,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
 
   // A Stop that lands while the chat is relaunching has no runtime to
   // interrupt, and still keeps the prompt from being sent.
-  assert.equal(
-    await settings.update('context-switch', 'primary', { contextWindowTokens: 1000000 }),
-    true,
-  );
+  assert.equal(await settings.update('context-switch', { contextWindowTokens: 1000000 }), true);
   let finishResume: () => void = () => undefined;
   const resuming = new Promise<void>((resolve) => {
     finishResume = resolve;
@@ -2538,7 +2530,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   // A send still being prepared when the relaunch begins joins its queue.
   const window = requireLive(h, 'context-switch').summary.contextWindowTokens;
   assert.equal(
-    await settings.update('context-switch', 'primary', {
+    await settings.update('context-switch', {
       contextWindowTokens: window === 200000 ? 1000000 : 200000,
     }),
     true,

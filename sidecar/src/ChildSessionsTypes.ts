@@ -65,11 +65,7 @@ export interface ChildSessionsDependencies {
   onPendingChildFileNeeded?(providerSessionId: string, droidProfile?: DroidProfile): void;
   onParentClosing?(parentAppSessionId: string): void;
   onParentAttached?(parentAppSessionId: string): void;
-  resolveDefaultSettings(
-    summary: SessionSummary,
-    initResult: SessionInitResult,
-    role: PersistedChildSession['role'],
-  ): ChildSettings;
+  resolveDefaultSettings(summary: SessionSummary, initResult: SessionInitResult): ChildSettings;
   isShutdownStarted(): boolean;
   emit(event: ServerEvent): void;
   nextChildSessionId(): string;

@@ -69,10 +69,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return { type: 'SESSION_PROCESSES', appSessionId: ev.appSessionId, processes: ev.processes };
     case 'sessions.processes':
       return { type: 'SESSIONS_PROCESSES', processes: ev.processes };
-    case 'mission.features':
-      return { type: 'SESSION_FEATURES', appSessionId: ev.appSessionId, features: ev.features };
-    case 'mission.progress':
-      return { type: 'SESSION_PROGRESS', appSessionId: ev.appSessionId, entries: ev.entries };
     case 'session.child':
       return {
         type: 'SESSION_CHILD',
@@ -174,7 +170,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         type: 'SESSION_HISTORY',
         appSessionId: ev.appSessionId,
         childSessionId: ev.childSessionId,
-        progress: ev.progress,
         transcripts: ev.transcripts,
         childSessions: ev.childSessions,
         pullRequestUpdates: ev.pullRequestUpdates,

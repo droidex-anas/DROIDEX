@@ -37,7 +37,6 @@ export const LAZY_SURFACE_LOADERS = {
   importSession: () => import('../components/ImportSessionPalette'),
   specWiki: () => import('../components/SpecWikiModal'),
   onboarding: () => import('../components/onboarding/OnboardingWizard'),
-  missionControl: () => import('../components/MissionControl'),
   pullRequests: named(
     () => import('../features/pull-requests/PullRequestsView'),
     'PullRequestsView',
@@ -97,7 +96,6 @@ export type LazySurface = keyof typeof LAZY_SURFACE_LOADERS;
 
 export const LazySettingsPanel = lazy(LAZY_SURFACE_LOADERS.settings);
 export const LazyOnboardingWizard = lazy(LAZY_SURFACE_LOADERS.onboarding);
-export const LazyMissionControl = lazy(LAZY_SURFACE_LOADERS.missionControl);
 export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
 export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
 export const LazyLibraryDocPane = lazy(LAZY_SURFACE_LOADERS.document);

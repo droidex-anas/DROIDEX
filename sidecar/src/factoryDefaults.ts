@@ -48,18 +48,6 @@ export function validateFactoryDefaults(
       validModelId(defaults.modelId, models) ??
       cliDefault.id,
     specReasoningEffort: validReasoning(defaults.specModelId, defaults.specReasoningEffort, models),
-    workerModelId: validModelId(defaults.workerModelId, models) ?? cliDefault.id,
-    workerReasoningEffort: validReasoning(
-      defaults.workerModelId,
-      defaults.workerReasoningEffort,
-      models,
-    ),
-    validatorModelId: validModelId(defaults.validatorModelId, models) ?? cliDefault.id,
-    validatorReasoningEffort: validReasoning(
-      defaults.validatorModelId,
-      defaults.validatorReasoningEffort,
-      models,
-    ),
   };
 }
 

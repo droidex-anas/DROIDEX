@@ -17,7 +17,7 @@ export type ToolCat =
   | 'task'
   | 'other';
 
-export const CAT_LABEL: Record<ToolCat, string> = {
+const CAT_LABEL: Record<ToolCat, string> = {
   read: 'Read',
   create: 'Create',
   edit: 'Edit',

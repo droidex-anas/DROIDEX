@@ -575,7 +575,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
             onRename={() => {
               rowActions.startRenaming(menuTarget.appSessionId);
             }}
-            {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
+            {...(rowMenuSession && !rowMenuSession.streaming
               ? {
                   onFork: () => {
                     forkChat(

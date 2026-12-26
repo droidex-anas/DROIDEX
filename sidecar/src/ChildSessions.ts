@@ -1130,7 +1130,6 @@ export class ChildSessions {
       settings = this.d.resolveDefaultSettings(
         summary,
         parentDroidSession(parent.lease).initResult,
-        role,
       );
     }
     if (!settings.modelId) throw new Error(`No accepted model is available for ${role}.`);

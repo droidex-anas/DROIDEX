@@ -7,10 +7,7 @@ import { childSessionIsLive } from './childSessions';
 export const localSessionsAwaitingCatalog = new Set<string>();
 
 // Phases where the session is waiting on the user (or finished) — never "working".
-const INACTIVE = ['paused', 'completed', 'failed', 'awaiting_plan_approval', 'awaiting_run_start'];
-// Phases that unambiguously mean a turn is in flight, used only as a fallback
-// for summaries that predate or omit the `streaming` flag.
-const CLEARLY_ACTIVE = ['planning', 'initializing', 'orchestrator_turn'];
+const INACTIVE = ['paused', 'completed', 'failed'];
 
 // Whether a session is actively generating. Pure counterpart of the
 // useSessionLive hook so non-React code can reuse the same rule.
@@ -24,14 +21,10 @@ export function isNormalChat(
 }
 
 export function sessionIsLive(session: Pick<SessionSummary, 'phase' | 'streaming'>): boolean {
-  if (INACTIVE.includes(session.phase)) return false;
-  if (session.streaming) return true;
-  // An explicit streaming=false is authoritative: the turn settled. Nothing
-  // moves phase out of an in-flight phase ('planning' for mission turns) at
-  // settle time, so trusting the phase here would pin settled sessions as
-  // live forever — and the composer's queue drain would never fire.
-  if (session.streaming === false) return false;
-  return CLEARLY_ACTIVE.includes(session.phase);
+  // `streaming` is the authority on a turn in flight. Nothing moves the phase
+  // out of 'running' when a turn settles, so trusting the phase would pin
+  // settled sessions as live and the composer's queue would never drain.
+  return session.streaming === true && !INACTIVE.includes(session.phase);
 }
 
 // Per-reading token and context telemetry rewrites a session object several

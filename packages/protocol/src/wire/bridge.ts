@@ -73,7 +73,6 @@ const processSchema = z.object({
 
 const processListSchema = z.array(processSchema);
 const processSnapshotSchema = z.record(z.string(), processListSchema);
-const progressArrSchema = z.array(z.object({ type: z.string(), timestamp: z.string() }));
 const recordArrSchema = z.array(plainRecord);
 
 const runtimeStatusSchema = z.object({
@@ -96,12 +95,6 @@ const interruptedRecordSchema = z.object({
   childSessionId: z.string().optional(),
 });
 
-export const sessionLineageSchema = z.object({
-  kind: z.enum(['fork', 'side']),
-  sourceAppSessionId: z.string(),
-  forkedAt: finiteNum,
-});
-
 export const bridgeFeatureSchema = z.object({
   id: z.string(),
   description: z.string(),
@@ -112,6 +105,12 @@ export const bridgeFeatureSchema = z.object({
   verificationSteps: z.array(z.string()),
   fulfills: z.array(z.string()).optional(),
   milestone: z.string().optional(),
+});
+
+export const sessionLineageSchema = z.object({
+  kind: z.enum(['fork', 'side']),
+  sourceAppSessionId: z.string(),
+  forkedAt: finiteNum,
 });
 
 const sessionSummarySchema = z
@@ -189,7 +188,7 @@ const permissionRequestSchema = z
   .object({
     appSessionId: z.string(),
     requestId: z.string(),
-    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
+    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'other']),
     title: z.string(),
     detail: z.string(),
     canAlwaysAllow: z.boolean(),
@@ -690,11 +689,6 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'settings.defaults': z.object({ defaults: plainRecord }),
   error: messageOnly,
   'browser.error': messageOnly,
-  'mission.features': z.object({
-    appSessionId: z.string(),
-    features: z.array(bridgeFeatureSchema),
-  }),
-  'mission.progress': z.object({ appSessionId: z.string(), entries: progressArrSchema }),
   'session.child': z.object({
     event: z.literal('upserted'),
     child: childSessionSummarySchema,
@@ -714,7 +708,6 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       turnRange: transcriptTurnRangeSchema.optional(),
       turnOutline: z.array(transcriptTurnOutlineSchema).optional(),
       pullRequestUpdates: z.array(timedPullRequestUpdateSchema).optional(),
-      progress: progressArrSchema,
       transcripts: z.array(transcriptEventSchema),
     })
     .refine(

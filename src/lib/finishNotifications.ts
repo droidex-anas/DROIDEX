@@ -157,10 +157,6 @@ export function collectFinishedSessions(input: {
       stillWorking.add(session.appSessionId);
       continue;
     }
-    // A plan that waits for the user has not finished; its request says so.
-    if (session.phase === 'awaiting_plan_approval' || session.phase === 'awaiting_run_start') {
-      continue;
-    }
     if (input.previouslyWorking.has(session.appSessionId)) {
       finished.push(session);
     }

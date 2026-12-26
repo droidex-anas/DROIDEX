@@ -588,7 +588,7 @@ test('Stop reaches the parent and child providers while the daemon compacts them
   const h = createSessionManagerTestContext();
   const interrupts = (id: string) => callCount(h.calls, 'provider', 'interrupt', id);
   try {
-    await createChat(h, { sessionPurpose: 'mission-control', interactionMode: 'agi' });
+    await createChat(h);
     h.history.seedChildSessions([
       {
         parentAppSessionId: 'provider-1',

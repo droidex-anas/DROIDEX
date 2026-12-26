@@ -49,7 +49,6 @@ function selectDockedAgents(state: AppState, appSessionId: string | null) {
     live: session ? sessionIsLive(session) : false,
     models: state.models,
     provider: session?.provider,
-    missionControl: session?.sessionPurpose === 'mission-control',
   };
 }
 
@@ -58,13 +57,13 @@ function selectDockedAgents(state: AppState, appSessionId: string | null) {
 // of them works and leaves when none does. What finished stays in the Subagents
 // panel and the transcript.
 function useDockedRows(appSessionId: string | null): readonly AgentRow[] {
-  const { children, live, missionControl, models, provider } = useStoreSelector(
+  const { children, live, models, provider } = useStoreSelector(
     (state) => selectDockedAgents(state, appSessionId),
     shallowEqual,
   );
   return useMemo(() => {
-    if (!children || missionControl) return [];
+    if (!children) return [];
     const agents = dockedAgents(Object.values(children), live);
     return buildAgentRows({ agents, models, provider, turnLive: live });
-  }, [children, live, missionControl, models, provider]);
+  }, [children, live, models, provider]);
 }

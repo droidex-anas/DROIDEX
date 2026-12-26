@@ -501,10 +501,6 @@ export const setBackgroundWork = (
   });
 };
 
-export const updateAgentSettings = (input: CommandInput<'settings.agent.update'>) => {
-  bridge.send({ type: 'settings.agent.update', ...input });
-};
-
 export const updateChildSettings = (input: CommandInput<'child.updateSettings'>) => {
   bridge.send({ type: 'child.updateSettings', ...input });
 };

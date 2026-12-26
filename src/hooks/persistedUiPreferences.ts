@@ -3,7 +3,6 @@ import { sanitizePersistedPrWorkspace } from '../features/pull-requests/lib/prWo
 import { sanitizePersistedPrBacklog } from '../features/pull-requests/lib/prBacklog';
 import type {
   BrowserState,
-  ModelInfo,
   ProviderKind,
   ReasoningEffort,
   VoiceNarration,
@@ -26,21 +25,12 @@ import { clampSidebarWidth } from '../lib/sidebarWidth';
 import { loadPersistedBrowsers } from './persistedBrowserSnapshot';
 import { getLocalStorage } from '../lib/localStorage';
 
-export type MissionRole = 'worker' | 'validator';
-export type AgentKind = 'primary' | MissionRole;
 export type LiveEnterBehavior = 'steer' | 'queue';
 export type DiffViewMode = 'unified' | 'split';
 // Where a side chat opens when none is on screen: the utility pane or a floating window.
 export type SideChatDefaultPlacement = 'docked' | 'floating';
 export type MainView = 'session' | 'pull-requests' | 'automations' | 'project' | 'library';
 export type LibraryView = 'grid' | 'list';
-
-interface AgentModelConfig {
-  modelId?: string;
-  reasoning: ReasoningEffort;
-}
-
-export type AgentConfig = Record<MissionRole, AgentModelConfig>;
 
 // What a new chat on a harness starts with. An unset field defers to the
 // harness's own configured default; DROIDEX never writes that back to the CLI.
@@ -60,7 +50,6 @@ interface PersistedUiState {
   sidebarWidth: number;
   sidebarProjectsCollapsed: boolean;
   specMode: boolean;
-  missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
   mainView?: MainView;
   activeProjectId?: string | null;
@@ -77,7 +66,6 @@ export interface PersistedUiStateSource {
   sidebarWidth: number;
   sidebarProjectsCollapsed: boolean;
   specMode: boolean;
-  missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
   mainView: MainView;
   activeProjectId: string | null;
@@ -98,12 +86,6 @@ const isDiffScope = (value: unknown): value is DiffScope =>
   DIFF_SCOPES.some((item) => item === value);
 const isMainView = (value: unknown): value is MainView => MAIN_VIEWS.some((item) => item === value);
 
-const defaultAgentConfig: AgentConfig = {
-  worker: { modelId: undefined, reasoning: 'medium' },
-  validator: { modelId: undefined, reasoning: 'medium' },
-};
-
-const AGENT_CONFIG_STORAGE_KEY = 'droid-agent-config-v2';
 const HARNESS_MODELS_STORAGE_KEY = 'droid-harness-models-v1';
 // Global compaction model: 'current-model' means each session compacts with
 // whatever model it is currently using; otherwise a specific model id is used
@@ -181,27 +163,6 @@ export function loadHarnessModels(): HarnessModels {
 
 export function saveHarnessModels(models: HarnessModels): void {
   saveJson(HARNESS_MODELS_STORAGE_KEY, models);
-}
-
-export function loadAgentConfig(): AgentConfig {
-  const parsed = readJson(AGENT_CONFIG_STORAGE_KEY);
-  if (!isRecord(parsed)) return defaultAgentConfig;
-  return {
-    worker: readAgentConfig(parsed.worker, defaultAgentConfig.worker),
-    validator: readAgentConfig(parsed.validator, defaultAgentConfig.validator),
-  };
-}
-
-function readAgentConfig(value: unknown, fallback: AgentModelConfig): AgentModelConfig {
-  if (!isRecord(value)) return fallback;
-  return {
-    modelId: typeof value.modelId === 'string' && value.modelId ? value.modelId : fallback.modelId,
-    reasoning: isReasoningEffort(value.reasoning) ? value.reasoning : fallback.reasoning,
-  };
-}
-
-export function saveAgentConfig(config: AgentConfig): void {
-  saveJson(AGENT_CONFIG_STORAGE_KEY, config);
 }
 
 export function loadCompactionModel(): string {
@@ -331,7 +292,6 @@ export function loadPersistedUiState(): Partial<PersistedUiState> {
       typeof parsed.sidebarWidth === 'number' ? clampSidebarWidth(parsed.sidebarWidth) : undefined,
     sidebarProjectsCollapsed: optionalBoolean(parsed.sidebarProjectsCollapsed),
     specMode: optionalBoolean(parsed.specMode),
-    missionControlMode: optionalBoolean(parsed.missionControlMode),
     browsers: loadPersistedBrowsers(parsed.browsers),
     mainView:
       isMainView(parsed.mainView) &&
@@ -352,7 +312,6 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     sidebarWidth: state.sidebarWidth,
     sidebarProjectsCollapsed: state.sidebarProjectsCollapsed,
     specMode: state.specMode,
-    missionControlMode: state.missionControlMode,
     browsers: state.browsers,
     mainView: state.mainView,
     activeProjectId: state.activeProjectId,
@@ -392,28 +351,4 @@ export function loadSessionLastSeen(): Record<string, number> {
 
 export function saveSessionLastSeen(map: Record<string, number>): void {
   saveJson(SESSION_LAST_SEEN_STORAGE_KEY, map);
-}
-
-export function sanitizeAgentConfig(config: AgentConfig, models: ModelInfo[]): AgentConfig {
-  if (models.length === 0) return config;
-  return {
-    worker: sanitizeAgent(config.worker, models),
-    validator: sanitizeAgent(config.validator, models),
-  };
-}
-
-function sanitizeReasoning(current: ReasoningEffort, model: ModelInfo): ReasoningEffort {
-  const supported = model.supportedReasoningEfforts;
-  if (supported?.length) {
-    return supported.includes(current) ? current : (model.defaultReasoningEffort ?? supported[0]);
-  }
-  return model.defaultReasoningEffort ?? current;
-}
-
-function sanitizeAgent(config: AgentModelConfig, models: ModelInfo[]): AgentModelConfig {
-  if (!config.modelId) return config;
-  const model = models.find((item) => item.id === config.modelId);
-  if (!model) return { modelId: undefined, reasoning: config.reasoning };
-  const reasoning = sanitizeReasoning(config.reasoning, model);
-  return reasoning === config.reasoning ? config : { modelId: config.modelId, reasoning };
 }

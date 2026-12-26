@@ -222,30 +222,6 @@ export function OnboardingSkeleton() {
   );
 }
 
-export function MissionControlSkeleton() {
-  return (
-    <div
-      role="status"
-      aria-label="Loading mission control"
-      className="skeleton-delayed flex h-full flex-col p-6"
-    >
-      <SkeletonLine width="36%" height="h-5" />
-      <div className="mt-6 grid flex-1 grid-cols-2 gap-4">
-        {(
-          [
-            ['54%', '88%', '72%'],
-            ['48%', '80%', '66%'],
-          ] as const
-        ).map((widths, index) => (
-          <Card key={index} padded className="space-y-3">
-            <SkeletonLines widths={widths} />
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function PullRequestsSkeleton() {
   return (
     <div

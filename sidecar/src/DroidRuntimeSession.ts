@@ -17,7 +17,6 @@ import {
   type ListSkillsResult,
   type LoadResult,
   type MessageOptions,
-  type MissionFeature,
   type TokenUsage,
   type ToolInfo,
   type UpdateSessionSettingsOptions,
@@ -47,7 +46,6 @@ export interface SessionInitResult {
   session?:
     | {
         decompSessionType?: unknown;
-        decompMissionId?: unknown;
         cwd?: unknown;
         title?: unknown;
         sessionTitle?: unknown;
@@ -65,7 +63,6 @@ export interface SessionInitResult {
         autonomyLevel?: string | undefined;
       }
     | undefined;
-  mission?: { state?: string | undefined; features?: MissionFeature[] | undefined } | undefined;
   backgroundProcesses?: BackgroundProcessesSnapshot | undefined;
 }
 

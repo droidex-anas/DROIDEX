@@ -445,11 +445,10 @@ export default function ChatView({
   const working = live && !blockedOnUser;
   const forkChat = useForkChat();
   const forking = useForkPending(activeAppSessionId);
-  const forkable = activeSession && !activeSession.missionId;
   const displayTitle = activeSession
     ? chatDisplayTitle(activeSession, state.chatMetadata[activeSession.appSessionId])
     : '';
-  const forkActiveChat = forkable
+  const forkActiveChat = activeSession
     ? (forkPointId?: string) => {
         forkChat(activeSession.appSessionId, displayTitle, forkPointId);
       }

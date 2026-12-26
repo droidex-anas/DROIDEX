@@ -201,14 +201,9 @@ export function activeProduct(state: ProductSource): ProductMode {
   return pageProduct(liveFocusedPage(state), state);
 }
 
-// Mission Control owns the whole content area, and a design shares it only
-// with its board, so neither ever shares a tab.
+// A design shares the content area only with its board, never with another tab.
 export function fillsTab(state: TabStripSource, appSessionId: string): boolean {
-  const sessions: Partial<AppState['sessions']> = state.sessions;
-  return (
-    sessions[appSessionId]?.sessionPurpose === 'mission-control' ||
-    isDesignChat(state.chatMetadata[appSessionId])
-  );
+  return isDesignChat(state.chatMetadata[appSessionId]);
 }
 
 export function tabPage(strip: TabStrip, tab: Tab, live: TabPage): TabPage {

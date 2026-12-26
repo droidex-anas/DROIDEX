@@ -18,8 +18,7 @@ const AUTONOMY_SEGMENTS = (['low', 'medium', 'high'] as const).map((value) => ({
   text: AUTONOMY_LABELS[value],
 }));
 
-// Bottom approval bar shown when a spec (exit_spec_mode) or mission plan
-// (propose_mission) is ready. Replaces the old full-screen popover: the plan
+// Bottom approval bar shown when a spec (exit_spec_mode) is ready. Replaces the old full-screen popover: the plan
 // itself lives in the inline chat card / wiki reader, this only drives the
 // decision (implement vs keep iterating) plus an optional steered comment.
 export default function PlanApprovalInline({ appSessionId }: { appSessionId: string }) {
@@ -39,9 +38,8 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
     setComment('');
   }, [requestId]);
 
-  if (!req || (req.kind !== 'spec' && req.kind !== 'mission_plan')) return null;
+  if (req?.kind !== 'spec') return null;
 
-  const isSpec = req.kind === 'spec';
   const text = comment.trim();
 
   const finish = () => {
@@ -52,19 +50,16 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
     });
   };
 
-  // Implement: approve at the chosen autonomy (spec) or proceed once (mission),
-  // then steer the comment into the turn the model is about to start.
+  // Implement: approve at the chosen autonomy, then steer the comment into the turn the model is about to start.
   const implement = () => {
     if (isAppUpdateInstalling()) return;
-    const outcome = isSpec ? (`proceed_auto_run_${autonomy}` as const) : 'proceed_once';
+    const outcome = `proceed_auto_run_${autonomy}` as const;
     if (!respondPermission(req.appSessionId, req.requestId, outcome)) return;
-    if (isSpec) {
-      dispatch({
-        type: 'SESSION_SET_INTERACTION_MODE',
-        appSessionId: req.appSessionId,
-        interactionMode: 'auto',
-      });
-    }
+    dispatch({
+      type: 'SESSION_SET_INTERACTION_MODE',
+      appSessionId: req.appSessionId,
+      interactionMode: 'auto',
+    });
     if (text) sendToSession(req.appSessionId, text, { steerId: crypto.randomUUID() });
     finish();
   };
@@ -87,10 +82,10 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
       <DockedCard key={req.requestId}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
           <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
-            {isSpec ? 'Specification ready' : 'Mission plan proposed'}
+            Specification ready
           </span>
           <Button variant="ghost" size="sm" onClick={openWiki}>
-            {isSpec ? 'Read spec' : 'Read plan'}
+            Read spec
           </Button>
         </div>
 
@@ -115,7 +110,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 pb-3.5">
-          {isSpec && !isWorker && (
+          {!isWorker && (
             <SegmentedControl
               size="md"
               label="Implementation autonomy"

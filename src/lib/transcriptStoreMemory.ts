@@ -394,7 +394,6 @@ export function pruneRemovedSessionState(
       state.transcriptViewportPinned,
       retainedSessionIds,
     ),
-    progress: pruneSessionRecord(state.progress, retainedSessionIds),
     childSessions: pruneSessionRecord(state.childSessions, retainedSessionIds),
     agentsWorkingByParent: pruneSessionRecord(state.agentsWorkingByParent, retainedSessionIds),
     historyLoaded: pruneSessionRecord(state.historyLoaded, retainedSessionIds),
