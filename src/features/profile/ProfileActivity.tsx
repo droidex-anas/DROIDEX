@@ -1,14 +1,7 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { useWidth } from '../../hooks/useWidth';
 import {
   activityCalendar,
   dateFromDayKey,
@@ -56,18 +49,7 @@ function shortDate(date: Date): string {
 /** The weeks that fit, newest last, spread edge to edge: the year on a page, half of it on a phone. */
 function useWeekColumns() {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(YEAR_WEEKS * MIN_PITCH_PX);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => {
-      setWidth(element.clientWidth);
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
+  const width = useWidth(ref) || YEAR_WEEKS * MIN_PITCH_PX;
   const fit = Math.floor((width - CELL_PX) / MIN_PITCH_PX) + 1;
   const weeks = Math.min(YEAR_WEEKS, Math.max(2, fit));
   return { ref, weeks, pitch: (width - CELL_PX) / (weeks - 1) };

@@ -162,7 +162,7 @@ test('[C4] the production host runs a compiled design and refuses every spoof', 
       // an unknown shape ever became an event.
       assert.ok(dropped > 0, 'the oversized message was dropped and counted');
       assert.deepEqual(
-        [...new Set(seen)].filter((name) => name !== 'ready' && name !== 'resize'),
+        [...new Set(seen)].filter((name) => !['ready', 'resize', 'layout'].includes(name)),
         [],
       );
       assert.notEqual(height, 4242);

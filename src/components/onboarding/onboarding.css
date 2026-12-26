@@ -133,11 +133,6 @@
   border-radius: 8px;
   background: var(--bg);
 }
-.ob-tile-sm {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-}
 
 .ob-check {
   display: flex;

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Laptop, Lock, ShieldCheck, type IconComponent } from '@droidex/icons';
 import { HANDLE_PATTERN } from '../../packages/remote/src';
 import type { RemoteProfile, RemoteState } from '../../packages/remote/src/desktop';
@@ -12,6 +12,7 @@ import {
 import type { RunRemote } from '../features/remote/useRemoteAccess';
 import { useRemoteSetup, type RemoteSetupStep } from '../features/remote/useRemoteSetup';
 import { useViewportLayout } from '../hooks/useViewportLayout';
+import { useWidth } from '../hooks/useWidth';
 import { EASE_SMOOTH_OUT, TRANSITION } from '../lib/motion';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
@@ -152,26 +153,6 @@ function GoLiveFacts({ error }: { error: string }) {
   );
 }
 
-// Whether the preview fits beside the form. A phone always stacks it above.
-function useSplit() {
-  const { phone } = useViewportLayout();
-  const sectionRef = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
-    setWidth(section.offsetWidth);
-    const observer = new ResizeObserver(() => {
-      setWidth(section.offsetWidth);
-    });
-    observer.observe(section);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-  return { sectionRef, split: !phone && (width === null || width >= SPLIT_MIN_CARD_WIDTH) };
-}
-
 // The one-time setup journey: username, authenticator, turn on. It is one
 // card of one size whose form and preview change, with the step above and
 // the action row below staying where they are.
@@ -192,7 +173,10 @@ export function RemoteOnboarding({
   onTurnOn: () => void;
 }) {
   const formId = useId();
-  const { sectionRef, split } = useSplit();
+  const { phone } = useViewportLayout();
+  const sectionRef = useRef<HTMLElement>(null);
+  const width = useWidth(sectionRef);
+  const split = !phone && (width === 0 || width >= SPLIT_MIN_CARD_WIDTH);
   const { step, secret, retrySecret, editIdentity, identitySaved } = useRemoteSetup(state);
   const [draft, setDraft] = useState(state.profile);
   const [code, setCode] = useState('');
