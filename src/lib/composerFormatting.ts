@@ -54,19 +54,28 @@ function lineBounds(text: string, start: number, end: number): { start: number; 
   };
 }
 
+const LINE_PREFIXES = {
+  '- ': /^- (?!\[[ xX]\] )/,
+  '- [ ] ': /^- \[[ xX]\] /,
+  '1. ': /^\d+\.\s/,
+  '> ': /^> /,
+};
+type LinePrefix = keyof typeof LINE_PREFIXES;
+const LIST_MARKER = /^(?:- (?:\[[ xX]\] )?|\d+\.\s)/;
+
 // Toggles a line prefix ('- ', '> ', '- [ ] ') over every selected line: add it
 // to all when any line lacks it, strip it from all when every line has it.
-// '1. ' numbers the lines instead of repeating a literal one.
+// '1. ' numbers the lines instead of repeating a literal one. A line that is
+// already in another kind of list changes kind.
 export function toggleLinePrefix(
   text: string,
   start: number,
   end: number,
-  prefix: string,
-  numbered = false,
+  prefix: LinePrefix,
 ): DraftEdit {
   const bounds = lineBounds(text, start, end);
   const lines = text.slice(bounds.start, bounds.end).split('\n');
-  const strip = numbered ? /^\d+\.\s/ : new RegExp(`^${escapeRegExp(prefix)}`);
+  const strip = LINE_PREFIXES[prefix];
   const hasPrefix = (line: string) => strip.test(line);
   // Blank lines inside a selection are left alone, but a selection that is
   // nothing but blank lines (an empty draft) gets the prefix so the action
@@ -77,7 +86,8 @@ export function toggleLinePrefix(
     if (line === '' && !allBlank) return line;
     if (removing) return line.replace(strip, '');
     if (hasPrefix(line)) return line;
-    return numbered ? `${String(index + 1)}. ${line}` : `${prefix}${line}`;
+    const content = prefix === '> ' ? line : line.replace(LIST_MARKER, '');
+    return prefix === '1. ' ? `${String(index + 1)}. ${content}` : `${prefix}${content}`;
   });
   const block = nextLines.join('\n');
   return {
@@ -85,10 +95,6 @@ export function toggleLinePrefix(
     selectionStart: bounds.start,
     selectionEnd: bounds.start + block.length,
   };
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // Applies one heading level to the line the selection starts on. Re-applying
@@ -179,7 +185,7 @@ export function applyDraftFormat(
     case 'bulletList':
       return toggleLinePrefix(text, start, end, '- ');
     case 'numberedList':
-      return toggleLinePrefix(text, start, end, '1. ', true);
+      return toggleLinePrefix(text, start, end, '1. ');
     case 'taskList':
       return toggleLinePrefix(text, start, end, '- [ ] ');
     case 'quote':

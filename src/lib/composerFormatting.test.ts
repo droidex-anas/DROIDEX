@@ -36,20 +36,24 @@ test('toggleLinePrefix toggles only the overlapped lines and numbers ordered lis
   assert.equal(added.text, '- alpha\n- beta\n- gamma');
   assert.deepEqual(selectionOf(added), [0, 22]);
 
-  // [text, start, end, prefix, ordered, expected]
-  const cases: Array<[string, number, number, string, boolean, string]> = [
-    ['- alpha\n- beta', 0, 14, '- ', false, 'alpha\nbeta'],
-    ['alpha\nbeta\ngamma', 6, 10, '- ', false, 'alpha\n- beta\ngamma'],
-    ['alpha\nbeta', 0, 10, '1. ', true, '1. alpha\n2. beta'],
-    ['1. alpha\n22. beta', 0, 16, '1. ', true, 'alpha\nbeta'],
+  // [text, start, end, prefix, expected]
+  const cases: Array<[string, number, number, Parameters<typeof toggleLinePrefix>[3], string]> = [
+    ['- alpha\n- beta', 0, 14, '- ', 'alpha\nbeta'],
+    ['alpha\nbeta\ngamma', 6, 10, '- ', 'alpha\n- beta\ngamma'],
+    ['alpha\nbeta', 0, 10, '1. ', '1. alpha\n2. beta'],
+    ['1. alpha\n22. beta', 0, 16, '1. ', 'alpha\nbeta'],
     // A blank draft starts a list; blank lines elsewhere are skipped.
-    ['', 0, 0, '- ', false, '- '],
-    ['', 0, 0, '1. ', true, '1. '],
-    ['a\n\nb', 0, 4, '- ', false, '- a\n\n- b'],
-    ['- ', 0, 2, '- ', false, ''],
+    ['', 0, 0, '- ', '- '],
+    ['', 0, 0, '1. ', '1. '],
+    ['a\n\nb', 0, 4, '- ', '- a\n\n- b'],
+    ['- ', 0, 2, '- ', ''],
+    // A line in one kind of list changes kind instead of collecting markers.
+    ['- a', 0, 3, '1. ', '1. a'],
+    ['1. a', 0, 4, '- [ ] ', '- [ ] a'],
+    ['- [x] a', 0, 7, '- ', '- a'],
   ];
-  for (const [text, start, end, prefix, ordered, expected] of cases) {
-    assert.equal(toggleLinePrefix(text, start, end, prefix, ordered).text, expected, text);
+  for (const [text, start, end, prefix, expected] of cases) {
+    assert.equal(toggleLinePrefix(text, start, end, prefix).text, expected, text);
   }
 });
 
