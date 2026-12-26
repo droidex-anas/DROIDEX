@@ -19,7 +19,6 @@ const MAX_TERMINALS = 64;
 const MAX_RUNNING = 16;
 // Each update carries the terminal's whole output, so chunks share one.
 const OUTPUT_UPDATE_MS = 100;
-const MAX_PENDING_CHUNKS = 64;
 
 interface Terminal {
   id: string;
@@ -27,6 +26,7 @@ interface Terminal {
   buffer: Buffer;
   /** Chunks not joined to `buffer` yet: joining copies all of it. */
   pending: Buffer[];
+  pendingBytes: number;
   limit: number;
   truncated: boolean;
   released: boolean;
@@ -90,8 +90,10 @@ export class DevinTerminals {
       env,
       (chunk) => {
         if (this.closed) return;
-        terminal.pending.push(Buffer.from(chunk));
-        if (terminal.pending.length >= MAX_PENDING_CHUNKS) this.join(terminal);
+        const bytes = Buffer.from(chunk);
+        terminal.pending.push(bytes);
+        terminal.pendingBytes += bytes.length;
+        if (terminal.pendingBytes >= terminal.limit) this.join(terminal);
         this.publishSoon(id);
       },
     );
@@ -100,6 +102,7 @@ export class DevinTerminals {
       process,
       buffer: Buffer.alloc(0),
       pending: [],
+      pendingBytes: 0,
       limit: Math.min(request.outputByteLimit ?? DEFAULT_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
       truncated: false,
       released: false,
@@ -205,8 +208,7 @@ export class DevinTerminals {
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
       return notification;
     // A call that ends without content keeps what was last published.
-    if (update.status === 'completed' || update.status === 'failed')
-      for (const id of this.unpublished.keys()) this.publish(id);
+    if (update.status === 'completed' || update.status === 'failed') this.publishPending();
     const owner = JSON.stringify([
       update._meta?.['cognition.ai/subagent_context'],
       update.toolCallId,
@@ -247,6 +249,11 @@ export class DevinTerminals {
     };
   }
 
+  /** Sends output that is still waiting for its update, before the turn stops taking any. */
+  publishPending(): void {
+    for (const id of this.unpublished.keys()) this.publish(id);
+  }
+
   private publishSoon(id: string): void {
     if (this.unpublished.has(id)) return;
     const timer = setTimeout(() => {
@@ -258,7 +265,9 @@ export class DevinTerminals {
   private publish(id: string): void {
     clearTimeout(this.unpublished.get(id));
     this.unpublished.delete(id);
-    if (this.closed || !this.terminals.has(id)) return;
+    const terminal = this.terminals.get(id);
+    if (this.closed || !terminal) return;
+    this.join(terminal);
     for (const notification of this.bindings.values()) {
       const { update } = notification;
       if (
@@ -296,6 +305,7 @@ export class DevinTerminals {
     if (terminal.pending.length === 0) return;
     terminal.buffer = Buffer.concat([terminal.buffer, ...terminal.pending]);
     terminal.pending = [];
+    terminal.pendingBytes = 0;
     this.trim(terminal, terminal.limit);
     this.trimTotal();
   }
