@@ -453,8 +453,6 @@ export interface AppState {
   // session ends with the window that held it.
   voiceSessions: VoiceSessions;
 
-  // The subagent shown in place of its chat
-
   // Models, and the model each harness starts a new chat on.
   models: ModelInfo[];
   harnessModels: HarnessModels;

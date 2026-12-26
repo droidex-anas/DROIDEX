@@ -85,20 +85,6 @@ export default function useModelPicker({
   }
 
   const source = providerModelCatalog(state.provider, state.models, state.providerStatuses);
-  const hasRealModels = source.length > 0;
-  // A provider that publishes no reasoning efforts has nothing to offer per row:
-  // the effort control would be inert and the word beside it a Droid effort. A
-  // ready provider whose catalog has not arrived has not answered yet, so the
-  // control stays; one that cannot run has no efforts to offer at all.
-  const status = state.providerStatuses.find((entry) => entry.provider === state.provider);
-  const catalogPending = !status || (status.readiness === 'ready' && !hasRealModels);
-  const showsReasoning =
-    catalogPending ||
-    source.some(
-      (model) =>
-        (model.supportedReasoningEfforts?.length ?? 0) > 0 ||
-        model.defaultReasoningEffort !== undefined,
-    );
 
   // The row a chat with no model of its own runs on: the default its harness
   // reports, and the catalog's own default row only where none is reported.
@@ -110,9 +96,6 @@ export default function useModelPicker({
   const resolvedModelId = scopedAppSessionId
     ? (catalogModel(source, effModelId)?.id ?? effModelId)
     : providerModelSelection(state.provider, effModelId, source, state.providerStatuses);
-  const selectedLabel = resolvedModelId
-    ? (source.find((model) => model.id === resolvedModelId)?.displayName ?? resolvedModelId)
-    : (defaultModel?.displayName ?? 'Default');
   const activeModel = resolvedModelId ? source.find((x) => x.id === resolvedModelId) : defaultModel;
   // With no model of its own the chat runs on its default, so the list marks that row.
   const selectedRowId = resolvedModelId ?? defaultModel?.id;
@@ -209,12 +192,8 @@ export default function useModelPicker({
     showHarness,
     selectHarness,
     catalog: source,
-    hasRealModels,
-    showsReasoning,
-    resolvedModelId,
     selectedRowId,
     defaultModelId: defaultModel?.id,
-    selectedLabel,
     activeModel,
     effReasoning,
     ultracode,

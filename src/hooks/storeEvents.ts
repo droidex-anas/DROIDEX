@@ -81,7 +81,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         type: 'CHILD_ERROR',
         parentAppSessionId: ev.parentAppSessionId,
         childSessionId: ev.childSessionId,
-        requestId: ev.requestId,
         operation: ev.operation,
         message: ev.message,
       };

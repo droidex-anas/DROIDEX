@@ -33,7 +33,6 @@ export type ChildSessionAction =
       type: 'CHILD_ERROR';
       parentAppSessionId: string;
       childSessionId: string;
-      requestId: string | null;
       operation: 'open' | 'loadHistory' | 'send' | 'interrupt' | 'settings';
       message: string;
     }
