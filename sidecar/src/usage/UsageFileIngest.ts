@@ -37,12 +37,11 @@ export async function ingestUsageFile(
     if (!before.isFile()) return null;
     const id = sourceId(file.parserName, canonicalPath);
     const expected = database.cursor(canonicalPath);
-    const freshState = parserState;
     if (
       expected &&
       (expected.sourceId !== id ||
         expected.parserName !== file.parserName ||
-        expected.parserVersion !== freshState.parserVersion)
+        expected.parserVersion !== parserState.parserVersion)
     ) {
       throw new UsageIngestResetRequiredError(id);
     }
@@ -65,15 +64,13 @@ export async function ingestUsageFile(
     if (expected && !reset && restored?.parserVersion !== expected.parserVersion) {
       throw new UsageIngestResetRequiredError(id);
     }
-    let state = restored ?? freshState;
-    const readOffset = offset;
-    const available = Math.max(0, before.size - readOffset);
+    let state = restored ?? parserState;
+    const available = Math.max(0, before.size - offset);
     const readLength = Math.min(available, 4 * 1024 * 1024);
     const bytes = Buffer.allocUnsafe(readLength);
-    const read =
-      readLength === 0 ? 0 : (await handle.read(bytes, 0, readLength, readOffset)).bytesRead;
+    const read = readLength === 0 ? 0 : (await handle.read(bytes, 0, readLength, offset)).bytesRead;
     let records = bytes.subarray(0, read);
-    let recordsOffset = readOffset;
+    let recordsOffset = offset;
     let completedOversized = 0;
     let discardingOversized = !reset && expected?.discardingOversized === true;
     if (discardingOversized) {
@@ -102,9 +99,7 @@ export async function ingestUsageFile(
       !parsed.hasRecordBacklog &&
       records.length - parsed.consumedBytes > DEFAULT_MAX_RECORD_BYTES;
     discardingOversized ||= oversizedTail;
-    const nextOffset = discardingOversized
-      ? readOffset + read
-      : recordsOffset + parsed.consumedBytes;
+    const nextOffset = discardingOversized ? offset + read : recordsOffset + parsed.consumedBytes;
     const after = await handle.stat();
     if (after.size < nextOffset) throw new Error('Usage source changed while it was read.');
     const shouldCommit = !expected || reset || nextOffset > offset;
@@ -119,7 +114,7 @@ export async function ingestUsageFile(
         mtimeMs: Math.trunc(after.mtimeMs),
         guard: await readGuard(handle, nextOffset),
         parserName: file.parserName,
-        parserVersion: freshState.parserVersion,
+        parserVersion: parserState.parserVersion,
         parserState: JSON.stringify(state),
         discardingOversized,
       };
@@ -136,7 +131,7 @@ export async function ingestUsageFile(
       malformedRecords: parsed.malformedRecords,
       oversizedRecords: parsed.oversizedRecords + completedOversized,
       deferred: discardingOversized || nextOffset < after.size,
-      continueNow: parsed.hasRecordBacklog || readOffset + read < after.size,
+      continueNow: parsed.hasRecordBacklog || offset + read < after.size,
     };
   } finally {
     await handle.close();

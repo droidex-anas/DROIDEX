@@ -288,10 +288,6 @@ export class UsageIngest {
   }
 }
 
-export function createUsageIngest(options: UsageIngestOptions): UsageIngest {
-  return new UsageIngest(options);
-}
-
 function isUnavailable(error: unknown): boolean {
   if (!error || typeof error !== 'object' || !('code' in error)) return false;
   return ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP', 'ESTALE'].includes(String(error.code));
