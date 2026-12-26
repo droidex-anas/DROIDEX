@@ -170,9 +170,9 @@ export async function home(
   wired.runtime = runtime;
   t.after(async () => {
     runtime.stop();
-    // Ends behind the commits already queued, so none writes into a removed folder.
-    await service.endHomeTurn();
-    if (!options.directory) await rm(directory, { recursive: true, force: true });
+    await service.idle();
+    // Bot may still be saving how its last delivery ended, so a folder that fills again is retried.
+    if (!options.directory) await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   });
   if (!options.directory) await runtime.start();
   let requests = 0;
