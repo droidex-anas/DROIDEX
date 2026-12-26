@@ -103,13 +103,7 @@ function installApplicationMenu(options) {
     isPackaged: options.app.isPackaged,
     reload: options.reload,
     checkForUpdates: () =>
-      void options.appUpdater
-        .check({
-          interactive: true,
-          automaticChecks: true,
-          configureAutomaticChecks: false,
-        })
-        .catch((error) => options.logError(error.message)),
+      void options.appUpdater.checkFromMenu().catch((error) => options.logError(error.message)),
     openPath: (target) =>
       void options.shell
         .openPath(target)

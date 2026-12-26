@@ -142,8 +142,8 @@ the authorized renderer, nor does it impose file-root confinement.
   - **Risk:** An authorized caller supplies free-text PR content
 - **`open-external`** - Opens URL in OS default browser
   - **Validation:** `http(s)` scheme gate. **Safe.**
-- **`app-download-update`** - Downloads app update from renderer-supplied URL
-  - **Validation:** `assertTrustedDmgUrl` HTTPS + host whitelist. **Safe.**
+- **`app-update-*` (4 channels)** - Reads, checks, downloads and restarts into an app update
+  - **Validation:** Takes no renderer input. The feed URL is built in, and Sparkle verifies the feed and archive signatures. **Safe.**
 - **`files-*` (4 channels)** - Token-gated root-confined file operations
   - **Validation:** `assertMainRenderer` + token gate + multi-layer path confinement. **Strong.**
 - **`terminal-*` (8 channels)** - PTY lifecycle and I/O

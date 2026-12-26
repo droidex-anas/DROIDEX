@@ -5,7 +5,14 @@ const { installAppQuit } = require('./appQuit.cjs');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness({ working, reminders: left, answer = 0, window = {} }) {
+function harness({
+  working,
+  reminders: left,
+  answer = 0,
+  window = {},
+  unsaved = [],
+  isRestarting = false,
+}) {
   const calls = [];
   const dialogs = [];
   const stopped = Promise.withResolvers();
@@ -42,7 +49,7 @@ function harness({ working, reminders: left, answer = 0, window = {} }) {
       });
     },
   };
-  installAppQuit({
+  const { confirmRestart } = installAppQuit({
     app,
     dialog: {
       showMessageBox: async (...args) => {
@@ -55,12 +62,13 @@ function harness({ working, reminders: left, answer = 0, window = {} }) {
     getMainWindow: () => window,
     openMainWindow: async () => calls.push('open window'),
     keepsSidecarWithoutWindows: () => false,
+    isRestartConfirmed: () => isRestarting,
     hideWindows: () => calls.push('hide windows'),
-    saveDocuments: async () => {},
+    saveDocuments: async () => unsaved,
     closeServices: () => calls.push('close services'),
     logError: () => {},
   });
-  return { app, sidecar, calls, dialogs, finishStop: () => stopped.resolve() };
+  return { app, sidecar, calls, dialogs, confirmRestart, finishStop: () => stopped.resolve() };
 }
 
 test('quitting while agents work asks first, and Cancel leaves the app and its sidecar running', async () => {
@@ -184,4 +192,47 @@ test('a reminder set after the last window closed asks before the sidecar stops'
   await settle();
   assert.deepEqual(dialogs, ['Anne still has a reminder for you']);
   assert.deepEqual(calls, ['stop sidecar']);
+});
+
+test('a restart into an update asks only while agents work, not for a reminder', async () => {
+  const reminders = { from: 'Anne', count: 1, next: Date.now() };
+  const idle = harness({ working: 0, reminders });
+  assert.equal(await idle.confirmRestart(), true);
+  assert.deepEqual(idle.dialogs, []);
+
+  const busy = harness({ working: 1, answer: 0 });
+  assert.equal(await busy.confirmRestart(), false);
+  assert.deepEqual(busy.dialogs, ['An agent is still working']);
+  assert.deepEqual(busy.calls, []);
+});
+
+test('the quit that follows a confirmed restart does not ask again', async () => {
+  const { app, calls, dialogs } = harness({ working: 1, answer: 0, isRestarting: true });
+  app.quit();
+  await settle();
+  assert.deepEqual(dialogs, []);
+  assert.deepEqual(calls, ['quit', 'hide windows', 'stop sidecar']);
+});
+
+test('edits that could not be saved are lost only when the user says so, even with no sidecar left', async () => {
+  for (const lifecycle of ['healthy', 'stopped']) {
+    const kept = harness({ working: 0, unsaved: ['Notes'], answer: 0 });
+    kept.sidecar.lifecycle = lifecycle;
+    kept.app.quit();
+    await settle();
+    assert.deepEqual(kept.dialogs, ['“Notes” has unsaved changes'], lifecycle);
+    assert.deepEqual(kept.calls, ['quit', 'open window'], lifecycle);
+
+    const dropped = harness({ working: 0, unsaved: ['Notes', 'Plan'], answer: 1 });
+    dropped.sidecar.lifecycle = lifecycle;
+    dropped.finishStop();
+    dropped.app.quit();
+    await settle();
+    assert.deepEqual(dropped.dialogs, ['2 documents have unsaved changes'], lifecycle);
+    assert.equal(dropped.calls.at(-1), 'exit', lifecycle);
+  }
+
+  // Asked before Sparkle is told to install, so declining leaves the update ready.
+  const update = harness({ working: 0, unsaved: ['Notes'], answer: 0 });
+  assert.equal(await update.confirmRestart(), false);
 });

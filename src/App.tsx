@@ -62,7 +62,7 @@ import { ChatTiles } from './features/tabs/ChatTiles';
 import { DesignDropTarget } from './features/tabs/DesignDropTarget';
 import { activeGrid, activeProduct, mainRowLeadPx, showsTabStrip } from './features/tabs/tabStrip';
 import RuntimeStatusBanner from './components/RuntimeStatusBanner';
-import { checkForAppUpdateAutomatically, startAutomaticAppUpdateChecks } from './lib/appUpdate';
+import { startAutomaticAppUpdates } from './lib/appUpdate';
 import { toast } from './lib/toast';
 import type { WorkspaceScope } from './lib/workspaces';
 import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
@@ -358,7 +358,6 @@ function AppShell() {
     [dispatch],
   );
   const cliLaunchHandled = useRef(false);
-  const appUpdateLaunchCheckHandled = useRef(false);
   const showWizard =
     !embedded && onboard.ready && (forceWizard || shouldShowOnboarding(onboard.onboarding));
   // A failed startup must never keep a blocking skeleton over the recovery
@@ -721,11 +720,7 @@ function AppShell() {
     if (embedded) return;
     if (!onboard.ready || !onboard.onboarding?.completed) return;
     if (onboard.onboarding.appAutoUpdate === false) return;
-    return startAutomaticAppUpdateChecks(() => {
-      const resumeDeferred = !appUpdateLaunchCheckHandled.current;
-      appUpdateLaunchCheckHandled.current = true;
-      void checkForAppUpdateAutomatically(resumeDeferred);
-    });
+    return startAutomaticAppUpdates();
   }, [embedded, onboard.ready, onboard.onboarding?.completed, onboard.onboarding?.appAutoUpdate]);
 
   // Optional CLI maintenance still waits for environment detection, but it no

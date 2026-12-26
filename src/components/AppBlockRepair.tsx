@@ -3,7 +3,7 @@ import { CircleCheckFilled, Wrench } from '@droidex/icons';
 import { useStoreApi, useStoreDispatch, type AppState } from '../hooks/useStore';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { useRuntimeHealth } from '../hooks/useRuntimeHealth';
-import { isAppUpdateInstalling, useAppUpdate } from '../lib/appUpdate';
+import { isAppUpdateInstalling, useAppUpdateInstalling } from '../lib/appUpdate';
 import { canRunAgents } from '../lib/runtimeHealth';
 import { repairApp } from '../lib/commands';
 import { markGitTurnStart } from '../lib/git';
@@ -38,7 +38,7 @@ function RepairButton({
   const dispatch = useStoreDispatch();
   const live = useSessionLive(appSessionId);
   const runtime = useRuntimeHealth();
-  const update = useAppUpdate();
+  const isUpdateInstalling = useAppUpdateInstalling();
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
@@ -104,7 +104,7 @@ function RepairButton({
       submitting.current = false;
     }
   };
-  const isBlocked = live || !runtime.canRunAgents || update.downloading;
+  const isBlocked = live || !runtime.canRunAgents || isUpdateInstalling;
   if (status === 'sent') {
     return (
       <p role="status" className="mt-3 flex items-start gap-2 text-body text-secondary">

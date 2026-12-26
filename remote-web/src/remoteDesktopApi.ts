@@ -179,8 +179,11 @@ export function createRemoteDesktopApi(
     publishPublicProfile: laptopOnly('Your profile'),
     revokePublicProfile: laptopOnly('Your profile'),
 
+    getAppUpdate: laptopOnly('Updating DROIDEX'),
+    onAppUpdate: noSubscription,
     checkAppUpdate: laptopOnly('Updating DROIDEX'),
     downloadAppUpdate: laptopOnly('Updating DROIDEX'),
+    restartToUpdate: laptopOnly('Updating DROIDEX'),
     relaunchApp: laptopOnly('Restarting DROIDEX'),
     setAppIcon: (mode) => Promise.resolve(mode),
     setWindowAppearance: (appearance) => Promise.resolve(appearance),
