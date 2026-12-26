@@ -12,6 +12,7 @@ const { expandHome } = require('./gitRepository.cjs');
 const { listFiles, readFile } = require('./workspaceFiles.cjs');
 const { isRemoteSender } = require('./remoteDesktop.cjs');
 const { getMainWindow } = require('./mainWindow.cjs');
+const { showOpenDialog } = require('./openDialog.cjs');
 
 const attachmentOwners = new WeakMap();
 let nextAttachmentOwnerGeneration = 0;
@@ -45,7 +46,7 @@ function watchAttachmentOwner(sender, attachmentsDir) {
 
 function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   desktopIpc.handle('pick-directory', async () => {
-    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    const result = await showOpenDialog(null, { properties: ['openDirectory'] });
     const selected = result.canceled ? null : (result.filePaths[0] ?? null);
     if (selected) await filesRootAccess.authorize(selected);
     return selected;
@@ -67,7 +68,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     return { path: root, parent: parent === root ? null : parent, directories };
   });
   desktopIpc.handle('pick-files', async () => {
-    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] });
+    const result = await showOpenDialog(null, { properties: ['openFile', 'multiSelections'] });
     return result.canceled ? [] : result.filePaths;
   });
   // Composer pastes/drops land in the durable object store and travel to the
