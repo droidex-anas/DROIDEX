@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
-import { Bell, GitPullRequest, PanelRight, Project } from '@droidex/icons';
+import { GitPullRequest, PanelRight, Project } from '@droidex/icons';
 import type { ArtifactRecord, ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { useWidth } from '../../hooks/useWidth';
 import { getLocalStorage } from '../../lib/localStorage';
 import { autoFixedPrs, type PrWatches } from '../../lib/prWatches';
+import { StateDot } from '../../components/ActivityStatusGlyph';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
@@ -172,8 +173,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
           <Button
             variant="ghost"
             size="md"
-            icon={Bell}
-            className="text-warning"
+            icon={<StateDot asking />}
             aria-label={`Needs you: ${String(waiting)}`}
             onClick={showNeedsYou}
           >

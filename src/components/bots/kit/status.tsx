@@ -15,6 +15,7 @@ import {
   type IconComponent,
 } from '@droidex/icons';
 import { SPRING, TRANSITION } from '../../../lib/motion';
+import { StateDot } from '../../ActivityStatusGlyph';
 import { cn } from '../../ui/cn';
 import type { CheckState, ChildState } from './contract';
 
@@ -32,7 +33,7 @@ export type StatusTone = 'neutral' | 'success' | 'warning' | 'danger';
 
 export const STATUS: Record<
   BotStatus,
-  { label: string; icon: IconComponent; className: string; tone: StatusTone }
+  { label: string; icon: IconComponent | null; className: string; tone: StatusTone }
 > = {
   todo: { label: 'Not started', icon: Circle, className: 'text-muted/60', tone: 'neutral' },
   running: {
@@ -42,7 +43,8 @@ export const STATUS: Record<
     tone: 'neutral',
   },
   waiting: { label: 'Waiting', icon: Clock, className: 'text-muted', tone: 'neutral' },
-  'needs-you': { label: 'Needs you', icon: Clock, className: 'text-warning', tone: 'warning' },
+  // The yellow dot a waiting chat has in the sidebar.
+  'needs-you': { label: 'Needs you', icon: null, className: '', tone: 'warning' },
   paused: { label: 'Paused', icon: CirclePause, className: 'text-muted', tone: 'neutral' },
   done: { label: 'Done', icon: CircleCheckFilled, className: 'text-success', tone: 'success' },
   failed: { label: 'Failed', icon: CircleAlertFilled, className: 'text-danger', tone: 'danger' },
@@ -113,7 +115,11 @@ export function StatusIcon({
           exit={{ opacity: 0, transition: TRANSITION.close }}
           className="flex"
         >
-          <Icon className={cn('size-icon-md', tone)} aria-hidden="true" />
+          {Icon ? (
+            <Icon className={cn('size-icon-md', tone)} aria-hidden="true" />
+          ) : (
+            <StateDot asking className="size-icon-md items-center" />
+          )}
         </motion.span>
       </AnimatePresence>
     </span>

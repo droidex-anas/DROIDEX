@@ -8,7 +8,6 @@ import {
   type RefObject,
 } from 'react';
 import type { BotLook, BotMood } from '@droidex/protocol';
-import { Clock } from '@droidex/icons';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { prefersReducedMotion } from '../../lib/motion';
 import { beadScale, svg } from './botGeometry';
@@ -209,7 +208,7 @@ function SleepingZs({ top }: { top: number }) {
   );
 }
 
-/** A clock when the bot waits on you; a quieter hourglass when it waits on anything else. */
+/** Plain yellow when the bot waits on you; a quieter hourglass when it waits on anything else. */
 function WaitBadge({ size, cutout, onUser }: { size: number; cutout: string; onUser: boolean }) {
   // A third of the bot up to 24px: past that a badge only shouts.
   const badge = Math.min(24, Math.max(12, Math.round(size * 0.36)));
@@ -220,14 +219,10 @@ function WaitBadge({ size, cutout, onUser }: { size: number; cutout: string; onU
       style={{ background: cutout }}
     >
       <span
-        className={`flex items-center justify-center rounded-full text-bg ${onUser ? 'bg-warning' : 'bg-muted'}`}
+        className={`flex items-center justify-center rounded-full text-bg ${onUser ? 'bg-asking' : 'bg-muted'}`}
         style={{ width: badge, height: badge }}
       >
-        {onUser ? (
-          <Clock size={glyph} strokeWidth={2.4} aria-hidden="true" />
-        ) : (
-          <Hourglass size={glyph} />
-        )}
+        {!onUser && <Hourglass size={glyph} />}
       </span>
     </span>
   );
