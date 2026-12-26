@@ -63,9 +63,11 @@ export function BotComposer({
   const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
   const drafting = !isBlank(draft);
+  const { touch } = useViewportLayout();
+  // A touch keyboard has no Tab to take the guess with.
   const prediction = usePromptPrediction(
     ownChat ?? null,
-    { drafting, free: met && !answering && !snapshot.home.busy },
+    { drafting, free: met && !answering && !snapshot.home.busy && !touch },
     'botPredictions',
   );
   const offers = met && !drafting && !answering && !prediction;
@@ -74,7 +76,6 @@ export function BotComposer({
   // You open a chat to write in it, and the welcome hands the keyboard over here.
   // A touch screen raises its keyboard only for a tap, so there the field
   // takes focus only from a field that has one.
-  const { touch } = useViewportLayout();
   useEffect(() => {
     const active = document.activeElement;
     if (met && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();

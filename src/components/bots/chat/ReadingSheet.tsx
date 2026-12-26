@@ -9,6 +9,7 @@ import {
   type PanInfo,
 } from 'framer-motion';
 import { CircleCheckFilled, Copy, CornerDownLeft, X } from '@droidex/icons';
+import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { lineCountLabel } from '../../../lib/pastedText';
 import { Markdown } from '../../Markdown';
@@ -47,7 +48,9 @@ function Sheet({ reading }: { reading: Reading }) {
   const sheet = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const still = prefersReducedMotion();
-  const [rest, setRest] = useState(() => firstRest(text));
+  const { phone } = useViewportLayout();
+  // Half of a phone's chat leaves no room to read in.
+  const [rest, setRest] = useState<Rest>(() => (phone ? 'tall' : firstRest(text)));
   const above = useMotionValue<number>(REST[rest]);
   const marginTop = useTransform(above, (share) => `max(${String(TOP_PX)}px, ${String(share)}cqh)`);
   useScrolling(scrollRef);
@@ -184,7 +187,7 @@ function SheetTitle({ reading: { text, message } }: { reading: Reading }) {
 function SheetActions({ reading: { text, message, pasteId } }: { reading: Reading }) {
   const { copied, copy } = useCopiedFlash();
   return (
-    <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+    <div className="pointer-events-auto flex shrink-0 items-center gap-3 can-hover:gap-1">
       {pasteId && <MoveToMessage pasteId={pasteId} text={text} />}
       {message && (
         <Tooltip label="Reply">
@@ -193,6 +196,7 @@ function SheetActions({ reading: { text, message, pasteId } }: { reading: Readin
             size="sm"
             icon={CornerDownLeft}
             aria-label="Reply"
+            className="touch-target"
             onClick={() => {
               setBotUi({ replyTo: message.id });
             }}
@@ -205,12 +209,20 @@ function SheetActions({ reading: { text, message, pasteId } }: { reading: Readin
           size="sm"
           icon={copied ? CircleCheckFilled : Copy}
           aria-label={copied ? 'Copied' : 'Copy'}
+          className="touch-target"
           onClick={() => {
             copy(text);
           }}
         />
       </Tooltip>
-      <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={closeReading} />
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={X}
+        aria-label="Close"
+        className="touch-target"
+        onClick={closeReading}
+      />
     </div>
   );
 }
@@ -226,6 +238,7 @@ function MoveToMessage({ pasteId, text }: { pasteId: string; text: string }) {
     <Button
       variant="ghost"
       size="sm"
+      className="touch-target"
       onClick={() => {
         unpackPaste(CHAT_DRAFT, { id: pasteId, text });
       }}

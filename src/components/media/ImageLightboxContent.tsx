@@ -208,12 +208,15 @@ export function ImageLightboxContent({
               >
                 <Minus className="size-icon-md" />
               </ViewerToolbarButton>
-              <ViewerToolbarButton
-                label={`Zoom ${zoomPercent}%, fit to window (0)`}
-                onClick={reset}
-              >
-                <span className="min-w-12 text-center tabular-nums">{zoomPercent}%</span>
-              </ViewerToolbarButton>
+              {/* A phone is too narrow for the whole bar. */}
+              <div className="phone:hidden">
+                <ViewerToolbarButton
+                  label={`Zoom ${zoomPercent}%, fit to window (0)`}
+                  onClick={reset}
+                >
+                  <span className="min-w-12 text-center tabular-nums">{zoomPercent}%</span>
+                </ViewerToolbarButton>
+              </div>
               <ViewerToolbarButton
                 label="Zoom in (+)"
                 disabled={!zoom.canZoomIn}

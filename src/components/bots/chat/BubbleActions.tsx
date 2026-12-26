@@ -35,7 +35,8 @@ export interface BubbleTools {
 }
 
 /**
- * React, Reply, Open and Undo send, beside a bubble while you hover it, as in Dots.
+ * React, Reply, Open and Undo send, beside a bubble while you hover it, as in
+ * Dots, and always where nothing hovers.
  * React opens the Messages reaction bar over the bubble; double-clicking the
  * bubble does too. The bar's last button turns it into the whole emoji list.
  */
@@ -68,9 +69,9 @@ export function BubbleActions({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center opacity-0 transition-opacity duration-quick ease-out group-hover:opacity-100 has-[:focus-visible]:opacity-100',
+        'flex shrink-0 items-center transition-opacity duration-quick ease-out group-hover:opacity-100 has-[:focus-visible]:opacity-100',
         from === 'you' && 'flex-row-reverse',
-        picking && 'opacity-100',
+        !picking && 'can-hover:opacity-0',
       )}
     >
       {react && (
@@ -82,6 +83,7 @@ export function BubbleActions({
             shape="round"
             icon={SmilePlus}
             aria-label="React"
+            className="touch-target"
             aria-haspopup="dialog"
             aria-expanded={picking}
             onClick={() => {
@@ -98,6 +100,7 @@ export function BubbleActions({
             shape="round"
             icon={CornerDownLeft}
             aria-label="Reply"
+            className="touch-target"
             onClick={onReply}
           />
         </Tooltip>
@@ -110,6 +113,7 @@ export function BubbleActions({
             shape="round"
             icon={Maximize}
             aria-label="Open"
+            className="touch-target"
             onClick={onOpen}
           />
         </Tooltip>
@@ -122,6 +126,7 @@ export function BubbleActions({
             shape="round"
             icon={Undo}
             aria-label="Undo send"
+            className="touch-target"
             onClick={onUnsend}
           />
         </Tooltip>

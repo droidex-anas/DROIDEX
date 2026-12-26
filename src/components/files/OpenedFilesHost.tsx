@@ -1,5 +1,6 @@
 import { lazy, startTransition, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { onOpenFiles, type OpenedFiles } from '../../lib/openedFiles';
 import { sidePanelSession } from './sidePanelSession';
@@ -17,6 +18,7 @@ export function OpenedFilesHost() {
   const { getState } = useStoreApi();
   const dispatch = useStoreDispatch();
   const besideSessionId = useStoreSelector(sidePanelSession);
+  const { phone } = useViewportLayout();
   const [overPage, setOverPage] = useState<OpenedFiles | null>(null);
   useEffect(
     () =>
@@ -44,7 +46,8 @@ export function OpenedFilesHost() {
             setOverPage(null);
           }}
           onOpenBeside={
-            besideSessionId === null
+            // A phone has no room beside the chat.
+            besideSessionId === null || phone
               ? undefined
               : (opened) => {
                   setOverPage(null);

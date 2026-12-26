@@ -276,17 +276,19 @@ export const SessionRow = memo(function SessionRow({
   // What is new takes the last slot, on the side where Bot and the bell show theirs.
   // Only Activity reads replies for a question, so here such a reply is just unread.
   const blocked = asksUser(activityStatus) && activityStatus !== 'reply';
-  const trailingMark =
-    !inbox && !working && (blocked || unread) ? (
-      // Faded, not hidden, so a focused row still says what it asks for.
-      <StateDot
-        asking={blocked}
-        label={blocked ? ACTIVITY_LABELS[activityStatus] : undefined}
-        className="w-icon-md transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
-      />
-    ) : (
-      harnessMark
-    );
+  const isNew = !inbox && !working && (blocked || unread);
+  const trailingMark = isNew ? (
+    // Faded, not hidden, so a focused row still says what it asks for. On touch
+    // the "..." trigger rests in the last slot, so it stands before it, in place
+    // of the time.
+    <StateDot
+      asking={blocked}
+      label={blocked ? ACTIVITY_LABELS[activityStatus] : undefined}
+      className={`w-icon-md ${touch ? 'mr-6' : 'transition-opacity group-hover:opacity-0 group-focus-within:opacity-0'}`}
+    />
+  ) : (
+    harnessMark
+  );
   const accountMark = <AccountMark profile={session.droidProfile} />;
   const needsYouBadge = needsYouCount > 0 && (
     <CountBadge
@@ -574,9 +576,11 @@ export const SessionRow = memo(function SessionRow({
               </Suspense>
               <span className="ml-1 flex shrink-0 items-center gap-2">
                 {inbox && prIcon}
-                <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
-                  {timeLabel}
-                </span>
+                {!(touch && isNew) && (
+                  <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
+                    {timeLabel}
+                  </span>
+                )}
                 {trailingMark}
               </span>
             </>
