@@ -87,6 +87,21 @@ function hexToHsv(hex: string): HSV {
 const HUE_GRADIENT =
   'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)';
 
+// The text of a hex field. It keeps what was typed while that still reads as
+// the current colour: #ff8 is a colour and also the start of #ff8800.
+function useHexDraft(value: string, onChange: (hex: string) => void) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft((current) => (normalizeHex(current) === value ? current : value));
+  }, [value]);
+  const commit = (raw: string) => {
+    setDraft(raw);
+    const norm = normalizeHex(raw);
+    if (norm) onChange(norm);
+  };
+  return [draft, commit] as const;
+}
+
 /* ── the picker surface ── */
 const hasEyeDropper = typeof window !== 'undefined' && 'EyeDropper' in window;
 
@@ -97,20 +112,13 @@ export function ColorPicker({
   value: string;
   onChange: (hex: string) => void;
 }) {
-  const { h, s, v } = hexToHsv(value);
+  const { h: valueHue, s, v } = hexToHsv(value);
+  // Grey and black carry no hue, so they keep the one they were dragged from.
+  const [draggedHue, setDraggedHue] = useState(valueHue);
+  const h = s === 0 ? draggedHue : valueHue;
   const satRef = useRef<HTMLDivElement>(null);
   const hueRef = useRef<HTMLDivElement>(null);
-  const [hexDraft, setHexDraft] = useState(value);
-
-  useEffect(() => {
-    setHexDraft(value);
-  }, [value]);
-
-  const commitHex = (raw: string) => {
-    setHexDraft(raw);
-    const norm = normalizeHex(raw);
-    if (norm) onChange(norm);
-  };
+  const [hexDraft, commitHex] = useHexDraft(value, onChange);
 
   const pickFromScreen = async () => {
     try {
@@ -126,6 +134,7 @@ export function ColorPicker({
     if (!r) return;
     const ns = clamp((clientX - r.left) / r.width, 0, 1);
     const nv = 1 - clamp((clientY - r.top) / r.height, 0, 1);
+    setDraggedHue(h);
     onChange(hsvToHex(h, ns, nv));
   };
   const updateHue = (clientX: number) => {
@@ -252,18 +261,8 @@ export function ColorField({
   onChange: (v: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(value);
+  const [draft, commit] = useHexDraft(value, onChange);
   const swatchRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-
-  const commit = (raw: string) => {
-    setDraft(raw);
-    const norm = normalizeHex(raw);
-    if (norm) onChange(norm);
-  };
 
   return (
     <div className="flex items-center justify-between gap-2">
