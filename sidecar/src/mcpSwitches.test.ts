@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { ProviderKind, SessionPurpose } from '@droidex/protocol';
 
-import { withoutSwitchedOff } from './chatMcpServers.js';
+import { openChats, withoutSwitchedOff } from './chatMcpServers.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { outsideServersOff } from './providers/codex/appServer.js';
 import { devinMcpOff } from './providers/devin/devinMcpOff.js';
@@ -180,8 +180,10 @@ test('project switches only schedule restarts in the project and its subfolders'
       await h.lifecycle.resume(chat);
     }
     await mcpSwitches.set([target], false);
-    const chats = mcpSwitches.chats;
-    assert.ok(chats);
+    const chats = openChats(
+      () => h.registry.liveSessionsSnapshot(),
+      () => assert.fail('listed servers'),
+    );
     chats.restartBehind();
     assert.deepEqual(chats.behind(), { chatsBehind: 2, chatsPendingRestart: 2 });
     const sibling = requireLive(h, 'sibling');

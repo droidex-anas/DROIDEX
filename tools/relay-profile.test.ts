@@ -209,6 +209,14 @@ test('the handle owner atomically publishes, updates and revokes a signed public
   assert.equal(response.status, 200);
   assert.equal((await room.fetch(request('profile', 'GET'))).status, 404);
   assert.equal(state.values.has('profile'), false);
+
+  // A refresh that read the profile before the revoke cannot bring it back.
+  nonce = await challenge(room, identity);
+  response = await room.fetch(
+    request('profile', 'POST', await publication(identity, second, first, nonce)),
+  );
+  assert.equal(response.status, 409);
+  assert.equal(state.values.has('profile'), false);
 });
 
 test('replaying a cleared client challenge cannot restore a revoked profile', async () => {

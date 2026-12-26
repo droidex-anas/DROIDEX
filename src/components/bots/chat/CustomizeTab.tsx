@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
-import { Folder, Notebook, X } from '@droidex/icons';
+import { Folder, FolderOpen, Notebook, X } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
 import { compactPath, pathFileName } from '../../../lib/pathDisplay';
+import { Switch } from '../../Switch';
 import { Button } from '../../ui/Button';
 import { Row } from '../../ui/Row';
 import { BotGlyph } from '../BotGlyph';
@@ -19,7 +20,7 @@ import { ThinksWith } from './ThinksWith';
 
 /** How the bot works for you: who it is, what it thinks with, and what it may use. */
 export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
-  const folders = snapshot.delegation.workspaces;
+  const { workspaces: folders, anyFolder } = snapshot.delegation;
   // Signing in somewhere and what your plans have left are only read when asked for.
   useEffect(() => {
     bot.refresh().catch(() => undefined);
@@ -49,7 +50,25 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
       <DelegationSettings snapshot={snapshot} />
       <Reminders snapshot={snapshot} />
       <Notes snapshot={snapshot} />
-      {folders.length > 0 && <Folders folders={folders} name={nameOf(snapshot)} />}
+      <SettingsGroup>
+        {folders.length > 0 && <Folders folders={folders} name={nameOf(snapshot)} />}
+        {/* You turn it on in the chat, when it asks for a folder. Here is the way back. */}
+        {anyFolder && (
+          <Row
+            icon={<FolderOpen />}
+            label="Use new folders without asking"
+            trailing={
+              <Switch
+                label="Use new folders without asking"
+                checked
+                onChange={() => {
+                  void attempt(saveDelegation({ anyFolder: false }));
+                }}
+              />
+            }
+          />
+        )}
+      </SettingsGroup>
     </div>
   );
 }

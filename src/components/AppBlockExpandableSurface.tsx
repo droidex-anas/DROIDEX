@@ -131,7 +131,7 @@ export function ExpandableAppSurface({
       </div>
       {/* Outside the frame, so the button never covers the App's own controls. */}
       {canExpand && (
-        <div className="mt-1 flex justify-end opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
+        <div className="mt-1 flex justify-end transition-opacity can-hover:opacity-0 duration-150 focus-within:opacity-100 group-hover:opacity-100">
           <Tooltip label="Full screen">
             <Button
               ref={expandButtonRef}

@@ -21,6 +21,8 @@ const IMMEDIATE_EVENT_TYPES = new Set<ServerEvent['type']>([
   'question.requested',
   'secret.requested',
   'secret.run_requested',
+  'secret.connection_requested',
+  'secret.sign_in_requested',
   'secret.outside_opened',
   'child.error',
   'error',

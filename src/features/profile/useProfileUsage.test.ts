@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, type Root } from 'react-dom/client';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { useProfileUsage } from './useProfileUsage';
 
-function usageWith(lifetimeTokens: number): ProfileUsageSnapshot {
+function usageWith(
+  lifetimeTokens: number,
+  status: 'ready' | 'indexing' = 'ready',
+): ProfileUsageSnapshot {
   return {
-    sync: { status: 'ready', sources: { jsonl: 'ready', openCode: 'ready', droid: 'ready' } },
+    sync: { status, sources: { jsonl: status, openCode: 'ready', droid: 'ready' } },
     lifetimeTokens,
     peakDayTokens: lifetimeTokens,
     sessions: 1,
@@ -34,15 +37,22 @@ function usageWith(lifetimeTokens: number): ProfileUsageSnapshot {
   };
 }
 
-test('an older background poll reply does not replace a finished manual refresh', async (t) => {
+async function mountLedger(t: TestContext) {
+  let root: Root | null = null;
   t.after(async () => {
-    await act(async () => root.unmount());
+    await act(async () => root?.unmount());
   });
+  const listeners = new Set<() => void>();
   const document = {
     nodeType: 9,
     activeElement: null,
-    addEventListener() {},
-    removeEventListener() {},
+    visibilityState: 'visible' as DocumentVisibilityState,
+    addEventListener(type: string, listener: () => void) {
+      if (type === 'visibilitychange') listeners.add(listener);
+    },
+    removeEventListener(type: string, listener: () => void) {
+      if (type === 'visibilitychange') listeners.delete(listener);
+    },
   };
   const replies: ((usage: ProfileUsageSnapshot) => void)[] = [];
   const droidex = {
@@ -67,29 +77,62 @@ test('an older background poll reply does not replace a finished manual refresh'
     removeEventListener() {},
     textContent: '',
   };
-  let ledger!: ReturnType<typeof useProfileUsage>;
+  const ledger: { current: ReturnType<typeof useProfileUsage> | null } = { current: null };
   function Harness() {
-    ledger = useProfileUsage();
+    ledger.current = useProfileUsage();
     return null;
   }
-  const root = createRoot(container as unknown as HTMLElement);
+  const mounted = createRoot(container as unknown as HTMLElement);
+  root = mounted;
+  await act(async () => mounted.render(createElement(Harness)));
+  const setVisibility = async (state: DocumentVisibilityState) => {
+    document.visibilityState = state;
+    await act(async () => {
+      for (const listener of listeners) listener();
+    });
+  };
+  return { ledger, replies, setVisibility };
+}
 
-  await act(async () => root.render(createElement(Harness)));
+test('an older background poll reply does not replace a finished manual refresh', async (t) => {
+  const { ledger, replies } = await mountLedger(t);
   await act(async () => replies[0](usageWith(500)));
-  await act(async () => t.mock.timers.tick(5000));
+  await act(async () => t.mock.timers.tick(60_000));
   assert.equal(replies.length, 2, 'the background poll is in flight');
 
   let refresh!: Promise<void>;
   await act(async () => {
-    refresh = ledger.refresh();
+    refresh = ledger.current!.refresh();
   });
   await act(async () => {
     replies[2](usageWith(2000));
     await refresh;
   });
-  assert.equal(ledger.usage?.lifetimeTokens, 2000);
+  assert.equal(ledger.current?.usage?.lifetimeTokens, 2000);
 
   await act(async () => replies[1](usageWith(1000)));
-  assert.equal(ledger.usage?.lifetimeTokens, 2000, 'the older poll reply must be dropped');
-  assert.equal(ledger.loading, false);
+  assert.equal(ledger.current?.usage?.lifetimeTokens, 2000, 'the older poll reply must be dropped');
+  assert.equal(ledger.current?.loading, false);
+});
+
+test('polls often while indexing, rarely once ready, and never while hidden', async (t) => {
+  const { ledger, replies, setVisibility } = await mountLedger(t);
+  await act(async () => replies[0](usageWith(1, 'indexing')));
+  await act(async () => t.mock.timers.tick(5_000));
+  assert.equal(replies.length, 2, 'indexing progress is read every few seconds');
+
+  await act(async () => replies[1](usageWith(2)));
+  const ready = ledger.current?.usage;
+  await act(async () => t.mock.timers.tick(59_000));
+  assert.equal(replies.length, 2, 'a read ledger is not asked again within the minute');
+  await act(async () => t.mock.timers.tick(1_000));
+  assert.equal(replies.length, 3);
+  await act(async () => replies[2](usageWith(2)));
+  assert.equal(ledger.current?.usage, ready, 'an unchanged ledger keeps its object');
+
+  await setVisibility('hidden');
+  await act(async () => t.mock.timers.tick(10 * 60_000));
+  assert.equal(replies.length, 3, 'a hidden window does not poll');
+  await setVisibility('visible');
+  assert.equal(replies.length, 4, 'coming back into view reads at once');
 });

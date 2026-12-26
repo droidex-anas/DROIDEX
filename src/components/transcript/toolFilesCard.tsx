@@ -41,8 +41,8 @@ const CHIP_LOOK =
 // settings preview) is the same pill at rest, not a disabled control. A file
 // still being read shimmers its name; `entering` gives a chip that lands while
 // the turn runs its entrance, so history renders still. Review opens files in
-// the workspace. A file the agent read opens wherever it lives: a picture, or
-// anything else outside the workspace, beside the chat. A file
+// the workspace. A file the agent read opens wherever it lives: a picture over
+// the page, anything else outside the workspace beside the chat. A file
 // it only named, such as a search hit or a failed read, opens nowhere else.
 function ToolFileChip({
   path,
@@ -99,7 +99,7 @@ function ToolFileChip({
         else if (elsewhere !== null) openFiles({ kind: 'file', path: elsewhere, name });
         else onOpen?.(file);
       }}
-      className={`${look} hover:bg-elevated hover:text-primary`}
+      className={`${look} touch-target hover:bg-elevated hover:text-primary`}
     >
       {body}
     </button>
@@ -124,7 +124,7 @@ function FoldChip({
         e.stopPropagation();
         onToggle();
       }}
-      className={`${CHIP_LOOK} tabular-nums text-muted hover:bg-elevated hover:text-secondary`}
+      className={`${CHIP_LOOK} touch-target tabular-nums text-muted hover:bg-elevated hover:text-secondary`}
     >
       {children}
     </button>

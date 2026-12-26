@@ -3,7 +3,8 @@ import type { UtilityTool } from '../../lib/utilityPanel';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import type { LazySurface } from '../../lib/lazySurfaces';
 import { Menu } from '../ui/Menu';
-import { utilityToolOption } from './utilityToolOptions';
+import { Row } from '../ui/Row';
+import { UTILITY_TOOL_OPTIONS } from './utilityToolOptions';
 
 const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
   review: 'review',
@@ -37,7 +38,7 @@ export function UtilityToolGrid({
   return (
     <div role="menu" aria-label="Utility tools" className="grid w-full grid-cols-2 gap-2">
       {tools.map((tool) => {
-        const option = utilityToolOption(tool);
+        const option = UTILITY_TOOL_OPTIONS[tool];
         const Icon = option.icon;
         return (
           <button
@@ -48,13 +49,52 @@ export function UtilityToolGrid({
             onClick={() => {
               onSelect(tool);
             }}
-            className="group flex select-none flex-col items-start gap-6 rounded-lg bg-elevated/50 p-4 text-body text-secondary transition-colors hover:bg-elevated hover:text-primary"
+            className="group last:odd:col-span-2 flex select-none flex-col items-start gap-6 rounded-lg bg-elevated/50 p-4 text-body text-secondary transition-colors hover:bg-elevated hover:text-primary"
           >
             {Icon && (
               <Icon className="size-icon-md text-muted transition-colors group-hover:text-primary" />
             )}
             <span>{option.label}</span>
           </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// On a phone the empty tools sheet lists the tools as rows with a line each,
+// top-aligned, so the sheet is only as tall as the list.
+export function UtilityToolList({
+  tools,
+  onSelect,
+}: {
+  tools: UtilityTool[];
+  onSelect: (tool: UtilityTool) => void;
+}) {
+  return (
+    <div aria-label="Utility tools" className="flex flex-col px-2 pb-3">
+      {tools.map((tool) => {
+        const option = UTILITY_TOOL_OPTIONS[tool];
+        const Icon = option.icon;
+        return (
+          <Row
+            key={tool}
+            icon={Icon ? <Icon className="size-icon-md" /> : null}
+            label={
+              <>
+                <span className="block truncate">{option.label}</span>
+                {option.description && (
+                  <span className="block truncate text-caption text-muted">
+                    {option.description}
+                  </span>
+                )}
+              </>
+            }
+            {...preloadHandlers(tool)}
+            onClick={() => {
+              onSelect(tool);
+            }}
+          />
         );
       })}
     </div>
@@ -78,7 +118,7 @@ export function UtilityToolMenu({
   return (
     <Menu open={open} onClose={onClose} anchorRef={anchorRef} label="Open utility tool">
       {tools.map((tool) => {
-        const option = utilityToolOption(tool);
+        const option = UTILITY_TOOL_OPTIONS[tool];
         return (
           <Menu.Item
             key={tool}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { readAttachmentPreview, revealAttachment } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
 import { attachmentDisplayName, fileSummary } from '../../lib/fileKind';
-import { previewErrorMessage } from '../../lib/filePreview';
+import { ipcErrorMessage } from '../../lib/ipcError';
 import { toast } from '../../lib/toast';
 import { FilePreviewBody } from './FilePreviewPane';
 import { PreviewLoading, PreviewProblem } from './PreviewStatus';
@@ -10,7 +10,7 @@ import { PreviewLoading, PreviewProblem } from './PreviewStatus';
 type Loaded = { payload: FilePreviewPayload } | { error: string };
 
 export function revealAttachedFile(path: string): void {
-  revealAttachment(path).catch((error: unknown) => toast.error(previewErrorMessage(error)));
+  revealAttachment(path).catch((error: unknown) => toast.error(ipcErrorMessage(error)));
 }
 
 /** A file outside the workspace, read whole, and what to say about it. Key its owner by the opening. */
@@ -23,7 +23,7 @@ export function useAttachedFile(path: string): { loaded: Loaded | null; meta: st
         if (active) setLoaded({ payload });
       },
       (error: unknown) => {
-        if (active) setLoaded({ error: previewErrorMessage(error) });
+        if (active) setLoaded({ error: ipcErrorMessage(error) });
       },
     );
     return () => {

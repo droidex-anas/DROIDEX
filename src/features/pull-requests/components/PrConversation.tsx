@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { PrComposer } from './PrComposer';
+import './pullRequest.css';
 
 // The scrolling summary shell: content scrolls while the comment composer stays
 // pinned directly under the reading column (never sprawling beneath the rail in

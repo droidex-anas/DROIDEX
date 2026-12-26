@@ -151,11 +151,12 @@ first. When a worker's
 harness asks permission for a step no gate holds, DROIDEX allows it once and
 wakes no one; the gate check is the review. Sandbox access and a Codex writable
 root outlast the step, so they wait for the user, and a step asked for after
-Stop is cancelled. A worker's `gh pr merge <number>`, alone or followed after
-`&&` or `;` by steps no gate holds, runs once without the user when `gh pr view`
-shows the pull request's base is not `main`, `master` or the repository's
-default branch, such as the Project's integration branch; a merge into one of
-those, or one whose base cannot be read, stays a gate. The lead answers worker
+Stop is cancelled. A worker's merge of a pull request, with `gh pr merge` or the
+GitHub API, runs once without the user when GitHub says that its base is not
+`main`, `master` or the repository's default branch, such as the Project's
+integration branch, and no gate holds what else the command does; a merge into
+one of those, one whose base cannot be read, or one that also deletes the
+branch, stays a gate. The lead answers worker
 questions, never permissions. A worker's composer shows its autonomy read-only,
 its plan card offers no autonomy choice, and the sidecar refuses to change it:
 at full access Codex stops asking, so gated steps would no longer reach the user.

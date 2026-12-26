@@ -4,14 +4,24 @@ import type { LibraryService } from '../library/LibraryService.js';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import { isMergeable } from '../pullRequests/prSnapshot.js';
 import { isDeepStrictEqual } from 'node:util';
-import type { BotChildLaunch, BotCommitment, BotRecord } from './botStore.js';
+import {
+  isActiveChildIntent,
+  type BotChildLaunch,
+  type BotCommitment,
+  type BotPrWatch,
+  type BotRecord,
+} from './botStore.js';
 import { BotMutationError, type BotService } from './BotService.js';
 import { readControlledWorktreeRepo } from './checkoutGit.js';
 import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
+import { isDone } from './childDeliveries.js';
+import { isWaiting } from './childSupervision.js';
+import { childrenOf } from './commitments.js';
 import { awaitsUser } from './decisions.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
 import { readVersion } from './outputs.js';
+import { owesReport } from './views.js';
 import type { BotWatches } from './watches.js';
 import { readWorktreeEvidence } from './worktreeEvidence.js';
 
@@ -27,11 +37,17 @@ export interface EvidenceSources {
   watches?: Pick<BotWatches, 'readEvidencePr'>;
 }
 
+/** What proves a criterion: a fact DROIDEX read, or what Bot saw when it checked the result itself. */
+interface Claim {
+  criterionId: string;
+  evidenceId?: string;
+  seen?: string;
+}
+
 export interface FinishInput {
   id: string;
   revision: number;
-  claims: { criterionId: string; evidenceId: string }[];
-  summary: string;
+  claims: Claim[];
 }
 
 interface Diagnosis {
@@ -41,6 +57,7 @@ interface Diagnosis {
 }
 type Blocker =
   | { kind: 'decision'; decisionId: string }
+  | { kind: 'agent'; chat: string; reason: string }
   | {
       kind: 'commitment';
       state: 'paused' | 'failed' | 'cancelled' | 'waiting' | 'empty';
@@ -97,19 +114,21 @@ export async function captureArtifactOrigin(
   };
 }
 
+/** A merged pull request was open and ready before, so it is past both. */
 function prMatches(
   snapshot: PrRead['snapshot'],
   wanted: NonNullable<Criterion['target']>['prState'],
 ) {
+  const isMerged = snapshot.state === 'MERGED';
   switch (wanted) {
     case 'open':
-      return snapshot.state === 'OPEN';
+      return isMerged || snapshot.state === 'OPEN';
     case 'closed':
       return snapshot.state === 'CLOSED';
     case 'merged':
-      return snapshot.state === 'MERGED';
+      return isMerged;
     case 'ready-to-merge':
-      return isMergeable(snapshot);
+      return isMerged || isMergeable(snapshot);
     default:
       return false;
   }
@@ -121,32 +140,37 @@ interface Candidates {
   isStale?: boolean;
 }
 
-function watchedPr(bot: BotRecord, item: BotCommitment) {
-  if (
-    !item.criteria.some(
-      ({ evidence, target }) => !target?.pr && ['ci', 'pr', 'review'].includes(evidence),
-    )
-  )
-    return undefined;
-  const writers = bot.intents.flatMap(({ child }) =>
-    child?.commitmentId === item.commitmentId && child.kind === 'implement' ? [child] : [],
+/** The pull requests of a commitment's writers, which its criteria are about unless they name another. */
+function watchedPrs(bot: BotRecord, item: BotCommitment): string[] {
+  const writers = bot.intents.flatMap((intent) =>
+    intent.child?.commitmentId === item.commitmentId && intent.child.kind === 'implement'
+      ? [
+          {
+            child: intent.child,
+            branch: pushBranch(intent.child),
+            counts: isActiveChildIntent(intent) || isDone(bot.intents, intent.child.appSessionId),
+          },
+        ]
+      : [],
   );
-  const watches = bot.watches.flatMap((watch) => {
+  const watches = bot.watches.filter((watch): watch is BotPrWatch => {
     if (
       watch.kind !== 'pr' ||
       watch.commitmentId !== item.commitmentId ||
       watch.state === 'cancelled' ||
       watch.endedReason === 'binding-invalid'
     )
-      return [];
-    const writer = writers.find((child) => child.appSessionId === watch.chat);
-    // Its branch may since be continued by another writer, but not left for another branch.
-    const latest = writers.findLast((child) => child.workspaceGrant === writer?.workspaceGrant);
-    if (!latest || pushBranch(latest) !== watch.branch) return [];
-    return [{ pr: watch.pr, state: watch.state }];
+      return false;
+    const grant = writers.find(({ child }) => child.appSessionId === watch.chat)?.child
+      .workspaceGrant;
+    const others = writers.filter(({ child }) => child.workspaceGrant === grant);
+    // One that went on with another branch took the place of a writer stopped before it was done.
+    return (
+      others.at(-1)?.branch === watch.branch ||
+      others.some(({ branch, counts }) => counts && branch === watch.branch)
+    );
   });
-  const active = watches.filter(({ state }) => state === 'active');
-  return active.length > 1 ? undefined : (active.at(0) ?? watches.at(-1))?.pr;
+  return [...new Set(watches.map(({ pr }) => pr))];
 }
 
 function collector(
@@ -154,7 +178,7 @@ function collector(
   item: BotCommitment,
   sources: EvidenceSources,
   requireCurrent: () => void,
-  defaultPr: string | undefined,
+  defaultPrs: string[],
 ) {
   // Stopping a child revokes its authority, not its worktree assignment.
   const writers = bot.intents.flatMap(({ child }) =>
@@ -187,6 +211,15 @@ function collector(
     }
     return read;
   };
+
+  /** The pull requests a criterion is about. One it does not name was given up if GitHub closed it and another is left. */
+  async function prsOf({ target }: Criterion): Promise<string[]> {
+    if (target?.pr) return [target.pr];
+    if (defaultPrs.length < 2) return defaultPrs;
+    const reads = await Promise.all(defaultPrs.map(readPr));
+    const kept = defaultPrs.filter((_, index) => reads[index]?.snapshot.state !== 'CLOSED');
+    return kept.length > 0 ? kept : defaultPrs;
+  }
 
   async function verifyWriter(snapshot: PrRead['snapshot']) {
     const { headRepo, headRefName, headRefOid } = snapshot;
@@ -229,20 +262,37 @@ function collector(
   }
 
   async function pullRequest(criterion: Criterion): Promise<Candidates> {
-    const url = criterion.target?.pr ?? defaultPr;
-    if (!url)
+    const urls = await prsOf(criterion);
+    if (urls.length === 0)
       return {
         facts: [],
         reason: 'Set an exact PR target or bind one PR watch to this commitment.',
       };
+    const reads = await Promise.all(urls.map((url) => readCriterion(criterion, url)));
+    if (reads.length === 1) return reads[0];
+    // The work is in all of them, so it has to hold for each.
+    const lacking = reads.findIndex(({ facts }) => facts.length === 0);
+    if (lacking >= 0)
+      return { ...reads[lacking], reason: `${urls[lacking]}: ${reads[lacking].reason}` };
+    const facts = reads.flatMap((read) => read.facts);
+    const joined = (key: 'boundTo' | 'summary') => facts.map((entry) => entry[key]).join(' ');
+    const ids = facts.map(({ evidenceId }) => evidenceId);
+    return { reason: reads[0].reason, facts: [fact(ids, joined('boundTo'), joined('summary'))] };
+  }
+
+  async function readCriterion(criterion: Criterion, url: string): Promise<Candidates> {
     const read = await readPr(url);
     if (!read) return { facts: [], reason: UNREAD_PR };
     const { snapshot, requiredChecks } = read;
     if (!snapshot.headRefName || !snapshot.headRefOid || !samePr(url, snapshot.url))
       return { facts: [], reason: 'GitHub did not return the requested PR, branch and head.' };
     const wanted = criterion.target?.prState;
+    if (criterion.evidence === 'pr' && !wanted)
+      return { facts: [], reason: 'Set the required PR state on the criterion.' };
+    if (criterion.evidence === 'pr' && !prMatches(snapshot, wanted))
+      return { facts: [], reason: `The pull request is not ${String(wanted)}.` };
     // Merged or closed is final whatever a writer's worktree holds, so only work still open needs one.
-    const isOver = criterion.evidence === 'pr' && (wanted === 'merged' || wanted === 'closed');
+    const isOver = snapshot.state === 'MERGED' || wanted === 'closed';
     const writer = isOver ? undefined : await readWriter(snapshot);
     if (!isOver && writers.length && !writer)
       return {
@@ -258,21 +308,17 @@ function collector(
       requiredChecks.failed === 0 &&
       requiredChecks.pending === 0 &&
       requiredChecks.missing.length === 0;
-    if (criterion.evidence === 'pr' && !wanted)
-      return { facts: [], reason: 'Set the required PR state on the criterion.' };
-    if (criterion.evidence === 'pr' && !prMatches(snapshot, wanted))
-      return { facts: [], reason: `The pull request is not ${String(wanted)}.` };
-    if (criterion.evidence === 'ci' || wanted === 'ready-to-merge') {
-      if (!isGreen)
-        return {
-          facts: [],
-          reason: `Checks at the current PR head are ${requiredChecks.status}; green is not verified.`,
-        };
-    }
+    const restsOnChecks = criterion.evidence === 'ci' || (wanted === 'ready-to-merge' && !isOver);
+    if (restsOnChecks && !isGreen)
+      return {
+        facts: [],
+        reason: `Checks at the current PR head are ${requiredChecks.status}; green is not verified.`,
+      };
+    const state = snapshot.state === 'MERGED' ? 'merged' : wanted;
     const summary =
       criterion.evidence === 'ci'
         ? `${String(requiredChecks.passed)}/${String(requiredChecks.total)} checks passed${requiredChecks.note ? ` (${requiredChecks.note})` : ''}.`
-        : `PR #${String(snapshot.number)} is ${String(wanted)} on ${snapshot.headRefName}.`;
+        : `PR #${String(snapshot.number)} is ${String(state)} on ${snapshot.headRefName}.`;
     return {
       reason: 'Select the evidence read at the current PR head.',
       facts: [
@@ -284,7 +330,7 @@ function collector(
             snapshot.headRefName,
             snapshot.headRefOid,
             writer?.worktree,
-            ...(criterion.evidence === 'ci' || wanted === 'ready-to-merge'
+            ...(restsOnChecks
               ? [
                   requiredChecks.checks
                     .map(({ name, state, workflow }) => JSON.stringify([name, state, workflow]))
@@ -307,7 +353,8 @@ function collector(
     let stale = false;
     let unread = false;
     const isReview = criterion.evidence === 'review';
-    const reviewPr = criterion.target?.pr ?? defaultPr;
+    const prs = isReview ? await prsOf(criterion) : [];
+    const reviewPr = prs.length === 1 ? prs[0] : undefined;
     if (isReview && !reviewPr)
       return { facts, reason: 'Set an exact PR target or bind one PR watch for review evidence.' };
     for (const receipt of bot.intents) {
@@ -416,7 +463,14 @@ function collector(
   };
 }
 
-const SELECT_OUTPUT = 'Select the saved output that proves this.';
+const STILL_AT_WORK =
+  'It has not reported on what you last gave it. Wait for its report, or stop it with chat_stop.';
+const WAITS =
+  'It waits for an answer before it goes on. See to that with chat_read, or stop it with chat_stop.';
+const LINED_UP =
+  'It is lined up to start after another. Wait for it, or take it out with chat_stop.';
+const SELECT_OUTPUT = 'Give the evidenceId of the saved output that proves this.';
+const CHECK_YOURSELF = 'or check the result yourself and say in seen what you saw.';
 const UNREAD_PR = 'The current pull request could not be verified.';
 
 function artifactReason(isReview: boolean, isStale: boolean, isUnread: boolean): string {
@@ -426,8 +480,18 @@ function artifactReason(isReview: boolean, isStale: boolean, isUnread: boolean):
       ? 'The pull request, the review or its worktree changed since the review was saved. Have the pull request reviewed again as it is now.'
       : 'No review of this pull request is saved. Have a review child read it and save its findings with artifact_save, naming the pull request in reviewOf.';
   return isStale
-    ? 'The saved output or the worktree it came from changed. Have the child save it again.'
-    : 'No output is saved for this commitment. Have a child save one with artifact_save.';
+    ? `The saved output or the worktree it came from changed. Have the child save it again, ${CHECK_YOURSELF}`
+    : `No output is saved for this commitment. Have a child save one with artifact_save, ${CHECK_YOURSELF}`;
+}
+
+function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim): void {
+  if ((evidenceId === undefined) === (seen === undefined))
+    throw new BotMutationError('invalid', 'Give each claim either an evidenceId or seen.');
+  if (seen !== undefined && evidence !== 'artifact')
+    throw new BotMutationError(
+      'invalid',
+      `What you saw yourself proves an artifact criterion. One of ${evidence} needs an evidenceId.`,
+    );
 }
 
 function readLibraryVersion(
@@ -456,13 +520,26 @@ function readLibraryVersion(
   }
 }
 
-function pendingDecisions(bot: BotRecord, id: string): Blocker[] {
-  return bot.decisions.flatMap((decision) =>
-    decision.commitmentId === id &&
+/** What keeps a commitment open, whatever its criteria say. */
+function blockersOf(bot: BotRecord, { commitmentId, status, criteria }: BotCommitment): Blocker[] {
+  const blockers = bot.decisions.flatMap((decision): Blocker[] =>
+    decision.commitmentId === commitmentId &&
     (awaitsUser(decision, bot.policyRevision) || decision.state === 'settling')
       ? [{ kind: 'decision', decisionId: decision.id }]
       : [],
   );
+  for (const { child } of childrenOf(bot, commitmentId)) {
+    const chat = child.appSessionId;
+    if (isWaiting(bot, chat)) blockers.push({ kind: 'agent', chat, reason: WAITS });
+    else if (owesReport(bot, child)) blockers.push({ kind: 'agent', chat, reason: STILL_AT_WORK });
+  }
+  for (const { chat, input } of bot.lineup)
+    if (input.commitmentId === commitmentId)
+      blockers.push({ kind: 'agent', chat, reason: LINED_UP });
+  if (status === 'paused' || status === 'failed' || status === 'cancelled' || status === 'waiting')
+    blockers.push({ kind: 'commitment', state: status });
+  if (!criteria.length) blockers.push({ kind: 'commitment', state: 'empty' });
+  return blockers;
 }
 
 export async function finishItem(
@@ -475,9 +552,7 @@ export async function finishItem(
   const bot = service.readRecord();
   const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.id);
   if (!item) throw new BotMutationError('not-found', 'Choose a commitment from item_list.');
-  const claims = new Map(
-    input.claims.map(({ criterionId, evidenceId }) => [criterionId, evidenceId]),
-  );
+  const claims = new Map(input.claims.map((claim) => [claim.criterionId, claim]));
   if (
     claims.size !== input.claims.length ||
     [...claims.keys()].some((id) => !item.criteria.some((criterion) => criterion.id === id))
@@ -486,7 +561,14 @@ export async function finishItem(
       'invalid',
       'Submit at most one claim per criterion on this commitment.',
     );
-  const request = hash([[...claims].sort(), input.summary]);
+  for (const criterion of item.criteria) {
+    const claim = claims.get(criterion.id);
+    if (claim) checkClaim(criterion, claim);
+  }
+  const discovery = !claims.size;
+  const request = hash(
+    input.claims.map(({ criterionId, evidenceId, seen }) => [criterionId, evidenceId, seen]).sort(),
+  );
   const verified = { status: 'verified' as const, id: input.id, revision: input.revision + 1 };
   if (
     item.status === 'verified' &&
@@ -494,25 +576,18 @@ export async function finishItem(
     item.finish.request === request
   )
     return verified;
-  if (item.revision !== input.revision)
+  // Asking what is proven changes nothing the user agreed to, so it may name an old revision.
+  if (!discovery && item.revision !== input.revision)
     throw new BotMutationError(
       'stale',
-      'The Bot commitment changed; read item_list and retry.',
+      `The commitment is at revision ${String(item.revision)} now. Read what changed with item_list, then retry.`,
       item,
     );
   if (item.status === 'verified')
     throw new BotMutationError('refused', 'This commitment is already verified.');
-  const blockers = pendingDecisions(bot, input.id);
-  if (
-    item.status === 'paused' ||
-    item.status === 'failed' ||
-    item.status === 'cancelled' ||
-    item.status === 'waiting'
-  )
-    blockers.push({ kind: 'commitment', state: item.status });
-  if (!item.criteria.length) blockers.push({ kind: 'commitment', state: 'empty' });
-  const defaultPr = watchedPr(bot, item);
-  const collect = collector(bot, item, sources, requireCurrent, defaultPr);
+  const blockers = blockersOf(bot, item);
+  const defaultPrs = watchedPrs(bot, item);
+  const collect = collector(bot, item, sources, requireCurrent, defaultPrs);
   const read = blockers.some(({ kind }) => kind === 'commitment')
     ? []
     : await Promise.all(
@@ -523,10 +598,12 @@ export async function finishItem(
       );
   requireCurrent();
   const diagnostics: Diagnosis[] = [];
-  const discovery = !claims.size;
   const criteria = read.map(({ criterion, candidates }): Criterion => {
     const claim = claims.get(criterion.id);
-    const selected = claim && candidates.facts.find((entry) => entry.evidenceId === claim);
+    const selected =
+      claim?.seen === undefined
+        ? claim && candidates.facts.find(({ evidenceId }) => evidenceId === claim.evidenceId)
+        : fact([item.commitmentId, criterion.id, claim.seen], 'own-check', claim.seen);
     if (selected) return { ...criterion, state: 'verified' as const, fact: selected };
     const previous = criterion.fact;
     if (
@@ -548,7 +625,7 @@ export async function finishItem(
     const { fact: old, ...rest } = criterion;
     return { ...rest, state, ...(state === 'stale' && old && { fact: old }) };
   });
-  return service.applyFinish(input.id, input.revision, (draft, current) => {
+  return service.applyFinish(input.id, item.revision, (draft, current) => {
     requireCurrent();
     if (current.status === 'verified') {
       if (current.finish?.revision === input.revision && current.finish.request === request)
@@ -557,11 +634,8 @@ export async function finishItem(
     }
     if (
       draft.policyRevision !== bot.policyRevision ||
-      !isDeepStrictEqual(
-        pendingDecisions(draft, input.id),
-        blockers.filter((blocker) => blocker.kind === 'decision'),
-      ) ||
-      watchedPr(draft, current) !== defaultPr ||
+      !isDeepStrictEqual(blockersOf(draft, current), blockers) ||
+      !isDeepStrictEqual(watchedPrs(draft, current), defaultPrs) ||
       !isDeepStrictEqual(
         draft.intents.filter(({ child }) => child?.commitmentId === input.id),
         bot.intents.filter(({ child }) => child?.commitmentId === input.id),
@@ -569,7 +643,7 @@ export async function finishItem(
     )
       throw new BotMutationError(
         'stale',
-        'A decision, watch or scope changed. Read item_list and retry.',
+        'Something about it changed while its proof was read. Call item_finish again with claims: [], which also gives its revision now.',
       );
     if (!discovery && !blockers.length && !diagnostics.length) {
       current.criteria = criteria;
@@ -594,16 +668,33 @@ export async function finishItem(
         current.changedAt = Date.now();
       }
     }
+    const evidence = read.flatMap(({ criterion, candidates }) =>
+      candidates.facts.map((entry) => ({ criterionId: criterion.id, ...entry })),
+    );
+    const { revision } = current;
+    // Of an output, a review or an answer, only Bot can say what it proves.
+    const isProven = ({ criterion, candidates }: (typeof read)[number]) =>
+      ['ci', 'pr'].includes(criterion.evidence) && candidates.facts.length === 1;
+    if (discovery && !blockers.length && read.every(isProven))
+      return {
+        status: 'ready' as const,
+        id: input.id,
+        revision,
+        claims: evidence.map(({ criterionId, evidenceId }) => ({ criterionId, evidenceId })),
+        evidence,
+        next: 'Every criterion is proven. Finish it now: call item_finish again with this revision and these claims.',
+      };
     return {
       status: 'unverified' as const,
       id: input.id,
-      revision: current.revision,
+      revision,
       blockers,
       missing: diagnostics.filter(({ state }) => state === 'missing'),
       stale: diagnostics.filter(({ state }) => state === 'stale'),
-      evidence: read.flatMap(({ criterion, candidates }) =>
-        candidates.facts.map((entry) => ({ criterionId: criterion.id, ...entry })),
-      ),
+      evidence,
+      ...(!blockers.length && {
+        next: 'Call it again with one claim for each criterion: the evidenceId that proves it or, for an artifact criterion, seen with what you checked yourself.',
+      }),
     };
   });
 }

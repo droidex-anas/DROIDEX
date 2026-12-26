@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
 import type { BotActivityDetail, BotActivityRow, BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
-import { accountName, shareReached } from '../accounts';
+import { accountName } from '../accounts';
 import { modelNameOf } from '../botView';
-import type { BotChild } from '../kit/contract';
+import type { BotChild, ChildState } from '../kit/contract';
 import { COMMITMENT_STATUS, type BotStatus } from '../kit/status';
-import { LIVE } from '../kit/WorkCards';
 import { attempt } from './act';
 
 type Child = BotActivityDetail['children'][number];
@@ -25,17 +24,15 @@ export function useJobDetail(id: string, wanted = true): BotActivityDetail | und
   return useBot((state) => (wanted ? state.activityDetails[id] : undefined));
 }
 
-/** Where a job stands. One nobody is on goes nowhere while the bot may not go on by itself. */
-export function standingOf(
-  job: BotActivityRow,
-  detail: BotActivityDetail | undefined,
-  snapshot: BotSnapshot,
-): BotStatus {
-  const { home } = snapshot;
-  const idle = detail && !detail.children.some(({ state }) => LIVE.has(state));
-  return job.status === 'running' && idle && !home.busy && shareReached(snapshot)
-    ? 'waiting'
-    : COMMITMENT_STATUS[job.status];
+/** Where a job stands. One under way that no agent is on waits: for the bot, a check or a pull request. */
+export function standingOf({ status, working }: BotActivityRow): BotStatus {
+  return status === 'running' && !working ? 'waiting' : COMMITMENT_STATUS[status];
+}
+
+/** Where an agent stands. Between turns it is through only once it handed in its work. */
+export function agentState({ state, done }: Child): ChildState {
+  if (state !== 'idle') return state;
+  return done ? 'finished' : 'waiting';
 }
 
 /** An agent on a job, by its own part of it, or by who it is when it has all of it. */
@@ -44,14 +41,14 @@ export function agentOf(
   job: BotActivityRow | undefined,
   snapshot: BotSnapshot,
 ): BotChild {
-  const { chat, role, login, modelId, reasoningEffort, state, title } = child;
+  const { chat, role, login, modelId, reasoningEffort, title } = child;
   return {
     chat,
     role,
     provider: login.provider,
     modelName: modelNameOf(snapshot, login, modelId),
     reasoningEffort,
-    state,
+    state: agentState(child),
     title: title === job?.title ? accountName(snapshot.customize, login) : title,
   };
 }

@@ -6,7 +6,12 @@ import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
 import { sharedServersOff } from './providers/droid/droidOff.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
-import type { StartedLocalMcpResources } from './SessionLifecycle.js';
+import { requireProviderKind } from './providers/providerKind.js';
+import type {
+  LiveSession,
+  SessionLifecycleDependencies,
+  StartedLocalMcpResources,
+} from './SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 
 /**
@@ -48,6 +53,45 @@ export async function withoutSwitchedOff(
       : {}),
     // Outside a Bot session this says when to suggest a task, with the chats server's tool.
     ...(isOn({ name: SESSIONS_MCP_SERVER_NAME }) ? {} : { guidance: undefined }),
+  };
+}
+
+/** What the settings page needs of the running chats. */
+export interface OpenChats {
+  /** The servers DROIDEX itself gives an ordinary chat, and what it says of them. */
+  ownServers(
+    cwd: string | undefined,
+  ): Promise<Pick<StartedLocalMcpResources, 'inAppServers' | 'guidance'>>;
+  /** How many open chats run with servers that were switched since they opened. */
+  behind(): { chatsBehind: number; chatsPendingRestart: number };
+  /** Has those chats reopen, with their history, on their next message. */
+  restartBehind(): void;
+}
+
+export function openChats(
+  liveSessions: () => readonly LiveSession[],
+  startLocalMcpServers: SessionLifecycleDependencies['startLocalMcpServers'],
+): OpenChats {
+  const chatsBehind = () =>
+    liveSessions().filter(
+      ({ summary, mcpChange }) =>
+        !summary.botTools &&
+        mcpChange !== undefined &&
+        mcpChange < mcpSwitches.changesTo(requireProviderKind(summary.provider), summary.cwd),
+    );
+  return {
+    // Codex takes these in-app, so listing them opens no listener.
+    ownServers: (cwd) => startLocalMcpServers({ id: '', isCurrent: () => false }, 'codex', cwd),
+    behind: () => {
+      const chats = chatsBehind();
+      return {
+        chatsBehind: chats.length,
+        chatsPendingRestart: chats.filter((chat) => chat.restartBeforeNextTurn).length,
+      };
+    },
+    restartBehind: () => {
+      for (const chat of chatsBehind()) chat.restartBeforeNextTurn = true;
+    },
   };
 }
 

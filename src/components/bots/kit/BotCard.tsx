@@ -10,6 +10,7 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../../features/providers/pro
 import { ModelIcon } from '../../ModelIcon';
 import { Card } from '../../ui/Card';
 import { cn } from '../../ui/cn';
+import { FoldChevron } from '../../ui/Collapse';
 
 export function BotCard({
   label,
@@ -33,21 +34,42 @@ export function BotCard({
   );
 }
 
-/** The card's own line: a mark, what this is, and one trailing word or badge. */
+/** The card's own line: a mark, what this is, and one trailing word or badge. With `fold` it opens and closes the rest. */
 export function BotCardHeader({
   icon,
   title,
   meta,
+  fold,
 }: {
   icon?: ReactNode;
   title: ReactNode;
   meta?: ReactNode;
+  fold?: { open: boolean; onToggle: () => void };
 }) {
-  return (
-    <header className="flex items-center gap-2 px-5 py-2">
+  const content = (
+    <>
       {icon}
-      <h3 className="min-w-0 flex-1 truncate text-prose text-secondary">{title}</h3>
+      <span className="min-w-0 flex-1 truncate">{title}</span>
       {meta}
+    </>
+  );
+  return (
+    <header className="px-2">
+      <h3 className="text-prose text-secondary">
+        {fold ? (
+          <button
+            type="button"
+            aria-expanded={fold.open}
+            onClick={fold.onToggle}
+            className="group flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors duration-quick ease-out hover:bg-elevated active:bg-active"
+          >
+            {content}
+            <FoldChevron open={fold.open} />
+          </button>
+        ) : (
+          <span className="flex items-center gap-2 px-3 py-2">{content}</span>
+        )}
+      </h3>
     </header>
   );
 }

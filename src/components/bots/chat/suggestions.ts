@@ -25,7 +25,7 @@ export function suggestionsFor(
   if (asked <= 1 && activity.length === 0) return GETTING_STARTED;
   const last = entries.findLast(({ kind }) => kind === 'bots' || kind === 'yours');
   if (last?.kind === 'bots' && last.message.text.trimEnd().endsWith('?')) return [];
-  if (activity.some(({ status }) => status === 'running'))
+  if (activity.some(({ working }) => working))
     return ['How’s it going?', 'Anything you need from me?'];
   const done = activity.find(
     ({ status, changedAt }) => status === 'verified' && now - changedAt < JUST_DONE_MS,

@@ -17,6 +17,7 @@ import {
   type ServerEvent,
   type SkillCommand,
 } from '@droidex/protocol';
+import type { OpenChats } from './chatMcpServers.js';
 import { connectors } from './connectors/Connectors.js';
 import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { errMsg } from './errors.js';
@@ -41,9 +42,10 @@ export class McpSettings {
     private readonly loadConfiguredServers: (cwd?: string) => McpServerConfig[],
     private readonly configuration: McpConfiguration,
     private readonly emit: Emit,
+    private readonly chats: OpenChats,
     private readonly settleWait: (delayMs: number) => Promise<void> = wait,
   ) {
-    this.overview = new McpOverview(emit);
+    this.overview = new McpOverview(emit, chats);
   }
 
   async handle(command: McpCommand): Promise<void> {
@@ -60,7 +62,7 @@ export class McpSettings {
         const { targets, enabled, restartOpenChats } = command;
         if (targets.length)
           await mcpSwitches.set(this.overview.resolveTargets(targets, cwd), enabled);
-        if (restartOpenChats) mcpSwitches.chats?.restartBehind();
+        if (restartOpenChats) this.chats.restartBehind();
         await this.overview.list(requestId, cwd);
         return;
       }

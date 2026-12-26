@@ -15,12 +15,14 @@ import { modelNameOf, nameOf } from '../botView';
 import { attempt } from './act';
 import { BotTextBubble, BubbleRow, TextBubble } from './BotBubble';
 import type { BubbleTools } from './BubbleActions';
-import { BOT_ID, setBotUi } from './botUi';
+import { BOT_ID, closeReading, read, setBotUi, useBotUi, type Reading } from './botUi';
 import { dayName, formatTime } from './chatTime';
 import { DecisionItem } from './DecisionItem';
 import { JobCard } from './JobCard';
 import { SentFiles } from './MessageFiles';
+import { LiveApp } from './LiveApp';
 import { LivePage } from './LivePage';
+import { opensToRead } from './reading';
 import { NotDelivered, Receipt } from './Receipt';
 import {
   readMessage,
@@ -54,6 +56,7 @@ const SIDE: Record<ThreadEntry['kind'], Side> = {
   job: 'bot',
   decision: 'bot',
   page: 'bot',
+  app: 'bot',
   doing: 'bot',
   aside: 'aside',
 };
@@ -103,6 +106,7 @@ export function BotThread({
   const loaded = useBot((state) => state.homeLoaded);
   const { met } = useBotStatus();
   const loadOlder = useOlder(scrollRef);
+  const { reading } = useBotUi();
 
   const runs = toRuns(entries);
   const lastYou = entries.findLast((entry) => entry.kind === 'yours');
@@ -115,7 +119,9 @@ export function BotThread({
   // Sending always brings you back down to your message, as in Messages.
   const sentAt = lastYou && lastYou.at >= openedAt ? lastYou.at : undefined;
   useLayoutEffect(() => {
-    if (sentAt !== undefined) pinned.current = true;
+    if (sentAt === undefined) return;
+    pinned.current = true;
+    closeReading();
   }, [sentAt]);
 
   // The pin holds through every change of size: a message unfolding at the end, a
@@ -162,12 +168,13 @@ export function BotThread({
   };
 
   return (
-    <div className="relative min-h-0 flex-1">
+    <div inert={reading !== null} className="relative col-start-1 row-start-1 min-h-0">
       {/* Its scroll is no movement, so nothing in it glides when older messages come in above. */}
       <motion.div
         layoutScroll
         ref={scrollRef}
         onScroll={onScroll}
+        data-keyboard-motion="pin"
         className="bot-thread scrollbar-while-scrolling h-full overflow-y-auto overscroll-contain"
       >
         {/* Re-centres with a glide when the panel opens or closes beside it. */}
@@ -350,7 +357,8 @@ function RunView({
   );
 }
 
-const isCard = ({ kind }: ThreadEntry) => kind === 'job' || kind === 'decision' || kind === 'page';
+const CARDS = new Set<ThreadEntry['kind']>(['job', 'decision', 'page', 'app']);
+const isCard = ({ kind }: ThreadEntry) => CARDS.has(kind);
 
 function spaceBetween(above: ThreadEntry, entry: ThreadEntry): string {
   if (entry.kind === 'aside') return 'pt-2';
@@ -381,6 +389,12 @@ function EntryView({
           <LivePage chat={entry.chat} />
         </Card>
       );
+    case 'app':
+      return (
+        <Card arriving={placement.arriving}>
+          <LiveApp />
+        </Card>
+      );
     case 'aside':
       return <Aside message={entry.message} snapshot={snapshot} />;
     case 'job':
@@ -409,7 +423,8 @@ function EntryView({
     }
     case 'yours': {
       const { message, id, at } = entry;
-      const { quote, text, files, library } = readMessage(message.text);
+      const { quote, text, pasted, files, library } = readMessage(message.text);
+      const alone = pasted.length + files.length + library.length === 0;
       return (
         <>
           {quote && <Quote text={quote} />}
@@ -418,17 +433,11 @@ function EntryView({
             at={at}
             from="you"
             reaction={message.reaction}
-            tools={toolsForYours(id, snapshot)}
+            tools={{ ...toolsForYours(id, snapshot), onOpen: openerOf({ text, message }) }}
           >
             <div className="flex min-w-0 flex-col items-end gap-1">
-              <SentFiles files={files} library={library} />
-              {text && (
-                <TextBubble
-                  {...placement}
-                  first={placement.first && files.length + library.length === 0}
-                  text={text}
-                />
-              )}
+              <SentFiles pasted={pasted} files={files} library={library} />
+              {text && <TextBubble {...placement} first={placement.first && alone} text={text} />}
             </div>
           </BubbleRow>
           {/* With a new text it is there at once, so the chat makes room for both in one move. */}
@@ -455,6 +464,7 @@ function EntryView({
             onReply: () => {
               setBotUi({ replyTo: id });
             },
+            onOpen: openerOf({ text: message.text, message }),
             react: {
               current: message.reaction,
               onReact: (reaction) => {
@@ -469,6 +479,13 @@ function EntryView({
       );
     }
   }
+}
+
+function openerOf(reading: Reading): (() => void) | undefined {
+  if (!opensToRead(reading.text)) return undefined;
+  return () => {
+    read(reading);
+  };
 }
 
 function toolsForYours(id: string, { home }: BotSnapshot): BubbleTools {
@@ -526,8 +543,10 @@ function asideText(message: AsideMessage, snapshot: BotSnapshot): string {
 
 /** Why it does not answer right now, and when it goes on. */
 function Holdup({ snapshot }: { snapshot: BotSnapshot }) {
-  const { waiting } = snapshot.home;
-  const held = !snapshot.paused && waiting?.what === 'all' ? waiting : null;
+  const { waiting, queued } = snapshot.home;
+  // A paused bot goes on by itself only for a text of yours.
+  const goesOn = !snapshot.paused || queued.length > 0;
+  const held = goesOn && waiting?.what === 'all' ? waiting : null;
   return (
     <AnimatePresence initial={false}>
       {held && (

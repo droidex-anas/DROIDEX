@@ -394,6 +394,8 @@ export interface SessionLifecycleDependencies {
   settleStreaming: (appSessionId: string, sourceSessionId: string) => Promise<void>;
   // Releases the longest-idle runtime other than this one; true when one went.
   releaseRuntimeForCapacity: (excludedAppSessionId: string) => Promise<boolean>;
+  // Keeps this one's runtime open while a message is on its way into it.
+  holdRuntime: <T>(appSessionId: string, deliver: () => Promise<T>) => Promise<T>;
 }
 export class SessionLifecycle {
   private readonly deferredCloses = new WeakMap<LiveSession, DeferredClose>();
@@ -438,34 +440,7 @@ export class SessionLifecycle {
     { waiting: SessionPrompt[]; usageLimit: SessionSummary['usageLimit'] }
   >();
 
-  constructor(private readonly dependencies: SessionLifecycleDependencies) {
-    mcpSwitches.chats = {
-      // Codex takes these in-app, so listing them opens no listener.
-      ownServers: (cwd) =>
-        dependencies.startLocalMcpServers({ id: '', isCurrent: () => false }, 'codex', cwd),
-      behind: () => {
-        const chats = this.chatsBehindMcpSwitches();
-        return {
-          chatsBehind: chats.length,
-          chatsPendingRestart: chats.filter((chat) => chat.restartBeforeNextTurn).length,
-        };
-      },
-      restartBehind: () => {
-        for (const chat of this.chatsBehindMcpSwitches()) chat.restartBeforeNextTurn = true;
-      },
-    };
-  }
-
-  private chatsBehindMcpSwitches(): LiveSession[] {
-    return this.dependencies.registry
-      .liveSessionsSnapshot()
-      .filter(
-        ({ summary, mcpChange }) =>
-          !summary.botTools &&
-          mcpChange !== undefined &&
-          mcpChange < mcpSwitches.changesTo(requireProviderKind(summary.provider), summary.cwd),
-      );
-  }
+  constructor(private readonly dependencies: SessionLifecycleDependencies) {}
 
   private async startMcp(
     ref: Parameters<SessionLifecycleDependencies['startLocalMcpServers']>[0],
@@ -1534,30 +1509,32 @@ export class SessionLifecycle {
   ): Promise<AutomationDeliveryReceipt> {
     // Lead wakes bypass the soft cap so workers waiting on the lead cannot deadlock.
     const automatic = !wakingProjectLead;
-    return deliverScheduledMessage(
-      {
-        dependencies: this.dependencies,
-        canResume: () => !automatic || this.canStartAutomaticRuntime(),
-        makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
-        resume: (id) => this.resume(id, automatic),
-        prepare,
-        stopCount: (id) => this.stopCount(id),
-        start: (id, text, delivery, idForDelivery) =>
-          this.driveInBackground(
-            id,
-            {
-              ...sessionPrompt(text),
-              announce: true,
-              autoFix,
-              ...(idForDelivery ? { deliveryId: idForDelivery } : {}),
-            },
-            delivery,
-          ),
-      },
-      appSessionId,
-      prompt,
-      isCurrent,
-      deliveryId,
+    return this.dependencies.holdRuntime(appSessionId, () =>
+      deliverScheduledMessage(
+        {
+          dependencies: this.dependencies,
+          canResume: () => !automatic || this.canStartAutomaticRuntime(),
+          makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
+          resume: (id) => this.resume(id, automatic),
+          prepare,
+          stopCount: (id) => this.stopCount(id),
+          start: (id, text, delivery, idForDelivery) =>
+            this.driveInBackground(
+              id,
+              {
+                ...sessionPrompt(text),
+                announce: true,
+                autoFix,
+                ...(idForDelivery ? { deliveryId: idForDelivery } : {}),
+              },
+              delivery,
+            ),
+        },
+        appSessionId,
+        prompt,
+        isCurrent,
+        deliveryId,
+      ),
     );
   }
 
@@ -3330,7 +3307,8 @@ export class SessionLifecycle {
     return true;
   }
 
-  private stopCount(id: string): number {
+  /** How many Stops this chat has had, so a caller can tell whether one landed meanwhile. */
+  stopCount(id: string): number {
     return this.stops.get(this.chatKey(id)) ?? 0;
   }
 

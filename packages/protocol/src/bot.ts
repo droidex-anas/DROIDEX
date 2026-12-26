@@ -141,7 +141,7 @@ export const BOT_COMMITMENT_STATUSES = [
 ] as const;
 export type BotCommitmentStatus = (typeof BOT_COMMITMENT_STATUSES)[number];
 
-/** Facts the sidecar reads from their owner. A child's report is a claim, never evidence. */
+/** Facts the sidecar reads from their owner, and for `artifact` Bot's own check too. A child's report is a claim, never evidence. */
 export const BOT_EVIDENCE_KINDS = ['ci', 'pr', 'review', 'artifact', 'answer'] as const;
 export type BotEvidenceKind = (typeof BOT_EVIDENCE_KINDS)[number];
 
@@ -184,11 +184,13 @@ export const BOT_DECISION_RESULTS = [
   'merge-unconfirmed',
 ] as const;
 
+/** One that was closed is `finished` when it had handed in its work, and `stopped` when it had not. */
 export const BOT_CHILD_STATES = [
   'starting',
   'running',
   'waiting',
   'idle',
+  'finished',
   'stopped',
   'failed',
 ] as const;

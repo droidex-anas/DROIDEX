@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { sidePanelSession } from '../components/files/sidePanelSession';
 import { sessionIsUnread } from '../lib/sessions';
 import { sessionSummary } from '../test/sessionSummary';
 import { initialState, reducer, type Action, type AppState } from './useStore';
@@ -52,4 +53,12 @@ test("opening the Bot's chat over the Library leaves the chat behind both read",
 test("a reply behind the Bot's chat is read once that chat is back in sight", () => {
   const back = reducer(replied, { type: 'CHATS_COVERED', covered: false, at: 4_000 });
   assert.equal(unread(back), false);
+});
+
+test("nothing opens in the side panel of a chat behind the Bot's", (t) => {
+  // The app's own window, not one embedded in another page.
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+  assert.equal(sidePanelSession(open), 'behind');
+  assert.equal(sidePanelSession(covered), null);
 });

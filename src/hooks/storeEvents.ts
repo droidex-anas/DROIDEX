@@ -35,6 +35,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
     case 'suggestions.settings':
     case 'suggestions.prediction':
     case 'suggestions.tasks':
+    case 'suggestions.botTasks':
     case 'suggestions.hidden':
     case 'suggestions.lastGuess':
     case 'suggestions.habits':
@@ -116,6 +117,10 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return { type: 'SESSION_SECRET', secret: { ...ev.request, kind: 'request' } };
     case 'secret.run_requested':
       return { type: 'SESSION_SECRET', secret: { ...ev.run, kind: 'run' } };
+    case 'secret.connection_requested':
+      return { type: 'SESSION_SECRET', secret: { ...ev.connection, kind: 'connection' } };
+    case 'secret.sign_in_requested':
+      return { type: 'SESSION_SECRET', secret: { ...ev.signIn, kind: 'sign-in' } };
     case 'secret.outside_opened':
       return { type: 'OUTSIDE_SECRET_OPENED', card: ev.card };
     case 'secret.outside_closed':

@@ -1,9 +1,12 @@
 import { AnimatePresence } from 'framer-motion';
+import type { PendingSecret } from '../../hooks/storeSessionInteractions';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import { DockedCard } from '../DockedCard';
+import { SecretConnectionCard } from './SecretConnectionCard';
 import { SecretRequestCard } from './SecretRequestCard';
 import { SecretRunCard } from './SecretRunCard';
+import { SignInCard } from './SignInCard';
 
 /**
  * The secret a chat is waiting on, in the same docked family as the approval
@@ -25,13 +28,22 @@ export default function SecretInline({ appSessionId }: { appSessionId: string })
     <AnimatePresence mode="wait">
       {pending && (
         <DockedCard key={pending.requestId}>
-          {pending.kind === 'request' ? (
-            <SecretRequestCard request={pending} agent={agent} />
-          ) : (
-            <SecretRunCard run={pending} agent={agent} />
-          )}
+          <SecretCard pending={pending} agent={agent} />
         </DockedCard>
       )}
     </AnimatePresence>
   );
+}
+
+function SecretCard({ pending, agent }: { pending: PendingSecret; agent: string }) {
+  switch (pending.kind) {
+    case 'request':
+      return <SecretRequestCard request={pending} agent={agent} />;
+    case 'run':
+      return <SecretRunCard run={pending} agent={agent} />;
+    case 'connection':
+      return <SecretConnectionCard connection={pending} agent={agent} />;
+    case 'sign-in':
+      return <SignInCard signIn={pending} agent={agent} />;
+  }
 }

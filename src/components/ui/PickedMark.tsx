@@ -10,3 +10,12 @@ export function PickedMark({ label, className }: { label?: string; className?: s
     />
   );
 }
+
+/** The mark's column in a list to pick several from: an empty disc until picked. */
+export function PickMark({ picked }: { picked: boolean }) {
+  return (
+    <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center">
+      {picked ? <PickedMark /> : <span className="size-icon-sm rounded-full bg-text/10" />}
+    </span>
+  );
+}

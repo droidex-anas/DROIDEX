@@ -16,7 +16,7 @@ import { toast } from '../../lib/toast';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Kbd } from '../ui/Kbd';
-import { PickedMark } from '../ui/PickedMark';
+import { PickMark } from '../ui/PickedMark';
 import { Picker, usePicker } from '../ui/Picker';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { useAttachableArtifacts, type LibraryScope } from './useAttachableArtifacts';
@@ -43,14 +43,6 @@ async function findMissing(
     toLibraryAttachmentRefs(artifacts.map((artifact) => ({ artifact }))),
   );
   return check.ok ? new Map() : check.missingById;
-}
-
-function PickMark({ picked }: { picked: boolean }) {
-  return (
-    <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center">
-      {picked ? <PickedMark /> : <span className="size-icon-sm rounded-full bg-text/10" />}
-    </span>
-  );
 }
 
 // One file on one line, in the Library page's columns: its picture and name,

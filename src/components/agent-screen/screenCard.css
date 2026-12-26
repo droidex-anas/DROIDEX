@@ -1,0 +1,57 @@
+/* An agent's card in the transcript (ScreenCard). Its one screen grows from
+   a thumbnail over the heading's leading edge to the card's width, so the
+   live picture carries on while it moves. */
+.screen-card {
+  --agent-cursor-scale: 0.7;
+  --screen-inset: 8px;
+  --screen-thumb: 96px;
+  --screen-thumb-height: calc(var(--screen-thumb) / 1.6);
+}
+.screen-card-header {
+  height: 56px;
+}
+.screen-card-heading {
+  padding-left: 12px;
+}
+.screen-card-screen {
+  width: 0;
+  margin: calc(var(--screen-inset) * -1) var(--screen-inset) var(--screen-inset);
+  opacity: 0;
+}
+.screen-card[data-size='small'] .screen-card-header {
+  height: calc(var(--screen-thumb-height) + var(--screen-inset) * 2);
+}
+.screen-card[data-size='small'] .screen-card-heading {
+  padding-left: calc(var(--screen-thumb) + var(--screen-inset) + 12px);
+}
+.screen-card[data-size='small'] .screen-card-screen {
+  width: var(--screen-thumb);
+  margin-top: calc((var(--screen-thumb-height) + var(--screen-inset)) * -1);
+  opacity: 1;
+}
+.screen-card[data-size='full'] .screen-card-screen {
+  width: calc(100% - var(--screen-inset) * 2);
+  margin-top: 0;
+  opacity: 1;
+}
+.screen-card-header,
+.screen-card-heading,
+.screen-card-screen {
+  transition-property: width, height, margin, padding, opacity, background-color;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-smooth-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen-card-header,
+  .screen-card-heading,
+  .screen-card-screen {
+    transition: none;
+  }
+}
+/* A thumbnail is too small to read a name on. */
+.screen-card[data-size='small'] {
+  --agent-cursor-scale: 0.45;
+}
+.screen-card[data-size='small'] .agent-cursor-name {
+  display: none;
+}

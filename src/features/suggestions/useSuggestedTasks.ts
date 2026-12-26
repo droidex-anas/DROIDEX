@@ -1,7 +1,7 @@
 import { useEffect, useState, type DOMAttributes } from 'react';
-import type { SuggestedTask } from '@droidex/protocol';
+import type { BotSuggestedTask, SuggestedTask } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
-import { showSuggestedTasks } from '../../lib/commands';
+import { showBotTasks, showSuggestedTasks } from '../../lib/commands';
 
 const NONE: readonly SuggestedTask[] = [];
 
@@ -22,6 +22,23 @@ export function useSuggestedTasks(cwd: string | null): {
   }, [cwd, isOn, forgottenAt]);
   const [shown, still] = useStill(tasks ?? NONE, `${String(forgottenAt)}:${cwd ?? ''}`);
   return { tasks: shown, still };
+}
+
+/** The same for Bot's panel, from every repository. `isOn` is absent until the sidecar says. */
+export function useBotTasks(): {
+  isOn: boolean | undefined;
+  tasks: readonly BotSuggestedTask[];
+  still: DOMAttributes<HTMLElement>;
+} {
+  // Announced anew after a reconnect and when the tasks are forgotten, which both take asking again.
+  const settings = useStoreSelector((state) => state.suggestionSettings);
+  const tasks = useStoreSelector((state) => state.botTasks);
+  const isOn = settings?.tasks;
+  useEffect(() => {
+    if (settings?.tasks) showBotTasks();
+  }, [settings]);
+  const [shown, still] = useStill(tasks, String(settings?.tasksForgottenAt));
+  return { isOn, tasks: shown, still };
 }
 
 /**

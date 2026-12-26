@@ -42,6 +42,8 @@ test('a child starts from the newest commit of the branch, and the user’s chec
   // Commits of the user's own are the newest there are, and go nowhere without them.
   const own = await commit(user, 'own.txt');
   assert.equal((await branchBase(user, 'main', [])).commit, own);
+  const origins = await branchBase(user, 'origin/main', []);
+  assert.deepEqual([origins.commit, origins.branch], [pushed, 'main']);
   await assert.rejects(branchBase(user, 'missing', []), /no branch missing/);
   await assert.rejects(branchBase(user, '--upload-pack=x', []), /branch name/);
 });

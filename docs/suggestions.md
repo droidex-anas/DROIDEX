@@ -1,6 +1,6 @@
 # Suggestions
 
-In beta. DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
+In beta. DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. It does both for [Bot](#bot) too. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
 
 The user's choices live in Settings > Suggestions and are kept by the sidecar in `suggestions.json` in the user data folder, because turning one off stops its work and not only its display. A file that cannot be read turns suggestions off.
 
@@ -42,7 +42,7 @@ An empty composer after a reply is often the right answer: after small talk, or 
 
 Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. MiniMax once claimed on the user's behalf that something was tested, when Droid's agent instructions came along with the question. Droid is now asked with DROIDEX's instruction in their place.
 
-The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. What came earlier matters: on 28 made-up chats whose next step only follows from earlier turns, each asked twice, Haiku got 10 of 56 right from the last exchange alone and 49 with the four before it, in the same time and for 130 to 270 tokens more. Those turns are also a temptation, so the rule against taking a value from them is said twice. On 22 chats that hold a wrong answer to the agent's question, it stayed quiet 65 times in 66. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
+The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. Anything the reply says the agent could do next counts as such an order, also inside a question. Without that sentence the models on Droid took "Anything you want to dig into, the API or the tests?" for a question only the user can answer, and stayed quiet. On nine chats that leave a step open, each asked twice, Mistral 5 Flash, MiniMax M3 and GPT-6 Luna went from 36 guesses of 54 to 50 with it, and Haiku from 17 of 18 to 18. On nineteen chats that only the user can go on with, none of the four guessed. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. The models on Droid do not get that line, because it makes them quieter: 44 guesses of 54 instead of 50. A version of it that does not mention staying quiet made one of them invent a database name. What came earlier matters: on 28 made-up chats whose next step only follows from earlier turns, each asked twice, Haiku got 10 of 56 right from the last exchange alone and 49 with the four before it, in the same time and for 130 to 270 tokens more. Those turns are also a temptation, so the rule against taking a value from them is said twice. On 22 chats that hold a wrong answer to the agent's question, it stayed quiet 65 times in 66. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
 
 ### Reasoning
 
@@ -60,8 +60,8 @@ What it changes was measured on Claude Code and Droid only. A guess on a long ma
 
 Guesses come closer when the model knows that this user wants tests before a commit, or writes in German without capitals. `HabitLearner.ts` learns that from what the user typed after replies in the last 30 days, and writes at most six lines. They go along with each guess, with the rule that they only help to choose between steps and to word the message.
 
-- It is off until the user turns on its own switch, and works only while predictions are on. Settings lists the lines. The model is told not to write a removed one again, and the same line is refused. After Forget all only later typing counts.
-- It looks every ten minutes, does nothing while an agent works, and learns at most once a day, once there are ten new moments. After an update that changes a wording in `predictionPrompt.ts` or `habitQuestion.ts`, the older moments count as new.
+- It is off until the user turns on its own switch, and works only while predictions are on, in chats or in Bot's. Settings lists the lines. The model is told not to write a removed one again, and the same line is refused. After Forget all only later typing counts.
+- It looks every ten minutes, also while agents work, and learns at most once a day, once there are ten new moments. After an update that changes a wording in `predictionPrompt.ts` or `habitQuestion.ts`, the older moments count as new.
 - It asks the prediction model one question, with the last 300 characters of each reply and the first 300 of what was typed, for the newest 40 moments. That took 1,900 to 6,800 tokens for 9 to 14 of them.
 - Each time it starts over, so a habit the user gave up goes away.
 - Only prompts the composer saw being typed count. Their hashes find them in the chats again, for 30 days. A guess taken with Tab, a pasted or recalled prompt, a scheduled message and anything sent while learning was off teach nothing.
@@ -81,6 +81,32 @@ Haiku was scored on seven made-up users, among them one with mixed habits, one w
 
 Made-up habits are stronger than real ones, so expect less in use. Lines cost about 250 tokens a guess. An earlier wording made the model ask for a pull request on work that was complete, so score finished chats too when changing it.
 
+## Bot
+
+Bot's chat and its panel use the same service, with the same model, limits and records.
+
+### The next message to Bot
+
+Guesses in Bot's chat have a switch of their own, `botPredictions`, off until the user turns it on. The model is the one picked for predictions, and Automatic goes by the harness that runs Bot. The composer works as in any chat, and the window knows Bot's chat by Home's active session.
+
+What differs is where a guess comes from. Bot moves between sessions, and a transcript of one also holds what DROIDEX told it. So `sidecar/src/bot/homeSuggestions.ts` reads the conversation Bot keeps, with only what the user and Bot wrote, and adds a line for each of its latest eight jobs that is open or was finished within a day: the title, where it stands, and the question it waits on or the last thing that happened. The question runs outside any repository.
+
+- A guess is about what Bot said last. That includes what it writes by itself, such as that a job is done, since a question may come with it.
+- It is asked for once Bot is at rest. Bot often works again without a word, and such a turn neither drops the guess nor asks for another.
+- It goes for good when the user dismisses it, sends something or restarts Bot, and when Bot moves to another session or one of its turns fails.
+- There is none when the words sent along may be about a skipped repository: one of an open job, or of a job that changed since a day before the oldest message sent. What Bot says of a chat of the user's that it follows there cannot be told apart.
+- What is typed to Bot teaches no habits, but the user's habits go along.
+
+`predictionPrompt.ts` has the wording for Bot beside the rest: the same instruction, and `WORK_RULE` for the jobs. On the made-up conversations of 26 December 2026, Claude Haiku named the next step in 16 of 16 and stayed quiet in 14 of 14, at 1,634 tokens and 2.3 seconds a guess; MiniMax M3 on Droid got 7 of 8 and 7 of 7. `npm run suggestions:replay -- --bot claude` sends the made-up conversations of `replay/botReplies.ts` to a model, prints each guess and counts how often it named the next step and how often it stayed quiet. `--model` picks one, which Droid and OpenCode need, and `--times` asks all of them more than once. It uses the account that harness is signed in to. When Bot's guesses go wrong in use, add a made-up case like it, then keep the wording that does best on all of them.
+
+### Tasks in Bot's panel
+
+Bot's panel shows the five best tasks of all repositories, by the same ranking, at most one of each chat before any second one. There is no switch beside the one for suggested tasks. What was found last shows at once, and the three repositories the user was in last are read again. Hiding and restoring work as on the new chat screen, with the task's repository.
+
+Bot leaves tasks too. Its `task_suggest` and `task_withdraw` name the folder, and the brief shows in Bot's panel and on that repository's new chat screen, with Bot's name as its source. None of the agents that work for Bot has these tools: they report to Bot, which decides.
+
+Starting a task from the panel gives it to Bot. `bot.home.send` names the task beside the user's words, and Bot reads the brief with that message, marked as coming from DROIDEX. The conversation shows only what the user wrote. The task is hidden then, and comes back if the user takes the message back before Bot has read it. Settings can restore it too. Bot keeps the brief with the message until a job came of it, so moving to another session loses nothing.
+
 ## Suggested tasks
 
 The best ones are written by agents. An agent that finds real work outside its request, or leaves some for later, calls `task_suggest` with a title and a whole brief: background, task, goal, steps, how to verify and the user's limits. It still has everything in front of it then, which no later reading of the chat does. `taskTools.ts` describes the brief, and `taskGuidance.ts` is what every ordinary chat with a folder is told so that its agent does this unasked. It costs no request of its own, only the words of the brief, on the chat's own model. `task_withdraw` takes one back. A chat takes up a change of the setting when its runtime next starts, and Codex threads keep the tools they began with.
@@ -99,11 +125,11 @@ Only chats DROIDEX ran for the user name tasks for the ledger. Project workers, 
 
 ### Forgotten ideas
 
-Off until the user picks Daily or Weekly in Settings, because it spends tokens while nobody is looking. `IdeaReader.ts` checks every ten minutes whether a repository is due: its last pass is a day or a week old, no agent is working, and there is something new to read or an idea that has waited. A pass that fails is not tried again before the next one is due. An agent that starts lets the question on its way finish; the rest is read once no agent works, and nothing is read twice.
+Off until the user picks Daily or Weekly in Settings, because it spends tokens while nobody is looking. `IdeaReader.ts` checks every ten minutes whether a repository is due: its last pass is a day or a week old, and a chat there went on after the last prompt it read, or an idea has waited. A pass that fails is not tried again before the next one is due. It works beside agents, because some people always have one running. It stops at the first prompt an agent is still working on, because the reply may yet do what the prompt mentions, and reads on from there next time. A turn that has run for a day no longer holds the reading up. An older idea is not written up while an unread prompt seems to name it, also one typed during the pass. That goes by words: at least three quarters of the telling words in the idea's title have to be in the prompt, so one asked for in other words can still be suggested. What was read is not read twice.
 
 A pass asks two kinds of question (`ideaQuestions.ts`), both without tools:
 
-1. **Find.** What the user typed in the repository's chats since the last pass, at most two weeks back, with the last 300 characters of the reply before and after each prompt. The model lists what the user mentioned in passing, and has to say for each what later messages did about it. Only an idea that is still open and whose words the user really typed is noted. The model also gets the titles already noted, and names those that were done or dropped since.
+1. **Find.** What the user typed in the repository's chats after the last prompt that was read, at most two weeks back, with the last 300 characters of the reply before and after each prompt. The model lists what the user mentioned in passing, and has to say for each what later messages did about it. Only an idea that is still open and whose words the user really typed is noted. The model also gets the titles already noted, and names those that were done or dropped since.
 2. **Write.** Up to three ideas that have waited a day, the oldest first, each with what `repositoryFacts.ts` finds for it: folders and tracked files that match, with a few lines of each, and commits. The model writes a prompt: what the user said and when, what is there today, the goal, what the agent must ask the user first, and first steps. An idea that a commit already finished goes away.
 
 Written ideas stand beside agents' briefs. One forgotten for two weeks ranks above yesterday's. It goes when the user sends or hides it, when it is finished, after 45 days, or once the user saw it on five different days and started something else each time. No more are written while three stand.
@@ -133,7 +159,7 @@ History can take days to index, so an early result may miss older chats.
 
 ### How good it is
 
-`npm run suggestions:replay` goes back to each time the user opened a new chat in the last 45 days (`-- --days 30` for another span) and asks the real ledger what it would have shown then. Every message, plan, error and commit from later on is withheld, and used only to see what became of the suggestions. It reads the history without being able to change it, runs on this computer, and prints counts only.
+For tasks, `npm run suggestions:replay` goes back to each time the user opened a new chat in the last 45 days (`-- --days 30` for another span) and asks the real ledger what it would have shown then. Every message, plan, error and commit from later on is withheld, and used only to see what became of the suggestions. It reads the history without being able to change it, runs on this computer, and prints counts only.
 
 - **Asked for next** looks at the prompt that opened the new chat, and **asked for within a week** at every prompt in the week after, once that week is over. Both look for the task's own words, or for the user going on with a chat that broke off. The same wish in other words is missed, and a prompt that names the task only to turn it down counts.
 - **May have been finished** uses looser words than the ledger does. It is there to be checked by hand, not a verdict.

@@ -44,6 +44,8 @@ export const meanings = {
   // Computer
   Environment: 'Runtime environment',
   Laptop: 'Local machine and main checkout',
+  Phone: 'A phone',
+  Tablet: 'A tablet',
   Personalisation: 'Personal preferences',
   Configuration: 'Configuration settings',
   Remote: 'Remote access',
@@ -71,6 +73,7 @@ export const meanings = {
   CircleAlert: 'A problem',
   CircleInfo: 'More information',
   CirclePause: 'Paused',
+  CircleX: 'Stopped before it was done',
   CirclePlay: 'Running',
   CircleUser: 'An account',
   AlertTriangle: 'A warning',
@@ -177,6 +180,7 @@ export const meanings = {
   Scan: 'Corner radius',
   ClipboardCopy: 'Copy in another format',
   ClipboardPaste: 'Paste',
+  Backspace: 'Delete the last character, on a keypad',
   Scissors: 'Cut',
 
   // Files

@@ -4,12 +4,13 @@ import { nameOf } from '../components/bots/botView';
 import { attempt } from '../components/bots/chat/act';
 import { BotTextBubble, BubbleRow, TextBubble } from '../components/bots/chat/BotBubble';
 import { BotLinks } from '../components/bots/chat/BotLinks';
-import { useBotUi } from '../components/bots/chat/botUi';
+import { read, useBotUi } from '../components/bots/chat/botUi';
 import { ChoiceBlock } from '../components/bots/chat/ChoiceBlock';
 import { DOING_LABEL, DoingBubble } from '../components/bots/chat/DoingBubble';
 import { Held, isHeld } from '../components/bots/chat/Held';
 import { JobCard } from '../components/bots/chat/JobCard';
 import { MessageField } from '../components/bots/chat/MessageField';
+import { ReadingSheet } from '../components/bots/chat/ReadingSheet';
 import { NotDelivered, Receipt } from '../components/bots/chat/Receipt';
 import type { Doing } from '../components/bots/chat/doing';
 import type { YourMessage } from '../components/bots/chat/thread';
@@ -17,7 +18,7 @@ import type { ComposerHandle } from '../components/composer/ComposerEditor';
 import { BotText } from '../components/transcript/BotText';
 import { Button } from '../components/ui/Button';
 import { bot } from '../features/bot/bot';
-import { QUESTION } from './sampleBot';
+import { LONG_REPLY, QUESTION } from './sampleBot';
 import { Section, Specimen } from './Specimen';
 
 const AT = Date.now();
@@ -47,6 +48,12 @@ export function ChatPage({ snapshot }: { snapshot: BotSnapshot }) {
           <BotLinks chat={undefined}>
             <BotTextBubble text={LINKED} first last arriving={false} />
           </BotLinks>
+        </Specimen>
+        <Specimen
+          name="ReadingSheet"
+          from="bots/chat/ReadingSheet.tsx, from the button beside a text"
+        >
+          <OpenedText name={nameOf(snapshot)} />
         </Specimen>
         <Specimen name="DoingBubble" from="bots/chat/DoingBubble.tsx">
           <ul className="flex flex-wrap gap-6">
@@ -134,6 +141,33 @@ function Texts() {
       <BubbleRow id="kit-4" at={AT} from="bot">
         <BotTextBubble text="Want the quick one first?" first={false} last arriving={false} />
       </BubbleRow>
+    </div>
+  );
+}
+
+/** Its pane is the chat's: the thread, the sheet over it and the field in front. */
+function OpenedText({ name }: { name: string }) {
+  const message = { kind: 'bot', id: 'kit-long', at: AT, text: LONG_REPLY, segment: '' } as const;
+  return (
+    <div className="bot-pane relative aspect-square overflow-hidden rounded-lg">
+      <div className="bot-measure col-start-1 row-start-1 min-h-0 overflow-y-auto py-4">
+        <BubbleRow
+          id={message.id}
+          at={AT}
+          from="bot"
+          tools={{
+            onOpen: () => {
+              read({ text: LONG_REPLY, message });
+            },
+          }}
+        >
+          <BotTextBubble text={LONG_REPLY} first last arriving={false} />
+        </BubbleRow>
+      </div>
+      <ReadingSheet />
+      <div className="bot-measure relative z-20 col-start-1 row-start-2 pb-4">
+        <Field name={name} />
+      </div>
     </div>
   );
 }

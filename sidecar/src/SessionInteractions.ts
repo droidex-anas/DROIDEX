@@ -162,7 +162,7 @@ export class SessionInteractions {
   ) => Promise<boolean> | undefined;
   /** Whether a step of Bot Home, a writer child or a chat the user handed to Bot runs without them. */
   allowBotStep?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
-  /** A Bot child's one-shot grant for this exact step, which the user approved. */
+  /** A one-shot grant of Home or a Bot child for this exact step, which the user approved. */
   consumeBotGrant?: (
     appSessionId: string,
     approval: ProviderApprovalRequest,
@@ -242,6 +242,10 @@ export class SessionInteractions {
     };
     return {
       isBlockedDuringAutoFix,
+      runsUnasked: ({ serverName, toolName }) => {
+        const role = botToolRole(this.dependencies.getLiveSession(ref.id)?.summary.botTools);
+        return role !== undefined && shouldAutoApproveBotTool(serverName, toolName, role);
+      },
       requiresApprovalReview: (kind, raw) => {
         const live = this.dependencies.getLiveSession(ref.id);
         // A Bot session's unreviewed steps are a fixed list, not what a classifier lets by.
@@ -431,7 +435,7 @@ export class SessionInteractions {
             ) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
             (liveSession.summary.interactionMode !== 'spec' &&
-              (shouldAutoApproveBrowserTool(tool.serverName, autonomy) ||
+              (shouldAutoApproveBrowserTool(tool.serverName, tool.toolName, autonomy) ||
                 shouldAutoApproveComputerUse(tool.serverName, tool.toolName))) ||
             shouldAutoApproveLoadTools(tool.serverName, tool.toolName) ||
             (projectRole

@@ -151,6 +151,7 @@ test('command palette rows create shell and terminal tabs', async ({ page }) => 
   await expect(palette.getByRole('group', { name: 'Commands' }).getByRole('button')).toHaveText([
     /^New Tab/,
     /^New Terminal/,
+    /^New Doc/,
     /^Import Session/,
     /^Pull Requests/,
     /^Settings/,
@@ -325,9 +326,9 @@ test('the sidebar context menus open at the pointer and from the row button', as
     'Fork chat',
     'Mark as settled',
     'Archive chat',
-    'Copy Working Directory',
-    'Copy Session ID',
-    'Copy Session Link',
+    'Copy working directory',
+    'Copy session ID',
+    'Copy session link',
     'Copy as Markdown',
   ]);
 

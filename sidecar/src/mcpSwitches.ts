@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PROVIDER_KINDS, type McpSwitchTarget, type ProviderKind } from '@droidex/protocol';
-import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -11,17 +10,6 @@ import { writeFileAtomically } from './projects/atomicWrite.js';
 /** A server switched off in one harness's DROIDEX chats. */
 export interface SwitchedOffServer extends McpSwitchTarget {
   newChatsOnly?: boolean;
-}
-
-interface OpenChats {
-  /** The servers DROIDEX itself gives an ordinary chat, and what it says of them. */
-  ownServers(
-    cwd: string | undefined,
-  ): Promise<{ inAppServers?: SdkMcpServer[]; guidance?: string }>;
-  /** How many open chats run with servers that were switched since they opened. */
-  behind(): { chatsBehind: number; chatsPendingRestart: number };
-  /** Has those chats reopen, with their history, on their next message. */
-  restartBehind(): void;
 }
 
 const storeSchema = z.object({
@@ -53,8 +41,6 @@ class McpSwitches {
   private writes: Promise<void> = Promise.resolve();
   private readonly changes = new Map<ProviderKind, Map<string | undefined, number>>();
   private readonly watchers = new Set<() => void>();
-  /** What the settings page needs of the running chats, once their lifecycle is up. */
-  chats?: OpenChats;
 
   /** Only native overrides go to a harness. Shared and built-in servers are supplied separately. */
   offFor(

@@ -32,6 +32,8 @@ import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown
 import type { BotCommand, BotReply, ClientCommand } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
+import { droidSettingsRoots } from './usage/DroidSettingsIngest.js';
+import { altSessionRoots } from './droidProfiles.js';
 import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
@@ -50,6 +52,7 @@ const REQUESTED_PORT = bridgePort(process.env.BRIDGE_PORT ?? '0');
 const TOKEN = requiredSecret('BRIDGE_TOKEN');
 const CANVAS_ASSET_SECRET = requiredSecret('CANVAS_ASSET_SECRET');
 const CANVAS_EXPORT_TOKEN = process.env.CANVAS_EXPORT_TOKEN;
+const USAGE_WORKER_START_DELAY_MS = 15_000;
 const EXIT_ON_STDIN_CLOSE = process.env.BRIDGE_EXIT_ON_STDIN_CLOSE !== '0';
 
 let shuttingDown = false;
@@ -64,7 +67,11 @@ const usage = new UsageWorkerClient({
     import.meta.url.endsWith('.ts') ? './usage/usageWorkerLoader.mjs' : './usageWorker.mjs',
     import.meta.url,
   ),
-  workerData: { databasePath: join(droidexUserDataDir(), 'usage.sqlite') },
+  workerData: {
+    databasePath: join(droidexUserDataDir(), 'usage.sqlite'),
+    // Alt profiles run Droid under their own HOME, so their sessions live there.
+    droidSettingsRoots: [...droidSettingsRoots(), ...altSessionRoots().map(({ root }) => root)],
+  },
   onError: (error) => {
     console.error('Usage ledger failed:', error);
   },
@@ -402,6 +409,13 @@ void loadProjectRuntime()
     console.error('Projects did not open during startup:', error);
   });
 void usageSessions.queue(manager.history.appSessionIds());
+// Indexing runs in the background from shortly after launch so the ledger
+// keeps up live, without slowing startup or waiting for Profile to open.
+const usageStartTimer = setTimeout(() => {
+  usage.start();
+  void usageSessions.queue([], true);
+}, USAGE_WORKER_START_DELAY_MS);
+usageStartTimer.unref();
 
 const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
   server.broadcast(event);
@@ -749,6 +763,9 @@ async function settleBotCommands(): Promise<void> {
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  // The usage worker's delayed start must never fire into a settling shutdown;
+  // its own stage only runs after sessions drain, which is far too late.
+  clearTimeout(usageStartTimer);
   openBot?.runtime.stop();
   const savedWatches = prWatch.close();
   stopReconciliationTimer();
@@ -794,7 +811,7 @@ async function shutdown(): Promise<void> {
       },
       shutdownUsage: async () => {
         try {
-          await usageSessions.queue([], true);
+          await usageSessions.flushIfStarted();
         } finally {
           try {
             library.close();

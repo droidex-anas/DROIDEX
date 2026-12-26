@@ -6,8 +6,29 @@ export function profileSeed(profile: { username: string; displayName: string }):
 
 // Styled inline (not Tailwind) so the public web profile can render it too.
 // Pixels pop in on a diagonal when the seed changes; keyframes live in
-// src/index.css as `profile-pixel-in`.
-export function ProfileAvatar({ seed, size }: { seed: string; size: number }) {
+// src/index.css as `profile-pixel-in`. A photo, when there is one, replaces
+// the pixels; the seed still colours everything around it.
+export function ProfileAvatar({
+  seed,
+  size,
+  photo,
+}: {
+  seed: string;
+  size: number;
+  photo?: string;
+}) {
+  if (photo) {
+    return (
+      <img
+        src={photo}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+        style={{ display: 'block', flexShrink: 0, borderRadius: '50%', objectFit: 'cover' }}
+      />
+    );
+  }
   const { grid, color } = pixelCreature(seed);
   const padding = size * 0.2;
   const cell = (size - padding * 2) / CREATURE_CELLS;
@@ -23,7 +44,7 @@ export function ProfileAvatar({ seed, size }: { seed: string; size: number }) {
       <rect
         width={size}
         height={size}
-        rx={size * 0.26}
+        rx={size / 2}
         style={{ fill: `color-mix(in srgb, ${color} 16%, var(--elevated))` }}
       />
       {grid.map((row, r) =>

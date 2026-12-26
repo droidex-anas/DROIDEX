@@ -15,6 +15,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import { BOT_MCP_SERVER_NAME } from './bot/botMcpServer.js';
+import type { OpenChats } from './chatMcpServers.js';
 import { connectorsAsServers } from './connectors/connectorListing.js';
 import { connectors } from './connectors/Connectors.js';
 import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
@@ -54,7 +55,10 @@ export class McpOverview {
   private run = 0;
   private harnesses?: Harnesses;
 
-  constructor(private readonly emit: (event: ServerEvent) => void) {}
+  constructor(
+    private readonly emit: (event: ServerEvent) => void,
+    private readonly chats: OpenChats,
+  ) {}
 
   async list(requestId: string, cwd: string | undefined, refresh = false): Promise<void> {
     this.requestId = requestId;
@@ -76,8 +80,8 @@ export class McpOverview {
     const harnesses = (this.harnesses ??= await mcpHarnesses());
     if (this.run !== run) return;
     await Promise.all([
-      ownServers(cwd, harnesses).then((servers) => {
-        this.settle(run, { owner: 'droidex', state: 'ready' }, servers);
+      this.chats.ownServers(cwd).then((own) => {
+        this.settle(run, { owner: 'droidex', state: 'ready' }, ownServers(own, harnesses));
       }),
       this.settleConnectors(run, harnesses, refresh),
       ...PROVIDER_KINDS.map((kind) => this.listOne(run, kind, harnesses)),
@@ -200,7 +204,7 @@ export class McpOverview {
         disabled: count('disabled'),
       },
       groups: [...this.groups.values()],
-      ...mcpSwitches.chats?.behind(),
+      ...this.chats.behind(),
     });
   }
 
@@ -244,8 +248,10 @@ export class McpOverview {
 const OUTSIDE = new Set([OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName));
 const isChatServer = ({ name }: { name: string }) => !OUTSIDE.has(normalizeMcpServerName(name));
 
-async function ownServers(cwd: string | undefined, harnesses: Harnesses): Promise<FoundServer[]> {
-  const { inAppServers = [], guidance = '' } = (await mcpSwitches.chats?.ownServers(cwd)) ?? {};
+function ownServers(
+  { inAppServers = [], guidance = '' }: Awaited<ReturnType<OpenChats['ownServers']>>,
+  harnesses: Harnesses,
+): FoundServer[] {
   const found = inAppServers.map(({ name, tools }): FoundServer => {
     const server: ListedMcpServer = {
       name,

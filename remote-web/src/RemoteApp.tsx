@@ -8,10 +8,10 @@ import {
 } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Spinner } from '@droidex/icons';
-import type { RemoteArtScene } from '../../src/features/remote/RemoteArt';
 import { Button } from '../../src/components/ui/Button';
 import type { RemoteBrowserControls } from '../../src/lib/desktopContract';
-import { GateLayout, GateScreen, type GateStep } from './GateLayout';
+import type { RemoteSceneKind } from '../../src/features/remote/RemoteScene';
+import { GateButton, GateLayout, GateScreen } from './GateLayout';
 import { LaunchScreen } from './LaunchScreen';
 import { loadLaptopRenderer } from './laptopRenderer';
 import { ReconnectPill } from './ReconnectPill';
@@ -21,14 +21,14 @@ import { UnlockScreen } from './UnlockScreen';
 
 type GateStatus = Exclude<ConnectionStatus, { kind: 'connecting' }>;
 
-const GATE: Record<GateStatus['kind'], { scene: RemoteArtScene; step?: GateStep }> = {
-  code: { scene: 'key', step: 1 },
-  pairing: { scene: 'waiting', step: 2 },
-  ready: { scene: 'live', step: 3 },
-  denied: { scene: 'denied' },
-  removed: { scene: 'denied' },
-  offline: { scene: 'offline' },
-  error: { scene: 'offline' },
+const SCENE: Record<GateStatus['kind'], RemoteSceneKind> = {
+  code: 'code',
+  pairing: 'allow',
+  ready: 'allow',
+  denied: 'allow',
+  removed: 'code',
+  offline: 'wake',
+  error: 'wake',
 };
 
 /** The laptop's DROIDEX once this browser is unlocked, and the screens that get it there. */
@@ -49,6 +49,13 @@ export function RemoteApp({
   const [approvedHere, setApprovedHere] = useState(false);
   if (status.kind === 'pairing' && !approvedHere) setApprovedHere(true);
   const loading = useRef(false);
+  // Going to fetch a code, or to the laptop to allow it, can drop the link: the
+  // screen that sent you there waits while it comes back.
+  const [asked, setAsked] = useState<GateStatus | null>(null);
+  const asking = status.kind === 'code' || status.kind === 'pairing';
+  if (asking && asked !== status) setAsked(status);
+  if (!asking && status.kind !== 'connecting' && asked) setAsked(null);
+  const shown = status.kind === 'connecting' && asked ? asked : status;
 
   useLayoutEffect(() => {
     applyLaptopTheme(connection.handle);
@@ -74,40 +81,38 @@ export function RemoteApp({
   let overlay;
   if (loadError)
     overlay = (
-      <GateLayout key="gate" handle={connection.handle} scene="offline">
+      <GateLayout key="gate" handle={connection.handle} scene="wake">
         <GateScreen title="DROIDEX couldn’t open" line={loadError}>
-          <Button
+          <GateButton
             variant="primary"
-            size="lg"
-            className="w-full"
             onClick={() => {
               window.location.reload();
             }}
           >
             Reload
-          </Button>
+          </GateButton>
         </GateScreen>
       </GateLayout>
     );
   // Until the laptop answers, a trusted browser cannot tell whether it needs a
   // code, so it shows the launch screen instead of flashing a gate.
-  else if (status.kind === 'connecting' || (status.kind === 'ready' && !approvedHere))
+  else if (shown.kind === 'connecting' || (shown.kind === 'ready' && !approvedHere))
     overlay = (
       <LaunchScreen
         key="launch"
-        message={status.kind === 'ready' ? 'Opening DROIDEX…' : 'Connecting to your laptop…'}
+        message={shown.kind === 'ready' ? 'Opening DROIDEX…' : 'Connecting to your laptop…'}
       />
     );
   else
     overlay = (
-      <GateLayout key="gate" handle={connection.handle} {...GATE[status.kind]}>
+      <GateLayout
+        key="gate"
+        handle={connection.handle}
+        scene={SCENE[shown.kind]}
+        action={shown.kind !== 'ready' && <ForgetBrowserButton controls={controls} />}
+      >
         <AnimatePresence mode="wait" initial={false}>
-          <StatusScreen
-            key={status.kind}
-            status={status}
-            connection={connection}
-            controls={controls}
-          />
+          <StatusScreen key={shown.kind} status={shown} connection={connection} />
         </AnimatePresence>
       </GateLayout>
     );
@@ -129,11 +134,9 @@ export function RemoteApp({
 function StatusScreen({
   status,
   connection,
-  controls,
 }: {
   status: GateStatus;
   connection: RemoteConnection;
-  controls: RemoteBrowserControls;
 }) {
   const retry = () => {
     connection.retry();
@@ -146,17 +149,15 @@ function StatusScreen({
           // A browser trusted before keeps its expiry; a new one has none.
           expired={(connection.device?.expiresAt ?? 0) > 0}
           authenticate={(code) => connection.authenticate(code)}
-        >
-          <ForgetBrowserButton controls={controls} />
-        </UnlockScreen>
+        />
       );
     case 'pairing':
       return (
         <GateScreen
-          title="Approve on your laptop"
-          line="DROIDEX on your laptop is asking whether to trust this browser. Choose Approve there to continue."
+          title="Allow it on your laptop"
+          line="DROIDEX is asking there whether to trust this browser. Keep this page open."
         >
-          <WaitingLine text="Waiting for your laptop. Keep this page open." />
+          <WaitingLine text="Waiting for your laptop…" />
         </GateScreen>
       );
     case 'ready':
@@ -174,25 +175,21 @@ function StatusScreen({
           title="Can’t reach your laptop"
           line="Make sure it’s awake, online and running DROIDEX with Remote on. This page reconnects by itself."
         >
-          <div className="flex items-center justify-between gap-3">
-            <WaitingLine text="Trying again…" />
-            <Button onClick={retry}>Retry now</Button>
-          </div>
-          <ForgetBrowserButton controls={controls} />
+          <WaitingLine text="Trying again…" />
+          <GateButton variant="secondary" onClick={retry}>
+            Retry now
+          </GateButton>
         </GateScreen>
       );
     case 'denied':
       return (
         <GateScreen
           title="Your laptop declined this browser"
-          line="If that was a mistake, ask again and choose Approve on your laptop."
+          line="If that was a mistake, ask again and choose Allow on your laptop."
         >
-          <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" onClick={retry}>
-              Ask again
-            </Button>
-            <ForgetBrowserButton controls={controls} />
-          </div>
+          <GateButton variant="primary" onClick={retry}>
+            Ask again
+          </GateButton>
         </GateScreen>
       );
     case 'removed':
@@ -201,23 +198,17 @@ function StatusScreen({
           title="This browser was removed"
           line="Your laptop removed access for this browser. Unlock again to reconnect."
         >
-          <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" onClick={retry}>
-              Unlock again
-            </Button>
-            <ForgetBrowserButton controls={controls} />
-          </div>
+          <GateButton variant="primary" onClick={retry}>
+            Unlock again
+          </GateButton>
         </GateScreen>
       );
     case 'error':
       return (
         <GateScreen title="Couldn’t connect" line={<span role="alert">{status.message}</span>}>
-          <div className="flex flex-col gap-2">
-            <Button variant="primary" size="lg" onClick={retry}>
-              Try again
-            </Button>
-            <ForgetBrowserButton controls={controls} />
-          </div>
+          <GateButton variant="primary" onClick={retry}>
+            Try again
+          </GateButton>
         </GateScreen>
       );
   }
@@ -228,10 +219,16 @@ function ForgetBrowserButton({ controls }: { controls: RemoteBrowserControls }) 
   const [forgetting, setForgetting] = useState(false);
   const [error, setError] = useState('');
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 items-center gap-2">
+      {error && (
+        <p role="alert" className="truncate text-caption text-danger">
+          {error}
+        </p>
+      )}
       <Button
         variant="ghost"
-        size="lg"
+        size="sm"
+        className="touch-target shrink-0"
         loading={forgetting}
         disabled={forgetting}
         onClick={() => {
@@ -245,18 +242,13 @@ function ForgetBrowserButton({ controls }: { controls: RemoteBrowserControls }) 
       >
         Forget this browser
       </Button>
-      {error && (
-        <p role="alert" className="text-caption text-danger">
-          {error}
-        </p>
-      )}
     </div>
   );
 }
 
 function WaitingLine({ text }: { text: string }) {
   return (
-    <p role="status" className="flex items-center gap-2 text-body text-muted">
+    <p role="status" className="remote-gate-wait text-body text-muted">
       <Spinner className="size-icon-sm motion-safe:animate-spin-slow" aria-hidden="true" />
       {text}
     </p>

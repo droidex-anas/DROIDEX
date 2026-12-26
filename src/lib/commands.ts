@@ -710,6 +710,11 @@ export const showSuggestedTasks = (cwd: string) => {
   bridge.sendIfConnected({ type: 'suggestions.showTasks', cwd });
 };
 
+/** The same for Bot's panel, from every repository. */
+export const showBotTasks = () => {
+  bridge.sendIfConnected({ type: 'suggestions.showBotTasks' });
+};
+
 export const hideSuggestedTask = (cwd: string, key: string) => {
   bridge.send({ type: 'suggestions.hideTask', cwd, key });
 };

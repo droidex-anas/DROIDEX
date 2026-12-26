@@ -4,12 +4,12 @@ import { isLongPaste, lineCountLabel, splitPastedTexts, withPastedTexts } from '
 
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i}`).join('\n');
 
-test('a paste becomes a chip at 100 lines or 10,000 characters', () => {
-  assert.equal(isLongPaste(lines(99)), false);
-  assert.equal(isLongPaste(`${lines(99)}\n`), false);
-  assert.equal(isLongPaste(lines(100)), true);
-  assert.equal(isLongPaste('x'.repeat(9_999)), false);
-  assert.equal(isLongPaste('x'.repeat(10_000)), true);
+test('a paste becomes a chip at 25 lines or 2,000 characters', () => {
+  assert.equal(isLongPaste(lines(24)), false);
+  assert.equal(isLongPaste(`${lines(24)}\n`), false);
+  assert.equal(isLongPaste(lines(25)), true);
+  assert.equal(isLongPaste('x'.repeat(1_999)), false);
+  assert.equal(isLongPaste('x'.repeat(2_000)), true);
   assert.equal(isLongPaste('\n'.repeat(500)), false);
 });
 

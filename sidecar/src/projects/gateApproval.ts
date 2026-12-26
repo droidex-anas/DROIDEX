@@ -4,9 +4,16 @@ import type { ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import { COMPUTER_USE_CONFIRMATION } from '../computerUse/computerUsePolicy.js';
 import { CONNECTOR_CONFIRMATION } from '../connectors/connectorPolicy.js';
+import { canonicalPath } from '../filesystemPaths.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
-import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
+import {
+  classifyGatePrompt,
+  type GateContext,
+  type GateKind,
+  type GatePrompt,
+  type PullRequestMerge,
+} from './gateNet.js';
 
 function gitBranch(dir: string, ref: 'HEAD' | 'refs/remotes/origin/HEAD'): string | undefined {
   let root: string;
@@ -211,7 +218,7 @@ function fileOrOtherPrompts(
   return [{ command, toolName: name, toolKind: type === 'read' ? 'read' : 'other' }];
 }
 
-type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools'> & {
+export type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools'> & {
   request: Pick<ProviderApprovalRequest['request'], 'kind' | 'raw'> & { detail?: string };
 };
 
@@ -254,7 +261,7 @@ export function singleShellCommand(
   if (worker) {
     if (cwd === undefined) {
       if (worker.provider === 'opencode' || worker.provider === 'codex') return;
-    } else if (!cwd || resolve(cwd) !== resolve(worker.worktree)) return;
+    } else if (!cwd || canonicalPath(cwd) !== canonicalPath(worker.worktree)) return;
   }
   // Codex wraps a step in its shell, `/bin/zsh -lc '…'`. The one action it could
   // not sort into a read or a search is the step as the worker wrote it.
@@ -332,4 +339,17 @@ export function classifyApproval(approval: GateApproval, context: GateContext): 
     return { kind: kind === 'git-risk' ? 'merge-to-main' : kind, detail };
   }
   return result;
+}
+
+/**
+ * The pull requests a step merges, for `mergesElsewhere` to look up, when no gate
+ * holds what else it does. Undefined when one does, and none when no gate holds it at all.
+ */
+export function approvalMerges(
+  approval: GateApproval,
+  context: GateContext,
+): PullRequestMerge[] | undefined {
+  if (classifyApproval(approval, context) === 'none') return [];
+  const mergeNotes = { merges: [], mayHaveSwitched: false };
+  if (classifyApproval(approval, { ...context, mergeNotes }) === 'none') return mergeNotes.merges;
 }

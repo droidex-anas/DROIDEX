@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useDocumentVisible } from './useDocumentVisible';
 import { useStoreDispatch, useStoreSelector } from './useStore';
 import { chatsOnScreen, sameEntries } from '../features/tabs/tabStrip';
+import { useBotHomeChat } from '../components/bots/botStatus';
 import { bridge } from '../lib/bridge';
 import { setBackgroundWork } from '../lib/commands';
 import { resolveBackgroundWorkTier, type BackgroundWorkTier } from '../lib/backgroundWork';
@@ -26,10 +27,13 @@ const VISIBLE_ON_MAINS: PowerState = { windowVisible: true, onBattery: false };
 
 export function useBackgroundWorkTier(): void {
   const documentVisible = useDocumentVisible();
-  const activeAppSessionId = useStoreSelector((state) => state.activeAppSessionId);
+  const botChat = useBotHomeChat() ?? null;
+  const activeAppSessionId = useStoreSelector((state) =>
+    state.chatsCovered ? botChat : state.activeAppSessionId,
+  );
   // Sorted so that rearranging tiles is not a change in what is on screen.
   const visibleAppSessionIds = useStoreSelector(
-    (state) => chatsOnScreen(state).sort(),
+    (state) => (state.chatsCovered ? (botChat ? [botChat] : []) : chatsOnScreen(state).sort()),
     sameEntries,
   );
   const focusedAppSessionId =

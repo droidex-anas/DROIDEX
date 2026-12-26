@@ -4,6 +4,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import type { OpaqueUsageCursor, OpaqueUsageIngestBatch } from './UsageSourceContract.js';
 import {
   dailyUpsertSql,
+  DELETE_TRIGGER,
   initializeUsageSchema,
   SUM_COLUMNS,
   UsageStringTable,
@@ -15,8 +16,13 @@ import {
   systemTimeZone,
   type UsageSnapshot,
 } from './UsageSnapshot.js';
-import type { UsageEvent, UsageIngestCursor, UsageTokenCounts } from './types.js';
-import { UsagePricer } from './UsagePricing.js';
+import {
+  isClaudeTerminalEvent,
+  type UsageEvent,
+  type UsageIngestCursor,
+  type UsageTokenCounts,
+} from './types.js';
+import { canonicalModel, UsagePricer } from './UsagePricing.js';
 import { ClaudeUsageUpdates } from './ClaudeUsageUpdates.js';
 import { UsageCursorStore } from './UsageCursorStore.js';
 import { nullableRowNumber, nullableRowString, rowNumber, rowString } from './UsageRows.js';
@@ -35,6 +41,26 @@ import {
 export type { UsageCursorAdvance, UsageIngestBatch } from './UsageValidation.js';
 const MAX_DROIDEX_SESSION_IDS_PER_WRITE = 10_000;
 const MAX_DROIDEX_SESSION_ID_LENGTH = 512;
+// An event with its interned strings read back, as eventFromRow takes it.
+const ROLLUP_EVENT_SQL = `SELECT
+  e.id,
+  e.harness_id,
+  s_ses.value AS session_id,
+  e.ts,
+  s_mod.value AS model,
+  s_tier.value AS service_tier,
+  e.input_tokens,
+  e.output_tokens,
+  e.cache_write_tokens,
+  e.cache_read_tokens,
+  e.reasoning_tokens,
+  e.provider_cost_microusd,
+  e.estimated_cost_microusd,
+  e.cache_write_1h_tokens
+FROM usage_event e
+LEFT JOIN usage_string s_ses ON s_ses.id = e.session_id
+LEFT JOIN usage_string s_mod ON s_mod.id = e.model
+LEFT JOIN usage_string s_tier ON s_tier.id = e.service_tier`;
 type RollupEvent = UsageTokenCounts &
   Pick<
     UsageEvent,
@@ -52,6 +78,7 @@ export interface UsageDatabaseOptions {
   databasePath: string;
   now?: () => number;
   timeZone?: string;
+  modelAliases?: ReadonlyMap<string, string>;
 }
 
 export class UsageDatabase {
@@ -71,6 +98,7 @@ export class UsageDatabase {
   private readonly cursors: UsageCursorStore;
   private readonly pricer: UsagePricer;
   private readonly strings: UsageStringTable;
+  private readonly modelAliases: ReadonlyMap<string, string>;
   private readonly claudeUpdates: ClaudeUsageUpdates;
   private closed = false;
 
@@ -79,6 +107,7 @@ export class UsageDatabase {
       throw new Error('Usage database path is required.');
     }
     this.now = options.now ?? Date.now;
+    this.modelAliases = new Map(options.modelAliases);
     this.followsSystemTimeZone = options.timeZone === undefined;
     this.timeZone = canonicalTimeZone(options.timeZone ?? systemTimeZone());
     this.db = new DatabaseSync(options.databasePath);
@@ -91,8 +120,8 @@ export class UsageDatabase {
           ts, model, service_tier,
           input_tokens, output_tokens, cache_write_tokens, cache_read_tokens,
           reasoning_tokens, provider_cost_microusd, estimated_cost_microusd, pricing_version,
-          cache_write_1h_tokens, provider, cost_microusd
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          cache_write_1h_tokens, provider, cost_microusd, claude_terminal
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(harness_id, dedupe_key) DO NOTHING
       `);
       this.insertDroidexSessionStatement = this.db.prepare(
@@ -140,9 +169,10 @@ export class UsageDatabase {
           updated_at = excluded.updated_at
       `);
       this.cursors = new UsageCursorStore(this.db);
-      this.pricer = new UsagePricer(this.db);
+      this.pricer = new UsagePricer(this.db, this.modelAliases);
       this.strings = new UsageStringTable(this.db);
-      this.claudeUpdates = new ClaudeUsageUpdates(this.db, this.strings);
+      this.claudeUpdates = new ClaudeUsageUpdates(this.db, this.strings, this.modelAliases);
+      this.repriceUnknownEvents();
       this.ensureRollup();
       secureDatabaseFiles(options.databasePath);
     } catch (error) {
@@ -209,6 +239,45 @@ export class UsageDatabase {
     }
   }
 
+  replaceUsageSource(batch: OpaqueUsageIngestBatch): {
+    insertedEvents: number;
+    cursor: OpaqueUsageCursor;
+  } {
+    this.assertOpen();
+    validateOpaqueUsageBatch(batch);
+    if (
+      batch.nextCursor.adapterName !== 'droid-settings' ||
+      batch.expectedCursor?.adapterVersion !== 2 ||
+      batch.nextCursor.adapterVersion !== 3 ||
+      batch.events.some((event) => event.harnessId !== 'droid')
+    ) {
+      throw new Error('Only the Droid settings v2 overcount can replace usage history.');
+    }
+    this.reconcileTimeZone();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const next = batch.nextCursor;
+      const current = this.usageSourceCursor(next.sourcePath, next.adapterName);
+      assertExpectedOpaqueCursor(current, batch.expectedCursor);
+      assertOpaqueCursorAdvance(current, next, batch.reset);
+      this.db.exec('DROP TRIGGER usage_event_no_delete');
+      this.db
+        .prepare('DELETE FROM usage_event WHERE source_id = ?')
+        .run(this.strings.intern(next.sourceId));
+      this.db.exec(DELETE_TRIGGER);
+      const insertedEvents = this.insertEvents(batch.events).count;
+      const cursor = this.cursors.writeSourceCursor(current, next);
+      // Only Droid events changed, so only Droid's rollups are recomputed; a
+      // full rebuild here would rescan every harness once per repaired source.
+      this.rebuildHarnessRollups('droid');
+      this.db.exec('COMMIT');
+      return { insertedEvents, cursor };
+    } catch (error) {
+      rollback(this.db, this.strings);
+      throw error;
+    }
+  }
+
   rebuildDaily(timeZone = this.timeZone): void {
     this.assertOpen();
     const canonical = canonicalTimeZone(timeZone);
@@ -216,34 +285,11 @@ export class UsageDatabase {
     try {
       this.db.exec('DELETE FROM usage_daily');
       this.db.exec('DELETE FROM usage_session_model');
-      const rows = this.db
-        .prepare(
-          `SELECT
-            e.harness_id,
-            s_ses.value AS session_id,
-            e.ts,
-            s_mod.value AS model,
-            s_tier.value AS service_tier,
-            e.input_tokens,
-            e.output_tokens,
-            e.cache_write_tokens,
-            e.cache_read_tokens,
-            e.reasoning_tokens,
-            e.provider_cost_microusd,
-            e.estimated_cost_microusd,
-            e.cache_write_1h_tokens
-          FROM usage_event e
-          LEFT JOIN usage_string s_ses ON s_ses.id = e.session_id
-          LEFT JOIN usage_string s_mod ON s_mod.id = e.model
-          LEFT JOIN usage_string s_tier ON s_tier.id = e.service_tier
-          ORDER BY e.id`,
-        )
-        .iterate();
+      const rows = this.db.prepare(`${ROLLUP_EVENT_SQL} ORDER BY e.id`).iterate();
       let firstEventAt: number | null = null;
       for (const row of rows) {
         const event = eventFromRow(row);
-        this.addDaily({ ...event, ...this.pricer.price(event) }, canonical);
-        this.upsertSessionModel(event);
+        this.addRollups(event, canonical);
         firstEventAt = firstEventAt === null ? event.tsMs : Math.min(firstEventAt, event.tsMs);
       }
       const count = scalarNumber(this.db, 'SELECT COUNT(*) AS value FROM usage_event');
@@ -287,6 +333,67 @@ export class UsageDatabase {
 
   private assertOpen(): void {
     if (this.closed) throw new Error('Usage database is closed.');
+  }
+
+  private repriceUnknownEvents(): void {
+    const stored = this.db
+      .prepare('SELECT pricing_fingerprint FROM rollup_state WHERE id = 1')
+      .get();
+    if (stored?.pricing_fingerprint === this.pricer.fingerprint) return;
+    const pending = this.db.prepare(`
+      ${ROLLUP_EVENT_SQL}
+      WHERE e.id > ? AND e.estimated_cost_microusd IS NULL
+      ORDER BY e.id LIMIT 1000
+    `);
+    const update = this.db.prepare(`
+      UPDATE usage_event
+      SET estimated_cost_microusd = ?, cost_microusd = COALESCE(provider_cost_microusd, ?),
+          pricing_version = ?
+      WHERE id = ? AND estimated_cost_microusd IS NULL
+    `);
+    let lastId = 0;
+    for (let rows = pending.all(lastId); rows.length > 0; rows = pending.all(lastId)) {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const row of rows) {
+          const { estimatedCostMicrousd, pricingVersion } = this.pricer.price(eventFromRow(row));
+          lastId = rowNumber(row, 'id');
+          update.run(
+            estimatedCostMicrousd,
+            estimatedCostMicrousd,
+            this.strings.internNullable(pricingVersion),
+            lastId,
+          );
+        }
+        this.db.exec('COMMIT');
+      } catch (error) {
+        rollback(this.db, this.strings);
+        throw error;
+      }
+    }
+    this.rebuildDaily();
+    this.db
+      .prepare('UPDATE rollup_state SET pricing_fingerprint = ? WHERE id = 1')
+      .run(this.pricer.fingerprint);
+  }
+
+  /** Recomputes one harness's rollups and the event totals inside the caller's transaction. */
+  private rebuildHarnessRollups(harnessId: string): void {
+    this.db.prepare('DELETE FROM usage_daily WHERE harness_id = ?').run(harnessId);
+    this.db.prepare('DELETE FROM usage_session_model WHERE harness_id = ?').run(harnessId);
+    const rows = this.db
+      .prepare(`${ROLLUP_EVENT_SQL} WHERE e.harness_id = ? ORDER BY e.id`)
+      .iterate(harnessId);
+    for (const row of rows) this.addRollups(eventFromRow(row), this.timeZone);
+    const totals = this.db
+      .prepare('SELECT COUNT(*) AS events, MIN(ts) AS first_event_at FROM usage_event')
+      .get();
+    this.writeRollupStateStatement.run(
+      this.timeZone,
+      rowNumber(totals, 'events'),
+      nullableRowNumber(totals, 'first_event_at'),
+      this.now(),
+    );
   }
 
   private ensureRollup(): void {
@@ -341,6 +448,7 @@ export class UsageDatabase {
           pricedEvent.provider ?? providerForHarness(pricedEvent.harnessId),
         ),
         pricedEvent.providerCostMicrousd ?? pricedEvent.estimatedCostMicrousd,
+        Number(isClaudeTerminalEvent(pricedEvent)),
       ).changes;
       if (Number(inserted) === 0) {
         this.claudeUpdates.replace(pricedEvent, this.timeZone);
@@ -348,8 +456,7 @@ export class UsageDatabase {
       }
       count += 1;
       firstEventAt = firstEventAt === null ? event.tsMs : Math.min(firstEventAt, event.tsMs);
-      this.addDaily(pricedEvent);
-      this.upsertSessionModel(pricedEvent);
+      this.addRollups(pricedEvent, this.timeZone);
       if (pricedEvent.sessionId)
         this.updateSessionUsageStatement.run(
           pricedEvent.tsMs,
@@ -403,17 +510,11 @@ export class UsageDatabase {
     );
   }
 
-  private upsertSessionModel(event: RollupEvent): void {
-    if (!event.sessionId) return;
-    this.upsertSessionModelStatement.run(
-      event.harnessId,
-      event.sessionId,
-      event.model ?? '',
-      event.model,
-    );
-  }
-
-  private addDaily(event: RollupEvent, timeZone = this.timeZone): void {
+  private addRollups(event: RollupEvent, timeZone: string): void {
+    const model = event.model === null ? null : canonicalModel(event.model, this.modelAliases);
+    if (event.sessionId) {
+      this.upsertSessionModelStatement.run(event.harnessId, event.sessionId, model ?? '', model);
+    }
     const values = SUM_COLUMNS.flatMap((column) => {
       const value = eventColumn(event, column);
       return [value, value === null ? 0 : 1];
@@ -421,8 +522,8 @@ export class UsageDatabase {
     this.upsertDailyStatement.run(
       dayKey(event.tsMs, timeZone),
       event.harnessId,
-      event.model ?? '',
-      event.model,
+      model ?? '',
+      model,
       1,
       ...values,
     );

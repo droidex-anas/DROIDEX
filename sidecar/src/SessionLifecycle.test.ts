@@ -16,6 +16,7 @@ import { basename, join } from 'node:path';
 import test from 'node:test';
 import { ReasoningEffort } from '@factory/droid-sdk';
 
+import { openChats } from './chatMcpServers.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { VISUALS_GUIDANCE } from './sessionGuidance.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
@@ -3462,8 +3463,10 @@ test('marking chats for restart keeps them behind until voice opens the replacem
   const target = { owner: 'droidex', harness: 'droid', name: 'droidex-library' } as const;
   await mcpSwitches.set([target], false);
   try {
-    const chats = mcpSwitches.chats;
-    assert.ok(chats);
+    const chats = openChats(
+      () => h.registry.liveSessionsSnapshot(),
+      () => assert.fail('listed servers'),
+    );
     assert.equal(chats.behind().chatsBehind, 1);
     chats.restartBehind();
     assert.deepEqual(chats.behind(), { chatsBehind: 1, chatsPendingRestart: 1 });

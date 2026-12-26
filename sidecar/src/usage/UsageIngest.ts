@@ -2,11 +2,12 @@ import { watch, type FSWatcher } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isPathInside } from './isPathInside.js';
+import { rest, restAfterPass } from './backgroundPace.js';
 
-import type { UsageDatabase } from './UsageDatabase.js';
 import {
   defaultUsageRoots,
   discoverUsageFiles,
+  isUsageFile,
   type UsageDiscoveryItem,
   type UsageSourceFile,
   type UsageSourceRoot,
@@ -30,7 +31,7 @@ export interface UsageReconcileResult {
   unavailableSources: number;
 }
 export interface UsageIngestOptions {
-  database: Pick<UsageDatabase, 'cursor' | 'ingest'>;
+  database: Parameters<typeof ingestUsageFile>[1];
   roots?: readonly UsageSourceRoot[];
   onError?: (error: Error) => void;
   onReconciled?: () => void;
@@ -66,9 +67,10 @@ export class UsageIngest {
     try {
       while (isOpen()) {
         this.wakePending = false;
+        const passStartedAt = performance.now();
         addResult(result, await this.beginReconcile());
         if (!hasStartupWork()) break;
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await rest(restAfterPass(passStartedAt));
       }
     } finally {
       this.drainingStartup = false;
@@ -94,6 +96,7 @@ export class UsageIngest {
   private beginReconcile(): Promise<UsageReconcileResult> {
     if (this.closed) throw new Error('Usage ingest is closed.');
     if (this.inFlight) return this.inFlight;
+    const passStartedAt = performance.now();
     const operation = this.runReconcile().then((result) => {
       this.options.onReconciled?.();
       return result;
@@ -109,7 +112,7 @@ export class UsageIngest {
           (this.wakePending || this.hasQueuedWork())
         ) {
           this.wakePending = false;
-          this.scheduleReconcile(0, false);
+          this.scheduleReconcile(restAfterPass(passStartedAt), false);
         }
       })
       .catch(() => undefined);
@@ -221,7 +224,7 @@ export class UsageIngest {
             this.scheduleReconcile(250, true);
             return;
           }
-          if (!path.endsWith('.jsonl')) {
+          if (!isUsageFile(root.parserName, path)) {
             if (event === 'rename') this.scheduleReconcile(250, true);
             return;
           }

@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { Maximize, PanelRight } from '@droidex/icons';
 import type { ArtifactRecord, ProjectPlan, ProjectView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PaneResizeHandle } from '../../components/utility/PaneResizeHandle';
@@ -68,6 +69,7 @@ export function ProjectPanel({
   onResize: (width: number) => void;
   onResizeEnd: (width: number) => void;
 }) {
+  const { phone } = useViewportLayout();
   const backRef = useRef<HTMLButtonElement>(null);
   const view = views.at(-1);
   const openWorker = (workerId: string) => {
@@ -205,18 +207,21 @@ export function ProjectPanel({
     <aside
       aria-label="Tasks"
       data-testid="project-panel"
-      className="relative isolate flex min-h-0 shrink-0 flex-col overflow-hidden bg-sidebar"
-      style={{ width }}
+      className={`relative isolate flex min-h-0 flex-col overflow-hidden ${phone ? 'flex-1' : 'shrink-0 bg-sidebar'}`}
+      // The phone's Tasks pane is the whole column; only the desktop panel resizes.
+      style={phone ? { width: '100%' } : { width }}
     >
-      <PaneResizeHandle
-        label="Resize tasks panel"
-        quiet
-        width={width}
-        min={minWidth}
-        max={maxWidth}
-        onResize={onResize}
-        onResizeEnd={onResizeEnd}
-      />
+      {!phone && (
+        <PaneResizeHandle
+          label="Resize tasks panel"
+          quiet
+          width={width}
+          min={minWidth}
+          max={maxWidth}
+          onResize={onResize}
+          onResizeEnd={onResizeEnd}
+        />
+      )}
       <header
         data-electron-drag-region
         className={`window-strip flex items-center gap-1 pr-2 ${view ? 'pl-2' : 'pl-5'}`}
@@ -231,16 +236,18 @@ export function ProjectPanel({
           {title}
         </h2>
         {action}
-        <Tooltip label="Hide tasks">
-          <Button
-            variant="ghost"
-            size="md"
-            icon={PanelRight}
-            aria-label="Hide tasks"
-            aria-pressed
-            onClick={onClose}
-          />
-        </Tooltip>
+        {!phone && (
+          <Tooltip label="Hide tasks">
+            <Button
+              variant="ghost"
+              size="md"
+              icon={PanelRight}
+              aria-label="Hide tasks"
+              aria-pressed
+              onClick={onClose}
+            />
+          </Tooltip>
+        )}
       </header>
       {body}
     </aside>

@@ -6,7 +6,7 @@ const { isAgentKey } = require('./browserKeys.cjs');
 
 function createNativeBrowserViewFactory({
   session,
-  partition,
+  partitionOf,
   normalizeBrowserConsoleMessage,
   redactBrowserDiagnosticUrl,
   urls,
@@ -20,17 +20,15 @@ function createNativeBrowserViewFactory({
   onInput,
   listEntries,
 }) {
-  let browserSessionConfigured = false;
+  const configured = new Set(); // partitions
   const requestStarts = new Map(); // webRequest id -> { page, resourceType, at } once it went out
 
-  function configureSession() {
-    if (browserSessionConfigured) return;
+  function configureSession(partition) {
+    if (configured.has(partition)) return;
     const ses = session.fromPartition(partition);
     // Keep Electron's safe defaults: deny WebHID/WebUSB device access for the
-    // embedded browser. WebAuthn / passkeys are handled by Chromium natively and
-    // do not flow through these handlers, so granting HID/USB to arbitrary sites
-    // (and auto-selecting a device) would only open a hardware-permission
-    // escalation path with no upside.
+    // embedded browser. Granting HID/USB to arbitrary sites (and auto-selecting
+    // a device) would only open a hardware-permission escalation path.
     ses.setDevicePermissionHandler(() => false);
     ses.setPermissionCheckHandler(() => false);
     ses.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
@@ -49,7 +47,7 @@ function createNativeBrowserViewFactory({
     ses.webRequest.onCompleted(pages, recordNetworkEvent);
     ses.webRequest.onErrorOccurred(pages, recordNetworkEvent);
     interruptions.watchDownloads(ses);
-    browserSessionConfigured = true;
+    configured.add(partition);
   }
 
   // Whether the page still waits for data its scripts asked for since then.
@@ -119,7 +117,7 @@ function createNativeBrowserViewFactory({
   }
 
   function bindGuest(entry, contents) {
-    configureSession();
+    configureSession(partitionOf(entry.browserSessionId));
     entry.contents = contents;
     entry.crashed = false;
     const current = () => entry.contents === contents && !contents.isDestroyed();

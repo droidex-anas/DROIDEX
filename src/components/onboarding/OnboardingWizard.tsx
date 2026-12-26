@@ -4,11 +4,11 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ArrowRight } from '@droidex/icons';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { OnboardingController } from '../../hooks/useOnboarding';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { listEditors } from '../../lib/desktop';
@@ -21,6 +21,7 @@ import {
 import type { OnboardingState } from '../../lib/onboarding';
 import { toast } from '../../lib/toast';
 import type { ProviderKind } from '@droidex/protocol';
+import { RemoteFacts } from '../../features/remote/RemoteFacts';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { AgentsStep } from './AgentsStep';
@@ -29,35 +30,30 @@ import {
   canStartChats,
   chosenAgents,
   needsSetup,
-  nextToSetUp,
   startingAgent,
   type AgentPicks,
+  type FlowStep,
 } from './agents';
 import { DefaultsStep, type Defaults } from './DefaultsStep';
-import { DoneStep } from './DoneStep';
-import { PixelStage } from './PixelStage';
-import { SetupStep } from './SetupStep';
-import { agentProgress, stageFigures, type FlowStep } from './stage';
-import { StepProgress, type SetupStepId } from './StepProgress';
+import { SetupScene } from './SetupScene';
+import { StepHeader } from './StepHeader';
 import { recheckAgents, useAgentSetup } from './useAgentSetup';
 import { Welcome } from './Welcome';
+
+// .ob-stage hides below 960px (onboarding.css); the films don't mount there.
+// Lazily created: matchMedia does not exist in every test environment.
+let stageQueryList: MediaQueryList | undefined;
+const stageQuery = () => (stageQueryList ??= window.matchMedia('(min-width: 960px)'));
+const subscribeStage = (onChange: () => void) => {
+  const media = stageQuery();
+  media.addEventListener('change', onChange);
+  return () => {
+    media.removeEventListener('change', onChange);
+  };
+};
 import './onboarding.css';
 
-const ORDER: readonly FlowStep[] = ['welcome', 'agents', 'setup', 'defaults', 'done'];
-const NEXT: Record<SetupStepId, FlowStep> = {
-  agents: 'setup',
-  setup: 'defaults',
-  defaults: 'done',
-};
-const BACK: Record<SetupStepId, FlowStep> = {
-  agents: 'welcome',
-  setup: 'agents',
-  defaults: 'setup',
-};
-
-function isSetupStep(step: FlowStep): step is SetupStepId {
-  return step === 'agents' || step === 'setup' || step === 'defaults';
-}
+const ORDER: readonly FlowStep[] = ['welcome', 'agents', 'defaults', 'remote'];
 
 function initialDefaults(onboarding: OnboardingState | null, draftAgent: ProviderKind): Defaults {
   return {
@@ -104,8 +100,8 @@ function useStepKeys(root: RefObject<HTMLElement | null>) {
   }, [root]);
 }
 
-// The first-run flow: pick agents, install and sign in to them, set a few
-// defaults. Nothing is saved until it finishes or is put off for later.
+// The first-run flow: pick agents and get them ready on one screen, set a few
+// defaults, then see what Remote is for. Nothing is saved until it finishes or is put off.
 export default function OnboardingWizard({
   controller,
   onComplete,
@@ -114,13 +110,12 @@ export default function OnboardingWizard({
   onComplete: () => void;
 }) {
   const { statuses, runs, install, clearRun } = useAgentSetup(controller);
+  const stageShown = useSyncExternalStore(subscribeStage, () => stageQuery().matches);
   const draftProvider = useStoreSelector((state) => state.draftProvider);
   const dispatch = useStoreDispatch();
   const root = useRef<HTMLDivElement>(null);
   const stepRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<FlowStep>('welcome');
-  // 1 moving forward, -1 going back: the side the next step slides in from.
-  const [direction, setDirection] = useState<1 | -1>(1);
   const [picks, setPicks] = useState<AgentPicks>({});
   const [scanned, setScanned] = useState(false);
   const [spotlight, setSpotlight] = useState<ProviderKind>('droid');
@@ -133,20 +128,19 @@ export default function OnboardingWizard({
   const [saving, setSaving] = useState(false);
   const [seenStatuses, setSeenStatuses] = useState(statuses);
 
+  // A row that turns ready closes itself: the sign-in or install is done.
+  if (seenStatuses !== statuses) {
+    const becameReady =
+      open !== null && seenStatuses[open].state !== 'ready' && statuses[open].state === 'ready';
+    setSeenStatuses(statuses);
+    if (becameReady) setOpen(null);
+  }
+
   const chosen = useMemo(() => chosenAgents(picks, statuses), [picks, statuses]);
   // Derived, not stored: the preferred agent may not be able to start chats
   // yet, and an agent that turns ready later has to be able to take over.
   const draftAgent = startingAgent(chosen, statuses, defaults.draftAgent);
   const installing = AGENTS.find((agent) => runs[agent]?.outcome === 'running') ?? null;
-
-  // When the open agent turns ready, setup moves on to the next one that
-  // still needs a hand.
-  if (seenStatuses !== statuses) {
-    setSeenStatuses(statuses);
-    const becameReady =
-      open !== null && seenStatuses[open].state !== 'ready' && statuses[open].state === 'ready';
-    if (step === 'setup' && becameReady) setOpen(nextToSetUp(chosen, statuses, open, skipped));
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -170,26 +164,23 @@ export default function OnboardingWizard({
   // A step takes the focus when nothing in setup holds it, on arrival or when
   // the last step left with it: Return then presses the step's primary action
   // and Tab starts at its first control.
-  useEffect(() => {
+  const focusStep = useCallback(() => {
     if (root.current?.contains(document.activeElement)) return;
     stepRef.current?.focus({ preventScroll: true });
-  }, [step]);
+  }, []);
 
   const markScanned = useCallback(() => {
     setScanned(true);
   }, []);
 
   function go(next: FlowStep) {
-    setDirection(ORDER.indexOf(next) >= ORDER.indexOf(step) ? 1 : -1);
     setStep(next);
     if (next === 'agents' && !scanned) recheckAgents();
-    if (next === 'setup') setOpen(nextToSetUp(chosen, statuses, null, skipped));
   }
 
   function skipAgent(agent: ProviderKind) {
-    const nextSkipped = skipped.includes(agent) ? skipped : [...skipped, agent];
-    setSkipped(nextSkipped);
-    setOpen(nextToSetUp(chosen, statuses, agent, nextSkipped));
+    setSkipped((current) => (current.includes(agent) ? current : [...current, agent]));
+    setOpen((current) => (current === agent ? null : current));
   }
 
   async function complete(patch: Partial<OnboardingState>): Promise<boolean> {
@@ -208,7 +199,7 @@ export default function OnboardingWizard({
     if (await complete({})) onComplete();
   }
 
-  async function finish() {
+  async function finish(openRemote: boolean) {
     const { editor, cliAutoUpdate, harnessCliAutoUpdate, appAutoUpdate } = defaults;
     const saved = await complete({
       defaultEditor: editor,
@@ -221,31 +212,15 @@ export default function OnboardingWizard({
     if (chosen.includes(draftAgent) && canStartChats(statuses[draftAgent])) {
       dispatch({ type: 'SET_DRAFT_PROVIDER', provider: draftAgent });
     }
+    if (openRemote) {
+      dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Remote', start: true } });
+    }
     onComplete();
   }
 
-  let lead: ProviderKind | null = null;
-  if (step === 'agents') lead = spotlight;
-  else if (step === 'setup') lead = installing ?? open;
-  else if (step === 'defaults') lead = draftAgent;
-  const figures = stageFigures({
-    step,
-    chosen,
-    lead,
-    progress: {
-      droid: agentProgress(statuses.droid, runs.droid),
-      claude: agentProgress(statuses.claude, runs.claude),
-      codex: agentProgress(statuses.codex, runs.codex),
-      devin: agentProgress(statuses.devin, runs.devin),
-      opencode: agentProgress(statuses.opencode, runs.opencode),
-    },
-  });
+  const current = step === 'agents' ? (installing ?? open ?? spotlight) : draftAgent;
 
   let body: ReactNode;
-  let canContinue = true;
-  // While an open agent still needs something, its own action is the
-  // primary one on screen.
-  let continueIsPrimary = true;
   switch (step) {
     case 'welcome':
       body = (
@@ -259,44 +234,34 @@ export default function OnboardingWizard({
       );
       break;
     case 'agents':
-      canContinue = scanned && chosen.length > 0;
       body = (
         <AgentsStep
           chosen={chosen}
           statuses={statuses}
           scanned={scanned}
-          onToggle={(agent) => {
-            setPicks((current) => ({ ...current, [agent]: !chosen.includes(agent) }));
-            setSpotlight(agent);
-          }}
-          onSpotlight={setSpotlight}
-          onScanned={markScanned}
-          onRescan={() => {
-            setScanned(false);
-            recheckAgents();
-          }}
-        />
-      );
-      break;
-    case 'setup':
-      canContinue = installing === null;
-      continueIsPrimary = open === null || !needsSetup(statuses[open]);
-      body = (
-        <SetupStep
-          chosen={chosen}
-          statuses={statuses}
           runs={runs}
           installing={installing}
           skipped={skipped}
           open={open}
           availableChannels={controller.env?.availableChannels ?? []}
+          onToggle={(agent) => {
+            setPicks((current) => ({ ...current, [agent]: !chosen.includes(agent) }));
+            setSpotlight(agent);
+          }}
+          onSpotlight={setSpotlight}
           onOpen={(agent) => {
             setOpen((current) => (current === agent ? null : agent));
+            setSpotlight(agent);
           }}
           onInstall={install}
           onClearRun={clearRun}
           onSkip={skipAgent}
           saveApiKey={controller.saveApiKey}
+          onScanned={markScanned}
+          onRescan={() => {
+            setScanned(false);
+            recheckAgents();
+          }}
         />
       );
       break;
@@ -313,84 +278,106 @@ export default function OnboardingWizard({
         />
       );
       break;
-    case 'done':
+    case 'remote':
       body = (
-        <DoneStep
-          chosen={chosen}
-          statuses={statuses}
-          editor={defaults.editor}
-          draftAgent={draftAgent}
-          finishing={saving}
-          onStart={() => void finish()}
-          onBack={() => {
-            go('defaults');
-          }}
-        />
+        <div className="flex flex-col gap-6">
+          <StepHeader
+            title="Leave your desk"
+            sub="Remote puts every chat on your phone while your laptop keeps working."
+          />
+          <RemoteFacts />
+        </div>
       );
       break;
   }
 
+  // While an expanded agent still needs something, its own action is the
+  // primary one on screen.
+  const openNeedsSetup = open !== null && needsSetup(statuses[open]);
+  const continueIsPrimary = step !== 'agents' || !openNeedsSetup;
+  const canContinue = step !== 'agents' || (scanned && chosen.length > 0 && installing === null);
+  const at = ORDER.indexOf(step);
+
   return (
     <div ref={root} className="ob-root relative min-h-0 flex-1 overflow-hidden">
-      <div className="ob-stage">
-        <PixelStage figures={figures} />
-      </div>
       <header
         data-electron-drag-region
-        className="window-strip absolute inset-x-0 top-0 z-10 flex items-center justify-end pr-3"
+        className="window-strip ob-top absolute left-0 top-0 z-10 flex items-center justify-end"
       >
-        {isSetupStep(step) && (
+        {step !== 'welcome' && (
           <Button variant="ghost" size="sm" disabled={saving} onClick={() => void putOff()}>
             Set up later
           </Button>
         )}
       </header>
       <div className="ob-column">
-        {isSetupStep(step) && (
-          <div className="shrink-0 pt-10">
-            <StepProgress current={step} onGo={go} />
-          </div>
-        )}
-        <div
-          key={step}
-          ref={stepRef}
-          tabIndex={-1}
-          className="ob-step flex min-h-0 flex-1 flex-col outline-none"
-          style={{ '--ob-direction': direction } as CSSProperties}
-        >
-          {/* Its own element: the step's entrance would replace the fade's animation. */}
-          <div
-            className={cn('ob-scroll scroll-fade-y min-h-0 flex-1', isSetupStep(step) && 'pt-9')}
-          >
-            {body}
+        <div className="ob-column-inner">
+          <div className="ob-scroll min-h-0 flex-1 pt-16">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={step}
+                ref={stepRef}
+                tabIndex={-1}
+                className={cn('shrink-0 outline-none', step === 'welcome' && 'flex-1')}
+                onAnimationStart={focusStep}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0, transition: { duration: 0.2 } }}
+                exit={{ opacity: 0, transition: { duration: 0.09 } }}
+              >
+                {step !== 'welcome' && (
+                  <p className="mb-2 text-caption text-muted">
+                    Step {at} of {ORDER.length - 1}
+                  </p>
+                )}
+                {body}
+              </motion.div>
+            </AnimatePresence>
+            {step !== 'welcome' && (
+              <div className="ob-footer flex shrink-0 items-center justify-between gap-2 pb-12 pt-4">
+                <Button
+                  variant="ghost"
+                  data-back
+                  className="-ml-3"
+                  onClick={() => {
+                    go(ORDER[at - 1]);
+                  }}
+                >
+                  Back
+                </Button>
+                {step === 'remote' ? (
+                  <div className="flex items-center gap-2">
+                    <Button disabled={saving} onClick={() => void finish(false)}>
+                      Not now
+                    </Button>
+                    <Button
+                      variant="primary"
+                      data-primary
+                      loading={saving}
+                      disabled={saving}
+                      onClick={() => void finish(true)}
+                    >
+                      Set up Remote
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant={continueIsPrimary ? 'primary' : 'secondary'}
+                    data-primary={continueIsPrimary || undefined}
+                    disabled={!canContinue}
+                    onClick={() => {
+                      go(ORDER[at + 1]);
+                    }}
+                  >
+                    Continue
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </div>
-        {isSetupStep(step) && (
-          <div className="flex shrink-0 items-center gap-2 pb-12 pt-4">
-            <Button
-              variant={continueIsPrimary ? 'primary' : 'secondary'}
-              data-primary={continueIsPrimary || undefined}
-              disabled={!canContinue}
-              onClick={() => {
-                go(NEXT[step]);
-              }}
-            >
-              <span className="flex items-center gap-1.5">
-                {step === 'defaults' ? 'Finish' : 'Continue'}
-                <ArrowRight className="size-icon-md" aria-hidden="true" />
-              </span>
-            </Button>
-            <Button
-              variant="ghost"
-              data-back
-              onClick={() => {
-                go(BACK[step]);
-              }}
-            >
-              Back
-            </Button>
-          </div>
-        )}
+      </div>
+      <div className="ob-stage">
+        {stageShown && <SetupScene step={step} agents={chosen} current={current} />}
       </div>
     </div>
   );

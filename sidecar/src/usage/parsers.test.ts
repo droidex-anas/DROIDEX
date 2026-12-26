@@ -12,8 +12,6 @@ import {
 
 const position: UsageSourcePosition = {
   sourceId: 'fixture-source',
-  recordStartByte: 0,
-  recordEndByte: 1,
 };
 
 test('Claude normalizes cache subsets without retaining content and deduplicates restarts', () => {

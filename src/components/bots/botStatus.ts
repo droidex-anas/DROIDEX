@@ -57,6 +57,11 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/** The chat behind its own, for the shell, which its moods must not render again. */
+export function useBotHomeChat(): string | undefined {
+  return useSyncExternalStore(subscribe, () => status.chat);
+}
+
 export function useBotStatus(): BotStatus {
   return useSyncExternalStore(subscribe, readBotStatus);
 }

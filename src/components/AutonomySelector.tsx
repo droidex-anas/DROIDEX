@@ -14,6 +14,14 @@ import { Menu } from './ui/Menu';
 
 export type AutonomyScope = 'draft' | 'session' | 'settings';
 
+// The phone composer's row has room for a word, not a phrase.
+export const SHORT_LABELS: Record<Autonomy, string> = {
+  off: 'Ask',
+  low: 'Edits',
+  medium: 'Auto',
+  high: 'Full',
+};
+
 // In the composer the pill already says which chat it belongs to; only the
 // settings copy needs to say what its choice applies to.
 const HEADINGS: Record<AutonomyScope, string> = {
@@ -40,6 +48,7 @@ export default function AutonomySelector({
   disabled = false,
   onSelect,
   placement,
+  compact = false,
 }: {
   scope: AutonomyScope;
   value: Autonomy;
@@ -49,6 +58,10 @@ export default function AutonomySelector({
   disabled?: boolean;
   onSelect: (level: Autonomy) => void;
   placement?: Placement;
+  /** The phone composer's chip: a one-word label, dropped to the glyph alone
+   * when its field (an inline-size container) is under 330px, and a touch-sized
+   * hit area. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -89,10 +102,17 @@ export default function AutonomySelector({
         aria-busy={pending}
         aria-label={`Autonomy: ${AUTONOMY_LABELS[value]}`}
         title={title}
+        className={compact ? 'touch-target shrink-0' : undefined}
       >
-        <span className={cn('truncate', !inactive && levelTone(value))}>
-          {AUTONOMY_LABELS[value]}
-        </span>
+        {compact ? (
+          <span className="truncate [@container(max-width:329px)]:hidden">
+            {SHORT_LABELS[value]}
+          </span>
+        ) : (
+          <span className={cn('truncate', !inactive && levelTone(value))}>
+            {AUTONOMY_LABELS[value]}
+          </span>
+        )}
       </Chip>
 
       <Menu

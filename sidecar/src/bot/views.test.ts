@@ -72,6 +72,7 @@ test('an Activity row offers each exact action, and its detail follows the child
       chat: WRITER_CHAT,
       toolCallId: 'd_deploy',
       action: 'deploy',
+      command: 'npm run deploy',
       reason: 'It is green',
     },
   });
@@ -88,14 +89,44 @@ test('an Activity row offers each exact action, and its detail follows the child
   assert.deepEqual(
     reported.timeline
       .filter(({ chat }) => chat === WRITER_CHAT)
-      .map(({ kind, text }) => [kind, text]),
+      .map(({ kind, text, command }) => [kind, text, command]),
     [
-      ['question', 'Which base branch?'],
-      ['decision', 'An agent asks to deploy'],
-      ['report', 'Shipped it.'],
+      ['question', 'Which base branch?', undefined],
+      ['decision', 'An agent asks to deploy', 'npm run deploy'],
+      ['report', 'Shipped it.', undefined],
     ],
   );
   botActivityDetailSchema.strict().parse(reported);
+
+  // Bot closes an agent whose work it has, which is not the same as cutting one short.
+  await h.service.cancelChild(WRITER_CHAT);
+  assert.equal(h.detail().children[0]?.state, 'finished');
+});
+
+test('an agent closed after reporting itself blocked was stopped, not finished', async (t) => {
+  const h = await writing(t);
+  await h.report({ status: 'blocked', summary: 'No access to the repository.' });
+  await h.service.cancelChild(WRITER_CHAT);
+  assert.equal(h.detail().children[0]?.state, 'stopped');
+});
+
+test('a row says whether an agent works on it, and offers a pause only while something is under way', async (t) => {
+  const h = await writing(t);
+  const shown = () => {
+    const { working, actions, children } = h.detail();
+    const pauses = actions.some(({ command }) => command === 'bot.commitment.pause');
+    return { working, pauses, child: children[0]?.state };
+  };
+  assert.deepEqual(shown(), { working: true, pauses: true, child: 'running' });
+  await h.call('ask', { question: 'Which base branch?' });
+  h.host.live.delete(WRITER_CHAT);
+  assert.deepEqual(shown(), { working: false, pauses: true, child: 'waiting' });
+  await h.report({ status: 'blocked' });
+  assert.equal(shown().child, 'waiting', 'it still needs the answer');
+  assert.equal(h.detail().children[0]?.done, undefined);
+  await h.report();
+  assert.deepEqual(shown(), { working: false, pauses: false, child: 'idle' });
+  assert.equal(h.detail().children[0]?.done, true);
 });
 
 test('each commit is one batch at the next seq, and a change no commitment holds still refreshes its row', async (t) => {
@@ -288,7 +319,9 @@ test('a step a child went on without waits on the user until its work is done', 
     appQuestion: () => undefined,
   };
   const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
-  const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge);
+  const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge, () =>
+    Promise.reject(new Error('No GitHub here.')),
+  );
   await decisions.approvalRequested(WRITER_CHAT, 'r1');
   await decisions.requestClosed(WRITER_CHAT, 'r1');
   await report({ status: 'blocked' });

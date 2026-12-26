@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mcpSwitches } from './mcpSwitches.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
-import { withoutSwitchedOff } from './chatMcpServers.js';
+import { openChats, withoutSwitchedOff } from './chatMcpServers.js';
 
 import { McpServerStatus, McpServerType, SettingsLevel } from '@factory/droid-sdk';
 
@@ -13,6 +13,11 @@ import { McpSettings } from './McpSettings.js';
 import { sessionOptions } from './providers/claude/claudeOptions.js';
 import type { ServerEvent } from '@droidex/protocol';
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
+
+const NO_CHATS = openChats(
+  () => [],
+  async () => ({ servers: [], configs: [] }),
+);
 
 test('MCP catalog publishes tools after a connecting server settles', async () => {
   const session = new FakeFactorySession('mcp-settle', {}, []);
@@ -33,6 +38,7 @@ test('MCP catalog publishes tools after a connecting server settles', async () =
     () => [],
     { add: async () => undefined, remove: async () => undefined },
     (event) => events.push(event),
+    NO_CHATS,
     async () => {
       session.nextMcpServers = {
         servers: [{ ...server(McpServerStatus.Connected), toolCount: 1 }],
@@ -105,6 +111,7 @@ exit 1
     loadFactoryMcpServers,
     { add: async () => assert.fail(), remove: async () => assert.fail('removed a project server') },
     (event) => events.push(event),
+    NO_CHATS,
   );
   const request = { cwd, requestId: 'overview' };
   const target = { owner: 'shared', harness: 'claude', project: cwd, name: 'db' } as const;
@@ -181,6 +188,7 @@ test('a connector that fails to connect is answered with its problem and no list
     () => [],
     { add: async () => assert.fail(), remove: async () => assert.fail() },
     (event) => events.push(event),
+    NO_CHATS,
   );
   const answers = (requestId: string) =>
     events.filter((event) => 'requestId' in event && event.requestId === requestId);
