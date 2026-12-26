@@ -70,6 +70,8 @@ const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
 const { createAgentSecrets } = require('./agentSecrets.cjs');
 const { registerAgentSecretsIpc } = require('./agentSecretsIpc.cjs');
+const { createBrowserSignInImport } = require('./browserSignInImport.cjs');
+const { registerBrowserSignInsIpc } = require('./browserSignInsIpc.cjs');
 const { createMacPermissions, registerMacPermissionsIpc } = require('./macPermissions.cjs');
 const { createDesktopIpc } = require('./desktopIpc.cjs');
 const { createRemoteDesktop } = require('./remoteDesktop.cjs');
@@ -170,6 +172,7 @@ const agentSecrets = createAgentSecrets({
   notifyChanged: () => {
     if (isWindowUsable(getMainWindow())) getMainWindow().webContents.send('secrets-changed');
   },
+  browserLogins: () => nativeBrowserManager.logins,
 });
 const macPermissions = createMacPermissions({
   app,
@@ -407,6 +410,14 @@ app.whenReady().then(async () => {
   });
   remoteAccess.registerIpc(desktopIpc);
   registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
+  void agentSecrets.startConnections();
+  registerBrowserSignInsIpc({
+    ipcMain,
+    assertRenderer: assertMainRenderer,
+    logins: nativeBrowserManager.logins,
+    profiles: nativeBrowserManager.profiles,
+    signInImport: createBrowserSignInImport({ cookieStore: nativeBrowserManager.cookieStore }),
+  });
   if (process.platform === 'darwin') {
     registerMacPermissionsIpc({ ipcMain, assertRenderer: assertMainRenderer, macPermissions });
     void macPermissions.removeOutdatedEntries();

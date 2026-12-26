@@ -741,7 +741,8 @@ export type SettingsRequest =
   | { tab: 'Worktrees' }
   | { tab: 'MCP servers' }
   | { tab: 'Suggestions' }
-  | { tab: 'Computer use' };
+  | { tab: 'Computer use' }
+  | { tab: 'Passwords & keys' };
 
 export interface AutomationEditorRequest {
   automationId: string;

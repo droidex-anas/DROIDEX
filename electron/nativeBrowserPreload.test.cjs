@@ -95,7 +95,7 @@ function loadPage(target) {
   };
   const inspection = loadInPage('browserElementInspection.cjs', require);
   loadInPage('nativeBrowserPreload.cjs', (name) => {
-    if (name === 'electron') return { ipcRenderer: inert };
+    if (name === 'electron') return { contextBridge: inert, ipcRenderer: inert };
     if (name === './browserElementInspection.cjs') return inspection;
     return require(name);
   });
