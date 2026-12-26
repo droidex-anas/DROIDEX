@@ -50,6 +50,7 @@ interface Peer {
   heardAt: number;
   queued: number;
   queue: Promise<void>;
+  lastBrowserState?: string;
 }
 interface Pending {
   view: RemotePending;
@@ -224,11 +225,16 @@ export async function createRemoteHost(options: {
     const id = peer.device?.id;
     return state.devices.some((device) => device.id === id && device.expiresAt > Date.now());
   }
+  function sendBrowserState(peer: Peer): void {
+    const next = browserState(peer);
+    const serialized = JSON.stringify(next);
+    if (peer.lastBrowserState === serialized) return;
+    peer.lastBrowserState = serialized;
+    send(peer, { type: 'event', event: 'onRemoteState', payload: next });
+  }
   function changed(): void {
     options.changed(snapshot());
-    for (const peer of peers.values())
-      if (peer.session && !peer.dismissed)
-        send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
+    for (const peer of peers.values()) if (peer.session && !peer.dismissed) sendBrowserState(peer);
   }
   // Every host-state write is a step on this chain and serializes `state` when
   // its turn comes, not when it was queued, so a persist queued behind an
@@ -611,7 +617,7 @@ export async function createRemoteHost(options: {
     });
     // A reconnecting browser only re-reads its state on this event, so changes
     // made while it was away reach it now rather than on the next change.
-    send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
+    sendBrowserState(peer);
   }
   function mutate<T>(action: () => Promise<T>): Promise<T> {
     const run = mutations.then(action);

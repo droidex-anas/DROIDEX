@@ -15,7 +15,6 @@ function errorMessage(cause: unknown) {
 /** The local usage ledger, kept live while the profile is open and in view. */
 export function useProfileUsage() {
   const [usage, setUsage] = useState<ProfileUsageSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const reads = useRef({ started: 0, applied: 0 });
 
@@ -39,7 +38,6 @@ export function useProfileUsage() {
   useEffect(() => {
     const desktop = window.droidex;
     if (!desktop) {
-      setLoading(false);
       setError('Local usage is available in the desktop app.');
       return;
     }
@@ -60,7 +58,6 @@ export function useProfileUsage() {
       }
       polling = false;
       if (!active) return;
-      if (firstRead) setLoading(false);
       firstRead = false;
       if (isDocumentVisible()) timer = setTimeout(() => void poll(), interval);
     };
@@ -83,17 +80,14 @@ export function useProfileUsage() {
   }, [readUsage]);
 
   const refresh = async () => {
-    setLoading(true);
     setError('');
     try {
       if (!window.droidex) throw new Error('Local usage is available in the desktop app.');
       await readUsage(window.droidex);
     } catch (cause) {
       setError(errorMessage(cause));
-    } finally {
-      setLoading(false);
     }
   };
 
-  return { usage, loading, error, refresh };
+  return { usage, error, refresh };
 }

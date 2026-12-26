@@ -129,14 +129,22 @@ export function ProfileActivity({
     () => weeksOf(activityCalendar(activity?.days ?? [], dateFromDayKey(today), YEAR_WEEKS)),
     [activity?.days, today],
   );
-  const shown = year.slice(-weeks);
-  const days = shown.flatMap((week) => week.days);
-  const lastDay = days.findLastIndex((day) => !day.future);
-  const recorded = new Set(activity?.days.map((day) => day.date));
-  const peakDay = Math.max(...days.map((day) => day.tokens));
+  const recorded = useMemo(() => new Set(activity?.days.map((day) => day.date)), [activity?.days]);
+  const { shown, days, lastDay, peakDay, peakWeekly, peakCumulative } = useMemo(() => {
+    const visibleWeeks = year.slice(-weeks);
+    const visibleDays = visibleWeeks.flatMap((week) => week.days);
+    return {
+      shown: visibleWeeks,
+      days: visibleDays,
+      lastDay: visibleDays.findLastIndex((day) => !day.future),
+      peakDay: Math.max(...visibleDays.map((day) => day.tokens)),
+      peakWeekly: Math.max(...visibleWeeks.map((week) => week.tokens)),
+      peakCumulative: Math.max(...visibleWeeks.map((week) => week.cumulative)),
+    };
+  }, [year, weeks]);
   const total = year[year.length - 1].cumulative;
   const columnValue = (week: Week) => (period === 'Weekly' ? week.tokens : week.cumulative);
-  const peakColumn = Math.max(...shown.map(columnValue));
+  const peakColumn = period === 'Weekly' ? peakWeekly : peakCumulative;
 
   const describeDay = (day: CalendarDay) => {
     if (reported) return `${formatTokens(day.tokens)} tokens on ${shortDate(day.date)}`;
@@ -213,10 +221,11 @@ export function ProfileActivity({
           }}
           onPointerMove={(event) => {
             const box = event.currentTarget.getBoundingClientRect();
+            const y = event.clientY - box.top;
             const column = Math.floor((event.clientX - box.left) / pitch);
-            const row = Math.floor((event.clientY - box.top) / pitch);
+            const row = Math.floor(y / pitch);
             const index = column * 7 + Math.min(6, Math.max(0, row));
-            setPointed(event.clientY - box.top <= mapHeight && index <= lastDay ? index : null);
+            setPointed(y >= 0 && y <= mapHeight && column >= 0 && index <= lastDay ? index : null);
           }}
           onPointerLeave={(event) => {
             // A finger's tap leaves its day read out.

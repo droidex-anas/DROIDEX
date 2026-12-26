@@ -25,7 +25,7 @@ export interface SendLimits {
 // a second. A browser takes its own from the relay's greeting; this is what the
 // first relays allowed.
 export const HOST_SEND_LIMITS: SendLimits = { bytesPerSecond: 800 * 1024, framesPerSecond: 400 };
-export const BROWSER_SEND_LIMITS: SendLimits = { bytesPerSecond: 200 * 1024, framesPerSecond: 100 };
+const BROWSER_SEND_LIMITS: SendLimits = { bytesPerSecond: 200 * 1024, framesPerSecond: 100 };
 
 export type TunnelFrame =
   | { type: 'chunk'; seq: number; end: boolean; zip: boolean; data: string }

@@ -333,7 +333,7 @@ export function createSessionManagerTestContext(
       } finally {
         sessionFileMirror.close();
         unpinTestHome();
-        rmSync(home, { recursive: true, force: true });
+        rmSync(home, { recursive: true, force: true, maxRetries: 3 });
       }
     },
   };
@@ -489,7 +489,7 @@ export function createNativeBrowserTestContext(
         await manager.shutdown();
       } finally {
         unpinTestHome();
-        rmSync(home, { recursive: true, force: true });
+        rmSync(home, { recursive: true, force: true, maxRetries: 3 });
       }
     },
   };

@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.areas.outputs.code }}
+      desktop: ${{ steps.areas.outputs.desktop }}
       sidecar: ${{ steps.areas.outputs.sidecar }}
       interface: ${{ steps.areas.outputs.interface }}
     steps:
@@ -49,12 +50,14 @@ jobs:
             fi
           }
           code=$(touches . ':!*.md')
+          # The desktop app is built without the relay and the phone's own shell.
+          desktop=$(touches . ':!*.md' ':!relay' ':!remote-web')
           # Sidecar tests read one renderer feature, and the interface bundles three sidecar files.
           sidecar=$(touches . ':!*.md' ':!src' ':!relay' ':!remote-web')
           [ "$sidecar" = true ] || sidecar=$(touches src/features/canvas)
-          interface=$(touches . ':!*.md' ':!sidecar' ':!electron' ':!relay')
+          interface=$(touches . ':!*.md' ':!sidecar' ':!electron' ':!relay' ':!remote-web')
           [ "$interface" = true ] || interface=$(touches sidecar/src/automations sidecar/src/clipText.ts)
-          printf '%s\n' "code=$code" "sidecar=$sidecar" "interface=$interface" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "code=$code" "desktop=$desktop" "sidecar=$sidecar" "interface=$interface" | tee -a "$GITHUB_OUTPUT"
       - name: Report existing test edits
         if: github.event_name == 'pull_request'
         run: node tools/check-test-edits.mjs HEAD^1
@@ -206,7 +209,7 @@ jobs:
   sidecar-typecheck:
     name: Sidecar typecheck
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.desktop != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -224,7 +227,7 @@ jobs:
   electron:
     name: Electron checks
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.desktop != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -236,7 +239,7 @@ jobs:
   production-build:
     name: Production build
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.desktop != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -252,7 +255,7 @@ jobs:
   perf-gates:
     name: Perf regression gates
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.desktop != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
