@@ -3,7 +3,7 @@ import { definitionsOf, type ListedMcpServer } from '../providers/mcpListing.js'
 import { connectorAsks } from './connectorPolicy.js';
 import { connectorDescription, type ConnectorState } from './Connectors.js';
 
-const STATUS = {
+export const CONNECTOR_STATUS = {
   connected: 'connected',
   'signed-out': 'disconnected',
   'signing-in': 'connecting',
@@ -19,7 +19,7 @@ export function connectorsAsServers(
     server: {
       name: connector.name,
       label: connector.label,
-      status: STATUS[connector.state],
+      status: CONNECTOR_STATUS[connector.state],
       origin: connector.url ? new URL(connector.url).host : '',
       serverType: 'http',
       url: connector.url,

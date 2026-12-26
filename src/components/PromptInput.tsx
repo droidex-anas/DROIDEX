@@ -105,6 +105,7 @@ import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
 import { usePromptPrediction } from './composer/usePromptPrediction';
 import { useComponentMentions } from './composer/useComponentMentions';
+import { useConnectorTags } from '../features/mcp-servers/connectors/useConnectorTags';
 import { useFrameMentions } from './composer/useFrameMentions';
 import { useCanvasImageReferences } from './composer/useCanvasImageReferences';
 import { NEW_CANVAS_KEY, oweCreatedCanvasChoice } from '../features/canvas/designSystemChoices';
@@ -149,7 +150,7 @@ import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
-import { isProjectWorker } from '../lib/listedChats';
+import { isProjectLead, isProjectWorker } from '../lib/listedChats';
 import {
   buildVisibleChildSettingsTarget,
   childSettingsReadinessLabel,
@@ -993,6 +994,11 @@ export default function PromptInput({
     skillsProviderSessionId: state.skillsProviderSessionId,
     providerStatuses: state.providerStatuses,
   });
+  const connectors = useConnectorTags(
+    composerProvider,
+    appSessionId,
+    !(activeSession && isProjectLead(activeSession)) && (trigger?.kind === 'file' || addMenuOpen),
+  );
   // The skills this prompt invokes: the ones staged as chips, then the ones
   // named mid-sentence, which the draft's own text holds.
   const invokedSkills = useMemo(() => {
@@ -1044,6 +1050,7 @@ export default function PromptInput({
             commands: slashCommands,
             catalog,
             appTools,
+            connectors,
             files,
             frames: frameMentions.frames,
             components: componentMentions.components,
@@ -1054,6 +1061,7 @@ export default function PromptInput({
       files,
       catalog,
       appTools,
+      connectors,
       slashCommands,
       frameMentions.frames,
       componentMentions.components,
@@ -2600,6 +2608,7 @@ export default function PromptInput({
                 commands={slashCommands}
                 catalog={catalog}
                 appTools={appTools}
+                connectors={connectors}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {
                   // A harness reads a command only at the start of the prompt.

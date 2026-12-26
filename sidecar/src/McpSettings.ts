@@ -67,7 +67,26 @@ export class McpSettings {
         return;
       }
       if (command.type === 'mcp.list') {
-        if (command.overview) await this.overview.list(requestId, cwd, command.refresh);
+        if ('connectorsFor' in command) {
+          const { connectorsFor, appSessionId } = command;
+          const given = appSessionId ? this.chats.connectorsOf(appSessionId) : undefined;
+          const { usableConnectors } = await import('./connectors/connectorGateway.js');
+          const servers = await usableConnectors(connectorsFor, given);
+          const count = (status: McpServerInfo['status']) =>
+            servers.filter((server) => server.status === status).length;
+          this.emit({
+            type: 'mcp.catalog',
+            requestId,
+            servers,
+            tools: [],
+            summary: {
+              total: servers.length,
+              connected: count('connected'),
+              connecting: count('connecting'),
+              failed: count('failed'),
+            },
+          });
+        } else if (command.overview) await this.overview.list(requestId, cwd, command.refresh);
         else await this.listDroidCatalog(requestId, cwd);
         return;
       }

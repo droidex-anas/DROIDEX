@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { APP_TOOLS, promptTextWithTools } from './appTools';
+import { APP_TOOLS, connectorTag, promptTextWithTools } from './appTools';
 import {
   canNameSkillAfter,
   withoutInlineVisualize,
@@ -181,6 +181,17 @@ test('a skill has no place inside a code block, and taking one out leaves the bl
   // A paste that happens to mention a skill does not take the staged one's place.
   const pasted = withPastedTexts('', [{ text: 'see `/review` for this' }]);
   assert.match(composePrompt(pasted, ['review'], []), /^\/review /);
+});
+
+test('a tagged connector names its server to the agent and comes back as its tag', () => {
+  const notion = connectorTag({ name: 'droidex-notion', label: 'Notion', host: 'mcp.notion.com' });
+  const wiki = connectorTag({ name: 'droidex-my-team-wiki', label: 'Team "wiki" (v2)' });
+  const library = APP_TOOLS.filter((tool) => tool.name === 'Library');
+  const sent = promptTextWithTools('find the plan', [notion, wiki, ...library]);
+  assert.match(sent, /Use the connected Notion tools \(droidex-notion\) for this\. /);
+  const { text, tools } = promptDisplayParts(sent);
+  assert.equal(text, 'find the plan');
+  assert.deepEqual(tools, [...library, notion, wiki]);
 });
 
 test('tagged DROIDEX tools travel as words after a command and come back as tags', () => {

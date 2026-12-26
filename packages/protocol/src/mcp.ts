@@ -164,7 +164,7 @@ export type SkillCommand =
       enabled: boolean;
     });
 
-/** Every command but a plain list is answered with an overview. */
+/** Every command but a list that says otherwise is answered with an overview. */
 export type McpClientCommand =
   | SkillCommand
   /**
@@ -172,6 +172,11 @@ export type McpClientCommand =
    * asks the harnesses again instead of repeating their last answer.
    */
   | (McpRequest & { type: 'mcp.list'; overview?: boolean; refresh?: boolean })
+  /**
+   * The connectors a new chat on this harness gets, or the ones this open chat
+   * has. Answered with a catalog of them alone, from memory: no service is asked.
+   */
+  | (McpRequest & { type: 'mcp.list'; connectorsFor: ProviderKind; appSessionId?: string })
   | (McpRequest & { type: 'mcp.add'; server: McpServerInput })
   /** Connects a service. It answers once the user has signed in, or with why they did not. */
   | (McpRequest & { type: 'mcp.add'; connector: ConnectorInput })

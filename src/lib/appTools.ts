@@ -1,6 +1,12 @@
-import type { SkillInfo } from '@droidex/protocol';
+import {
+  CONNECTOR_PRESETS,
+  connectorServerName,
+  type McpServerInfo,
+  type SkillInfo,
+} from '@droidex/protocol';
 
 const SCHEME = 'droidex://';
+const CONNECTOR_SCHEME = `${SCHEME}connector/`;
 
 function appTool(name: string, description: string): SkillInfo {
   return {
@@ -28,13 +34,47 @@ export function isAppTool(row: SkillInfo): boolean {
   return row.filePath.startsWith(SCHEME);
 }
 
+export const connectorPreset = (serverName: string) =>
+  CONNECTOR_PRESETS.find(({ id }) => connectorServerName(id) === serverName);
+
+/** Whose icon a connector has. A preset's MCP address is not where its icon is. */
+export const connectorHost = ({ name, host }: Pick<McpServerInfo, 'name' | 'host'>) =>
+  connectorPreset(name)?.host ?? host;
+
+/** A service the user connected, tagged in a prompt the way DROIDEX's own tools are. */
+export function connectorTag({
+  name: serverName,
+  label,
+  host,
+}: Pick<McpServerInfo, 'name' | 'label' | 'host'>): SkillInfo {
+  const name = plainName(label ?? '') || serverName;
+  const iconHost = connectorHost({ name: serverName, host });
+  return {
+    ...appTool(name, 'Use this connected service'),
+    displayName: name,
+    filePath: `${CONNECTOR_SCHEME}${serverName}`,
+    ...(iconHost ? { icon: { host: iconHost } } : {}),
+  };
+}
+
+/** The MCP server a connector's tag stands for. */
+export function taggedConnector({ filePath }: SkillInfo): string | null {
+  return filePath.startsWith(CONNECTOR_SCHEME) ? filePath.slice(CONNECTOR_SCHEME.length) : null;
+}
+
+const plainName = (label: string) => label.replace(/["'`@\s]+/g, ' ').trim();
+
 // What a tag tells the agent. It names the MCP server because a model that has
 // not loaded the tools knows them by nothing else. It stays free of quotes, `@`
 // and line breaks, which would stop the sidecar from reading an app permission
 // in the same message.
-function requestFor(name: string): string {
-  return `Use the DROIDEX ${name} tools (droidex-${name.toLowerCase()}) for this.`;
+function requestFor(row: SkillInfo): string {
+  const connector = taggedConnector(row);
+  return connector === null
+    ? `Use the DROIDEX ${row.name} tools (droidex-${row.name.toLowerCase()}) for this.`
+    : `Use the connected ${row.name} tools (${connector}) for this.`;
 }
+const CONNECTOR_REQUEST = /^Use the connected (.+?) tools \((droidex-[a-z0-9-]+)\) for this\.\s*/;
 
 // A harness reads a command only at the start of a prompt, so a request follows it.
 function splitCommand(text: string): [command: string, rest: string] {
@@ -44,9 +84,8 @@ function splitCommand(text: string): [command: string, rest: string] {
 
 /** Writes the tagged tools into the prompt, for any harness to read. */
 export function promptTextWithTools(text: string, rows: SkillInfo[]): string {
-  const requests = APP_TOOLS.filter(({ filePath }) =>
-    rows.some((row) => row.filePath === filePath),
-  ).map(({ name }) => requestFor(name));
+  const own = APP_TOOLS.filter(({ filePath }) => rows.some((row) => row.filePath === filePath));
+  const requests = [...own, ...rows.filter((row) => taggedConnector(row) !== null)].map(requestFor);
   if (requests.length === 0) return text;
   const [command, rest] = splitCommand(text);
   return [command.trim(), ...requests, rest].filter(Boolean).join(' ');
@@ -56,11 +95,15 @@ export function promptTextWithTools(text: string, rows: SkillInfo[]): string {
 export function promptTools(text: string): { text: string; tools: SkillInfo[] } {
   const [command, words] = splitCommand(text);
   let rest = words;
-  const tools = APP_TOOLS.filter(({ name }) => {
-    const request = requestFor(name);
+  const tools = APP_TOOLS.filter((tool) => {
+    const request = requestFor(tool);
     if (!rest.startsWith(request)) return false;
     rest = rest.slice(request.length).trimStart();
     return true;
   });
+  for (let tag = CONNECTOR_REQUEST.exec(rest); tag; tag = CONNECTOR_REQUEST.exec(rest)) {
+    tools.push(connectorTag({ label: tag[1], name: tag[2] }));
+    rest = rest.slice(tag[0].length);
+  }
   return { text: tools.length > 0 ? command + rest : text, tools };
 }

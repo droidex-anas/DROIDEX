@@ -44,6 +44,7 @@ export default function AddPicker({
   commands,
   catalog,
   appTools,
+  connectors,
   onPickRow,
   close,
 }: {
@@ -55,6 +56,7 @@ export default function AddPicker({
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
   appTools: SkillInfo[];
+  connectors: SkillInfo[];
   onPickRow: (row: SkillInfo) => void;
   close: () => void;
 }) {
@@ -100,10 +102,16 @@ export default function AddPicker({
           ]
         : []),
     ];
-    return [{ label: 'Add', rows: actions }, ...catalogGroups(commands, catalog, onPickRow)];
+    return [
+      { label: 'Add', rows: actions },
+      { label: 'Connectors', rows: catalogRows(connectors, onPickRow) },
+      ...catalogGroups(commands, catalog, onPickRow),
+    ];
   }, [
     commands,
     catalog,
+    appTools,
+    connectors,
     onPickRow,
     visualizeSelected,
     specMode,

@@ -12,8 +12,9 @@ import {
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { SectionHeader } from '../../../components/ui/SectionHeader';
+import { connectorHost } from '../../../lib/appTools';
 import { McpServerRow, type McpServerActions } from '../McpServerRow';
-import { connectorHost, isPreset, serverLabel } from '../mcpServers';
+import { isPreset, serverLabel } from '../mcpServers';
 import { AnyAddressDialog } from './AnyAddressDialog';
 import { ConnectorMark } from './ConnectorMark';
 import { GmailSetupDialog } from './GmailSetupDialog';
@@ -62,7 +63,7 @@ export function ConnectorSection({
     },
   };
 
-  const row = (name: string, host: string, label: string, notConnected?: ReactNode) => {
+  const row = (name: string, host: string | undefined, label: string, notConnected?: ReactNode) => {
     const server = connectors.find((candidate) => candidate.name === name);
     // The dialog that started it says so itself.
     const isWaiting = requests.isWaiting(name) || server?.status === 'connecting';
@@ -193,7 +194,7 @@ function ConnectorRow({
   problem,
   action,
 }: {
-  host: string;
+  host: string | undefined;
   label: string;
   about: string;
   /** Why it could not be connected, in place of what it is for. */

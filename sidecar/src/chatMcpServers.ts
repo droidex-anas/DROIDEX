@@ -66,6 +66,8 @@ export interface OpenChats {
   behind(): { chatsBehind: number; chatsPendingRestart: number };
   /** Has those chats reopen, with their history, on their next message. */
   restartBehind(): void;
+  /** The connectors an open chat has. Nothing for one whose next message opens it anew. */
+  connectorsOf(appSessionId: string): readonly string[] | undefined;
 }
 
 export function openChats(
@@ -91,6 +93,10 @@ export function openChats(
     },
     restartBehind: () => {
       for (const chat of chatsBehind()) chat.restartBeforeNextTurn = true;
+    },
+    connectorsOf: (appSessionId) => {
+      const chat = liveSessions().find(({ summary }) => summary.appSessionId === appSessionId);
+      return chat && !chat.restartBeforeNextTurn ? (chat.connectors?.names ?? []) : undefined;
     },
   };
 }

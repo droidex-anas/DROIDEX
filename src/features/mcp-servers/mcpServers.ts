@@ -1,6 +1,4 @@
 import {
-  CONNECTOR_PRESETS,
-  connectorServerName,
   PROVIDER_KINDS,
   type McpServerGroup,
   type McpServerInfo,
@@ -9,6 +7,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 
+import { connectorPreset } from '../../lib/appTools';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
 
 /** What DROIDEX's own servers are called on the page, and what they are for. */
@@ -25,14 +24,7 @@ export const OWN_SERVERS: Partial<Record<string, { label: string; about: string 
 
 export const isConnector = (server: McpServerInfo) => server.owner === 'connector';
 
-const presetOf = ({ name }: McpServerInfo) =>
-  CONNECTOR_PRESETS.find(({ id }) => connectorServerName(id) === name);
-
-export const isPreset = (server: McpServerInfo) => presetOf(server) !== undefined;
-
-/** Whose icon a connector has. A preset's MCP address is not where its icon is. */
-export const connectorHost = (server: McpServerInfo): string =>
-  presetOf(server)?.host ?? server.host ?? '';
+export const isPreset = ({ name }: McpServerInfo) => connectorPreset(name) !== undefined;
 
 export const isOwn = (server: McpServerInfo) => server.owner === 'droidex';
 

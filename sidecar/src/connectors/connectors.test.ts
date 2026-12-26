@@ -13,7 +13,7 @@ import { startFakeConnectorService } from '../testing/fakeConnectorService.js';
 import { createInteractionsHarness } from '../testing/sessionInteractionsSupport.js';
 import { toolGuide } from '../toolGuide.js';
 import { connectorInteractions } from './chatConnectors.js';
-import { withConnectors } from './connectorGateway.js';
+import { usableConnectors, withConnectors } from './connectorGateway.js';
 import { CONNECTOR_CONFIRMATION } from './connectorPolicy.js';
 import { Connectors } from './Connectors.js';
 import { secureFetch } from './connectorSignIn.js';
@@ -175,6 +175,7 @@ test('a service that is down or signed out never stops a chat, which says what i
   const signedOut = await open();
   assert.deepEqual(signedOut.configs, []);
   assert.deepEqual(signedOut.connectors?.missing, ['Pages']);
+  assert.deepEqual(await usableConnectors('claude', undefined, connectors), []);
 
   await connectors.signIn(SERVER, (url) => void fetch(url).then((response) => response.text()));
   await service.close();
@@ -196,7 +197,7 @@ test('a service that is down or signed out never stops a chat, which says what i
 });
 
 test('switching a connector off takes it out of new chats, their guide and the calls of open ones', async (t) => {
-  const { service, emitted, open, nextCard } = await connected(t);
+  const { service, connectors, emitted, open, nextCard } = await connected(t);
   const onCodex = await open('codex');
   assert.deepEqual(
     onCodex.inAppServers?.map(({ name }) => name),
@@ -220,6 +221,13 @@ test('switching a connector off takes it out of new chats, their guide and the c
   assert.match((await call('list_pages')).text, /switched Pages off/);
   assert.deepEqual(service.seen.calls, []);
   assert.equal((await open('droid')).configs.length, 1);
+  // The composer offers what the chat has: this one had it, and one opened before it does not.
+  assert.deepEqual(await usableConnectors('claude', [SERVER], connectors), []);
+  assert.deepEqual(await usableConnectors('droid', [], connectors), []);
+  assert.deepEqual(
+    (await usableConnectors('droid', undefined, connectors)).map(({ name }) => name),
+    [SERVER],
+  );
 });
 
 test('a chat asks once a tool stops being read-only, and a cancelled call is never sent late', async (t) => {

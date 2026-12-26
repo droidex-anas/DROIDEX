@@ -21,9 +21,9 @@ import { Collapse } from '../../components/ui/Collapse';
 import { cn } from '../../components/ui/cn';
 import { RowCaret } from '../../components/ui/Row';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
+import { connectorHost } from '../../lib/appTools';
 import { ConnectorMark } from './connectors/ConnectorMark';
 import {
-  connectorHost,
   everywhere,
   isConnector,
   isOwn,

@@ -143,6 +143,18 @@ export const switchMcpServers = (
 ) => {
   bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
 };
+export const listChatConnectors = (
+  requestId: string,
+  connectorsFor: ProviderKind,
+  appSessionId: string | null,
+) => {
+  bridge.send({
+    type: 'mcp.list',
+    requestId,
+    connectorsFor,
+    ...(appSessionId ? { appSessionId } : {}),
+  });
+};
 /** Every skill the harnesses can load, where `listSkills` is a composer's own harness. */
 export const listEverySkill = (requestId: string, cwd?: string) => {
   bridge.send({ type: 'mcp.list', requestId, skills: true, ...(cwd ? { cwd } : {}) });
