@@ -349,7 +349,6 @@ interface ScreenTurn {
 }
 
 interface FeedRelations {
-  cardResultIds: Set<string>;
   imageResults: Map<string, TranscriptEvent>;
   callOfResult: Map<TranscriptEvent, TranscriptEvent>;
   resultOfCall: Map<TranscriptEvent, TranscriptEvent>;
@@ -471,7 +470,6 @@ function indexFeedRelations(
   const isCardResult = (event: TranscriptEvent) =>
     event.kind === 'tool_result' && cardResultIds.has(callKey(event) ?? '');
   return {
-    cardResultIds,
     ...indexCallResults(events, imageResultIds),
     screenTurns: indexScreenTurns(events),
     isSubagentPoll,
