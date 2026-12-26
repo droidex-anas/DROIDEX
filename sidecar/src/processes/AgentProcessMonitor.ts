@@ -90,6 +90,12 @@ function dedupeByPid(rows: readonly ProcessRecord[]): ProcessRecord[] {
   return out;
 }
 
+/** A session's daemon-managed processes, and the root each came from. */
+interface ManagedTree {
+  rows: ProcessRecord[];
+  rootByPid: Map<number, { pid: number; root: ManagedRoot }>;
+}
+
 export class AgentProcessMonitor {
   private readonly checkoutClaims = new ProcessCheckoutClaims();
   private readonly roots = new Map<number, TrackedRoot>();
@@ -103,10 +109,7 @@ export class AgentProcessMonitor {
   // OS-owned descendants only; daemon-managed roots and their subtrees stay in
   // managedDescendants so they never enter raw-PID cleanup or the crash journal.
   private readonly descendants = new Map<string, ProcessRecord[]>();
-  private readonly managedDescendants = new Map<
-    string,
-    { rows: ProcessRecord[]; rootByPid: Map<number, { pid: number; root: ManagedRoot }> }
-  >();
+  private readonly managedDescendants = new Map<string, ManagedTree>();
   // pid -> the first observed start time for it, held steady against `ps` jitter.
   private readonly startTimeByPid = new Map<number, number>();
   private ports = new Map<number, number[]>();
@@ -291,7 +294,8 @@ export class AgentProcessMonitor {
 
   // Safety checks bypass presentation age filters and the periodic scan.
   async hasOwnedProcesses(appSessionId: string): Promise<boolean> {
-    const found = (await this.inspectWork()).some((entry) => entry.appSessionId === appSessionId);
+    const { work } = await this.inspectWorkSnapshot();
+    const found = work.some((entry) => entry.appSessionId === appSessionId);
     if (found) this.noteActivity();
     return found;
   }
@@ -310,10 +314,6 @@ export class AgentProcessMonitor {
       current.work,
       current.table,
     );
-  }
-
-  private async inspectWork(): Promise<{ appSessionId: string; row: ProcessRecord }[]> {
-    return (await this.inspectWorkSnapshot()).work;
   }
 
   private async inspectWorkSnapshot(scanSystem = false): Promise<{
@@ -622,10 +622,7 @@ export class AgentProcessMonitor {
   // knows about but that has no live descendants this tick.
   private computeDescendants(table: ProcessRecord[]): {
     os: Map<string, ProcessRecord[]>;
-    managed: Map<
-      string,
-      { rows: ProcessRecord[]; rootByPid: Map<number, { pid: number; root: ManagedRoot }> }
-    >;
+    managed: Map<string, ManagedTree>;
     sawNew: boolean;
   } {
     const bySession = new Map<string, number[]>();
@@ -637,10 +634,7 @@ export class AgentProcessMonitor {
     let sawNew = false;
     const byPid = new Map(table.map((row) => [row.pid, row]));
     const os = new Map<string, ProcessRecord[]>();
-    const managed = new Map<
-      string,
-      { rows: ProcessRecord[]; rootByPid: Map<number, { pid: number; root: ManagedRoot }> }
-    >();
+    const managed = new Map<string, ManagedTree>();
     for (const [appSessionId, rootPids] of bySession) {
       const verifiedRoots = rootPids.flatMap((pid) => {
         const root = this.roots.get(pid);
