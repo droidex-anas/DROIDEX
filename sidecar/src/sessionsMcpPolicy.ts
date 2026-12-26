@@ -120,10 +120,10 @@ export function shouldAutoApproveSessionsTool(
     return (
       !unattended &&
       !!sessionId &&
-      (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high')
+      (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high' || autonomy === 'bypass')
     );
   }
-  return !unattended && autonomy === 'high';
+  return !unattended && (autonomy === 'high' || autonomy === 'bypass');
 }
 
 /**

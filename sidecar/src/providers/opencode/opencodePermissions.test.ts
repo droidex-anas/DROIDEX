@@ -321,6 +321,79 @@ test('patch deletions require a decision at medium and off, unlike ordinary medi
   });
 });
 
+test('OpenCode bypass auto-approves patch deletions and other tools while keeping mode switches and rejections', async () => {
+  let asked = 0;
+  const run = (
+    kind: 'edit' | 'execute' | 'switch_mode' | 'other',
+    name: string,
+    interactionMode: 'auto' | 'spec' = 'auto',
+    rawInput: Record<string, unknown> = {},
+  ) =>
+    openCodePermission(
+      'app',
+      {
+        sessionId: 'session',
+        toolCall: { toolCallId: `${kind}-${name}`, name, kind, rawInput },
+        options: [
+          { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
+          { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+        ],
+      },
+      interactions({
+        requestApproval: () => {
+          asked += 1;
+          return Promise.resolve('refuse');
+        },
+      }),
+      new AbortController().signal,
+      { autonomy: 'bypass', interactionMode },
+    );
+
+  const allowed = { outcome: { outcome: 'selected', optionId: 'once' } };
+  const rejected = { outcome: { outcome: 'selected', optionId: 'reject' } };
+  assert.deepEqual(
+    await run('edit', 'apply_patch', 'auto', { files: [{ type: 'delete', path: 'old.ts' }] }),
+    allowed,
+  );
+  assert.deepEqual(await run('other', 'external_tool', 'auto'), allowed);
+  assert.deepEqual(await run('other', 'task', 'auto'), rejected);
+  assert.deepEqual(await run('execute', 'Bash', 'spec'), rejected);
+  assert.equal(asked, 0);
+
+  // Mode switches still ask under bypass.
+  assert.deepEqual(await run('switch_mode', 'SwitchMode', 'auto'), rejected);
+  assert.equal(asked, 1);
+
+  // Owned DROIDEX MCP tools still flow through shared policy review under bypass.
+  const ownedAliases = new Map([['droidex-automations-aa00', 'droidex-automations']]);
+  const ownedResult = await openCodePermission(
+    'app',
+    {
+      sessionId: 'session',
+      toolCall: {
+        toolCallId: 'owned-mcp',
+        name: 'droidex-automations-aa00_automation_delete',
+        kind: 'other',
+        rawInput: { id: 'auto-1' },
+      },
+      options: [
+        { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
+        { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+      ],
+    },
+    interactions({
+      requestApproval: () => {
+        asked += 1;
+        return Promise.resolve('refuse');
+      },
+    }),
+    new AbortController().signal,
+    { autonomy: 'bypass', interactionMode: 'auto', ownedServerAliases: ownedAliases },
+  );
+  assert.deepEqual(ownedResult, rejected);
+  assert.equal(asked, 2);
+});
+
 test('openCodePermission exposes only session-aliased owned MCP tools to the shared policy', async () => {
   const aliases = new Map([
     ['droidex-canvas-aa00aa00aa00', 'droidex-canvas'],

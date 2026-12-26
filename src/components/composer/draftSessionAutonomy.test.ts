@@ -3,10 +3,14 @@ import test from 'node:test';
 
 import { draftSessionAutonomy } from './draftSessionAutonomy';
 
-test('design drafts start at full autonomy by default', () => {
+test('design drafts start at full autonomy by default and preserve bypass', () => {
   assert.equal(
     draftSessionAutonomy({ design: true, override: null, appDefault: 'medium' }),
     'high',
+  );
+  assert.equal(
+    draftSessionAutonomy({ design: true, override: null, appDefault: 'bypass' }),
+    'bypass',
   );
 });
 

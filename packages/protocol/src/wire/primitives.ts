@@ -23,7 +23,7 @@ export const computerUseAppSchema = z.object({
   level: z.enum(COMPUTER_USE_LEVELS),
 });
 
-export const autonomySchema = z.enum(['off', 'low', 'medium', 'high']);
+export const autonomySchema = z.enum(['off', 'low', 'medium', 'high', 'bypass']);
 export const reasoningEffortSchema = z.enum([
   'off',
   'none',

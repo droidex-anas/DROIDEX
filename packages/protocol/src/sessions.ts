@@ -37,9 +37,11 @@ export type SessionInteractionMode = 'auto' | 'spec' | 'agi';
 export type ResponseFormat = 'app-create';
 
 // Product permissions, independent of interactionMode: off = Supervised,
-// low = Auto-accept edits, medium = Auto, high = Full access. Provider safety
-// rules still apply; Codex changes take effect on the next turn.
-export type Autonomy = 'off' | 'low' | 'medium' | 'high';
+// low = Auto-accept edits, medium = Auto, high = Full access,
+// bypass = Bypass permissions. Provider safety rules still apply at high;
+// bypass maps to each harness's bypass-permission behavior; Codex changes take
+// effect on the next turn.
+export type Autonomy = 'off' | 'low' | 'medium' | 'high' | 'bypass';
 
 export type ReasoningEffort =
   | 'off'

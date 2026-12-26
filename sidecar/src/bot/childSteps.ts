@@ -72,7 +72,7 @@ export function allowedMerges(
 ): PullRequestMerge[] | undefined {
   if (autonomy === 'off' || watchesCi(approval)) return;
   const merges = botMerges(approval, own);
-  if (!merges || autonomy === 'high') return merges;
+  if (!merges || autonomy === 'high' || autonomy === 'bypass') return merges;
   const folders = ownFolders(own).map(canonicalPath);
   const isAllowed = gatePrompts(approval).every(({ toolKind, filePaths = [], cwd }) => {
     if (toolKind !== 'edit' && toolKind !== 'delete') return autonomy === 'medium';

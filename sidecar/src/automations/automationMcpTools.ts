@@ -227,7 +227,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
         timezone: sharedInput.timezone,
         modelId: z.string().min(1).nullable().optional(),
         reasoningEffort: reasoningSchema.nullable().optional(),
-        autonomy: z.enum(['off', 'low', 'medium', 'high']).optional(),
+        autonomy: autonomySchema.optional(),
       },
       safeTool(async ({ id, ...patch }: { id: string } & AutomationPatch) => {
         const automation = await getAutomationManager().update(id, patch, options.forBot);

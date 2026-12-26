@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { AUTONOMY_LABELS } from '../../lib/autonomy';
 import { toast } from '../../lib/toast';
+import { BypassConfirmDialog } from '../../components/AutonomySelector';
 import { Button } from '../../components/ui/Button';
 import type { TranscriptEvent, AutomationSchedule } from '@droidex/protocol';
 import {
@@ -54,6 +55,10 @@ export function AutomationProposalCard({
   const models = useStoreSelector((state) => state.models);
   const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
   const [confirming, setConfirming] = useState(false);
+  const [confirmBypassIntent, setConfirmBypassIntent] = useState<
+    { kind: 'select' } | { kind: 'submit'; proposalId: string } | null
+  >(null);
+  const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
   // Local edits stay on the card until confirm; the server proposal only
   // changes through confirmAutomationProposal, so there is one write path.
   const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
@@ -63,6 +68,7 @@ export function AutomationProposalCard({
     () => findProposalForCall(snapshot.proposals, call, fallback, proposalId),
     [call, fallback, proposalId, snapshot.proposals],
   );
+  const bypassAcknowledged = acknowledgedBypassCallId === call.id;
   const draft = proposal?.draft ?? fallback;
   const workingDraft = overrides ?? draft;
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
@@ -136,8 +142,9 @@ export function AutomationProposalCard({
     updateDraft({ timezone, schedule: result.schedule });
   };
 
-  const confirm = async () => {
+  const runConfirm = async (expectedProposalId?: string) => {
     if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
+    if (expectedProposalId && proposal.id !== expectedProposalId) return;
     setConfirming(true);
     try {
       await confirmAutomationProposal(proposal.id, overrides ?? undefined);
@@ -148,6 +155,15 @@ export function AutomationProposalCard({
     } finally {
       setConfirming(false);
     }
+  };
+
+  const confirm = async () => {
+    if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
+    if (workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
+      setConfirmBypassIntent({ kind: 'submit', proposalId: proposal.id });
+      return;
+    }
+    await runConfirm();
   };
 
   const confirmDisabled =
@@ -210,7 +226,18 @@ export function AutomationProposalCard({
                   : (workingDraft.modelId ?? 'No model')
               }
             />
-            <ViewRow label="Autonomy" value={AUTONOMY_LABELS[workingDraft.autonomy]} />
+            <ViewRow
+              label="Autonomy"
+              value={
+                <span
+                  className={
+                    workingDraft.autonomy === 'bypass' ? 'font-medium text-danger' : undefined
+                  }
+                >
+                  {AUTONOMY_LABELS[workingDraft.autonomy]}
+                </span>
+              }
+            />
             <ViewRow
               label="Workspace"
               value={
@@ -279,10 +306,33 @@ export function AutomationProposalCard({
                 value={workingDraft.autonomy}
                 ariaLabel="Automation autonomy"
                 onChange={(value) => {
+                  if (value === 'bypass' && workingDraft.autonomy !== 'bypass') {
+                    setConfirmBypassIntent({ kind: 'select' });
+                    return;
+                  }
+                  if (value !== 'bypass') setAcknowledgedBypassCallId(null);
                   updateDraft({ autonomy: value });
                 }}
                 options={AUTOMATION_AUTONOMY_OPTIONS}
               />
+              {confirmBypassIntent !== null && (
+                <BypassConfirmDialog
+                  scope="automation"
+                  onCancel={() => {
+                    setConfirmBypassIntent(null);
+                  }}
+                  onConfirm={() => {
+                    const intent = confirmBypassIntent;
+                    setConfirmBypassIntent(null);
+                    setAcknowledgedBypassCallId(call.id);
+                    if (intent.kind === 'submit') {
+                      void runConfirm(intent.proposalId);
+                    } else {
+                      updateDraft({ autonomy: 'bypass' });
+                    }
+                  }}
+                />
+              )}
             </EditorRow>
             <EditorRow label="Workspace">
               <SelectMenu

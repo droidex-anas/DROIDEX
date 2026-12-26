@@ -1,4 +1,4 @@
-export type AutomationPermissionAutonomy = 'off' | 'low' | 'medium' | 'high';
+export type AutomationPermissionAutonomy = 'off' | 'low' | 'medium' | 'high' | 'bypass';
 
 /** The single MCP server name DROIDEX registers for automation tools. */
 export const AUTOMATION_MCP_SERVER_NAME = 'droidex-automations';
@@ -54,13 +54,20 @@ export function shouldAutoApproveAutomationTool(
   toolName: string,
   autonomy: AutomationPermissionAutonomy | undefined,
   unattended = false,
+  input?: unknown,
 ): boolean {
   if (!isAutomationServer(serverName)) return false;
   const tool = automationToolName(toolName, serverName);
   if (!tool) return false;
   if (ALWAYS_SAFE.has(tool)) return true;
   if (unattended) return false;
-  return autonomy === 'high' && HIGH_AUTONOMY_SAFE.has(tool);
+  if (
+    autonomy !== 'bypass' &&
+    recordValue(input)?.autonomy === 'bypass' &&
+    (tool === 'automation_create' || tool === 'automation_update')
+  )
+    return false;
+  return (autonomy === 'high' || autonomy === 'bypass') && HIGH_AUTONOMY_SAFE.has(tool);
 }
 
 export function isAutomationMutationTool(serverName: string, toolName: string): boolean {
@@ -76,7 +83,9 @@ interface McpToolTarget {
 }
 
 export function permissionTarget(target: McpToolTarget, input: unknown): McpToolTarget {
-  return target.toolName === 'pr_watch_set' || target.toolName === 'pr_watch_status'
+  return target.toolName === 'pr_watch_set' ||
+    target.toolName === 'pr_watch_status' ||
+    isAutomationMutationTool(target.serverName, target.toolName)
     ? { ...target, input }
     : target;
 }
