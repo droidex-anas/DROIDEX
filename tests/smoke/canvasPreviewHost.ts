@@ -97,7 +97,7 @@ export async function inspectGuest(
       const guest = webContents.fromId(id);
       if (!guest) throw new Error('Main does not know that guest');
       const chat = BrowserWindow.getAllWindows()[0].webContents;
-      // Electron 39 exposes this inspector without a public type declaration.
+      // Electron exposes this inspector without a public type declaration.
       const inspect: unknown = Reflect.get(guest, 'getLastWebPreferences');
       if (typeof inspect !== 'function') throw new Error('Missing guest preference inspector');
       const preferences: unknown = Reflect.apply(inspect, guest, []);

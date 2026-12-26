@@ -54,7 +54,7 @@ roadmap and the final call on what ships.
 
 ## Development setup
 
-You need **Node.js 22**, npm, and macOS. DROIDEX drives agent CLIs (Factory
+You need **Node.js 22**, npm, and macOS 13 or later. DROIDEX drives agent CLIs (Factory
 Droid, Claude Code, Codex) and can install the Factory Droid CLI for you during
 onboarding.
 

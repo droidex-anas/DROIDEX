@@ -22,7 +22,7 @@ const REDRAW_DELAY_MS = 150;
 const MAX_PAGE_PIXELS = 16_000_000;
 
 // The legacy build: the modern one calls Map.prototype.getOrInsertComputed,
-// which Electron 39's Chromium lacks, so every PDF failed to render.
+// which Safari has only since 26.2, and a phone shows PDFs here in its own browser.
 async function loadPdfjsImpl() {
   const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const workerModule = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&inline');
