@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { Laptop, Phone, Tablet, type IconComponent } from '@droidex/icons';
 import type { RemoteState } from '../../packages/remote/src/desktop';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
@@ -33,20 +33,18 @@ export function RemoteApprovalPanel() {
   const shown = request !== null && !isDismissed(request.id) ? request : null;
   const busyRef = useRef(false);
 
-  useEffect(() => {
-    if (!shown) busyRef.current = false;
-  }, [shown]);
-
   if (!shown) return null;
 
   const decide = async (approved: boolean) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
     const api = window.droidex;
-    if (!api) return;
-    const ok = await run(() => api.decideRemoteRequest(shown.id, approved));
-    busyRef.current = false;
-    if (!ok) toast.error('Could not send the decision. The request may have expired.');
+    if (!api || busyRef.current) return;
+    busyRef.current = true;
+    try {
+      const ok = await run(() => api.decideRemoteRequest(shown.id, approved));
+      if (!ok) toast.error('Could not send the decision. The request may have expired.');
+    } finally {
+      busyRef.current = false;
+    }
   };
 
   const close = () => {
