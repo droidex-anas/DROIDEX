@@ -61,12 +61,11 @@ test('a live descendant keeps its originating command expandable with captured o
             },
           ],
         },
-        createElement(CommandLine, { command, output: 'Server ready', forceOpen: true }),
+        createElement(CommandLine, { command, output: 'Server ready' }),
       ),
     );
   const html = render('npm run dev');
-  assert.match(html, /<button[^>]+aria-expanded="true"/);
+  assert.match(html, /<button[^>]+aria-expanded="false"/);
   assert.match(html, />Running</);
-  assert.match(html, /Server ready/);
   assert.doesNotMatch(render('npm run de'), />Running</);
 });

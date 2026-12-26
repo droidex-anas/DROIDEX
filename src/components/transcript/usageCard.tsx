@@ -12,12 +12,11 @@ import { formatResetTime } from '../../lib/usageLimit';
 import { ModelIcon } from '../ModelIcon';
 import { cn } from '../ui/cn';
 import { Meter, type MeterTone } from '../ui/Meter';
+import { fieldsOf, type Fields } from './toolValues';
 
 /* What `check_limits` answered, as the composer's usage meters: a block per
    harness or Droid login, a meter per window it reported. The figures are as
    of the call, so a window's pace is read at that moment. */
-
-type Fields = Record<string, unknown>;
 
 const HOUR_MS = 60 * 60_000;
 const WINDOW_MS: Record<UsageWindow, number | undefined> = {
@@ -29,10 +28,6 @@ const WINDOW_MS: Record<UsageWindow, number | undefined> = {
 
 const isWindow = (value: unknown): value is UsageWindow =>
   typeof value === 'string' && Object.hasOwn(WINDOW_MS, value);
-
-function fieldsOf(value: unknown): Fields {
-  return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
-}
 
 function epoch(value: unknown): number | undefined {
   const at = typeof value === 'string' ? Date.parse(value) : NaN;
