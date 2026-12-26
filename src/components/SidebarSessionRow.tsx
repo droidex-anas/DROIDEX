@@ -25,7 +25,12 @@ import { useViewportLayout } from '../hooks/useViewportLayout';
 import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
 import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
-import { ActivityStatusGlyph, ActivityToggleGlyph } from './ActivityStatusGlyph';
+import {
+  ActivityStatusGlyph,
+  ActivityToggleGlyph,
+  asksUser,
+  StateDot,
+} from './ActivityStatusGlyph';
 import { ActivityRowActions, ActivityRowChanges } from './SidebarActivityRow';
 import { TitleSweep } from './ui/TitleSweep';
 import { rowFill } from './ui/Row';
@@ -64,9 +69,6 @@ const MENU_ACTION = `${ROW_ACTION} pointer-events-auto can-hover:pointer-events-
 // The 24px hover target is centred on the glyph inside the row's 12px inset.
 export const hoverInset = 'calc(var(--size-icon-md) / 2)';
 
-// The agent asked for something, and the chat does not move until the user answers.
-const ASKING: ReadonlySet<ActivityStatus> = new Set(['approval', 'input', 'plan', 'reply']);
-
 // Hover-swapped slots hide while the row's own hover controls take their
 // place, and for good where nothing hovers and the "..." trigger rests there.
 export const HIDE_ON_HOVER =
@@ -88,18 +90,6 @@ function HarnessMark({
       className={`harness-mark flex w-icon-md shrink-0 justify-center text-muted ${className}`}
     >
       <ModelIcon provider={provider} size={14} />
-    </span>
-  );
-}
-
-// Yellow while the chat asks the user for something, blue for a reply they have not read.
-function StateDot({ asking, className = '' }: { asking?: ActivityStatus; className?: string }) {
-  return (
-    <span className={`flex w-icon-md shrink-0 justify-center ${className}`}>
-      <span
-        {...(asking && { role: 'img', 'aria-label': ACTIVITY_LABELS[asking] })}
-        className={`size-1.5 rounded-full ${asking ? 'bg-asking' : 'bg-presence-blue'}`}
-      />
     </span>
   );
 }
@@ -283,20 +273,22 @@ export const SessionRow = memo(function SessionRow({
       className={twoLine ? '' : HIDE_ON_HOVER}
     />
   );
-  const asking = ASKING.has(activityStatus) ? activityStatus : undefined;
   // What is new takes the last slot, on the side where Bot and the bell show theirs.
   // Only Activity reads replies for a question, so here such a reply is just unread.
-  const blocked = asking === 'reply' ? undefined : asking;
-  const trailingMark =
-    !inbox && !working && (blocked || unread) ? (
-      // Faded, not hidden, so a focused row still says what it asks for.
-      <StateDot
-        asking={blocked}
-        className="transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
-      />
-    ) : (
-      harnessMark
-    );
+  const blocked = asksUser(activityStatus) && activityStatus !== 'reply';
+  const isNew = !inbox && !working && (blocked || unread);
+  const trailingMark = isNew ? (
+    // Faded, not hidden, so a focused row still says what it asks for. On touch
+    // the "..." trigger rests in the last slot, so it stands before it, in place
+    // of the time.
+    <StateDot
+      asking={blocked}
+      label={blocked ? ACTIVITY_LABELS[activityStatus] : undefined}
+      className={`w-icon-md ${touch ? 'mr-6' : 'transition-opacity group-hover:opacity-0 group-focus-within:opacity-0'}`}
+    />
+  ) : (
+    harnessMark
+  );
   const accountMark = <AccountMark profile={session.droidProfile} />;
   const needsYouBadge = needsYouCount > 0 && (
     <CountBadge
@@ -415,7 +407,6 @@ export const SessionRow = memo(function SessionRow({
       if (working) return spinner;
       // The mark yields to the settle control on hover when the chat can be settled.
       const yields = onToggleSettled ? 'inbox-mark' : '';
-      if (asking) return <StateDot asking={asking} className={yields} />;
       return <ActivityStatusGlyph status={activityStatus} className={yields} />;
     }
     // List rows keep the slot for what the chat is. A working one spins there, and
@@ -585,9 +576,11 @@ export const SessionRow = memo(function SessionRow({
               </Suspense>
               <span className="ml-1 flex shrink-0 items-center gap-2">
                 {inbox && prIcon}
-                <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
-                  {timeLabel}
-                </span>
+                {!(touch && isNew) && (
+                  <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
+                    {timeLabel}
+                  </span>
+                )}
                 {trailingMark}
               </span>
             </>

@@ -73,6 +73,7 @@ export const meanings = {
   CircleAlert: 'A problem',
   CircleInfo: 'More information',
   CirclePause: 'Paused',
+  CircleX: 'Stopped before it was done',
   CirclePlay: 'Running',
   CircleUser: 'An account',
   AlertTriangle: 'A warning',

@@ -17,7 +17,7 @@ interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   ref?: Ref<HTMLSpanElement>;
   tone?: BadgeTone;
   /** A 12px icon, for the states people scan for. */
-  icon?: IconComponent;
+  icon?: IconComponent | undefined;
   /** Always a word: colour never carries the state alone. */
   children: ReactNode;
 }

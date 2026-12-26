@@ -9,7 +9,7 @@ import {
 import { shortModelName } from '../ModelIcon';
 import { ACCENTS, type Accent } from './accents';
 import { harnessOf, shareReached } from './accounts';
-import { holdsTurn, isOpen, type Doing } from './chat/doing';
+import { isOpen, type Doing } from './chat/doing';
 import { OWN_LOOK } from './ownLook';
 
 /** `profile.appearance` is a free string; the bot's look and the chat's accent are kept in it as JSON. */
@@ -64,7 +64,7 @@ export function moodOf(snapshot: BotSnapshot, doing: Doing | null, now = Date.no
   if (paused || !hasMet(snapshot)) return 'asleep';
   // A question can stay open for days, so what it is at right now shows over it.
   if (doing) return AT_IT[doing];
-  if (decisions.some((decision) => isOpen(decision) || holdsTurn(decision))) return 'needs_you';
+  if (decisions.some(isOpen)) return 'needs_you';
   if (home.busy) return 'thinking';
   if (now < gladUntil(snapshot)) return 'done';
   if (shareReached(snapshot)) return 'stuck';

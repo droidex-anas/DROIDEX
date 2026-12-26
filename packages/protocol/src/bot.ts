@@ -184,11 +184,13 @@ export const BOT_DECISION_RESULTS = [
   'merge-unconfirmed',
 ] as const;
 
+/** One that was closed is `finished` when it had handed in its work, and `stopped` when it had not. */
 export const BOT_CHILD_STATES = [
   'starting',
   'running',
   'waiting',
   'idle',
+  'finished',
   'stopped',
   'failed',
 ] as const;
