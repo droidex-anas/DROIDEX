@@ -1,10 +1,10 @@
 import type { NormalizedEvent } from '../../normalize.js';
-import type { ChildRole } from '@droidex/protocol';
+import { isRecord, type ChildRole } from '@droidex/protocol';
 import { isSettledChildStatus } from '../../childWaveWake.js';
 import { errMsg } from '../../errors.js';
 import type { ProviderChildSession, ProviderModelSettings } from '../session.js';
 import type { AppServerClient } from './appServer.js';
-import { CodexEventMapper, errorOf, isObject, turnOf } from './codexEvents.js';
+import { CodexEventMapper, errorOf, turnOf } from './codexEvents.js';
 import { threadItem, toolCall, type ThreadItem } from './codexItems.js';
 import type { CodexRateLimits } from './codexRateLimits.js';
 
@@ -89,7 +89,7 @@ export class CodexChildThreads {
   }
 
   started(params: unknown): NormalizedEvent[] {
-    if (!isObject(params) || !isObject(params.thread)) return [];
+    if (!isRecord(params) || !isRecord(params.thread)) return [];
     const parent = params.thread.parentThreadId;
     if (typeof parent !== 'string') return [];
     return this.threads.get(parent)?.mapper.childThreadStarted(params, parent) ?? [];
@@ -167,7 +167,7 @@ export class CodexChildThreads {
       });
       if (generation !== this.generation) return [];
       if (
-        !isObject(response) ||
+        !isRecord(response) ||
         !Array.isArray(response.data) ||
         (response.nextCursor !== null && typeof response.nextCursor !== 'string')
       )
@@ -175,7 +175,7 @@ export class CodexChildThreads {
       const turns: unknown[] = response.data;
       for (const value of turns) {
         const turn = turnOf({ turn: value }, this.usage);
-        if (!turn || !isObject(value) || !Array.isArray(value.items))
+        if (!turn || !isRecord(value) || !Array.isArray(value.items))
           throw new Error('Codex returned an invalid child history turn');
         thread.turnId = turn.status === 'inProgress' ? turn.id : undefined;
         mapper.beginTurn();
@@ -211,7 +211,7 @@ export class CodexChildThreads {
   }
 
   map(method: string, params: unknown): NormalizedEvent[] | undefined {
-    if (!isObject(params) || typeof params.threadId !== 'string') return undefined;
+    if (!isRecord(params) || typeof params.threadId !== 'string') return undefined;
     const threadId = params.threadId;
     const thread = this.threads.get(threadId);
     if (!thread) return undefined;
@@ -246,7 +246,7 @@ export class CodexChildThreads {
     mapper: CodexEventMapper,
   ): NormalizedEvent[] | undefined {
     let itemId = typeof params.itemId === 'string' ? params.itemId : undefined;
-    if (!itemId && isObject(params.item) && typeof params.item.id === 'string')
+    if (!itemId && isRecord(params.item) && typeof params.item.id === 'string')
       itemId = params.item.id;
     if (!itemId) return undefined;
     if (this.recoveredItems.get(threadId)?.has(itemId)) return [];

@@ -13,7 +13,7 @@ const USER_AGENT =
 // under the 1 MiB a design's source may hold.
 const MAX_FAMILY_BYTES = 180 * 1024;
 const MAX_FONT_BYTES = 540 * 1024;
-// figmaSchema's bound on a seed's font files.
+// The seed schema's bound on a seed's font files.
 const MAX_FONTS = 32;
 // Past this many families a frame is a type specimen; the rest fall back
 // without asking Google for them.

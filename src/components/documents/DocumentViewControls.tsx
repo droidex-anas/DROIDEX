@@ -3,16 +3,15 @@ import { Columns, List, Minus, Plus, Type } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Tooltip } from '../ui/Tooltip';
-import { cn } from '../ui/cn';
 import {
   DOC_FONT_LABEL,
   DOC_WIDTH_LABEL,
   type DocFontStyle,
   type DocPageWidth,
   type DocScale,
-  type MarkdownHeadingItem,
 } from './docPreferences';
 import { HeadingList } from './HeadingList';
+import type { MarkdownHeading } from '../../lib/markdownHeadings';
 
 interface DocumentViewControlsProps {
   scale: DocScale;
@@ -25,12 +24,9 @@ interface DocumentViewControlsProps {
   onResetZoom: () => void;
   onCycleWidth: () => void;
   onCycleFontStyle?: () => void;
-  headings?: readonly MarkdownHeadingItem[];
-  onSelectHeading?: (heading: MarkdownHeadingItem) => void;
-  showFontStyle?: boolean;
-  showOutline?: boolean;
+  headings?: readonly MarkdownHeading[];
+  onSelectHeading?: (heading: MarkdownHeading) => void;
   tooltipPlacement?: 'top' | 'bottom';
-  className?: string;
 }
 
 export function DocumentViewControls({
@@ -46,10 +42,7 @@ export function DocumentViewControls({
   onCycleFontStyle,
   headings = [],
   onSelectHeading,
-  showFontStyle = false,
-  showOutline = false,
   tooltipPlacement = 'bottom',
-  className,
 }: DocumentViewControlsProps) {
   const outlineBtnRef = useRef<HTMLButtonElement>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -57,8 +50,8 @@ export function DocumentViewControls({
   const scalePercent = `${String(Math.round(scale * 100))}%`;
 
   return (
-    <div className={cn('flex shrink-0 select-none items-center gap-1', className)}>
-      {showOutline && onSelectHeading && (
+    <div className="flex shrink-0 select-none items-center gap-1">
+      {onSelectHeading && (
         <>
           <Tooltip label="Document outline" placement={tooltipPlacement} disabled={outlineOpen}>
             <Button
@@ -151,7 +144,7 @@ export function DocumentViewControls({
         </Button>
       </Tooltip>
 
-      {showFontStyle && onCycleFontStyle && (
+      {onCycleFontStyle && (
         <Tooltip
           label={`Font: ${DOC_FONT_LABEL[fontStyle]} (click to cycle)`}
           placement={tooltipPlacement}

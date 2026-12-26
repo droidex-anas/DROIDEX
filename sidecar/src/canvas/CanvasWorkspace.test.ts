@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   canvasRoot,
-  deferred,
   holdManifestWrite,
   observedFileSystem,
   openWorkspace,
@@ -20,6 +19,7 @@ import {
   withFrame,
   writeInput,
 } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { CanvasFiles } from './canvasFiles.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
 import type { CreateFramesInput } from '@droidex/protocol';
@@ -118,7 +118,7 @@ test('linked profile roots refuse a second writer before sweeping or accepting s
   const temporary = join(root, canvasId, '.manifest-in-flight.tmp');
   await writeFile(temporary, 'the active writer owns this');
   hold.arm();
-  const arranging = workspace.arrange(scope, {
+  const arranging = workspace.frameEdits.arrange(scope, {
     mutationId: 'arrange-owner',
     frames: [
       { designId, expectedLayoutVersion: 0, rect: { x: 40, y: 0, width: 720, height: 720 } },
@@ -142,7 +142,7 @@ test('linked profile roots refuse a second writer before sweeping or accepting s
   const reopened = await reopenWorkspace(t, linked, deps);
   assert.equal(reopened.snapshot(canvasId).frames[0]?.layoutVersion, 1);
   await assert.rejects(
-    reopened.arrange(scope, {
+    reopened.frameEdits.arrange(scope, {
       mutationId: 'arrange-stale',
       frames: [
         { designId, expectedLayoutVersion: 0, rect: { x: 80, y: 0, width: 720, height: 720 } },
@@ -237,7 +237,7 @@ test('a layout change and a source write both land, and an arrange retry answers
   await staged.promise;
 
   const rect = { x: 900, y: 40, width: 720, height: 720 };
-  const change = await workspace.arrange(scope, {
+  const change = await workspace.frameEdits.arrange(scope, {
     mutationId: 'arrange-hey',
     frames: [{ designId, expectedLayoutVersion: 0, rect }],
   });
@@ -253,11 +253,11 @@ test('a layout change and a source write both land, and an arrange retry answers
   // A second arrange moves the frame on, so the retry below can only answer
   // the first layout from what that commit recorded.
   const movedAgain = { x: 60, y: 0, width: 720, height: 720 };
-  await workspace.arrange(scope, {
+  await workspace.frameEdits.arrange(scope, {
     mutationId: 'arrange-again',
     frames: [{ designId, expectedLayoutVersion: 1, rect: movedAgain }],
   });
-  const retried = await workspace.arrange(scope, {
+  const retried = await workspace.frameEdits.arrange(scope, {
     mutationId: 'arrange-hey',
     frames: [{ designId, expectedLayoutVersion: 0, rect }],
   });
@@ -269,7 +269,7 @@ test('a layout change and a source write both land, and an arrange retry answers
   // renderer discards a change older than its projection.
   assert.equal(retried.frames[0]?.revisionId, receipt.revisionId);
   await assert.rejects(
-    workspace.arrange(scope, {
+    workspace.frameEdits.arrange(scope, {
       mutationId: 'arrange-hey',
       frames: [{ designId, expectedLayoutVersion: 0, rect: { ...rect, x: 0 } }],
     }),
@@ -320,7 +320,7 @@ test('a mutation needs a live lease that names this canvas and this frame', asyn
   await assert.rejects(workspace.write(otherCanvas, writeInput('m1', designId, null, {})), {
     code: 'scope_expired',
   });
-  await assert.rejects(workspace.arrange(otherCanvas, { mutationId: 'm2', frames }), {
+  await assert.rejects(workspace.frameEdits.arrange(otherCanvas, { mutationId: 'm2', frames }), {
     code: 'scope_expired',
   });
 
@@ -655,9 +655,9 @@ test('a chat on a damaged canvas waits for recovery instead of getting another',
 
   // The canvas is attached on disk and unreadable here, so the chat keeps its
   // reservation: a retry must not bootstrap a second canvas to attach to.
-  const [damaged] = workspace.damagedCanvasIds();
+  const damaged = workspace.attachedCanvasId('app-1');
   assert.ok(damaged);
-  assert.equal(workspace.attachedCanvasId('app-1'), damaged);
+  assert.throws(() => workspace.snapshot(damaged), { code: 'storage_failed' });
   await assert.rejects(workspace.create(scope, input), { code: 'storage_failed' });
   await assert.rejects(workspace.create(scope, { ...input, mutationId: 'again' }), {
     code: 'storage_failed',
@@ -690,7 +690,7 @@ test('a canvas full of unsettled receipts refuses a mutation and keeps the old o
   // Every receipt belongs to a live lease, so the ledger refuses rather than
   // retiring one whose retry would then run a second time.
   await assert.rejects(
-    workspace.arrange(scope, {
+    workspace.frameEdits.arrange(scope, {
       mutationId: 'one-more',
       frames: [{ designId: design.designId, expectedLayoutVersion: 0, rect: design.rect }],
     }),

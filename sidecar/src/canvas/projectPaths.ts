@@ -4,10 +4,10 @@
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { canvasError, type CanvasCommandError } from './canvasError.js';
-
 import { MAX_PROJECT_PATH_LENGTH } from '@droidex/protocol';
-export { MAX_PROJECT_PATH_LENGTH };
+import { canvasError, type CanvasCommandError } from './canvasError.js';
+import { hasCode } from './fileSystem.js';
+
 const MAX_FILE_BYTES = 256 * 1024;
 
 /** The path in its normal form, or why it cannot name a file inside the folder. */
@@ -141,10 +141,6 @@ export async function makeFolderInside(
     if (!entry.isDirectory()) throw refusal(`${named} goes through a file, not a folder.`);
   }
   return folderInside(root, directory, named);
-}
-
-function hasCode(error: unknown, code: string): boolean {
-  return error instanceof Error && (error as NodeJS.ErrnoException).code === code;
 }
 
 /** The folder's real path, refused unless it is the project or inside it. */

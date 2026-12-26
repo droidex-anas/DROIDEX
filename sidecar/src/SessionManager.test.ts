@@ -25,7 +25,6 @@ import { writeProviderConversation } from './testing/historyCharacterizationSupp
 import {
   chatCommand,
   createSessionManagerTestContext,
-  deferred,
   errorEvents,
   historicalSummary,
   providerCloses,
@@ -34,6 +33,7 @@ import {
   type SessionCreateInput,
   type SessionManagerTestContext,
 } from './testing/sessionManagerTestContext.js';
+import { deferred } from './testing/deferred.js';
 
 // The facade suite covers only what the module suites cannot reach: command
 // validation and routing, how a create or resume is composed from the modules,

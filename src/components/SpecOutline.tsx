@@ -1,73 +1,25 @@
-import { useRef, useEffect, useMemo } from 'react';
+import { useRef, useEffect } from 'react';
 import { Search, X } from '@droidex/icons';
 import { isTranscriptFindShortcut } from '../lib/keyboardShortcuts';
+import type { MarkdownHeading } from '../lib/markdownHeadings';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { Row } from './ui/Row';
 
-export interface OutlineHeading {
-  level: number;
-  text: string;
-  id: string;
-  content: string;
-}
-
-// extractOutline only reads h1-h3. The wrapper indents deeper headings as
-// layout: level 1 sits at the content edge, each level a step further in.
-const INDENT_BY_LEVEL: Record<number, string> = { 1: '', 2: 'pl-3', 3: 'pl-6' };
-
-function extractOutline(markdown: string): OutlineHeading[] {
-  const headings: OutlineHeading[] = [];
-  const lines = markdown.split('\n');
-  let currentHeading: { level: number; text: string; id: string; lines: string[] } | null = null;
-
-  for (const line of lines) {
-    const match = /^(#{1,3})\s+(.+)$/.exec(line);
-    if (match) {
-      if (currentHeading) {
-        headings.push({
-          level: currentHeading.level,
-          text: currentHeading.text,
-          id: currentHeading.id,
-          content: currentHeading.lines.join('\n').trim().slice(0, 400),
-        });
-      }
-      const text = match[2].trim();
-      const id = text
-        .toLowerCase()
-        .replace(/[^\w\s-]/g, '')
-        .replace(/[\s_-]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-      currentHeading = { level: match[1].length, text, id, lines: [] };
-    } else if (currentHeading) {
-      currentHeading.lines.push(line);
-    }
-  }
-  if (currentHeading) {
-    headings.push({
-      level: currentHeading.level,
-      text: currentHeading.text,
-      id: currentHeading.id,
-      content: currentHeading.lines.join('\n').trim().slice(0, 400),
-    });
-  }
-  return headings;
-}
-
-export function useSpecOutline(markdown: string) {
-  return useMemo(() => extractOutline(markdown), [markdown]);
-}
+// The wrapper indents deeper headings as layout: level 1 sits at the content
+// edge, each level a step further in.
+const INDENT_BY_LEVEL = { 1: '', 2: 'pl-3', 3: 'pl-6' };
 
 export function SpecOutline({
   headings,
-  activeId,
+  activeLine,
   onSelect,
   searchQuery,
   onSearchChange,
 }: {
-  headings: OutlineHeading[];
-  activeId: string | null;
-  onSelect: (id: string) => void;
+  headings: MarkdownHeading[];
+  activeLine: number | null;
+  onSelect: (heading: MarkdownHeading) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
 }) {
@@ -153,12 +105,12 @@ export function SpecOutline({
           </div>
         ) : (
           filtered.map((h) => (
-            <div key={h.id} className={INDENT_BY_LEVEL[h.level]}>
+            <div key={h.line} className={INDENT_BY_LEVEL[h.level]}>
               <Row
                 label={highlight(h.text)}
-                active={activeId === h.id}
+                active={activeLine === h.line}
                 onClick={() => {
-                  onSelect(h.id);
+                  onSelect(h);
                 }}
               />
             </div>

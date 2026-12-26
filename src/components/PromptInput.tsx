@@ -191,7 +191,6 @@ const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPro
 const UsageTabs = lazy(() =>
   import('./composer/UsageTabs').then((m) => ({ default: m.UsageTabs })),
 );
-// The attachment viewer and its crop tool open only from a chip click.
 // The model pickers open on demand; hovering the chip starts the download so
 // the first open does not wait on it.
 const loadChatModelPopover = () => import('./ChatModelPopover');
@@ -489,6 +488,9 @@ export default function PromptInput({
   const runtimeReady = useRuntimeHealth().canRunAgents;
   const runtimeActionsBlocked = appUpdateInstalling || !runtimeReady;
   const turnStartingClientRef = useRef<string | null>(null);
+  // The chat the voice orb asked for. `registered` marks the point where the
+  // wait can be read from the store, which is what tells an abandoned create
+  // from one still being prepared.
   const voiceAwaiting = useRef<{ clientRef: string; registered: boolean } | null>(null);
   const state = useStoreSelector(
     (current) => ({
@@ -609,8 +611,7 @@ export default function PromptInput({
   // Scheduling lives in the draft's right-click menu; its popover opens from the
   // send button, where the prompt would otherwise go.
   const scheduleAnchorRef = useRef<HTMLDivElement>(null);
-  const [files, setFiles] = useState<string[]>([]);
-  const [filesCwd, setFilesCwd] = useState<string | null>(null);
+  const [listing, setListing] = useState<{ cwd: string; files: string[] } | null>(null);
   const canvasImages = useCanvasImageReferences(appSessionId);
   const clearCanvasImages = canvasImages.clear;
   const takeIntakeSeq = composerDraft.takeIntakeSeq;
@@ -838,14 +839,8 @@ export default function PromptInput({
     // This is only a final fallback for a command that never produces a live
     // or explicit failure event. Baseline preparation is intentionally outside
     // this window because large repositories can take longer than a minute.
-    turnStartingTimerRef.current = setTimeout(() => {
-      turnStartingTimerRef.current = null;
-      turnStartingTargetKeyRef.current = null;
-      turnStartingClientRef.current = null;
-      turnStartingPendingRegisteredRef.current = false;
-      setTurnStarting(false);
-    }, 60_000);
-  }, []);
+    turnStartingTimerRef.current = setTimeout(stopTurnStarting, 60_000);
+  }, [stopTurnStarting]);
 
   const cwd = activeSession?.cwd ?? state.draftChat?.cwd ?? null;
   const skillsProviderSessionId = activeSession?.providerSessionId ?? null;
@@ -1020,14 +1015,15 @@ export default function PromptInput({
             commands: slashCommands,
             catalog,
             appTools,
-            files,
+            files: listing?.cwd === cwd ? listing.files : [],
             frames: frameMentions.frames,
             components: componentMentions.components,
           })
         : EMPTY_COMPOSER_MENU,
     [
       trigger,
-      files,
+      listing,
+      cwd,
       catalog,
       appTools,
       slashCommands,
@@ -1054,21 +1050,19 @@ export default function PromptInput({
   const activeIndex = activeRow < 0 ? 0 : activeRow;
   const activeKey = menu.rows.length > 0 ? menuRowKey(menu.rows[activeIndex]) : null;
 
-  // Lazy-load files when an @-trigger is active and cwd changed.
+  // Each opening of the @ menu lists the folder again, so it offers the files an
+  // agent just wrote; typing in the open menu does not.
+  const fileTriggerStart = trigger?.kind === 'file' ? trigger.start : null;
   useEffect(() => {
-    if (trigger?.kind !== 'file' || !cwd) return;
-    if (filesCwd === cwd) return;
+    if (fileTriggerStart === null || !cwd) return;
     let cancelled = false;
-    void listFiles(cwd).then((list) => {
-      if (!cancelled) {
-        setFiles(list);
-        setFilesCwd(cwd);
-      }
+    void listFiles(cwd).then((files) => {
+      if (!cancelled) setListing({ cwd, files });
     });
     return () => {
       cancelled = true;
     };
-  }, [trigger, cwd, filesCwd]);
+  }, [fileTriggerStart, cwd]);
 
   // A new query is a new list; anything else leaves the highlight where it is.
   useEffect(() => {
@@ -1865,11 +1859,6 @@ export default function PromptInput({
   });
   const [takeoverOpen, setTakeoverOpen] = useState(false);
   const voiceSlotRef = useRef<HTMLDivElement>(null);
-  // A chat started by voice has no prompt to create it with, so the orb creates
-  // the chat first and opens the conversation once that chat, and no other,
-  // arrives. `registered` marks the point where the wait can be read from the
-  // store, which is what tells an abandoned create from one still being
-  // prepared.
   // The orb: talk to the chat that is open, or start one and talk to that. A
   // chat created this way opens with no prompt, so the first request is the
   // spoken one.
@@ -1879,6 +1868,10 @@ export default function PromptInput({
       return;
     }
     if (voiceAwaiting.current) return;
+    if (runtimeActionsBlocked) {
+      toast.error(resolveSendButtonTitle(appUpdateInstalling, runtimeReady));
+      return;
+    }
     const clientRef = newClientRef();
     voiceAwaiting.current = { clientRef, registered: false };
     const draftAtStart = store.getState().draftChat;
@@ -1927,11 +1920,13 @@ export default function PromptInput({
         ...compactionSettingsSnapshot(compactionSettingsInput),
       });
     })()
-      .catch(() => {
+      .catch((error: unknown) => {
         // The chat was never created, so nothing is being waited for and the
-        // orb works again. The failure itself is reported by the command that
-        // raised it.
+        // orb works again.
         voiceAwaiting.current = null;
+        const message = error instanceof Error ? error.message : 'Could not start the voice chat';
+        dispatch({ type: 'SESSION_CREATE_FAILED', clientRef, message });
+        toast.error(message);
       })
       .finally(() => {
         dispatch({ type: 'RELEASE_COMPOSE_ORIGIN', holdId: originHoldId });

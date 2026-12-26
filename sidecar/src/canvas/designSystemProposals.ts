@@ -24,6 +24,7 @@ import {
   saveDesignSystem,
   wasSavedBy,
   type DesignSystem,
+  parseJson,
 } from './designSystems.js';
 import {
   exists,
@@ -168,12 +169,4 @@ async function readStored(id: string): Promise<StoredProposal | null> {
   if (data?.system.id === id && data.system.version === data.baseVersion + 1) return data;
   console.warn(`The agent proposal for design system ${id} is damaged and was ignored.`);
   return null;
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }

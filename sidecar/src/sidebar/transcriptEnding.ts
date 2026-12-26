@@ -1,14 +1,5 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 
-/** The kinds a model produces while answering; the rest are the app talking. */
-const GENERATED = new Set<TranscriptEvent['kind']>([
-  'text',
-  'tool_call',
-  'tool_result',
-  'thinking',
-  'error',
-]);
-
 /** How a stored conversation ends: its last turn's final reply, and whether
     the newest message in it is that reply or a prompt. */
 export interface TranscriptEnding {
@@ -26,12 +17,11 @@ export function transcriptEnding(events: readonly TranscriptEvent[]): Transcript
     if (event.author === 'user') {
       reply = '';
       last = 'prompt';
-    } else if (GENERATED.has(event.kind)) {
-      if (event.kind === 'tool_call') reply = '';
-      if (event.kind === 'text') {
-        reply += event.text ?? '';
-        last = 'reply';
-      }
+    } else if (event.kind === 'tool_call') {
+      reply = '';
+    } else if (event.kind === 'text') {
+      reply += event.text ?? '';
+      last = 'reply';
     }
   }
   return { reply, ...(last ? { last } : {}) };

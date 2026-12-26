@@ -6,6 +6,8 @@ dist/
 release/
 .worktrees/
 reports/
+# Written by `npm run perf:compare`
+sidecar/src/perf/baselines/
 playwright-report/
 test-results/
 # Compiled by tools/run-tests.mjs

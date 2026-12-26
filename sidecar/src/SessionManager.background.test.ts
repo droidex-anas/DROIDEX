@@ -13,7 +13,6 @@ import { writeProviderConversation } from './testing/historyCharacterizationSupp
 import {
   chatCommand,
   createSessionManagerTestContext,
-  deferred,
   errorEvents,
   historicalSummary,
   pauseRetirementClose,
@@ -21,6 +20,7 @@ import {
   sessionUpdates,
   type SessionManagerTestContext,
 } from './testing/sessionManagerTestContext.js';
+import { deferred } from './testing/deferred.js';
 
 // Work the manager does without the user typing: scheduled automation
 // prompts, the session list it keeps current, and idle runtimes it releases.
