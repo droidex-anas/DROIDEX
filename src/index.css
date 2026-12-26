@@ -724,7 +724,6 @@
     .agent-cursor-press::before,
     .agent-cursor-press::after,
     .agent-cursor-outline {
-      transition: none;
       animation: none;
     }
   }
@@ -771,13 +770,6 @@
     transition-property: width, height, margin, padding, opacity, background-color;
     transition-duration: var(--duration-fast);
     transition-timing-function: var(--ease-smooth-out);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .screen-card-header,
-    .screen-card-heading,
-    .screen-card-screen {
-      transition: none;
-    }
   }
   /* A thumbnail is too small to read a name on. */
   .screen-card[data-size='small'] {
@@ -1001,12 +993,6 @@
       bottom 240ms var(--ease-smooth-out);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .toast-stack {
-      transition: none;
-    }
-  }
-
   /* One-shot entrance motion for newly appended chat rows. Keeping this in CSS
      avoids a Framer Motion component and animation state for every old row. */
   @keyframes feed-row-enter {
@@ -1143,15 +1129,10 @@
     .text-swap-enter,
     .prompt-enter,
     .cue-enter,
+    .droid-rise,
     .md-typing .md-shell::after,
     .md-typing .md-shell *::after {
       animation: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .droid-rise {
-      animation: none !important;
     }
   }
 
@@ -1888,11 +1869,6 @@
   }
   .expand-rows[data-open] {
     grid-template-rows: 1fr;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .expand-rows {
-      transition: none;
-    }
   }
 
   /* Remote art: dashes travelling along the encrypted link while it carries. */
