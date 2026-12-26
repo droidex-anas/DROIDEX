@@ -574,6 +574,12 @@ export default function App() {
         });
         return;
       }
+      if (tool === 'document' && sourceAppSessionId) {
+        void import('./features/library/openNewDoc').then(({ openNewDoc }) =>
+          openNewDoc(dispatch, sourceAppSessionId, workingDirectory),
+        );
+        return;
+      }
       dispatch({
         type: 'OPEN_UTILITY_TOOL',
         tool,

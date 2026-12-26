@@ -1,5 +1,12 @@
 import { useMemo, type ComponentType } from 'react';
-import { Download, GitPullRequest, Settings, SquarePen, SquareTerminal } from '@droidex/icons';
+import {
+  Download,
+  FileText,
+  GitPullRequest,
+  Settings,
+  SquarePen,
+  SquareTerminal,
+} from '@droidex/icons';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { activeProduct } from '../features/tabs/tabStrip';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
@@ -41,6 +48,13 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
         shortcut: formatChord('Ctrl+`'),
         run: () => {
           onOpenTool('terminal');
+        },
+      });
+      commands.push({
+        label: 'New Doc',
+        icon: FileText,
+        run: () => {
+          onOpenTool('document');
         },
       });
     }

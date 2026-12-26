@@ -8,7 +8,7 @@ import { StatusText } from '../ui/StatusText';
 import { docImages } from './docImages';
 import { DocOutline } from './DocOutline';
 import { DOC_FONT_CLASS, DOC_WIDTH_CLASS, useDocPreferences } from './docPreferences';
-import { useDocState, type DocCopy, type DocSession } from './docSession';
+import { namedAs, useDocState, type DocCopy, type DocSession } from './docSession';
 import { DocSelectionBar, DocToolbar } from './DocToolbar';
 import { selectionTip } from './selectionTip';
 
@@ -51,6 +51,7 @@ export function DocPage({
   const [showsTheirs, setShowsTheirs] = useState(false);
   const theirs = showsTheirs ? doc.theirs : null;
   const other = theirs ?? earlier;
+  const isBlank = doc.editable && !doc.text && doc.title === namedAs('');
 
   return (
     <div
@@ -132,6 +133,11 @@ export function DocPage({
                 placeholder="Title"
                 maxLength={160}
                 readOnly={!doc.editable}
+                // A doc just made is named first.
+                autoFocus={isBlank}
+                onFocus={(event) => {
+                  if (isBlank) event.target.select();
+                }}
                 onChange={(event) => {
                   session.edit({ title: event.target.value });
                 }}

@@ -36,3 +36,14 @@ export function comparablePath(path: string): string {
     (typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod|windows/i.test(navigator.userAgent));
   return caseInsensitive ? normalized.toLocaleLowerCase('en-US') : normalized;
 }
+
+/** Whether `path` is the folder `root` or something in it. */
+export function isPathInside(
+  root: string | null | undefined,
+  path: string | null | undefined,
+): boolean {
+  if (!root || !path) return false;
+  const base = comparablePath(root);
+  const target = comparablePath(path);
+  return target === base || target.startsWith(`${base}/`);
+}
