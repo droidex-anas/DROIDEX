@@ -22,13 +22,24 @@ import type {
 import type { AutomationStore } from './types.js';
 
 const STORE_VERSION = 1;
+const BYPASS_STORE_VERSION = 2;
+
+export function automationStoreVersion(
+  store: Pick<AutomationStore, 'automations' | 'runs' | 'proposals'>,
+): 1 | 2 {
+  const usesBypass =
+    store.automations.some((automation) => automation.autonomy === 'bypass') ||
+    store.runs.some((run) => run.automation.autonomy === 'bypass') ||
+    store.proposals.some((proposal) => proposal.draft.autonomy === 'bypass');
+  return usesBypass ? BYPASS_STORE_VERSION : STORE_VERSION;
+}
 
 export function parseAutomationStore(value: unknown, now: number): AutomationStore {
   const raw = objectValue(value);
   if (!raw) throw new Error('The automations store is not an object.');
-  if (raw.version !== STORE_VERSION) {
+  if (raw.version !== STORE_VERSION && raw.version !== BYPASS_STORE_VERSION) {
     throw new Error(
-      `Unsupported automations store version ${JSON.stringify(raw.version)}; DROIDEX writes version ${String(STORE_VERSION)}.`,
+      `Unsupported automations store version ${JSON.stringify(raw.version)}; DROIDEX supports versions ${String(STORE_VERSION)} and ${String(BYPASS_STORE_VERSION)}.`,
     );
   }
   if (
@@ -60,7 +71,7 @@ export function parseAutomationStore(value: unknown, now: number): AutomationSto
     .map((candidate) => parseProposal(candidate, automationIds, now))
     .filter((candidate): candidate is AutomationProposal => candidate !== null);
   return {
-    version: STORE_VERSION,
+    version: automationStoreVersion({ automations, runs, proposals }),
     permissionSemanticsRevision: PERMISSION_SEMANTICS_REVISION,
     automations,
     runs,

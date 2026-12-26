@@ -26,6 +26,7 @@ export const AUTOMATION_AUTONOMY_OPTIONS = AUTONOMY_LEVELS.map((level) => ({
   value: level,
   label: AUTONOMY_LABELS[level],
   detail: AUTONOMY_DESCRIPTIONS[level],
+  danger: level === 'bypass',
 }));
 
 export const REPEAT_OPTIONS = [

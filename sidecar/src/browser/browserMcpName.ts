@@ -14,5 +14,5 @@ export function shouldAutoApproveBrowserTool(
   autonomy: string,
 ): boolean {
   if (normalizeMcpServerName(serverName) !== BROWSER_MCP_SERVER_NAME) return false;
-  return autonomy === 'high' || toolName === FILL_LOGIN_TOOL;
+  return autonomy === 'high' || autonomy === 'bypass' || toolName === FILL_LOGIN_TOOL;
 }

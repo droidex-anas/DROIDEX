@@ -1,7 +1,7 @@
 import { PERMISSION_SEMANTICS_REVISION } from '../permissionSemantics.js';
 import { errMsg } from '../errors.js';
 
-import { parseAutomationStore } from './automationStoreParsing.js';
+import { automationStoreVersion, parseAutomationStore } from './automationStoreParsing.js';
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { AutomationRun, AutomationRunStatus, AutomationSnapshot } from '@droidex/protocol';
@@ -29,6 +29,7 @@ export function emptyAutomationStore(): AutomationStore {
 
 /** Puts a snapshot taken before a mutation back onto the live store object. */
 export function restoreAutomationStore(store: AutomationStore, snapshot: AutomationStore): void {
+  store.version = snapshot.version;
   store.automations = snapshot.automations;
   store.runs = snapshot.runs;
   store.proposals = snapshot.proposals;
@@ -85,6 +86,7 @@ export class AutomationStoreFile {
 
   /** Coalesce writes not yet started; a failed write never poisons the queue. */
   write(store: AutomationStore): Promise<void> {
+    store.version = automationStoreVersion(store);
     this.pendingPayload = `${JSON.stringify(store)}\n`;
     if (this.pendingWrite) return this.pendingWrite;
     const write = this.tail.then(() => {

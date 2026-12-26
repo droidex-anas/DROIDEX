@@ -13,7 +13,7 @@ import { readFactoryDefaults } from '../history.js';
 import { harnessNames } from '../providers/providerKind.js';
 import type { ChatStartInput } from './sessionStartTool.js';
 
-export const AUTONOMY_ORDER: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
+export const AUTONOMY_ORDER: readonly Autonomy[] = ['off', 'low', 'medium', 'high', 'bypass'];
 
 function resolveProfile(provider: ProviderKind, profile: string) {
   if (provider !== 'droid') throw new Error('profile: only Droid has profiles.');

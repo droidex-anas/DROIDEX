@@ -597,11 +597,17 @@ export class CodexSession implements ProviderSession {
     )
       runningAutonomy = ceiling;
     const latest = this.permissions.latestAutonomy;
+    const runningPolicy =
+      runningAutonomy === undefined ? undefined : codexAutonomy(runningAutonomy, this.role);
+    const latestPolicy = codexAutonomy(latest, this.role);
     if (
       turnId === this.stoppedTurnId ||
       runningAutonomy === undefined ||
+      runningPolicy === undefined ||
       !isAutonomyHigher(runningAutonomy, latest) ||
-      codexAutonomy(runningAutonomy).approvalPolicy === 'untrusted'
+      runningPolicy.approvalPolicy === 'untrusted' ||
+      (runningPolicy.approvalPolicy === latestPolicy.approvalPolicy &&
+        runningPolicy.sandbox === latestPolicy.sandbox)
     )
       return;
     // Thread settings cannot revoke a turn whose tools bypass host callbacks.
@@ -1043,7 +1049,7 @@ export class CodexSession implements ProviderSession {
           return false;
         // A Bot session's escalations are decided, never accepted on its autonomy.
         if (isBotRole(this.role)) return false;
-        if (this.autonomy === 'high') return true;
+        if (this.autonomy === 'high' || this.autonomy === 'bypass') return true;
         // Auto still asks for command escalations; only verified workspace
         // edits can bypass an approval without Full access.
         return (

@@ -25,6 +25,7 @@ export function acpPermissionKind(
 }
 
 export function acpAutonomyAllows(kind: PermissionKind, autonomy: Autonomy): boolean {
+  if (autonomy === 'bypass') return kind !== 'spec';
   return (kind === 'edit' && autonomy !== 'off') || (kind === 'exec' && autonomy === 'high');
 }
 
