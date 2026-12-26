@@ -20,7 +20,7 @@ const NEXT_STEPS: Record<CanvasErrorCode, string> = {
   unsupported_import: 'Import a PNG, JPEG, WebP or SVG file under 10 MiB.',
   build_timeout: 'Call again; if it times out again, make the change smaller.',
   capture_unavailable:
-    'Rely on the build report instead, or ask the user to open the canvas in DROIDEX and call again.',
+    'Unless the message names a scale that fits, do not call again now: rely on the build report, or ask the user to open the canvas in DROIDEX.',
   scope_expired:
     'Call again without a scopeId to use the current turn; if that fails too, the turn has ended, so stop and tell the user.',
   unknown_chat: 'This chat has no canvas access. Tell the user.',
@@ -35,11 +35,21 @@ const NEXT_STEPS: Record<CanvasErrorCode, string> = {
 function invalidCanvasArguments(error: z.ZodError): CanvasCommandError {
   const issue = error.issues[0];
   const sourcePath = issue.path.includes('files') || issue.path.includes('deletedPaths');
-  // Other messages can quote the rejected value, which must never echo back.
-  const safeMessage = ['custom', 'too_small', 'too_big'].includes(issue.code)
-    ? issue.message
-    : 'Invalid Canvas input. Check the tool schema and retry.';
-  return canvasError(sourcePath ? 'invalid_source_path' : 'invalid_input', safeMessage);
+  // A path under files names the model's own files, so only its field is told.
+  const field = (sourcePath ? issue.path.slice(0, 1) : issue.path).join('.') || 'input';
+  return canvasError(
+    sourcePath ? 'invalid_source_path' : 'invalid_input',
+    argumentProblem(issue, field),
+  );
+}
+
+/** What is wrong with one argument, never quoting the value the model sent. */
+function argumentProblem(issue: z.ZodIssue, field: string): string {
+  if (['custom', 'too_small', 'too_big'].includes(issue.code)) return issue.message;
+  if (issue.code === 'invalid_type') return `${field}: ${issue.message}.`;
+  if (issue.code === 'unrecognized_keys')
+    return `${field}: unknown field ${issue.keys.join(', ')}.`;
+  return `${field}: not a valid value. Check the tool schema.`;
 }
 
 /** The JSON a failed canvas tool call answers with, whatever threw. */

@@ -263,7 +263,7 @@ export class BotChildLauncher {
 
   /** Home tool: what `login` offers a child, by the ids and efforts chat_start takes. */
   async models(login: BotLogin, search = '') {
-    if (!isLoginEnabled(login, this.service.readRecord().delegation))
+    if (!this.service.peek(({ delegation }) => isLoginEnabled(login, delegation)))
       throw new Error('The user keeps Bot off this account.');
     const offered = login.droidProfile
       ? await this.host.readAltLogin(login.droidProfile)
@@ -442,7 +442,7 @@ export class BotChildLauncher {
     // Home may name a new one, since none of the user's files are there.
     if (isScratch) await mkdir(folder, { recursive: true });
     const kind = await folderKind(folder);
-    const { delegation, removedWorkspaces } = this.service.readRecord();
+    const { delegation, removedWorkspaces } = this.service.peek((bot) => bot);
     if (delegation.workspaces.includes(folder)) return kind;
     // A worktree is a way back into a repository the user took from Bot.
     const isRemoved = [folder, canonicalPath(repositoryHome(folder))].some((path) =>

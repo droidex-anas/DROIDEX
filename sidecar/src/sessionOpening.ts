@@ -42,17 +42,11 @@ function standardSessionClassification(
   mode: string | undefined,
   historical?: SessionSummary,
 ): ReturnType<typeof classifySession> {
-  if (mode === 'spec' || historical?.interactionMode === 'spec') {
-    return {
-      sessionPurpose: historical?.sessionPurpose ?? 'chat',
-      interactionMode: 'spec',
-      role: 'primary',
-    };
-  }
-
+  const isSpec = mode === 'spec' || historical?.interactionMode === 'spec';
+  const chatMode = mode === 'agi' ? 'agi' : 'auto';
   return {
     sessionPurpose: historical?.sessionPurpose ?? 'chat',
-    interactionMode: mode === 'agi' ? 'agi' : 'auto',
+    interactionMode: isSpec ? 'spec' : chatMode,
     role: 'primary',
   };
 }

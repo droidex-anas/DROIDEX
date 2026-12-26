@@ -398,6 +398,12 @@ test('a corrupt search file keeps owned chats whose transcripts are missing', as
   database.reconcileSessionFiles();
   const retained = JSON.parse(JSON.stringify(database.sessionFileSnapshot()));
   await database.close();
+  const nativeBinding = { provider: 'droid', botOwned: true };
+  const derived = new DatabaseSync(join(dirname(dbPath), SESSION_SEARCH_INDEX_FILENAME));
+  derived
+    .prepare('UPDATE session_file_cache SET native_binding_json = ?')
+    .run(JSON.stringify(nativeBinding));
+  derived.close();
 
   let corruptOnce = true;
   const exec = DatabaseSync.prototype.exec;
@@ -416,6 +422,10 @@ test('a corrupt search file keeps owned chats whose transcripts are missing', as
       retained.entries.map(
         (entry: { summary?: { providerSessionId?: string } }) => entry.summary?.providerSessionId,
       ),
+    );
+    assert.deepEqual(
+      rebuilt.sessionFileSnapshot().entries.map((entry) => entry.nativeBinding),
+      [nativeBinding],
     );
     assert.ok(
       readdirSync(dirname(dbPath)).some((name) =>
@@ -528,6 +538,22 @@ test('an in-flight old slice cannot overwrite a newer watcher entry', needsFts5,
   await activeSlice;
   await slices.drain();
   assert.equal((await database.search('concurrent octopus'))[0]?.appSessionId, 'racing-provider');
+});
+
+test('typed prompts wait for the slice already reading their chat', needsFts5, async (t) => {
+  const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
+    writeSession(sessionsDirectory, 'being-read', 'use the lemur theme', now);
+    recordOwnedSession(dbPath, 'being-read', now);
+  });
+  database.reconcileSessionFiles();
+  const activeSlice = slices.runNext();
+
+  const reply = await database.typedMessages([{ appSessionId: 'being-read', since: clock.now }]);
+  assert.deepEqual(
+    reply.messages.map((message) => message.text),
+    ['use the lemur theme'],
+  );
+  await activeSlice;
 });
 
 test('a stable truncated tail parks until a watcher reports new bytes', needsFts5, async (t) => {

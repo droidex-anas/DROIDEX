@@ -45,7 +45,6 @@ interface HistorySearchReconciliationPlan {
 
 interface HistorySearchIndexSliceResult {
   indexedBytes: number;
-  indexedRecords: number;
   complete: boolean;
 }
 
@@ -213,7 +212,6 @@ export class HistorySearchIndex {
         this.stateByProvider.set(entry.providerSessionId, committed);
         return {
           indexedBytes: Math.max(0, committed.indexedBytes - startByteOffset),
-          indexedRecords: 0,
           complete: matchesCompleteState(committed, entry),
         };
       }
@@ -236,7 +234,6 @@ export class HistorySearchIndex {
       if (providerId === undefined) {
         throw new Error(`Failed to resolve search provider_id for ${entry.providerSessionId}.`);
       }
-      let indexedRecords = 0;
       for (const record of slice.records) {
         const inserted = this.insertRow.run(
           providerId,
@@ -248,7 +245,6 @@ export class HistorySearchIndex {
         );
         if (Number(inserted.changes) === 0) continue;
         this.insertContent.run(inserted.lastInsertRowid, record.text);
-        indexedRecords += 1;
       }
       this.db.exec('COMMIT');
       this.stateByProvider.set(entry.providerSessionId, {
@@ -263,7 +259,6 @@ export class HistorySearchIndex {
       });
       return {
         indexedBytes: slice.nextByteOffset - startByteOffset,
-        indexedRecords,
         complete: slice.reachedEnd,
       };
     } catch (error) {
@@ -466,5 +461,5 @@ function rollback(db: DatabaseSync): void {
 }
 
 function emptySlice(complete: boolean): HistorySearchIndexSliceResult {
-  return { indexedBytes: 0, indexedRecords: 0, complete };
+  return { indexedBytes: 0, complete };
 }
