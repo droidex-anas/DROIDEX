@@ -32,7 +32,7 @@ import {
   editDraft,
   freshGroup,
   freshNote,
-  freshSection,
+  freshNotesSection,
   FULL_KIT_MESSAGE,
   isRestoreOverCap,
   useDocumentDraft,
@@ -272,7 +272,7 @@ function KitDocument({
 
   // The nav's "+ Section" row adds a notes section with the typed title.
   const addNotesSection = (title: string) => {
-    const section = { ...freshSection(currentDraft(view.id) ?? draftOf(view), 'notes'), title };
+    const section = freshNotesSection(currentDraft(view.id) ?? draftOf(view), title);
     change({ kind: 'addSection', section });
     setQuery('');
     requestAnimationFrame(() => {
