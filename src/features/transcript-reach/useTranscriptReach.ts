@@ -95,7 +95,7 @@ export function useTranscriptReach({
   useEffect(() => {
     if (!state.open || !activeRowId) return;
     onScrollToRow(activeRowId);
-  }, [activeRowId, onScrollToRow, state.activeIndex, state.open]);
+  }, [activeRowId, onScrollToRow, state.jumps, state.open]);
 
   useEffect(() => {
     if (!takesShortcuts) return;
