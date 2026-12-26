@@ -50,6 +50,9 @@ function createBrowserGuests({ partition, preloadPath, onBound }) {
       plugins: false,
       // Asked for all the same: the guest's window-open handler opens none.
       disablePopups: false,
+      // Electron has no passkey prompt. Told so, a site asks for a password; the
+      // page preload answers one that asks for a passkey all the same.
+      disableBlinkFeatures: 'WebAuth',
     });
     // Electron loads `src` once the guest attaches, after main's own
     // navigation; an empty one leaves every navigation to main.

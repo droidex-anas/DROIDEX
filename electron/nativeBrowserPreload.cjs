@@ -1,4 +1,4 @@
-const { ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 const { createDesignOverlay, INTERNAL_ATTR } = require('./browserDesignOverlay.cjs');
 const {
   boxFor,
@@ -7,6 +7,25 @@ const {
   inspectElement,
   pickTarget,
 } = require('./browserElementInspection.cjs');
+
+// Electron has no passkey prompt, so a page asking for one waited for good.
+// Turning the feature off hides it from sites that check; this answers the rest
+// at once, as a browser does when the user cancels.
+contextBridge.executeInMainWorld({
+  func: () => {
+    const container = globalThis.CredentialsContainer?.prototype;
+    if (!container) return;
+    for (const name of ['get', 'create']) {
+      const native = container[name];
+      container[name] = function (options) {
+        if (!options?.publicKey) return native.call(this, options);
+        return Promise.reject(
+          new DOMException('Passkeys are not available in this browser.', 'NotAllowedError'),
+        );
+      };
+    }
+  },
+});
 
 // Design mode as the app last set it.
 let designMode = false;
