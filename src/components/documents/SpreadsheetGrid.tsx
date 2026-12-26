@@ -36,11 +36,15 @@ export function SpreadsheetGrid({
   const [cellOpen, setEditing] = useState(false);
   const editing = cellOpen && !readOnly;
   const [copiedCell, setCopiedCell] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   const cellInputRef = useRef<HTMLInputElement>(null);
 
-  useEscapeLayer(editing, () => {
+  // An open cell's input goes away with the focus, and the next keys belong to the grid.
+  const closeCell = () => {
     setEditing(false);
-  });
+    gridRef.current?.focus({ preventScroll: true });
+  };
+  useEscapeLayer(editing, closeCell);
 
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -82,7 +86,7 @@ export function SpreadsheetGrid({
   }, [editing, safeRow, safeCol]);
 
   const moveSelection = (dRow: number, dCol: number) => {
-    setEditing(false);
+    closeCell();
     setSelected({
       row: Math.max(0, Math.min(Math.max(0, rowCount - 1), safeRow + dRow)),
       col: Math.max(0, Math.min(Math.max(0, colCount - 1), safeCol + dCol)),
@@ -208,6 +212,7 @@ export function SpreadsheetGrid({
 
       {/* Interactive A1 grid */}
       <div
+        ref={gridRef}
         className={cn(
           'scrollbar-gutter-auto min-h-0 flex-1 overflow-auto bg-bg focus:outline-none',
           bottomPadding && 'pb-20',
