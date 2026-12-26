@@ -1,3 +1,5 @@
+import { connectorServerName } from '@droidex/protocol';
+
 import {
   AUTOMATION_MCP_SERVER_NAME,
   normalizeMcpServerName,
@@ -27,6 +29,18 @@ export const SERVER_RULES = new Map([
   ],
 ]);
 
+const CONNECTOR_PREFIX = connectorServerName('');
+const NAMED_CONNECTORS = 6;
+
+/** One line however many services are connected: each server describes itself. */
+function connectorLine(names: readonly string[]): string[] {
+  if (!names.length) return [];
+  const more = names.length > NAMED_CONNECTORS ? ' and more' : '';
+  return [
+    `- ${names.slice(0, NAMED_CONNECTORS).join(', ')}${more}: services the user connected. Reading runs; for a change DROIDEX asks the user itself, so just call the tool.`,
+  ];
+}
+
 /**
  * What a chat is told of the DROIDEX tools it has, the same on every harness.
  * It is written from the servers the chat was given, after the switched-off ones
@@ -52,10 +66,13 @@ export function toolGuide({
       const forRole = isProject ? PROJECT_ROLE_DESCRIPTIONS[projectRole] : undefined;
       return { name, description: forRole ?? about };
     });
-  if (!servers.length) return undefined;
+  const connected = [...given].filter(
+    (name) => name.startsWith(CONNECTOR_PREFIX) && !MCP_SERVER_DESCRIPTIONS.has(name),
+  );
+  if (!servers.length && !connected.length) return undefined;
   // Its own first line speaks of tools a chat may not have been given.
   const [, ...lines] = toolGuidance(servers).split('\n');
-  const directory = [INTRO, ...lines].join('\n');
+  const directory = [INTRO, ...lines, ...connectorLine(connected)].join('\n');
   // Bot's own guide says how it works with other agents.
   if (botTools) return directory;
   if (projectRole) return `${directory}\n\n${LOOK_UP}`;

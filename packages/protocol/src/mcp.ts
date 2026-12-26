@@ -45,15 +45,15 @@ export interface McpServerInfo {
   origin?: string;
   /** The plugin it comes from, for a harness that addresses its servers by plugin. */
   plugin?: string;
-  tools?: { name: string; description?: string }[];
+  tools?: { name: string; description?: string; asksFirst?: boolean }[];
   /** The harnesses whose chats get it. */
   loads?: McpServerLoad[];
   /** Why it has no switch anywhere. */
   fixed?: string;
 }
 
-/** Built in, shared from Droid settings, or native to a harness. */
-export type McpServerOwner = 'droidex' | 'shared' | ProviderKind;
+/** Built in, a service connected in DROIDEX, shared from Droid settings, or native to a harness. */
+export type McpServerOwner = 'droidex' | 'connector' | 'shared' | ProviderKind;
 
 /** One server in one harness's chats. */
 export interface McpServerLoad {
@@ -118,6 +118,27 @@ export type McpServerInput =
       env?: Record<string, string>;
     };
 
+/** The services DROIDEX knows by name. Any other is connected by its MCP address. */
+export const CONNECTOR_PRESETS = [
+  { id: 'notion', name: 'Notion', host: 'notion.so' },
+  { id: 'linear', name: 'Linear', host: 'linear.app' },
+  { id: 'gmail', name: 'Gmail', host: 'mail.google.com' },
+] as const;
+export type ConnectorPreset = (typeof CONNECTOR_PRESETS)[number]['id'];
+
+/** An OAuth app the user registered with the service. */
+export interface ConnectorClient {
+  id: string;
+  secret?: string;
+}
+
+/** What a connector's MCP server and its switches are called. */
+export const connectorServerName = (slug: string): string => `droidex-${slug}`;
+
+export type ConnectorInput =
+  | { preset: ConnectorPreset; client?: ConnectorClient }
+  | { name: string; url: string; headers?: Record<string, string>; client?: ConnectorClient };
+
 interface McpRequest {
   requestId: string;
   cwd?: string;
@@ -131,7 +152,9 @@ export type McpClientCommand =
    */
   | (McpRequest & { type: 'mcp.list'; overview?: boolean; refresh?: boolean })
   | (McpRequest & { type: 'mcp.add'; server: McpServerInput })
-  | (McpRequest & { type: 'mcp.remove'; serverName: string })
+  /** Connects a service. It answers once the user has signed in, or with why they did not. */
+  | (McpRequest & { type: 'mcp.add'; connector: ConnectorInput })
+  | (McpRequest & { type: 'mcp.remove'; serverName: string; owner?: 'connector' })
   /** Which servers DROIDEX's chats get. No harness's own settings change. */
   | (McpRequest & {
       type: 'mcp.toggle';
@@ -140,7 +163,13 @@ export type McpClientCommand =
       /** Also reopen every open chat on its next message, with its history. */
       restartOpenChats?: boolean;
     })
-  | (McpRequest & { type: 'mcp.authenticate'; serverName: string });
+  | (McpRequest & {
+      type: 'mcp.authenticate';
+      serverName: string;
+      owner?: 'connector';
+      /** Stops waiting for the sign-in this connector has open in the browser. */
+      cancel?: true;
+    });
 
 export type McpServerEvent =
   | {

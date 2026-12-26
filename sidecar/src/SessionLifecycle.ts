@@ -42,6 +42,8 @@ import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
 import { hasCanvas, hasLibrary, withoutSwitchedOff } from './chatMcpServers.js';
+import type { ChatConnectors } from './connectors/chatConnectors.js';
+import { connectorInteractions, withMissingConnectors } from './connectors/chatConnectors.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { launchGuidance, toolGuide } from './toolGuide.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
@@ -156,6 +158,7 @@ export interface StartedLocalMcpResources {
   validateWorkspace?: (cwd: string) => Promise<void>;
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
   mcpChange?: number;
+  connectors?: ChatConnectors;
 }
 
 function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
@@ -263,6 +266,7 @@ export interface LiveSession {
   restartBeforeNextTurn?: boolean;
   /** Which change to its harness's MCP switches it opened with. */
   readonly mcpChange?: number;
+  readonly connectors?: ChatConnectors;
   providerClosePromise?: Promise<void>;
   createAdmission?: SessionCreateAdmission;
   mcpServers: LocalMcpResource[];
@@ -470,7 +474,9 @@ export class SessionLifecycle {
   ): Promise<StartedLocalMcpResources> {
     const mcpChange = mcpSwitches.changesTo(kind, cwd);
     const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
-    return { ...(await withoutSwitchedOff(mcp, kind, ref.purpose, cwd)), mcpChange };
+    const given = { ...(await withoutSwitchedOff(mcp, kind, ref.purpose, cwd)), mcpChange };
+    const { withConnectors } = await import('./connectors/connectorGateway.js');
+    return withConnectors(given, kind, ref, this.dependencies.interactionsFor);
   }
 
   // Fork admission carries the same fencing as every other open: refused
@@ -682,7 +688,7 @@ export class SessionLifecycle {
       ...(kind === 'claude'
         ? { canvasActiveScope: () => d.canvasTurns.activeScope(input.ref.id)?.scopeId }
         : {}),
-      interactions: d.interactionsFor(input.ref),
+      interactions: connectorInteractions(d.interactionsFor(input.ref), mcp.connectors),
       ...this.providerCreateExtras(input),
       ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
     };
@@ -1212,7 +1218,7 @@ export class SessionLifecycle {
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),
-      interactions: d.interactionsFor(input.ref),
+      interactions: connectorInteractions(d.interactionsFor(input.ref), mcp.connectors),
       cwd: input.runtimeCwd,
       modelId,
       mcpServers: mcp.configs,
@@ -2494,7 +2500,8 @@ export class SessionLifecycle {
       if (!isCurrent()) return;
       if (liveSession.turn.delegatedTurnOpen)
         liveSession.turn.recordReportEvent(delegatedTurn, normalized);
-      this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
+      const event = withMissingConnectors(normalized, liveSession.connectors);
+      this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', event);
     });
     // A turn the provider started by itself is the session's turn like any
     // other: it streams, it can be stopped, and a typed prompt waits behind it.
@@ -3444,6 +3451,7 @@ function createLiveSession(
   { appDesignSystem, systemPromptAppend }: NonNullable<LiveSession['told']>,
   workerPorts?: WorkerPortUse,
 ): LiveSession {
+  if (mcp.connectors?.missing.length) summary.failedMcpServers = [...mcp.connectors.missing];
   return {
     summary,
     session,
@@ -3456,6 +3464,7 @@ function createLiveSession(
     mcpConfigs: mcp.configs,
     told: { appDesignSystem, systemPromptAppend },
     ...(mcp.mcpChange === undefined ? {} : { mcpChange: mcp.mcpChange }),
+    ...(mcp.connectors ? { connectors: mcp.connectors } : {}),
     autoCompacting: false,
   };
 }

@@ -11,6 +11,7 @@ import type {
   HarnessCliProvider,
   InstallChannel,
   LibraryAttachmentRef,
+  ConnectorInput,
   McpServerInput,
   McpSwitchTarget,
   NeedsYouAnswer,
@@ -143,6 +144,24 @@ export const switchMcpServers = (
 };
 export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
   bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });
+};
+export const connectService = (requestId: string, connector: ConnectorInput) => {
+  bridge.send({ type: 'mcp.add', requestId, connector });
+};
+export const disconnectService = (requestId: string, serverName: string) => {
+  bridge.send({ type: 'mcp.remove', requestId, serverName, owner: 'connector' });
+};
+export const signInToConnector = (requestId: string, serverName: string) => {
+  bridge.send({ type: 'mcp.authenticate', requestId, serverName, owner: 'connector' });
+};
+export const cancelConnectorSignIn = (requestId: string, serverName: string) => {
+  bridge.send({
+    type: 'mcp.authenticate',
+    requestId,
+    serverName,
+    owner: 'connector',
+    cancel: true,
+  });
 };
 export const listFactoryDefaults = () => {
   bridge.send({ type: 'settings.defaults' });

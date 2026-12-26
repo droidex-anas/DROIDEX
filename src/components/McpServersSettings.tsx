@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { McpServerGroup, McpServerInfo, McpServerInput } from '@droidex/protocol';
 import type { McpServerActions } from '../features/mcp-servers/McpServerRow';
+import { ConnectorSection } from '../features/mcp-servers/connectors/ConnectorSection';
+import {
+  useConnectorRequests,
+  type ConnectorRequests,
+} from '../features/mcp-servers/connectors/useConnectorRequests';
 import { McpServerList } from '../features/mcp-servers/McpServerList';
 import { StartTokensStrip } from '../features/mcp-servers/StartTokensStrip';
 import { bridge } from '../lib/bridge';
@@ -47,6 +52,7 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
   const [error, setError] = useState<string>();
   const activeRequest = useRef<ActiveRequest | undefined>(undefined);
   const listedCwd = useRef(cwd);
+  const connectors = useConnectorRequests();
 
   const start = useCallback((mutation: boolean, send: (requestId: string) => void) => {
     const requestId = nextRequestId();
@@ -119,6 +125,7 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
       isMutating={isMutating}
       isRestarting={isRestarting}
       error={error}
+      connectors={connectors}
       onRefresh={() => {
         list(true);
       }}
@@ -161,6 +168,7 @@ interface McpServersSectionProps extends Listing {
   /** The user has asked for the open chats to restart. */
   isRestarting: boolean;
   error?: string;
+  connectors: ConnectorRequests;
   onRefresh: () => void;
   onAdd: (server: McpServerInput) => void;
   onRestart: () => void;
@@ -210,6 +218,13 @@ export function McpServersSection(props: McpServersSectionProps) {
           <span className="text-pretty">{props.error}</span>
         </div>
       )}
+
+      <ConnectorSection
+        servers={props.servers}
+        group={props.groups.find(({ owner }) => owner === 'connector')}
+        requests={props.connectors}
+        onSwitch={props.actions.onSwitch}
+      />
 
       <SectionHeader title="Added to every new chat" />
       <StartTokensStrip servers={props.servers} groups={props.groups} />

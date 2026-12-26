@@ -1,4 +1,6 @@
 import {
+  CONNECTOR_PRESETS,
+  connectorServerName,
   PROVIDER_KINDS,
   type McpServerGroup,
   type McpServerInfo,
@@ -20,6 +22,17 @@ export const OWN_SERVERS: Partial<Record<string, { label: string; about: string 
   'droidex-project': { label: 'Projects', about: '' },
   'droidex-bot': { label: 'Bot', about: '' },
 };
+
+export const isConnector = (server: McpServerInfo) => server.owner === 'connector';
+
+const presetOf = ({ name }: McpServerInfo) =>
+  CONNECTOR_PRESETS.find(({ id }) => connectorServerName(id) === name);
+
+export const isPreset = (server: McpServerInfo) => presetOf(server) !== undefined;
+
+/** Whose icon a connector has. A preset's MCP address is not where its icon is. */
+export const connectorHost = (server: McpServerInfo): string =>
+  presetOf(server)?.host ?? server.host ?? '';
 
 export const isOwn = (server: McpServerInfo) => server.owner === 'droidex';
 

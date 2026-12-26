@@ -1,0 +1,245 @@
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, type ServerResponse } from 'node:http';
+import {
+  auth,
+  refreshAuthorization,
+  type OAuthClientProvider,
+} from '@modelcontextprotocol/sdk/client/auth.js';
+import {
+  InvalidClientError,
+  InvalidGrantError,
+  OAuthError,
+  UnauthorizedClientError,
+} from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+
+import type { ConnectorSignIn, StoredConnector } from './connectorsFile.js';
+
+const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** The user has to sign in again; nothing DROIDEX holds is accepted any more. */
+export class SignInNeeded extends Error {
+  constructor(
+    label: string,
+    /** What the service said of how to sign in to it. */
+    readonly challenge: { resourceMetadataUrl?: URL; scope?: string } = {},
+  ) {
+    super(
+      `${label} needs the user to sign in. They can do it in Settings, MCP servers, Connectors.`,
+    );
+  }
+}
+
+export function isLoopback({ hostname }: URL): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
+/** Tokens go over HTTPS alone, also where the service's own metadata names another address. */
+export const secureFetch = (input: string | URL, init?: RequestInit): Promise<Response> => {
+  const url = new URL(input);
+  if (url.protocol !== 'https:' && !isLoopback(url))
+    return Promise.reject(
+      new Error(`${url.host} does not use HTTPS, so DROIDEX will not sign in.`),
+    );
+  return fetch(url, init);
+};
+
+const signInFetch = (input: string | URL, init?: RequestInit) =>
+  secureFetch(input, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+
+const withExpiry = (tokens: OAuthTokens): Pick<ConnectorSignIn, 'tokens' | 'expiresAt'> => ({
+  tokens,
+  expiresAt: tokens.expires_in === undefined ? undefined : Date.now() + tokens.expires_in * 1000,
+});
+
+/**
+ * Signs in to a service in the user's browser: OAuth 2.1 with PKCE, and the answer
+ * taken on a loopback address. Nothing is kept until it succeeds, so a sign-in that
+ * is given up leaves an earlier one as it was.
+ */
+export async function signInWithBrowser(
+  connector: Pick<StoredConnector, 'label' | 'url' | 'ownClient' | 'scope'>,
+  challenge: SignInNeeded['challenge'],
+  openUrl: (url: string) => void,
+  signal: AbortSignal,
+): Promise<ConnectorSignIn> {
+  const { label, url: serverUrl, ownClient } = connector;
+  const deadline = AbortSignal.timeout(SIGN_IN_TIMEOUT_MS);
+  const ended = AbortSignal.any([signal, deadline]);
+  const state = randomBytes(24).toString('base64url');
+  const listener = await listenForAnswer(label, state, ended);
+  // The answer comes back to a new port each time, which a registered client is held to.
+  const signIn: ConnectorSignIn = ownClient
+    ? { client: { client_id: ownClient.id, client_secret: ownClient.secret } }
+    : {};
+  let verifier = '';
+  const provider: OAuthClientProvider = {
+    redirectUrl: listener.redirectUrl,
+    clientMetadata: {
+      client_name: 'DROIDEX',
+      redirect_uris: [listener.redirectUrl],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    },
+    state: () => state,
+    clientInformation: () => signIn.client,
+    saveClientInformation: (client) => {
+      signIn.client = client;
+    },
+    tokens: () => undefined,
+    saveTokens: (tokens) => {
+      Object.assign(signIn, withExpiry(tokens));
+    },
+    redirectToAuthorization: (authorizationUrl) => {
+      if (authorizationUrl.hostname === 'accounts.google.com') {
+        // Google leaves out the refresh token unless it is asked this way.
+        authorizationUrl.searchParams.set('access_type', 'offline');
+        authorizationUrl.searchParams.set('prompt', 'consent');
+      }
+      openUrl(authorizationUrl.href);
+    },
+    saveCodeVerifier: (value) => {
+      verifier = value;
+    },
+    codeVerifier: () => verifier,
+    discoveryState: () => signIn.discovery,
+    saveDiscoveryState: (discovery) => {
+      signIn.discovery = discovery;
+    },
+  };
+  const options = {
+    serverUrl,
+    scope: connector.scope ?? challenge.scope,
+    fetchFn: signInFetch,
+  };
+  try {
+    await auth(provider, { ...options, resourceMetadataUrl: challenge.resourceMetadataUrl });
+    const { code, issuer } = await listener.answer;
+    const expected = signIn.discovery?.authorizationServerMetadata?.issuer;
+    if (issuer !== undefined && expected !== undefined && issuer !== expected)
+      throw new Error('The sign-in answer came from another service.');
+    await auth(provider, { ...options, authorizationCode: code });
+    if (!signIn.tokens) throw new Error('It gave no access.');
+    signal.throwIfAborted();
+    return signIn;
+  } catch (error) {
+    if (signal.aborted) throw new Error('The sign-in was cancelled.', { cause: error });
+    if (deadline.aborted)
+      throw new Error(`The ${label} sign-in was not finished in five minutes.`, { cause: error });
+    throw new Error(`Could not sign in to ${label}. ${signInProblem(error, Boolean(ownClient))}`, {
+      cause: error,
+    });
+  } finally {
+    listener.close();
+  }
+}
+
+/** Trades the refresh token for new access. Throws SignInNeeded once the service refuses it. */
+export async function refreshSignIn(
+  label: string,
+  signIn: ConnectorSignIn,
+): Promise<ConnectorSignIn> {
+  const { client, tokens, discovery } = signIn;
+  if (!client || !tokens?.refresh_token || !discovery) throw new SignInNeeded(label);
+  try {
+    const next = await refreshAuthorization(discovery.authorizationServerUrl, {
+      metadata: discovery.authorizationServerMetadata,
+      clientInformation: client,
+      refreshToken: tokens.refresh_token,
+      resource: discovery.resourceMetadata?.resource,
+      fetchFn: signInFetch,
+    });
+    return { ...signIn, ...withExpiry(next) };
+  } catch (error) {
+    const isRefused =
+      error instanceof InvalidGrantError ||
+      error instanceof InvalidClientError ||
+      error instanceof UnauthorizedClientError;
+    if (isRefused) throw new SignInNeeded(label);
+    throw new Error(`${label} could not renew its sign-in just now. Try again shortly.`, {
+      cause: error,
+    });
+  }
+}
+
+function signInProblem(error: unknown, hasOwnClient: boolean): string {
+  if (error instanceof InvalidClientError || error instanceof UnauthorizedClientError)
+    return hasOwnClient
+      ? 'It did not accept the client ID or secret.'
+      : 'It did not accept DROIDEX as an app.';
+  const message = error instanceof Error ? error.message : String(error);
+  if (/does not support dynamic client registration/i.test(message))
+    return 'It needs a client ID, which you make in its own settings.';
+  // An answer that is no OAuth error is repeated whole by the SDK, whatever it holds.
+  if (error instanceof OAuthError && message.includes('Raw body'))
+    return 'Its sign-in service gave an answer DROIDEX could not read.';
+  return message.slice(0, 200);
+}
+
+/** Takes the one answer the browser brings back, and refuses any other. */
+async function listenForAnswer(label: string, state: string, signal: AbortSignal) {
+  let accept: (answer: { code: string; issuer?: string }) => void = () => undefined;
+  let refuse: (reason: unknown) => void = () => undefined;
+  const answer = new Promise<{ code: string; issuer?: string }>((resolve, reject) => {
+    accept = resolve;
+    refuse = reject;
+  });
+  // The sign-in can fail before anything waits for the answer.
+  answer.catch(() => undefined);
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    if (request.method !== 'GET' || url.pathname !== '/callback') {
+      response.writeHead(404).end();
+      return;
+    }
+    const query = url.searchParams;
+    if (query.get('state') !== state) {
+      page(response, 400, 'This sign-in is no longer waiting. Start it again in DROIDEX.');
+      return;
+    }
+    const code = query.get('code');
+    if (code) {
+      page(response, 200, `${label} is connected. You can close this tab and go back to DROIDEX.`);
+      accept({ code, issuer: query.get('iss') ?? undefined });
+      return;
+    }
+    page(response, 200, `${label} was not connected. You can close this tab.`);
+    const isDenied = query.get('error') === 'access_denied';
+    refuse(new Error(isDenied ? 'Access was not allowed.' : 'It sent back no sign-in code.'));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('No loopback address is free.');
+  const stop = () => {
+    refuse(signal.reason);
+  };
+  signal.addEventListener('abort', stop, { once: true });
+  return {
+    redirectUrl: `http://127.0.0.1:${String(address.port)}/callback`,
+    answer,
+    close: () => {
+      signal.removeEventListener('abort', stop);
+      server.close();
+      server.closeIdleConnections();
+    },
+  };
+}
+
+function page(response: ServerResponse, status: number, text: string): void {
+  const safe = text.replace(/[&<>"]/g, (character) => `&#${String(character.charCodeAt(0))};`);
+  response
+    .writeHead(status, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'Referrer-Policy': 'no-referrer',
+      Connection: 'close',
+    })
+    .end(
+      `<!doctype html><meta name="color-scheme" content="light dark"><title>DROIDEX</title>` +
+        `<body style="font:15px/1.5 system-ui;margin:20vh auto;max-width:28rem;padding:0 1.5rem"><p>${safe}</p>`,
+    );
+}

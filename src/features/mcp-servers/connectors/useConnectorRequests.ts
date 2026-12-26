@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ConnectorInput } from '@droidex/protocol';
+
+import { bridge } from '../../../lib/bridge';
+import {
+  cancelConnectorSignIn,
+  connectService,
+  disconnectService,
+  signInToConnector,
+} from '../../../lib/commands';
+import { openExternal } from '../../../lib/onboarding';
+
+interface Pending {
+  key: string;
+  /** Known once the service asks for a sign-in, or from the start for one with a fixed name. */
+  serverName?: string;
+  /** Given up before the service had even asked for a sign-in. */
+  isCancelled?: boolean;
+  settle: (problem?: string) => void;
+}
+
+let sequence = 0;
+const nextRequestId = () => `connector-${Date.now().toString(36)}-${String(++sequence)}`;
+
+const sendCancel = (serverName: string | undefined) => {
+  if (serverName) cancelConnectorSignIn(nextRequestId(), serverName);
+};
+
+/**
+ * The connections being made. A sign-in waits for the user in their browser, so each
+ * one runs beside the page's own requests and says for itself how it ended.
+ */
+export function useConnectorRequests() {
+  const pending = useRef(new Map<string, Pending>());
+  const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    const requests = pending.current;
+    const unsubscribe = bridge.subscribe((event) => {
+      if (!('requestId' in event) || event.requestId == null) return;
+      const request = requests.get(event.requestId);
+      if (!request) return;
+      if (event.type === 'mcp.authRequested' && event.authUrl) {
+        request.serverName = event.serverName;
+        if (request.isCancelled) sendCancel(event.serverName);
+        else void openExternal(event.authUrl);
+      }
+      if (event.type === 'mcp.error') request.settle(event.message);
+      if (event.type === 'mcp.catalog') request.settle();
+    });
+    const unsubscribeReplaced = bridge.subscribeRuntimeReplaced(() => {
+      for (const request of requests.values())
+        request.settle('DROIDEX restarted before this finished. Try again.');
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeReplaced();
+    };
+  }, []);
+
+  /** Resolves once it is connected, and rejects with why it is not. */
+  const run = (key: string, send: (requestId: string) => void, serverName?: string) =>
+    new Promise<void>((resolve, reject) => {
+      const requestId = nextRequestId();
+      const settle = (problem?: string) => {
+        pending.current.delete(requestId);
+        setWaiting(new Set([...pending.current.values()].map((request) => request.key)));
+        if (problem === undefined) resolve();
+        else reject(new Error(problem));
+      };
+      pending.current.set(requestId, { key, serverName, settle });
+      setWaiting((keys) => new Set(keys).add(key));
+      send(requestId);
+    });
+
+  return {
+    isWaiting: (key: string) => waiting.has(key),
+    connect: (key: string, input: ConnectorInput) =>
+      run(
+        key,
+        (requestId) => {
+          connectService(requestId, input);
+        },
+        'preset' in input ? key : undefined,
+      ),
+    signIn: (serverName: string) =>
+      run(
+        serverName,
+        (requestId) => {
+          signInToConnector(requestId, serverName);
+        },
+        serverName,
+      ),
+    disconnect: (serverName: string) =>
+      run(`disconnect ${serverName}`, (requestId) => {
+        disconnectService(requestId, serverName);
+      }),
+    /** Stops waiting for a sign-in, also one that was started before this page opened. */
+    cancel: (key: string) => {
+      const request = [...pending.current.values()].find((candidate) => candidate.key === key);
+      if (request) request.isCancelled = true;
+      sendCancel(request ? request.serverName : key);
+    },
+  };
+}
+
+export type ConnectorRequests = ReturnType<typeof useConnectorRequests>;

@@ -243,7 +243,8 @@ listeners cannot start (`SessionToolServers.ts`), except on Codex, which has non
 
 Settings > MCP servers reads Claude Code, Codex, OpenCode and Droid configuration
 files, Devin's `mcp list` metadata and DROIDEX's local tool definitions. Opening
-or refreshing the page never starts a chat or connects to an MCP server.
+the page never starts a chat or connects to an MCP server; Refresh asks only the
+connectors for their tools.
 Account, plugin and managed servers available only in a live chat can be absent.
 
 Each switch in `mcp-switches.json` names the consuming harness, the owner
@@ -268,7 +269,7 @@ of its tools, its name or its instructions:
 | OpenCode | a disabled entry in the config passed to its server |
 | Devin | a config folder of DROIDEX's own that links to the user's and has its own copy of the servers file. Servers from a project's `.mcp.json` or `.devin` files have no switch |
 
-DROIDEX leaves its own servers out itself. A Canvas chat keeps Canvas, a Project
+DROIDEX leaves its own servers and the [connectors](connectors.md) out itself. A Canvas chat keeps Canvas, a Project
 its Project tools and Bot its whole set. Without the Library a chat gets no
 memory header, and without Canvas no design system note.
 

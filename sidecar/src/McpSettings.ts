@@ -8,13 +8,15 @@ import {
 
 import type { McpConfiguration } from './DroidMcpConfiguration.js';
 import type { FactorySession } from './DroidRuntime.js';
-import type {
-  ClientCommand,
-  McpServerInfo,
-  McpStatusSummary,
-  McpToolInfo,
-  ServerEvent,
+import {
+  PROVIDER_KINDS,
+  type ClientCommand,
+  type McpServerInfo,
+  type McpStatusSummary,
+  type McpToolInfo,
+  type ServerEvent,
 } from '@droidex/protocol';
+import { connectors } from './connectors/Connectors.js';
 import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { errMsg } from './errors.js';
 import { McpOverview } from './McpOverview.js';
@@ -61,6 +63,10 @@ export class McpSettings {
         else await this.listDroidCatalog(requestId, cwd);
         return;
       }
+      if ('connector' in command || ('owner' in command && command.owner)) {
+        await this.changeConnector(command);
+        return;
+      }
       if (command.type === 'mcp.add') await this.configuration.add(command.server, cwd);
       if (command.type === 'mcp.remove') {
         const userServer = readFactoryMcpServers(cwd).servers.some(
@@ -91,6 +97,40 @@ export class McpSettings {
     } finally {
       unsubscribe?.();
       await session?.close().catch(() => undefined);
+    }
+  }
+
+  /** A sign-in can take minutes, so the page may have been left and opened again since. */
+  private async changeConnector(
+    command: Exclude<McpCommand, { type: 'mcp.list' | 'mcp.toggle' } | { server: unknown }>,
+  ): Promise<void> {
+    const { requestId } = command;
+    const openUrl = (authUrl: string, serverName: string) => {
+      this.emit({ type: 'mcp.authRequested', requestId, serverName, authUrl });
+    };
+    try {
+      if (command.type === 'mcp.add') {
+        await connectors.add(command.connector, openUrl);
+      } else if (command.type === 'mcp.remove') {
+        await connectors.remove(command.serverName);
+        // Connected again, it starts out on.
+        await mcpSwitches.set(
+          PROVIDER_KINDS.map((harness) => ({
+            owner: 'connector',
+            harness,
+            name: command.serverName,
+          })),
+          true,
+        );
+      } else if (command.cancel) {
+        connectors.cancelSignIn(command.serverName);
+      } else {
+        await connectors.signIn(command.serverName, openUrl);
+      }
+      if (command.type !== 'mcp.authenticate' || !command.cancel)
+        await this.overview.noteConnectorsChanged();
+    } finally {
+      await this.overview.listConnectors(requestId);
     }
   }
 

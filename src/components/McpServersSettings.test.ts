@@ -49,6 +49,13 @@ function render(overrides: Partial<Parameters<typeof McpServersSection>[0]> = {}
       isLoading: false,
       isMutating: false,
       isRestarting: false,
+      connectors: {
+        isWaiting: () => false,
+        connect: () => Promise.resolve(),
+        signIn: () => Promise.resolve(),
+        disconnect: () => Promise.resolve(),
+        cancel: () => undefined,
+      },
       onRefresh: () => undefined,
       onAdd: () => undefined,
       onRestart: () => undefined,

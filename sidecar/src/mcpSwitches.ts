@@ -27,7 +27,7 @@ interface OpenChats {
 const storeSchema = z.object({
   off: z.array(
     z.object({
-      owner: z.enum(['droidex', 'shared', ...PROVIDER_KINDS]),
+      owner: z.enum(['droidex', 'connector', 'shared', ...PROVIDER_KINDS]),
       project: z.string().optional(),
       harness: z.enum(PROVIDER_KINDS),
       name: z.string().min(1),
@@ -84,17 +84,22 @@ class McpSwitches {
     );
     const next = enabled ? rest : [...rest, ...changed];
     this.entries = next;
+    this.noteChanged(changed);
+    const write = this.writes.then(() =>
+      writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2)),
+    );
+    this.writes = write.catch(() => undefined);
+    await write;
+  }
+
+  /** The open chats of these harnesses were given other servers than a new one is. */
+  noteChanged(changed: readonly Pick<SwitchedOffServer, 'harness' | 'project' | 'newChatsOnly'>[]) {
     for (const { harness, project, newChatsOnly } of changed) {
       if (newChatsOnly) continue;
       const revisions = this.changes.get(harness) ?? new Map<string | undefined, number>();
       revisions.set(project, (revisions.get(project) ?? 0) + 1);
       this.changes.set(harness, revisions);
     }
-    const write = this.writes.then(() =>
-      writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2)),
-    );
-    this.writes = write.catch(() => undefined);
-    await write;
   }
 
   /** A chat inherits global switches and those in its working directory and ancestors. */
