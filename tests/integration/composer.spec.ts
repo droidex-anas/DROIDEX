@@ -187,7 +187,7 @@ test('the autonomy menu opens on the current level and picks one by its number',
   await pill.click();
 
   const levels = page.getByRole('menu', { name: 'Autonomy' }).getByRole('menuitemradio');
-  await expect(levels).toHaveCount(4);
+  await expect(levels).toHaveCount(5);
   const checked = page.getByRole('menuitemradio', { checked: true });
   await expect(checked).toHaveCount(1);
   await expect(checked).toBeFocused();

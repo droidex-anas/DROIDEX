@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { ProviderKind } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../../lib/autonomy';
+import { BypassConfirmDialog } from '../../AutonomySelector';
 import { Button } from '../../ui/Button';
 import { RowCaret } from '../../ui/Row';
 import { Select, type SelectOption } from '../../ui/Select';
@@ -117,6 +118,7 @@ function DelegationRow({
   onChange: (job: DelegationJob) => void;
 }) {
   const detailsId = useId();
+  const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
   const agent = agents.find((option) => option.provider === job.provider);
   const model = agent?.models.find((option) => option.id === job.modelId);
 
@@ -202,9 +204,25 @@ function DelegationRow({
                 label: AUTONOMY_LABELS[level],
               }))}
               onChange={(autonomy) => {
+                if (autonomy === 'bypass' && job.autonomy !== 'bypass') {
+                  setConfirmBypassOpen(true);
+                  return;
+                }
                 onChange({ ...job, autonomy });
               }}
             />
+            {confirmBypassOpen && (
+              <BypassConfirmDialog
+                scope="session"
+                onCancel={() => {
+                  setConfirmBypassOpen(false);
+                }}
+                onConfirm={() => {
+                  setConfirmBypassOpen(false);
+                  onChange({ ...job, autonomy: 'bypass' });
+                }}
+              />
+            )}
             <Button
               variant="ghost"
               size="sm"

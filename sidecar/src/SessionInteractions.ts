@@ -248,6 +248,8 @@ export class SessionInteractions {
       },
       requiresApprovalReview: (kind, raw) => {
         const live = this.dependencies.getLiveSession(ref.id);
+        // An interrupting gated agent must still reach decideApproval's Stop gate.
+        if (live && isGatedAgent(live.summary) && live.turn?.interrupting) return true;
         // A Bot session's unreviewed steps are a fixed list, not what a classifier lets by.
         if (live?.summary.botTools) return !botStepRunsUnreviewed(kind, raw);
         if (requestsSandboxAccess(kind, raw) || isBlockedDuringAutoFix(kind, raw)) return true;
@@ -408,8 +410,9 @@ export class SessionInteractions {
         ? this.projectGate?.(appSessionId, approval) === 'none'
         : !botRole &&
           liveSession.turn?.typedTurn?.autoFix &&
-          providerSession.autonomy === 'high' &&
-          approval.confirmationType !== COMPUTER_USE_CONFIRMATION;
+          (providerSession.autonomy === 'high' || providerSession.autonomy === 'bypass') &&
+          approval.confirmationType !== COMPUTER_USE_CONFIRMATION &&
+          approval.request.kind !== 'spec';
     if (runs)
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
@@ -424,7 +427,13 @@ export class SessionInteractions {
       const allowed = (tool: (typeof tools)[number]) =>
         botRole
           ? shouldAutoApproveBotTool(tool.serverName, tool.toolName, botRole)
-          : shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
+          : shouldAutoApproveAutomationTool(
+              tool.serverName,
+              tool.toolName,
+              autonomy,
+              unattended,
+              tool.input,
+            ) ||
             shouldAutoApproveSessionsTool(
               tool.serverName,
               tool.toolName,

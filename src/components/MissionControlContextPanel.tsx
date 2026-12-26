@@ -232,6 +232,7 @@ function AgentsSection({
         <SectionLabel>Agents</SectionLabel>
         {/* Confirmed autonomy only — the pill never moves ahead of the provider. */}
         <AutonomySelector
+          key={mission.appSessionId}
           scope="session"
           provider={mission.provider}
           value={mission.autonomy}

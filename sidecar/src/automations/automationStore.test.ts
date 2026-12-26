@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -32,8 +32,8 @@ function automation(now: number, overrides: Partial<AutomationInput> = {}) {
 
 test('a store from another version or missing a list is refused, and invalid records in it are dropped and logged', (t) => {
   assert.throws(
-    () => parseAutomationStore({ version: 2, automations: [], runs: [] }, Date.now()),
-    /Unsupported automations store version 2/,
+    () => parseAutomationStore({ version: 3, automations: [], runs: [] }, Date.now()),
+    /Unsupported automations store version 3/,
   );
   // Silently defaulting the proposals would discard them on the next write.
   assert.throws(
@@ -263,5 +263,40 @@ test('permission semantics stamp existing Droid automations before scheduling wi
     migrated.automations.map((entry) => entry.autonomy),
     ['off', 'low', 'medium', 'high'],
   );
+  assert.equal(migrated.version, 1);
   assert.deepEqual(parseAutomationStore(migrated, 1000), migrated);
+});
+
+test('a store with a bypass automation writes version 2 so older sidecars refuse instead of downgrading it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'droidex-automation-store-bypass-'));
+  try {
+    const filePath = join(directory, 'automations.json');
+    const storeFile = new AutomationStoreFile(filePath);
+    const store = emptyAutomationStore();
+    store.automations.push(automation(1000, { autonomy: 'bypass' }));
+    await storeFile.write(store);
+    const persisted: unknown = JSON.parse(await readFile(filePath, 'utf8'));
+    assert.equal(
+      typeof persisted === 'object' && persisted !== null && 'version' in persisted
+        ? persisted.version
+        : null,
+      2,
+    );
+    const restored = await storeFile.read(1000);
+    assert.equal(restored.version, 2);
+    assert.equal(restored.automations[0]?.autonomy, 'bypass');
+
+    // Removing the bypass automation drops the written version back to 1.
+    store.automations[0] = automation(1000, { autonomy: 'high' });
+    await storeFile.write(store);
+    const lowered: unknown = JSON.parse(await readFile(filePath, 'utf8'));
+    assert.equal(
+      typeof lowered === 'object' && lowered !== null && 'version' in lowered
+        ? lowered.version
+        : null,
+      1,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

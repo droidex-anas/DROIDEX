@@ -106,10 +106,10 @@ export class ClaudePermissionModes {
     return this.autonomy.selection;
   }
 
-  /** The level tool approvals follow: Full access refused by settings approves edits only. */
+  /** The level tool approvals follow: bypass refused by settings approves edits only. */
   approvalAutonomy(): Autonomy {
     const level = this.selection();
-    return level === 'high' && this.bypassRefused ? 'low' : level;
+    return (level === 'high' || level === 'bypass') && this.bypassRefused ? 'low' : level;
   }
 
   takeNotice(): string | undefined {
@@ -122,7 +122,7 @@ export class ClaudePermissionModes {
   private mode(autonomy: Autonomy, planning: boolean): PermissionMode {
     if (planning) return 'plan';
     if (autonomy === 'medium' && !this.autoSupported) return 'default';
-    if (autonomy === 'high' && this.bypassRefused) return 'acceptEdits';
+    if ((autonomy === 'high' || autonomy === 'bypass') && this.bypassRefused) return 'acceptEdits';
     return claudePermissionMode(autonomy);
   }
 
@@ -147,7 +147,8 @@ export class ClaudePermissionModes {
     const level = this.selection();
     let notice: string | undefined;
     if (!this.planning && level === 'medium' && !this.autoSupported) notice = AUTO_NOTICE;
-    if (!this.planning && level === 'high' && this.bypassRefused) notice = BYPASS_NOTICE;
+    if (!this.planning && (level === 'high' || level === 'bypass') && this.bypassRefused)
+      notice = BYPASS_NOTICE;
     this.pendingNotice = notice && !this.reportedNotices.has(notice) ? notice : undefined;
   }
 }

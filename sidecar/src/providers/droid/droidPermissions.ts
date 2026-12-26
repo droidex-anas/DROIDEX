@@ -15,7 +15,12 @@ const PERMISSION_KIND: Record<string, PermissionKind> = {
   apply_patch: 'apply_patch',
   mcp_tool: 'mcp',
   exit_spec_mode: 'spec',
+  propose_mission: 'mission_plan',
 };
+
+export function droidPermissionKind(type: unknown): PermissionKind {
+  return typeof type === 'string' ? (PERMISSION_KIND[type] ?? 'other') : 'other';
+}
 
 interface ConfirmationDetail {
   type?: string;
