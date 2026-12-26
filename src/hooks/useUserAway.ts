@@ -1,34 +1,44 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { isRemoteClient, systemIdleTime } from '../lib/desktop';
 
 const AWAY_AFTER_SECONDS = 10 * 60;
 const RETURN_CHECK_MS = 1_000;
 
-/** Whether nobody has touched this computer, in any app, for ten minutes. */
-export function useUserAway(): boolean {
-  const [away, setAway] = useState(false);
-  useEffect(() => {
-    // A remote reader is there however long the laptop itself has been left.
-    if (isRemoteClient()) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const look = async () => {
-      const idleSeconds = await systemIdleTime();
-      if (disposed || idleSeconds === null) return;
-      const secondsLeft = AWAY_AFTER_SECONDS - idleSeconds;
-      setAway(secondsLeft <= 0);
-      timer = setTimeout(
-        () => void look(),
-        secondsLeft > 0 ? secondsLeft * 1_000 : RETURN_CHECK_MS,
-      );
-    };
-    void look();
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-    };
-  }, []);
+const listeners = new Set<() => void>();
+let away = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+async function look(): Promise<void> {
+  const idleSeconds = await systemIdleTime();
+  if (listeners.size === 0 || idleSeconds === null) return;
+  const secondsLeft = AWAY_AFTER_SECONDS - idleSeconds;
+  if (away !== secondsLeft <= 0) {
+    away = !away;
+    for (const listener of listeners) listener();
+  }
+  clearTimeout(timer);
+  timer = setTimeout(() => void look(), away ? RETURN_CHECK_MS : secondsLeft * 1_000);
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  // A remote reader is there however long the laptop itself has been left.
+  if (listeners.size === 1 && !isRemoteClient()) void look();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    clearTimeout(timer);
+    away = false;
+  };
+}
+
+/** Whether nobody has touched this computer, in any app, for ten minutes. The app watches it while it runs. */
+export function isUserAway(): boolean {
   return away;
+}
+
+export function useUserAway(): boolean {
+  return useSyncExternalStore(subscribe, isUserAway, isUserAway);
 }
 
 /**
