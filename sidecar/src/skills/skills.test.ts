@@ -6,10 +6,13 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -27,7 +30,11 @@ function workspace(t: TestContext) {
   const [home, repo] = [join(root, 'home'), join(root, 'repo')];
   mkdirSync(join(repo, '.git'), { recursive: true });
   const before = { ...process.env };
-  Object.assign(process.env, { HOME: home, USERPROFILE: home });
+  Object.assign(process.env, {
+    HOME: home,
+    USERPROFILE: home,
+    DROIDEX_USER_DATA_DIR: join(home, 'data'),
+  });
   for (const name of ['CLAUDE', 'CODEX', 'DEVIN', 'DROID', 'OPENCODE'])
     process.env[`${name}_PATH`] = process.execPath;
   for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME'])
@@ -71,20 +78,29 @@ test('copies of a skill are grouped by name, with the one each harness loads', a
   // A link is the same skill in a second place, not a second copy.
   skill(join(home, '.codex/skills/lint'), 'lint', 'Checks: style');
   symlinkSync(join(home, '.codex/skills/lint'), join(home, '.claude/skills/lint'));
+  // Claude Code reads its own link to a shared skill, never the shared folder.
+  skill(join(home, '.agents/skills/plan'), 'plan', 'Shared');
+  symlinkSync(join(home, '.agents/skills/plan'), join(home, '.claude/skills/plan'));
 
   const catalog = await ask(LIST);
   const deploy = find(catalog, 'deploy');
   assert.equal(deploy.differs, true);
-  assert.deepEqual(
-    Object.fromEntries(
-      deploy.copies.map(({ places, usedBy }) => [places[0].path, [...usedBy].sort()]),
-    ),
-    {
-      '~/.agents/skills/deploy': ['codex', 'devin'],
-      '~/.claude/skills/deploy': ['claude', 'devin'],
-      [join(repo, '.agents/skills/deploy')]: ['codex', 'devin', 'droid', 'opencode'],
-    },
-  );
+  assert.deepEqual(Object.fromEntries(deploy.loads.map(({ harness, from }) => [harness, from])), {
+    claude: ['~/.claude/skills/deploy'],
+    codex: [join(repo, '.agents/skills/deploy'), '~/.agents/skills/deploy'],
+    devin: [
+      join(repo, '.agents/skills/deploy'),
+      '~/.agents/skills/deploy',
+      '~/.claude/skills/deploy',
+    ],
+    droid: [join(repo, '.agents/skills/deploy')],
+    opencode: [join(repo, '.agents/skills/deploy')],
+  });
+  const plan = find(catalog, 'plan');
+  assert.equal(plan.copies.length, 1);
+  assert.deepEqual(plan.loads.find(({ harness }) => harness === 'claude')?.from, [
+    '~/.claude/skills/plan',
+  ]);
   const lint = find(catalog, 'lint');
   assert.equal(lint.description, 'Checks: style');
   assert.deepEqual(
@@ -149,6 +165,24 @@ test('a skill that is off is left out per chat, and only where its project is', 
   });
   assert.deepEqual(config('1.14.0').permission.skill, { '*': 'ask', ship: 'deny' });
 
+  // Claude Code has this one only in the project, whatever its link points at.
+  skill(join(home, '.agents/skills/lint'), 'lint', 'Shared');
+  mkdirSync(join(repo, '.claude/skills'), { recursive: true });
+  symlinkSync(join(home, '.agents/skills/lint'), join(repo, '.claude/skills/lint'));
+  await toggle('lint', false, ['claude']);
+  assert.deepEqual(skillSwitches.offFor('claude', repo), ['ship-it', 'lint']);
+  assert.deepEqual(skillSwitches.offFor('claude', elsewhere), ['ship-it']);
+
+  // A switch that could not be saved takes no effect, then or with the next save.
+  const store = join(home, 'data/skill-switches.json');
+  rmSync(store);
+  mkdirSync(join(store, 'in-the-way'), { recursive: true });
+  await assert.rejects(toggle('lint', false, ['codex']));
+  assert.deepEqual(skillSwitches.offFor('codex', elsewhere), ['ship']);
+  rmSync(store, { recursive: true });
+  await toggle('ship', true, harnesses);
+  assert.deepEqual(skillSwitches.offFor('codex', elsewhere), []);
+
   // Devin cannot leave one out, so it is never told it did.
   await assert.rejects(toggle('ship', false, ['devin']), /changed/);
 });
@@ -162,7 +196,8 @@ test('copying to the shared folder replaces nothing and takes nothing from outsi
   writeFileSync(join(home, '.claude/skills/notes/bin/run'), 'run');
   symlinkSync('bin/run', join(home, '.claude/skills/notes/latest'));
 
-  const catalog = await copy('~/.claude/skills/notes');
+  // A list asked for during the copy waits for it, so it is never out of date.
+  const [, catalog] = await Promise.all([copy('~/.claude/skills/notes'), ask(LIST)]);
   assert.deepEqual(
     find(catalog, 'notes').copies.map(({ places }) => places[0].scope),
     ['shared', 'user'],
@@ -186,4 +221,47 @@ test('copying to the shared folder replaces nothing and takes nothing from outsi
   await assert.rejects(copy('~'), /has moved/);
   assert.deepEqual(readdirSync(shared).sort(), ['notes', 'plan']);
   assert.equal(existsSync(join(home, '.agents/up')), false);
+});
+
+test('a copy is given up when its source or its place changes under it', async (t) => {
+  const { home, skill, ask } = workspace(t);
+  const [shared, mine] = [join(home, '.agents/skills'), join(home, '.claude/skills')];
+  const { cp } = fsPromises;
+  let meanwhile = () => {};
+  t.mock.method(fsPromises, 'cp', async (...args: Parameters<typeof cp>) => {
+    meanwhile();
+    await cp(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const copy = (name: string) =>
+    ask({ type: 'mcp.add', skillPath: `~/.claude/skills/${name}` } as SkillCommand);
+
+  skill(join(mine, 'notes'), 'notes', 'Mine');
+  skill(join(home, 'other'), 'notes', 'Not a skill');
+  meanwhile = () => {
+    renameSync(join(mine, 'notes'), join(home, 'moved'));
+    symlinkSync(join(home, 'other'), join(mine, 'notes'));
+  };
+  await assert.rejects(copy('notes'), /has moved/);
+  assert.deepEqual(readdirSync(shared), []);
+
+  // Even an empty folder is someone's.
+  skill(join(mine, 'plan'), 'plan', 'Mine');
+  meanwhile = () => {
+    mkdirSync(join(shared, 'plan'));
+  };
+  await assert.rejects(copy('plan'), /Nothing was copied/);
+  assert.deepEqual(readdirSync(shared), ['plan']);
+  assert.deepEqual(readdirSync(join(shared, 'plan')), []);
+
+  // A link in place of the shared folder would put the copy somewhere else.
+  meanwhile = () => {};
+  rmSync(shared, { recursive: true });
+  symlinkSync(join(home, 'other'), shared);
+  await assert.rejects(copy('plan'), /not a folder of its own/);
+  assert.deepEqual(readdirSync(join(home, 'other')), ['SKILL.md']);
 });

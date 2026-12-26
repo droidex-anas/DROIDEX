@@ -12,12 +12,17 @@ const shared: SkillEntry = {
   name: 'ship',
   differs: true,
   copies: [
-    { places: [{ path: '~/.agents/skills/ship', scope: 'shared' }], usedBy: ['droid', 'devin'] },
-    { places: [{ path: '~/.claude/skills/ship', scope: 'user', owner: 'claude' }], usedBy: [] },
+    { places: [{ path: '~/.agents/skills/ship', scope: 'shared' }] },
+    { places: [{ path: '~/.claude/skills/ship', scope: 'user', owner: 'claude' }] },
   ],
   loads: [
-    { harness: 'droid', enabled: false },
-    { harness: 'devin', enabled: true, fixed: 'Devin has no setting for it.' },
+    { harness: 'droid', from: ['~/.agents/skills/ship'], enabled: false },
+    {
+      harness: 'devin',
+      from: ['~/.agents/skills/ship'],
+      enabled: true,
+      fixed: 'Devin has no setting for it.',
+    },
   ],
 };
 const own: SkillEntry = {
@@ -26,10 +31,9 @@ const own: SkillEntry = {
   copies: [
     {
       places: [{ path: '~/.claude/skills/notes', scope: 'user', owner: 'claude' }],
-      usedBy: ['claude'],
     },
   ],
-  loads: [{ harness: 'claude', enabled: true }],
+  loads: [{ harness: 'claude', from: ['~/.claude/skills/notes'], enabled: true }],
 };
 const onlyDevin: SkillEntry = { ...shared, name: 'plan', loads: shared.loads.slice(1) };
 

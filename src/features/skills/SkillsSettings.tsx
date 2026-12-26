@@ -118,7 +118,8 @@ function SkillList({
         />
       )}
       <p className="mt-6 text-pretty text-caption text-muted">
-        Skills from plugins, and those built into a harness, are not listed.
+        Skills from plugins, and those built into a harness, are not listed. A harness can still
+        leave out a skill that is on, by its own rules.
       </p>
     </>
   );

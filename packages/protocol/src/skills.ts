@@ -15,12 +15,13 @@ export interface SkillPlace {
 /** One skill on disk. It has several places where some of them are links to it. */
 export interface SkillCopy {
   places: SkillPlace[];
-  /** The harnesses whose chats load this copy. */
-  usedBy: ProviderKind[];
 }
 
 export interface SkillLoad {
   harness: ProviderKind;
+  /** The place it finds each copy it uses, one of the copy's `places`. */
+  from: string[];
+  /** DROIDEX's chats get it, unless the harness has its own reason to leave it out. */
   enabled: boolean;
   /** Why it has no switch here. */
   fixed?: string;
@@ -33,7 +34,7 @@ export interface SkillEntry {
   copies: SkillCopy[];
   /** The copies' SKILL.md files are not all the same. */
   differs: boolean;
-  /** The harnesses whose chats load it. */
+  /** The harnesses that find it. */
   loads: SkillLoad[];
 }
 

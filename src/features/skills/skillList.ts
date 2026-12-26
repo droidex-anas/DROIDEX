@@ -1,10 +1,4 @@
-import type {
-  ProviderKind,
-  SkillCatalog,
-  SkillCopy,
-  SkillEntry,
-  SkillPlace,
-} from '@droidex/protocol';
+import type { ProviderKind, SkillCatalog, SkillEntry, SkillPlace } from '@droidex/protocol';
 
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
 
@@ -67,10 +61,6 @@ export function copyCount({ copies, differs }: SkillEntry): string | undefined {
   if (copies.length < 2) return undefined;
   return `${String(copies.length)} ${differs ? 'different ' : ''}copies`;
 }
-
-/** The copies a harness loads. Codex loads every one, the others the first they find. */
-export const copiesIn = ({ copies }: SkillEntry, harness: ProviderKind): SkillCopy[] =>
-  copies.filter(({ usedBy }) => usedBy.includes(harness));
 
 /** Every word of the search is in the name or the description. */
 export function searchSkills(skills: readonly SkillEntry[], query: string): SkillEntry[] {

@@ -116,13 +116,14 @@ export class CodexProvider implements Provider {
     try {
       await initialize(client);
       const config = await effectiveConfig(client, cwd ?? tmpdir());
+      const overrides = {
+        ...outsideServersOff(config, false, cwd ?? tmpdir()).config,
+        ...skillsOff(cwd),
+      };
       const response = await client.request<{ thread: { id: string } }>('thread/fork', {
         threadId: resumeId,
         excludeTurns: true,
-        config: {
-          ...outsideServersOff(config, false, cwd ?? tmpdir()).config,
-          ...skillsOff(cwd),
-        },
+        ...(Object.keys(overrides).length ? { config: overrides } : {}),
         ...(forkPointId ? { lastTurnId: forkPointId } : {}),
       });
       const providerSessionId = randomUUID();

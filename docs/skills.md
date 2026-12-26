@@ -12,7 +12,7 @@ listed.
 Skills with the same name in their `SKILL.md` are one row, since that is how
 harnesses tell them apart. A link to a skill is the same copy in another folder.
 The row says how many copies there are and whether their `SKILL.md` files differ,
-and under it each harness has the copy it loads:
+and under it each harness has the copy it uses, at the place where it finds it:
 
 | Harness | Reads | With several copies |
 | --- | --- | --- |
@@ -25,17 +25,22 @@ and under it each harness has the copy it loads:
 ## Copy to shared
 
 Copy to shared puts a copy of a listed skill in `~/.agents/skills`, and leaves the
-original where it is. It never replaces anything: where the shared folder already
-has that name, nothing is copied and the page says so. The copy is made beside its
-final place and renamed into it, so a copy that fails leaves nothing behind. A
-skill with a link to something outside its own folder is refused, because the copy
-would break or take files that are not part of it.
+original where it is. With several copies, each has its own button, because they can
+differ in files other than `SKILL.md`. Nothing is copied, and the page says why, when:
+
+- the shared folder already has that name, even as an empty folder made a moment ago
+- the skill is not the same folder it was when the page found it
+- the skill has a link to something outside its own folder
+- `~/.agents` or `~/.agents/skills` is itself a link, since the copy would land elsewhere
+
+The copy is made beside its final place and moved into it when it is complete.
 
 ## Switching a skill off
 
 A switch applies to new DROIDEX chats and is kept in `skill-switches.json` in
-DROIDEX's data folder. A skill only a project has is switched off for that project
-alone. No harness's own settings change:
+DROIDEX's data folder. Where the copy a harness uses is a
+project's own, the skill is switched off for that project alone. A switch that cannot be
+saved changes nothing. No harness's own settings change:
 
 | Harness | How a chat goes without a skill |
 | --- | --- |
@@ -44,6 +49,10 @@ alone. No harness's own settings change:
 | Droid | `disabledSkills` in the settings file passed for the one session |
 | OpenCode | a permission rule that denies the skill, which also takes it off the model's list |
 | Devin | it cannot. The page shows the reason in place of a switch |
+
+A harness can still leave out a skill that is on, by its own rules: Devin, for one,
+skips some skills whose header is not valid YAML. Droid's skills are the ones in the
+main login's home folder, not those of an Alt login.
 
 An open chat keeps the skills it started with, because its history already names
 them.

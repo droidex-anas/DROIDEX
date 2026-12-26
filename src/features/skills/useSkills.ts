@@ -30,13 +30,11 @@ export function useSkills(cwd: string | undefined): SkillRequests {
   const [error, setError] = useState<string>();
   // What each request still waiting for an answer shows once it succeeds.
   const waiting = useRef(new Map<string, { isChange: boolean; done?: string }>());
-  const latest = useRef<string>(undefined);
 
   const start = useCallback(
     (send: (requestId: string) => void, request: { isChange: boolean; done?: string }) => {
       const requestId = nextRequestId();
       waiting.current.set(requestId, request);
-      latest.current = requestId;
       send(requestId);
     },
     [],
@@ -59,8 +57,8 @@ export function useSkills(cwd: string | undefined): SkillRequests {
       if (!request) return;
       requests.delete(event.requestId);
       if (![...requests.values()].some(({ done }) => done)) setCopying(undefined);
+      if (![...requests.values()].some(({ isChange }) => !isChange)) setIsLoading(false);
       if (event.type === 'mcp.error') {
-        setIsLoading(false);
         if (!request.isChange) {
           setError(event.message);
           return;
@@ -72,10 +70,8 @@ export function useSkills(cwd: string | undefined): SkillRequests {
         return;
       }
       if (request.done) pushToast(request.done, 'success');
-      // Changes can overlap, and only the last answer has all of them.
-      if (event.requestId !== latest.current) return;
+      // The sidecar answers in order, so each answer has every change before it.
       setCatalog(event.skills);
-      setIsLoading(false);
     });
     // A replaced sidecar never answers what the old one was handling.
     const unsubscribeReplaced = bridge.subscribeRuntimeReplaced((_, resentRequestIds) => {

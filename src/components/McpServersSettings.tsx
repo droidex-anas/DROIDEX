@@ -69,7 +69,11 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
         className="mb-6"
       />
       <div id={VIEW_PANEL} role="tabpanel" aria-labelledby={viewTabId(view)}>
-        {view === 'servers' ? <ServersView cwd={cwd} /> : <SkillsSettings cwd={cwd} />}
+        {/* Kept while hidden: a sign-in waits here for its browser page and its answer. */}
+        <div hidden={view !== 'servers'}>
+          <ServersView cwd={cwd} />
+        </div>
+        {view === 'skills' && <SkillsSettings cwd={cwd} />}
       </div>
     </>
   );

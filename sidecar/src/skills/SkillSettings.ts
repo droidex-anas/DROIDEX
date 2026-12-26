@@ -4,8 +4,22 @@ import { readSkills, switchesOf } from './readSkills.js';
 import { shareSkill } from './shareSkill.js';
 import { skillSwitches } from './skillSwitches.js';
 
-/** Answers the skills page. Every answer is read from disk, so none is out of date. */
-export async function handleSkillCommand(
+let queue: Promise<void> = Promise.resolve();
+
+/**
+ * Answers the skills page from what is on disk, one command at a time and in
+ * order, so each answer has every change made before it.
+ */
+export function handleSkillCommand(
+  command: SkillCommand,
+  emit: (event: ServerEvent) => void,
+): Promise<void> {
+  const answer = queue.then(() => answerCommand(command, emit));
+  queue = answer.catch(() => undefined);
+  return answer;
+}
+
+async function answerCommand(
   command: SkillCommand,
   emit: (event: ServerEvent) => void,
 ): Promise<void> {

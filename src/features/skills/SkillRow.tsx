@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Lock, Skill } from '@droidex/icons';
-import type { ProviderKind, SkillCopy, SkillEntry, SkillPlace } from '@droidex/protocol';
+import type { SkillCopy, SkillEntry, SkillPlace } from '@droidex/protocol';
 
 import { ModelIcon } from '../../components/ModelIcon';
 import { Switch } from '../../components/Switch';
@@ -9,7 +9,7 @@ import { cn } from '../../components/ui/cn';
 import { Collapse } from '../../components/ui/Collapse';
 import { RowCaret } from '../../components/ui/Row';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
-import { copiesIn, copyCount, harnessNames, isShared } from './skillList';
+import { copyCount, harnessNames, isShared } from './skillList';
 import type { SkillRequests } from './useSkills';
 
 type SkillActions = Pick<SkillRequests, 'copying' | 'onSwitch' | 'onShare'>;
@@ -22,15 +22,15 @@ export function SkillRow({ skill, actions }: { skill: SkillEntry; actions: Skill
   const off = skill.loads.filter(({ enabled }) => !enabled);
   const status = [
     copyCount(skill),
-    skill.loads.length === 0 && 'No harness loads it',
+    skill.loads.length === 0 && 'No harness finds it',
     switchable.length === 0 && skill.loads.at(0)?.fixed,
     off.length > 0 &&
       (off.length === skill.loads.length
         ? 'Off'
         : `Off in ${harnessNames(off.map(({ harness }) => harness))}`),
   ].filter(Boolean);
-  // Where the copies differ, the user picks one of them under the row.
-  const toShare = skill.differs ? undefined : skill.copies[0];
+  // Copies can differ in any of their files, so the user picks one of several under the row.
+  const toShare = skill.copies.length === 1 ? skill.copies[0] : undefined;
 
   return (
     <div>
@@ -117,7 +117,7 @@ function Loads({ skill }: { skill: SkillEntry }) {
   return (
     <span
       role="img"
-      aria-label={`Loaded by ${harnessNames(on)}`}
+      aria-label={`On in ${harnessNames(on)}`}
       title={harnessNames(on)}
       className="flex shrink-0 items-center gap-2 text-muted"
     >
@@ -159,8 +159,8 @@ function Details({ skill, actions }: { skill: SkillEntry; actions: SkillActions 
     <div className="space-y-4 pb-4 pl-11 pr-4 pt-1">
       {skill.loads.length > 0 && (
         <div>
-          <h3 className="text-label text-secondary">Loaded by</h3>
-          {skill.loads.map(({ harness, enabled, fixed }) => (
+          <h3 className="text-label text-secondary">Harnesses</h3>
+          {skill.loads.map(({ harness, from, enabled, fixed }) => (
             <div key={harness} className="flex min-h-control-md items-center gap-3 py-1">
               <span className="flex shrink-0 text-muted">
                 <ModelIcon provider={PROVIDER_MARKS[harness]} size={14} />
@@ -169,7 +169,7 @@ function Details({ skill, actions }: { skill: SkillEntry; actions: SkillActions 
                 <span className="block text-body text-secondary">{PROVIDER_LABELS[harness]}</span>
                 {(fixed ?? skill.copies.length > 1) && (
                   <span className="block text-pretty text-caption text-muted [overflow-wrap:anywhere]">
-                    {[skill.copies.length > 1 && loadedFrom(skill, harness), fixed]
+                    {[skill.copies.length > 1 && usedPlace(from), fixed]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
@@ -204,12 +204,9 @@ function Details({ skill, actions }: { skill: SkillEntry; actions: SkillActions 
   );
 }
 
-/** Which copy a harness picks, which is what tells the user the one that wins. */
-function loadedFrom(skill: SkillEntry, harness: ProviderKind): string {
-  const loaded = copiesIn(skill, harness);
-  if (loaded.length > 1) return `Loads ${String(loaded.length)} copies`;
-  return `Loads ${loaded[0]?.places[0]?.path ?? ''}`;
-}
+/** The copy a harness picks, where it finds it: the one that wins. */
+const usedPlace = (from: readonly string[]) =>
+  `Uses ${from.length > 1 ? `${String(from.length)} copies` : from[0]}`;
 
 function CopyRow({
   skill,
@@ -220,6 +217,9 @@ function CopyRow({
   copy: SkillCopy;
   actions: SkillActions;
 }) {
+  const isUsed = skill.loads.some(({ from }) =>
+    copy.places.some(({ path }) => from.includes(path)),
+  );
   return (
     <div className="flex min-h-control-md items-center gap-3 py-1">
       <div className="min-w-0 flex-1">
@@ -231,11 +231,11 @@ function CopyRow({
         {copy.places.length > 1 && (
           <p className="text-caption text-muted">One skill, linked from each of these folders.</p>
         )}
-        {copy.usedBy.length === 0 && skill.copies.length > 1 && (
-          <p className="text-caption text-muted">No harness loads this copy.</p>
+        {!isUsed && skill.copies.length > 1 && (
+          <p className="text-caption text-muted">No harness uses this copy.</p>
         )}
       </div>
-      {skill.differs && !isShared(skill) && (
+      {skill.copies.length > 1 && !isShared(skill) && (
         <ShareButton skill={skill} copy={copy} actions={actions} />
       )}
     </div>

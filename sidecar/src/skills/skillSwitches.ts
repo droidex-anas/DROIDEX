@@ -37,18 +37,25 @@ class SkillSwitches {
   }
 
   async set(skills: readonly SwitchedOffSkill[], enabled: boolean, cwd: string | undefined) {
+    const write = this.writes.then(() => this.save(skills, enabled, cwd));
+    this.writes = write.catch(() => undefined);
+    await write;
+  }
+
+  private async save(
+    skills: readonly SwitchedOffSkill[],
+    enabled: boolean,
+    cwd: string | undefined,
+  ): Promise<void> {
     const rest = this.load().filter(
       (entry) =>
         !skills.some(({ harness, name }) => entry.harness === harness && entry.name === name) ||
         !reaches(entry, cwd),
     );
     const next = enabled ? rest : [...rest, ...skills];
+    await writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2));
+    // Only what is on disk takes effect, so a failed save changes nothing.
     this.entries = next;
-    const write = this.writes.then(() =>
-      writeFileAtomically(storePath(), JSON.stringify({ off: next }, null, 2)),
-    );
-    this.writes = write.catch(() => undefined);
-    await write;
   }
 
   private load(): SwitchedOffSkill[] {
