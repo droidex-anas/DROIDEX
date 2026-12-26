@@ -18,7 +18,6 @@
       "source": "/__droidex_remote/icon.svg",
       "destination": "/icon.svg"
     },
-
     {
       "source": "/__droidex_remote/icon-192.png",
       "destination": "/icon-192.png"
