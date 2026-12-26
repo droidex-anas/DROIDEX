@@ -158,3 +158,18 @@ test('cell being edited survives scrolling out of the mounted range', async ({ p
   await expect(cellInput).toBeFocused();
   await expect(cellInput).toHaveValue('draft-survives-scroll');
 });
+
+test('Escape brings back the value a typed key replaced', async ({ page }) => {
+  await setupSheetBridge(page);
+  await page.goto(appUrl);
+  await page.getByRole('button', { name: 'Library' }).click();
+  await page.getByText('Large Sheet.csv').first().click();
+
+  const cell = page.locator('tbody tr[aria-rowindex="3"] td').nth(2);
+  await expect(cell).toHaveText('10');
+  await cell.click();
+  await page.keyboard.press('x');
+  await expect(cell.locator('input')).toHaveValue('x');
+  await page.keyboard.press('Escape');
+  await expect(cell).toHaveText('10');
+});
