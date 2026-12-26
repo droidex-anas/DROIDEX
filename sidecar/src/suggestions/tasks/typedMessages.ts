@@ -13,6 +13,8 @@ export interface TypedPromptsOf {
   prompts?: readonly string[];
   /** Its first prompt is a brief, which says nothing for the user. */
   openedWithBrief?: boolean;
+  /** When it was copied from another chat. */
+  forkedAt?: number;
 }
 
 export interface TypedMessagesReply {
@@ -36,9 +38,12 @@ export async function readTypedMessages(
   /** When agents' briefs were sent. */
   briefTimes: ReadonlySet<number>,
 ): Promise<TypedMessage[]> {
-  // A fork repeats what was said before it, at the same times.
+  // A fork repeats what was said before it, at the same times. The chat it was made
+  // from comes last and replaces the copies, because its subagents may still work on
+  // a prompt, or have reported on it since.
   const found = new Map<string, TypedMessage>();
-  for (const transcript of transcripts) {
+  const madeAt = ({ appSessionId }: ChatTranscript) => typed.get(appSessionId)?.forkedAt ?? 0;
+  for (const transcript of [...transcripts].sort((left, right) => madeAt(right) - madeAt(left))) {
     const wanted = typed.get(transcript.appSessionId);
     if (!wanted) continue;
     for (const message of await readChat(transcript, wanted, messages, briefTimes))
