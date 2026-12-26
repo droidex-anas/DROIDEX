@@ -3,6 +3,7 @@ import {
   claimProof,
   hostProof,
   isRecord,
+  MAX_WAITING_FRAMES,
   signIdentity,
   type Identity,
 } from '../../../packages/remote/src/index.js';
@@ -54,6 +55,8 @@ export async function claimHandle(
 // died without a close, as it does when the laptop sleeps or changes network.
 const HEARTBEAT_MS = 30_000;
 const SILENCE_LIMIT_MS = 65_000;
+// Eight browsers can each send a full burst when a stalled network comes back.
+const MAX_QUEUED_FRAMES = 8 * MAX_WAITING_FRAMES;
 const FIRST_RETRY_MS = 250;
 const LAST_RETRY_MS = 15_000;
 
@@ -129,7 +132,7 @@ export class RelayConnection {
         lastReceivedAt = Date.now();
         const text = rawText(raw);
         if (text === 'pong') return;
-        if (++queued > 32) {
+        if (++queued > MAX_QUEUED_FRAMES) {
           socket.close(1008, 'message limit');
           return;
         }

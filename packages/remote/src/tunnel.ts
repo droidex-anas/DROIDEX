@@ -11,9 +11,21 @@ const RAW_CHUNK_CHARS = 15_000;
 // deflate enough to beat the tunnel's base64 framing cost.
 const COMPRESS_ABOVE_CHARS = 256;
 const PACKET_CHARS = 4 * 1024 * 1024;
-// The most a receiver can leave waiting at the relay: older relays close one
-// that holds 256 KiB, and four full chunks stay under that.
-const WINDOW_CHUNKS = 4;
+// What may be on its way before the receiver confirms it. Bytes keep large
+// transfers under the 256 KiB at which older relays close a slow receiver. The
+// count lets small live updates follow each other without waiting a round trip,
+// and stays under the 16 waiting frames at which older laptops drop a browser.
+const WINDOW_BYTES = 220 * 1024;
+const WINDOW_CHUNKS = 12;
+// Every frame costs both ends a wake-up and counts against the relay's daily
+// allowance, so small updates leave together and are confirmed together. The
+// first after a pause still leaves at once.
+const PACKET_INTERVAL_MS = 50;
+const ACK_DELAY_MS = 100;
+const ACK_AFTER_CHUNKS = 4;
+const ACK_AFTER_CHARS = 60_000;
+/** Enough for a full window of chunks and of acknowledgements to arrive at once. */
+export const MAX_WAITING_FRAMES = 2 * WINDOW_CHUNKS + 8;
 const MAX_QUEUED_CHARS = 64 * 1024 * 1024;
 
 export interface SendLimits {
@@ -81,12 +93,19 @@ export class SendBudget {
 export class Tunnel {
   private outbox: string[] = [];
   private outboxChars = 0;
-  private frames: TunnelFrame[] = [];
+  private frames: { frame: TunnelFrame & { type: 'chunk' }; bytes: number }[] = [];
   private framesChars = 0;
   private sentSeq = 0;
-  private ackedSeq = 0;
+  /** Wire bytes of each chunk sent but not yet acknowledged, oldest first. */
+  private inFlight: number[] = [];
+  private inFlightBytes = 0;
   private receivedSeq = 0;
   private ackDue = false;
+  private ackTimer: ReturnType<typeof setTimeout> | null = null;
+  private unconfirmedChunks = 0;
+  private unconfirmedChars = 0;
+  /** Runs for a moment after each packet; small messages sent meanwhile share the next. */
+  private packTimer: ReturnType<typeof setTimeout> | null = null;
   private parts: string[] = [];
   private partsChars = 0;
   private pumping = false;
@@ -129,17 +148,17 @@ export class Tunnel {
     const frame = parseFrame(value);
     if (frame.type === 'ack') {
       if (frame.seq > this.sentSeq) throw new Error('Acknowledged an unsent remote frame');
-      this.ackedSeq = Math.max(this.ackedSeq, frame.seq);
+      while (this.sentSeq - this.inFlight.length < frame.seq)
+        this.inFlightBytes -= this.inFlight.shift() ?? 0;
       void this.pump();
       return;
     }
     if (frame.seq !== this.receivedSeq + 1) throw new Error('Remote frame out of order');
     this.receivedSeq = frame.seq;
-    this.ackDue = true;
+    this.confirm(frame.data.length);
     this.partsChars += frame.data.length;
     if (this.partsChars > this.options.maxReceiveChars) throw new Error('Remote packet too large');
     this.parts.push(frame.data);
-    void this.pump();
     if (!frame.end) return;
     const data = this.parts.join('');
     this.parts = [];
@@ -154,6 +173,26 @@ export class Tunnel {
     }
   }
 
+  private confirm(chars: number): void {
+    this.unconfirmedChunks++;
+    this.unconfirmedChars += chars;
+    if (this.unconfirmedChunks >= ACK_AFTER_CHUNKS || this.unconfirmedChars >= ACK_AFTER_CHARS)
+      this.acknowledge();
+    else
+      this.ackTimer ??= setTimeout(() => {
+        this.acknowledge();
+      }, ACK_DELAY_MS);
+  }
+
+  private acknowledge(): void {
+    if (this.ackTimer) clearTimeout(this.ackTimer);
+    this.ackTimer = null;
+    this.unconfirmedChunks = 0;
+    this.unconfirmedChars = 0;
+    this.ackDue = true;
+    void this.pump();
+  }
+
   /** Resolves once everything sent so far has been written, or the tunnel closes. */
   flush(): Promise<void> {
     if (this.closed || (this.queuedChars === 0 && !this.pumping)) return Promise.resolve();
@@ -162,8 +201,7 @@ export class Tunnel {
 
   close(): void {
     this.closed = true;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
+    for (const timer of [this.timer, this.ackTimer, this.packTimer]) if (timer) clearTimeout(timer);
     this.outbox = [];
     this.frames = [];
     this.outboxChars = 0;
@@ -191,11 +229,17 @@ export class Tunnel {
       while (!this.closed) {
         const next = this.nextFrame();
         if (!next) {
-          if (this.outbox.length === 0 || this.windowFull()) break;
+          if (this.frames.length > 0 || this.outbox.length === 0 || !this.fits(0)) break;
+          if (this.packTimer && this.outboxChars < CHUNK_CHARS) break;
+          this.packTimer ??= setTimeout(() => {
+            this.packTimer = null;
+            if (this.outbox.length > 0) void this.pump();
+          }, PACKET_INTERVAL_MS);
           await this.packOutbox();
           continue;
         }
-        const wait = this.options.budget.reserve(frameBytes(next));
+        const { frame, bytes } = next;
+        const wait = this.options.budget.reserve(bytes);
         if (wait > 0) {
           this.timer = setTimeout(() => {
             this.timer = null;
@@ -203,13 +247,15 @@ export class Tunnel {
           }, wait);
           break;
         }
-        if (next.type === 'ack') this.ackDue = false;
+        if (frame.type === 'ack') this.ackDue = false;
         else {
           this.frames.shift();
-          this.framesChars -= next.data.length;
-          next.seq = ++this.sentSeq;
+          this.framesChars -= frame.data.length;
+          frame.seq = ++this.sentSeq;
+          this.inFlight.push(bytes);
+          this.inFlightBytes += bytes;
         }
-        await this.options.write(next);
+        await this.options.write(frame);
       }
     } catch (error) {
       this.fail(error);
@@ -223,14 +269,14 @@ export class Tunnel {
     }
   }
 
-  private nextFrame(): TunnelFrame | null {
-    if (this.ackDue) return { type: 'ack', seq: this.receivedSeq };
-    if (this.windowFull()) return null;
-    return this.frames[0] ?? null;
+  private nextFrame(): { frame: TunnelFrame; bytes: number } | null {
+    if (this.ackDue) return { frame: { type: 'ack', seq: this.receivedSeq }, bytes: ACK_BYTES };
+    const next = this.frames.at(0);
+    return next && this.fits(next.bytes) ? next : null;
   }
 
-  private windowFull(): boolean {
-    return this.sentSeq - this.ackedSeq >= WINDOW_CHUNKS;
+  private fits(bytes: number): boolean {
+    return this.inFlight.length < WINDOW_CHUNKS && this.inFlightBytes + bytes <= WINDOW_BYTES;
   }
 
   private async packOutbox(): Promise<void> {
@@ -273,18 +319,18 @@ export class Tunnel {
   }
 
   private pushFrame(frame: TunnelFrame & { type: 'chunk' }): void {
-    this.frames.push(frame);
+    this.frames.push({ frame, bytes: wireBytes(utf8Bytes(JSON.stringify(frame.data)) + 80) });
     this.framesChars += frame.data.length;
   }
 }
 
-function frameBytes(frame: TunnelFrame): number {
-  // Ciphertext is base64 of the JSON plaintext plus the relay envelope. The
-  // plaintext costs UTF-8 bytes on the wire, not UTF-16 code units: non-ASCII
-  // text can cost three times its string length.
-  const plaintext = frame.type === 'ack' ? 40 : utf8Bytes(JSON.stringify(frame.data)) + 80;
-  return Math.ceil((plaintext * 4) / 3 + 200);
+// Ciphertext is base64 of the JSON plaintext plus the relay envelope. The
+// plaintext costs UTF-8 bytes on the wire, not UTF-16 code units: non-ASCII
+// text can cost three times its string length.
+function wireBytes(plaintextBytes: number): number {
+  return Math.ceil((plaintextBytes * 4) / 3 + 200);
 }
+const ACK_BYTES = wireBytes(40);
 
 const textEncoder = new TextEncoder();
 
