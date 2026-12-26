@@ -29,6 +29,8 @@ export type ThreadEntry =
   | { kind: 'decision'; id: string; at: number; decision: BotDecisionView }
   /** The page it went to, for as long as it is open. */
   | { kind: 'page'; id: string; at: number; chat: string }
+  /** The app on your Mac it worked in last. */
+  | { kind: 'app'; id: string; at: number }
   | { kind: 'doing'; id: 'doing'; at: null; doing: Doing };
 
 function messageEntry(message: BotHomeMessage): ThreadEntry {
@@ -49,6 +51,7 @@ export function threadEntries({
   decisions,
   settled,
   page,
+  app,
   doing,
 }: {
   messages: readonly BotHomeMessage[];
@@ -59,6 +62,8 @@ export function threadEntries({
   settled: readonly BotDecisionView[];
   /** The chat whose page is open, and since when the bot has been at it. */
   page: { chat: string; since: number } | null;
+  /** Since when the bot has been in an app. */
+  app: number | null;
   doing: Doing | null;
 }): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
@@ -82,6 +87,7 @@ export function threadEntries({
   };
   if (page)
     place({ kind: 'page', id: `page:${String(page.since)}`, at: page.since, chat: page.chat });
+  if (app !== null) place({ kind: 'app', id: `app:${String(app)}`, at: app });
   const waiting = decisions.filter(({ id }) => !settled.some((answered) => answered.id === id));
   for (const decision of [...waiting.filter((one) => !isOpen(one)), ...settled]) {
     const at = decision.settlement?.at ?? decision.createdAt;

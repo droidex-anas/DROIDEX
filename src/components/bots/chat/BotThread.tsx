@@ -20,6 +20,7 @@ import { dayName, formatTime } from './chatTime';
 import { DecisionItem } from './DecisionItem';
 import { JobCard } from './JobCard';
 import { SentFiles } from './MessageFiles';
+import { LiveApp } from './LiveApp';
 import { LivePage } from './LivePage';
 import { opensToRead } from './reading';
 import { NotDelivered, Receipt } from './Receipt';
@@ -55,6 +56,7 @@ const SIDE: Record<ThreadEntry['kind'], Side> = {
   job: 'bot',
   decision: 'bot',
   page: 'bot',
+  app: 'bot',
   doing: 'bot',
   aside: 'aside',
 };
@@ -355,7 +357,8 @@ function RunView({
   );
 }
 
-const isCard = ({ kind }: ThreadEntry) => kind === 'job' || kind === 'decision' || kind === 'page';
+const CARDS = new Set<ThreadEntry['kind']>(['job', 'decision', 'page', 'app']);
+const isCard = ({ kind }: ThreadEntry) => CARDS.has(kind);
 
 function spaceBetween(above: ThreadEntry, entry: ThreadEntry): string {
   if (entry.kind === 'aside') return 'pt-2';
@@ -384,6 +387,12 @@ function EntryView({
       return (
         <Card arriving={placement.arriving}>
           <LivePage chat={entry.chat} />
+        </Card>
+      );
+    case 'app':
+      return (
+        <Card arriving={placement.arriving}>
+          <LiveApp />
         </Card>
       );
     case 'aside':

@@ -2,7 +2,7 @@
 // you are replying to. Everything else is the client's (features/bot/bot.ts).
 
 import { useSyncExternalStore } from 'react';
-import type { BotDecisionView, BotLook } from '@droidex/protocol';
+import type { BotDecisionView, BotLook, TranscriptEvent } from '@droidex/protocol';
 import type { BotsMessage, YourMessage } from './thread';
 
 /** The face in the chat, the panel and the sidebar: they react as one. */
@@ -33,6 +33,8 @@ export interface BotUi {
   pageWindow: string | null;
   /** When the bot last went to a page, and whether it is still at it. */
   browsing: { since: number; live: boolean } | null;
+  /** The app on your Mac the bot last worked in: since when, its steps there, and whether it is still at it. */
+  inApp: { since: number; live: boolean; steps: TranscriptEvent[] } | null;
   /** What your next text answers: a message, or a question in your own words. */
   replyTo: string | null;
   reading: Reading | null;
@@ -51,6 +53,7 @@ let ui: BotUi = {
   dialog: null,
   pageWindow: null,
   browsing: null,
+  inApp: null,
   replyTo: null,
   reading: null,
   settled: [],

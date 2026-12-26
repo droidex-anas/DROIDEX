@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {
   ArtifactRecord,
+  BotActivityRow,
   BotDecisionView,
   BotHomeMessage,
   BotHomeSettings,
@@ -12,7 +13,8 @@ import {
   makeDecision,
   makeSnapshot,
 } from '../../../features/bot/client.test-fixtures';
-import { doingOf } from './doing';
+import { appSteps, doingOf } from './doing';
+import { standingOf } from './jobs';
 import { readMessage, threadEntries, withReceipt, wordsOf, writeMessage } from './thread';
 
 const you = (id: string, at: number, patch = {}): BotHomeMessage => ({
@@ -39,7 +41,15 @@ const writing = (text: string): TranscriptEvent => ({
   kind: 'text',
   text,
 });
-const nothing = { messages: [], jobs: [], decisions: [], settled: [], page: null, doing: null };
+const nothing = {
+  messages: [],
+  jobs: [],
+  decisions: [],
+  settled: [],
+  page: null,
+  app: null,
+  doing: null,
+};
 const ids = (input: Partial<Parameters<typeof threadEntries>[0]>) =>
   threadEntries({ ...nothing, ...input }).map(({ id }) => id);
 
@@ -156,7 +166,38 @@ test('only a step of its own that waits for your yes holds it up, not a question
     'thinking',
   );
   assert.equal(doing({ subject: step }), null);
-  assert.equal(doing({ subject: step, state: 'deferred' }), null, 'after "Later" too');
+  assert.equal(doing({ subject: step, state: 'deferred' }), 'thinking', 'it goes on after "Later"');
+  assert.equal(doing({ subject: step, state: 'stale' }), 'thinking', 'and after two minutes');
+});
+
+test('a job under way counts as working only while an agent is on it', () => {
+  const standing = (patch: Partial<BotActivityRow>) =>
+    standingOf(makeActivityRow({ status: 'running', ...patch }));
+  assert.equal(standing({ working: true }), 'running');
+  assert.equal(standing({}), 'waiting');
+  assert.equal(standing({ status: 'verified' }), 'done');
+});
+
+test('its steps in an app come with their results, and nothing else does', () => {
+  const step = (patch: Partial<TranscriptEvent>) => ({ ...writing(''), ...patch });
+  const click = { action: 'click', app: 'TextEdit' };
+  const rows = [
+    step({ id: 'apps', kind: 'tool_call', toolName: 'computer_use', toolArgs: { action: 'apps' } }),
+    step({ id: 'bash', kind: 'tool_call', toolName: 'Bash', toolUseId: 'u1' }),
+    step({
+      id: 'click',
+      kind: 'tool_call',
+      toolName: 'computer_use',
+      toolUseId: 'u2',
+      toolArgs: click,
+    }),
+    step({ id: 'ran', kind: 'tool_result', toolUseId: 'u1' }),
+    step({ id: 'clicked', kind: 'tool_result', toolUseId: 'u2' }),
+  ];
+  assert.deepEqual(
+    appSteps(rows).map(({ id }) => id),
+    ['click', 'clicked'],
+  );
 });
 
 test('a message carries what it answers and what came along, and reads back apart from them', () => {

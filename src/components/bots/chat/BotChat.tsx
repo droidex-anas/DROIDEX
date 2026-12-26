@@ -94,17 +94,18 @@ function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () 
 }
 
 function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
-  const { panel, dialog, pageWindow, settled } = useBotUi();
+  const { panel, dialog, pageWindow, settled, inApp } = useBotUi();
   const welcome = useWelcomeCover();
   const met = useBotStatus().met;
   const meetsHere = !met && welcome === null;
   const messages = useBot((state) => state.homeMessages);
   const doing = useBot(doingOf);
   const page = useOpenPage(snapshot.home.activeAppSessionId);
+  const app = inApp?.since ?? null;
   const { activity: jobs, decisions } = snapshot;
   const entries = useMemo(
-    () => threadEntries({ messages, jobs, decisions, settled, page, doing }),
-    [messages, jobs, decisions, settled, page, doing],
+    () => threadEntries({ messages, jobs, decisions, settled, page, app, doing }),
+    [messages, jobs, decisions, settled, page, app, doing],
   );
 
   // Left from under them, such as by a notification, neither waits for your return.
@@ -189,12 +190,12 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
 const CHAT_MIN_PX = 440;
 
 /**
- * As wide as DROIDEX's context panel; what there is to read or watch takes about
- * half. On a phone it takes the whole width, 0 being a chat not laid out yet.
+ * What there is to read or watch takes about half. On a phone it takes the
+ * whole width, 0 being a chat not laid out yet.
  */
 function panelWidthFor(page: PanelPage, width: number): number {
   if (width > 0 && width < CHAT_MIN_PX) return width;
-  if (page.kind === 'about') return 312;
+  if (page.kind === 'about') return 360;
   if (page.kind === 'job') return 400;
   return Math.round(Math.min(720, Math.max(400, width * 0.52)));
 }
