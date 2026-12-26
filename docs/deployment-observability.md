@@ -98,9 +98,9 @@ Sparkle 2.9.5 is downloaded from its pinned official release and verified by
 SHA-256 during the build. Each architecture reads only its matching HTTPS
 appcast. The appcast and enclosed ZIP are signed with DROIDEX's EdDSA key;
 release verification checks both signatures against the public key embedded in
-the app. DROIDEX may check for updates in the background, but it
-downloads one only when the user asks, and installs it when they restart into it
-or next quit.
+the app. DROIDEX downloads updates in the background unless the user turns
+automatic updates off, and installs one only when they restart into it or next
+quit.
 Keep the private key only in the macOS Keychain and the protected
 `macos-release` GitHub environment.
 

@@ -90,7 +90,7 @@ function createDesktopApi({ invoke, on }) {
     appVersion: () => invoke('app-version'),
     getAppUpdate: () => invoke('app-update-get'),
     onAppUpdate: (handler) => on('app-update-changed', handler),
-    checkAppUpdate: () => invoke('app-update-check'),
+    checkAppUpdate: (shouldDownload) => invoke('app-update-check', shouldDownload),
     downloadAppUpdate: () => invoke('app-update-download'),
     restartToUpdate: () => invoke('app-update-restart'),
     submitFeedbackReport: (report) => invoke('feedback-report', report),

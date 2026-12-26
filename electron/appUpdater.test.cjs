@@ -84,6 +84,30 @@ test('a check that fails keeps the release already found, and one that finds it 
   assert.equal(status(), 'idle');
 });
 
+test('automatic updates download a release by themselves, and give up on one that keeps failing', async () => {
+  const { updater, sparkle, feed, calls, status } = harness();
+  await Promise.all([updater.checkAndDownload(), updater.checkAndDownload()]);
+  assert.equal(status(), 'downloading');
+  assert.deepEqual(calls, ['fetch', 'download']);
+
+  sparkle.report('failed', 'The connection was lost.');
+  feed.latest = null;
+  await updater.checkAndDownload();
+  assert.equal(status(), 'failed', 'no try is spent while offline');
+  feed.latest = '1.3.0';
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    sparkle.report('failed', 'The signature does not match.');
+    await updater.checkAndDownload();
+  }
+  assert.equal(status(), 'failed');
+  assert.equal(calls.filter((call) => call === 'download').length, 3);
+
+  feed.latest = '1.3.1';
+  await updater.checkAndDownload();
+  assert.equal(status(), 'downloading');
+});
+
 test('checks asked for together share one answer', async () => {
   const { updater, calls } = harness();
   assert.deepEqual(await Promise.all([updater.check(), updater.check()]), ['found', 'found']);

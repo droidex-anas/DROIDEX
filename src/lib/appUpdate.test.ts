@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startAutomaticAppUpdateChecks } from './appUpdate';
+import { startAutomaticAppUpdates } from './appUpdate';
 
 test('new checks run when the user comes back, and at once after one that failed', async () => {
   const previousWindow = globalThis.window;
@@ -16,7 +16,7 @@ test('new checks run when the user comes back, and at once after one that failed
     }),
   });
   try {
-    const stop = startAutomaticAppUpdateChecks();
+    const stop = startAutomaticAppUpdates();
     await new Promise(setImmediate);
     assert.equal(checks, 1);
     events.dispatchEvent(new Event('focus'));

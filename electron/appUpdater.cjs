@@ -1,3 +1,6 @@
+// A release that keeps failing must not be downloaded again all day.
+const MAX_AUTOMATIC_DOWNLOADS = 3;
+
 // Owns the app update from finding a release to restarting into it. The renderer
 // only shows this state, so reloading the window never loses a download.
 //
@@ -14,6 +17,7 @@ function createAppUpdater(options) {
   let state = { status: 'idle', current, version: current };
   let checking = null;
   let restarting = null;
+  let automaticDownloads = 0;
 
   function setState(next) {
     state = { current, version: state.version, ...next };
@@ -48,12 +52,30 @@ function createAppUpdater(options) {
     const isNewer = compareSemverParts(latest, current) > 0;
     if (isInProgress()) return 'found';
     if (!isNewer) setState({ status: 'idle', version: current });
-    else if (latest !== state.version) setState({ status: 'available', version: latest });
+    else if (latest !== state.version) {
+      automaticDownloads = 0;
+      setState({ status: 'available', version: latest });
+    }
     return isNewer ? 'found' : 'current';
   }
 
+  // With automatic updates on, the first the user hears of a release is usually
+  // that it is ready.
+  async function checkAndDownload() {
+    const result = await check();
+    if (result === 'found' && canDownload() && automaticDownloads < MAX_AUTOMATIC_DOWNLOADS) {
+      automaticDownloads += 1;
+      download();
+    }
+    return result;
+  }
+
+  function canDownload() {
+    return state.status === 'available' || state.status === 'failed';
+  }
+
   function download() {
-    if (state.status !== 'available' && state.status !== 'failed') return;
+    if (!canDownload()) return;
     setState({ status: 'downloading', percent: 0 });
     try {
       engine.download(onProgress);
@@ -142,12 +164,22 @@ function createAppUpdater(options) {
 
   function registerIpc(desktopIpc) {
     desktopIpc.handle('app-update-get', () => state);
-    desktopIpc.handle('app-update-check', check);
+    desktopIpc.handle('app-update-check', (shouldDownload) =>
+      shouldDownload === true ? checkAndDownload() : check(),
+    );
     desktopIpc.handle('app-update-download', download);
     desktopIpc.handle('app-update-restart', restart);
   }
 
-  return { registerIpc, check, checkFromMenu, download, restart, state: () => state };
+  return {
+    registerIpc,
+    check,
+    checkAndDownload,
+    checkFromMenu,
+    download,
+    restart,
+    state: () => state,
+  };
 }
 
 function createSparkleEngine({ sparkleFeedUrl, sparkleUpdater }, fetchText) {
@@ -170,7 +202,7 @@ function createElectronUpdaterEngine({ loadAutoUpdater }) {
     if (updater) return updater;
     updater = loadAutoUpdater();
     updater.autoDownload = false;
-    updater.autoInstallOnAppQuit = false;
+    updater.autoInstallOnAppQuit = true;
     updater.allowDowngrade = false;
     updater.allowPrerelease = false;
     updater.on('download-progress', ({ percent }) =>

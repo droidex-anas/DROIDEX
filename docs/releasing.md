@@ -345,8 +345,9 @@ Release work is not complete until the public files work end to end:
 1. Install the previous public version on a clean test account.
 2. Use **DROIDEX → Check for Updates…**.
 3. Confirm Sparkle finds the new architecture-matched version.
-4. Choose **Download**, follow the percentage above the profile in the sidebar,
-   then choose **Restart to update**. DROIDEX should close and reopen by itself.
+4. Follow the percentage above the profile in the sidebar (choose **Download**
+   first if it is offered), then choose **Restart to update**. DROIDEX should
+   close and reopen by itself.
    The installed version runs the update, so 1.8.1 and earlier still show
    Sparkle's own window instead.
    When the previous version has a delta, the download should be far smaller

@@ -75,8 +75,8 @@ export function useAppUpdateInstalling(): boolean {
   return useSyncExternalStore(subscribe, isAppUpdateInstalling);
 }
 
-export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
-  return (await updater()?.checkAppUpdate()) ?? 'current';
+export async function checkForAppUpdate(shouldDownload: boolean): Promise<AppUpdateCheckResult> {
+  return (await updater()?.checkAppUpdate(shouldDownload)) ?? 'current';
 }
 
 export function downloadAppUpdate(): void {
@@ -88,10 +88,10 @@ export function restartToUpdate(): void {
 }
 
 /** Looks now, every 15 minutes, and when the user or the network comes back. */
-export function startAutomaticAppUpdateChecks(): () => void {
+export function startAutomaticAppUpdates(): () => void {
   let answeredAt = 0;
   const check = () => {
-    void checkForAppUpdate().then((result) => {
+    void checkForAppUpdate(true).then((result) => {
       if (result !== 'failed') answeredAt = Date.now();
     });
   };

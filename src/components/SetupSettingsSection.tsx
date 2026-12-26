@@ -35,7 +35,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
 
   const runCheck = async () => {
     setChecking(true);
-    setCheckResult(await checkForAppUpdate());
+    setCheckResult(await checkForAppUpdate(appAuto));
     setChecking(false);
   };
 
@@ -139,11 +139,11 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
         </SettingRow>
         <SettingRow
           switchControl
-          label="Check for DROIDEX updates"
-          description="Looks for new versions in the background. You choose when to download and restart."
+          label="Keep DROIDEX up to date"
+          description="Downloads new versions in the background. They install when you restart or quit."
         >
           <Switch
-            label="Check for DROIDEX updates"
+            label="Keep DROIDEX up to date"
             checked={appAuto}
             onChange={(v) => void onboard.patch({ appAutoUpdate: v })}
           />

@@ -66,7 +66,7 @@ import { ChatTiles } from './features/tabs/ChatTiles';
 import { DesignDropTarget } from './features/tabs/DesignDropTarget';
 import { activeGrid, activeProduct, mainRowLeadPx, showsTabStrip } from './features/tabs/tabStrip';
 import RuntimeStatusBanner from './components/RuntimeStatusBanner';
-import { startAutomaticAppUpdateChecks } from './lib/appUpdate';
+import { startAutomaticAppUpdates } from './lib/appUpdate';
 import { toast } from './lib/toast';
 import type { WorkspaceScope } from './lib/workspaces';
 import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
@@ -744,7 +744,7 @@ function AppShell() {
     if (embedded) return;
     if (!onboard.ready || !onboard.onboarding?.completed) return;
     if (onboard.onboarding.appAutoUpdate === false) return;
-    return startAutomaticAppUpdateChecks();
+    return startAutomaticAppUpdates();
   }, [embedded, onboard.ready, onboard.onboarding?.completed, onboard.onboarding?.appAutoUpdate]);
 
   // Optional CLI maintenance still waits for environment detection, but it no

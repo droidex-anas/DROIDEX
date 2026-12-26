@@ -183,7 +183,7 @@ const invokeContract = [
     { translucent: true, backgroundColor: '#0a0a0a' },
   ],
   ['getAppUpdate', [], 'app-update-get', undefined],
-  ['checkAppUpdate', [], 'app-update-check', undefined],
+  ['checkAppUpdate', [true], 'app-update-check', true],
   ['downloadAppUpdate', [], 'app-update-download', undefined],
   ['restartToUpdate', [], 'app-update-restart', undefined],
   ['getAutomaticDiagnostics', [], 'diagnostics-preference-get', undefined],

@@ -531,7 +531,7 @@ export interface DroidexApi {
   appVersion: () => Promise<string>;
   getAppUpdate: () => Promise<AppUpdate>;
   onAppUpdate: (handler: (update: AppUpdate) => void) => () => void;
-  checkAppUpdate: () => Promise<AppUpdateCheckResult>;
+  checkAppUpdate: (shouldDownload: boolean) => Promise<AppUpdateCheckResult>;
   downloadAppUpdate: () => Promise<void>;
   restartToUpdate: () => Promise<void>;
   submitFeedbackReport: (report: FeedbackReportRequest) => Promise<FeedbackReportReceipt>;

@@ -1296,9 +1296,11 @@ Anchoring `require` is not a boundary on its own: node resolution also walks anc
 
 Free macOS builds (self-signed when configured, otherwise ad-hoc) use Sparkle against architecture-specific,
 EdDSA-signed appcasts and ZIPs in the public
-`droidex-anas/droidex-releases` repository. DROIDEX may check for a new
-version in the background, but downloads one only when the user asks, and
-installs it when they restart into it or next quit. The future Developer ID path uses `electron-updater` and
+`droidex-anas/droidex-releases` repository. With automatic updates on
+(the default), DROIDEX checks for a new version and downloads it in the
+background, at most three times for one release; with them off, it does both only
+when the user asks. Either way it installs when they restart into it or next
+quit. The future Developer ID path uses `electron-updater` and
 `latest-mac.yml`. The source repository is never a client update feed.
 
 `electron/appUpdater.cjs` owns the update from a found release to the restart
