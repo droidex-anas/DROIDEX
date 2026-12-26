@@ -1,4 +1,4 @@
-const { app, clipboard, dialog, nativeImage, session, shell } = require('electron');
+const { app, clipboard, ClipboardItem, dialog, nativeImage, session, shell } = require('electron');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const files = require('./files.cjs');
@@ -123,6 +123,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     return imageClipboard.copyImageToClipboard(url, {
       nativeImage,
       clipboard,
+      ClipboardItem,
       sessionFetch: (target, init) => session.defaultSession.fetch(target, init),
     });
   });
