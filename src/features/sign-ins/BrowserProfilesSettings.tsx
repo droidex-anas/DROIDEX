@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { CircleUser, Ellipsis } from '@droidex/icons';
 import { SettingRow } from '../../components/settingsKit';
 import { useVaultAction } from '../../components/secrets/useVaultAction';
@@ -66,31 +65,29 @@ export function BrowserProfilesSettings() {
           />
         ))}
       </div>
-      <AnimatePresence>
-        {isNewOpen && (
-          <ProfileNameDialog
-            onSave={async (name) => {
-              const made = await browserSignIns()?.createProfile({ name });
-              await refreshBrowserProfiles();
-              return made;
-            }}
-            onClose={() => {
-              setIsNewOpen(false);
-            }}
-          />
-        )}
-        {importInto !== null && (
-          <ImportSignInsDialog
-            into={importInto}
-            onImported={() => {
-              setImports((count) => count + 1);
-            }}
-            onClose={() => {
-              setImportInto(null);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {isNewOpen && (
+        <ProfileNameDialog
+          onSave={async (name) => {
+            const made = await browserSignIns()?.createProfile({ name });
+            await refreshBrowserProfiles();
+            return made;
+          }}
+          onClose={() => {
+            setIsNewOpen(false);
+          }}
+        />
+      )}
+      {importInto !== null && (
+        <ImportSignInsDialog
+          into={importInto}
+          onImported={() => {
+            setImports((count) => count + 1);
+          }}
+          onClose={() => {
+            setImportInto(null);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -217,31 +214,29 @@ function ProfileCard({
           {error}
         </p>
       )}
-      <AnimatePresence>
-        {dialog === 'rename' && (
-          <ProfileNameDialog
-            current={name}
-            onSave={async (next) => {
-              const renamed = await browserSignIns()?.renameProfile({ id, name: next });
-              await refreshBrowserProfiles();
-              return renamed;
-            }}
-            onClose={() => {
-              setDialog(null);
-            }}
-          />
-        )}
-        {dialog === 'delete' && (
-          <DeleteProfileDialog
-            name={name}
-            firstName={firstName}
-            onDelete={() => removeBrowserProfile(id)}
-            onClose={() => {
-              setDialog(null);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {dialog === 'rename' && (
+        <ProfileNameDialog
+          current={name}
+          onSave={async (next) => {
+            const renamed = await browserSignIns()?.renameProfile({ id, name: next });
+            await refreshBrowserProfiles();
+            return renamed;
+          }}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog === 'delete' && (
+        <DeleteProfileDialog
+          name={name}
+          firstName={firstName}
+          onDelete={() => removeBrowserProfile(id)}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
     </Card>
   );
 }
