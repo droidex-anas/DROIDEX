@@ -31,12 +31,8 @@ import type {
 } from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
-import type {
-  AppUpdateCheckOptions,
-  AppUpdateInfo,
-  AppUpdateResult,
-  OnboardingState,
-} from './onboarding';
+import type { AppUpdate, AppUpdateCheckResult } from './appUpdate';
+import type { OnboardingState } from './onboarding';
 import type { AppIconMode } from './appIcon';
 import type {
   CommitOptions,
@@ -533,8 +529,11 @@ export interface DroidexApi {
   getOnboarding: () => Promise<OnboardingState>;
   setOnboarding: (patch: Partial<OnboardingState>) => Promise<OnboardingState>;
   appVersion: () => Promise<string>;
-  checkAppUpdate: (options: AppUpdateCheckOptions) => Promise<AppUpdateInfo>;
-  downloadAppUpdate: () => Promise<AppUpdateResult>;
+  getAppUpdate: () => Promise<AppUpdate>;
+  onAppUpdate: (handler: (update: AppUpdate) => void) => () => void;
+  checkAppUpdate: () => Promise<AppUpdateCheckResult>;
+  downloadAppUpdate: () => Promise<void>;
+  restartToUpdate: () => Promise<void>;
   submitFeedbackReport: (report: FeedbackReportRequest) => Promise<FeedbackReportReceipt>;
   getUsageAnalytics: () => Promise<{ enabled: boolean }>;
   setUsageAnalytics: (enabled: boolean) => Promise<{ enabled: boolean }>;

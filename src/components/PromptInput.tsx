@@ -46,7 +46,7 @@ import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ComposerImageViewer } from './composer/ComposerImageViewer';
 import { partitionImagePaths } from '../lib/localImage';
 import { isDurableAttachmentPath } from '../lib/fileKind';
-import { useAppUpdate } from '../lib/appUpdate';
+import { useAppUpdateInstalling } from '../lib/appUpdate';
 import { activeDraftTileId } from '../features/tabs/tabNavigation';
 import { activeProduct } from '../features/tabs/tabStrip';
 import {
@@ -507,8 +507,7 @@ export default function PromptInput({
   centered?: boolean;
 }) {
   const dispatch = useStoreDispatch();
-  const { downloading: appUpdateInstalling, installResult: appUpdateInstallResult } =
-    useAppUpdate();
+  const appUpdateInstalling = useAppUpdateInstalling();
   const runtimeReady = useRuntimeHealth().canRunAgents;
   const runtimeActionsBlocked = appUpdateInstalling || !runtimeReady;
   const turnStartingClientRef = useRef<string | null>(null);
@@ -1583,7 +1582,6 @@ export default function PromptInput({
     hasQueuedPrompt: queue.length > 0,
     usageLimited: usageLimit !== undefined,
     appUpdateInstalling,
-    appUpdateInstallResult,
   });
 
   // A skill a returned prompt names mid-sentence comes back there, in its text,

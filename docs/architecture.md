@@ -1297,6 +1297,16 @@ Anchoring `require` is not a boundary on its own: node resolution also walks anc
 Free macOS builds (self-signed when configured, otherwise ad-hoc) use Sparkle against architecture-specific,
 EdDSA-signed appcasts and ZIPs in the public
 `droidex-anas/droidex-releases` repository. DROIDEX may check for a new
-version in the background, but download and installation always require an
-explicit user action. The future Developer ID path uses `electron-updater` and
+version in the background, but downloads one only when the user asks, and
+installs it when they restart into it or next quit. The future Developer ID path uses `electron-updater` and
 `latest-mac.yml`. The source repository is never a client update feed.
+
+`electron/appUpdater.cjs` owns the update from a found release to the restart
+and sends each state to the renderer, which shows it above the profile in the
+sidebar and in Settings. Sparkle opens no windows of its own: the native addon
+(`native/sparkle-updater`) is its user driver, reports download progress to
+Electron and holds the unpacked update until the user restarts. The restart asks
+first while agents work, then has Sparkle quit the app. That is the ordinary quit
+(`electron/appQuit.cjs`) without its question: it saves open documents and stops
+the sidecar, and Sparkle then replaces the app and opens the new version. Quitting with an
+update waiting installs it without reopening the app.

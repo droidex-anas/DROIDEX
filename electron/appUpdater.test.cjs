@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const {
   createAppUpdater,
   compareSemverParts,
@@ -7,115 +8,161 @@ const {
   readBoundedText,
 } = require('./appUpdater.cjs');
 
-function harness({
-  current = '1.2.3',
-  latest = '1.3.0',
-  packaged = true,
-  installMode = 'automatic',
-  appcastVersion = latest,
-} = {}) {
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function harness({ latest = '1.3.0', packaged = true, confirms = true } = {}) {
   const calls = [];
-  let install;
-  const autoUpdater = {
-    checkForUpdates: async () => {
-      calls.push('check');
-      return { updateInfo: { version: latest } };
+  const feed = { latest };
+  const sparkle = {
+    download: (listener) => {
+      calls.push('download');
+      sparkle.report = listener;
     },
-    downloadUpdate: async () => calls.push('download'),
-    quitAndInstall: () => calls.push('install'),
+    install: () => calls.push('install'),
   };
   const updater = createAppUpdater({
-    autoUpdater,
-    app: { getVersion: () => current, isPackaged: packaged },
+    app: { getVersion: () => '1.2.3', getName: () => 'DROIDEX', isPackaged: packaged },
     platform: 'darwin',
-    arch: 'arm64',
-    installMode,
+    installMode: 'sparkle',
     sparkleFeedUrl: 'https://updates.example/appcast.xml',
-    fetchText: async (url) => {
-      calls.push(['fetch-appcast', url]);
-      return `<sparkle:shortVersionString>\n  ${appcastVersion}\n</sparkle:shortVersionString>`;
+    fetchText: async () => {
+      calls.push('fetch');
+      if (!feed.latest) throw new Error('offline');
+      return `<sparkle:shortVersionString>${feed.latest}</sparkle:shortVersionString>`;
     },
-    sparkleUpdater: () => ({
-      checkForUpdates: (interactive, automaticChecks, configureAutomaticChecks) =>
-        calls.push(['sparkle-check', interactive, automaticChecks, configureAutomaticChecks]),
-    }),
-    prepareToInstall: async () => calls.push('prepare'),
-    scheduleInstall: (callback) => {
-      install = callback;
-    },
+    sparkleUpdater: () => sparkle,
+    onState: () => {},
+    confirmRestart: async () => confirms,
+    logError: () => {},
   });
-  return { updater, autoUpdater, calls, runInstall: () => install?.() };
+  return { updater, sparkle, feed, calls, status: () => updater.state().status };
 }
 
-test('update checks report the release selected by electron-updater', async () => {
-  const { updater, autoUpdater, calls } = harness();
-  const result = await updater.check();
+async function readyHarness(options) {
+  const app = harness(options);
+  await app.updater.check();
+  app.updater.download();
+  app.sparkle.report('ready');
+  app.calls.length = 0;
+  return app;
+}
 
-  assert.equal(autoUpdater.autoDownload, false);
-  assert.equal(autoUpdater.autoInstallOnAppQuit, false);
-  assert.equal(result.current, '1.2.3');
-  assert.equal(result.latest, '1.3.0');
-  assert.equal(result.updateAvailable, true);
-  assert.equal(result.installMode, 'automatic');
-  assert.deepEqual(calls, ['check']);
-});
+test('a release goes from found to downloaded to a restart', async () => {
+  const { updater, sparkle, calls, status } = harness();
 
-test('unsigned builds delegate verified update checks and installation to Sparkle', async () => {
-  const { updater, calls } = harness({ installMode: 'sparkle' });
+  assert.equal(await updater.check(), 'found');
+  assert.deepEqual(updater.state(), { status: 'available', current: '1.2.3', version: '1.3.0' });
 
-  const result = await updater.check({ interactive: false, automaticChecks: true });
-  assert.equal(result.updateAvailable, true);
-  assert.equal(result.latest, '1.3.0');
-  assert.equal(result.installMode, 'sparkle');
-  assert.deepEqual(calls, [['fetch-appcast', 'https://updates.example/appcast.xml']]);
-
-  assert.deepEqual(await updater.downloadAndInstall(), { status: 'presented' });
-  assert.deepEqual(calls, [
-    ['fetch-appcast', 'https://updates.example/appcast.xml'],
-    ['sparkle-check', true, true, false],
-  ]);
-});
-
-test('manual menu checks do not change the background-check preference', async () => {
-  const { updater, calls } = harness({ installMode: 'sparkle' });
-
-  await updater.check({
-    interactive: true,
-    automaticChecks: true,
-    configureAutomaticChecks: false,
+  updater.download();
+  sparkle.report('found', '1.3.1');
+  sparkle.report('downloading', 42);
+  assert.deepEqual(updater.state(), {
+    status: 'downloading',
+    current: '1.2.3',
+    version: '1.3.1',
+    percent: 42,
   });
+  sparkle.report('preparing');
+  sparkle.report('ready');
+  assert.equal(status(), 'ready');
 
-  assert.deepEqual(calls, [
-    ['sparkle-check', true, true, false],
-    ['fetch-appcast', 'https://updates.example/appcast.xml'],
-  ]);
+  await Promise.all([updater.restart(), updater.restart()]);
+  assert.equal(status(), 'restarting');
+  assert.deepEqual(calls, ['fetch', 'download', 'install']);
 });
 
-test('Sparkle checks report no update for a matching or older appcast', async () => {
-  for (const appcastVersion of ['1.2.3', '1.2.2']) {
-    const { updater } = harness({ installMode: 'sparkle', appcastVersion });
-    const result = await updater.check({ interactive: false });
+test('a check that fails keeps the release already found, and one that finds it withdrawn drops it', async () => {
+  const { updater, feed, status } = harness();
+  await updater.check();
 
-    assert.equal(result.latest, appcastVersion);
-    assert.equal(result.updateAvailable, false);
+  feed.latest = null;
+  assert.equal(await updater.check(), 'failed');
+  assert.equal(status(), 'available');
+
+  feed.latest = '1.2.3';
+  assert.equal(await updater.check(), 'current');
+  assert.equal(status(), 'idle');
+});
+
+test('checks asked for together share one answer', async () => {
+  const { updater, calls } = harness();
+  assert.deepEqual(await Promise.all([updater.check(), updater.check()]), ['found', 'found']);
+  assert.deepEqual(calls, ['fetch']);
+});
+
+test('a check never disturbs an update that is downloading or ready', async () => {
+  const { updater, status, calls } = await readyHarness();
+  assert.equal(await updater.check(), 'found');
+  assert.equal(status(), 'ready');
+  assert.deepEqual(calls, []);
+});
+
+test('declining the restart keeps the downloaded update ready', async () => {
+  const { updater, status, calls } = await readyHarness({ confirms: false });
+  await updater.restart();
+  assert.equal(status(), 'ready');
+  assert.deepEqual(calls, []);
+});
+
+test('a failed download can be tried again', async () => {
+  const { updater, sparkle, status, calls } = harness();
+  await updater.check();
+  updater.download();
+  sparkle.report('failed', 'The network connection was lost.');
+  sparkle.report('dismissed');
+  assert.equal(updater.state().error, 'The network connection was lost.');
+
+  updater.download();
+  assert.equal(status(), 'downloading');
+  assert.deepEqual(calls, ['fetch', 'download', 'download']);
+});
+
+test('an install that fails or is refused is no longer restarting', async () => {
+  for (const [event, status] of [
+    ['failed', 'failed'],
+    ['dismissed', 'available'],
+  ]) {
+    const app = await readyHarness();
+    await app.updater.restart();
+    app.sparkle.report(event, 'Not installed.');
+    assert.equal(app.status(), status);
   }
 });
 
-test('install waits for sidecar shutdown before handing control to the updater', async () => {
-  const { updater, calls, runInstall } = harness();
+test('the electron-updater engine follows the same steps', async () => {
+  const calls = [];
+  const autoUpdater = Object.assign(new EventEmitter(), {
+    checkForUpdates: async () => ({ updateInfo: { version: '1.3.0' } }),
+    downloadUpdate: async () => autoUpdater.emit('download-progress', { percent: 42.9 }),
+    quitAndInstall: () => calls.push('install'),
+  });
+  const states = [];
+  const updater = createAppUpdater({
+    app: { getVersion: () => '1.2.3', isPackaged: true },
+    platform: 'darwin',
+    installMode: 'automatic',
+    loadAutoUpdater: () => autoUpdater,
+    onState: ({ status, percent }) => states.push(percent ? `${status} ${percent}` : status),
+    confirmRestart: async () => true,
+    logError: () => {},
+  });
 
-  assert.deepEqual(await updater.downloadAndInstall(), { status: 'downloaded' });
-  assert.deepEqual(calls, ['download', 'prepare']);
+  await updater.check();
+  updater.download();
+  await settle();
+  await updater.restart();
 
-  runInstall();
-  assert.deepEqual(calls, ['download', 'prepare', 'install']);
+  assert.equal(autoUpdater.autoDownload, false);
+  assert.deepEqual(states, ['available', 'downloading', 'downloading 42', 'ready', 'restarting']);
+  assert.deepEqual(calls, ['install']);
+
+  autoUpdater.emit('error', new Error('The signature does not match.'));
+  assert.equal(updater.state().error, 'The signature does not match.');
 });
 
 test('development builds never contact the production update feed', async () => {
   const { updater, calls } = harness({ packaged: false });
-  const result = await updater.check();
-
-  assert.equal(result.updateAvailable, false);
+  assert.equal(await updater.check(), 'current');
   assert.deepEqual(calls, []);
 });
 

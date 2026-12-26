@@ -1,194 +1,110 @@
-import { useEffect, useState } from 'react';
-import {
-  checkAppUpdate as ipcCheck,
-  downloadAppUpdate as ipcDownload,
-  type AppUpdateCheckOptions,
-  type AppUpdateInfo,
-  type AppUpdateResult,
-} from './onboarding';
-import { toast } from './toast';
+import { useSyncExternalStore } from 'react';
+import { desktopApi, isRemoteClient } from './desktop';
 
-const APP_UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1_000;
-const DEFERRED_APP_UPDATE_KEY = 'droidex.app-update.deferred';
-type UpdateStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+/** The release being offered (`version`), beside the one that runs (`current`). */
+export type AppUpdate = { current: string; version: string } & (
+  | { status: 'idle' | 'available' | 'preparing' | 'ready' | 'restarting' }
+  | { status: 'downloading'; percent: number }
+  | { status: 'failed'; error: string }
+);
 
-// Shared, subscribable app-update state so the sidebar footer button, the
-// settings panel, and the launch check all read the same source of truth.
-let info: AppUpdateInfo | null = null;
-let checking = false;
-let downloading = false;
-let installResult: AppUpdateResult['status'] | null = null;
+export type AppUpdateCheckResult = 'found' | 'current' | 'failed';
+
+const CHECK_INTERVAL_MS = 15 * 60_000;
+// Coming back to the window looks again unless the last answer is this fresh.
+const FRESH_MS = 5 * 60_000;
+
+// The main process owns the update; this is the last state it sent.
+let update: AppUpdate | null = null;
+let isConnected = false;
 const listeners = new Set<() => void>();
 
-function emit() {
+// A phone shows the laptop's chats, never the laptop's own update.
+function updater() {
+  return isRemoteClient() ? undefined : desktopApi();
+}
+
+function publish(next: AppUpdate) {
+  update = next;
   for (const listener of listeners) listener();
 }
 
-export function isAppUpdateInstalling(): boolean {
-  return downloading;
-}
-
-export async function refreshAppUpdate(
-  options: AppUpdateCheckOptions,
-): Promise<AppUpdateInfo | null> {
-  const next = await ipcCheck(options);
-  if (next) {
-    info = next;
-    emit();
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  const api = updater();
+  if (api && !isConnected) {
+    isConnected = true;
+    api.onAppUpdate(publish);
+    void api.getAppUpdate().then(publish);
   }
-  return next;
-}
-
-async function checkForAppUpdate(): Promise<AppUpdateInfo | null> {
-  if (checking || downloading) return info;
-  checking = true;
-  emit();
-  try {
-    return await refreshAppUpdate({
-      interactive: true,
-      automaticChecks: true,
-      configureAutomaticChecks: false,
-    });
-  } finally {
-    checking = false;
-    emit();
-  }
-}
-
-export async function startAppUpdate(target: AppUpdateInfo | null = info): Promise<void> {
-  if (downloading || !target?.updateAvailable) return;
-  downloading = true;
-  installResult = null;
-  emit();
-  try {
-    const result = await ipcDownload();
-    installResult = result?.status ?? null;
-    if (result?.status === 'downloaded') {
-      toast.info('Update downloaded. Restarting DROIDEX…');
-    } else if (result?.status === 'presented') {
-      toast.info('Update window opened. You choose when to install.');
-    }
-  } catch {
-    toast.error('Update download failed. Please try again.');
-  } finally {
-    downloading = false;
-    emit();
-  }
-}
-
-export function prepareAppUpdateRequest(
-  hasActiveWork: boolean,
-  confirmRestart: () => boolean = () =>
-    window.confirm(
-      'A DROIDEX session is still running. Restart now to install the update?\n\nChoose Cancel to wait. DROIDEX will continue the update the next time you launch the app.',
-    ),
-  storage: UpdateStorage = window.localStorage,
-): boolean {
-  if (!hasActiveWork) {
-    try {
-      storage.removeItem(DEFERRED_APP_UPDATE_KEY);
-    } catch {
-      // Installation can still proceed when renderer storage is unavailable.
-    }
-    return true;
-  }
-  if (confirmRestart()) {
-    try {
-      storage.removeItem(DEFERRED_APP_UPDATE_KEY);
-    } catch {
-      // Installation can still proceed when renderer storage is unavailable.
-    }
-    return true;
-  }
-  try {
-    storage.setItem(DEFERRED_APP_UPDATE_KEY, '1');
-  } catch {
-    // The visible update button remains available even without persistence.
-  }
-  return false;
-}
-
-export function consumeDeferredAppUpdate(
-  updateAvailable: boolean,
-  storage: UpdateStorage = window.localStorage,
-): boolean {
-  if (!updateAvailable) return false;
-  try {
-    if (storage.getItem(DEFERRED_APP_UPDATE_KEY) !== '1') return false;
-    storage.removeItem(DEFERRED_APP_UPDATE_KEY);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function requestAppUpdate(
-  target: AppUpdateInfo | null,
-  hasActiveWork: boolean,
-): Promise<void> {
-  if (!prepareAppUpdateRequest(hasActiveWork)) {
-    toast.info('Update deferred. DROIDEX will continue it after your next launch.');
-    return;
-  }
-  await startAppUpdate(target);
-}
-
-export async function checkForAppUpdateAutomatically(
-  resumeDeferred = false,
-  check: () => Promise<AppUpdateInfo | null> = () =>
-    refreshAppUpdate({ interactive: false, automaticChecks: true }),
-  install: (target: AppUpdateInfo) => Promise<void> = startAppUpdate,
-  storage: UpdateStorage = window.localStorage,
-): Promise<void> {
-  const update = await check();
-  if (resumeDeferred && update?.updateAvailable && consumeDeferredAppUpdate(true, storage)) {
-    await install(update);
-  }
-}
-
-export function startAutomaticAppUpdateChecks(
-  check: () => void,
-  schedule: (callback: () => void, intervalMs: number) => number = (callback, intervalMs) =>
-    window.setInterval(callback, intervalMs),
-  cancel: (handle: number) => void = (handle) => {
-    window.clearInterval(handle);
-  },
-): () => void {
-  check();
-  const handle = schedule(check, APP_UPDATE_CHECK_INTERVAL_MS);
   return () => {
-    cancel(handle);
+    listeners.delete(listener);
   };
 }
 
-export function useAppUpdate(): {
-  update: AppUpdateInfo | null;
-  checking: boolean;
-  downloading: boolean;
-  installResult: AppUpdateResult['status'] | null;
-  check: () => Promise<void>;
-  start: () => Promise<void>;
-} {
-  const [, force] = useState(0);
-  useEffect(() => {
-    const listener = () => {
-      force((n) => n + 1);
-    };
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, []);
-  return {
-    update: info,
-    checking,
-    downloading,
-    installResult,
-    check: async () => {
-      await checkForAppUpdate();
-    },
-    start: async () => {
-      await startAppUpdate();
-    },
+export function useAppUpdate(): AppUpdate | null {
+  return useSyncExternalStore(subscribe, () => update);
+}
+
+/** What the update is doing, in a few words. */
+export function appUpdateLabel(state: AppUpdate): string {
+  switch (state.status) {
+    case 'idle':
+    case 'available':
+      return `DROIDEX ${state.version}`;
+    case 'downloading':
+      return `Downloading ${state.version}`;
+    case 'preparing':
+      return `Preparing ${state.version}`;
+    case 'ready':
+      return `${state.version} is ready`;
+    case 'restarting':
+      return 'Restarting…';
+    case 'failed':
+      return 'Update failed';
+  }
+}
+
+/** The app is about to quit into the new version, so no agent may start work. */
+export function isAppUpdateInstalling(): boolean {
+  return update?.status === 'restarting';
+}
+
+/** The same as a hook that leaves its component alone while a download ticks. */
+export function useAppUpdateInstalling(): boolean {
+  return useSyncExternalStore(subscribe, isAppUpdateInstalling);
+}
+
+export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
+  return (await updater()?.checkAppUpdate()) ?? 'current';
+}
+
+export function downloadAppUpdate(): void {
+  void updater()?.downloadAppUpdate();
+}
+
+export function restartToUpdate(): void {
+  void updater()?.restartToUpdate();
+}
+
+/** Looks now, every 15 minutes, and when the user or the network comes back. */
+export function startAutomaticAppUpdateChecks(): () => void {
+  let answeredAt = 0;
+  const check = () => {
+    void checkForAppUpdate().then((result) => {
+      if (result !== 'failed') answeredAt = Date.now();
+    });
+  };
+  const checkUnlessFresh = () => {
+    if (Date.now() - answeredAt > FRESH_MS) check();
+  };
+  check();
+  const timer = window.setInterval(check, CHECK_INTERVAL_MS);
+  window.addEventListener('focus', checkUnlessFresh);
+  window.addEventListener('online', checkUnlessFresh);
+  return () => {
+    window.clearInterval(timer);
+    window.removeEventListener('focus', checkUnlessFresh);
+    window.removeEventListener('online', checkUnlessFresh);
   };
 }
