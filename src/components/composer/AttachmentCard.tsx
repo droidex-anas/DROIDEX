@@ -15,6 +15,7 @@ export function AttachmentCard({
   name,
   iconName = name,
   icon: Icon,
+  count,
   preview,
   title,
   status,
@@ -27,6 +28,8 @@ export function AttachmentCard({
   iconName?: string;
   // For what is no file: its icon, instead of one chosen from a name.
   icon?: IconComponent;
+  /** How many things the card stands for, when more than one. */
+  count?: number;
   preview: ReactNode;
   title: string;
   status?: ReactNode;
@@ -46,6 +49,9 @@ export function AttachmentCard({
           <FileMark name={iconName} className="size-icon-md" />
         )}
         <span className="truncate text-label text-primary">{name}</span>
+        {count !== undefined && (
+          <span className="ml-auto shrink-0 text-caption tabular-nums text-muted">{count}</span>
+        )}
       </span>
     </>
   );

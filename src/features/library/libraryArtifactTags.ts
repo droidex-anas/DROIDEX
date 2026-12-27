@@ -9,6 +9,7 @@ export interface ParsedLibraryArtifactRef {
   /** Its extension, when its title and kind do not already say it. */
   ext?: string;
   canvasId?: string;
+  canvasName?: string;
   frameId?: string;
   /** How the file began when it was sent. */
   excerpt: string;
@@ -34,32 +35,42 @@ export function libraryArtifactTag({
   version = artifact.currentVersion,
   content = artifact.previewText,
   path,
+  canvasName,
 }: {
   artifact: ArtifactRecord;
   version?: number;
   content?: string;
   path?: string;
+  canvasName?: string;
 }): string {
-  // A quote or a bracket in the title would end the tag early.
-  const title = artifact.title.replaceAll('"', "'").replaceAll('<', '‹').replaceAll('>', '›');
   const attrs = [
     `id="${artifact.id}"`,
     `kind="${artifact.kind}"`,
-    `title="${title}"`,
+    `title="${attributeText(artifact.title)}"`,
     `version="v${String(version)}"`,
     ...(artifactFilename(artifact) === artifactFilename({ ...artifact, ext: '' })
       ? []
       : [`ext="${untitledExt(artifact)}"`]),
     ...(artifact.designLink
-      ? [`canvasId="${artifact.designLink.canvasId}"`, `frameId="${artifact.designLink.frameId}"`]
+      ? [
+          ...(canvasName ? [`canvas="${attributeText(canvasName)}"`] : []),
+          `canvasId="${artifact.designLink.canvasId}"`,
+          `frameId="${artifact.designLink.frameId}"`,
+        ]
       : []),
     ...(path ? [`path="${path}"`] : []),
   ].join(' ');
-  const text = path ? '' : content.trim();
+  // A design's words are its source, which its path leads to.
+  const text = path || artifact.designLink ? '' : content.trim();
   const excerpt = text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}\n…` : text;
   return excerpt
     ? `<library-artifact ${attrs}>\n${excerpt}\n</library-artifact>`
     : `<library-artifact ${attrs} />`;
+}
+
+/** A quote or a bracket in a name would end the tag early. */
+function attributeText(name: string): string {
+  return name.replaceAll('"', "'").replaceAll('<', '‹').replaceAll('>', '›');
 }
 
 /** Extracts `<library-artifact ...>` blocks from a user message so they render as rich cards. */
@@ -93,6 +104,7 @@ export function extractLibraryArtifactTags(text: string): {
         excerpt: (body ?? '').trim(),
         ...(attrs.ext ? { ext: attrs.ext } : {}),
         ...(attrs.canvasId ? { canvasId: attrs.canvasId } : {}),
+        ...(attrs.canvas ? { canvasName: attrs.canvas } : {}),
         ...(attrs.frameId ? { frameId: attrs.frameId } : {}),
       });
     }

@@ -117,7 +117,7 @@ export function CanvasMenu({
             <Menu.Item
               key={summary.canvasId}
               onSelect={() => {
-                openCanvas(summary);
+                void openCanvas(summary);
               }}
             >
               <span className="min-w-0 flex-1 truncate">{summary.name}</span>

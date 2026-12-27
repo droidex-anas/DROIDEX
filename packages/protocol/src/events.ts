@@ -211,6 +211,8 @@ export type ServerEvent =
       requestId: string;
       result: WorktreeCleanupResult;
     }
+  // Null when none of the chats asked for is on this computer any more.
+  | { type: 'session.found'; requestId: string; session: SessionSummary | null }
   // "Copy as Markdown" reply: success and failure carry disjoint payloads.
   | {
       type: 'session.markdownExported';
