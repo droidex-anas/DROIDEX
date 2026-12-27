@@ -45,7 +45,7 @@ function BotWords({ notice }: { notice: ChatNotice }) {
   const row = <Notice notice={{ ...notice, lead: `Message from ${notice.lead}` }} />;
   return (
     <LazyBoundary loading={row} error={row}>
-      <BotText name={notice.lead} text={notice.body} />
+      <BotText text={notice.body} />
     </LazyBoundary>
   );
 }
