@@ -89,7 +89,7 @@ export function ThinksStep({
           label="Model"
           value={home.model ? shortModelName(home.model.displayName) : 'Its usual one'}
           trailing={<ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
           aria-expanded={menuOpen}
           onClick={toggleMenu}
         />
@@ -124,7 +124,7 @@ export function ThinksStep({
               ref={more}
               variant="ghost"
               shape="round"
-              aria-haspopup="menu"
+              aria-haspopup="dialog"
               aria-expanded={menuOpen}
               onClick={toggleMenu}
             >

@@ -46,7 +46,10 @@ export type StartUserChat = (
 ) => Promise<{ sessionId: string }>;
 
 export function userChatStarter(
-  manager: Pick<SessionManager, 'chatLaunches' | 'chatOrganization' | 'chatProviderCatalog'>,
+  manager: Pick<
+    SessionManager,
+    'chatLaunches' | 'chatOrganization' | 'chatProviderCatalog' | 'readAltCatalog'
+  >,
   canvases: () => Promise<Pick<CanvasWorkspace, 'listCanvases'>>,
 ): StartUserChat {
   const isOpen = (folder: string) =>
@@ -62,7 +65,10 @@ export function userChatStarter(
     const settings = await chatSettings(
       { autonomy, folder: '' },
       { title, prompt, harness, profile, model, effort, folder },
-      () => manager.chatProviderCatalog(),
+      {
+        catalog: () => manager.chatProviderCatalog(),
+        altCatalog: (droidProfile) => manager.readAltCatalog(droidProfile),
+      },
     );
     requireCurrent();
     const session = await manager.chatLaunches.create(

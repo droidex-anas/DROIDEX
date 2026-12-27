@@ -98,7 +98,7 @@ type Manager = Pick<
   | 'whenSessionsKnown'
   | 'turnsContinuedAtStart'
   | 'harnessLimits'
-  | 'altCatalog'
+  | 'readAltCatalog'
   | 'projectInteractions'
   | 'appendStoredStatus'
   | 'setChatModel'
@@ -1519,6 +1519,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       limits: (provider) => this.manager.harnessLimits.read(provider),
       availability: () => this.availability(),
       harness: (provider, profile) => this.harness(provider, profile),
+      limit: (provider, profile) => this.limit(provider, profile),
       worker: (workerId, appSessionId) => this.worker(projectId, workerId, appSessionId),
       workerChanges: readWorktreeChanges,
       startWorker: (input, bind) => this.startWorker(projectId, input, bind, isCurrent),
@@ -1551,7 +1552,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
-  private async availability(cheapest = false) {
+  private async availability(cheapest = false, profiles = enabledDroidProfiles()) {
     const catalog = await this.sessions.catalog();
     function availabilityFor(provider: ProviderKind) {
       const status = catalog.find((entry) => entry.provider === provider);
@@ -1563,19 +1564,21 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const profileModels = new Map<DroidProfile, ReturnType<typeof modelChoice>>();
     const renewableLogins = new Set<'main' | DroidProfile>();
     if (hasDroidLogin(droidHome())) renewableLogins.add('main');
-    const droid = catalog.find((entry) => entry.provider === 'droid');
-    for (const profile of enabledDroidProfiles()) {
-      try {
-        const alt = this.manager.altCatalog(profile);
-        if (alt.renewableLogin) renewableLogins.add(profile);
-        if (droid) profileModels.set(profile, modelChoice(altSelection(alt, droid), cheapest));
-      } catch {
-        // An invalid or shared profile home must not hide the other logins.
-        continue;
-      }
-    }
+    const droid = availabilityFor('droid');
+    await Promise.all(
+      (droid.readiness === 'ready' ? profiles : []).map(async (profile) => {
+        try {
+          if (hasDroidLogin(droidHome(profile))) renewableLogins.add(profile);
+          const alt = await this.manager.readAltCatalog(profile);
+          profileModels.set(profile, modelChoice(alt, cheapest));
+        } catch {
+          // A login that cannot be read offers no models, and must not hide the others.
+          profileModels.set(profile, modelChoice());
+        }
+      }),
+    );
     return {
-      droid: { ...availabilityFor('droid'), profileModels, renewableLogins },
+      droid: { ...droid, profileModels, renewableLogins },
       claude: availabilityFor('claude'),
       codex: availabilityFor('codex'),
       devin: availabilityFor('devin'),
@@ -1583,22 +1586,30 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
-  private async harness(provider: ProviderKind, profile?: DroidProfile) {
-    const [catalog, { harnesses }] = await Promise.all([
-      this.sessions.catalog(),
-      this.manager.harnessLimits.read(provider),
-    ]);
-    const status = catalog.find((entry) => entry.provider === provider);
+  private async limit(provider: ProviderKind, profile?: DroidProfile) {
+    const { harnesses } = await this.manager.harnessLimits.read(provider);
     const login = provider === 'droid' ? (profile ?? 'main') : null;
     const row = harnesses.find((entry) => entry.profile === login);
-    const limit = { overLimit: row?.state === 'over', resetAt: row && limitReset(row) };
+    return { overLimit: row?.state === 'over', resetAt: row && limitReset(row) };
+  }
+
+  private async harness(provider: ProviderKind, profile?: DroidProfile) {
+    const [catalog, limit] = await Promise.all([
+      this.sessions.catalog(),
+      this.limit(provider, profile),
+    ]);
+    const status = catalog.find((entry) => entry.provider === provider);
     // A CLI login can renew an expired token on launch even when usage is unreadable.
     if (status?.readiness !== 'ready' || (profile && !enabledDroidProfiles().includes(profile)))
       return { available: false as const, ...limit };
-    const selection =
-      provider === 'droid' && profile
-        ? altSelection(this.manager.altCatalog(profile), status)
-        : status;
+    let selection: Pick<ProviderStatus, 'models' | 'defaultModelId'> = status;
+    if (provider === 'droid' && profile) {
+      try {
+        selection = await this.manager.readAltCatalog(profile);
+      } catch (error) {
+        return { available: false as const, reason: errorMessage(error), ...limit };
+      }
+    }
     const { defaultModel } = modelChoice(selection);
     if (!defaultModel) return { available: false as const, ...limit };
     return {
@@ -2190,12 +2201,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       );
       return;
     }
+    // The lead has no Droid profile of its own, so only main logins can take it.
     const [{ harnesses }, availability] = await Promise.all([
       this.manager.harnessLimits.read(),
-      this.availability(),
+      this.availability(false, []),
     ]);
     if (!held()) return;
-    // The lead has no Droid profile of its own, so only main logins can take it.
     const leads = rankHarnesses({ limits: harnesses, availability })
       .options.filter(({ profile }) => !profile || profile === 'main')
       .map(({ harness, model, reason }) => ({
@@ -2310,10 +2321,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const checkStopped = () => {
       if (!this.stoppedRun(projectId, taskId, run))
         throw new Error(`${taskId} is no longer paused.`);
+      if (this.projects.leadRecord(projectId).tasks.find((t) => t.id === taskId)?.rescue)
+        throw new Error(`A rescue for ${taskId} is still running. Try again once it reports.`);
     };
     checkStopped();
-    if (this.projects.leadRecord(projectId).tasks.find((t) => t.id === taskId)?.rescue)
-      throw new Error(`A rescue for ${taskId} is still running. Try again once it reports.`);
     const info = await this.harness(harness, profile);
     const offered = info.available && catalogModel(info.models, model) ? model : undefined;
     const launch = {
@@ -2562,14 +2573,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private isClosed(): boolean {
     return this.closed;
   }
-}
-
-function altSelection(alt: ReturnType<Manager['altCatalog']>, main: ProviderStatus) {
-  if (alt.models.length) return alt;
-  // Before the first Alt session, only the shared catalog is available.
-  return main.models.some(({ id }) => id === alt.defaultModelId)
-    ? { models: main.models, defaultModelId: alt.defaultModelId }
-    : main;
 }
 
 function questionSummary({ questions }: SessionQuestion) {

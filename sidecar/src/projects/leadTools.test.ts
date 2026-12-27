@@ -413,8 +413,7 @@ test('limit-reset wakes use the selected Droid login and reject misplaced or dis
   await call('set_wake', watch, /profile:/);
   const main = Date.now() + 600_000;
   const alt = main + 600_000;
-  port.harness = async (_, profile) => ({
-    available: false,
+  port.limit = async (_, profile) => ({
     overLimit: true,
     resetAt: profile === 'alt' ? alt : main,
   });

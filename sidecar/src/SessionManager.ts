@@ -49,6 +49,7 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 import { isAbsolute, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { assertAutomationSelectionSupported, reasoningValue } from './modelCatalog.js';
@@ -284,6 +285,8 @@ export interface SessionManagerOptions extends CanvasHostOptions {
 const MAX_SESSION_TITLE_LENGTH = 200;
 const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
+/** How long an Alt login may take to list its models, well within the app's wait for an answer. */
+const ALT_READ_MS = 10_000;
 
 const nextChildSessionId = () => `child-${randomUUID()}`;
 
@@ -419,18 +422,19 @@ export class SessionManager {
     return this.isProjectSession(id) || this.isBotSession(id);
   }
 
-  altCatalog(profile: DroidProfile) {
-    const home = droidHome(profile);
-    return {
-      models: this.altModels(profile),
-      defaultModelId: readFactoryDefaults(home).modelId,
-      renewableLogin: hasDroidLogin(home),
-    };
-  }
-
-  /** The same as Droid lists it for the account now, which needs no open chat but may take seconds. */
+  /**
+   * What Droid lists for the account now, without an open chat. It takes seconds
+   * the first time, and rejects when it takes too long. The account's own
+   * settings file is no substitute: its default can name a custom model that
+   * only another account defines.
+   */
   async readAltCatalog(profile: DroidProfile) {
-    const { models, ...defaults } = await this.runtime.readLoginModels(profile);
+    const read = await Promise.race([
+      this.runtime.readLoginModels(profile),
+      delay(ALT_READ_MS, undefined, { ref: false }),
+    ]);
+    if (!read) throw new Error('Droid is still starting on this account. Try again in a moment.');
+    const { models, ...defaults } = read;
     return { ...defaults, models: mergeModelCatalog([...models]) };
   }
 
@@ -447,7 +451,7 @@ export class SessionManager {
   private readonly spawnedChats = new SpawnedChats({
     get: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
-    altModels: (profile) => this.altModels(profile).map((model) => model.id),
+    altCatalog: (profile) => this.readAltCatalog(profile),
     generation: (id) => this.chatGeneration(id),
     catalog: () => this.chatProviderCatalog(),
     create: (input, checkOwner, id) => this.chatLaunches.create(input, undefined, id, checkOwner),
