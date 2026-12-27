@@ -67,8 +67,8 @@ export class SimulatorTools {
   /** The questions a chat's calls wait on, and the answers kept for a call that asks again. */
   private readonly answers = new Map<string, Promise<PermissionOutcome>>();
 
-  /** The chats whose last run was still building when it was heard of. */
-  private readonly building = new Set<string>();
+  /** The chats whose agent has asked main for something, which a Stop takes back. */
+  private readonly asked = new Set<string>();
   /** How often the user has stopped each chat. */
   private readonly stops = new Map<string, number>();
 
@@ -81,18 +81,21 @@ export class SimulatorTools {
     const answer = waited?.run ? waited : await this.startRun(chat, call);
     if (typeof answer === 'string') return answer;
     const { run } = answer;
+    const since = waited?.run
+      ? ' It was started earlier: code changed since then is not in it.'
+      : '';
     switch (run?.state) {
       case 'building':
         return `Still building ${run.scheme} after ${String(run.seconds)} seconds. Call ${SIMULATOR_RUN_TOOL} with wait: true to go on waiting.`;
       case 'choose':
         return `This project has several apps. Call ${SIMULATOR_RUN_TOOL} again with one of these as scheme: ${run.schemes.join(', ')}.`;
       case 'failed':
-        return failure(`The build failed.\n${run.errors.map(buildErrorText).join('\n')}`);
+        return failure(`The build failed.${since}\n${run.errors.map(buildErrorText).join('\n')}`);
       case 'cancelled':
         return failure('The build was stopped.');
       case 'running':
         return answerWith(
-          `${call.app_path ? 'Opened' : 'Built'} ${run.app.name}${call.app_path ? '' : ' and opened it'}.${waited?.run ? ` Call ${SIMULATOR_TOOL} with read to see its screen.` : ''}`,
+          `${call.app_path ? 'Opened' : 'Built'} ${run.app.name}${call.app_path ? '' : ' and opened it'}.${since}${since && ` Call ${SIMULATOR_TOOL} with read to see its screen.`}`,
           answer,
         );
       case undefined:
@@ -131,9 +134,9 @@ export class SimulatorTools {
   /** A stopped turn takes the build its agent started with it, and the calls that have not begun. */
   stopRun(chat: string): void {
     this.stops.set(chat, (this.stops.get(chat) ?? 0) + 1);
-    if (!this.building.delete(chat)) return;
-    this.host.ask(chat, { action: 'cancel_run' }).catch((error: unknown) => {
-      console.warn(`Could not stop a build for the simulator: ${errMsg(error)}`);
+    if (!this.asked.has(chat)) return;
+    this.host.ask(chat, { action: 'stop' }).catch((error: unknown) => {
+      console.warn(`Could not stop what an agent does in the simulator: ${errMsg(error)}`);
     });
   }
 
@@ -169,14 +172,13 @@ export class SimulatorTools {
   private async ask(chat: string, request: SimulatorRequest) {
     const checkWanted = this.wanted(chat);
     const picksDevice = request.action === 'run' || request.action === 'attach';
-    if (request.action === 'run') this.building.add(chat);
+    this.asked.add(chat);
     const answer = await this.host.ask(
       chat,
       picksDevice ? { ...request, working: this.host.workingChats() } : request,
     );
     // A late answer says nothing about what the chat has begun since.
     checkWanted();
-    if (answer.run && answer.run.state !== 'building') this.building.delete(chat);
     if (answer.elements) this.lastRead.set(chat, answer.elements);
     return answer;
   }

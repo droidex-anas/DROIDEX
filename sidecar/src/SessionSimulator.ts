@@ -18,11 +18,15 @@ export interface SessionSimulatorDependencies {
   workingChats: () => string[];
 }
 
+// Looking for Xcode takes a moment, which not every chat that opens is to wait for.
+const UNSUPPORTED_MS = 60_000;
+
 /** The iOS Simulator for the chats: its tools, the folders agents may use it for, and its picture for a prompt. */
 export class SessionSimulator {
   private readonly permissions = new SimulatorPermissions();
   private readonly tools: SimulatorTools | undefined;
   private isSupported = false;
+  private askAgainAt = 0;
   /** The last prompt of each chat that waits for its picture, or for the one before it. */
   private readonly waiting = new Map<string, Promise<unknown>>();
 
@@ -51,10 +55,12 @@ export class SessionSimulator {
   /** The tools for a chat that opens, where this Mac can show simulators. */
   async toolsFor(appSessionId: string): Promise<SimulatorTools | undefined> {
     if (!this.ask || !this.tools) return undefined;
+    if (!this.isSupported && performance.now() < this.askAgainAt) return undefined;
     try {
-      // What is missing can be installed while DROIDEX runs, so only a yes is kept.
+      // What is missing can be installed while DROIDEX runs, so only a yes is kept for good.
       this.isSupported ||=
         (await this.ask(appSessionId, { action: 'support' })).support?.ok === true;
+      this.askAgainAt = performance.now() + UNSUPPORTED_MS;
     } catch (error) {
       console.warn(`Could not tell whether this Mac can show simulators: ${errMsg(error)}`);
     }

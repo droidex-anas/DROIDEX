@@ -309,8 +309,9 @@ function createSimulators({
 
   // Connects to the device, and only then follows it, as it settles until then.
   function show(link) {
-    link.shown = use(link, () => {}).then(() => {
-      if (isCurrent(link)) watch(link.device.udid);
+    link.shown = use(link, () => {}).finally(() => {
+      // One whose picture was lost is still on, and can be restarted elsewhere.
+      if (isCurrent(link) && link.phase !== 'off') watch(link.device.udid);
     });
     // The chat's state tells of a failure too.
     link.shown.catch(() => {});
@@ -452,9 +453,10 @@ function createSimulators({
   }
 
   /** Runs `work` on a device that is on, which needs no engine. */
-  async function onDevice(link, work) {
+  async function onDevice(link, work, checkWanted = () => {}) {
     await link.started;
     if (!isCurrent(link) || link.phase === 'off') throw lost(link);
+    checkWanted();
     return work(link.device.udid);
   }
 
@@ -709,12 +711,16 @@ function createSimulators({
           height,
         };
       }),
-    setAppearance: async (appSessionId, appearance) =>
-      onDevice(requireLink(appSessionId), (udid) => devices.setAppearance(udid, appearance)),
-    setTextSize: async (appSessionId, size) =>
-      onDevice(requireLink(appSessionId), (udid) => devices.setTextSize(udid, size)),
-    openUrl: async (appSessionId, url) =>
-      onDevice(requireLink(appSessionId), (udid) => devices.openUrl(udid, url)),
+    setAppearance: async (appSessionId, appearance, checkWanted) =>
+      onDevice(
+        requireLink(appSessionId),
+        (udid) => devices.setAppearance(udid, appearance),
+        checkWanted,
+      ),
+    setTextSize: async (appSessionId, size, checkWanted) =>
+      onDevice(requireLink(appSessionId), (udid) => devices.setTextSize(udid, size), checkWanted),
+    openUrl: async (appSessionId, url, checkWanted) =>
+      onDevice(requireLink(appSessionId), (udid) => devices.openUrl(udid, url), checkWanted),
     setShown(appSessionId, isShown) {
       chatOf(appSessionId).isShown = isShown;
     },

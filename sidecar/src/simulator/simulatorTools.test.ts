@@ -51,7 +51,7 @@ test('a stopped turn starts nothing more', async (t) => {
     tools.stopRun('chat');
     await assert.rejects(running, /stopped/);
   }
-  assert.deepEqual(asked, ['wait']);
+  assert.deepEqual(asked, ['wait', 'stop']);
 });
 
 test("a late answer to a stopped run leaves the next one's build to a Stop", async (t) => {
@@ -66,5 +66,5 @@ test("a late answer to a stopped run leaves the next one's build to a Stop", asy
   await assert.rejects(late, /stopped/);
   await next;
   tools.stopRun('chat');
-  assert.equal(asked.filter((action) => action === 'cancel_run').length, 2);
+  assert.equal(asked.filter((action) => action === 'stop').length, 2);
 });

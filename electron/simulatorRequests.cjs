@@ -6,6 +6,7 @@ const LATE = 'The simulator did not get to it in time.';
 
 function createSimulatorRequests({ simulators, builds }) {
   const turns = new Map(); // appSessionId -> the agent's last touch or typing there
+  const stops = new Map(); // appSessionId -> how often the user has stopped its agent
 
   const actions = {
     support: async () => ({ support: await simulators().support() }),
@@ -31,7 +32,9 @@ function createSimulatorRequests({ simulators, builds }) {
       ),
     // Without the screen: the build can be the user's own, which no agent was let see.
     wait: async ({ appSessionId }) => ({ run: await builds().wait(appSessionId) }),
-    cancel_run: async ({ appSessionId }) => {
+    // Whatever the chat's agent asked for that has not begun yet does not begin.
+    stop: async ({ appSessionId }) => {
+      stops.set(appSessionId, (stops.get(appSessionId) ?? 0) + 1);
       builds().cancelByAgent(appSessionId);
     },
     read: ({ appSessionId }) => readScreen(appSessionId),
@@ -46,14 +49,14 @@ function createSimulatorRequests({ simulators, builds }) {
       inTurn(appSessionId, thenRead, () =>
         simulators().touch(appSessionId, { from, to, seconds }, checkWanted),
       ),
-    appearance: async ({ appSessionId, appearance }) => {
-      await simulators().setAppearance(appSessionId, appearance);
+    appearance: async ({ appSessionId, appearance, checkWanted }) => {
+      await simulators().setAppearance(appSessionId, appearance, checkWanted);
     },
-    text_size: async ({ appSessionId, size }) => {
-      await simulators().setTextSize(appSessionId, size);
+    text_size: async ({ appSessionId, size, checkWanted }) => {
+      await simulators().setTextSize(appSessionId, size, checkWanted);
     },
-    open_url: async ({ appSessionId, url }) => {
-      await simulators().openUrl(appSessionId, url);
+    open_url: async ({ appSessionId, url, checkWanted }) => {
+      await simulators().openUrl(appSessionId, url, checkWanted);
     },
     point_out: async ({ appSessionId, at, text }) => {
       simulators().pointOut(appSessionId, { ...at, text });
@@ -70,8 +73,10 @@ function createSimulatorRequests({ simulators, builds }) {
   }
 
   async function answer({ appSessionId, request, expiresAt }, runEnded) {
+    const stopped = stops.get(appSessionId);
     // Nothing starts once the sidecar no longer waits for it.
     const checkWanted = () => {
+      if (stops.get(appSessionId) !== stopped) throw new Error('The user stopped this.');
       if (Date.now() >= expiresAt || runEnded()) throw new Error(LATE);
     };
     try {

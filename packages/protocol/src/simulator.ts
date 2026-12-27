@@ -144,7 +144,7 @@ export type SimulatorRequest =
   | { action: 'run'; folder: string; scheme?: string; appPath?: string; working?: string[] }
   /** How the agent's last run went, or no run when it has already heard. */
   | { action: 'wait' }
-  | { action: 'cancel_run' }
+  | { action: 'stop' }
   | { action: 'read' }
   | { action: 'screenshot' }
   /** The picture that goes with the user's prompt, or none when no simulator is showing. */

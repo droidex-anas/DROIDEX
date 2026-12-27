@@ -185,6 +185,7 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
     cancelByAgent(appSessionId) {
       const job = jobs.get(appSessionId);
       if (job?.byAgent) job.abort.abort();
+      untold.delete(appSessionId);
     },
     /** Resolves once every build has ended. */
     async cancelAll() {
