@@ -73,7 +73,7 @@ export const userSaidInput = z
   .min(1)
   .optional()
   .describe(
-    'Pass it whenever this passes on what the user told you, such as their answer or their order: words copied exactly from what they wrote to you or chose on your card. DROIDEX finds that message and shows the chat all of it as the user’s own.',
+    'Pass it whenever this passes on what the user told you, such as their answer or their order: words copied exactly from what they wrote to you or chose on your card, and never ones they have since taken back. DROIDEX finds that message and shows the chat all of it as the user’s own.',
   );
 
 const botSendInput = sendInput.extend({ userSaid: userSaidInput });

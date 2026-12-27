@@ -287,7 +287,8 @@ export function chatNewsHost(
       const state = hasAgents ? 'Its turn ended, its own agents go on' : 'Its turn ended';
       return { ...newsLine(subject, state, await chats.chatSaid(id)), hasAgents };
     }
-    if (question) {
+    // An approval comes first: the chat takes no answer until that is settled.
+    if (question && !permission) {
       const asks = question.questions.map((item) => item.question).join(' / ');
       return newsLine(
         subject,
