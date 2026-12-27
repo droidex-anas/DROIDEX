@@ -123,9 +123,7 @@ const ModelRow = memo(function ModelRow({
   const offersReasoning = !unavailableReason && offersReasoningEffort(model);
   const efforts = effortsFor(model, reasoning);
   // A chat with no effort of its own runs at its model's default.
-  const shown = selected
-    ? (reasoning ?? model.defaultReasoningEffort)
-    : (model.defaultReasoningEffort ?? efforts.at(-1));
+  const shown = (selected ? reasoning : undefined) ?? model.defaultReasoningEffort;
   const current = shown === undefined ? -1 : efforts.indexOf(shown);
   const canStep = efforts.length > 1;
   // The one level with a state of its own: the active row's dots and word go
