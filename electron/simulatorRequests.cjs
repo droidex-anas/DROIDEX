@@ -92,7 +92,12 @@ function createSimulatorRequests({ simulators, builds }) {
         if (deviceNow() !== device) throw new Error('The chat has another simulator now.');
         return work();
       })
-      .then(() => (thenRead && deviceNow() === device ? lookAtScreen(appSessionId) : undefined));
+      .then(async () => {
+        if (!thenRead || deviceNow() !== device) return undefined;
+        const seen = await lookAtScreen(appSessionId);
+        // The chat may have taken another in the meantime, which this would be of.
+        return deviceNow() === device ? seen : undefined;
+      });
     turns.set(
       appSessionId,
       turn.catch(() => {}),
@@ -106,8 +111,10 @@ function createSimulatorRequests({ simulators, builds }) {
   }
 
   // What was asked before this is done, whether or not the screen can be read now.
-  async function lookAtScreen(appSessionId) {
+  async function lookAtScreen(appSessionId, { withPicture = false } = {}) {
     const read = await readScreen(appSessionId).catch(() => undefined);
+    // Words cost a model far less than a picture, which it can still ask for.
+    if (!withPicture && read?.elements.length > 0) return read;
     const picture = await simulators()
       .screenshot(appSessionId)
       .catch(() => undefined);
@@ -115,7 +122,8 @@ function createSimulatorRequests({ simulators, builds }) {
   }
 
   async function withScreen(appSessionId, run) {
-    return { run, ...(run?.state === 'running' ? await lookAtScreen(appSessionId) : {}) };
+    if (run?.state !== 'running') return { run };
+    return { run, ...(await lookAtScreen(appSessionId, { withPicture: true })) };
   }
 
   // The prompt does not wait for a picture that is slow to come.

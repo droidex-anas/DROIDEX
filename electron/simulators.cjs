@@ -8,6 +8,8 @@ const RECONNECTS = 3;
 // An engine that ran for longer than this did not fail to reconnect.
 const STEADY_MS = 10_000;
 const IDLE_MS = 30_000;
+// A simulator runs a whole phone's processes, which slow the Mac down for as long as it is on.
+const UNUSED_MS = 10 * 60_000;
 const MOST_NOTES = 5;
 
 /**
@@ -22,10 +24,13 @@ function createSimulators({
   createEngine = createSimulatorEngine,
 }) {
   const chats = new Map();
-  // Started by this run of DROIDEX, which shuts them down when it quits, unless
-  // somebody has turned them off or restarted them since.
+  // Started by this run of DROIDEX, which shuts them down once no chat has them or
+  // uses them, unless somebody has turned them off or restarted them since.
   const startedHere = new Set();
   const boots = new Set(); // under way
+  const shutdowns = new Set(); // under way
+  let shutdownsBegun = 0;
+  const bootedAlone = new Map(); // udid -> the timer of a device that no chat has taken yet
   const watches = new Map(); // udid -> stops watching it
   const lastEngines = new Map(); // udid -> resolves once its last engine has let go of it
   let isClosing = false;
@@ -62,9 +67,10 @@ function createSimulators({
 
   function lost(link) {
     const { name } = link.device;
-    return new Error(
-      link.phase === 'off' ? `${name} is off.` : `The connection to ${name} was lost.`,
-    );
+    if (link.phase === 'off') return new Error(`${name} is off.`);
+    if (link.phase === 'lost')
+      return new Error(`${name} shows no picture. Shut it down and attach it again.`);
+    return new Error(`The connection to ${name} was lost.`);
   }
 
   const inUse = (link) =>
@@ -84,8 +90,14 @@ function createSimulators({
     return link;
   }
 
+  // One that is shutting down can neither be used nor started before that is done.
+  async function listDevices() {
+    await Promise.all(shutdowns);
+    return devices.list();
+  }
+
   async function findDevice(udid) {
-    const device = (await devices.list()).find((found) => found.udid === udid);
+    const device = (await listDevices()).find((found) => found.udid === udid);
     if (!device) throw new Error('That simulator no longer exists.');
     return device;
   }
@@ -166,8 +178,31 @@ function createSimulators({
       return result;
     } finally {
       link.uses -= 1;
-      if (link.uses === 0) link.idle = setTimeout(() => void stopEngine(link), IDLE_MS).unref();
+      if (link.uses === 0) link.idle = setTimeout(rest, IDLE_MS, link).unref();
     }
+  }
+
+  function rest(link) {
+    void stopEngine(link);
+    link.idle = setTimeout(() => {
+      if (!isCurrent(link)) return;
+      if (link.run?.state === 'building') rest(link);
+      else shutDownOurs(link.device.udid);
+    }, UNUSED_MS).unref();
+  }
+
+  /** Shuts down what a chat has let go of, unless another has it by then. */
+  function shutDownLeft({ device: { udid }, started, engineStopped }) {
+    void Promise.allSettled([started, engineStopped]).then(() => {
+      if (!linkOf(udid)) shutDownOurs(udid);
+    });
+  }
+
+  function shutDownOurs(udid) {
+    if (!startedHere.has(udid)) return;
+    turnOff(udid).catch((error) => {
+      console.error('[simulator] An unused simulator was not shut down:', error);
+    });
   }
 
   /** Turns a device on if it is off, and waits until it has finished starting. */
@@ -214,7 +249,8 @@ function createSimulators({
     update(link, { phase: found === 'on' ? 'connecting' : 'starting' });
     link.started = (async () => {
       await before;
-      if (found === 'on' || !isCurrent(link)) return;
+      // It may have been let go of or turned off by now.
+      if (!isCurrent(link) || link.phase !== 'starting') return;
       await start(udid);
       // Let go of while it was starting, it is still to be shut down.
       if (!linkOf(udid)) watch(udid);
@@ -309,8 +345,14 @@ function createSimulators({
   async function open(appSessionId, udid, { takeOverFrom, byAgent = false, working } = {}) {
     const chat = chatOf(appSessionId);
     const choice = (chat.choices += 1);
-    const device = udid ? await findDevice(udid) : await usualDevice(chat, working);
-    if (chat.choices !== choice) return undefined;
+    let device;
+    let begun;
+    // What was found on can be shutting down by now.
+    do {
+      begun = shutdownsBegun;
+      device = udid ? await findDevice(udid) : await usualDevice(chat, working);
+      if (chat.choices !== choice) return undefined;
+    } while (shutdownsBegun !== begun);
     if (isClosing) throw new Error('DROIDEX is quitting.');
     const holder = linkOf(device.udid);
     if (
@@ -324,9 +366,11 @@ function createSimulators({
     if (link && link === holder && link.phase !== 'off' && link.phase !== 'lost') {
       if (byAgent) update(link, {});
     } else {
-      for (const old of new Set([chat.link, holder])) if (old) void closeLink(old);
+      const before = chat.link;
+      for (const old of new Set([before, holder])) if (old) void closeLink(old);
       if (holder && holder.chat !== chat) onChange(state(holder.chat.appSessionId));
       link = openLink(chat, device);
+      if (before) shutDownLeft(before);
     }
     show(link);
     return link;
@@ -412,12 +456,13 @@ function createSimulators({
     const { link } = chat;
     if (!link) return;
     const closed = closeLink(link);
+    shutDownLeft(link);
     onChange(state(appSessionId));
     await closed;
   }
 
   async function list() {
-    return (await devices.list()).map((device) => {
+    return (await listDevices()).map((device) => {
       const usedBy = linkOf(device.udid)?.chat.appSessionId;
       return usedBy ? { ...device, usedBy } : device;
     });
@@ -425,7 +470,20 @@ function createSimulators({
 
   async function shutDown(udid) {
     await findDevice(udid);
-    await devices.shutDown(udid);
+    await turnOff(udid);
+  }
+
+  async function turnOff(udid) {
+    // A start that is under way would turn it on again.
+    const shuttingDown = Promise.all(boots).then(() => devices.shutDown(udid));
+    const settled = shuttingDown.catch(() => {});
+    shutdowns.add(settled);
+    shutdownsBegun += 1;
+    try {
+      await shuttingDown;
+    } finally {
+      shutdowns.delete(settled);
+    }
     startedHere.delete(udid);
     const link = linkOf(udid);
     if (link && link.phase !== 'off') turnedOff(link);
@@ -438,6 +496,12 @@ function createSimulators({
     if (holder && holder.chat.appSessionId !== appSessionId) throw inUse(holder);
     await start(udid);
     watch(udid);
+    clearTimeout(bootedAlone.get(udid));
+    const timer = setTimeout(() => {
+      bootedAlone.delete(udid);
+      if (!linkOf(udid)) shutDownOurs(udid);
+    }, UNUSED_MS).unref();
+    bootedAlone.set(udid, timer);
   }
 
   /** Restarts the device's touch service, which closes its open apps. */

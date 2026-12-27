@@ -54,3 +54,27 @@ test('lists only what can run', async () => {
     { udid: 'duo', name: 'iPhone Duo', runtime, family: 'iphone', state: 'off' },
   ]);
 });
+
+test('starts again a device that came on without a screen', async () => {
+  let state = 'Shutdown';
+  const boots = [];
+  const devices = createSimulatorDevices({
+    simctl: async (action) => {
+      if (action === 'list')
+        return JSON.stringify({
+          ...LISTED,
+          devices: {
+            [`${RUNTIME}iOS-27-2`]: [listed('phone', 'iPhone 18 Pro', 'iPhone-18-Pro', state)],
+          },
+        });
+      if (action === 'shutdown') state = 'Shutdown';
+      if (action !== 'boot') return '';
+      boots.push(state);
+      state = 'Booted';
+      if (boots.length === 1) throw new Error('Invalid argument', { cause: { code: 22 } });
+      return '';
+    },
+  });
+  assert.equal(await devices.boot('phone'), true);
+  assert.deepEqual(boots, ['Shutdown', 'Shutdown']);
+});

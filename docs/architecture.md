@@ -402,9 +402,10 @@ channel the browser uses (`desktopRequestChannel.ts`, answered by
 
 - A build that takes longer than 45 seconds goes on after `simulator_run` answers, and the
   agent waits for it with `wait: true`.
-- A read, a screenshot, a finished run and any step with `then_read` answer with the
-  picture and with the elements as text, so a model that sees no pictures can still
-  work. A ref names an element of the chat's last read only, and an old one is refused.
+- Every look at the screen answers with its elements as text, so a model that sees no
+  pictures can still work. A screenshot and a finished run add the picture, and so does
+  a step with `then_read` when there is nothing to read. A ref names an element of the
+  chat's last read only, and an old one is refused.
 - Building runs the project's own scripts, which an agent could have edited. So below
   High the user is asked once for each project folder before an agent does anything in
   the simulator, and the answer holds for every chat there and in its worktrees.
@@ -415,6 +416,10 @@ channel the browser uses (`desktopRequestChannel.ts`, answered by
   look freely, and every other step asks for itself. Only the user can answer the card.
 - `point_out` puts a short note on an element or an area of the screen. The user answers
   it by pressing it, which marks the same thing for them.
+- DROIDEX shuts down a simulator that it started when its chat lets go of it or takes
+  another, after ten minutes in which nobody used or watched it, and when it quits. One
+  that somebody else started is left running. Xcode builds give way to everything else
+  on the Mac.
 - While the chat's simulator is on screen, what the user sends takes a picture of it
   along ([below](#what-a-prompt-carries)).
 
