@@ -181,7 +181,12 @@ function Simulator({ state, cwd }: { state: SimulatorState; cwd: string }) {
             if (!device) return;
             attempt(async (api) => {
               // One that shows no picture while it is on needs a new start.
-              if (phase === 'lost') await api.shutDown(device.udid);
+              if (phase === 'lost') {
+                await api.shutDown(device.udid);
+                // The chat may have taken another in the meantime.
+                const now = await api.state(appSessionId);
+                if (now.device?.udid !== device.udid) return;
+              }
               await api.attach(appSessionId, device.udid);
             });
           }}

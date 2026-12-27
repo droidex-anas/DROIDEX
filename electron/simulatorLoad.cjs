@@ -1,10 +1,9 @@
-// What iOS does for itself after a start and no app in development calls on: wallpaper
-// previews, News, Mail, Safari's syncing, Fitness coaching and what Siri learns.
+// What iOS does for itself after a start: wallpaper previews, News, Mail, syncing and
+// coaching. Nothing here answers to an app, as the jobs behind Siri or Game Center do.
 const NEEDLESS_JOBS = [
   'PosterBoard',
   'Safari.passwordbreachd',
   'SafariBookmarksSyncAgent',
-  'WebBookmarks.webbookmarksd',
   'activityawardsd',
   'amsengagementd',
   'biomesyncd',
@@ -13,9 +12,6 @@ const NEEDLESS_JOBS = [
   'fitnessintelligenced',
   'geoanalyticsd',
   'icloudmailagent',
-  'intelligencecontextd',
-  'intelligenceflowd',
-  'intelligenceplatformd',
   'intelligencetasksd',
   'jetpackassetd',
   'knowledgeconstructiond',
@@ -23,9 +19,7 @@ const NEEDLESS_JOBS = [
   'newsd',
   'photoanalysisd',
   'proactiveeventtrackerd',
-  'siriknowledged',
   'spotlightknowledged',
-  'suggestd',
   'triald',
 ];
 const AT_ONCE = 6;

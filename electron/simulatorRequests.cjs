@@ -92,7 +92,12 @@ function createSimulatorRequests({ simulators, builds }) {
         if (deviceNow() !== device) throw new Error('The chat has another simulator now.');
         return work();
       })
-      .then(() => (thenRead && deviceNow() === device ? lookAtScreen(appSessionId) : undefined));
+      .then(async () => {
+        if (!thenRead || deviceNow() !== device) return undefined;
+        const seen = await lookAtScreen(appSessionId);
+        // The chat may have taken another in the meantime, which this would be of.
+        return deviceNow() === device ? seen : undefined;
+      });
     turns.set(
       appSessionId,
       turn.catch(() => {}),

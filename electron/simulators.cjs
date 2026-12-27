@@ -29,6 +29,8 @@ function createSimulators({
   const startedHere = new Set();
   const boots = new Set(); // under way
   const shutdowns = new Set(); // under way
+  let shutdownsBegun = 0;
+  const bootedAlone = new Map(); // udid -> the timer of a device that no chat has taken yet
   const watches = new Map(); // udid -> stops watching it
   const lastEngines = new Map(); // udid -> resolves once its last engine has let go of it
   let isClosing = false;
@@ -198,7 +200,7 @@ function createSimulators({
 
   function shutDownOurs(udid) {
     if (!startedHere.has(udid)) return;
-    shutDown(udid).catch((error) => {
+    turnOff(udid).catch((error) => {
       console.error('[simulator] An unused simulator was not shut down:', error);
     });
   }
@@ -247,7 +249,8 @@ function createSimulators({
     update(link, { phase: found === 'on' ? 'connecting' : 'starting' });
     link.started = (async () => {
       await before;
-      if (found === 'on' || !isCurrent(link)) return;
+      // It may have been let go of or turned off by now.
+      if (!isCurrent(link) || link.phase !== 'starting') return;
       await start(udid);
       // Let go of while it was starting, it is still to be shut down.
       if (!linkOf(udid)) watch(udid);
@@ -342,8 +345,14 @@ function createSimulators({
   async function open(appSessionId, udid, { takeOverFrom, byAgent = false, working } = {}) {
     const chat = chatOf(appSessionId);
     const choice = (chat.choices += 1);
-    const device = udid ? await findDevice(udid) : await usualDevice(chat, working);
-    if (chat.choices !== choice) return undefined;
+    let device;
+    let begun;
+    // What was found on can be shutting down by now.
+    do {
+      begun = shutdownsBegun;
+      device = udid ? await findDevice(udid) : await usualDevice(chat, working);
+      if (chat.choices !== choice) return undefined;
+    } while (shutdownsBegun !== begun);
     if (isClosing) throw new Error('DROIDEX is quitting.');
     const holder = linkOf(device.udid);
     if (
@@ -461,9 +470,15 @@ function createSimulators({
 
   async function shutDown(udid) {
     await findDevice(udid);
-    const shuttingDown = devices.shutDown(udid);
+    await turnOff(udid);
+  }
+
+  async function turnOff(udid) {
+    // A start that is under way would turn it on again.
+    const shuttingDown = Promise.all(boots).then(() => devices.shutDown(udid));
     const settled = shuttingDown.catch(() => {});
     shutdowns.add(settled);
+    shutdownsBegun += 1;
     try {
       await shuttingDown;
     } finally {
@@ -481,6 +496,12 @@ function createSimulators({
     if (holder && holder.chat.appSessionId !== appSessionId) throw inUse(holder);
     await start(udid);
     watch(udid);
+    clearTimeout(bootedAlone.get(udid));
+    const timer = setTimeout(() => {
+      bootedAlone.delete(udid);
+      if (!linkOf(udid)) shutDownOurs(udid);
+    }, UNUSED_MS).unref();
+    bootedAlone.set(udid, timer);
   }
 
   /** Restarts the device's touch service, which closes its open apps. */

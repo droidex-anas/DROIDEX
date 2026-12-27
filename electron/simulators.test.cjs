@@ -14,14 +14,18 @@ function setUp({ canConnect = () => true } = {}) {
   const simulators = createSimulators({
     onChange: (state) => states.set(state.appSessionId, state),
     devices: {
-      list: async () => [RUNNING, OFF],
+      list: async () => [RUNNING, { ...OFF, state: started.has('off') ? 'on' : 'off' }],
       boot: async (udid) => {
         const wasOff = udid === 'off' && !started.has(udid);
         started.add(udid);
         return wasOff;
       },
       finishStarting: async () => {},
-      shutDown: async (udid) => void shutDown.push(udid),
+      shutDown: async (udid) => {
+        await new Promise(setImmediate);
+        started.delete(udid);
+        shutDown.push(udid);
+      },
       watch: (udid, onChange) => {
         watchers.set(udid, onChange);
         return () => watchers.delete(udid);
@@ -48,7 +52,7 @@ function setUp({ canConnect = () => true } = {}) {
       return engine;
     },
   });
-  return { simulators, engines, states, shutDown, watchers };
+  return { simulators, engines, states, shutDown, started, watchers };
 }
 
 test('one chat drives a device', async () => {
@@ -124,7 +128,20 @@ test('shuts down what it started once its chat takes another', async () => {
   await simulators.attach('chat', 'off');
   await simulators.attach('chat', 'running');
   await simulators.detach('chat');
+  await simulators.list();
   assert.deepEqual(shutDown, ['off']);
+});
+
+test('a chat gets a running device that another is letting go of', async () => {
+  const { simulators, started } = setUp();
+  await simulators.attach('first', 'off');
+  const [, state] = await Promise.all([
+    simulators.detach('first'),
+    simulators.attach('second', 'off'),
+  ]);
+  await new Promise(setImmediate);
+  assert.equal(state.phase, 'live');
+  assert.equal(started.has('off'), true);
 });
 
 test('letting go counts while a device is being attached', async () => {
