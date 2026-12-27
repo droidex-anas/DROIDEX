@@ -13,6 +13,7 @@ import type {
   SharedStorageChange,
   SharedStorageKey,
 } from '../../src/lib/desktopContract';
+import { setStandingToast } from '../../src/lib/toast';
 import { copyImageInBrowser } from './copyImage';
 import { forgetDevice } from './deviceStore';
 import { pickRemoteDirectory } from './FolderPicker';
@@ -21,6 +22,7 @@ import { pairingLink } from './pairingLink';
 import type { RemoteConnection } from './remoteConnection';
 import { pushState, setPush } from './remotePush';
 
+type UploadMethod = 'saveImage' | 'saveAttachment';
 type LocalApi = Omit<DroidexApi, RemoteDesktopMethod | RemoteDesktopEvent>;
 
 const laptopOnly = (feature: string) => () =>
@@ -80,7 +82,7 @@ export function createRemoteDesktopApi(
       pickRemoteDirectory(
         (path) => connection.call('listDirectories', [path]) as Promise<DirectoryListing>,
       ),
-    pickFiles: () => pickFiles(connection),
+    pickFiles,
     pathForFile: () => '',
     copyImage: (url) => copyImageInBrowser(url),
     saveImageAs: async (url, name) => {
@@ -268,7 +270,12 @@ export function createRemoteDesktopApi(
   };
   // The forwarded methods return whatever the laptop's handlers return, which
   // is exactly what the desktop window receives over IPC.
-  return { ...forwarded, ...local, ...createSharedStorage(connection) } as DroidexApi;
+  return {
+    ...forwarded,
+    ...local,
+    ...createUploads(connection),
+    ...createSharedStorage(connection),
+  } as DroidexApi;
 }
 
 // Laptop changes broadcast while this browser was offline never arrive, so the
@@ -321,39 +328,56 @@ function powerTier(): DesktopPowerTierSnapshot {
   return { tier: windowVisible ? 'interactive' : 'hidden', windowVisible, onBattery: false };
 }
 
-function pickFiles(connection: RemoteConnection): Promise<string[]> {
+function pickFiles(): Promise<File[]> {
   const input = document.createElement('input');
   input.type = 'file';
   input.multiple = true;
-  return new Promise<FileList | null>((resolve) => {
+  input.hidden = true;
+  // Safari can forget an input that is not on the page before the user has chosen.
+  document.body.append(input);
+  return new Promise<File[]>((resolve) => {
     input.addEventListener('change', () => {
-      resolve(input.files);
+      resolve([...(input.files ?? [])]);
     });
     input.addEventListener('cancel', () => {
-      resolve(null);
+      resolve([]);
     });
     input.click();
-  }).then((files) =>
-    Promise.all(
-      [...(files ?? [])].map(async (file) =>
-        String(await connection.call('saveAttachment', [file.name, await dataUrl(file)])),
-      ),
-    ),
-  );
+  }).finally(() => {
+    input.remove();
+  });
 }
 
-function dataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('Unable to read this file.'));
-    };
-    reader.onerror = () => {
-      reject(new Error('Unable to read this file.'));
-    };
-    reader.readAsDataURL(file);
-  });
+// The laptop drops a browser that sends a packet over 32 MiB, and up to 4 MiB of
+// other messages can share one. This leaves room for a file of about 20 MB.
+const MAX_UPLOAD_CHARS = 27 * 1024 * 1024;
+
+/**
+ * Saves files on the laptop, one at a time so that each has the whole line. A phone
+ * often loses its link while the picker or camera is open, so an upload waits for it.
+ */
+function createUploads(connection: RemoteConnection): Pick<DroidexApi, UploadMethod> {
+  let last: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
+  let notice: number | null = null;
+  const upload = async (method: UploadMethod, args: string[]): Promise<string> => {
+    if ((args.at(-1)?.length ?? 0) > MAX_UPLOAD_CHARS)
+      throw new Error('This file exceeds the size limit for a browser.');
+    waiting++;
+    notice = setStandingToast(notice, { message: 'Sending to your laptop…', variant: 'loading' });
+    const sent = last.then(() => connection.upload(method, args));
+    last = sent.catch(() => undefined);
+    try {
+      return await sent;
+    } finally {
+      waiting--;
+      if (waiting === 0) notice = setStandingToast(notice, null);
+    }
+  };
+  return {
+    saveImage: (dataUrl) => upload('saveImage', [dataUrl]),
+    saveAttachment: (name, dataUrl) => upload('saveAttachment', [name, dataUrl]),
+  };
 }
 
 // droidex-img URLs name a file on the laptop, so their bytes come over the tunnel.
