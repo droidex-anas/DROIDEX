@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -33,12 +33,29 @@ function runSparkleTool(name, args, failureMessage) {
   }
 }
 
+function electronVersion(archive) {
+  const plist = execFileSync('/usr/bin/unzip', [
+    '-p',
+    archive,
+    'DROIDEX.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/Info.plist',
+  ]);
+  return execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleVersion', 'raw', '-'], {
+    input: plist,
+    encoding: 'utf8',
+  }).trim();
+}
+
+// A release on another Electron is no delta base: comparing two builds of its
+// 200 MB framework takes Sparkle so long that the release job runs out of time.
+// Its users get the full ZIP.
 function previousArchives(architecture) {
   if (!previousReleasesDirectory || !existsSync(previousReleasesDirectory)) return [];
+  const current = electronVersion(join(releaseDirectory, `droidex-${architecture}.zip`));
   return readdirSync(previousReleasesDirectory)
     .filter((tag) => tag !== releaseTag)
     .map((tag) => ({ tag, path: join(previousReleasesDirectory, tag, `droidex-${architecture}.zip`) }))
-    .filter(({ path }) => existsSync(path));
+    .filter(({ path }) => existsSync(path))
+    .filter(({ path }) => electronVersion(path) === current);
 }
 
 // generate_appcast remembers a delta it judged too large as a marker named after
