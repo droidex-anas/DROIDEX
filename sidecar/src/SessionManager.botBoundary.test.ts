@@ -58,7 +58,7 @@ function ordinaryCommands(appSessionId: string): ClientCommand[] {
     { type: 'session.rename', appSessionId, title: 'Mine' },
     { type: 'session.loadHistory', appSessionId },
     { type: 'session.exportMarkdown', appSessionId, requestId: 'r' },
-    { type: 'browser.design.sendPrompt', appSessionId, instruction: 'x', references: [] },
+    { type: 'design.sendPrompt', appSessionId, instruction: 'x', references: [] },
     { type: 'child.send', ...child, text: 'hi' },
     { type: 'child.interrupt', ...child },
     { type: 'pr_watch.set', appSessionId, mode: 'off' },

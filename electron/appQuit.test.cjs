@@ -10,6 +10,7 @@ function harness({
   reminders: left,
   answer = 0,
   window = {},
+  closeSimulators = () => {},
   unsaved = [],
   isRestarting = false,
 }) {
@@ -65,6 +66,7 @@ function harness({
     isRestartConfirmed: () => isRestarting,
     hideWindows: () => calls.push('hide windows'),
     saveDocuments: async () => unsaved,
+    closeSimulators: async () => closeSimulators(sidecar),
     closeServices: () => calls.push('close services'),
     logError: () => {},
   });
@@ -235,4 +237,20 @@ test('edits that could not be saved are lost only when the user says so, even wi
   // Asked before Sparkle is told to install, so declining leaves the update ready.
   const update = harness({ working: 0, unsaved: ['Notes'], answer: 0 });
   assert.equal(await update.confirmRestart(), false);
+});
+
+test('a sidecar started while the simulators shut down is stopped before the app quits', async () => {
+  let times = 0;
+  const { app, calls, finishStop } = harness({
+    working: 0,
+    closeSimulators: (sidecar) => {
+      times += 1;
+      if (times === 1) sidecar.lifecycle = 'healthy';
+    },
+  });
+  finishStop();
+  app.quit();
+  await settle();
+  assert.equal(times, 2);
+  assert.equal(calls.at(-1), 'exit');
 });

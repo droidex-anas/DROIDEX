@@ -5,6 +5,20 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages/mes
 import type { Base64ImageSource, DocumentSource } from '@factory/droid-sdk/node';
 import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 
+/** A picture DROIDEX took of what the user was looking at as they sent the prompt. */
+export interface TurnPicture {
+  /** What it shows, in words for the model. */
+  about: string;
+  /** Base64. */
+  data: string;
+  mimeType: 'image/jpeg';
+}
+
+/** What goes with one prompt: a Library file the user attached, or such a picture. */
+export type TurnAttachment = ResolvedTurnAttachment | TurnPicture;
+
+export const isTurnPicture = (att: TurnAttachment): att is TurnPicture => 'about' in att;
+
 type NativeImageMediaType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 
 const NATIVE_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set<NativeImageMediaType>([
@@ -26,39 +40,60 @@ function escapeAttr(value: string): string {
 
 const FILES_OPEN = '<attached-library-files>';
 const FILES_CLOSE = '</attached-library-files>';
+const SCREEN_OPEN = '<simulator-screen>';
+const SCREEN_CLOSE = '</simulator-screen>';
 
 /**
- * Appends exact versioned local file paths for attached Library files to the
- * outgoing model prompt so every harness can read the exact bytes via its file
- * tools (without mutating the visible chat transcript).
+ * Appends to the outgoing model prompt what its attachments are, without mutating
+ * the visible chat transcript. Library files go by their exact versioned local
+ * paths, so every harness can read the exact bytes via its file tools.
  */
 export function promptWithTurnAttachments(
   prompt: string,
-  attachments?: readonly ResolvedTurnAttachment[],
+  attachments?: readonly TurnAttachment[],
 ): string {
-  if (!attachments || attachments.length === 0) return prompt;
-  const lines = attachments.map(
+  if (!attachments?.length) return prompt;
+  const files = attachments.filter((att): att is ResolvedTurnAttachment => !isTurnPicture(att));
+  const pictures = attachments.filter(isTurnPicture);
+  return [
+    prompt.trim() && prompt,
+    files.length > 0 && libraryFilesBlock(files),
+    ...pictures.map(({ about }) => [SCREEN_OPEN, about, SCREEN_CLOSE].join('\n')),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function libraryFilesBlock(files: readonly ResolvedTurnAttachment[]): string {
+  const lines = files.map(
     (att) =>
       `- title="${escapeAttr(att.title)}" version="v${String(att.version)}" filename="${escapeAttr(att.filename)}" mime="${escapeAttr(att.mimeType)}" path="${att.path}"`,
   );
-  const block = [
+  return [
     FILES_OPEN,
     'Exact versioned Library files attached to this message (scoped to this turn only; read directly from path when needed):',
     ...lines,
-    ...(attachments.some(({ isFolder }) => isFolder)
+    ...(files.some(({ isFolder }) => isFolder)
       ? [
           "A design's path is the folder of its saved source files. Read them to see the design, and never edit them there.",
         ]
       : []),
     FILES_CLOSE,
   ].join('\n');
-  return prompt.trim() ? `${prompt}\n\n${block}` : block;
 }
 
-/** Inverse of promptWithTurnAttachments: a stored prompt as it was before the paths. */
+/** Inverse of promptWithTurnAttachments: a stored prompt as it was before them. */
 export function promptWithoutTurnAttachments(prompt: string): string {
-  if (!prompt.endsWith(FILES_CLOSE)) return prompt;
-  const start = prompt.lastIndexOf(FILES_OPEN);
+  return withoutLastBlock(
+    withoutLastBlock(prompt, SCREEN_OPEN, SCREEN_CLOSE),
+    FILES_OPEN,
+    FILES_CLOSE,
+  );
+}
+
+function withoutLastBlock(prompt: string, open: string, close: string): string {
+  if (!prompt.endsWith(close)) return prompt;
+  const start = prompt.lastIndexOf(open);
   return start === -1 ? prompt : prompt.slice(0, start).trimEnd();
 }
 
@@ -73,7 +108,8 @@ type Base64ImageReadResult =
   | { ok: true; data: string; mediaType: NativeImageMediaType }
   | { ok: false; notice: string };
 
-function readNativeBase64Image(att: ResolvedTurnAttachment): Base64ImageReadResult {
+function readNativeBase64Image(att: TurnAttachment): Base64ImageReadResult {
+  if (isTurnPicture(att)) return { ok: true, data: att.data, mediaType: att.mimeType };
   const mediaType = normalizeNativeImageMime(att.mimeType);
   if (!mediaType) {
     return {
@@ -106,7 +142,7 @@ function readNativeBase64Image(att: ResolvedTurnAttachment): Base64ImageReadResu
 
 export function buildClaudeUserMessageContent(
   prompt: string,
-  attachments?: readonly ResolvedTurnAttachment[],
+  attachments?: readonly TurnAttachment[],
 ): { content: string | ContentBlockParam[]; notices: string[] } {
   if (!attachments || attachments.length === 0) {
     return { content: prompt, notices: [] };
@@ -116,7 +152,7 @@ export function buildClaudeUserMessageContent(
   const notices: string[] = [];
 
   for (const att of attachments) {
-    if (!att.isImage) continue;
+    if (!isTurnPicture(att) && !att.isImage) continue;
     const encoded = readNativeBase64Image(att);
     if (encoded.ok) {
       imageBlocks.push({
@@ -141,7 +177,7 @@ export function buildClaudeUserMessageContent(
   };
 }
 
-export function buildDroidTurnMedia(attachments?: readonly ResolvedTurnAttachment[]): {
+export function buildDroidTurnMedia(attachments?: readonly TurnAttachment[]): {
   images: Base64ImageSource[];
   files: DocumentSource[];
   notices: string[];
@@ -154,7 +190,7 @@ export function buildDroidTurnMedia(attachments?: readonly ResolvedTurnAttachmen
   const notices: string[] = [];
 
   for (const att of attachments) {
-    if (att.isImage) {
+    if (isTurnPicture(att) || att.isImage) {
       const encoded = readNativeBase64Image(att);
       if (encoded.ok) {
         images.push({
@@ -188,14 +224,20 @@ export function buildDroidTurnMedia(attachments?: readonly ResolvedTurnAttachmen
   return { images, files, notices };
 }
 
-export function buildCodexImageInputs(attachments?: readonly ResolvedTurnAttachment[]): {
-  inputs: { type: 'localImage'; path: string }[];
+type CodexImageInput = { type: 'localImage'; path: string } | { type: 'image'; url: string };
+
+export function buildCodexImageInputs(attachments?: readonly TurnAttachment[]): {
+  inputs: CodexImageInput[];
   notices: string[];
 } {
   if (!attachments || attachments.length === 0) return { inputs: [], notices: [] };
-  const inputs: { type: 'localImage'; path: string }[] = [];
+  const inputs: CodexImageInput[] = [];
   const notices: string[] = [];
   for (const att of attachments) {
+    if (isTurnPicture(att)) {
+      inputs.push({ type: 'image', url: `data:${att.mimeType};base64,${att.data}` });
+      continue;
+    }
     if (!att.isImage) continue;
     const mediaType = normalizeNativeImageMime(att.mimeType);
     if (!mediaType) {
@@ -210,7 +252,7 @@ export function buildCodexImageInputs(attachments?: readonly ResolvedTurnAttachm
 }
 
 export function buildAcpAttachmentBlocks(
-  attachments: readonly ResolvedTurnAttachment[] | undefined,
+  attachments: readonly TurnAttachment[] | undefined,
   capabilities: PromptCapabilities | undefined,
   harnessLabel = 'This harness',
 ): { blocks: ContentBlock[]; notices: string[] } {
@@ -220,6 +262,10 @@ export function buildAcpAttachmentBlocks(
   const supportsImage = capabilities?.image === true;
 
   for (const att of attachments) {
+    if (isTurnPicture(att)) {
+      if (supportsImage) blocks.push({ type: 'image', data: att.data, mimeType: att.mimeType });
+      continue;
+    }
     // A design is a folder, which a link cannot carry; the prompt names its path.
     if (att.isFolder) continue;
     if (att.isImage) {

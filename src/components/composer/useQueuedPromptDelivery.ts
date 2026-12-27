@@ -207,6 +207,7 @@ export function queuedSend(head: QueuedPrompt): {
       mentions: head.mentions,
       canvasContext: head.canvasContext,
       libraryAttachments: toLibraryAttachmentRefs(head.libraryArtifacts ?? []),
+      withoutSimulator: head.withoutSimulator,
     },
   };
 }

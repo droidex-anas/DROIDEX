@@ -1,9 +1,11 @@
+import type { Ref } from 'react';
 import type { IconComponent } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
 
 /** An icon control in a pane's top bar. `pressed` marks a tool that is in use. */
 export function WorkspaceHeaderButton({
+  ref,
   label,
   icon,
   pressed,
@@ -11,6 +13,7 @@ export function WorkspaceHeaderButton({
   loading,
   onClick,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   label: string;
   icon: IconComponent;
   pressed?: boolean;
@@ -21,6 +24,7 @@ export function WorkspaceHeaderButton({
   return (
     <Tooltip label={label} placement="bottom">
       <Button
+        ref={ref}
         variant={pressed ? 'secondary' : 'ghost'}
         size="sm"
         icon={icon}

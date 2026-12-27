@@ -11,6 +11,7 @@
     "vite.config.ts",
     "playwright*.config.ts",
     "electron/*.cjs",
+    "electron/simulator/engine.mjs",
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
     "src/components/ui/{Field,Row}.tsx",
@@ -19,12 +20,13 @@
   "project": [
     "src/**/*.{ts,tsx}",
     "electron/**/*.cjs",
+    "electron/simulator/*.mjs",
     "*.config.{js,ts}",
     "remote-web/src/**/*.{ts,tsx}"
   ],
   "ignore": ["sidecar/**"],
   "ignoreExportsUsedInFile": { "interface": true, "type": true },
-  "ignoreBinaries": ["iconutil", "ps", "xdotool"],
+  "ignoreBinaries": ["codesign", "iconutil", "ps", "xcrun", "xdotool"],
   "ignoreDependencies": [
     "@types/react",
     "@types/react-dom",

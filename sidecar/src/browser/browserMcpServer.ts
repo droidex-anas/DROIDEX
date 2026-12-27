@@ -2,7 +2,7 @@ import { createSdkMcpServer, tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
 import type { BrowserViewportMode } from '@droidex/protocol';
-import type { BrowserState, StoredDesignReference } from './types.js';
+import type { BrowserState, StoredDesignReference, StoredPageReference } from './types.js';
 import { BROWSER_MCP_SERVER_NAME, FILL_LOGIN_TOOL } from './browserMcpName.js';
 import { browserSignIn, type SignInHost } from './browserSignIn.js';
 import { redactBrowserUrl } from './browserUrl.js';
@@ -409,7 +409,7 @@ export function createBrowserMcpServer(
             ),
         },
         safeTool((input) => {
-          const ref = manager.referenceDetail(appSessionId(), input.id);
+          const ref = manager.references.get(appSessionId(), input.id);
           if (!ref) {
             return jsonResult({
               ok: false,
@@ -438,7 +438,7 @@ export function createBrowserMcpServer(
 
 function stateForTool(
   state: BrowserState,
-  designReferences: StoredDesignReference[] = [],
+  designReferences: StoredPageReference[] = [],
 ): Record<string, unknown> {
   return {
     ok: true,
@@ -449,11 +449,11 @@ function stateForTool(
     scroll: state.scroll,
     canGoBack: state.canGoBack ?? false,
     canGoForward: state.canGoForward ?? false,
-    designReferences: designReferences.map(designReferenceSummary),
+    designReferences: designReferences.map(pageReferenceSummary),
   };
 }
 
-function designReferenceSummary(ref: StoredDesignReference): Record<string, unknown> {
+function pageReferenceSummary(ref: StoredPageReference): Record<string, unknown> {
   const anchor = ref.anchor;
   const out: Record<string, unknown> = {
     id: ref.id,
@@ -479,8 +479,13 @@ function designReferenceSummary(ref: StoredDesignReference): Record<string, unkn
 }
 
 function designReferenceDetail(ref: StoredDesignReference): Record<string, unknown> {
+  if (ref.kind === 'simulator') {
+    // The crop goes as an image of its own, as a page's does.
+    const { screenshot, ...detail } = ref;
+    return { ...detail, hasScreenshot: Boolean(screenshot) };
+  }
   return {
-    ...designReferenceSummary(ref),
+    ...pageReferenceSummary(ref),
     title: ref.title,
     viewport: ref.viewport,
     scroll: ref.scroll,

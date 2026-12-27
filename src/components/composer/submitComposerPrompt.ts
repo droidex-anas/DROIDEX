@@ -30,6 +30,7 @@ import {
 import { withPastedTexts } from '../../lib/pastedText';
 import { commitPrimaryPromptAfterBaseline } from '../../lib/promptSend';
 import { sideChatPromptFromCommand } from '../../lib/sideChats';
+import { leaveSimulatorOut, takeSimulatorLeftOut } from '../../lib/simulator';
 import { toast } from '../../lib/toast';
 import {
   browserTranscriptReferencesFromDesignReferences,
@@ -360,6 +361,12 @@ export async function submitComposerPrompt({
   }
 
   const { workingDirectory, isLive } = destination;
+  const isWithoutSimulator = takeSimulatorLeftOut(appSessionId);
+  const simulator = isWithoutSimulator ? ({ withoutSimulator: true } as const) : {};
+  // The prompt is still in the composer, and still to go without the picture.
+  const notSent = () => {
+    if (isWithoutSimulator) leaveSimulatorOut(appSessionId);
+  };
   const localPrompt = () => ({
     text: displayText,
     skills: skillNames,
@@ -367,10 +374,14 @@ export async function submitComposerPrompt({
     ...(mentions.length > 0 ? { mentions } : {}),
     ...(stagedArtifacts.length > 0 ? { libraryArtifacts: stagedArtifacts } : {}),
     ...(activeSkills.length > 0 ? { rowKeys: activeSkills.map(catalogRowKey) } : {}),
+    ...simulator,
   });
   const pinOwnedAttachments = () => commitOwnedAttachments(ownedAttachmentPaths);
   const queuePrompt = async (design?: QueuedPrompt['design']) => {
-    if (!(await pinOwnedAttachments())) return false;
+    if (!(await pinOwnedAttachments())) {
+      notSent();
+      return false;
+    }
     dispatch({
       type: 'QUEUE_PROMPT',
       appSessionId,
@@ -440,6 +451,7 @@ export async function submitComposerPrompt({
             mentions,
             canvasContext,
             ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
+            ...simulator,
           });
           turnStarting.armTimeout();
         } catch (err) {
@@ -448,7 +460,10 @@ export async function submitComposerPrompt({
         }
       },
     });
-    if (!committed) turnStarting.stop();
+    if (!committed) {
+      turnStarting.stop();
+      notSent();
+    }
     return;
   }
 
@@ -503,6 +518,7 @@ export async function submitComposerPrompt({
         steerId,
         canvasContext,
         ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
+        ...simulator,
       });
       turnStarting.armTimeout();
     } catch (err) {
@@ -526,6 +542,8 @@ export async function submitComposerPrompt({
     resetComposer: clearAfterSubmit,
     sendCommand,
   });
-  if (!committed && steerId) dropLocalSteers(appSessionId, new Set([steerId]));
-  if (!committed && showTurnStarting) turnStarting.stop();
+  if (committed) return;
+  notSent();
+  if (steerId) dropLocalSteers(appSessionId, new Set([steerId]));
+  if (showTurnStarting) turnStarting.stop();
 }

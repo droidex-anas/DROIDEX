@@ -69,6 +69,7 @@ export function designReferenceFor(
   viewport: BrowserViewport | undefined,
 ): DesignReference {
   return {
+    kind: 'page',
     id: `${selection.anchor.id}-${crypto.randomUUID().slice(0, 8)}`,
     anchor: { ...selection.anchor, strokes: selection.anchor.strokes ?? selection.strokes },
     detail: selection.detail,
@@ -184,11 +185,13 @@ export function restartDesignMarkNumbers(appSessionId: string): void {
 }
 
 /**
- * Drops the marks of a chat whose browser has closed or gone away. Their numbers
+ * Drops a chat's marks of one kind, once its browser or its simulator has gone. Their numbers
  * stay taken: the draft or a queued prompt may still say them.
  */
-export function dropDesignMarks(appSessionId: string): void {
-  if (marksByChat[appSessionId]) set(appSessionId, []);
+export function dropDesignMarks(appSessionId: string, kind: 'page' | 'simulator'): void {
+  const marks = designMarks(appSessionId);
+  const kept = marks.filter((mark) => mark.kind !== kind);
+  if (kept.length < marks.length) set(appSessionId, kept);
 }
 
 /** The chip's name: the component, else the element's name or text, else its tag. */

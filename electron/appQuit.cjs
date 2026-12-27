@@ -15,6 +15,7 @@ function installAppQuit({
   isRestartConfirmed,
   hideWindows,
   saveDocuments,
+  closeSimulators,
   closeServices,
   logError,
 }) {
@@ -63,9 +64,11 @@ function installAppQuit({
     hideWindows();
     // The sidecar keeps the Library, so what was typed since the question goes to it first.
     await saveDocuments();
-    // A Dock click while the sidecar stops opens a window that starts a new one.
+    // A Dock click in the meantime opens a window that starts a new sidecar.
     do {
       await sidecar.stop();
+      // One that is still starting can only be shut down once it has.
+      await closeSimulators();
     } while (sidecar.snapshot().lifecycle !== 'stopped');
     isReadyToExit = true;
     app.quit();

@@ -223,7 +223,8 @@ feature; that chat keeps working without in-app tools. Start a new Codex chat to
 Every chat reads one short guide, written by `toolGuide.ts` from the DROIDEX
 servers the chat was given. It names each server, what it is for, and a few rules
 for using them, such as starting a sidebar chat rather than a subagent. A server
-that is switched off is not in the guide.
+that is switched off is not in the guide, and `droidex-simulator` is in it only on a Mac
+whose Xcode has simulators ([the iOS Simulator](architecture.md#the-ios-simulator)).
 
 The guide is the same on every harness, and a harness needs no code of its own
 for it beyond passing `systemPromptAppend` to its model:

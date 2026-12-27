@@ -15,6 +15,7 @@ import type {
   SessionInteractionMode,
   SkillInfo,
 } from '@droidex/protocol';
+import type { TurnAttachment } from '../turnAttachments.js';
 import type {
   CanSend,
   ProviderModelSettings,
@@ -37,7 +38,6 @@ import { startAcpMcp, type StartedAcpMcp } from './acpMcp.js';
 import { toolGuide } from '../../toolGuide.js';
 import { forgetTold, recordTold, untold } from './acpToldGuidance.js';
 import { selectValues } from './acpModels.js';
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { acpPromptContent, type AcpPromptContext } from './acpPrompt.js';
 
 export type AcpSessionInput = ProviderOpenInput | ProviderResumeInput;
@@ -257,7 +257,7 @@ export abstract class AcpSession implements ProviderSession {
     mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.isClosed) {
       if (canSend && !canSend()) return;
@@ -546,7 +546,7 @@ export abstract class AcpSession implements ProviderSession {
     signal: AbortSignal,
     autoFix: boolean,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): Promise<void> {
     try {
       await this.changes;
@@ -594,7 +594,7 @@ export abstract class AcpSession implements ProviderSession {
   private async dispatchPrompt(
     prompt: string,
     mentions: ProviderMention[] | undefined,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
     queue?: MessageQueue<NormalizedEvent>,
   ) {
     const defer = Boolean(this.config.deferSeedUntilAck);

@@ -1,9 +1,10 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf } from './browserTools';
 import { isComputerUseTool, isInNoApp } from './computerUseTool';
+import { isInNoSimulatorApp, isSimulatorTool } from './simulatorTool';
 
-/** What an agent works in outside its files: the chat's browser, or an app on the Mac. */
-export type AgentScreen = 'browser' | 'computer';
+/** What an agent works in outside its files: the chat's browser or simulator, or an app on the Mac. */
+export type AgentScreen = 'browser' | 'computer' | 'simulator';
 
 // Codex's own computer use runs as a script, so its calls are told by their code.
 const EXEC_TOOL = /^(?:functions\.exec|mcp__functions__exec)$/;
@@ -24,5 +25,6 @@ function isCodexComputerCall(event: TranscriptEvent): boolean {
 export function agentScreenOf(call: TranscriptEvent): AgentScreen | null {
   if (browserToolOf(call.toolName)) return 'browser';
   if (isComputerUseTool(call.toolName)) return isInNoApp(call.toolArgs) ? null : 'computer';
+  if (isSimulatorTool(call.toolName)) return isInNoSimulatorApp(call.toolArgs) ? null : 'simulator';
   return isCodexComputerCall(call) ? 'computer' : null;
 }

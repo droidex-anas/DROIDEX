@@ -8,6 +8,7 @@ import { MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
 import { PROJECT_MCP_SERVER_NAME, PROJECT_ROLE_DESCRIPTIONS } from './projects/projectMcpPolicy.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
+import { SIMULATOR_MCP_SERVER_NAME, SIMULATOR_RUN_TOOL } from './simulator/simulatorPolicy.js';
 
 const INTRO =
   "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX or for something they cover:";
@@ -26,6 +27,10 @@ export const SERVER_RULES = new Map([
   [
     AUTOMATION_MCP_SERVER_NAME,
     '- For work at a set time or on repeat, use the automation tools, not cron or a loop.',
+  ],
+  [
+    SIMULATOR_MCP_SERVER_NAME,
+    `- To build, run or look at the user's iOS app, call ${SIMULATOR_RUN_TOOL} right away, not xcodebuild first: it builds the app and opens it where the user sees it. xcodebuild is for what it cannot do, such as unit tests or an archive.`,
   ],
 ]);
 

@@ -320,6 +320,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'full disk access',
     'control my mac',
   ]),
+  e('Computer use', 'iOS apps', ['simulator', 'xcode', 'iphone']),
   e('MCP servers', 'MCP servers', ['tools server', 'model context protocol']),
   e('MCP servers', 'Connectors', ['connect', 'notion', 'linear', 'gmail', 'email', 'oauth']),
   e('Skills', 'Skills', [

@@ -102,7 +102,7 @@ function allowAnswers(
   respond: (outcome: PermissionOutcome) => void,
   openSettings: () => void,
 ): ApprovalAnswer[] {
-  const { access, app, canAlwaysAllow, kind } = request;
+  const { access, app, canAlwaysAllow, kind, simulatorFolder } = request;
   const always = () => {
     respond('proceed_always');
   };
@@ -114,6 +114,10 @@ function allowAnswers(
         ? { label: 'Allow', means, lasting: true, onPick: always }
         : { label: 'Open Settings', means, onPick: openSettings },
     ];
+  }
+  if (simulatorFolder) {
+    const means = 'In every chat in this project. You can change this in Settings.';
+    return [{ label: 'Allow', means, lasting: true, onPick: always }];
   }
   const once = {
     label: 'Allow once',
@@ -195,7 +199,7 @@ function PermissionCard({
   waiting: number;
 }) {
   const dispatch = useStoreDispatch();
-  const { access, app, appSessionId, connector, kind, requestId } = request;
+  const { access, app, appSessionId, connector, kind, requestId, simulatorFolder } = request;
   const agent = PROVIDER_LABELS[provider];
   const detail = cleanDetail(request);
   const title = readableTitle(request.title);
@@ -222,6 +226,19 @@ function PermissionCard({
     return (
       <Approval asks={`${agent} wants to use ${app.name}`} why={access?.reason} waiting={waiting}>
         <AppSubject app={app} access={access} step={detail} />
+        <ApprovalAnswers answers={[...answers, deny]} />
+      </Approval>
+    );
+  if (simulatorFolder)
+    return (
+      <Approval
+        asks={`${agent} wants to build and use this app in the simulator`}
+        why={detail}
+        waiting={waiting}
+      >
+        <ToolPanel className="text-body text-muted">
+          <FilePath>{simulatorFolder}</FilePath>
+        </ToolPanel>
         <ApprovalAnswers answers={[...answers, deny]} />
       </Approval>
     );

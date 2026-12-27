@@ -124,7 +124,7 @@ export type FeedItem =
   // is visible while it runs.
   | { type: 'generated_images'; key: string; images: GeneratedImage[] }
   | { type: 'tools'; key: string; events: TranscriptEvent[] }
-  // The browser page or Mac app a turn worked in: one card for each of the two,
+  // The browser page, Mac app or simulator a turn worked in: one card for each,
   // holding the turn's calls there and their results. The calls stay in their
   // tool rows.
   // `ended` once a later turn has begun: the card's work is over then.

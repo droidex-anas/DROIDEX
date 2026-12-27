@@ -46,6 +46,7 @@ import { hasCanvas, withoutSwitchedOff, withoutUnusableMemory } from './chatMcpS
 import type { ChatConnectors } from './connectors/chatConnectors.js';
 import { connectorInteractions, withMissingConnectors } from './connectors/chatConnectors.js';
 import { mcpSwitches } from './mcpSwitches.js';
+import { isTurnPicture, type TurnAttachment } from './providers/turnAttachments.js';
 import { launchGuidance, toolGuide } from './toolGuide.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import { isCurrentBotToolSet } from './bot/botMcpServer.js';
@@ -76,7 +77,6 @@ import {
 } from './providers/harnessNames.js';
 import { requireProviderKind } from './providers/providerKind.js';
 import { modelToRun } from './providers/providerStatus.js';
-import type { ResolvedTurnAttachment } from './library/LibraryService.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -109,7 +109,7 @@ export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.creat
   /** Set when the user typed the first prompt. */
   onUserDelivery?: SessionPrompt['onUserDelivery'];
   /** The Library files the first prompt carries, already resolved to exact versions. */
-  attachments?: readonly ResolvedTurnAttachment[];
+  attachments?: readonly TurnAttachment[];
 };
 
 export interface SessionBranch {
@@ -241,7 +241,7 @@ export interface SessionPrompt {
   // with the prompt wherever it waits, so a later selection change cannot
   // retarget it, and the turn that runs it mints its lease from this.
   canvasContext?: CanvasTurnContext;
-  attachments?: readonly ResolvedTurnAttachment[];
+  attachments?: readonly TurnAttachment[];
   delivery?: SteeredReportDelivery;
 }
 
@@ -1607,7 +1607,7 @@ export class SessionLifecycle {
     steerId?: string,
     canvasContext?: CanvasTurnContext,
     sender?: Pick<SessionPrompt, 'onUserDelivery' | 'isCurrent'>,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
       ...sessionPrompt(text, mentions, steerId, canvasContext, attachments),
@@ -1684,7 +1684,7 @@ export class SessionLifecycle {
   ): boolean {
     // Prompts carrying structured Library attachments run as the next full turn so
     // native image/file delivery is preserved rather than downgraded to text-only steer.
-    if (prompt.attachments?.length) return false;
+    if (prompt.attachments?.some((att) => !isTurnPicture(att))) return false;
     if (!prompt.steerId || !isCurrent() || !liveSession.turn.streaming) return false;
     if (
       liveSession.compacting ||
@@ -1748,7 +1748,7 @@ export class SessionLifecycle {
     steerId: string,
   ): Promise<SteerOutcome> {
     try {
-      return await session.steer(prompt.text, prompt.mentions, steerId);
+      return await session.steer(prompt.text, prompt.mentions, steerId, prompt.attachments);
     } catch {
       return prompt.delivery ? 'unconfirmed' : false;
     }
@@ -3340,7 +3340,7 @@ function sessionPrompt(
   mentions?: ProviderMention[],
   steerId?: string,
   canvasContext?: CanvasTurnContext,
-  attachments?: readonly ResolvedTurnAttachment[],
+  attachments?: readonly TurnAttachment[],
 ): SessionPrompt {
   return {
     text,

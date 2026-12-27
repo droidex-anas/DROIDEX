@@ -1,17 +1,15 @@
 import type {
   BrowserNativeRequest,
   ClientCommand,
-  LibraryAttachmentRef,
-  ProviderMention,
   ResponseFormat,
   ServerEvent,
-  CanvasTurnContext,
   BrowserViewport,
 } from '@droidex/protocol';
 
 import { errMsg } from './errors.js';
 import { NativeBrowserRuntime } from './browser/NativeBrowserRuntime.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
+import type { DesignReferences } from './design/designReferences.js';
 import type { BrowserSessionManager } from './browser/BrowserSessionManager.js';
 
 type Emit = (event: ServerEvent) => void;
@@ -29,23 +27,16 @@ export type SessionBrowsers = Pick<
   | 'setUserControl'
   | 'state'
   | 'states'
-  | 'addReference'
-  | 'removeReferences'
-  | 'designPrompt'
 >;
 
 export interface SessionBrowserDependencies {
   browsers: SessionBrowsers;
+  references: DesignReferences;
   emit: Emit;
   /** Frames a prompt's text for its chat: an App request or a side-chat question. */
   framePrompt: (appSessionId: string, text: string, responseFormat?: ResponseFormat) => string;
-  sendPrompt: (
-    appSessionId: string,
-    prompt: string,
-    mentions?: ProviderMention[],
-    canvasContext?: CanvasTurnContext,
-    libraryAttachments?: LibraryAttachmentRef[],
-  ) => Promise<void>;
+  /** Sends the composed prompt with everything else its command carries. */
+  sendPrompt: (cmd: DesignPromptCommand, prompt: string) => Promise<void>;
   /** Waits for any in-flight runtime close before opening a browser for this chat. */
   waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
   /** Runs a request in the desktop app, which owns the pages. */
@@ -56,8 +47,10 @@ let nativeBrowserSeq = 0;
 const nextNativeBrowserRequestId = () =>
   `browser-native-${Date.now().toString(36)}-${(nativeBrowserSeq++).toString(36)}`;
 
+type DesignPromptCommand = Extract<ClientCommand, { type: 'design.sendPrompt' }>;
+
 type BrowserCommand = Exclude<
-  Extract<ClientCommand, { type: `browser.${string}` }>,
+  Extract<ClientCommand, { type: `browser.${string}` | `design.${string}` }>,
   { type: 'browser.close' }
 >;
 
@@ -99,13 +92,13 @@ export class SessionBrowser {
           this.d.browsers.setUserControl(cmd.appSessionId, cmd.userControl),
         );
         return;
-      case 'browser.design.addReference':
+      case 'design.addReference':
         await this.addReference(cmd);
         return;
-      case 'browser.design.removeReferences':
-        this.d.browsers.removeReferences(cmd.appSessionId, cmd.ids);
+      case 'design.removeReferences':
+        this.d.references.remove(cmd.appSessionId, cmd.ids);
         return;
-      case 'browser.design.sendPrompt':
+      case 'design.sendPrompt':
         await this.sendDesignPrompt(cmd);
         return;
     }
@@ -191,36 +184,28 @@ export class SessionBrowser {
   }
 
   private async addReference(
-    cmd: Extract<ClientCommand, { type: 'browser.design.addReference' }>,
+    cmd: Extract<ClientCommand, { type: 'design.addReference' }>,
   ): Promise<void> {
     await this.handleBrowser(cmd.appSessionId, async () => {
-      await this.d.browsers.addReference(
-        this.requireBrowserAppSessionId(cmd.appSessionId),
-        cmd.reference,
-        cmd.reference.screenshot,
-      );
+      const appSessionId = this.requireBrowserAppSessionId(cmd.appSessionId);
+      // A pick that arrives after its browser closed is not kept.
+      if (cmd.reference.kind === 'page' && !this.d.browsers.hasSession(appSessionId))
+        throw new Error('The browser was closed while the mark was saved.');
+      await this.d.references.add(appSessionId, cmd.reference);
     });
   }
 
-  private async sendDesignPrompt(
-    cmd: Extract<ClientCommand, { type: 'browser.design.sendPrompt' }>,
-  ): Promise<void> {
+  private async sendDesignPrompt(cmd: DesignPromptCommand): Promise<void> {
     await this.handleBrowser(cmd.appSessionId, async () => {
       const appSessionId = this.requireBrowserAppSessionId(cmd.appSessionId);
       // Only the instruction is framed, so the pack stays first and the turn
       // is still known as a design turn.
-      const { prompt } = await this.d.browsers.designPrompt({
+      const prompt = await this.d.references.prompt({
         ...cmd,
         appSessionId,
         frame: (instruction) => this.d.framePrompt(appSessionId, instruction, cmd.responseFormat),
       });
-      await this.d.sendPrompt(
-        appSessionId,
-        prompt,
-        cmd.mentions,
-        cmd.canvasContext,
-        cmd.libraryAttachments,
-      );
+      await this.d.sendPrompt(cmd, prompt);
     });
   }
 

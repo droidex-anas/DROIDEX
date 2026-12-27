@@ -51,6 +51,8 @@ const AutomationProposalCard = lazy(async () => {
 // Few chats hold one of these cards, so they load with the first.
 const BrowserCard = lazy(() => import('./agent-screen/BrowserCard'));
 const ComputerCard = lazy(() => import('./agent-screen/ComputerCard'));
+const SimulatorCard = lazy(() => import('./agent-screen/SimulatorCard'));
+const SCREEN_CARDS = { browser: BrowserCard, computer: ComputerCard, simulator: SimulatorCard };
 const CanvasArtifactCard = lazy(() => import('../features/canvas/CanvasArtifactCard'));
 const KitChip = lazy(() => import('../features/canvas/KitChip'));
 
@@ -492,7 +494,7 @@ export const FeedItemView = memo(function FeedItemView({
         </Suspense>
       );
     case 'screen': {
-      const ScreenKind = item.screen === 'browser' ? BrowserCard : ComputerCard;
+      const ScreenKind = SCREEN_CARDS[item.screen];
       return (
         <LazyBoundary loading={<div className="my-1.5 h-14" />}>
           <ScreenKind

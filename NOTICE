@@ -29,6 +29,14 @@ macOS builds bundle agent-desktop (https://github.com/vercel-labs/agent-desktop)
 unmodified apart from its code signature, under the Apache License, Version 2.0.
 It is the program behind agents' computer use.
 
+macOS builds bundle parts of serve-sim (https://github.com/EvanBacon/serve-sim)
+under the Apache License, Version 2.0: the code and the native library that show
+and control an iOS simulator. That library contains node-swift
+(https://github.com/kabiroberai/node-swift), Copyright (c) 2021 Kabir Oberai,
+under the MIT License, whose text is below. The tool that finds the line of code behind a view
+is built with swift-syntax (https://github.com/swiftlang/swift-syntax), under the
+Apache License, Version 2.0 with Runtime Library Exception.
+
 The component catalog seeds in sidecar/src/canvas/libraryCatalogSeeds.json are
 taken from the component demos of shadcn/ui (https://github.com/shadcn-ui/ui,
 commit 8ab27715521cbd4f87ae6886cd989cbb678f6de7), used under the MIT License:
