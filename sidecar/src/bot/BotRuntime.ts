@@ -100,7 +100,7 @@ import {
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint, openWork } from './homeCheckpoint.js';
-import { briefOf, HomeReply, homePage } from './homeConversation.js';
+import { briefOf, HomeReply, homePage, userWords } from './homeConversation.js';
 import { heldUntil } from './homeHolds.js';
 import { followedPullRequests, handedOver, homeReply } from './homeSuggestions.js';
 import {
@@ -1166,6 +1166,7 @@ export class BotRuntime {
     return {
       home: {
         name: () => this.service.peek(botName),
+        said: (words) => this.service.peek((bot) => userWords(bot, words)),
         sent: (chat) => this.news.follow(chat, 'You messaged it.'),
       },
       guidance: homeGuidance(bot),

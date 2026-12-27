@@ -5,11 +5,13 @@ import { canonicalPath } from '../filesystemPaths.js';
 import { repositoryRoot } from '../gitWorktrees.js';
 import { createThreadWorkspace } from '../projects/threadWorkspace.js';
 import type { SessionManager } from '../SessionManager.js';
+import { botMessage } from '../sidebar/botMessage.js';
 import { chatSettings } from '../sidebar/chatSettings.js';
-import { discardWorktree, startedPrompt } from '../sidebar/spawnedChats.js';
+import { discardWorktree } from '../sidebar/spawnedChats.js';
 import { botName } from './botStore.js';
 import { branchBase } from './childBase.js';
 import type { HomeToolContext } from './botTools.js';
+import { userWords } from './homeConversation.js';
 import { enterFolder, requireLogin } from './projectTools.js';
 
 // A chat or Design session Bot starts for the user. It is the user's own from
@@ -18,6 +20,8 @@ import { enterFolder, requireLogin } from './projectTools.js';
 export interface SessionInput {
   title: string;
   prompt: string;
+  /** Words from the user's message to Bot that this chat is for. */
+  userSaid?: string;
   login: BotLogin;
   model?: string;
   effort?: ReasoningEffort;
@@ -49,10 +53,9 @@ interface StartedChat {
   worktree?: { folder: string; branch: string; startsAt: string };
 }
 
-/** Opens it for `starter`. */
+/** Opens it, with `prompt` sent as it is. */
 export type StartUserChat = (
-  chat: UserChat,
-  starter: string,
+  chat: Omit<UserChat, 'userSaid'>,
   requireCurrent: () => void,
 ) => Promise<StartedChat>;
 
@@ -65,7 +68,7 @@ export function userChatStarter(
 ): StartUserChat {
   const isOpen = (folder: string) =>
     manager.chatOrganization.workspaces().some((path) => canonicalPath(path) === folder);
-  return async (chat, starter, requireCurrent) => {
+  return async (chat, requireCurrent) => {
     const { title, prompt, login, model, effort, autonomy, folder, worktree, canvas } = chat;
     if (folder !== undefined && !isOpen(folder))
       throw new Error(
@@ -87,7 +90,7 @@ export function userChatStarter(
         {
           ...settings,
           cwd,
-          prompt: startedPrompt(starter, prompt),
+          prompt,
           ...(canvas && { canvas: { canvasId, name: title, mutationId: randomUUID() } }),
         },
         () => {
@@ -134,17 +137,26 @@ function canvasNamed(workspace: Pick<CanvasWorkspace, 'listCanvases'>, wanted: s
 
 async function startUserChat(
   context: HomeToolContext,
-  chat: UserChat,
+  { userSaid, ...chat }: UserChat,
   kind: string,
   requireTurn: () => void,
 ): Promise<StartedChat> {
   requireTurn();
   const { host, news, service } = context;
-  if (!host || !news) throw new Error(`A ${kind} cannot be started here.`);
+  const homeChat = service.peek((bot) => bot.home.activeAppSessionId);
+  if (!host || !news || !homeChat) throw new Error(`A ${kind} cannot be started here.`);
   requireLogin(context, chat.login);
+  // Checked before the folder, since entering one lets Bot work there from then on.
+  const prompt = service.peek((bot) =>
+    botMessage(
+      { name: botName(bot), chat: homeChat },
+      chat.prompt,
+      userSaid === undefined ? undefined : userWords(bot, userSaid),
+    ),
+  );
   const folder =
     chat.folder === undefined ? undefined : await enterFolder(context, chat.folder, requireTurn);
-  const started = await host.startUserChat({ ...chat, folder }, service.peek(botName), requireTurn);
+  const started = await host.startUserChat({ ...chat, folder, prompt }, requireTurn);
   await news.follow(started.sessionId, `You started this ${kind}: ${chat.title}`);
   return started;
 }

@@ -278,7 +278,7 @@ export class SessionToolServers {
         },
         tasks: this.d.suggestedTasks,
       },
-      home.sent,
+      home,
     );
     return [
       ...(projectsKnown ? [sessions] : []),

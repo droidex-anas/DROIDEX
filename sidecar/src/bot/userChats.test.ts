@@ -47,7 +47,6 @@ test('Bot starts a chat or Design session of the user’s own', async (t) => {
         autonomy: 'low',
         ...chat,
       },
-      'Scout',
       () => undefined,
     );
   };
