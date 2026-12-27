@@ -60,7 +60,9 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 
 Every approval goes through DROIDEX, so never pass a flag that approves by
 itself. DROIDEX also never answers "always allow": it remembers that choice
-itself, and the CLI keeps asking.
+itself, and the CLI keeps asking. A CLI that takes approvals from another app's
+settings needs a `HarnessApprovals`, as in
+[`grokApprovals.ts`](../sidecar/src/providers/grok/grokApprovals.ts).
 
 ## A harness that does not speak ACP
 

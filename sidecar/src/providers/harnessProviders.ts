@@ -50,7 +50,9 @@ export function harnessProviders(pushed: UsagePushed): Record<HarnessCliProvider
     new LazyProvider(provider, async () => {
       if (hasOwnProvider(provider)) return OWN_PROVIDERS[provider](pushed);
       const { AcpHarnessProvider } = await import('./acp/AcpHarnessProvider.js');
-      return new AcpHarnessProvider(provider, harnessDefinition(provider));
+      const approvals =
+        provider === 'grok' ? (await import('./grok/grokApprovals.js')).grokApprovals : undefined;
+      return new AcpHarnessProvider(provider, harnessDefinition(provider), approvals);
     });
   return Object.fromEntries(
     HARNESS_CLI_PROVIDERS.map((provider) => [provider, load(provider)]),

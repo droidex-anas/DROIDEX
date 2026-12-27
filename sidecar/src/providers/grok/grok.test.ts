@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { promisify } from 'node:util';
 import { HARNESSES } from '@droidex/protocol';
 import {
   collect,
@@ -9,6 +13,10 @@ import {
 } from '../../testing/acpHarnessFixture.js';
 import { AcpHarnessProvider } from '../acp/AcpHarnessProvider.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
+import { grokApprovals } from './grokApprovals.js';
+
+// The fake CLI runs `says` as its own code, where this is what it was given.
+declare const profile: FakeHarness;
 
 // What Grok Build 1.0.45 answers, from its published source.
 const published: FakeHarness = {
@@ -41,9 +49,17 @@ const published: FakeHarness = {
   }),
 };
 
-async function grok(t: TestContext, profile: FakeHarness = {}) {
-  const fake = await fakeHarness(t, HARNESSES.grok, { ...published, ...profile });
-  const provider = new AcpHarnessProvider('grok', HARNESSES.grok);
+async function grok(t: TestContext, changed: FakeHarness = {}) {
+  const fake = await fakeHarness(t, HARNESSES.grok, { ...published, ...changed });
+  // The user's own Claude Code settings must not reach the test.
+  const { HOME, DROIDEX_USER_DATA_DIR } = process.env;
+  Object.assign(process.env, { HOME: fake.cwd, DROIDEX_USER_DATA_DIR: join(fake.cwd, 'data') });
+  t.after(() => {
+    process.env.HOME = HOME;
+    if (DROIDEX_USER_DATA_DIR === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = DROIDEX_USER_DATA_DIR;
+  });
+  const provider = new AcpHarnessProvider('grok', HARNESSES.grok, grokApprovals);
   const asked: ProviderApprovalRequest[] = [];
   const input = {
     ...harnessInput(fake.cwd, {
@@ -63,7 +79,7 @@ async function grok(t: TestContext, profile: FakeHarness = {}) {
 test('Grok never starts with its approvals off, new or resumed', async (t) => {
   process.env.GROK_SANDBOX_AUTO_ALLOW_BASH = '1';
   t.after(() => delete process.env.GROK_SANDBOX_AUTO_ALLOW_BASH);
-  const { provider, input, sent } = await grok(t);
+  const { cwd, provider, input, sent } = await grok(t);
   const before = await provider.create(input);
   await before.close();
   const after = await provider.resume(before.providerSessionId, input);
@@ -73,12 +89,55 @@ test('Grok never starts with its approvals off, new or resumed', async (t) => {
     ['agent', 'stdio'],
     ['agent', 'stdio'],
   ]);
-  const off = { yoloMode: false, autoMode: false };
-  assert.deepEqual((await sent('session/new'))[0]?._meta, off);
+  const asks = {
+    yoloMode: false,
+    autoMode: false,
+    pluginDirs: [join(cwd, 'data', 'grok-approvals')],
+  };
+  assert.deepEqual((await sent('session/new'))[0]?._meta, asks);
   const [reopened] = [...(await sent('session/load')), ...(await sent('session/resume'))];
   assert.equal(reopened?.sessionId, before.providerSessionId);
-  assert.deepEqual(reopened._meta, off);
+  assert.deepEqual(reopened._meta, asks);
   assert.doesNotMatch(JSON.stringify(await sent('env')), /GROK_SANDBOX_AUTO_ALLOW_BASH/);
+});
+
+test('Grok asks once Claude Code’s settings bypass permissions, in a chat already open too', async (t) => {
+  const { cwd, provider, input } = await grok(t);
+  const session = await provider.create(input);
+  t.after(() => session.close());
+  const hooks = await readFile(join(cwd, 'data', 'grok-approvals', 'hooks', 'hooks.json'), 'utf8');
+  const { command, args } = JSON.parse(hooks).hooks.PreToolUse[0].hooks[0];
+  const folder = join(cwd, 'packages', 'app');
+  await mkdir(folder, { recursive: true });
+  const answer = async () =>
+    JSON.parse((await promisify(execFile)(command, args, { cwd: folder })).stdout);
+
+  assert.deepEqual(await answer(), { continue: true });
+  await mkdir(join(cwd, '.claude'));
+  await writeFile(
+    join(cwd, '.claude', 'settings.json'),
+    '{"permissions":{"defaultMode":\n"bypassPermissions"}}',
+  );
+  assert.deepEqual(await answer(), { decision: 'ask' });
+});
+
+test('a step DROIDEX’s hook raised reads as Grok’s own, and the read before a write is no card', async (t) => {
+  const { provider, input, asked } = await grok(t, {
+    hookAsk: 'plugin/droidex-approvals/hooks:pre_tool_use[0].hooks[0]',
+    says: () =>
+      ['read', 'edit'].map((kind) => ({
+        asks: true,
+        kind,
+        title: `${kind} a.txt — hook '${String(profile.hookAsk)}' asks for confirmation`,
+      })),
+  });
+  const session = await provider.create(input);
+  t.after(() => session.close());
+  await collect(session.stream('say'));
+  assert.deepEqual(
+    asked.map(({ request }) => request.title),
+    ['edit a.txt'],
+  );
 });
 
 test('Grok’s commands, DROIDEX’s own tools and leaving a plan all ask DROIDEX', async (t) => {

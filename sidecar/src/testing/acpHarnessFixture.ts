@@ -35,6 +35,8 @@ export interface FakeHarness {
   ownTool?: (alias: string, tool: string) => Record<string, unknown>;
   /** Whether a permission for that call repeats it whole, instead of only pointing at it. */
   repeatsCall?: boolean;
+  /** The hook every permission names as why it asks. */
+  hookAsk?: string;
   /** What a 'say' turn sends of its calls, word for word. One with `asks` is a permission. */
   says?: (alias: string) => ({ asks?: true } & Record<string, unknown>)[];
 }
@@ -60,7 +62,7 @@ async function turn(id,{sessionId,prompt}){
  const text=prompt.filter((block)=>!block.annotations).map((block)=>block.text??'').join('\\n');
  const word=text.trim().split(/\\s+/).at(-1);
  const update=(update)=>send({method:'session/update',params:{sessionId,update}});
- const permission=async(toolCall,options=OPTIONS)=>(await ask('session/request_permission',{sessionId,toolCall,options})).outcome;
+ const permission=async(toolCall,options=OPTIONS)=>(await ask('session/request_permission',{sessionId,toolCall,options,...(profile.hookAsk?{_meta:{hookAsk:{hookName:profile.hookAsk}}}:{})})).outcome;
  update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'working'}});
  if(word==='title')update({sessionUpdate:'session_info_update',title:prompt.map((block)=>block.text).join(' ')});
  if(word==='hold'){held={id,sessionId};return}

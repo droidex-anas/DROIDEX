@@ -23,6 +23,7 @@ import {
   HarnessSignInError,
   HarnessUnsupportedError,
   type AcpHarness,
+  type HarnessApprovals,
 } from './acpHarness.js';
 import { AcpHarnessSession } from './acpHarnessSession.js';
 import { configModelCatalog, effortMetadata } from './acpModels.js';
@@ -35,6 +36,7 @@ export class AcpHarnessProvider implements ProbedProvider {
   constructor(
     readonly kind: AcpProviderKind,
     private readonly definition: HarnessDefinition,
+    private readonly approvals?: HarnessApprovals,
   ) {
     if (definition.runtime.kind !== 'acp')
       throw new Error(`${definition.name} has no ACP runtime in its definition.`);
@@ -42,20 +44,20 @@ export class AcpHarnessProvider implements ProbedProvider {
   }
 
   async create(input: ProviderOpenInput): Promise<AcpHarnessSession> {
-    const session = new AcpHarnessSession(this.harness(), input);
+    const session = new AcpHarnessSession(await this.askingHarness(), input);
     await session.open();
     return session;
   }
 
   async resume(providerSessionId: string, input: ProviderResumeInput): Promise<AcpHarnessSession> {
-    const session = new AcpHarnessSession(this.harness(), input);
+    const session = new AcpHarnessSession(await this.askingHarness(), input);
     await session.open(providerSessionId);
     return session;
   }
 
-  fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
-    const harness = this.harness();
-    const { sessionMeta } = this.runtime;
+  async fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
+    const harness = await this.askingHarness();
+    const { sessionMeta } = harness.runtime;
     return acpFork({
       provider: this.kind,
       label: this.definition.name,
@@ -160,9 +162,22 @@ export class AcpHarnessProvider implements ProbedProvider {
     };
   }
 
+  private async askingHarness(): Promise<AcpHarness> {
+    const harness = this.harness();
+    if (!this.approvals) return harness;
+    const sessionMeta = { ...this.runtime.sessionMeta, ...(await this.approvals.sessionMeta()) };
+    return { ...harness, runtime: { ...this.runtime, sessionMeta } };
+  }
+
   private harness(executable = resolveHarnessCli(this.definition.cli)): AcpHarness {
     if (!executable) throw new Error(this.installHint());
-    return { provider: this.kind, definition: this.definition, runtime: this.runtime, executable };
+    return {
+      provider: this.kind,
+      definition: this.definition,
+      runtime: this.runtime,
+      executable,
+      approvals: this.approvals,
+    };
   }
 
   private installHint(): string {

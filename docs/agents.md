@@ -21,10 +21,13 @@ Both use the MCP servers set up in their own CLI. DROIDEX does not pass them the
 servers in Droid's settings, because each would open a browser sign-in for the
 ones that need it.
 
-Grok also reads Claude Code's settings. With `"defaultMode": "bypassPermissions"`
-in `~/.claude/settings.json`, Grok edits files and runs tools without asking,
-whatever mode the chat is in, and DROIDEX cannot override it. Run
-`/import-claude` in Grok to make it stop reading that setting.
+Grok also reads Claude Code's settings. On its own, it takes
+`"defaultMode": "bypassPermissions"` there as leave to edit files and run tools
+without asking. DROIDEX overrides that for its own chats with a Grok hook, so the
+mode you pick in DROIDEX decides. With that setting on, the modes that ask before
+commands ask before every one, including those Grok knows only read. Narrower allow
+rules in your Grok or Claude Code settings still apply. The hook does not run on a
+computer whose administrator allows only managed hooks.
 
 Neither can run Bot or Project work yet.
 

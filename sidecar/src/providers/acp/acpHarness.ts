@@ -5,6 +5,7 @@ import {
   type CreateElicitationRequest,
   type CreateElicitationResponse,
   type InitializeResponse,
+  type RequestPermissionRequest,
 } from '@agentclientprotocol/sdk/unstable';
 import { z } from 'zod';
 import type { AcpRuntime, HarnessDefinition, ReasoningEffort } from '@droidex/protocol';
@@ -25,12 +26,21 @@ export type PlanRequest = z.infer<typeof planRequestSchema>;
 
 const VERSION = /\d+\.\d+\.\d+(?:[-+][\w.-]+)?/;
 
+/** For a harness that can take its approvals from another app's settings. */
+export interface HarnessApprovals {
+  /** What a session opens with, besides the definition's `_meta`, so that it asks anyway. */
+  sessionMeta(): Promise<Record<string, unknown>>;
+  /** The request as the harness alone would put it, when that is why it asks. */
+  raised(request: RequestPermissionRequest): RequestPermissionRequest | undefined;
+}
+
 /** A harness the shared ACP provider runs, and the CLI it runs it with. */
 export interface AcpHarness {
   provider: AcpProviderKind;
   definition: HarnessDefinition;
   runtime: AcpRuntime;
   executable: string;
+  approvals?: HarnessApprovals | undefined;
 }
 
 export class HarnessUnsupportedError extends Error {

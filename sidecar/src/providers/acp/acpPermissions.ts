@@ -54,7 +54,7 @@ export function rejectAcpPermission(
     : ACP_CANCELLED_PERMISSION;
 }
 
-function selectAcpPermissionOption(
+export function selectAcpPermissionOption(
   options: RequestPermissionRequest['options'],
   outcome: PermissionOutcome,
 ): RequestPermissionResponse {

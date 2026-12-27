@@ -621,10 +621,10 @@ export const HARNESSES = {
       asksBeforeEdits: true,
       specMode: true,
       notes: {
-        off: 'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
-        low: 'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+        off: 'Grok Build also runs what an allow rule in your own Grok or Claude Code settings names, without asking.',
+        low: 'Grok Build also runs what an allow rule in your own Grok or Claude Code settings names, without asking.',
         medium:
-          'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+          'Grok Build also runs what an allow rule in your own Grok or Claude Code settings names, without asking.',
       },
     },
     answersQuestions: false,

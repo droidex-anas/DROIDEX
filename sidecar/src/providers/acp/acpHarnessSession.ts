@@ -26,7 +26,7 @@ import {
 import { harnessPermission } from './acpHarnessPermissions.js';
 import { callInput, harnessCall, harnessToolName, type HarnessCall } from './acpHarnessTools.js';
 import type { StartedAcpMcp } from './acpMcp.js';
-import { ACP_CANCELLED_PERMISSION } from './acpPermissions.js';
+import { ACP_CANCELLED_PERMISSION, selectAcpPermissionOption } from './acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from './acpSession.js';
 
 const CATEGORIES = { model: 'model', effort: 'thought_level' } as const;
@@ -199,12 +199,17 @@ export class AcpHarnessSession extends AcpSession {
   }
 
   protected override handlePermission(
-    request: RequestPermissionRequest,
+    asked: RequestPermissionRequest,
   ): Promise<RequestPermissionResponse> {
     const signal = this.promptSignal;
+    const raised = this.harness.approvals?.raised(asked);
+    const request = raised ?? asked;
     if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId || !signal)
       return Promise.resolve(ACP_CANCELLED_PERMISSION);
     const call = this.callOf(request.toolCall);
+    // Writing over a file reads it first, and the harness alone would not ask about that.
+    if (raised && call.kind === 'read')
+      return Promise.resolve(selectAcpPermissionOption(request.options, 'proceed_once'));
     // The feed learns what a dispatcher calls from the request, when that says it first.
     if (call.target) this.calls.set(request.toolCall.toolCallId, call);
     return harnessPermission(request, {
