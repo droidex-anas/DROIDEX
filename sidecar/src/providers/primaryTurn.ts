@@ -205,9 +205,7 @@ export async function runPrimaryTurn(
         continue;
       }
       if (!liveSession.turn.isCurrentDelegated(delegatedTurn))
-        d.updateSummary(appSessionId, {
-          phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
-        });
+        d.updateSummary(appSessionId, { phase: 'running' });
       delegatedTurn = liveSession.turn.delegatedTurn;
       if (!started) request.onTurnStart?.(appSessionId);
       started = true;
@@ -316,14 +314,10 @@ function isProviderAck(event: NormalizedEvent): boolean {
   if (event.transcript && event.transcript.kind !== 'status') return true;
   return (
     event.tokens !== undefined ||
-    event.progress !== undefined ||
-    event.missionState !== undefined ||
-    event.missionChild !== undefined ||
     event.childSession !== undefined ||
     event.harnessModelSwitch !== undefined ||
     event.sessionTitle !== undefined ||
-    event.failedMcpServers !== undefined ||
-    event.features !== undefined
+    event.failedMcpServers !== undefined
   );
 }
 

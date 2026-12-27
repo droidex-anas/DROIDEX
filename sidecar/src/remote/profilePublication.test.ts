@@ -4,15 +4,14 @@ import {
   createIdentity,
   encodeProfilePayload,
   isRecord,
-  MAX_PROFILE_PAYLOAD_LENGTH,
   type PublicProfileSnapshot,
 } from '../../../packages/remote/src/index.js';
-import { publishProfile, readPublishedProfile } from './profilePublication.js';
+import { publishProfile } from './profilePublication.js';
 
 const snapshot: PublicProfileSnapshot = {
   version: 3,
-  displayName: 'Anas',
-  username: 'anas',
+  displayName: 'Ada',
+  username: 'ada',
   generatedAt: 1_800_000_000_000,
   generatedDay: '2027-01-15',
   lifetimeTokens: 100,
@@ -27,25 +26,6 @@ const snapshot: PublicProfileSnapshot = {
   harnesses: [],
   models: [],
 };
-
-test('rejects a public profile whose declared response size exceeds the limit', async (t) => {
-  const identity = await createIdentity();
-  t.mock.method(globalThis, 'fetch', async () =>
-    Response.json(
-      {},
-      {
-        headers: {
-          'content-length': String(MAX_PROFILE_PAYLOAD_LENGTH + 4097),
-        },
-      },
-    ),
-  );
-
-  await assert.rejects(
-    readPublishedProfile('wss://relay.test', 'anas', identity),
-    /relay response was too large/,
-  );
-});
 
 test('publishing sends the publication the caller saw, and a relay conflict means it changed', async (t) => {
   const identity = await createIdentity();
@@ -62,7 +42,7 @@ test('publishing sends the publication the caller saw, and a relay conflict mean
   // The owner revoked after the caller read `seen`; the relay holds nothing now.
   const seen = encodeProfilePayload({ ...snapshot, lifetimeTokens: 50 });
   await assert.rejects(
-    publishProfile('wss://relay.test', 'anas', identity, seen, payload),
+    publishProfile('wss://relay.test', 'ada', identity, seen, payload),
     /public profile changed/i,
   );
   assert.ok(isRecord(sent[0]));

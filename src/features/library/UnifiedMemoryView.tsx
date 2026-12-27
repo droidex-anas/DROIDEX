@@ -77,16 +77,16 @@ interface UnifiedMemoryViewProps {
     timezone?: string;
     roleTitle?: string;
     workingStyle?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onSnapshot: (snapshot: LibrarySnapshot) => void;
-  onQuickCreateMemory: (draft: QuickMemoryInput) => Promise<void>;
+  onQuickCreateMemory: (draft: QuickMemoryInput) => Promise<boolean>;
   onAddMemory: () => void;
   onEditMemory: (entry: MemoryEntry) => void;
   onToggleRetire: (entry: MemoryEntry) => Promise<void>;
   onUndoAgentChange: (id: string) => Promise<void>;
   onAnswerSuggestion: (id: string, accept: boolean) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
-  onDeleteGroup: (target: MemoryGroupTarget, label: string) => Promise<void>;
+  onDeleteGroup: (target: MemoryGroupTarget, label: string) => Promise<boolean>;
   onOpenImport?: () => void;
 }
 
@@ -300,7 +300,7 @@ export function UnifiedMemoryView({
                   projectTitle: effectiveTarget.projectTitle,
                 }
               : { scope: 'preference', kind: 'rule', text: trimmed, topics: [], personal: false };
-      await onQuickCreateMemory(draft);
+      if (!(await onQuickCreateMemory(draft))) return;
       setQuickText('');
       setComposerOpen(false);
     } finally {

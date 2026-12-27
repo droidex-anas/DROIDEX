@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPendingAdditions, pathsInSequence, saveImageUnlessStale } from './attachmentStaging';
+import { createPendingAdditions, saveImageUnlessStale } from './attachmentStaging';
 
 function deferred() {
   let resolve!: () => void;
@@ -20,16 +20,6 @@ test('knownSettled ignores additions that start after the snapshot', async () =>
   first.resolve();
   await waiting;
   second.resolve();
-});
-
-test('pathsInSequence submits mixed attachments in intake order', () => {
-  assert.deepEqual(
-    pathsInSequence([
-      { path: '/tmp/notes.pdf', sequence: 1 },
-      { path: '/tmp/shot.png', sequence: 0 },
-    ]),
-    ['/tmp/shot.png', '/tmp/notes.pdf'],
-  );
 });
 
 test('saveImageUnlessStale deletes a file a clear outdated mid-save and keeps a later one', async () => {

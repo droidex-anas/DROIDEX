@@ -4,11 +4,8 @@ import type {
   editElementInputSchema,
   layerChangeSchema,
   layerRefSchema,
-  styleValueSchema,
 } from './wire/canvasInputs.js';
 
-/** One property's new value: a kit token's name (`--ds-space-2`) or a raw CSS value. */
-export type StyleValue = z.infer<typeof styleValueSchema>;
 export type EditElementInput = z.infer<typeof editElementInputSchema>;
 
 /** A row of a frame's revision's outline, as a layer edit names it. */

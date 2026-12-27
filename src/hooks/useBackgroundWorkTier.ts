@@ -33,7 +33,7 @@ export function useBackgroundWorkTier(): void {
   );
   // Sorted so that rearranging tiles is not a change in what is on screen.
   const visibleAppSessionIds = useStoreSelector(
-    (state) => (state.chatsCovered ? (botChat ? [botChat] : []) : chatsOnScreen(state).sort()),
+    (state) => (state.chatsCovered ? (botChat ? [botChat] : []) : [...chatsOnScreen(state)].sort()),
     sameEntries,
   );
   const focusedAppSessionId =

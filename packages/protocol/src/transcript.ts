@@ -113,17 +113,7 @@ export interface BrowserTranscriptReference {
   imageDataUrl?: string | undefined;
 }
 
-export type PermissionKind =
-  | 'edit'
-  | 'exec'
-  | 'create'
-  | 'apply_patch'
-  | 'mcp'
-  | 'spec'
-  | 'mission_plan'
-  | 'other';
-
-export type ConfigurableSessionRole = 'primary' | 'worker' | 'validator';
+export type PermissionKind = 'edit' | 'exec' | 'create' | 'apply_patch' | 'mcp' | 'spec' | 'other';
 
 export interface PermissionRequest {
   appSessionId: string;

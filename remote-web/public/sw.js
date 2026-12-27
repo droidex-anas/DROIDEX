@@ -41,16 +41,24 @@ self.addEventListener('push', (event) => {
     const payload = event.data?.json();
     if (typeof payload?.url === 'string') {
       const requested = new URL(payload.url, self.location.origin);
-      if (requested.origin === self.location.origin && /^\/[a-z][a-z0-9-]{2,29}$/.test(requested.pathname)) url = requested.pathname;
+      if (
+        requested.origin === self.location.origin &&
+        /^\/[a-z][a-z0-9-]{2,29}$/.test(requested.pathname)
+      )
+        url = requested.pathname;
     }
     if (payload?.kind === 'pairing') kind = 'pairing';
-  } catch { /* Invalid payloads still show a generic notification. */ }
-  event.waitUntil(self.registration.showNotification('DROIDEX needs your attention', {
-    body: 'Open DROIDEX Remote to view your laptop.',
-    icon: '/__droidex_remote/icon-192.png',
-    tag: 'droidex-attention',
-    data: { url, kind },
-  }));
+  } catch {
+    /* Invalid payloads still show a generic notification. */
+  }
+  event.waitUntil(
+    self.registration.showNotification('DROIDEX needs your attention', {
+      body: 'Open DROIDEX Remote to view your laptop.',
+      icon: '/__droidex_remote/icon-192.png',
+      tag: 'droidex-attention',
+      data: { url, kind },
+    }),
+  );
 });
 // The click is the one signal that the user asked for the pending session:
 // the page reads it only through this marker, never on a plain focus or
@@ -66,12 +74,14 @@ self.addEventListener('notificationclick', (event) => {
     event.notification.data.kind === 'pairing'
       ? event.notification.data.url
       : event.notification.data.url + ACTIVATE_HASH;
-  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(async (windows) => {
-    const client = windows[0];
-    if (client) {
-      await client.navigate(target);
-      return client.focus();
-    }
-    return self.clients.openWindow(target);
-  }));
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async (windows) => {
+      const client = windows[0];
+      if (client) {
+        await client.navigate(target);
+        return client.focus();
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
 });

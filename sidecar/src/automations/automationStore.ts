@@ -1,4 +1,5 @@
 import { PERMISSION_SEMANTICS_REVISION } from '../permissionSemantics.js';
+import { errMsg } from '../errors.js';
 
 import { automationStoreVersion, parseAutomationStore } from './automationStoreParsing.js';
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
@@ -78,7 +79,7 @@ export class AutomationStoreFile {
       const quarantinePath = `${this.filePath}.unreadable-${String(now)}`;
       await rename(this.filePath, quarantinePath);
       throw new Error(
-        `The DROIDEX automations file could not be read and was moved to ${quarantinePath}. Restart DROIDEX to start a new store, or restore that file after fixing it. Cause: ${errorMessage(error)}`,
+        `The DROIDEX automations file could not be read and was moved to ${quarantinePath}. Restart DROIDEX to start a new store, or restore that file after fixing it. Cause: ${errMsg(error)}`,
       );
     }
   }
@@ -205,7 +206,10 @@ function trimSessionOrigins(store: AutomationStore): void {
     else optional.push(entry);
   }
   const room = Math.max(0, MAX_ORIGINS - keptRequired.length);
-  store.sessionOrigins = Object.fromEntries([...optional.slice(-room), ...keptRequired]);
+  store.sessionOrigins = Object.fromEntries([
+    ...optional.slice(Math.max(0, optional.length - room)),
+    ...keptRequired,
+  ]);
 }
 
 /** Isolated worktrees stay until the review chat closes. */
@@ -221,8 +225,4 @@ export function holdsReviewWorkspace(store: AutomationStore, run: AutomationRun)
 
 function isMissingFile(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

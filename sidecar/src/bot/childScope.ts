@@ -1,6 +1,6 @@
 import { botToolSet } from './botMcpServer.js';
 import { childRole, isLoginEnabled } from './botRoles.js';
-import type { BotChildLaunch, BotRecord } from './botStore.js';
+import { isOpenCommitment, type BotChildLaunch, type BotRecord } from './botStore.js';
 import { takesChildren } from './lineup.js';
 
 /** Whether a child was opened with the tools it would get now. A chat keeps the ones it started with. */
@@ -13,7 +13,7 @@ export function childInScope(bot: Readonly<BotRecord>, child: BotChildLaunch): b
   const commitment = bot.commitments.find((item) => item.commitmentId === child.commitmentId);
   return (
     commitment !== undefined &&
-    !['verified', 'failed', 'cancelled'].includes(commitment.status) &&
+    isOpenCommitment(commitment) &&
     bot.delegation.workspaces.includes(child.workspaceGrant) &&
     isLoginEnabled(child.settings.login, bot.delegation) &&
     hasCurrentTools(child)

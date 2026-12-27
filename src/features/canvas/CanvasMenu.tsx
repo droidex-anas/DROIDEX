@@ -9,11 +9,10 @@ import { useCallback, useRef, useState } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { cn } from '../../components/ui/cn';
 import { Menu } from '../../components/ui/Menu';
-import { toast } from '../../lib/toast';
 import { TAG_KEY_LABEL } from './boardKeys';
 import { useBoardOnScreen, type BoardOnScreen } from './boardOnScreen';
-import { canvasClient, frameRemovals } from './canvasClient';
-import { canvasMessage, CanvasRequestError } from './client';
+import { canvasClient, frameRemovals, setDesignRule } from './canvasClient';
+import { CanvasRequestError } from './client';
 import { DeleteCanvasDialog } from './DeleteCanvasDialog';
 import { AUTO_DESIGN_SYSTEM } from './designSystemChoices';
 import { DESIGN_SYSTEM_RULES } from './designSystemRule';
@@ -24,7 +23,6 @@ import { libraryFrame } from './libraryRequests';
 import type {
   CanvasRemovalPreview,
   CanvasSummary,
-  DesignSystemAdherence,
   LibraryItem,
   RevisionRef,
 } from '@droidex/protocol';
@@ -257,14 +255,6 @@ function DesignSystemRuleRows({
   const usesKit = board?.frames.some(
     (frame) => frame.designSystem.id !== AUTO_DESIGN_SYSTEM.ref.id,
   );
-  const choose = (rule: DesignSystemAdherence) => {
-    if (rule === canvas.designSystemAdherence) return;
-    canvasClient
-      .setDesignSystemAdherence(appSessionId, canvas.canvasId, rule)
-      .catch((error: unknown) => {
-        toast.error(canvasMessage(error));
-      });
-  };
   return (
     <div role="group" aria-label="Design system">
       <Menu.Label>Design system</Menu.Label>
@@ -278,7 +268,7 @@ function DesignSystemRuleRows({
           checked={rule === canvas.designSystemAdherence}
           disabled={!canChange}
           onSelect={() => {
-            choose(rule);
+            setDesignRule(appSessionId, canvas, rule);
           }}
         >
           <span className="min-w-0 flex-1">

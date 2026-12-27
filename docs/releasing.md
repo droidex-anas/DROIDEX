@@ -39,8 +39,7 @@ npm run docs:check
 npm run typecheck
 npm run sidecar:typecheck
 npm run electron:check
-npm run test
-npm --prefix sidecar run test
+npm run test:all
 npm run quality:file-size
 npm run quality:tech-debt
 npm run quality:boundaries
@@ -242,7 +241,7 @@ app to build. `.github/workflows/deploy-remote.yml` ships it:
 | What | When it deploys | By hand |
 | --- | --- | --- |
 | Browser client | A release was published, from the same commit | `npm run remote:deploy` |
-| Relay | A change to `relay/` or `packages/remote/` reached `main` | `npm run relay:deploy` |
+| Relay | A change to code the relay runs reached `main` | `npm run relay:deploy` |
 
 The client goes with releases rather than every merge because it must speak the
 bridge version of the laptops it connects to. To send an interface fix to phones
@@ -253,7 +252,8 @@ the last release.
 Set it up once: create the GitHub environment `remote-production`, limited to
 `main`, with the secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (the
 `droidex-remote` project) and `CLOUDFLARE_API_TOKEN`. Until then the workflow
-builds, warns about the missing secret and deploys nothing.
+fails at its first step and names what is missing. After adding them, run it once
+by hand with target `both`.
 
 `tests/integration/phone.spec.ts` opens the main screens at phone sizes on every
 pull request, so a desktop change that breaks the phone fails CI.
@@ -366,7 +366,7 @@ publish a higher patch version.
 When the project joins the Apple Developer Program, update the one canonical
 `.github/workflows/release-macos.yml` publisher to use `DROIDEX_RELEASE_BUILD=1`,
 Developer ID credentials, notarization, and electron-updater metadata. Before
-tagging, run `npm run release:preflight`; then create and push the annotated
+tagging, run `APPLE_TEAM_ID=<team> npm run release:preflight`; then create and push the annotated
 `v<package-version>` tag from merged `main`. That future path publishes
 `latest-mac.yml` and blockmaps instead of Sparkle appcasts. Do not run both
 distribution paths for one release.

@@ -136,7 +136,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
         ? this._levels.findIndex((level) => level.value === currentValue)
         : -1;
       const index = kept === -1 ? Math.min(this._index, this._levels.length - 1) : kept;
-      this._setIndex(index, false, false);
+      this._setIndex(index, false);
       this._position.target = index / this._last;
       this._position.value = this._position.target;
       this._position.velocity = 0;
@@ -250,7 +250,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     setValue(value: string | number, { emit = false, animate = true } = {}): string {
       const index = parseEffortValue(this._levels, value);
       if (this._pointer) this._pointerEnd({ pointerId: this._pointer.id }, true);
-      const changed = this._setIndex(index, animate, emit);
+      const changed = this._setIndex(index, animate);
       this._position.target = index / this._last;
       if (!animate) {
         this._position.value = this._position.target;
@@ -258,7 +258,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
         this._settleUltra();
       }
       this._wake();
-      if (changed && emit) this._emit('change');
+      if (changed && emit) this._emitChange();
       return this.value;
     }
 
@@ -285,7 +285,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       this._ultraStarted = this._isUltra ? performance.now() - 8000 : null;
     }
 
-    private _setIndex(index: number, animate: boolean, emit: boolean): boolean {
+    private _setIndex(index: number, animate: boolean): boolean {
       if (index === this._index) return false;
       const previous = this._index;
       const wasUltra = this._isUltra;
@@ -295,14 +295,13 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       this._renderLabel(animate && !this._motion.matches, index > previous ? 1 : -1);
       this._ultraChanged(wasUltra);
       this._lastPaint = -Infinity;
-      if (emit) this._emit('input');
       return true;
     }
 
-    private _emit(type: 'input' | 'change'): void {
+    private _emitChange(): void {
       const level = this._levels[this._index];
       this.dispatchEvent(
-        new CustomEvent<EffortSliderChangeDetail>(type, {
+        new CustomEvent<EffortSliderChangeDetail>('change', {
           bubbles: true,
           composed: true,
           detail: { value: this.value, index: this._index, label: level.label },
@@ -356,7 +355,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
         (event.clientX - this._pointer.left - this._height * 0.4 - this._pointer.grab) /
         this._travel;
       this._position.target = clamp(raw);
-      this._setIndex(Math.round(this._position.target * (this._levels.length - 1)), true, true);
+      this._setIndex(Math.round(this._position.target * (this._levels.length - 1)), true);
       this._wake();
     }
 
@@ -364,12 +363,12 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       if (this._pointer?.id !== event.pointerId) return;
       const { start, id } = this._pointer;
       this._pointer = null;
-      if (cancelled) this._setIndex(start, true, true);
+      if (cancelled) this._setIndex(start, true);
       this._position.target = this._index / this._last;
       this._press.target = 0;
       if (this._control.hasPointerCapture(id)) this._control.releasePointerCapture(id);
       this._wake();
-      if (!cancelled && start !== this._index) this._emit('change');
+      if (!cancelled && start !== this._index) this._emitChange();
     }
 
     private _keyDown(event: KeyboardEvent): void {

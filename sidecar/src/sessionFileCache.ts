@@ -180,10 +180,6 @@ export class SessionFileCache {
     return this.files.size;
   }
 
-  get revision(): number {
-    return this.revisionValue;
-  }
-
   get unavailableProviderSessionIds(): string[] {
     return [...this.unavailableFiles];
   }
@@ -268,16 +264,6 @@ export class SessionFileCache {
     return true;
   }
 
-  replaceSnapshot(snapshot: SessionFileSnapshot): boolean {
-    const changed = snapshot.revision !== this.revisionValue;
-    this.files.clear();
-    for (const entry of snapshot.entries) {
-      this.files.set(entry.providerSessionId, copySessionFileEntry(entry));
-    }
-    this.revisionValue = snapshot.revision;
-    return changed;
-  }
-
   private collectRemovals(
     onDisk: Map<string, SessionFileStat>,
     unreadablePaths: Set<string>,
@@ -322,19 +308,25 @@ export class SessionFileCache {
     const candidates: SessionFileCacheEntry[] = [];
     for (const [id, scanned] of onDisk) {
       try {
-        const file = this.fileToSummarize(id, scanned);
-        const cached = this.files.get(id);
-        if (cached && !this.unavailableFiles.has(id) && matchesFreshnessKey(cached, file)) continue;
-        const entry = this.summarizeEntry(id, file);
-        if (!entry) continue;
-        candidates.push(entry);
-        this.unavailableFiles.delete(id);
+        const entry = this.refreshEntry(id, scanned);
+        if (entry) candidates.push(entry);
       } catch {
         // The file could not be inspected or read during reconciliation;
         // the next watcher event or boot reconcile retries it.
       }
     }
     return candidates;
+  }
+
+  // Undefined when the cached entry is current or the file may not replace it.
+  private refreshEntry(id: string, reported: SessionFileStat): SessionFileCacheEntry | undefined {
+    const file = this.fileToSummarize(id, reported);
+    const cached = this.files.get(id);
+    if (cached && !this.unavailableFiles.has(id) && matchesFreshnessKey(cached, file))
+      return undefined;
+    const entry = this.summarizeEntry(id, file);
+    if (entry) this.unavailableFiles.delete(id);
+    return entry;
   }
 
   // Undefined when the file may not replace the cached one; see acceptsFile.
@@ -394,26 +386,16 @@ export class SessionFileCache {
     for (const { providerSessionId, path } of changes) {
       try {
         const reported = this.statFile(path);
-        const cached = this.files.get(providerSessionId);
         if (!reported) {
           // Deleting another copy of a chat, such as an Alt copy, keeps the chat.
-          if (cached?.path !== path) continue;
+          if (this.files.get(providerSessionId)?.path !== path) continue;
           this.unavailableFiles.add(providerSessionId);
           if (!this.retainsSummary(providerSessionId))
             removedProviderSessionIds.push(providerSessionId);
           continue;
         }
-        const file = this.fileToSummarize(providerSessionId, reported);
-        if (
-          cached &&
-          !this.unavailableFiles.has(providerSessionId) &&
-          matchesFreshnessKey(cached, file)
-        )
-          continue;
-        const entry = this.summarizeEntry(providerSessionId, file);
-        if (!entry) continue;
-        upserts.push(entry);
-        this.unavailableFiles.delete(providerSessionId);
+        const entry = this.refreshEntry(providerSessionId, reported);
+        if (entry) upserts.push(entry);
       } catch {
         // The file could not be inspected or read during reconciliation;
         // the next watcher event or boot reconcile retries it.
@@ -439,29 +421,22 @@ export class SessionFileCache {
 
     const upsert = this.db.prepare(UPSERT_SESSION_FILE);
     const remove = this.db.prepare(REMOVE_SESSION_FILE);
-    const persisted: SessionFileCacheEntry[] = [];
     this.db.exec('BEGIN');
     try {
       for (const providerSessionId of removedProviderSessionIds) remove.run(providerSessionId);
-      for (const entry of upserts) {
-        writeCacheEntry(upsert, entry);
-        persisted.push(entry);
-      }
-      if (persisted.length + removedProviderSessionIds.length > 0) {
-        this.db.exec(ADVANCE_REVISION);
-      }
+      for (const entry of upserts) writeCacheEntry(upsert, entry);
+      this.db.exec(ADVANCE_REVISION);
       this.db.exec('COMMIT');
     } catch (error) {
       rollback(this.db);
       throw error;
     }
 
-    const changed = persisted.length + removedProviderSessionIds.length;
     const result = {
       previousRevision,
-      revision: changed > 0 ? previousRevision + 1 : previousRevision,
-      changed,
-      upserts: persisted,
+      revision: previousRevision + 1,
+      changed: upserts.length + removedProviderSessionIds.length,
+      upserts,
       removedProviderSessionIds,
     };
     this.applyReconciliation(result);
@@ -482,9 +457,7 @@ export class SessionFileCache {
          FROM session_file_cache`,
       )
       .all() as StoredSessionFileRow[];
-    const removeCorrupt = this.db.prepare(
-      'DELETE FROM session_file_cache WHERE provider_session_id = ?',
-    );
+    const removeCorrupt = this.db.prepare(REMOVE_SESSION_FILE);
     const invalidIds: string[] = [];
     for (const record of rows) {
       const id = stringValue(record.provider_session_id);

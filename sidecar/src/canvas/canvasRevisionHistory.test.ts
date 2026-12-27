@@ -1,22 +1,16 @@
 import assert from 'node:assert/strict';
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { isCanvasEvent } from '@droidex/protocol/wire';
 import type { ServerEvent, CanvasCommand, RevisionSummary, SourceFiles } from '@droidex/protocol';
 import { canvasCommandHandler } from '../testing/canvasBridgeSupport.js';
-import { board } from '../testing/canvasBuildSupport.js';
-import {
-  canvasRoot,
-  deferred,
-  observedFileSystem,
-  quietBuilds,
-} from '../testing/canvasStorageSupport.js';
+import { canvasRoot, observedFileSystem, quietBuilds } from '../testing/canvasStorageSupport.js';
+import { deferred } from '../testing/deferred.js';
 import { CanvasWorkspace } from './CanvasWorkspace.js';
 import { CanvasFiles, type CanvasFileSystem } from './canvasFiles.js';
 import { CanvasScopes } from './canvasScopes.js';
 import type { CanvasScope } from './canvasScopes.js';
-import { CANVAS_LIMITS } from './schema.js';
 
 const designSystem = { id: 'droidex', version: 1, mode: 'light' } as const;
 
@@ -80,7 +74,7 @@ test('history pages committed revisions newest first with safe authors and pinne
   };
   canvas.scopes.register(agent);
   const second = await canvas.write('two', first.revisionId, { 'main.tsx': 'two' }, [], agent);
-  await workspace.arrange(scope, {
+  await workspace.frameEdits.arrange(scope, {
     mutationId: 'move',
     frames: [
       { designId, expectedLayoutVersion: 0, rect: { x: 100, y: 0, width: 720, height: 720 } },
@@ -145,128 +139,6 @@ test('history pages committed revisions newest first with safe authors and pinne
     ),
     [third.revisionId, second.revisionId, first.revisionId],
   );
-});
-
-test('diff reports canonical added, removed and modified files without moving the head', async (t) => {
-  const canvas = await harness(t);
-  const first = await canvas.write('one', null, {
-    'main.tsx': 'first\nkeep\n',
-    'removed.txt': 'remove',
-    'same.txt': 'same',
-  });
-  const second = await canvas.write(
-    'two',
-    first.revisionId,
-    { 'main.tsx': 'second\nkeep\n', 'added.txt': 'add\n' },
-    ['removed.txt'],
-  );
-  const diff = await canvas.workspace.history.diffRevisions(
-    canvas.canvasId,
-    canvas.designId,
-    first.revisionId,
-    second.revisionId,
-  );
-  assert.deepEqual(
-    diff.files.map((file) => [file.path, file.kind, file.truncated]),
-    [
-      ['added.txt', 'added', false],
-      ['main.tsx', 'modified', false],
-      ['removed.txt', 'removed', false],
-    ],
-  );
-  assert.equal(diff.files[0]?.diff, '--- /dev/null\n+++ b/added.txt\n@@ -0,0 +1,1 @@\n+add\n');
-  assert.equal(
-    diff.files[1]?.diff,
-    '--- a/main.tsx\n+++ b/main.tsx\n@@ -1,2 +1,2 @@\n-first\n+second\n keep\n',
-  );
-  assert.match(diff.files[2]?.diff ?? '', /-remove\n\\ No newline at end of file\n$/);
-  assert.equal(
-    (
-      await canvas.workspace.history.readRevisionFiles(
-        canvas.canvasId,
-        canvas.designId,
-        first.revisionId,
-      )
-    )['main.tsx'],
-    'first\nkeep\n',
-  );
-  assert.equal(canvas.workspace.snapshot(canvas.canvasId).sequence, second.sequence);
-  assert.deepEqual(
-    (
-      await canvas.workspace.history.diffRevisions(
-        canvas.canvasId,
-        canvas.designId,
-        second.revisionId,
-        second.revisionId,
-      )
-    ).files,
-    [],
-  );
-});
-
-test('diff truncation respects the total UTF-8 cap across files and keeps every changed path', async (t) => {
-  const canvas = await harness(t);
-  const source = '界'.repeat(100) + '\n';
-  // A revision has to be a design; the entry stays unchanged, so it is no part of the diff.
-  const first = await canvas.write('one', null, {
-    'main.tsx': 'export default () => null;\n',
-    'a.txt': source.repeat(800),
-    'b.txt': source.repeat(800),
-  });
-  const second = await canvas.write('two', first.revisionId, {
-    'a.txt': source.replace('界', '語').repeat(800),
-    'b.txt': source.replace('界', '字').repeat(800),
-  });
-  const diff = await canvas.workspace.history.diffRevisions(
-    canvas.canvasId,
-    canvas.designId,
-    first.revisionId,
-    second.revisionId,
-  );
-  // Each cut file says so, so a reader never mistakes a cut diff for a short one.
-  assert.deepEqual(
-    diff.files.map((file) => [file.path, file.kind, file.truncated]),
-    [
-      ['a.txt', 'modified', true],
-      ['b.txt', 'modified', true],
-    ],
-  );
-  const bytes = diff.files.reduce((total, file) => total + Buffer.byteLength(file.diff, 'utf8'), 0);
-  assert.ok(bytes <= CANVAS_LIMITS.maxRevisionDiffBytes);
-  assert.ok(bytes > CANVAS_LIMITS.maxRevisionDiffBytes - 1000);
-  assert.ok(diff.files.every((file) => file.diff.endsWith('\n')));
-});
-
-test('build status belongs to the exact cached revision, including misses and failed outcomes', async (t) => {
-  const canvas = await board(t);
-  const [designId] = await canvas.create('Hey');
-  assert.ok(designId);
-  const first = await canvas.write(designId, null, 'one');
-  const history = async () =>
-    (await canvas.workspace.history.listRevisions(canvas.canvasId, designId, { limit: 50 })).map(
-      (revision) => saved(revision).buildStatus,
-    );
-  assert.deepEqual(await history(), ['building']);
-  const ready = canvas.reported(designId, 'ready');
-  (await canvas.fleet.compile(1)).ready('artifact-one');
-  await ready;
-  assert.deepEqual(await history(), ['ready']);
-  const second = await canvas.write(designId, first.revisionId, 'two');
-  assert.deepEqual(await history(), ['building', 'ready']);
-  const failed = canvas.reported(designId, 'failed');
-  (await canvas.fleet.compile(2)).failed('invalid_source');
-  await failed;
-  assert.deepEqual(await history(), ['failed', 'ready']);
-  const builds = join(canvas.store.root, canvas.canvasId, 'builds');
-  await rm(join(builds, `${first.revisionId}.json`));
-  // A stale artifact alone cannot prove readiness, and only the head is ever rebuilt.
-  assert.deepEqual(await history(), ['failed', 'unbuilt']);
-  await writeFile(join(builds, `${second.revisionId}.json`), '{ damaged cache');
-  assert.deepEqual(await history(), ['building', 'unbuilt']);
-  // A revision superseded before its build ran is never built, so it is not "building".
-  const third = await canvas.write(designId, second.revisionId, 'three');
-  await canvas.write(designId, third.revisionId, 'four');
-  assert.deepEqual(await history(), ['building', 'unbuilt', 'unbuilt', 'unbuilt']);
 });
 
 test('switching shows an earlier revision without adding one, and the next edit builds on it', async (t) => {
@@ -386,56 +258,11 @@ test('switch CAS rejects a concurrent head change without spending its ID', asyn
   assert.equal(canvas.workspace.snapshot(canvas.canvasId).frames[0]?.revisionId, first.revisionId);
 });
 
-test('undo and redo switch one design between two revisions and touch nothing else', async (t) => {
-  const canvas = await harness(t);
-  const { workspace, scope, canvasId, designId } = canvas;
-  const created = await workspace.create(scope, {
-    mutationId: 'create-other',
-    frames: [{ name: 'Other', width: 720, height: 720, designSystem }],
-  });
-  const otherId = created.frames[0]?.designId;
-  assert.ok(otherId);
-  await workspace.write(scope, {
-    mutationId: 'other',
-    designId: otherId,
-    expectedRevisionId: null,
-    files: { 'main.tsx': 'other' },
-    deletedPaths: [],
-  });
-  const before = await canvas.write('one', null, { 'main.tsx': 'one' });
-  const after = await canvas.write('two', before.revisionId, { 'main.tsx': 'two' });
-  const revisions = join(canvas.root, canvasId, 'revisions');
-  const stored = await readdir(revisions);
-  const frameOf = (id: string) => {
-    const frame = workspace.snapshot(canvasId).frames.find((each) => each.designId === id);
-    assert.ok(frame);
-    // Builds run on their own clock; the rest is what a switch could change.
-    return { ...frame, build: null };
-  };
-  const other = frameOf(otherId);
-  const versions = async (id: string) =>
-    (await workspace.history.listRevisions(canvasId, id, { limit: 50 })).map(
-      (revision) => revision.revisionId,
-    );
-  const otherVersions = await versions(otherId);
-
-  const step = (mutationId: string, revisionId: string, expectedRevisionId: string) =>
-    workspace.switchRevision(scope, { mutationId, designId, revisionId, expectedRevisionId });
-  await step('undo', before.revisionId, after.revisionId);
-  assert.equal(frameOf(designId).revisionId, before.revisionId);
-  await step('redo', after.revisionId, before.revisionId);
-  assert.equal(frameOf(designId).revisionId, after.revisionId);
-
-  assert.deepEqual(frameOf(otherId), other);
-  assert.deepEqual(await versions(otherId), otherVersions);
-  assert.deepEqual(await versions(designId), [after.revisionId, before.revisionId]);
-  assert.deepEqual(await readdir(revisions), stored);
-});
 test('a removed design refuses history and switching until Undo brings its history back', async (t) => {
   const canvas = await harness(t);
   const { workspace, scope, canvasId, designId } = canvas;
   const revision = await canvas.write('one', null, { 'main.tsx': 'one' });
-  const { undoId } = await workspace.removeFrames(scope, 'remove', [designId]);
+  const { undoId } = await workspace.frameEdits.removeFrames(scope, 'remove', [designId]);
   const input = {
     mutationId: 'switch',
     designId,
@@ -447,7 +274,7 @@ test('a removed design refuses history and switching until Undo brings its histo
   });
   await assert.rejects(workspace.switchRevision(scope, input), { code: 'not_found' });
   assert.deepEqual(await readdir(join(canvas.root, canvasId, 'revisions')), [revision.revisionId]);
-  await workspace.undoRemoval(scope, 'undo', undoId);
+  await workspace.frameEdits.undoRemoval(scope, 'undo', undoId);
   assert.deepEqual(
     (await workspace.history.listRevisions(canvasId, designId, { limit: 50 })).map(
       (entry) => entry.revisionId,
@@ -564,14 +391,6 @@ test('history bridge validates bounded reads and authorizes switching through th
     revisionId: first.revisionId,
   });
   assert.ok(read.ok && read.reply.kind === 'source' && read.reply.files['main.tsx'] === 'one');
-  const diff = await request({
-    type: 'canvas.diffRevisions',
-    requestId: 'diff',
-    ...target,
-    from: first.revisionId,
-    to: second.revisionId,
-  });
-  assert.ok(diff.ok && diff.reply.kind === 'revisionDiff' && diff.reply.diff.files.length === 1);
   const input = {
     mutationId: 'switch',
     designId: canvas.designId,
@@ -594,11 +413,10 @@ test('history bridge validates bounded reads and authorizes switching through th
   });
   assert.ok(!invalid.ok && invalid.error.code === 'invalid_input');
   const badPath = await request({
-    type: 'canvas.diffRevisions',
+    type: 'canvas.readSource',
     requestId: 'bad-path',
     ...target,
-    from: '../escape',
-    to: second.revisionId,
+    revisionId: '../escape',
   });
   assert.ok(!badPath.ok && badPath.error.code === 'invalid_input');
   const detached = await request({

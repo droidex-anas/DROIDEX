@@ -52,7 +52,7 @@ export function ExportImageDialog({
   const [isVector, setIsVector] = useState(false);
   const [pending, setPending] = useState(false);
   const exportRef = useRef<HTMLButtonElement>(null);
-  const ended = useRef(new AbortController());
+  const ended = useRef<AbortSignal | null>(null);
 
   // The dialog can open before the preview is ready, or outlive a reload of it.
   useEffect(() => {
@@ -73,7 +73,8 @@ export function ExportImageDialog({
   }, [canvasId, revision]);
 
   useEffect(() => {
-    const controller = ended.current;
+    const controller = new AbortController();
+    ended.current = controller.signal;
     return () => {
       controller.abort();
     };
@@ -81,20 +82,21 @@ export function ExportImageDialog({
 
   const asSvg = isVector && format === 'svg';
   const run = async () => {
-    if (pending) return;
+    const closed = ended.current;
+    if (pending || closed === null) return;
     setPending(true);
     try {
       const saved = asSvg
         ? await exportCanvasSvg(canvasId, revision, frameName)
-        : await exportCanvasImage(canvasId, revision, frameName, scale, ended.current.signal);
-      if (ended.current.signal.aborted) return;
+        : await exportCanvasImage(canvasId, revision, frameName, scale, closed);
+      if (closed.aborted) return;
       if (saved) {
         toast.success(`Exported “${frameName}”.`);
         onClose();
         return;
       }
     } catch (failure) {
-      if (ended.current.signal.aborted) return;
+      if (closed.aborted) return;
       toast.error(
         failure instanceof CanvasImageError ? failure.message : 'This image could not be exported.',
       );

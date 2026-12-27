@@ -267,6 +267,7 @@ test('a window sees a Bot chat only through the events of Bot, and lists without
       access: 'history',
     },
     { type: 'question.answered', appSessionId: 'bot', requestId: 'r' },
+    { type: 'catalog.updated', catalog: 'skills', items: [], providerSessionId: 'bot' },
   ] satisfies ServerEvent[])
     assert.equal(shown(event), undefined, event.type);
   assert.deepEqual(shown({ type: 'session.updated', session: summary('bot') }), {
@@ -276,6 +277,13 @@ test('a window sees a Bot chat only through the events of Bot, and lists without
   });
   const ordinary: ServerEvent = { type: 'session.updated', session: summary('chat') };
   assert.equal(shown(ordinary), ordinary);
+  const globalSkills: ServerEvent = {
+    type: 'catalog.updated',
+    catalog: 'skills',
+    items: [],
+    providerSessionId: null,
+  };
+  assert.equal(shown(globalSkills), globalSkills);
 
   // The app's one browser shows a Bot chat's page, marked as no list names its chat.
   const page = (appSessionId: string) => ({
@@ -410,28 +418,6 @@ test('a restored Bot transcript with a path but no display summary is omitted fr
       /^Error: Bot manages this chat\./,
     );
   }
-});
-
-test('windowEvent drops Bot-scoped skill catalog updates', () => {
-  const isBot = (id: string) => id === 'bot';
-  const shown = (event: ServerEvent) => windowEvent(event, isBot);
-
-  assert.equal(
-    shown({
-      type: 'catalog.updated',
-      catalog: 'skills',
-      items: [],
-      providerSessionId: 'bot',
-    }),
-    undefined,
-  );
-  const globalSkills: ServerEvent = {
-    type: 'catalog.updated',
-    catalog: 'skills',
-    items: [],
-    providerSessionId: null,
-  };
-  assert.equal(shown(globalSkills), globalSkills);
 });
 
 test('a live Bot session neither emits Bot-scoped skill updates nor lends its runtime to global catalog.skills', async (t) => {

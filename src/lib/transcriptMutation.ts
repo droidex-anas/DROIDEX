@@ -49,6 +49,15 @@ export function detectPureTranscriptPrepend<T>(
   };
 }
 
+export function shiftIndexForInsertion(
+  index: number | undefined,
+  insertionIndex: number,
+  insertedCount: number,
+): number | undefined {
+  if (index === undefined) return undefined;
+  return index >= insertionIndex ? index + insertedCount : index;
+}
+
 export function nextTranscriptMutation(
   previous: TranscriptMutation | undefined,
   change: TranscriptMutationChange,

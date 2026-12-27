@@ -25,6 +25,7 @@ import {
   type PersistedDesign,
   type PersistedMutation,
 } from '../canvas/canvasManifest.js';
+import { deferred } from './deferred.js';
 
 const designSystem = { id: 'droidex', version: 1, mode: 'light' } as const;
 
@@ -165,15 +166,6 @@ export function writeInput(
   return { mutationId, designId, expectedRevisionId, files, deletedPaths };
 }
 
-/** A promise a test resolves itself, to hold or release an awaited call. */
-export function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve = (): void => undefined;
-  const promise = new Promise<void>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
-}
-
 export type CanvasFileSystemOperation = keyof CanvasFileSystem;
 
 /**
@@ -296,7 +288,7 @@ const LEDGER_FILLER_SCOPE_ID = 'scope-filler';
  * loader's own schema, so a test builds a history the workspace accepts rather
  * than a hand-made object.
  */
-export function ledgerAtCapacity(
+function ledgerAtCapacity(
   canvasId: string,
   appSessionId: string,
   design: PersistedDesign,

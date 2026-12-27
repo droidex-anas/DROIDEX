@@ -14,7 +14,6 @@ export const POST_TURN_AUTO_COMPACTION_WATCHDOG_MS = 60_000;
 
 export class AutoCompactionWatchdogs<Key> {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private epoch = 0;
 
   constructor(
     private readonly keyOf: (key: Key) => string,
@@ -26,19 +25,14 @@ export class AutoCompactionWatchdogs<Key> {
   arm(key: Key, ms: number): void {
     const id = this.keyOf(key);
     this.clear(key);
-    const epoch = this.epoch;
     const timer = setTimeout(() => {
-      if (epoch !== this.epoch || this.timers.get(id) !== timer) return;
+      if (this.timers.get(id) !== timer) return;
       this.timers.delete(id);
       this.onExpire(key);
     }, ms);
     // Never keep the process alive just for a watchdog.
     timer.unref();
     this.timers.set(id, timer);
-  }
-
-  isArmed(key: Key): boolean {
-    return this.timers.has(this.keyOf(key));
   }
 
   clear(key: Key): void {
@@ -51,7 +45,6 @@ export class AutoCompactionWatchdogs<Key> {
   }
 
   clearAll(): void {
-    this.epoch += 1;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
   }

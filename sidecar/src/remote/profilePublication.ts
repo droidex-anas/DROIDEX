@@ -8,6 +8,7 @@ import {
   profileShareProof,
   publicKey,
   randomNonce,
+  readBoundedJson,
   signIdentity,
   verifyPublishedProfile,
   type Identity,
@@ -164,34 +165,14 @@ function profileBaseUrl(relayUrl: string, username: string): string {
   return url.href.replace(/\/$/, '');
 }
 
+const JSON_ERRORS = {
+  'too-large': 'The relay response was too large',
+  empty: 'The relay returned an empty response',
+  'invalid-json': 'The relay returned invalid JSON',
+} as const;
+
 async function boundedJson(response: Response, maxBytes: number): Promise<unknown> {
-  const declaredLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw new Error('The relay response was too large');
-  }
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('The relay returned an empty response');
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    length += next.value.byteLength;
-    if (length > maxBytes) {
-      await reader.cancel();
-      throw new Error('The relay response was too large');
-    }
-    chunks.push(next.value);
-  }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw new Error('The relay returned invalid JSON');
-  }
+  const result = await readBoundedJson(response, maxBytes);
+  if (!result.ok) throw new Error(JSON_ERRORS[result.reason]);
+  return result.value;
 }

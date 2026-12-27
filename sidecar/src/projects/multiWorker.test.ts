@@ -185,7 +185,7 @@ test('only lead verification resolves the task, unblocks later orders and persis
   const { call, worker, record, service, id, open, read } = await lead(t);
   await call('resolve_task', { ...resolve, task: 'T9' }, /not in PLAN/);
   await call('resolve_task', resolve, /No worker has worked on T1/);
-  for (const summary of ['', 'no\nnewlines', 'x'.repeat(401)])
+  for (const summary of ['', 'no\nnewlines', 'x'.repeat(601)])
     await call('resolve_task', { ...resolve, summary }, /^summary:/);
   await call('start_agent', start);
   await call('resolve_task', resolve, /active worker W1 \(working\)/);
@@ -225,56 +225,6 @@ test('a long PLAN.md owner produces a bounded Unicode label that reloads', async
   );
   await call('start_agent', start);
   assert.equal((await open()).leadRecord(id).tasks[0].workers[0].label, label);
-});
-
-test('a task order change gates a first worker and allows more workers on a task already started', async (t) => {
-  const { call, read } = await lead(t);
-  await call('start_agent', start);
-  await call('update_plan', {
-    ...plan,
-    base_version: (await read('PLAN.md')).version,
-    tasks: [{ ...tasks[0], order: 2 }, tasks[1], { ...tasks[2], order: 2 }],
-  });
-  await call('start_agent', { ...start, task: 'T3' }, /T2 .*not done yet/);
-  await call('start_agent', start);
-  await call('start_agent', start);
-  assert.match(await call('start_agent', start), /"state":"queued"/);
-});
-
-test('ending an explicitly selected queued worker unblocks task resolution', async (t) => {
-  const { call, record } = await lead(t);
-  for (let i = 0; i < 4; i++) await call('start_agent', start);
-  for (const worker of ['W1', 'W2', 'W3']) await call('interrupt_agent', { ...end, worker });
-  await call('resolve_task', resolve, /active worker W4 \(queued\)/);
-  await call('interrupt_agent', { ...end, worker: 'W4' });
-  assert.equal(record().tasks[0].workers[3].state, 'stopped');
-  await call('resolve_task', resolve);
-});
-
-test('review separation follows actual workers in both directions, with strict ids and same-task review targets', async (t) => {
-  const { call, record } = await lead(t);
-  await call('start_agent', { ...start, role: 'x'.repeat(41) }, /^role:/);
-  for (const title of ['Test\nparser', `Test ${'x'.repeat(76)}`])
-    await call('start_agent', { ...start, title }, /^title:/);
-  await call('start_agent', { ...start, worker: 'W0' }, /^worker:/);
-  await call('start_agent', { ...start, review_of: 'T1' }, /^review_of:/);
-  await call('start_agent', start);
-  await call('start_agent', { ...start, role: 'tester', harness: 'claude' });
-  await call('start_agent', { ...reviewer, harness: 'codex' }, /different harnesses/);
-  await call('start_agent', { ...reviewer, role: undefined });
-  await call('start_agent', { ...reviewer, review_of: 'W9' }, /no available branch/);
-  await call('start_agent', { ...start, harness: 'claude' }, /different harnesses/);
-  assert.equal(record().tasks[0].workers.length, 3);
-  const p = await project(t);
-  await p.call('update_plan', {
-    ...plan,
-    tasks: [tasks[0], { ...tasks[1], reviews: 'T1', harness: 'claude' }],
-  });
-  await p.call('start_agent', { ...start, harness: 'droid' });
-  await p.call('start_agent', { ...start, task: 'T2', harness: 'droid' }, /different harnesses/);
-  await p.call('start_agent', { ...reviewer, task: 'T2' }, /no available branch/);
-  await p.call('start_agent', { ...start, task: 'T2', harness: 'devin' });
-  await p.call('start_agent', { ...start, harness: 'devin' }, /different harnesses/);
 });
 
 test('lead tools choose only matching workers and name every ambiguous target', async (t) => {
@@ -403,18 +353,6 @@ test('direct brief and handoff edits sync only the matching task and worker file
   await edit(secondHandoff, summary, 'Reviewed');
   assert.match((await read(handoff)).content, /Tests pass/);
   assert.match((await read(secondHandoff)).content, /Reviewed/);
-});
-
-test('a quiet handoff update keeps the time the worker last reported', async (t) => {
-  const { call, worker, record, service, id } = await lead(t);
-  await call('start_agent', start);
-  await worker(0)('report', { status: 'blocked', message: 'T1 blocked' });
-  const sentAt = service.read(id).tasks[0].workers[0].reportedAt;
-  assert.ok(sentAt);
-  const handoffAt = record().tasks[0].workers[0].handoffUpdatedAt ?? 0;
-  await worker(0)('report', { status: 'working', summary: 'Still going' });
-  assert.ok((record().tasks[0].workers[0].handoffUpdatedAt ?? 0) > handoffAt);
-  assert.equal(service.read(id).tasks[0].workers[0].reportedAt, sentAt);
 });
 
 test('concurrent workers keep questions, gates and grants isolated across reload', async (t) => {

@@ -2,7 +2,7 @@ export type SidebarSearchTimeRange = '7d' | '30d' | 'all';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-export const SIDEBAR_SEARCH_TIME_RANGE_STORAGE_KEY = 'droid-sidebar-search-time-range';
+const SIDEBAR_SEARCH_TIME_RANGE_STORAGE_KEY = 'droid-sidebar-search-time-range';
 
 export const SIDEBAR_SEARCH_TIME_RANGES: readonly {
   value: SidebarSearchTimeRange;

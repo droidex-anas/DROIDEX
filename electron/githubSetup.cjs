@@ -118,7 +118,7 @@ async function install(options = {}) {
     return { ok: false, reason: 'busy', message: 'GitHub setup is already running.' };
   }
 
-  const operation = { kind: 'install', cancelled: false, child: null, terminate: null };
+  const operation = { cancelled: false, child: null, terminate: null };
   activeSetup = operation;
   const resolveBrew = options.resolveBrew || cachedBrewExecutable;
   const execute = options.execute || runSetupFile;
@@ -200,8 +200,8 @@ function githubDeviceCode(value) {
   return match ? match[1].toUpperCase() : null;
 }
 
-async function verifyGithubAuth(executable, execute = runFile) {
-  const result = await execute(executable, ['auth', 'status', '--hostname', 'github.com'], {
+async function verifyGithubAuth(executable) {
+  const result = await runFile(executable, ['auth', 'status', '--hostname', 'github.com'], {
     timeout: DEFAULT_TIMEOUT,
   });
   return result.code === 0;
@@ -381,7 +381,7 @@ async function authenticate(options = {}) {
     return { ok: false, reason: 'busy', message: 'GitHub setup is already running.' };
   }
 
-  const operation = { kind: 'authenticate', cancelled: false, child: null, terminate: null };
+  const operation = { cancelled: false, child: null, terminate: null };
   activeSetup = operation;
   const resolveGh = options.resolveGh || (async () => null);
   try {

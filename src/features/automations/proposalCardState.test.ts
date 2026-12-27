@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TranscriptEvent, AutomationProposal } from '@droidex/protocol';
-import { compactError, findProposalForCall } from './proposalCardState';
+import { findProposalForCall } from './proposalCardState';
 import { automationProposalIdFromText } from './toolNames';
 
 test('proposal cards decode automation JSON and MCP text results without guessing IDs', () => {
@@ -17,13 +17,6 @@ test('proposal cards decode automation JSON and MCP text results without guessin
   ]) {
     assert.equal(automationProposalIdFromText(text), null);
   }
-  assert.equal(
-    compactError(
-      JSON.stringify({ content: [{ type: 'text', text: '{"ok":false,"error":"Disk full"}' }] }),
-    ),
-    'Disk full',
-  );
-  assert.equal(compactError('Connection lost'), 'Connection lost');
 });
 
 test('an explicit proposal id never falls back to a different proposal', () => {

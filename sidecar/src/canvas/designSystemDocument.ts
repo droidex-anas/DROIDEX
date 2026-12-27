@@ -2,22 +2,9 @@
 // documents spec §2): ordered sections of notes, token groups, previews and
 // assets. Shared limits and schemas live in @droidex/protocol.
 
-import {
-  CANONICAL_SECTION_ORDER,
-  DOCUMENT_LIMITS,
-  TOKEN_KINDS,
-  type DocumentSection,
-} from '@droidex/protocol';
+import { CANONICAL_SECTION_ORDER, type DocumentSection, type TOKEN_KINDS } from '@droidex/protocol';
 
-export { CANONICAL_SECTION_ORDER, DOCUMENT_LIMITS, TOKEN_KINDS };
 export type TokenSectionKind = (typeof TOKEN_KINDS)[number];
-export type { DocumentSection };
-export {
-  documentIdSchema,
-  documentSectionsSchema,
-  tokenNameSchema,
-  tokenValueSchema,
-} from '@droidex/protocol/wire';
 
 type DocumentItem = DocumentSection['items'][number];
 

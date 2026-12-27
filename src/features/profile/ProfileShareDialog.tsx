@@ -15,6 +15,7 @@ function useCardPreview(snapshot: PublicProfileSnapshot | null, photo: string | 
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
+    setError('');
     if (!snapshot) return;
     let url: string | null = null;
     let active = true;

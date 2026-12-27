@@ -89,8 +89,8 @@ function createWebContentsPolicy({ nativeBrowserManager, canvasPreviewHosts }) {
       getMainWindow() !== null &&
       !getMainWindow().isDestroyed() &&
       contents === getMainWindow().webContents;
-    // An empty list is not audio: legacy capture requests arrive with no types
-    // and can still end up with a video device once approved.
+    // Screen capture asks for `display-capture`, which stays refused below. An
+    // empty list is not audio, though `every` alone would call it that.
     const isAudioOnly = (types) =>
       Array.isArray(types) && types.length > 0 && types.every((type) => type === 'audio');
     session.defaultSession.setPermissionRequestHandler(

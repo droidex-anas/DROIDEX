@@ -62,7 +62,6 @@ test('random-access turn slices merge in seq order, track disjoint loaded ranges
   const paged = reducer(initialState as unknown as AppState, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u3', 40, 'P3', 400), ev('a3', 41, 'A3', 410)],
     mode: 'replace',
     hasMore: true,
@@ -78,7 +77,6 @@ test('random-access turn slices merge in seq order, track disjoint loaded ranges
   const sliced = reducer(paged, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u0', 10, 'P0', 100), ev('a0', 11, 'A0', 110)],
     mode: 'slice',
     hasMore: true,
@@ -101,7 +99,6 @@ test('random-access turn slices merge in seq order, track disjoint loaded ranges
   const reloaded = reducer(sliced, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u3', 40, 'P3', 400), ev('a3', 41, 'A3', 410)],
     mode: 'replace',
     hasMore: true,
@@ -137,7 +134,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const paged = reducer(initialState as unknown as AppState, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u1', 20, 'P1', 200), ev('a1', 21, 'A1', 210)],
     mode: 'replace',
     hasMore: true,
@@ -150,7 +146,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const outOfBounds = reducer(paged, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u0', 10, 'P0', 100)],
     mode: 'slice',
     turnRange: { start: 0, end: 5 },
@@ -166,7 +161,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const mismatched = reducer(paged, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u-wrong', 10, 'Wrong', 100), ev('a-wrong', 11, 'A', 110)],
     mode: 'slice',
     turnRange: { start: 0, end: 0 },
@@ -183,7 +177,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const shiftedSeq = reducer(paged, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u0', 10, 'P0', 500), ev('a0', 11, 'A0', 510)],
     mode: 'slice',
     turnRange: { start: 0, end: 0 },
@@ -196,7 +189,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const refreshed = reducer(shiftedSeq, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u1', 20, 'P1', 200), ev('a1', 21, 'A1', 210)],
     mode: 'replace',
     hasMore: true,
@@ -222,7 +214,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const emptyReplace = reducer(paged, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [],
     mode: 'replace',
   });
@@ -233,7 +224,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const metadataUpdated = reducer(paged, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u1', 20, 'P1', 200), ev('a1', 21, 'A1', 210)],
     mode: 'replace',
     hasMore: true,
@@ -251,7 +241,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
     reducer(paged, {
       type: 'SESSION_HISTORY',
       appSessionId: 'm1',
-      progress: [],
       transcripts: [userEv('u0', 10, 'P0', 100), ev('a0', 11, 'A0', 110)],
       mode: 'slice',
       turnRange: { start: 0, end: 0 },
@@ -259,7 +248,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
     {
       type: 'SESSION_HISTORY',
       appSessionId: 'm1',
-      progress: [],
       transcripts: [userEv('u1', 20, 'P1', 600), ev('a1', 21, 'A1', 610)],
       mode: 'replace',
       hasMore: true,
@@ -270,7 +258,6 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
   const rehydrated = reducer(withStaleCopy, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u0', 10, 'P0', 500), ev('a0', 11, 'A0', 510)],
     mode: 'slice',
     turnRange: { start: 0, end: 0 },
@@ -332,7 +319,6 @@ test('hydrating an older turn slice preserves interior unsequenced live events i
   const paged = reducer(initialState as unknown as AppState, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [
       userEv('u1', 20, 'P1', 200),
       ev('a1', 21, 'A1', 210),
@@ -350,7 +336,6 @@ test('hydrating an older turn slice preserves interior unsequenced live events i
   const hydrated = reducer(paged, {
     type: 'SESSION_HISTORY',
     appSessionId: 'm1',
-    progress: [],
     transcripts: [userEv('u0', 10, 'P0', 100), ev('a0', 11, 'A0', 110)],
     mode: 'slice',
     turnRange: { start: 0, end: 0 },

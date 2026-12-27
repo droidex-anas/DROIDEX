@@ -137,13 +137,7 @@ function createNativeBrowserViewFactory({
       if (current() && !isAgentKey(contents)) onInput(event, input);
     });
     contents.on('console-message', (details) => {
-      // Electron's own notices about the guest are not the page's.
-      if (
-        !current() ||
-        entry.isUsers ||
-        String(details.sourceId ?? '').startsWith('node:electron/')
-      )
-        return;
+      if (!current() || entry.isUsers || isElectronNotice(details)) return;
       const message = normalizeBrowserConsoleMessage(details);
       // When errors came in, kept apart from the log, which a read empties.
       if (message.level === CONSOLE_LEVELS.error) {
@@ -219,6 +213,15 @@ function createNativeBrowserViewFactory({
   }
 
   return { bindGuest, configureSession, createEntry, isFetching };
+}
+
+// Electron's own notices about the guest are not the page's. Its security
+// warnings name the page as their source.
+function isElectronNotice({ sourceId, message }) {
+  return (
+    String(sourceId ?? '').startsWith('node:electron/') ||
+    String(message).startsWith('Electron Security Warning (')
+  );
 }
 
 // The size the server states for a response; many state none.

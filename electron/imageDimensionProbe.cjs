@@ -138,8 +138,6 @@ function svgLength(text, attribute) {
 }
 
 module.exports = {
-  MAX_IMAGE_DIMENSION,
-  MAX_IMAGE_PIXELS,
   assertImageDimensions,
   probeImageDimensions,
   withinImageBounds,

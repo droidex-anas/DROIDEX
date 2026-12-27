@@ -2,7 +2,7 @@ import { selectedChats } from '../features/tabs/tabStrip';
 import { gridTiles } from '../features/tabs/tileGrid';
 import { isPathInside } from './pathComparison';
 import { activeSessionCwds } from './sessions';
-import { sessionWorkingDirectoryForSource } from './sessionWorkingDirectory';
+import { sessionWorkingDirectory } from './sessionWorkingDirectory';
 import { utilityTerminalCwds } from './utilityPanel';
 import type { GitWorktree } from '../types/vcs';
 import type { AppState } from '../hooks/useStore';
@@ -22,11 +22,11 @@ export function cleanupActiveCwds(
   // Every draft page still parked anywhere in the strip is uncommitted user
   // intent: focusing away from it must not drop its checkout's cleanup claim.
   const parkedDraftCwds = state.tabStrip.tabs.flatMap((tab) => draftCwds(tab.page));
-  const transcripts = new Map(Object.entries(state.transcripts));
+  const transcripts: Partial<AppState['transcripts']> = state.transcripts;
   const inferredCwds = new Map<string, string>();
   const sessions = Object.values(state.sessions).map((session) => {
     inferredCwds.set(session.appSessionId, session.cwd);
-    const transcript = transcripts.get(session.appSessionId);
+    const transcript = transcripts[session.appSessionId];
     if (!transcript || transcript.length === 0) return session;
     const repository = repositories.find(
       (candidate) =>
@@ -36,7 +36,7 @@ export function cleanupActiveCwds(
         ),
     );
     if (!repository) return session;
-    const cwd = sessionWorkingDirectoryForSource(session.cwd, transcript, repository.worktrees);
+    const cwd = sessionWorkingDirectory(session.cwd, transcript, repository.worktrees);
     inferredCwds.set(session.appSessionId, cwd);
     return cwd === session.cwd ? session : { ...session, cwd };
   });

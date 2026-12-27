@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstat, open, realpath } from 'node:fs/promises';
+import { objectValue } from '../values.js';
 import { isPathInside } from './isPathInside.js';
 
 import type { OpaqueUsageCursor, OpaqueUsageSourceStore } from './UsageSourceContract.js';
@@ -85,7 +86,7 @@ export async function ingestDroidSettingsFile(
     const counters: [string, UsageTokenCounts][] = [];
     if (mode === 'byModel' && observation.byModel) {
       for (const [model, value] of Object.entries(observation.byModel)) {
-        const counts = object(value);
+        const counts = objectValue(value);
         if (!counts || !boundedText(model, 160)) {
           throw new MalformedSettingsError('Droid settings model usage is invalid.');
         }
@@ -195,8 +196,8 @@ async function readObservation(
       return null;
     }
     const value: unknown = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8'));
-    const record = object(value);
-    const usage = object(record?.tokenUsage);
+    const record = objectValue(value);
+    const usage = objectValue(record?.tokenUsage);
     if (!record || !usage) {
       throw new MalformedSettingsError('Droid settings token usage is missing.');
     }
@@ -205,7 +206,7 @@ async function readObservation(
       throw new MalformedSettingsError('Droid settings metadata is invalid.');
     }
     const model = boundedText(record.model, 160);
-    const byModel = object(usage.byModel);
+    const byModel = objectValue(usage.byModel);
     return {
       ...metadata,
       fileIdentity: identity(after),
@@ -363,7 +364,7 @@ function restoreFileState(cursor: OpaqueUsageCursor | null, sourcePath: string):
   };
   if (cursor.adapterVersion === 2 && validNonnegativeInteger(value.generation)) {
     if (Number(value.generation) > 0) return null;
-    const totals = object(value.totals);
+    const totals = objectValue(value.totals);
     const baseline = totals && restoreCounts(totals);
     if (baseline) return { ...verification, mode: 'total', highWater: { total: baseline } };
   }
@@ -371,7 +372,7 @@ function restoreFileState(cursor: OpaqueUsageCursor | null, sourcePath: string):
     cursor.adapterVersion === ADAPTER_VERSION &&
     (value.mode === 'total' || value.mode === 'byModel')
   ) {
-    const highWater = object(value.highWater);
+    const highWater = objectValue(value.highWater);
     if (highWater) {
       const entries = Object.entries(highWater);
       if (
@@ -380,7 +381,7 @@ function restoreFileState(cursor: OpaqueUsageCursor | null, sourcePath: string):
       ) {
         const countsByKey: [string, UsageTokenCounts][] = [];
         for (const [key, entry] of entries) {
-          const counts = object(entry);
+          const counts = objectValue(entry);
           const restored = counts && restoreCounts(counts);
           if (!boundedText(key, 160) || !restored) throw cursorError(sourcePath);
           countsByKey.push([key, restored]);
@@ -407,21 +408,15 @@ function hasUsage(value: UsageTokenCounts): boolean {
   return COUNT_KEYS.some((key) => (value[key] ?? 0) > 0);
 }
 
-function object(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function parseObject(value: string): Record<string, unknown> | null {
+export function parseObject(value: string): Record<string, unknown> | undefined {
   try {
-    return object(JSON.parse(value));
+    return objectValue(JSON.parse(value));
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-function boundedText(value: unknown, max: number): string | null {
+export function boundedText(value: unknown, max: number): string | null {
   return typeof value === 'string' &&
     value.length > 0 &&
     value.length <= max &&
@@ -443,7 +438,7 @@ function validTimestamp(value: unknown): boolean {
   return validNonnegativeInteger(value) && Number(value) <= MAX_DATE_MS;
 }
 
-function identity(stats: { dev: number | bigint; ino: number | bigint }): string {
+export function identity(stats: { dev: number | bigint; ino: number | bigint }): string {
   return `${String(stats.dev)}:${String(stats.ino)}`;
 }
 
@@ -451,7 +446,7 @@ function sourceId(path: string): string {
   return `droid-settings:${hash(path)}`;
 }
 
-function hash(value: string | Uint8Array): string {
+export function hash(value: string | Uint8Array): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
@@ -461,7 +456,7 @@ function cursorError(sourcePath: string): Error {
   );
 }
 
-function isUnavailable(error: unknown): boolean {
+export function isUnavailable(error: unknown): boolean {
   return (
     error instanceof Error &&
     'code' in error &&

@@ -25,7 +25,7 @@ export type DraftFormatAction =
 
 // Wraps or unwraps an inline marker such as **, *, or ` around the selection.
 // An empty selection inserts the markers and leaves the caret between them.
-export function toggleWrap(text: string, start: number, end: number, marker: string): DraftEdit {
+function toggleWrap(text: string, start: number, end: number, marker: string): DraftEdit {
   const selected = text.slice(start, end);
   if (
     selected.length >= marker.length * 2 &&
@@ -54,19 +54,23 @@ function lineBounds(text: string, start: number, end: number): { start: number; 
   };
 }
 
+const LINE_PREFIXES = {
+  '- ': /^- (?!\[[ xX]\] )/,
+  '- [ ] ': /^- \[[ xX]\] /,
+  '1. ': /^\d+\.\s/,
+  '> ': /^> /,
+};
+type LinePrefix = keyof typeof LINE_PREFIXES;
+const LIST_MARKER = /^(?:- (?:\[[ xX]\] )?|\d+\.\s)/;
+
 // Toggles a line prefix ('- ', '> ', '- [ ] ') over every selected line: add it
 // to all when any line lacks it, strip it from all when every line has it.
-// '1. ' numbers the lines instead of repeating a literal one.
-export function toggleLinePrefix(
-  text: string,
-  start: number,
-  end: number,
-  prefix: string,
-  numbered = false,
-): DraftEdit {
+// '1. ' numbers the lines instead of repeating a literal one. A line that is
+// already in another kind of list changes kind.
+function toggleLinePrefix(text: string, start: number, end: number, prefix: LinePrefix): DraftEdit {
   const bounds = lineBounds(text, start, end);
   const lines = text.slice(bounds.start, bounds.end).split('\n');
-  const strip = numbered ? /^\d+\.\s/ : new RegExp(`^${escapeRegExp(prefix)}`);
+  const strip = LINE_PREFIXES[prefix];
   const hasPrefix = (line: string) => strip.test(line);
   // Blank lines inside a selection are left alone, but a selection that is
   // nothing but blank lines (an empty draft) gets the prefix so the action
@@ -77,7 +81,8 @@ export function toggleLinePrefix(
     if (line === '' && !allBlank) return line;
     if (removing) return line.replace(strip, '');
     if (hasPrefix(line)) return line;
-    return numbered ? `${String(index + 1)}. ${line}` : `${prefix}${line}`;
+    const content = prefix === '> ' ? line : line.replace(LIST_MARKER, '');
+    return prefix === '1. ' ? `${String(index + 1)}. ${content}` : `${prefix}${content}`;
   });
   const block = nextLines.join('\n');
   return {
@@ -87,13 +92,9 @@ export function toggleLinePrefix(
   };
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 // Applies one heading level to the line the selection starts on. Re-applying
 // the level the line already carries removes the heading.
-export function toggleHeading(text: string, start: number, end: number, level: number): DraftEdit {
+function toggleHeading(text: string, start: number, end: number, level: number): DraftEdit {
   const bounds = lineBounds(text, start, start);
   const line = text.slice(bounds.start, bounds.end);
   // A heading needs a space after its hashes: `#release` is a word.
@@ -115,7 +116,7 @@ const CODE_FENCE_SKELETON = '```\n\n```';
 
 // Inserts a block snippet at the caret on lines of its own, keeping it clear of
 // surrounding prose, and places the caret at `caretOffset` inside the snippet.
-export function insertBlock(
+function insertBlock(
   text: string,
   start: number,
   end: number,
@@ -138,7 +139,7 @@ export function insertBlock(
 // Wraps the selection as [text](url) and selects the URL placeholder. With
 // nothing selected it offers a label placeholder selected instead, since that
 // is what gets typed first.
-export function insertLink(text: string, start: number, end: number): DraftEdit {
+function insertLink(text: string, start: number, end: number): DraftEdit {
   const selected = text.slice(start, end);
   if (selected === '') {
     return {
@@ -179,7 +180,7 @@ export function applyDraftFormat(
     case 'bulletList':
       return toggleLinePrefix(text, start, end, '- ');
     case 'numberedList':
-      return toggleLinePrefix(text, start, end, '1. ', true);
+      return toggleLinePrefix(text, start, end, '1. ');
     case 'taskList':
       return toggleLinePrefix(text, start, end, '- [ ] ');
     case 'quote':

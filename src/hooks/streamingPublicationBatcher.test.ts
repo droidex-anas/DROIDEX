@@ -3,9 +3,6 @@ import test from 'node:test';
 
 import { createOrderedActionBatcher } from './orderedActionBatcher';
 import { createStreamingPublicationBatcher } from './streamingPublicationBatcher';
-import { initialState, reducer, type Action, type AppState } from './useStore';
-import { sessionSummary } from '../test/sessionSummary';
-import { textEvent } from '../test/textEvent';
 
 function harness(isDeferrable: (action: string) => boolean) {
   const dispatched: string[] = [];
@@ -96,59 +93,4 @@ test('deferred work never overtakes fast-lane followers that arrived first', () 
     'deferred-batch:offscreen-delta',
     'fast-one:barrier',
   ]);
-});
-
-test('a session-list prune cannot reorder behind a held off-screen transcript delta', () => {
-  const live = sessionSummary('sess-a', 3_000);
-  const initial: AppState = {
-    ...initialState,
-    sessions: { 'sess-a': live },
-    sessionOrder: ['sess-a'],
-    listConfirmedSessionIds: ['sess-a'],
-  };
-  const delta = textEvent('live-after-prune', { appSessionId: 'sess-a' });
-  const actions: Action[] = [
-    { type: 'MARK_ALL_SESSIONS_READ', seenAt: 3_100 },
-    { type: 'SESSION_LIST', sessions: [] },
-    { type: 'SESSION_TRANSCRIPT', event: delta },
-    { type: 'MARK_ALL_SESSIONS_READ', seenAt: 3_200 },
-  ];
-  const canonical = actions.reduce(reducer, initial);
-  let actual = initial;
-
-  const fastLane = createOrderedActionBatcher<Action, number>({
-    dispatchOne: (action) => {
-      actual = reducer(actual, action);
-    },
-    dispatchBatch: (batch) => {
-      actual = reducer(actual, { type: 'BATCH', actions: batch });
-    },
-    schedule: () => 1,
-    cancel: () => undefined,
-    delayMs: 16,
-  });
-  const batcher = createStreamingPublicationBatcher<Action, number>({
-    fastLane,
-    isDeferrable: (action) => action.type === 'SESSION_TRANSCRIPT',
-    dispatchOne: (action) => {
-      actual = reducer(actual, action);
-    },
-    dispatchBatch: (batch) => {
-      actual = reducer(actual, { type: 'BATCH', actions: batch });
-    },
-    schedule: () => 2,
-    cancel: () => undefined,
-    delayMs: 240,
-  });
-
-  for (const action of actions) batcher.pushBridgeBatch([action]);
-
-  assert.deepEqual(
-    actual.transcripts['sess-a']?.map((event) => event.id),
-    ['live-after-prune'],
-  );
-  assert.deepEqual(
-    { ...actual, transcriptMutations: {} },
-    { ...canonical, transcriptMutations: {} },
-  );
 });

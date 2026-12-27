@@ -24,21 +24,28 @@ function kitStoreRoot(app) {
 // PREVIEWED_FILE in src/lib/localImage.ts.
 const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|mp4|mov|m4v)$/i;
 
-// Mutable workspace files stay no-store because their URL does not change when
-// their bytes do. Content-addressed attachments are immutable. The scheme is
-// fetchable and serves image/svg+xml, so the response denies every subresource
-// and script: an SVG is inert in an <img>, but this keeps it inert if a body is
-// ever navigated to or embedded directly. nosniff stops Chromium from re-typing
-// a body as something executable.
-function imageResponse(mime, data, immutable) {
+const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
+
+// These schemes are fetchable and serve image/svg+xml, so the response denies
+// every subresource and script: an SVG is inert in an <img>, but this keeps it
+// inert if a body is ever navigated to or embedded directly. nosniff stops
+// Chromium from re-typing a body as something executable.
+function inertResponse(mime, data, cacheControl, extraHeaders) {
   return new Response(data, {
     headers: {
       'content-type': mime,
-      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-store',
+      'cache-control': cacheControl,
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
       'x-content-type-options': 'nosniff',
+      ...extraHeaders,
     },
   });
+}
+
+// Mutable workspace files stay no-store because their URL does not change when
+// their bytes do. Content-addressed attachments are immutable.
+function imageResponse(mime, data, immutable) {
+  return inertResponse(mime, data, immutable ? IMMUTABLE_CACHE : 'no-store');
 }
 
 async function fileThumbnail(nativeImage, filePath, width) {
@@ -96,16 +103,7 @@ function createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canv
       try {
         const icon = await store.load(favicons.faviconRequestTarget(request.url));
         if (!icon) return new Response('No icon', { status: 404 });
-        // The same inert-body headers as local images: a third-party SVG stays an
-        // image even if something navigates to it directly.
-        return new Response(icon.data, {
-          headers: {
-            'content-type': icon.mime,
-            'cache-control': 'max-age=86400',
-            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
-            'x-content-type-options': 'nosniff',
-          },
-        });
+        return inertResponse(icon.mime, icon.data, 'max-age=86400');
       } catch {
         console.warn('Could not serve icon: invalid request or unavailable image');
         return new Response('Icon unavailable', { status: 404 });
@@ -124,18 +122,11 @@ function createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canv
           secret: sidecarSupervisor.canvasAssetSecret(),
         });
         if (!asset) return new Response('Not found', { status: 404 });
-        // The inert-body policy local images use: a sanitised SVG stays an image
-        // even if something navigates to it or embeds it directly.
-        return new Response(asset.data, {
-          headers: {
-            'content-type': asset.mime,
-            'cache-control':
-              asset.mime === 'font/woff2' ? 'public, max-age=31536000, immutable' : 'no-store',
-            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
-            'x-content-type-options': 'nosniff',
-            ...(asset.mime === 'font/woff2' ? { 'access-control-allow-origin': '*' } : {}),
-          },
-        });
+        return asset.mime === 'font/woff2'
+          ? inertResponse(asset.mime, asset.data, IMMUTABLE_CACHE, {
+              'access-control-allow-origin': '*',
+            })
+          : inertResponse(asset.mime, asset.data, 'no-store');
       }
       if (request.url === 'droidex-canvas-preview://preview/not-found')
         return new Response('Not found', { status: 404 });

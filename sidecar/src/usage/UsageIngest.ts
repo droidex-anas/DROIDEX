@@ -225,7 +225,15 @@ export class UsageIngest {
             return;
           }
           if (!isUsageFile(root.parserName, path)) {
-            if (event === 'rename') this.scheduleReconcile(250, true);
+            // Only a folder can bring in transcripts that get no event of their own.
+            // Claude Code saves tool output as files here all day.
+            if (event === 'rename')
+              void lstat(path).then(
+                (entry) => {
+                  if (entry.isDirectory()) this.scheduleReconcile(250, true);
+                },
+                () => undefined,
+              );
             return;
           }
           const dirty = { ...root, rootPath: canonicalRoot, path };
@@ -244,6 +252,8 @@ export class UsageIngest {
           this.watchers.delete(watcherKey);
         });
         this.watchers.set(watcherKey, watcher);
+        // What the folder already held gave no event.
+        this.fullScanPending = true;
       } catch {
         // Periodic reconciliation remains the correctness path.
       }
@@ -289,10 +299,6 @@ export class UsageIngest {
     }
     this.pendingFiles.set(key, file);
   }
-}
-
-export function createUsageIngest(options: UsageIngestOptions): UsageIngest {
-  return new UsageIngest(options);
 }
 
 function isUnavailable(error: unknown): boolean {

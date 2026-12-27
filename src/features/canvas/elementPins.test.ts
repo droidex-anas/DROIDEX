@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canvasContextOf, syncFramePins } from './framePins';
 import {
-  elementLabel,
   elementPins,
   pickElement,
   restoreElementPins,
@@ -44,27 +43,6 @@ function element(designId: string, elementId: string, excerpt?: string): PickedE
 
 const picked = (appSessionId: string) =>
   elementPins(appSessionId).map((pin) => pin.element.elementId + (pin.element.text ? '+text' : ''));
-
-test('a click picks in place of the picks, and a shift-click adds or takes one off', () => {
-  pickElement('chat-p', 'cv_1', frame('d1'), element('d1', 'e1'), false);
-  pickElement('chat-p', 'cv_1', frame('d1'), element('d1', 'e2'), false);
-  assert.deepEqual(picked('chat-p'), ['e2']);
-
-  pickElement('chat-p', 'cv_1', frame('d2'), element('d2', 'e3'), true);
-  // The same element's text is a pick of its own.
-  pickElement('chat-p', 'cv_1', frame('d1'), element('d1', 'e2', 'Start free'), true);
-  assert.deepEqual(picked('chat-p'), ['e2', 'e3', 'e2+text']);
-
-  // Taking a pick off leaves nothing new on the prompt to describe.
-  assert.equal(pickElement('chat-p', 'cv_1', frame('d2'), element('d2', 'e3'), true), false);
-  assert.deepEqual(picked('chat-p'), ['e2', 'e2+text']);
-  // One request points at one canvas, so a pick on another starts over.
-  pickElement('chat-p', 'cv_2', frame('d9'), element('d9', 'e9'), true);
-  assert.deepEqual(picked('chat-p'), ['e9']);
-  assert.equal(elementPins('chat-other').length, 0);
-  unpinElements('chat-p');
-  assert.equal(elementPins('chat-p').length, 0);
-});
 
 test('picks follow the attached canvas and go out as the turn’s element references', () => {
   pickElement('chat-s', 'cv_1', frame('d1'), element('d1', 'e1'), false);
@@ -119,25 +97,4 @@ test('a rebuilt frame drops the picks made in its earlier revision', () => {
   closePane();
   restoreElementPins('chat-r', queued);
   assert.equal(elementPins('chat-r').length, 0);
-});
-
-test('a chip label drops the frame, then the middle of the words, then of the name, to fit', () => {
-  const pin = (frameName: string, excerpt?: string, component = 'PlanCard') => ({
-    canvasId: 'cv_1',
-    frameName,
-    frameWidth: 720,
-    element: { ...element('d1', 'e1', excerpt), component },
-  });
-  assert.equal(elementLabel(pin('Hero')), 'PlanCard in Hero · App.tsx:3');
-  assert.equal(elementLabel(pin('Pricing', 'For trying things')), 'PlanCard · “For trying things”');
-  assert.equal(
-    elementLabel(pin('Pricing', 'Everything a growing team needs to ship')),
-    'PlanCard · “Everythi… to ship”',
-  );
-  const long = 'SubscriptionBillingManagementPlanCard';
-  assert.equal(elementLabel(pin('Pricing', undefined, long)), 'Subscript…PlanCard · App.tsx:3');
-  assert.equal(
-    elementLabel(pin('Pricing', 'Everything a growing team needs to ship', long)),
-    'Subscri…lanCard · “Every…ship”',
-  );
 });

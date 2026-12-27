@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { CircleCheckFilled, ExternalLink, Plus, Trash, Worktree, X } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { cn } from '../ui/cn';
 import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from '../ui/Menu';
 import { Picker } from '../ui/Picker';
 import { BranchWorktreeCreateForm } from './BranchWorktreeCreateForm';
+import { useLazyBodyFocus } from './useLazyBodyFocus';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { isWorktreeInUse, removeGitWorktree, worktreeName } from '../../lib/git';
 import { activeSessionCwds } from '../../lib/sessions';
@@ -12,7 +13,6 @@ import { selectedChats } from '../../features/tabs/tabStrip';
 import { utilityTerminalCwds } from '../../lib/utilityPanel';
 import { toast } from '../../lib/toast';
 import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
-import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
 import { PickedMark } from '../ui/PickedMark';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
@@ -64,18 +64,7 @@ export default function WorktreeMenuBody({
 }) {
   const dispatch = useStoreDispatch();
   const listRef = useRef<HTMLDivElement>(null);
-  // The lazy body mounts after the Popover's initial focus scan has already
-  // run, when the fallback left focus on the panel itself; hand it to the
-  // first actionable control, as the scan would have for a synchronous body.
-  // Focus anywhere else means the user already moved it, so leave it alone.
-  useEffect(() => {
-    const panel = listRef.current?.closest('[role="dialog"]');
-    if (!(panel instanceof HTMLElement) || document.activeElement !== panel) return;
-    const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
-      (element) => element.tabIndex >= 0,
-    );
-    first?.focus({ preventScroll: true });
-  }, []);
+  useLazyBodyFocus(listRef);
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
 

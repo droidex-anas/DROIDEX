@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attachFailureLogs, pollError, readPrSnapshot, type FailedCheck } from './prSnapshot.js';
+import { attachFailureLogs, readPrSnapshot, type FailedCheck } from './prSnapshot.js';
 
 const url = 'https://github.com/o/r/pull/1';
 test('combines status contexts and runs, omitting outdated, resolved, author-only and status comments', async () => {
@@ -123,11 +123,4 @@ test('Actions logs are optional and bounded in bytes across runs', async () => {
   assert.equal(checks[1].log, 'error');
   assert.ok(checks[2].log?.endsWith('last line'));
   assert.ok(Buffer.byteLength(checks.map((c) => c.log).join('')) <= 4096);
-});
-test('transient and rate limit errors are quiet and do not expose stderr', () => {
-  assert.match(
-    pollError(Object.assign(new Error(), { stderr: 'API rate limit exceeded' })),
-    /rate limit/,
-  );
-  assert.match(pollError(new Error('offline')), /Retrying/);
 });

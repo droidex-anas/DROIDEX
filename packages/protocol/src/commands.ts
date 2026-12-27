@@ -32,7 +32,7 @@ import type {
   DesignReference,
   PermissionOutcome,
 } from './browser.js';
-import type { ConfigurableSessionRole, QuestionAnswer, TranscriptTurnRange } from './transcript.js';
+import type { QuestionAnswer, TranscriptTurnRange } from './transcript.js';
 import type { ChatOrganizationChange, ChatOrganizationMap, NeedsYouAnswer } from './sidebar.js';
 
 // ── Frontend -> Sidecar ──────────────────────────────────────────────
@@ -106,10 +106,6 @@ export type ClientCommand =
       compactionTokenLimitPerModel?: Record<string, number>;
       // Explicit snapshot chosen by the sender; there is no sidecar fallback.
       autonomy: Autonomy;
-      workerModel?: string;
-      workerReasoning?: ReasoningEffort;
-      validatorModel?: string;
-      validatorReasoning?: ReasoningEffort;
       responseFormat?: ResponseFormat;
     }
   | {
@@ -299,7 +295,7 @@ export type ClientCommand =
   | {
       type: 'settings.agent.update';
       appSessionId?: string;
-      agent: ConfigurableSessionRole;
+      agent: 'primary';
       modelId?: string | null;
       reasoningEffort?: ReasoningEffort | null;
     }

@@ -115,7 +115,7 @@ export class CanvasTurns {
   requireScope(scopeId: string, appSessionId?: string): Extract<CanvasScope, { origin: 'turn' }> {
     const owner = this.scopeOwners.get(scopeId);
     if (!owner || (appSessionId !== undefined && owner !== appSessionId))
-      throw canvasError('invalid_input', UNKNOWN_SCOPE);
+      throw canvasError('invalid_input', UNKNOWN_SCOPE, { next: 'Call again without scopeId.' });
     const scope = this.scopes.get(scopeId);
     if (scope?.origin !== 'turn') throw canvasError('scope_expired', EXPIRED_TURN);
     return scope;

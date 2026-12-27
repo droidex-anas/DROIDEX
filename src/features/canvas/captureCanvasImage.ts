@@ -167,10 +167,6 @@ export function captureCanvasImage(
     }, CAPTURE_DEADLINE_MS);
     signal.addEventListener('abort', cancel, { once: true });
     preview.ended.signal.addEventListener('abort', cancel, { once: true });
-    if (signal.aborted || preview.ended.signal.aborted) {
-      cancel();
-      return;
-    }
     void captureCanvasPreview({
       requestId,
       guestId: preview.guestId,
@@ -187,10 +183,6 @@ export function captureCanvasImage(
         // Main keeps every picture it reports, even one this request no longer wants.
         if (result.ok) notify(captureListeners, key);
         if (settled) return;
-        if (livePreviews.get(key) !== preview) {
-          cancel();
-          return;
-        }
         finish(
           result.ok
             ? { requestId, mediaType: result.mediaType, bytes: result.bytes }

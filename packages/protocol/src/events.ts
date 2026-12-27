@@ -1,11 +1,5 @@
 import type { PrWatch, PrWatchEvent } from './pullRequests.js';
-import type {
-  BridgeFeature,
-  ChildSessionSummary,
-  ProgressEntry,
-  ProviderUsage,
-  SessionSummary,
-} from './sessions.js';
+import type { ChildSessionSummary, ProviderUsage, SessionSummary } from './sessions.js';
 import type { CanvasEvent } from './canvas.js';
 import type {
   ComputerUseAppsEvent,
@@ -283,13 +277,6 @@ export type ServerEvent =
       message: string;
       recoverable?: boolean;
     }
-  | {
-      type: 'mission.features';
-      appSessionId: string;
-      missionId?: string;
-      features: BridgeFeature[];
-    }
-  | { type: 'mission.progress'; appSessionId: string; missionId?: string; entries: ProgressEntry[] }
   | SessionChildEvent
   | {
       type: 'sessions.list';
@@ -304,7 +291,6 @@ export type ServerEvent =
       type: 'session.history';
       appSessionId: string;
       childSessionId?: string;
-      progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
       // Latest primary notice per PR across the full chain on initial history load.
@@ -375,7 +361,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 17 as const;
+export const BRIDGE_PROTOCOL_VERSION = 18 as const;
 
 export interface SequencedServerEvent {
   seq: number;

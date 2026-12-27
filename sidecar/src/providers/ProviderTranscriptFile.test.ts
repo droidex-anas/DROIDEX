@@ -59,6 +59,19 @@ test('a line a crash left half-written does not swallow the replies after it', a
   assert.deepEqual(await savedTexts(file), ['one', 'two']);
 });
 
+test('a head line a failed first write cut off is written again', async (t) => {
+  const { file, userData } = transcriptFile(t);
+  mkdirSync(join(userData, 'provider-sessions'));
+  writeFileSync(file.path, '{"type":"session_st');
+
+  file.append(reply('first', 'one'));
+  await file.flush();
+
+  const [head] = (await file.read()).split('\n');
+  assert.equal(JSON.parse(head).type, 'session_start');
+  assert.deepEqual(await savedTexts(file), ['one']);
+});
+
 test('a write that fails halfway does not break the replies after it', async (t) => {
   const { file } = transcriptFile(t);
   const append = fsPromises.appendFile;

@@ -37,10 +37,6 @@ import {
   type SegmentTurnSpan,
 } from './sessionTranscriptOutline.js';
 
-// Stored-row shapes are owned by the parser module but re-exported here so
-// the history path's import stays stable.
-export type { StoredMessageLine, StoredSessionStart } from './sessionTranscriptParser.js';
-
 // Byte budget for summary scans and message-chunk expansion. The lazy reader
 // and worker-owned search index have no whole-file materialization cap.
 export const MAX_SESSION_BYTES = 5_000_000;
@@ -207,6 +203,16 @@ async function scanLineStarts(path: string, size: number): Promise<LineScanResul
       prAutofix: false,
     };
     let carry = Buffer.alloc(0);
+    // A marker can straddle two chunks, so the bytes kept from the last one are scanned with
+    // the start of this slice.
+    const scanLine = (slice: Buffer) => {
+      if (carry.length > 0)
+        scanSliceMarkers(
+          Buffer.concat([carry, slice.subarray(0, CHUNK_MARKER_OVERLAP_BYTES)]),
+          flags,
+        );
+      scanSliceMarkers(slice, flags);
+    };
     const finishLine = () => {
       if (flags.user && !flags.toolResult) userCandidateLines.push(currentLine);
       else if (flags.assistant && flags.text) assistantTextCandidateLines.push(currentLine);
@@ -231,15 +237,7 @@ async function scanLineStarts(path: string, size: number): Promise<LineScanResul
       let segStart = 0;
       let newline = chunk.indexOf(10 /* \n */);
       while (newline !== -1) {
-        const lineSlice = chunk.subarray(segStart, newline);
-        if (carry.length > 0) {
-          const bridge = Buffer.concat([
-            carry,
-            lineSlice.subarray(0, Math.min(lineSlice.length, CHUNK_MARKER_OVERLAP_BYTES)),
-          ]);
-          scanSliceMarkers(bridge, flags);
-        }
-        scanSliceMarkers(lineSlice, flags);
+        scanLine(chunk.subarray(segStart, newline));
         finishLine();
         const next = position + newline + 1;
         if (next < size) starts.push(next);
@@ -248,14 +246,7 @@ async function scanLineStarts(path: string, size: number): Promise<LineScanResul
       }
       if (segStart < bytesRead) {
         const tailSlice = chunk.subarray(segStart, bytesRead);
-        if (carry.length > 0) {
-          const bridge = Buffer.concat([
-            carry,
-            tailSlice.subarray(0, Math.min(tailSlice.length, CHUNK_MARKER_OVERLAP_BYTES)),
-          ]);
-          scanSliceMarkers(bridge, flags);
-        }
-        scanSliceMarkers(tailSlice, flags);
+        scanLine(tailSlice);
         const keep = Math.min(tailSlice.length, CHUNK_MARKER_OVERLAP_BYTES);
         carry = Buffer.from(tailSlice.subarray(tailSlice.length - keep));
       }
@@ -531,15 +522,7 @@ export class SessionTranscriptReader {
       }
 
       coalesced.sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
-      return coalesced.map((e) => {
-        const seq = seqBase + (e.seq ?? 0);
-        if (!e.textUpdate) return { ...e, seq };
-        return {
-          ...e,
-          seq,
-          textUpdate: { messageId: e.textUpdate.messageId, kind: 'snapshot' },
-        };
-      });
+      return coalesced.map((e) => messageSnapshot({ ...e, seq: seqBase + (e.seq ?? 0) }));
     } finally {
       if (file.fd !== null) closeSync(file.fd);
     }
@@ -567,15 +550,7 @@ export class SessionTranscriptReader {
     }
     collected.reverse().sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
     return {
-      events: collected.map((e) => {
-        const seq = seqBase + (e.seq ?? 0);
-        if (!e.textUpdate) return { ...e, seq };
-        return {
-          ...e,
-          seq,
-          textUpdate: { messageId: e.textUpdate.messageId, kind: 'snapshot' },
-        };
-      }),
+      events: collected.map((e) => messageSnapshot({ ...e, seq: seqBase + (e.seq ?? 0) })),
       ...(older ? { older } : {}),
     };
   }

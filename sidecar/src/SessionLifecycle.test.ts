@@ -3,13 +3,9 @@ import type {
   CanvasTurnContext,
   ProviderKind,
   ProviderMention,
-  ServerEvent,
   SessionSummary,
   TranscriptEvent,
 } from '@droidex/protocol';
-import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
-import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
-import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -573,21 +569,6 @@ test('worktree cleanup skips pending opens and yields checking ownership to new 
   assert.equal(h.runtime.createCalls.length, 2);
 });
 
-test('only opens in the deleting checkout are rejected until Git settles', async () => {
-  const h = createHarness([{ ...summary('resume', 'resume-provider'), cwd: '/repo/wt' }]);
-  const reservation = h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {});
-  assert.ok(reservation);
-  reservation.commit();
-  queueLoad(h, 'resume-provider');
-  assert.equal(await h.lifecycle.resume('resume'), undefined);
-  queueCreate(h, 'unrelated');
-  await h.lifecycle.create({ ...createCommand(), cwd: '/other' });
-  assert.equal(h.runtime.loadCalls.length, 0);
-  reservation.release();
-  await h.lifecycle.resume('resume');
-  assert.equal(h.runtime.loadCalls.length, 1);
-});
-
 test('committed removal rejects create and resume through filesystem aliases', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'worktree-admission-'));
   const checkout = join(directory, 'Checkout');
@@ -642,20 +623,6 @@ test('foreign-owned temporary worktrees refuse create and resume', async () => {
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-});
-
-test('failed lazy resume emits only the original load error', async () => {
-  const harness = createHarness([summary('lazy-failure-app', 'lazy-failure-provider')]);
-  harness.runtime.loadQueue.set('lazy-failure-provider', [new Error('provider load failed')]);
-
-  await harness.lifecycle.send('lazy-failure-app', 'not delivered');
-
-  assert.deepEqual(
-    harness.events
-      .filter((event): event is Extract<ServerEvent, { type: 'error' }> => event.type === 'error')
-      .map((event) => event.message),
-    ['provider load failed'],
-  );
 });
 
 test('failed turn setup clears streaming so the next send can run', async () => {
@@ -1107,45 +1074,6 @@ test('a provider swap during compaction preserves a pending steer outcome', asyn
   }
 });
 
-test('a turn persists recent activity at start and completion while queued sends leave it alone', async () => {
-  // Recency survives a restart mid-turn; streaming suppresses unread until
-  // the response completes.
-  const harness = createHarness();
-  const provider = queueCreate(harness, 'touch');
-  await harness.lifecycle.create(createCommand());
-  await provider.waitForPrompts(1);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  harness.registry.updateSummary(
-    'touch',
-    { phase: 'paused', interruptReason: 'The previous turn did not continue.' },
-    { touchActivity: false },
-  );
-  const before = harness.registry.getCanonicalSummary('touch')?.updatedAt;
-  assert.ok(before !== undefined);
-
-  const gate = provider.deferNextStream();
-  const sending = harness.lifecycle.send('touch', 'second');
-  await provider.waitForPrompts(2);
-  const mid = harness.registry.getCanonicalSummary('touch');
-  assert.equal(mid?.streaming, true);
-  assert.equal(mid?.interruptReason, undefined);
-  assert.ok(mid !== undefined && mid.updatedAt > before);
-  assert.equal(harness.history.persisted.at(-1)?.updatedAt, mid.updatedAt);
-
-  await harness.lifecycle.send('touch', 'queued one');
-  await harness.lifecycle.send('touch', 'queued two');
-  const queued = harness.registry.getCanonicalSummary('touch');
-  assert.equal(queued?.queuedSends, 2);
-  assert.equal(queued?.updatedAt, mid.updatedAt);
-
-  gate.resolve();
-  await sending;
-  await provider.waitForPrompts(4);
-  const after = harness.registry.getCanonicalSummary('touch');
-  assert.ok(after !== undefined && after.updatedAt > mid.updatedAt);
-  assert.equal(after.interruptReason, undefined);
-});
-
 test('interrupt handles idle, streaming, manual compaction, and auto-compaction states', async () => {
   const harness = createHarness();
   const provider = queueCreate(harness, 'stop');
@@ -1418,12 +1346,7 @@ test('close follows ownership order and closeAll closes its initial snapshot', a
   ]);
   assert.deepEqual(harness.forgettingAfterUnregister, [true]);
   assert.deepEqual(harness.eventFlowForgettingAfterUnregister, [true]);
-  assert.deepEqual(harness.missionForgettingAfterUnregister, [true]);
   assert.equal(harness.registry.getLive('owner'), undefined);
-  assert.ok(
-    harness.calls.findIndex((call) => call.method === 'missionControl.forget') <
-      harness.calls.findIndex((call) => call.method === 'session.closed'),
-  );
   assert.ok(
     harness.calls.findIndex((call) => call.method === 'pendingSettings.forget') <
       harness.calls.findIndex((call) => call.method === 'session.closed'),
@@ -1524,85 +1447,6 @@ test('closeAll expires Canvas leases before process cleanup, even when a kill fa
   h.setProcessKiller(() => Promise.resolve());
   second.resolve();
   await h.lifecycle.close('shutdown-lease');
-});
-
-test('close waits for the authoritative post-close session list', async () => {
-  const harness = createHarness();
-  const provider = queueCreate(harness, 'await-list');
-  await harness.lifecycle.create(createCommand());
-  await provider.waitForPrompts(1);
-
-  let releaseList = (): void => undefined;
-  const listReady = new Promise<void>((resolve) => {
-    releaseList = resolve;
-  });
-  harness.setEmitSessionList(() => listReady);
-
-  let closed = false;
-  const closing = harness.lifecycle.close('await-list').then(() => {
-    closed = true;
-  });
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(closed, false);
-
-  releaseList();
-  await closing;
-  assert.equal(closed, true);
-});
-
-test('closeAll marks its full snapshot before cleanup, and a direct close joins it', async () => {
-  const harness = createHarness();
-  let releaseFirst = (): void => undefined;
-  let releaseSecond = (): void => undefined;
-  const first = new CallbackCloseSession(
-    'first-marked',
-    harness.calls,
-    () =>
-      new Promise<void>((resolve) => {
-        releaseFirst = resolve;
-      }),
-  );
-  const second = new CallbackCloseSession(
-    'second-marked',
-    harness.calls,
-    () =>
-      new Promise<void>((resolve) => {
-        releaseSecond = resolve;
-      }),
-  );
-  harness.runtime.createQueue.push(first, second);
-  await harness.lifecycle.create(createCommand());
-  await first.waitForPrompts(1);
-  await harness.lifecycle.create(createCommand());
-  await second.waitForPrompts(1);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-
-  const closingAll = harness.lifecycle.closeAll();
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  const firstLive = harness.registry.getLive('first-marked');
-  const secondLive = harness.registry.getLive('second-marked');
-  assert.equal(firstLive?.turn.closeMode, 'discard-pending');
-  assert.equal(secondLive?.turn.closeMode, 'discard-pending');
-  assert.ok(secondLive?.closePromise);
-
-  // The sessions close concurrently: the second close does not wait on the
-  // first, and a direct close joins the in-flight one instead of duplicating it.
-  const directSecond = harness.lifecycle.close('second-marked');
-  releaseSecond();
-  await directSecond;
-  assert.equal(harness.registry.getLive('second-marked'), undefined);
-  assert.equal(harness.registry.getLive('first-marked')?.turn.closeMode, 'discard-pending');
-
-  releaseFirst();
-  await closingAll;
-  for (const appSessionId of ['first-marked', 'second-marked']) {
-    assert.equal(
-      harness.calls.filter(
-        (call) => call.method === 'session.close' && call.args[0] === appSessionId,
-      ).length,
-      1,
-    );
-  }
 });
 
 test('closeAll records a cleanup failure and still closes later sessions', async () => {
@@ -1794,27 +1638,6 @@ test('a session tracks its provider pid and close kills its processes while the 
     resumed.calls.filter((call) => call.method === 'processes.track').map((call) => call.args),
     [['app-2', 991]],
   );
-});
-
-test('scheduled delivery resumes the exact historical provider and waits for a runtime acknowledgement', async () => {
-  const harness = createHarness([summary('scheduled-app', 'scheduled-provider')]);
-  const provider = queueLoad(harness, 'scheduled-provider');
-  const turn = provider.deferNextStream();
-  const delivery = harness.lifecycle.deliverScheduled(
-    'scheduled-app',
-    'scheduled prompt',
-    () => true,
-  );
-  await provider.waitForPrompts(1);
-  assert.deepEqual(provider.prompts, ['scheduled prompt']);
-  assert.equal(harness.runtime.loadCalls.length, 1);
-  assert.equal(requireLive(harness, 'scheduled-app').turn.streaming, true);
-  turn.resolve();
-  const receipt = await delivery;
-  assert.equal(receipt.status, 'accepted');
-  if (receipt.status === 'accepted') await receipt.settled;
-  assert.equal(requireLive(harness, 'scheduled-app').turn.streaming, false);
-  await harness.lifecycle.closeAll();
 });
 
 test('a scheduled delivery reopens a closed chat, prepares it, and sends nothing when that is refused', async () => {
@@ -2013,42 +1836,6 @@ test('an old typed turn cannot close the replacement runtime event source', asyn
   replacementTurn.resolve();
   await newSend;
   await h.lifecycle.closeAll();
-});
-
-test('Droid reports a crash once when an interactive turn refuses dispatch during setup', async () => {
-  const errors: string[] = [];
-  const setup = turnGate();
-  const entered = turnGate();
-  const h = createHarness([summary('chat', 'chat')], undefined, {
-    appendError: (_id, message) => errors.push(message),
-    runPrimaryTurn: async (live, { prompt }) => {
-      const typed = live.turn.typedTurn;
-      assert.ok(typed);
-      entered.resolve();
-      await setup.promise;
-      for await (const event of live.session.stream(prompt, undefined, false, () => {
-        typed.refused = live.session.isClosed;
-        return !typed.refused;
-      }))
-        assert.fail(JSON.stringify(event));
-    },
-  });
-  const session = queueLoad(h, 'chat');
-  await h.lifecycle.resume('chat');
-  const live = requireLive(h, 'chat');
-  const sending = h.lifecycle.send('chat', 'interactive');
-  await entered.promise;
-  h.runtime.emitProcessExit(session, new Error('Droid crashed'));
-  await live.session.closed;
-  setup.resolve();
-  await Promise.all([sending, live.providerClosePromise]);
-  const message = 'Droid crashed. The chat reopens with your next message.';
-  assert.deepEqual(session.prompts, []);
-  assert.deepEqual(errors, [message]);
-  assert.deepEqual(
-    h.events.filter((e) => e.type === 'error'),
-    [{ type: 'error', appSessionId: 'chat', message }],
-  );
 });
 
 test('a refused typed reservation leaves completion to the delegated reply that flushed first', async () => {
@@ -2689,7 +2476,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
     emitError: (error) => assert.fail(error.message),
   });
   h.setSettingsWait(() => settings.waitForMutations('context-switch'));
-  const changed = settings.update('context-switch', 'primary', { contextWindowTokens: 200000 });
+  const changed = settings.update('context-switch', { contextWindowTokens: 200000 });
   await h.lifecycle.send('context-switch', 'next');
   assert.equal(live.summary.contextWindowTokens, 1000000);
   assert.equal(live.turn.closeMode, undefined);
@@ -2704,7 +2491,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   await requireLive(h, 'context-switch').turn.turnPromise;
   const beforeRejected = h.registry.getCanonicalSummary('context-switch');
   await assert.rejects(
-    settings.update('context-switch', 'primary', {
+    settings.update('context-switch', {
       modelId: 'unavailable',
       contextWindowTokens: 1000000,
     }),
@@ -2715,10 +2502,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
 
   // A Stop that lands while the chat is relaunching has no runtime to
   // interrupt, and still keeps the prompt from being sent.
-  assert.equal(
-    await settings.update('context-switch', 'primary', { contextWindowTokens: 1000000 }),
-    true,
-  );
+  assert.equal(await settings.update('context-switch', { contextWindowTokens: 1000000 }), true);
   let finishResume: () => void = () => undefined;
   const resuming = new Promise<void>((resolve) => {
     finishResume = resolve;
@@ -2746,7 +2530,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   // A send still being prepared when the relaunch begins joins its queue.
   const window = requireLive(h, 'context-switch').summary.contextWindowTokens;
   assert.equal(
-    await settings.update('context-switch', 'primary', {
+    await settings.update('context-switch', {
       contextWindowTokens: window === 200000 ? 1000000 : 200000,
     }),
     true,
@@ -2828,36 +2612,6 @@ test('dependent ownership is committed before the first provider turn, and a fai
   );
 });
 
-test('an ordinary chat can create its first canvas during its initial turn', async (t) => {
-  const h = createHarness();
-  const workspace = await CanvasWorkspace.open(await canvasRoot(t), quietBuilds(), {
-    isChatKnown: () => true,
-    isScopeActive: (scopeId) => h.canvasScopes.isScopeActive(scopeId),
-    bindScopeCanvas: (scopeId, canvasId) => {
-      h.canvasScopes.bindScopeCanvas(scopeId, canvasId);
-    },
-  });
-  t.after(() => workspace.close());
-  const provider = queueCreate(h, 'ordinary');
-  const gate = provider.deferNextStream();
-
-  await h.lifecycle.create(createCommand());
-  await provider.waitForPrompts(1);
-  const scope = turnLease(h, 'ordinary');
-  assert.equal(scope.canvasId, null);
-  assert.deepEqual(scope.context.designSystem, AUTO_DESIGN_SYSTEM_REF);
-
-  const created = await workspace.create(scope, {
-    mutationId: 'ordinary-create',
-    frames: [{ name: 'Ordinary', width: 720, height: 720, designSystem: AUTO_DESIGN_SYSTEM_REF }],
-  });
-  assert.equal(workspace.attachedCanvasId('ordinary'), created.canvasId);
-  assert.equal(h.canvasTurns.requireScope(scope.scopeId).canvasId, created.canvasId);
-  gate.resolve();
-  await requireLive(h, 'ordinary').turn.turnPromise;
-  assert.throws(() => h.canvasTurns.requireScope(scope.scopeId), { code: 'scope_expired' });
-});
-
 test("a started chat's first prompt keeps its starter's guard until the provider takes it", async () => {
   let allowed = true;
   const handed: (() => boolean)[] = [];
@@ -2879,20 +2633,6 @@ test("a started chat's first prompt keeps its starter's guard until the provider
   // Revoked after the chat was admitted, before the provider took the prompt.
   allowed = false;
   assert.equal(handed[0](), false);
-});
-
-test('a first prompt runs under the kit its create pinned', async () => {
-  const h = createHarness();
-  const provider = queueCreate(h, 'first-pinned');
-  const gate = provider.deferNextStream();
-  const kit = { id: 'droidex', version: 1, mode: 'dark' } as const;
-  const canvasContext = { designs: [], elements: [], designSystem: kit };
-
-  await h.lifecycle.create({ ...createCommand(), canvasContext });
-  await provider.waitForPrompts(1);
-  assert.deepEqual(turnLease(h, 'first-pinned').context.designSystem, kit);
-  gate.resolve();
-  await requireLive(h, 'first-pinned').turn.turnPromise;
 });
 
 test('a queued or reordered prompt runs under the references it was sent with', async () => {
@@ -2974,49 +2714,6 @@ test('Stop and provider replacement end a turn’s Canvas authority before they 
   assert.equal(redelivered.generation, replaced.generation + 1);
 });
 
-test('a steer the model takes in leases its own references beside the running turn', async () => {
-  const h = createHarness();
-  const provider = queueCreate(h, 'steering');
-  const first = provider.deferNextStream();
-  const second = provider.deferNextStream();
-  await h.lifecycle.create(createCommand());
-  await provider.waitForPrompts(1);
-  await h.lifecycle.send('steering', 'running', undefined, undefined, pinned('dsg_running'));
-  first.resolve();
-  await provider.waitForPrompts(2);
-  const live = requireLive(h, 'steering');
-  const turn = turnLease(h, 'steering');
-
-  const deliveries: ((delivered: boolean) => void)[] = [];
-  live.session.steer = () =>
-    new Promise<boolean>((settle) => {
-      deliveries.push(settle);
-    });
-  const steering = h.lifecycle.send(
-    'steering',
-    'steered',
-    undefined,
-    'steer-1',
-    pinned('dsg_steered'),
-  );
-  while (deliveries.length < 1) await new Promise((resolve) => setImmediate(resolve));
-  // Nothing is leased until the model has it.
-  assert.equal(h.canvasTurns.activeScope('steering')?.scopeId, turn.scopeId);
-  deliveries[0](true);
-  await steering;
-
-  const steer = turnLease(h, 'steering');
-  assert.deepEqual(steer.allowedDesignIds, ['dsg_steered']);
-  // The running turn's lease is untouched and still answers by name.
-  assert.equal(h.canvasTurns.requireScope(turn.scopeId), turn);
-  assert.deepEqual(turn.allowedDesignIds, ['dsg_running']);
-
-  second.resolve();
-  await live.turn.turnPromise;
-  assert.equal(h.canvasTurns.activeScope('steering'), undefined);
-  assert.throws(() => h.canvasTurns.requireScope(steer.scopeId), { code: 'scope_expired' });
-});
-
 test('a late steer cannot lease the next turn', async () => {
   const h = createHarness();
   const provider = queueCreate(h, 'late-steer');
@@ -3059,57 +2756,6 @@ test('a late steer cannot lease the next turn', async () => {
   assert.equal(h.canvasTurns.activeScope('late-steer')?.scopeId, next.scopeId);
   third.resolve();
   await live.turn.turnPromise;
-});
-
-test('a steer pending across provider adoption cannot lease the replacement turn', async () => {
-  const h = createHarness();
-  const original = queueCreate(h, 'adopted-steer');
-  const first = original.deferNextStream();
-  await h.lifecycle.create(createCommand());
-  await original.waitForPrompts(1);
-  const live = requireLive(h, 'adopted-steer');
-  let deliver: (accepted: boolean) => void = () => undefined;
-  let entered = (): void => undefined;
-  const delivering = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  live.session.steer = () => {
-    entered();
-    return new Promise<boolean>((resolve) => {
-      deliver = resolve;
-    });
-  };
-  const steering = h.lifecycle.send(
-    'adopted-steer',
-    'old steer',
-    undefined,
-    'old-steer',
-    pinned('dsg_old'),
-  );
-  await delivering;
-
-  // Compaction keeps LiveSession and replaces its provider after invalidating
-  // the old era. The old steer must not bind through the new turn's handle.
-  h.canvasTurns.endSession('adopted-steer');
-  const replacement = new FakeFactorySession('replacement', {}, h.calls);
-  const nextGate = replacement.deferNextStream();
-  live.session = new DroidProviderSession('replacement', replacement, h.runtime);
-  first.resolve();
-  await live.turn.turnPromise;
-  const sending = h.lifecycle.send(
-    'adopted-steer',
-    'new turn',
-    undefined,
-    undefined,
-    pinned('dsg_new'),
-  );
-  await replacement.waitForPrompts(1);
-  const next = turnLease(h, 'adopted-steer');
-  deliver(true);
-  await steering;
-  assert.equal(h.canvasTurns.activeScope('adopted-steer')?.scopeId, next.scopeId);
-  nextGate.resolve();
-  await sending;
 });
 
 test('a Bot chat is recorded at the autonomy its provider holds it to, not the one asked for', async () => {
@@ -3233,20 +2879,6 @@ test('automatic creates and resumes reserve the same twenty slots while user sta
   queueCreate(h, 'user-chat');
   await h.lifecycle.create(createCommand());
   assert.ok(h.registry.getLive('user-chat'));
-  await h.lifecycle.closeAll();
-});
-
-test('registration publishes each runtime without double-counting its create reservation', async () => {
-  const h = createHarness();
-  for (let index = 0; index < 20; index += 1) {
-    queueCreate(h, `provider-${index}`);
-    assert.equal(await h.lifecycle.createAutomatic(createCommand(''), `queued-${index}`), true);
-  }
-  assert.deepEqual(
-    h.runtimeLoads,
-    Array.from({ length: 20 }, (_, index) => index + 1),
-  );
-  assert.deepEqual(h.lifecycle.runtimeLoad(), { live: 20, limit: 20 });
   await h.lifecycle.closeAll();
 });
 

@@ -27,32 +27,6 @@ test("DROIDEX's OpenCode chats never connect to the servers outside agents reach
   }
 });
 
-test('only OpenCode 1.x uses singular permission and agent keys', () => {
-  for (const version of [undefined, '2.5.1', '2.0.0', '1.18.30']) {
-    for (const policy of ['session', 'projectRescue'] as const) {
-      const env = openCodeEnvironment({}, policy, undefined, version);
-      const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
-      if (version !== '1.18.30') {
-        assert.ok(Array.isArray(config.permissions));
-        assert.equal(config.agents.build.disabled, false);
-        assert.equal(config.permission, undefined);
-        continue;
-      }
-      assert.equal(config.permissions, undefined);
-      assert.equal(config.agents, undefined);
-      assert.equal(config.agent.build.disable, false);
-      assert.equal(config.agent.plan.disable, false);
-      assert.deepEqual(config.agent.build.permission, config.permission);
-      assert.equal(config.permission.read['*.env'], 'ask');
-      assert.equal(config.permission.read['*.env.*'], 'ask');
-      if (policy === 'session')
-        for (const action of ['task', 'subagent', 'execute'])
-          assert.equal(config.permission[action], 'deny');
-      else assert.equal(config.permission['*'], 'deny');
-    }
-  }
-});
-
 test('v1 overrides disk grants for controlled and inherited actions at each scope', () => {
   const base = {
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
@@ -66,6 +40,10 @@ test('v1 overrides disk grants for controlled and inherited actions at each scop
     const fallback = policy === 'session' ? 'ask' : 'deny';
     assert.equal(permission.github_delete_file, fallback);
     assert.equal(agent.plan.permission.tracker, fallback);
+    if (policy !== 'projectLead') {
+      assert.equal(permission.read['*.env'], 'ask');
+      assert.equal(permission.read['*.env.*'], 'ask');
+    }
     for (const scope of [
       permission,
       agent.build.permission,

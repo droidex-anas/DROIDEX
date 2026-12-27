@@ -130,9 +130,11 @@ export function moveGrip(
     target.controls = target.controls.map((point, index, all) =>
       index === all.length - 1 ? moved(point) : point,
     );
-  const next = placed.at(grip.segment + 1);
-  if (next && kindOf(segments[grip.segment + 1]) === 'C')
-    next.controls = [moved(next.controls[0]), ...next.controls.slice(1)];
+  // A curve after a close starts from this anchor too, however far along it is.
+  placed.forEach((curve, index) => {
+    if (curve.from === grip.segment && kindOf(segments[index]) === 'C')
+      curve.controls = [moved(curve.controls[0]), ...curve.controls.slice(1)];
+  });
   return rewrite(segments, placed);
 }
 

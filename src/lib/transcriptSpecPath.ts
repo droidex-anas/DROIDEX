@@ -1,5 +1,5 @@
 import type { TranscriptEvent } from '@droidex/protocol';
-import type { TranscriptMutation } from './transcriptMutation';
+import { shiftIndexForInsertion, type TranscriptMutation } from './transcriptMutation';
 
 interface SpecPathProjection {
   conversationKey: string;
@@ -120,15 +120,6 @@ function prependedSpecProjection(
     eventIndex: useInserted ? inserted.eventIndex : shiftedPreviousIndex,
     path: useInserted ? inserted.path : previous.path,
   };
-}
-
-function shiftIndexForInsertion(
-  index: number | undefined,
-  insertionIndex: number,
-  insertedCount: number,
-): number | undefined {
-  if (index === undefined) return undefined;
-  return index >= insertionIndex ? index + insertedCount : index;
 }
 
 function latestSpecPath(

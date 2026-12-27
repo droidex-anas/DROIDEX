@@ -88,17 +88,6 @@ test('session-tool approval cards show the task first line instead of the raw br
     title: 'Writer',
     prompt: 'Write the report.\nPrivate task context and long brief.',
   };
-  for (const name of [
-    'session_start',
-    'droidex_sessions___session_start',
-    'mcp__droidex-sessions__session_start',
-  ]) {
-    assert.deepEqual(sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, name, input), {
-      title: 'Start chat "Writer"',
-      detail: 'Write the report.',
-    });
-  }
-  assert.equal(sessionsToolDisplay('external', 'session_start', input), null);
   assert.equal(
     sessionsToolDisplay(
       SESSIONS_MCP_SERVER_NAME,

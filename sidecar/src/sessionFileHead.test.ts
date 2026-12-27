@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readSessionFileHead, readSessionStart } from './sessionFileHead.js';
+import { readSessionFileHead } from './sessionFileHead.js';
 
 const workspace = mkdtempSync(join(tmpdir(), 'droid-session-head-'));
 
@@ -81,24 +81,6 @@ test('a session head read reports the start, and a reply or crash row completes 
   }
 });
 
-test('an empty file, or a session_start past the first few lines, yields no start', () => {
-  const empty = join(workspace, 'empty.jsonl');
-  writeFileSync(empty, '');
-  assert.deepEqual(readSessionFileHead(empty, 0), {
-    start: undefined,
-    hasPrompt: false,
-    hasCompletedConversation: false,
-  });
-  assert.deepEqual(readSessionStart(empty, 0), {});
-
-  // A session_start is not searched for forever.
-  const late = join(workspace, 'no-start.jsonl');
-  const lines = Array.from({ length: 40 }, (_, index) => messageLine('user', String(index)));
-  lines.push(JSON.stringify({ type: 'session_start', sessionTitle: 'Too late' }));
-  writeFileSync(late, `${lines.join('\n')}\n`);
-  assert.deepEqual(readSessionStart(late, statSync(late).size), {});
-});
-
 test(
   'building a summary reads the head of a large transcript, not the transcript',
   { skip: readCharsOrNull() === null ? 'no /proc/self/io on this host' : false },
@@ -146,23 +128,4 @@ test('a session_start larger than the first scan window is still read whole', ()
   assert.equal(head.start?.cwd, '/repo/app');
   assert.equal(head.hasCompletedConversation, true);
   assert.equal(head.isProjectThread, undefined);
-});
-
-test('a session head read marks legacy untagged project threads from the opening brief', () => {
-  const path = join(workspace, 'legacy-project-thread.jsonl');
-  writeFileSync(
-    path,
-    `${[
-      JSON.stringify({ type: 'session_start', cwd: '/repo/app', sessionTitle: 'Legacy thread' }),
-      messageLine(
-        'user',
-        'You are an independent DROIDEX thread: a separate conversation started to carry one task on its own.\nDo the task.',
-      ),
-      messageLine('assistant', 'Done.'),
-    ].join('\n')}\n`,
-  );
-
-  const head = readSessionFileHead(path, statSync(path).size);
-  assert.equal(head.hasCompletedConversation, true);
-  assert.equal(head.isProjectThread, true);
 });

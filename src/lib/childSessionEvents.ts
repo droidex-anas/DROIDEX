@@ -1,4 +1,4 @@
-import type { TranscriptEvent } from '@droidex/protocol';
+import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 
 export function isChildSessionTool(name?: string, args?: unknown): boolean {
   if (/\b(task|agent|subagent|delegate|workflow)\b/i.test(name ?? '')) return true;
@@ -57,8 +57,4 @@ export function mergeChildSessionSpawn(
       ...(description ? { description } : {}),
     },
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

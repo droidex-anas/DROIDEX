@@ -35,6 +35,14 @@ const GROUP_ORDER: MemoryImportCategory[] = [
   'codex-memory',
 ];
 
+function recommendedPaths(sources: readonly MemoryImportSource[]): Set<string> {
+  return new Set(
+    sources
+      .filter((item) => !item.alreadyImported && DEFAULT_SELECTED_CATEGORIES.has(item.category))
+      .map((item) => item.path),
+  );
+}
+
 export function MemoryImportDialog({
   defaultProvider,
   defaultModelId,
@@ -60,15 +68,7 @@ export function MemoryImportDialog({
       const response = await scanLibraryImportSources();
       setSources(response.sources);
       setMaxAgentBytes(response.maxAgentBytes);
-      setSelectedPaths(
-        new Set(
-          response.sources
-            .filter(
-              (item) => !item.alreadyImported && DEFAULT_SELECTED_CATEGORIES.has(item.category),
-            )
-            .map((item) => item.path),
-        ),
-      );
+      setSelectedPaths(recommendedPaths(response.sources));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not scan harness memory files.');
     } finally {
@@ -140,13 +140,7 @@ export function MemoryImportDialog({
   };
 
   const selectRecommended = () => {
-    setSelectedPaths(
-      new Set(
-        sources
-          .filter((item) => !item.alreadyImported && DEFAULT_SELECTED_CATEGORIES.has(item.category))
-          .map((item) => item.path),
-      ),
-    );
+    setSelectedPaths(recommendedPaths(sources));
   };
 
   const selectNone = () => {

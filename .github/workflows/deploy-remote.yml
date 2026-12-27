@@ -9,7 +9,14 @@ on:
     types: [completed]
   push:
     branches: [main]
-    paths: ['relay/**', 'packages/remote/**']
+    # A deploy drops every live connection, so files the relay never loads are left out.
+    paths:
+      - relay/**
+      - packages/remote/src/**
+      - '!**/*.md'
+      - '!packages/remote/src/application.ts'
+      - '!packages/remote/src/desktop.ts'
+      - '!packages/remote/src/tunnel.ts'
   workflow_dispatch:
     inputs:
       target:
@@ -35,19 +42,18 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
+      - name: Check credentials
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: |
+          echo '::error::The relay was not deployed. Set CLOUDFLARE_API_TOKEN in the remote-production environment.'
+          exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npm run relay:typecheck
       - run: node tools/run-tests.mjs tools/remote-relay.test.ts tools/relay-profile.test.ts
-      - name: Deploy
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo '::warning::Set CLOUDFLARE_API_TOKEN in the remote-production environment to deploy the relay.'
-            exit 0
-          fi
-          npm run relay:deploy
+      - run: npm run relay:deploy
 
   client:
     name: Browser client
@@ -65,16 +71,15 @@ jobs:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
+      - name: Check credentials
+        if: env.VERCEL_TOKEN == '' || env.VERCEL_ORG_ID == '' || env.VERCEL_PROJECT_ID == ''
+        run: |
+          echo '::error::The browser client was not deployed. Set VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID in the remote-production environment.'
+          exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npm run remote:build
-      - name: Deploy
-        run: |
-          if [ -z "$VERCEL_TOKEN" ]; then
-            echo '::warning::Set VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID in the remote-production environment to deploy the browser client.'
-            exit 0
-          fi
-          npm run remote:deploy -- --yes
+      - run: npm run remote:deploy -- --yes

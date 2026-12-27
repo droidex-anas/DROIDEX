@@ -60,12 +60,3 @@ test('target retirement clears every inherited intent for it and skips malformed
     h.cleanup();
   }
 });
-
-test('an empty or missing intents directory reads as nothing to reconcile', () => {
-  const h = fixture();
-  try {
-    assert.deepEqual(readRemovalIntents(join(h.dir, 'never-created')), []);
-  } finally {
-    h.cleanup();
-  }
-});

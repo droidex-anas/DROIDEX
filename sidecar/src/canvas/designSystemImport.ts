@@ -7,15 +7,18 @@
 
 import valueParser from 'postcss-value-parser';
 import { buildDocument, CONTRACT_TOKEN_NAMES, type DocumentPart } from './buildDocument.js';
+import { MAX_BUILD_DIAGNOSTICS, truncateDiagnosticText } from './canvasDiagnostics.js';
 import { kitPrimitives } from './designSystemBrief.js';
-import type {
-  DesignSystemSource,
-  DesignSystemProvenance,
-  CanvasDiagnostic,
+import {
+  type DesignSystemSource,
+  type DesignSystemProvenance,
+  type CanvasDiagnostic,
+  DOCUMENT_LIMITS,
 } from '@droidex/protocol';
 import { DESIGN_SYSTEM_LIMITS, designSystemSchema, type DesignSystem } from './designSystems.js';
 
-import { DOCUMENT_LIMITS, kitModes, tokenValueSchema } from './designSystemDocument.js';
+import { tokenValueSchema } from '@droidex/protocol/wire';
+import { kitModes } from './designSystemDocument.js';
 import {
   LICENSED_FONTS,
   PRIMITIVE_EXAMPLES,
@@ -60,7 +63,6 @@ export interface ImportSource {
 /** The tokens Button, Input, Card, Badge, Tabs and Dialog read, with the starter's values. */
 const CONTRACT = STARTER_TOKENS;
 const MODES: readonly Mode[] = ['light', 'dark'];
-const MAX_DIAGNOSTICS = 64;
 // Messages can quote pasted names; the renderer drops a reply with an overlong one.
 const MAX_MESSAGE_LENGTH = 300;
 const UNDEFINED_REFERENCE = 'It refers to a token this source does not define.';
@@ -280,13 +282,10 @@ function failed(diagnostics: CanvasDiagnostic[]): Refused {
 }
 
 function bounded(diagnostics: CanvasDiagnostic[]): CanvasDiagnostic[] {
-  return diagnostics
-    .slice(0, MAX_DIAGNOSTICS)
-    .map((diagnostic) =>
-      diagnostic.message.length <= MAX_MESSAGE_LENGTH
-        ? diagnostic
-        : { ...diagnostic, message: `${diagnostic.message.slice(0, MAX_MESSAGE_LENGTH)}…` },
-    );
+  return diagnostics.slice(0, MAX_BUILD_DIAGNOSTICS).map((diagnostic) => ({
+    ...diagnostic,
+    message: truncateDiagnosticText(diagnostic.message, MAX_MESSAGE_LENGTH),
+  }));
 }
 
 function mapOntoContract(

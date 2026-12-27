@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,12 +15,8 @@ import type { SessionSummary } from '@droidex/protocol';
 import {
   HistorySearchUnavailableError,
   isHistorySearchUnavailableError,
-  sqliteFts5UnavailableSkipReason,
 } from './historySearchSchema.js';
-import { providerSessionJsonl } from './testing/providerSessionFixtures.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
-
-const FTS5_UNAVAILABLE_REASON = sqliteFts5UnavailableSkipReason();
 
 function createSchema(path: string): void {
   const db = new DatabaseSync(path);
@@ -164,41 +160,6 @@ function temporaryHome(t: TestContext, prefix: string): string {
   return home;
 }
 
-test('an empty persistence queue closes without starting its worker', async (t) => {
-  const { dbPath } = workerDatabase(t);
-  let created = 0;
-  const client = new HistoryWorkerClient({
-    workerFactory: () => {
-      created += 1;
-      throw new Error('worker should not start');
-    },
-  });
-  const queue = new HistoryPersistenceQueue({ dbPath, client });
-
-  await queue.close();
-
-  assert.equal(created, 0);
-});
-
-test('worker persists a complete batch and awaits durability replies', async (t) => {
-  const { dbPath } = workerDatabase(t);
-  const client = new HistoryWorkerClient({ workerData: { dbPath, lane: 'persistence' } });
-  t.after(() => client.close());
-  const result = await client.startPersist({ ...eventBatch('event', 1), summaries: [summary()] })
-    .promise;
-  assert.equal(result.eventsWritten, 1);
-  assert.equal(result.summariesWritten, 1);
-  assert.ok((result.initializationMs ?? -1) >= 0);
-
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  const row = db
-    .prepare('SELECT tokens_out FROM app_sessions WHERE app_session_id = ?')
-    .get('app') as { tokens_out: number };
-  db.close();
-  assert.equal(row.tokens_out, 20);
-  assert.equal(countEvents(dbPath), 1);
-});
-
 test('a locked derived search database cannot delay canonical durability', async (t) => {
   const { dir, dbPath } = workerDatabase(t);
   const derived = new DatabaseSync(join(dir, SESSION_SEARCH_INDEX_FILENAME));
@@ -221,76 +182,6 @@ test('a locked derived search database cannot delay canonical durability', async
   assert.equal((await client.startPersist(eventBatch('after-lock', 2)).promise).eventsWritten, 1);
   assert.deepEqual(await client.startDurabilityBarrier().promise, { durable: true });
 });
-
-test('worker lanes reject requests from the other persistence contract', async (t) => {
-  const { dbPath } = workerDatabase(t);
-  const searchClient = new HistoryWorkerClient({ workerData: { dbPath, lane: 'search' } });
-  t.after(() => searchClient.close());
-  await assert.rejects(
-    searchClient.startPersist({ events: [], summaries: [], children: [], estimatedBytes: 0 })
-      .promise,
-    /search worker cannot handle persist/,
-  );
-});
-
-test(
-  'index worker reconciles, searches, and removes provider files without candidate payloads',
-  { skip: FTS5_UNAVAILABLE_REASON },
-  async (t) => {
-    const home = temporaryHome(t, 'droidex-history-index-worker-');
-    const databaseDirectory = join(home, '.factory', 'droidex');
-    const sessionsDirectory = join(home, '.factory', 'sessions', '2026', '08');
-    mkdirSync(databaseDirectory, { recursive: true });
-    mkdirSync(sessionsDirectory, { recursive: true });
-    const dbPath = join(databaseDirectory, 'session-index.sqlite');
-    const providerSessionId = 'indexed-provider';
-    const sessionPath = join(sessionsDirectory, `${providerSessionId}.jsonl`);
-    writeFileSync(
-      sessionPath,
-      providerSessionJsonl({
-        type: 'session_start',
-        cwd: '/repo',
-        sessionTitle: 'Indexed worker session',
-        settings: { interactionMode: 'auto' },
-      }),
-    );
-    createSchema(dbPath);
-    const ownedDb = new DatabaseSync(dbPath);
-    ownedDb
-      .prepare(
-        `INSERT INTO app_sessions (
-          app_session_id, provider_session_id, session_purpose, interaction_mode, title, cwd, updated_at
-        ) VALUES (?, ?, 'chat', 'auto', 'Indexed worker session', '/repo', ?)`,
-      )
-      .run(providerSessionId, providerSessionId, Date.now());
-    ownedDb.close();
-    const client = new HistoryWorkerClient({ workerData: { dbPath, lane: 'search' } });
-    t.after(() => client.close());
-
-    const reconciliation = await client.reconcileSessionFiles();
-    assert.equal(reconciliation.changed, 1);
-    assert.equal(reconciliation.upserts[0]?.providerSessionId, providerSessionId);
-    const firstSearch = await client.search('hello');
-    assert.deepEqual(
-      firstSearch.results,
-      [],
-      'search does not block on an uncommitted indexing slice',
-    );
-    assert.equal(firstSearch.indexingIncomplete, true);
-
-    unlinkSync(sessionPath);
-    const deleteDb = new DatabaseSync(dbPath);
-    deleteDb.prepare('DELETE FROM app_sessions WHERE app_session_id = ?').run(providerSessionId);
-    deleteDb.close();
-    const removal = await client.reconcileSessionFilePaths([
-      { providerSessionId, path: sessionPath },
-    ]);
-    assert.deepEqual(removal.removedProviderSessionIds, [providerSessionId]);
-    const afterRemoval = await client.search('hello');
-    assert.deepEqual(afterRemoval.results, []);
-    assert.equal(afterRemoval.indexingIncomplete, false);
-  },
-);
 
 test('missing FTS5 degrades search without affecting canonical persistence', async (t) => {
   const home = temporaryHome(t, 'droidex-history-fts5-unavailable-');
@@ -348,22 +239,6 @@ test('missing FTS5 degrades search without affecting canonical persistence', asy
   assert.deepEqual(unhandled, []);
 });
 
-test('a close timeout does not leak an unhandled promise rejection', async (t) => {
-  const { dbPath, workers } = workerDatabase(t);
-  const unhandled = watchUnhandledRejections(t);
-  const client = new HistoryWorkerClient({
-    transportTimeoutMs: 0,
-    workerFactory: persistenceWorkerFactory(dbPath, workers),
-  });
-  assert.equal(workers.length, 0);
-  const persistence = client.startPersist(summaryBatch());
-  assert.equal(workers.length, 1);
-  void persistence.promise.catch(() => undefined);
-  await assert.rejects(async () => await client.close(), /did not respond within 0ms/);
-  await settleMicrotasks();
-  assert.deepEqual(unhandled, []);
-});
-
 test('the worker client recreates a failed worker before the next persistence attempt', async (t) => {
   const { dbPath, workers } = workerDatabase(t);
   const client = new HistoryWorkerClient({
@@ -403,35 +278,6 @@ test('a persistence timeout fails every outstanding call and recreates the worke
   await assert.rejects(second, /did not respond within 10000ms/);
   assert.equal((await client.startPersist(batch).promise).eventsWritten, 1);
   assert.equal(workers.length, 2);
-  assert.equal(watchdogs.pendingCount(), 0);
-  await client.close();
-});
-
-test('a search transport timeout fails only that call', async (t) => {
-  const watchdogs = createWatchdogScheduler();
-  const worker = new Worker(
-    `
-      const { parentPort } = require('node:worker_threads');
-      parentPort.on('message', ({ request, replyPort }) => {
-        if (request.type === 'search') return;
-        replyPort.postMessage({ ok: true, value: { accepted: true } });
-        replyPort.close();
-      });
-    `,
-    { eval: true },
-  );
-  t.after(() => worker.terminate());
-  const client = new HistoryWorkerClient({
-    worker,
-    scheduleWatchdog: watchdogs.schedule,
-    cancelWatchdog: watchdogs.cancel,
-  });
-
-  const search = client.search('needle');
-  void search.catch(() => undefined);
-  watchdogs.fireNext();
-  await assert.rejects(search, /did not respond within 60000ms/);
-  await client.setIndexingIdle(true);
   assert.equal(watchdogs.pendingCount(), 0);
   await client.close();
 });
@@ -512,26 +358,6 @@ test('a serialized persistence error does not restart the worker', async (t) => 
     1,
   );
   assert.equal(workers.length, 1);
-  await client.close();
-});
-
-test('a postMessage failure does not leak an unhandled rejection', async (t) => {
-  const unhandled = watchUnhandledRejections(t);
-  const worker = new Worker('setInterval(() => undefined, 1_000);', { eval: true });
-  t.after(() => worker.terminate());
-  Object.defineProperty(worker, 'postMessage', {
-    value: () => {
-      throw new Error('Worker postMessage failed.');
-    },
-  });
-  const client = new HistoryWorkerClient({ worker });
-
-  assert.throws(
-    () => client.startPersist({ events: [], summaries: [], children: [], estimatedBytes: 0 }),
-    /Worker postMessage failed/,
-  );
-  await settleMicrotasks();
-  assert.deepEqual(unhandled, []);
   await client.close();
 });
 

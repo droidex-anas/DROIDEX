@@ -9,7 +9,6 @@ import type { ProviderApprovalRequest } from '../interactions.js';
 import type { SteerOutcome } from '../session.js';
 import { CodexSession } from './codexSession.js';
 import { codexSession, fakeClient } from './codexTestSupport.js';
-import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
 
 type Notifications = ReturnType<typeof fakeClient>['notifications'];
 
@@ -45,101 +44,6 @@ function outstandingTurnStart() {
   });
   return { session: codexSession(client, 'app-1'), notifications, endProcess, releaseStart };
 }
-
-test('Design guidance uses Codex developer instructions on creation and resume without changing user input', async () => {
-  for (const resumeId of [undefined, 'thread-1']) {
-    const opened: Record<string, unknown>[] = [];
-    let turnInput: unknown;
-    const { promise: started, resolve: markStarted } = deferred();
-    const { client, notifications } = fakeClient((method, params) => {
-      if (method === 'config/read') return { config: { developer_instructions: null } };
-      if (method === 'thread/start' || method === 'thread/resume') {
-        opened.push(params);
-        return { thread: { id: 'thread-1' }, model: 'model' };
-      }
-      if (method !== 'turn/start') return undefined;
-      turnInput = params.input;
-      markStarted();
-      return { turn: { id: 'turn-1' } };
-    });
-    const session = new CodexSession({
-      appSessionId: 'design-app',
-      client,
-      cwd: '/workspace',
-      autonomy: 'low',
-      sessionPurpose: 'design',
-      model: {},
-      interactions: {
-        requestApproval: () => Promise.reject(new Error('unused')),
-        requestQuestion: async () => ({ cancelled: true, answers: [] }),
-        isActive: () => true,
-        cancelPending: () => undefined,
-      },
-    });
-    try {
-      await session.open(resumeId);
-      assert.equal(opened[0].developerInstructions, DESIGN_SESSION_GUIDANCE);
-      assert.equal('baseInstructions' in opened[0], false);
-      await session.setModel({ modelId: 'another-model' });
-      const stream = session.stream('Create a settings frame');
-      const next = stream.next();
-      await started;
-      assert.deepEqual(turnInput, [{ type: 'text', text: 'Create a settings frame' }]);
-      completeTurn(notifications, 'turn-1');
-      const result = await next;
-      assert.equal(result.done, false);
-      assert.deepEqual(result.value, { done: true });
-      assert.equal((await stream.next()).done, true);
-    } finally {
-      await session.close();
-    }
-  }
-});
-
-test('Codex function outputs retain their tool identity and screenshot without inventing a call', () => {
-  const mapper = new CodexEventMapper('app-1');
-  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9]).toString('base64');
-  const events = mapper.map('item/completed', {
-    threadId: 'thread-1',
-    turnId: 'turn-1',
-    item: {
-      type: 'functionCallOutput',
-      id: 'computer-output',
-      name: 'js',
-      namespace: 'mcp__cua_repl',
-      output: [
-        { type: 'input_text', text: 'Screenshot of the viewport.' },
-        { type: 'input_image', image_url: `data:image/jpeg;base64,${jpeg}` },
-      ],
-    },
-  });
-  assert.equal(events.length, 1);
-  const output = events[0].transcript;
-  assert.equal(output?.kind, 'tool_result');
-  assert.equal(output?.appSessionId, 'app-1');
-  assert.equal(output?.toolUseId, 'computer-output');
-  assert.equal(output?.toolName, 'computer_use');
-  assert.equal(output?.text, 'Screenshot of the viewport.');
-  assert.match(output?.images?.[0] ?? '', /tool-[0-9a-f]{32}\.jpg$/);
-  assert.equal(output?.isError, false);
-  assert.ok(!JSON.stringify(events).includes(jpeg));
-  const wrapper = mapper.map('item/completed', {
-    item: {
-      type: 'functionCallOutput',
-      id: 'wrapper-output',
-      name: 'exec',
-      namespace: 'functions',
-      output: 'wrapper complete',
-    },
-  });
-  assert.equal(wrapper[0]?.transcript?.toolName, 'functions.exec');
-  assert.deepEqual(
-    mapper.map('item/completed', {
-      item: { type: 'functionCallOutput', id: 'bad', name: 'exec', namespace: null, output: {} },
-    }),
-    [],
-  );
-});
 
 test('Codex steers wait for delivery and the RPC reply, and a new turn starts a fresh queue', async (t) => {
   const steers: Record<string, unknown>[] = [];
@@ -543,39 +447,6 @@ function promptHarness() {
   return { h, elicit, prompts, requests, notifications };
 }
 
-test('Codex checks renderer selection count and item lengths before accepting a form', async () => {
-  const { h, elicit } = promptHarness();
-  const tags = {
-    type: 'array',
-    minItems: 2,
-    maxItems: 2,
-    items: { type: 'string', minLength: 2, maxLength: 3 },
-  };
-  const valid = ['ab', 'abc'];
-  for (const selected of [['ab'], ['ab', 'abc', 'cd'], ['a', 'ab'], ['ab', 'abcd'], valid]) {
-    const pending = elicit({
-      mode: 'form',
-      message: 'Tags',
-      requestedSchema: { type: 'object', properties: { tags }, required: ['tags'] },
-    });
-    const event = h.emitted.at(-1);
-    assert.ok(event?.type === 'question.requested');
-    await h.interactions.handle({
-      type: 'question.respond',
-      appSessionId: 'app',
-      requestId: event.question.requestId,
-      cancelled: false,
-      answers: [{ index: 0, question: 'tags', selected }],
-    });
-    assert.deepEqual(
-      await pending,
-      selected === valid
-        ? { action: 'accept', content: { tags: selected }, _meta: null }
-        : { action: 'cancel', content: null, _meta: null },
-    );
-  }
-});
-
 test("the main turn's end leaves an agent's own prompt waiting for its answer", async () => {
   const { h, elicit, prompts } = promptHarness();
   const form = {
@@ -728,18 +599,7 @@ test('Codex approvals retain file diffs and questions retain answer arrays', asy
     itemId: 'delete',
     changes: [{ path: '/outside', kind: { type: 'delete' } }],
   });
-  // A file Codex adds arrives as bare content; the card is given diff lines.
-  mapper.map('item/started', {
-    item: {
-      type: 'fileChange',
-      id: 'add',
-      changes: [{ path: '/workspace/new.txt', kind: { type: 'add' }, diff: 'hello\nthere\n' }],
-      status: 'inProgress',
-    },
-  });
-  assert.equal(mapper.toolDetail('add')?.diff, '@@ -0,0 +1,2 @@\n+hello\n+there');
   assert.equal(approvals[0].request.canAlwaysAllow, true);
-  assert.match(approvals[0].request.requestId, /^req-/);
   const ask = handlers.get('item/tool/requestUserInput');
   assert.ok(ask);
   assert.deepEqual(

@@ -77,7 +77,9 @@ export default function PhoneNavDrawer({
     const opener = document.activeElement;
     openingFocusTarget(panel).focus({ preventScroll: true });
     return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      const active = document.activeElement;
+      const lost = active === null || active === document.body || panel.contains(active);
+      if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [open]);
 
@@ -193,7 +195,9 @@ export default function PhoneNavDrawer({
           }}
           onDragEnd={handleDragEnd}
           onKeyDown={(event) => {
-            wrapTabFocus(event, panelRef.current);
+            const panel = panelRef.current;
+            const fromPanel = event.target instanceof Node && panel?.contains(event.target);
+            if (!event.defaultPrevented && fromPanel) wrapTabFocus(event, panel);
           }}
           style={DRAWER_TONE}
           className="flex h-full flex-col pb-safe pl-safe pt-safe shadow-lg outline-none"

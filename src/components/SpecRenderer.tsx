@@ -5,76 +5,40 @@ import { svgImageAlternative, svgImageSrc } from '../lib/svgMarkup';
 import { Diagram } from '@droidex/icons';
 import { EASE_SMOOTH_OUT } from '../lib/motion';
 
-type Segment =
-  | { type: 'text'; content: string }
-  | { type: 'svg'; content: string; source: 'code' | 'inline' };
+interface Segment {
+  type: 'text' | 'svg';
+  content: string;
+}
 
 // Arrival motion (docs/design-system/feel.md): 200ms smooth-out, staggered
 // 30ms per card, rising 8px.
 
+// A drawn fence, any other code, or an <svg> written straight into the text.
+// Code matches before the <svg> inside it, so what a fence or a code span
+// quotes stays code.
+const DRAWING_OR_CODE =
+  /```(svg|mermaid)\n([\s\S]*?)```|(`{3,}|~{3,})[\s\S]*?\3|`[^`\n]+`|<svg\b(?:(?!```)[\s\S])*?<\/svg>/g;
+
 function parseSpecSegments(markdown: string): Segment[] {
   const segments: Segment[] = [];
-  const matches: {
-    start: number;
-    end: number;
-    content: string;
-    kind: 'svg' | 'mermaid' | 'inline';
-  }[] = [];
-
-  // Pattern 1: fenced code blocks ```svg or ```mermaid
-  const codeRegex = /```(?:svg|mermaid)\n([\s\S]*?)```/g;
-  let m: RegExpExecArray | null;
-  while ((m = codeRegex.exec(markdown)) !== null) {
-    const isMermaid = markdown.slice(m.index, m.index + 12).includes('mermaid');
-    matches.push({
-      start: m.index,
-      end: m.index + m[0].length,
-      content: m[1].trim(),
-      kind: isMermaid ? 'mermaid' : 'svg',
-    });
-  }
-
-  // Pattern 2: inline <svg>...</svg> (skip overlaps with code blocks)
-  const inlineRegex = /(<svg\b[\s\S]*?<\/svg>)/g;
-  while ((m = inlineRegex.exec(markdown)) !== null) {
-    const match = m;
-    const overlaps = matches.some(
-      (cb) => match.index < cb.end && match.index + match[0].length > cb.start,
-    );
-    if (!overlaps) {
-      matches.push({
-        start: match.index,
-        end: match.index + match[0].length,
-        content: match[0],
-        kind: 'inline',
-      });
-    }
-  }
-
-  matches.sort((a, b) => a.start - b.start);
-
   let last = 0;
-  for (const match of matches) {
-    if (match.start > last) {
-      segments.push({ type: 'text', content: markdown.slice(last, match.start) });
+  for (const match of markdown.matchAll(DRAWING_OR_CODE)) {
+    const [whole, fence, fenced] = match;
+    if (!fence && !whole.startsWith('<svg')) continue;
+    if (match.index > last) {
+      segments.push({ type: 'text', content: markdown.slice(last, match.index) });
     }
-    if (match.kind === 'mermaid') {
-      // Render mermaid as a styled code block until mermaid.js is added
-      segments.push({ type: 'text', content: '```mermaid\n' + match.content + '\n```' });
-    } else {
-      segments.push({
-        type: 'svg',
-        content: match.content,
-        source: match.kind === 'inline' ? 'inline' : 'code',
-      });
-    }
-    last = match.end;
+    const content = fence ? fenced.trim() : whole;
+    segments.push(
+      // Markdown draws a Mermaid fence itself; on its own it is spaced as a drawing.
+      fence === 'mermaid'
+        ? { type: 'text', content: '```mermaid\n' + content + '\n```' }
+        : { type: 'svg', content },
+    );
+    last = match.index + whole.length;
   }
-  if (last < markdown.length) {
+  if (last < markdown.length || segments.length === 0) {
     segments.push({ type: 'text', content: markdown.slice(last) });
-  }
-  if (segments.length === 0) {
-    segments.push({ type: 'text', content: markdown });
   }
   return segments;
 }

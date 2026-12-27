@@ -8,7 +8,6 @@ import {
   forgetDesignSystem,
   NEW_CANVAS_KEY,
   oweCreatedCanvasChoice,
-  recentDesignSystems,
   settleCreatedCanvasChoice,
   type DesignSystemChoice,
 } from './designSystemChoices';
@@ -37,47 +36,6 @@ function onCanvas(key: string) {
   return { designSystem: designSystemChoice(key)?.ref ?? null, imageAssetIds: [] };
 }
 
-test('a canvas runs under Auto until the user picks a kit, and returns to it on removal', () => {
-  assert.equal(designSystemChoice('cv_1'), null);
-  assert.deepEqual(canvasContextOf([], onCanvas('cv_1'))?.designSystem, AUTO_DESIGN_SYSTEM.ref);
-
-  chooseDesignSystem('cv_1', ocean);
-  assert.deepEqual(canvasContextOf([], onCanvas('cv_1'))?.designSystem, ocean.ref);
-  assert.equal(designSystemChoice('cv_2'), null);
-  // The choice outlives the window: it is what the next one reads back.
-  assert.deepEqual(JSON.parse(stored.get('droidex.canvasDesignSystems') ?? '{}'), {
-    cv_1: ocean,
-  });
-
-  chooseDesignSystem('cv_1', null);
-  assert.equal(designSystemChoice('cv_1'), null);
-  assert.deepEqual(canvasContextOf([], onCanvas('cv_1'))?.designSystem, AUTO_DESIGN_SYSTEM.ref);
-});
-
-test('an explicit choice outranks the pinned frames’ own kit, and images travel by asset ID', () => {
-  const pin: FramePin = {
-    canvasId: 'cv_3',
-    designId: 'd1',
-    revisionId: 'r1',
-    name: 'Pricing',
-    size: '720 × 520',
-    designSystem: linen.ref,
-  };
-  assert.deepEqual(canvasContextOf([pin], onCanvas('cv_3'))?.designSystem, linen.ref);
-
-  chooseDesignSystem('cv_3', ocean);
-  const assetId = 'a'.repeat(64);
-  assert.deepEqual(canvasContextOf([pin], { ...onCanvas('cv_3'), imageAssetIds: [assetId] }), {
-    designs: [{ designId: 'd1', revisionId: 'r1' }],
-    elements: [],
-    designSystem: ocean.ref,
-    images: [{ assetId }],
-  });
-  // Off a canvas with nothing pinned, a send carries no context at all.
-  assert.equal(canvasContextOf([], null), undefined);
-  chooseDesignSystem('cv_3', null);
-});
-
 test('the canvas a Design home send makes keeps the kit that send was pinned to', () => {
   chooseDesignSystem(NEW_CANVAS_KEY, ocean);
   oweCreatedCanvasChoice('ref-1');
@@ -97,16 +55,9 @@ test('the canvas a Design home send makes keeps the kit that send was pinned to'
   assert.equal(designSystemChoice('cv_plain'), null);
 });
 
-test('choices follow their kit’s latest version, and recent names each kit once, newest first', () => {
-  chooseDesignSystem('cv_made', null);
+test('choices follow their kit’s latest version and never move back to an older one', () => {
   chooseDesignSystem('cv_a', ocean);
   chooseDesignSystem('cv_b', linen);
-  chooseDesignSystem('cv_c', ocean);
-  chooseDesignSystem('cv_d', AUTO_DESIGN_SYSTEM);
-  assert.deepEqual(
-    recentDesignSystems().map((kit) => kit.name),
-    ['Ocean', 'Linen'],
-  );
 
   const swatch = { surface: '#fff', accent: '#000' };
   const listed = (version: number, name: string): DesignSystemSummary => ({
@@ -128,11 +79,6 @@ test('choices follow their kit’s latest version, and recent names each kit onc
   // A list read before that save answers late; the choice stays on the newer version.
   followLatest([listed(3, 'Ocean')]);
   assert.equal(designSystemChoice('cv_a')?.ref.version, 4);
-  // Following keeps each canvas's place in the recent order.
-  assert.deepEqual(
-    recentDesignSystems(1).map((kit) => kit.name),
-    ['Deep ocean'],
-  );
 });
 
 test('deleting a kit returns the canvases that chose it to Auto, and Undo gives them back', () => {

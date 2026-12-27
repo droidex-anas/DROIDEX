@@ -152,8 +152,7 @@ export function ActivityRowActions({
         </Fragment>
       );
     case 'plan':
-      // A mission waiting by phase alone is approved in Mission Control.
-      if (permission?.kind !== 'spec' && permission?.kind !== 'mission_plan') return open;
+      if (permission?.kind !== 'spec') return open;
       return (
         <Fragment key={permission.requestId}>
           <Button size="sm" className={filled} onClick={approvePlan}>

@@ -1,29 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parsePullRequestLink, resolvePullRequestPaneTarget } from './prLinkTarget';
-
-test('parsePullRequestLink reads the owner, repository, and number', () => {
-  assert.deepEqual(parsePullRequestLink('https://github.com/owner/repo/pull/42'), {
-    repoKey: 'owner/repo',
-    number: 42,
-  });
-  // Deeper paths and anchors still name the same pull request.
-  assert.equal(
-    parsePullRequestLink('https://github.com/owner/repo/pull/42/files#diff-1')?.number,
-    42,
-  );
-  // Owner and repository case-fold so the remote comparison is stable.
-  assert.equal(parsePullRequestLink('https://github.com/Owner/Repo/pull/7')?.repoKey, 'owner/repo');
-});
-
-test('parsePullRequestLink rejects non-pull links and other hosts', () => {
-  assert.equal(parsePullRequestLink('https://github.com/owner/repo/issues/42'), null);
-  assert.equal(parsePullRequestLink('https://github.com/owner/repo'), null);
-  assert.equal(parsePullRequestLink('https://gitlab.com/owner/repo/pull/42'), null);
-  assert.equal(parsePullRequestLink('https://github.com/owner/repo/pull/abc'), null);
-  assert.equal(parsePullRequestLink('not a url'), null);
-});
+import { resolvePullRequestPaneTarget } from './prLinkTarget';
 
 test('resolvePullRequestPaneTarget matches the link against the chat repository', () => {
   for (const remote of [

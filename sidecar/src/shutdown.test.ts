@@ -9,7 +9,8 @@ import type { ServerEvent } from '@droidex/protocol';
 import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown.js';
 import { canvasCommandHandler } from './testing/canvasBridgeSupport.js';
 import { board, CompilerFleet, fakeDeadlines, storage } from './testing/canvasBuildSupport.js';
-import { deferred, observedFileSystem } from './testing/canvasStorageSupport.js';
+import { observedFileSystem } from './testing/canvasStorageSupport.js';
+import { deferred } from './testing/deferred.js';
 
 test('sidecar shutdown attempts every stage and reports the first failure', async () => {
   const calls: string[] = [];

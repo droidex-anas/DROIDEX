@@ -58,10 +58,7 @@ export type DetachedFocus =
       content: FilePreviewPayload | null;
     };
 
-export function exhaustedReviewFocus(
-  change: FileChange | null | undefined,
-  path: string,
-): DetachedFocus {
+function exhaustedReviewFocus(change: FileChange | null | undefined, path: string): DetachedFocus {
   return change ? { kind: 'change', change } : { kind: 'preview', path, content: null };
 }
 

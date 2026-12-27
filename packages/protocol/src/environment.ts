@@ -100,12 +100,6 @@ export interface FactoryDefaultSettings {
   interactionMode?: SessionInteractionMode;
   specModelId?: string;
   specReasoningEffort?: ReasoningEffort;
-  missionOrchestratorModelId?: string;
-  missionOrchestratorReasoningEffort?: ReasoningEffort;
-  workerModelId?: string;
-  workerReasoningEffort?: ReasoningEffort;
-  validatorModelId?: string;
-  validatorReasoningEffort?: ReasoningEffort;
 }
 
 export type InstallChannel = 'script' | 'brew' | 'npm';

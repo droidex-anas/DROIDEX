@@ -10,6 +10,7 @@ import { postedProjectUpdates } from '../../lib/tools';
 import { startsTurn } from '../../components/chatFeed';
 import { classifyEvent } from '../../lib/transcript';
 import { searchLibraryArtifacts } from '../library/libraryClient';
+import { argsOf } from './leadConversation';
 import { leadAgent } from './projectNames';
 
 const LIBRARY_CHANGE_COALESCE_MS = 180;
@@ -115,11 +116,10 @@ export function outputsByReply(
     const title = task?.title.toLowerCase();
     const after = shown.filter((reply) => reply.ts >= artifact.createdAt);
     const reply =
-      after.find(({ text }) => names.some((name) => text.toLowerCase().includes(name))) ??
+      after.find(({ text }) => names.some((name) => text.includes(name))) ??
       after.find(
         (entry) =>
-          task !== undefined &&
-          (entry.about(task.id) || (title && entry.text.toLowerCase().includes(title))),
+          task !== undefined && (entry.about(task.id) || (title && entry.text.includes(title))),
       ) ??
       after.find((entry) => entry.sumsUp);
     if (reply) found.set(reply.id, [...(found.get(reply.id) ?? []), artifact]);
@@ -131,6 +131,7 @@ interface ShownReply {
   /** The event the chat shows the reply on. */
   id: string;
   ts: number;
+  /** In lower case, as the names looked for in it are. */
   text: string;
   about: (task: string) => boolean;
   /** It sums up the Project or points to the Library. */
@@ -163,27 +164,27 @@ function shownReplies(events: readonly TranscriptEvent[], live: boolean): ShownR
 }
 
 function updateReply(call: TranscriptEvent): ShownReply {
-  const args: Record<string, unknown> =
-    call.toolArgs && typeof call.toolArgs === 'object' ? { ...call.toolArgs } : {};
-  const text = typeof args.text === 'string' ? args.text : '';
+  const args = argsOf(call);
+  const text = typeof args.text === 'string' ? args.text.toLowerCase() : '';
   const task = typeof args.task === 'string' ? args.task : undefined;
   return {
     id: call.id,
     ts: call.ts,
     text,
     about: (taskId) => task === taskId,
-    sumsUp: !task && (args.kind === 'summary' || text.toLowerCase().includes('library')),
+    sumsUp: !task && (args.kind === 'summary' || text.includes('library')),
   };
 }
 
 function proseReply({ event, text }: { event: TranscriptEvent; text: string }): ShownReply {
   const words = text.split(/[^\w-]+/);
+  const lowered = text.toLowerCase();
   return {
     id: event.id,
     ts: event.ts,
-    text,
+    text: lowered,
     about: (taskId) => words.includes(taskId),
-    sumsUp: text.toLowerCase().includes('library'),
+    sumsUp: lowered.includes('library'),
   };
 }
 

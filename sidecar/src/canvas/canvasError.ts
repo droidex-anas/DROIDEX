@@ -3,7 +3,7 @@ import type { CanvasDiagnostic, CanvasError, CanvasErrorCode, FrameRect } from '
 /** What every expired turn lease answers, wherever it is checked (spec §8). */
 export const EXPIRED_TURN = 'That request belongs to a turn that already ended.';
 export const UNKNOWN_SCOPE =
-  'That scopeId is unknown for this chat. Leave scopeId out to use the current turn; never invent one.';
+  'That scopeId is unknown for this chat. Leaving it out always means the current turn.';
 
 /** What a failure carries beside its code and message, each only where it applies. */
 export interface CanvasErrorDetails {

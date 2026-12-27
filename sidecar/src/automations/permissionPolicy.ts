@@ -1,3 +1,5 @@
+import { objectValue } from '../values.js';
+
 export type AutomationPermissionAutonomy = 'off' | 'low' | 'medium' | 'high' | 'bypass';
 
 /** The single MCP server name DROIDEX registers for automation tools. */
@@ -63,7 +65,7 @@ export function shouldAutoApproveAutomationTool(
   if (unattended) return false;
   if (
     autonomy !== 'bypass' &&
-    recordValue(input)?.autonomy === 'bypass' &&
+    objectValue(input)?.autonomy === 'bypass' &&
     (tool === 'automation_create' || tool === 'automation_update')
   )
     return false;
@@ -100,7 +102,7 @@ export function mcpPermissionTargets(params: unknown): McpToolTarget[] {
   for (const toolUse of effectivePermissionToolUses(params)) {
     const target = mcpToolTarget(toolUse);
     if (!target) return [];
-    const input = recordValue(toolUse.toolUse)?.input;
+    const input = objectValue(toolUse.toolUse)?.input;
     targets.push(permissionTarget(target, input));
   }
   return targets;
@@ -110,17 +112,17 @@ export function mcpPermissionTargets(params: unknown): McpToolTarget[] {
 // policy and display each call is the tool being permitted; the script wrapper
 // itself is never the trusted action.
 export function effectivePermissionToolUses(params: unknown): Record<string, unknown>[] {
-  const raw = recordValue(params);
+  const raw = objectValue(params);
   const toolUses: unknown[] = raw && Array.isArray(raw.toolUses) ? raw.toolUses : [];
   return toolUses.flatMap((toolUse) => {
-    const use = recordValue(toolUse) ?? {};
-    const details = recordValue(use.details) ?? {};
+    const use = objectValue(toolUse) ?? {};
+    const details = objectValue(use.details) ?? {};
     if (stringValue(details.type) !== 'script' || !Array.isArray(details.calls)) return [use];
     return details.calls.map((call) => {
-      const entry = recordValue(call) ?? {};
+      const entry = objectValue(call) ?? {};
       return {
-        details: recordValue(entry.confirmation) ?? {},
-        toolUse: { input: recordValue(entry.toolInput) ?? {} },
+        details: objectValue(entry.confirmation) ?? {},
+        toolUse: { input: objectValue(entry.toolInput) ?? {} },
         scriptToolName: entry.toolName,
       };
     });
@@ -128,7 +130,7 @@ export function effectivePermissionToolUses(params: unknown): Record<string, unk
 }
 
 function mcpToolTarget(toolUse: unknown): McpToolTarget | null {
-  const details = recordValue(recordValue(toolUse)?.details) ?? {};
+  const details = objectValue(objectValue(toolUse)?.details) ?? {};
   if (stringValue(details.type) !== 'mcp_tool') return null;
   const rawToolName = stringValue(details.toolName);
   const explicitServerName = stringValue(details.serverName);
@@ -185,14 +187,6 @@ export function splitNamespacedTool(
   return { serverName: '', toolName: value };
 }
 
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return isRecord(value) ? value : null;
-}
-
 function stringValue(value: unknown): string {
   return typeof value === 'string' ? value : '';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

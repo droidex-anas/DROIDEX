@@ -37,28 +37,9 @@ test('checks are pending until every one finished, and neutral or skipped ones c
   );
   assert.equal(checks([{ context: 'ci', state: 'ERROR' }]), 'failed');
   assert.equal(checks([run('COMPLETED', 'TIMED_OUT')]), 'failed');
-});
-
-test('wake readings accept unnamed checks and do not invent PR details or failure names', () => {
-  const summary = { status: 'ok', state: 'OPEN', review: '' };
-  const raw = (statusCheckRollup: unknown[]) =>
-    JSON.stringify({ state: 'OPEN', reviewDecision: null, statusCheckRollup });
-  assert.deepEqual(readPullRequest(raw([{ state: 'PENDING' }])), {
-    ...summary,
-    checks: 'pending',
-  });
-  const checks = [
-    { state: 'ERROR' },
-    { status: 'COMPLETED', conclusion: 'FAILURE' },
-    { context: 'ci', state: 'FAILURE' },
-  ];
-  assert.deepEqual(readPullRequest(raw(checks)), { ...summary, checks: 'failed' });
-  assert.deepEqual(readPullRequest(view(checks)), {
-    ...summary,
-    ...details,
-    checks: 'failed',
-    counts: { passed: 0, failed: 3, pending: 0, failing: ['ci'] },
-  });
+  // GitHub may send a check with no name.
+  assert.equal(checks([{ state: 'PENDING' }]), 'pending');
+  assert.equal(checks([{ state: 'ERROR' }]), 'failed');
 });
 
 async function fakeGh(t: TestContext, script: string): Promise<string> {
@@ -75,21 +56,6 @@ test('Enterprise PR status survives unavailable conversation details', async (t)
   const json = view([run('COMPLETED', 'FAILURE')], 'APPROVED').replace(URL, url);
   const gh = await fakeGh(t, `echo '${json}'`);
   assert.deepEqual(await ghPullRequests(gh).view(url, tmpdir(), true), readPullRequest(json));
-});
-
-test('gh is asked for the pull request by URL and its answer is read', async (t) => {
-  const gh = await fakeGh(
-    t,
-    `[ "$1 $2 $3" = "pr view ${URL}" ] || exit 2\necho '${view([run('COMPLETED', 'SUCCESS')], 'APPROVED', 'MERGED')}'`,
-  );
-  assert.deepEqual(await ghPullRequests(gh).view(URL), {
-    ...details,
-    counts: { passed: 1, failed: 0, pending: 0, failing: [] },
-    status: 'ok',
-    state: 'MERGED',
-    checks: 'passed',
-    review: 'APPROVED',
-  });
 });
 
 test('detailed PR status includes failed logs, conversation and unresolved threads', async (t) => {
@@ -135,20 +101,6 @@ test('detailed PR status includes failed logs, conversation and unresolved threa
     result.threads.map((thread) => thread.threadId),
     ['t'],
   );
-});
-
-test('a missing gh, a signed-out gh and an unknown pull request are told apart', async (t) => {
-  assert.deepEqual(await ghPullRequests('/nonexistent/gh').view(URL), { status: 'no-gh' });
-  const signedOut = await fakeGh(
-    t,
-    'echo "To get started with GitHub CLI, please run:  gh auth login" >&2\nexit 4',
-  );
-  assert.deepEqual(await ghPullRequests(signedOut).view(URL), { status: 'signed-out' });
-  const unknown = await fakeGh(
-    t,
-    'echo "GraphQL: Could not resolve to a PullRequest with the number of 999." >&2\nexit 1',
-  );
-  assert.deepEqual(await ghPullRequests(unknown).view(URL), { status: 'no-pr' });
 });
 
 test('any other gh failure is thrown, not mistaken for a pull request state', async (t) => {

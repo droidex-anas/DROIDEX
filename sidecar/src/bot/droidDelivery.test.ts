@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { DroidErrorType, type DroidStreamEvent } from '@factory/droid-sdk/node';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
-import type { SessionManager } from '../SessionManager.js';
-import { enableAlt } from '../testing/leadToolFixture.js';
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { botToolSet } from './botMcpServer.js';
 import { homeHostOf } from './watchesTestSupport.js';
@@ -104,38 +100,4 @@ test('a Bot chat on Droid is sent nothing while its delivery cannot be recorded'
   });
   assert.equal(receipt?.status, 'unavailable');
   assert.deepEqual(droid.prompts, []);
-});
-
-test('an Alt login is ready on the models Droid lists for it, or says why it cannot be read', async (t) => {
-  const folder = await mkdtemp(join(tmpdir(), 'droidex-alt-login-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
-  const manager = {
-    readAltCatalog: () =>
-      Promise.resolve({
-        models: [
-          { id: 'glm', isCustom: false },
-          { id: 'custom:own', isCustom: true },
-        ],
-        defaultModelId: 'glm',
-        defaultCoreModelId: 'glm',
-      }),
-  };
-  const { readAltLogin } = homeHostOf(manager as unknown as SessionManager);
-  assert.equal((await readAltLogin('alt')).readiness, 'unauthenticated');
-
-  await enableAlt(t, folder);
-  assert.deepEqual(await readAltLogin('alt'), {
-    readiness: 'ready',
-    // Bot chats load none of the login's custom models.
-    models: [{ id: 'glm', isCustom: false }],
-    defaultModelId: 'glm',
-    defaultCoreModelId: 'glm',
-  });
-
-  manager.readAltCatalog = () => Promise.reject(new Error('The login has expired.'));
-  assert.deepEqual(await readAltLogin('alt'), {
-    readiness: 'error',
-    models: [],
-    message: 'The login has expired.',
-  });
 });

@@ -1,7 +1,6 @@
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { FactorySession, SessionInitResult } from './DroidRuntime.js';
 import type { PersistedChildSession, PersistedChildSpawnLink } from './history.js';
-import { publishedStreamFidelity } from './childStreamFidelity.js';
 import { isSettledChildStatus } from './childWaveWake.js';
 import type { ChildSessionSignal } from './providers/childSessionSignal.js';
 import type {
@@ -168,16 +167,16 @@ type SharedChildFields = Omit<
   | 'updatedAt'
 >;
 
-function sharedChildFields(record: PersistedChildSession): SharedChildFields {
+function sharedChildFields(record: SharedChildFields): SharedChildFields {
   return {
     role: record.role,
     status: record.status,
     modelId: record.modelId,
     transcriptAvailable: record.transcriptAvailable,
-    ...(record.label !== undefined ? { label: record.label } : {}),
-    ...(record.prompt !== undefined ? { prompt: record.prompt } : {}),
-    ...(record.group !== undefined ? { group: record.group } : {}),
-    ...(record.phase !== undefined ? { phase: record.phase } : {}),
+    ...(record.label ? { label: record.label } : {}),
+    ...(record.prompt ? { prompt: record.prompt } : {}),
+    ...(record.group ? { group: record.group } : {}),
+    ...(record.phase ? { phase: record.phase } : {}),
     ...(record.reasoningEffort !== undefined ? { reasoningEffort: record.reasoningEffort } : {}),
     ...(record.spawnLink !== undefined ? { spawnLink: record.spawnLink } : {}),
     ...(record.startedAt !== undefined ? { startedAt: record.startedAt } : {}),
@@ -338,23 +337,12 @@ function applyChildLaunchSettings(child: ChildSessionState, settings: ChildSetti
 export function persistedChild(child: ChildSessionState): PersistedChildSession {
   return {
     ...child.identity,
-    role: child.role,
-    status: child.status,
-    modelId: child.modelId,
-    transcriptAvailable: child.transcriptAvailable,
+    ...sharedChildFields(child),
     updatedAt: 0,
     ...(child.providerSessionId ? { providerSessionId: child.providerSessionId } : {}),
     ...(child.retiredProviderSessionIds.size > 0
       ? { previousProviderSessionIds: [...child.retiredProviderSessionIds] }
       : {}),
-    ...(child.label ? { label: child.label } : {}),
-    ...(child.prompt ? { prompt: child.prompt } : {}),
-    ...(child.group ? { group: child.group } : {}),
-    ...(child.phase ? { phase: child.phase } : {}),
-    ...(child.reasoningEffort ? { reasoningEffort: child.reasoningEffort } : {}),
-    ...(child.spawnLink ? { spawnLink: child.spawnLink } : {}),
-    ...(child.startedAt === undefined ? {} : { startedAt: child.startedAt }),
-    ...(child.settledAt === undefined ? {} : { settledAt: child.settledAt }),
   };
 }
 
@@ -373,7 +361,7 @@ export function childSummary(child: ChildSessionState | PersistedChildSession) {
     ...(live?.tokensUsed === undefined ? {} : { tokensUsed: live.tokensUsed }),
     ...(live?.queued ? { queued: true } : {}),
     ...(live?.groupRunning ? { groupRunning: true } : {}),
-    streamFidelity: publishedStreamFidelity(live?.streamFidelity),
+    streamFidelity: live?.streamFidelity ?? 'state',
   };
 }
 

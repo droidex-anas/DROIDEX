@@ -1,6 +1,7 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { clip } from '../clipText.js';
+import { errMsg } from '../errors.js';
 import { messageBody, requireSendableImages } from './messageImages.js';
 import { transcriptEnding } from './transcriptEnding.js';
 import { NeedsYou } from './needsYou.js';
@@ -120,12 +121,11 @@ const NEEDS_YOU_NOTE =
 const NEEDS_YOU = new Set<SessionActivityStatus>([
   'approval',
   'input',
-  'plan',
   'reports',
   'failed',
   'interrupted',
 ]);
-const WAITING_ON_USER = new Set<SessionActivityStatus>(['approval', 'input', 'plan']);
+const WAITING_ON_USER = new Set<SessionActivityStatus>(['approval', 'input']);
 
 /**
  * The session tools' view of the user's sidebar, read from the sidecar's own
@@ -697,7 +697,7 @@ export class SidebarSessions {
         fullText: true,
       }));
     } catch (error) {
-      return { transcript: `Could not read its transcript: ${errorMessage(error)}` };
+      return { transcript: `Could not read its transcript: ${errMsg(error)}` };
     }
     const { reply, last } = transcriptEnding(events);
     return {
@@ -791,8 +791,4 @@ function waitingOn(row: SidebarRow) {
         : {}),
     },
   };
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

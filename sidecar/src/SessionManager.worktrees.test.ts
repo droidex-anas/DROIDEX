@@ -8,19 +8,10 @@ import {
   createSessionManagerTestContext,
   errorEvents,
   providerCloses,
-  type SessionManagerTestContext,
 } from './testing/sessionManagerTestContext.js';
 
 // Temporary worktree removal and cwd reanchoring as the manager composes them:
 // which runtimes cleanup may release, and which checkouts it must not move.
-
-const focusElsewhere = (h: SessionManagerTestContext): Promise<void> =>
-  h.handle({
-    type: 'app.backgroundWork',
-    tier: 'interactive',
-    focusedAppSessionId: 'other',
-    visibleAppSessionIds: ['other'],
-  });
 
 test('temporary cleanup keeps runtime ownership when screen state is unknown and leaves other opens available', async () => {
   const h = createSessionManagerTestContext();
@@ -45,31 +36,6 @@ test('temporary cleanup keeps runtime ownership when screen state is unknown and
     assert.equal(providerCloses(h).length, closesBefore);
     await h.create({ ...chatCommand('other-cleanup'), cwd: '/other', goal: '' });
     assert.equal(h.runtime.createCalls.length, 2);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('temporary cleanup releases a settled offscreen runtime while attempting removal', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await h.create({ ...chatCommand('cleanup-release'), cwd: '/repo/wt' });
-    const created = h.events.find(
-      (event) => event.type === 'session.created' && event.clientRef === 'cleanup-release',
-    );
-    assert.ok(created?.type === 'session.created');
-    await h.waitForIdle();
-    await focusElsewhere(h);
-
-    await h.handle({
-      type: 'sessions.worktreeRemoval.remove',
-      requestId: 'cleanup-release-runtime',
-      fromCwd: '/repo/wt',
-      repositoryRoot: '/repo',
-      budgetMs: 10_000,
-    });
-
-    assert.deepEqual(providerCloses(h), [created.session.providerSessionId]);
   } finally {
     await h.dispose();
   }

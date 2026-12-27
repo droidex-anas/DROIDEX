@@ -35,7 +35,7 @@ Use Node.js 22. From the repository root:
 
 ```sh
 npm ci
-npm --prefix packages/icons run test
+npm --prefix packages/icons run build
 npm --prefix packages/icons run dev
 ```
 

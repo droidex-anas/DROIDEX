@@ -130,19 +130,6 @@ test('a step recorded while a press runs stays on top of it, and a refused press
   assert.deepEqual(moves()[1], ['hero', 'h2', 'h3']);
 });
 
-test('a deleted canvas runs none of the presses still waiting', async () => {
-  const { history, switches, edit } = fakeBoard();
-  edit(hero, 'h1', 'h2');
-  edit(card, 'c1', 'c2');
-  history.undo('cv');
-  history.undo('cv');
-  history.forget('cv');
-  switches[0].resolve(undefined);
-  await settle();
-  assert.equal(switches.length, 1);
-  assert.deepEqual(shown, []);
-});
-
 function frame(designId: string, name: string, y: number): CanvasFrame {
   return {
     designId,

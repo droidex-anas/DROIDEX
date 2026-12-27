@@ -25,7 +25,7 @@ interface StoredChat {
 }
 
 const LONGEST_TITLE = 60;
-const LINE_BYTES = 256 * 1024;
+const READ_BYTES = 256 * 1024;
 const TAIL_BYTES = 512 * 1024;
 
 /** The task a chat leaves when its last turn stopped on an error. */
@@ -52,8 +52,20 @@ export async function messageAt(
   chat: Pick<StoredChat, 'appSessionId' | 'providerSessionId'>,
   { offset, eventIndex }: IndexedMessage,
 ): Promise<TranscriptEvent | undefined> {
-  const line = (await read(file, offset, LINE_BYTES)).split('\n', 1)[0];
-  return eventsOf(chat, line).at(eventIndex);
+  // A prompt's line can hold the pictures sent with it, so it is read to its end.
+  const chunks: Buffer[] = [];
+  for (let position = offset; ; position += READ_BYTES) {
+    const { buffer, bytesRead } = await file.read(
+      Buffer.alloc(READ_BYTES),
+      0,
+      READ_BYTES,
+      position,
+    );
+    const end = buffer.subarray(0, bytesRead).indexOf('\n');
+    chunks.push(buffer.subarray(0, end < 0 ? bytesRead : end));
+    if (end >= 0 || bytesRead < READ_BYTES) break;
+  }
+  return eventsOf(chat, Buffer.concat(chunks).toString('utf8')).at(eventIndex);
 }
 
 // How DROIDEX opens the prompts it writes itself: to a chat it woke, a Project's

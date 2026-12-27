@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isDocumentVisible, subscribeVisibilityChange } from '../../hooks/useDocumentVisible';
 import type { DroidexApi } from '../../lib/desktopContract';
 import type { ProfileUsageSnapshot } from './profileShare';
 
@@ -11,14 +12,9 @@ function errorMessage(cause: unknown) {
   return cause instanceof Error ? cause.message : 'Could not read local usage.';
 }
 
-function isHidden() {
-  return document.visibilityState === 'hidden';
-}
-
 /** The local usage ledger, kept live while the profile is open and in view. */
 export function useProfileUsage() {
   const [usage, setUsage] = useState<ProfileUsageSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const reads = useRef({ started: 0, applied: 0 });
 
@@ -42,7 +38,6 @@ export function useProfileUsage() {
   useEffect(() => {
     const desktop = window.droidex;
     if (!desktop) {
-      setLoading(false);
       setError('Local usage is available in the desktop app.');
       return;
     }
@@ -63,40 +58,36 @@ export function useProfileUsage() {
       }
       polling = false;
       if (!active) return;
-      if (firstRead) setLoading(false);
       firstRead = false;
-      if (!isHidden()) timer = setTimeout(() => void poll(), interval);
+      if (isDocumentVisible()) timer = setTimeout(() => void poll(), interval);
     };
     // Coming back into view reads at once, so the numbers are never a minute old.
     const onVisibility = () => {
-      if (isHidden()) {
+      if (!isDocumentVisible()) {
         clearTimeout(timer);
         timer = undefined;
       } else if (!polling && timer === undefined) {
         void poll();
       }
     };
-    document.addEventListener('visibilitychange', onVisibility);
+    const unsubscribe = subscribeVisibilityChange(onVisibility);
     void poll();
     return () => {
       active = false;
       clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
+      unsubscribe();
     };
   }, [readUsage]);
 
   const refresh = async () => {
-    setLoading(true);
     setError('');
     try {
       if (!window.droidex) throw new Error('Local usage is available in the desktop app.');
       await readUsage(window.droidex);
     } catch (cause) {
       setError(errorMessage(cause));
-    } finally {
-      setLoading(false);
     }
   };
 
-  return { usage, loading, error, refresh };
+  return { usage, error, refresh };
 }

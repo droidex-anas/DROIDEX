@@ -27,6 +27,7 @@ import {
   chatProvider,
   COALESCE_MS,
   isOpenCommitment,
+  isPaused,
   watchedPr,
   type BotChildLaunch,
   type BotDecision,
@@ -147,7 +148,7 @@ export function askedBy(decision: BotDecision): string {
 /** Points each open commitment at the first decision it waits on, or releases it once none is left. */
 export function refreshBlockers(draft: BotRecord, now: number): void {
   for (const commitment of draft.commitments) {
-    if (['verified', 'failed', 'cancelled'].includes(commitment.status)) continue;
+    if (!isOpenCommitment(commitment)) continue;
     const before = { status: commitment.status, blocker: commitment.blocker };
     const waiting = draft.decisions.find(
       (decision) =>
@@ -475,13 +476,8 @@ export function spendGrant(draft: BotRecord, chat: string, command: string, now:
   const binding = bindingOf(draft, chat);
   if (!binding) return false;
   // The user still talks to Home while Bot is paused, and a step of Home's own belongs to that.
-  if (binding.epoch !== undefined) {
-    if (draft.paused) return false;
-    const id = activeChild(draft, chat)?.commitmentId;
-    const commitment = draft.commitments.find(({ commitmentId }) => commitmentId === id);
-    if (!commitment || ['paused', 'verified', 'failed', 'cancelled'].includes(commitment.status))
-      return false;
-  }
+  if (binding.epoch !== undefined && isPaused(draft, activeChild(draft, chat)?.commitmentId))
+    return false;
   const grant = draft.grants.find(
     (item) =>
       item.state === 'issued' &&
@@ -1099,19 +1095,8 @@ export class BotDecisions {
 
   private activeWriterChild(chat: string) {
     return this.service.peek((bot) => {
-      if (bot.paused) return undefined;
-      const current = authorizedChild(bot, chat);
-      if (current?.kind !== 'implement') return undefined;
-      const commitment = bot.commitments.find(
-        ({ commitmentId }) => commitmentId === current.commitmentId,
-      );
-      if (
-        !commitment ||
-        ['paused', 'verified', 'failed', 'cancelled'].includes(commitment.status)
-      ) {
-        return undefined;
-      }
-      return current;
+      const child = authorizedChild(bot, chat);
+      return child?.kind === 'implement' && !isPaused(bot, child.commitmentId) ? child : undefined;
     });
   }
 

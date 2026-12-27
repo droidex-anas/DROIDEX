@@ -9,6 +9,7 @@ import { lstat, open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { imageMediaType } from './canvasAssets.js';
 import { canvasError, storageFailure } from './canvasError.js';
+import { hasCode, writeNewFile } from './fileSystem.js';
 
 /** The pane saves a downscaled capture, so a cover stays small. */
 const MAX_COVER_BYTES = 512 * 1024;
@@ -26,17 +27,7 @@ export async function saveCanvasCover(root: string, canvasId: string, png: Buffe
   const temporary = join(canvas, `${COVER_FILE}.${randomUUID()}.tmp`);
   try {
     await requireCanvasDirectory(canvas, SAVE_RECOVERY);
-    const file = await open(
-      temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    );
-    try {
-      await file.writeFile(png);
-      await file.sync();
-    } finally {
-      await file.close();
-    }
+    await writeNewFile(temporary, png);
     await rename(temporary, join(canvas, COVER_FILE));
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);
@@ -61,7 +52,7 @@ export async function readCanvasCover(root: string, canvasId: string): Promise<B
       await file.close();
     }
   } catch (error) {
-    if (isCode(error, 'ENOENT')) return null;
+    if (hasCode(error, 'ENOENT')) return null;
     throw storageFailure(READ_RECOVERY, error);
   }
 }
@@ -69,8 +60,4 @@ export async function readCanvasCover(root: string, canvasId: string): Promise<B
 async function requireCanvasDirectory(canvas: string, recovery: string): Promise<void> {
   const info = await lstat(canvas);
   if (!info.isDirectory() || info.isSymbolicLink()) throw canvasError('storage_failed', recovery);
-}
-
-function isCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }

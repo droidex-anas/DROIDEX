@@ -55,6 +55,10 @@ import { isEditTool } from '../../lib/diff';
 // left over, while Fit fills the whole area and scrolls under them.
 const OVER_PAGE_ROOM = 'calc(var(--composer-height, 0px) + 44px)';
 
+// The last edit each browser was reloaded for. A page outlives this pane, so
+// reopening the pane must not reload it again and lose what was typed into it.
+const reloadedForEdit = new Map<string, number>();
+
 export default function BrowserWorkspace({
   expanded = false,
   activity,
@@ -142,7 +146,6 @@ export default function BrowserWorkspace({
   // is visible immediately.  The timeout id lives in a ref so that
   // subsequent transcript updates (non-edit events) don't clear a pending
   // reload that was already scheduled.
-  const lastEditTsRef = useRef(0);
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTranscriptEvent = useStoreSelector((current) => {
     const transcript = requestedChatId ? current.transcripts[requestedChatId] : undefined;
@@ -163,8 +166,7 @@ export default function BrowserWorkspace({
     const last = lastTranscriptEvent;
     if (last?.kind !== 'tool_result') return;
     if (!isEditTool(last.toolName) || last.isError) return;
-    if (last.ts <= lastEditTsRef.current) return;
-    lastEditTsRef.current = last.ts;
+    if (last.ts <= (reloadedForEdit.get(browserKey) ?? 0)) return;
     if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     const browserSessionId = browser?.browserSessionId;
     reloadTimerRef.current = setTimeout(() => {
@@ -174,8 +176,10 @@ export default function BrowserWorkspace({
         browserSessionId &&
         current.browserKey === browserKey &&
         current.browserSessionId === browserSessionId
-      )
+      ) {
+        reloadedForEdit.set(browserKey, last.ts);
         reloadBrowser(browserKey);
+      }
     }, 600);
   }, [activeUrl, browser?.browserSessionId, browserKey, lastTranscriptEvent]);
 

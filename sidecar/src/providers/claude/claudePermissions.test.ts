@@ -6,49 +6,48 @@ import type { ProviderApprovalRequest } from '../interactions.js';
 import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
 import type { Autonomy } from '@droidex/protocol';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
-import { claudeAutoFixHook, claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
+import { claudeAutoFixHook, claudeCanUseTool } from './claudePermissions.js';
 import { projectToolSet } from '../../projects/projectSessionTools.js';
 import { sessionOptions } from './claudeOptions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
 
-for (const kind of ['read', 'write'] as const)
-  test(`Claude Canvas ${kind} hook keeps each tool-use ID on its original lease`, async () => {
-    let active: string | undefined = 'turn-first';
-    const hook = claudeCanvasHook(() => active).hooks[0];
-    const read = (tool_use_id: string, tool_input: Record<string, unknown> = {}) =>
-      hook(
-        {
-          hook_event_name: 'PreToolUse',
-          tool_name: `mcp__droidex-canvas__canvas_${kind}`,
-          tool_input,
-          tool_use_id,
-          session_id: 'chat-one',
-          transcript_path: '/unused',
-          cwd: '/unused',
-        },
+test('Claude Canvas hook keeps each tool-use ID on its original lease', async () => {
+  let active: string | undefined = 'turn-first';
+  const hook = claudeCanvasHook(() => active).hooks[0];
+  const read = (tool_use_id: string, tool_input: Record<string, unknown> = {}) =>
+    hook(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'mcp__droidex-canvas__canvas_write',
+        tool_input,
         tool_use_id,
-        { signal: new AbortController().signal },
-      );
-    assert.deepEqual(await read('use-one'), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
-    });
-    active = 'turn-second';
-    assert.deepEqual(await read('use-one'), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
-    });
-    assert.deepEqual(await read('use-two'), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-second' } },
-    });
-    assert.deepEqual(await read('use-explicit', { scopeId: 'turn-first' }), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
-    });
-    assert.match(
-      JSON.stringify(await read('use-explicit', { scopeId: 'turn-second' })),
-      /scope_expired/,
+        session_id: 'chat-one',
+        transcript_path: '/unused',
+        cwd: '/unused',
+      },
+      tool_use_id,
+      { signal: new AbortController().signal },
     );
-    active = undefined;
-    assert.match(JSON.stringify(await read('use-three')), /scope_expired/);
+  assert.deepEqual(await read('use-one'), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
   });
+  active = 'turn-second';
+  assert.deepEqual(await read('use-one'), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
+  });
+  assert.deepEqual(await read('use-two'), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-second' } },
+  });
+  assert.deepEqual(await read('use-explicit', { scopeId: 'turn-first' }), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
+  });
+  assert.match(
+    JSON.stringify(await read('use-explicit', { scopeId: 'turn-second' })),
+    /scope_expired/,
+  );
+  active = undefined;
+  assert.match(JSON.stringify(await read('use-three')), /scope_expired/);
+});
 
 test('Claude Canvas hook routes calls to canUseTool under Auto instead of the classifier', async () => {
   const hook = claudeCanvasHook(() => 'turn-first').hooks[0];
@@ -164,14 +163,6 @@ test('an approval of a Claude command names the folder the command starts in', a
   );
   await canUseTool?.('Bash', input, options);
   assert.deepEqual(approvals[0]?.request.raw, { toolName: 'Bash', input, cwd: '/repo/sidecar' });
-});
-
-test('Claude maps product permission modes to CLI modes, including bypass', () => {
-  const levels: Autonomy[] = ['off', 'low', 'medium', 'high', 'bypass'];
-  assert.deepEqual(
-    levels.map((level) => claudePermissionMode(level)),
-    ['default', 'acceptEdits', 'auto', 'bypassPermissions', 'bypassPermissions'],
-  );
 });
 
 test('Claude routes owned automation deletion through shared approval at high and bypass', async () => {

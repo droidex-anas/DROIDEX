@@ -5,7 +5,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, open, realpath, rename, rm } from 'node:fs/promises';
+import { copyFile, link, lstat, open, realpath, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { canvasError, CanvasCommandError, EXPIRED_TURN } from './canvasError.js';
 import { sanitiseSvg } from './canvasSvg.js';
@@ -159,7 +159,12 @@ async function writeInside(
       await rename(path.join(publishIn, stagedName), target);
       staged = null;
     } else {
-      await link(path.join(publishIn, stagedName), target);
+      const stagedPath = path.join(publishIn, stagedName);
+      await link(stagedPath, target).catch((error: unknown) => {
+        // exFAT and some network drives have no hard links; an exclusive copy still refuses an existing file.
+        if (!['ENOTSUP', 'EPERM'].includes(errorCode(error) ?? '')) throw error;
+        return copyFile(stagedPath, target, constants.COPYFILE_EXCL);
+      });
     }
   } catch (error) {
     if (errorCode(error) === 'EEXIST')

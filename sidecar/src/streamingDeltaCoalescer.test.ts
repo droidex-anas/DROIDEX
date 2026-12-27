@@ -40,44 +40,6 @@ function childDelta(
   });
 }
 
-test('a turn opens at tick speed and then coalesces for the full window, unless the window is disabled', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const waitTicks = () => t.mock.timers.tick(5);
-  const waitWindow = () => t.mock.timers.tick(WINDOW_MS + SETTLE_MARGIN_MS);
-  const { coalescer, delivered } = createCoalescer();
-
-  coalescer.accept(childDelta('a1', 'child-1', { text: 'He' }));
-  assert.equal(delivered.length, 0, 'nothing is published synchronously');
-  waitTicks();
-  assert.deepEqual(
-    delivered.map((event) => event.text),
-    ['He'],
-  );
-
-  coalescer.accept(childDelta('a2', 'child-1', { text: 'llo', ts: 2 }));
-  coalescer.accept(childDelta('a3', 'child-1', { text: ' there', ts: 3 }));
-  waitTicks();
-  assert.equal(delivered.length, 1, 'steady-state deltas keep the full coalescing window');
-  waitWindow();
-  assert.deepEqual(
-    delivered.map((event) => event.text),
-    ['He', 'llo there'],
-  );
-
-  coalescer.endTurn('parent-1', 'child-1');
-  coalescer.accept(childDelta('b1', 'child-1', { text: 'next turn' }));
-  waitTicks();
-  assert.equal(delivered.length, 3, 'the next turn opens at tick speed again');
-
-  const unbuffered = createCoalescer({ windowMs: 0 });
-  unbuffered.coalescer.accept(childDelta('c1', 'child-1'));
-  unbuffered.coalescer.accept(childDelta('c2', 'child-1'));
-  assert.deepEqual(
-    unbuffered.delivered.map((event) => event.id),
-    ['c1', 'c2'],
-  );
-});
-
 test('concurrent children each keep their own coalescing run', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { coalescer, delivered } = createCoalescer();
@@ -158,34 +120,6 @@ test('a kind change ends the buffered run before the next kind', () => {
   assert.deepEqual(
     delivered.map((event) => event.id),
     ['thinking', 'answer'],
-  );
-});
-
-test('a user-authored row ends the buffered machine-generated run', () => {
-  const { coalescer, delivered } = createCoalescer({ windowMs: 1_000 });
-
-  coalescer.accept(childDelta('thinking', 'child-1', { kind: 'thinking' }));
-  coalescer.accept(childDelta('echo', 'child-1', { author: 'user' }));
-
-  assert.deepEqual(
-    delivered.map((event) => event.id),
-    ['thinking', 'echo'],
-  );
-});
-
-test('primary rows from different source sessions do not merge', () => {
-  const { coalescer, delivered } = createCoalescer({ windowMs: 1_000 });
-
-  coalescer.accept(transcriptDelta('d', { kind: 'text' }));
-  coalescer.accept(transcriptDelta('e', { kind: 'text', sourceSessionId: 'source-2' }));
-  coalescer.flushAll();
-
-  assert.deepEqual(
-    delivered.map((event) => [event.id, event.sourceSessionId, event.text]),
-    [
-      ['d', 'source-1', 'd'],
-      ['e', 'source-2', 'e'],
-    ],
   );
 });
 

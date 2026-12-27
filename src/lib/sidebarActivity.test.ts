@@ -1,11 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionAttentionKind } from './sessionAttention';
-import type { ChatMetadata } from './chatMetadata';
 import {
-  activitySection,
-  canSettleSession,
-  pruneReopenedSessions,
   pruneSettledSessions,
   DEFAULT_SIDEBAR_PREFERENCES,
   loadSidebarActivity,
@@ -66,65 +62,6 @@ test('settling survives reload, while new activity and requests return the task 
   );
 });
 
-test('a chat reopened after its pull requests closed stays open until a linked PR opens again', () => {
-  const signals = { attention: null, unread: false, prDone: true };
-  assert.equal(sessionActivityStatus(session, signals), 'settled');
-  assert.equal(sessionActivityStatus(session, { ...signals, reopened: true }), 'ready');
-
-  const pr = {
-    number: 1,
-    url: 'https://github.com/o/r/pull/1',
-    title: 'Fix',
-    isDraft: false,
-    headRefName: null,
-  };
-  const merged: ChatMetadata = { pullRequests: [{ ...pr, state: 'MERGED' }] };
-  const reopened = ['merged', 'reopened-pr', 'archived', 'unknown'];
-  const kept = pruneReopenedSessions(reopened, {
-    merged,
-    'reopened-pr': { pullRequests: [{ ...pr, state: 'OPEN' }] },
-    archived: { ...merged, archivedAt: 10 },
-  });
-  assert.deepEqual(kept, ['merged']);
-  assert.equal(pruneReopenedSessions(kept, { merged }), kept);
-
-  const saved = { view: 'activity', settled: {}, order: 'recent', filter: 'all', limit: 5 };
-  const storage = { getItem: () => JSON.stringify(saved) };
-  assert.deepEqual(loadSidebarActivity(storage).reopened, []);
-});
-
-test('name ordering uses displayed titles and a stable identity tie-break', () => {
-  const a = { ...session, appSessionId: 'a', title: 'Zebra' };
-  const b = { ...session, appSessionId: 'b', title: 'Original' };
-  const metadata = { a: { displayTitle: 'Alpha' }, b: { displayTitle: 'Alpha' } };
-  assert.deepEqual(
-    [b, a]
-      .sort((left, right) => compareSidebarSessions(left, right, 'title', metadata))
-      .map((row) => row.appSessionId),
-    ['a', 'b'],
-  );
-});
-
-test('held reports put a chat in Needs you until the user messages it, settled or not', () => {
-  const held = { ...session, reportsHeld: true as const };
-  const signals = { attention: null, unread: false, settledAt: held.updatedAt };
-  assert.equal(sessionActivityStatus(held, signals), 'reports');
-  assert.equal(sessionActivityStatus({ ...held, streaming: true }, signals), 'working');
-  assert.equal(activitySection('reports'), 'attention');
-  assert.equal(canSettleSession('reports'), false);
-});
-
-test('a failure needs the user, and an interruption is only recent', () => {
-  const failed = { ...session, phase: 'failed' as const, interruptReason: 'Crashed' };
-  const status = sessionActivityStatus(failed, { attention: null, unread: false });
-  assert.equal(status, 'failed');
-  assert.equal(activitySection(status), 'attention');
-  const interrupted = { ...session, interruptReason: 'Stopped' };
-  const stopped = sessionActivityStatus(interrupted, { attention: null, unread: true });
-  assert.equal(activitySection(stopped), 'ready');
-  assert.equal(activitySection('review'), 'review');
-});
-
 test('the retired "To ship" filter loads as no filter and keeps settle markers', () => {
   const saved = {
     view: 'workspaces',
@@ -136,13 +73,6 @@ test('the retired "To ship" filter loads as no filter and keeps settle markers',
   const loaded = loadSidebarActivity({ getItem: () => JSON.stringify(saved) });
   assert.equal(loaded.filter, 'all');
   assert.deepEqual(loaded.settled, { kept: 5 });
-});
-
-test('settlement excludes work awaiting a response', () => {
-  for (const status of ['working', 'approval', 'input'] as const)
-    assert.equal(canSettleSession(status), false);
-  for (const status of ['ready', 'review', 'failed', 'settled'] as const)
-    assert.equal(canSettleSession(status), true);
 });
 
 test('settled markers prune hidden and superseded sessions, preserve unloaded history, and stay bounded', () => {

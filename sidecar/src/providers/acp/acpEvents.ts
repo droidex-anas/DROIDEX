@@ -44,6 +44,7 @@ export const OPENCODE_EVENTS_CONFIG: AcpEventsConfig = {
 };
 
 export class AcpEvents {
+  // Calls still running. A finished call can hold a whole screenshot or diff.
   private readonly tools = new Map<string, ToolCallUpdate>();
   private readonly completed = new Set<string>();
   private forkPointId?: string;
@@ -76,7 +77,6 @@ export class AcpEvents {
   interrupt(): NormalizedEvent[] {
     const events: NormalizedEvent[] = [];
     for (const tool of this.tools.values()) {
-      if (this.completed.has(tool.toolCallId)) continue;
       this.completed.add(tool.toolCallId);
       events.push(
         this.transcript({
@@ -88,6 +88,7 @@ export class AcpEvents {
         }),
       );
     }
+    this.tools.clear();
     events.push(
       this.transcript({ kind: 'status', text: `${this.config.label} turn interrupted.` }),
     );
@@ -182,10 +183,10 @@ export class AcpEvents {
   }
 
   private mapToolUpdate(update: ToolCallUpdate): NormalizedEvent[] {
+    if (this.completed.has(update.toolCallId)) return [];
     const previous = this.tools.get(update.toolCallId);
     const tool = { ...previous, ...update, name: update.name ?? previous?.name };
     this.tools.set(tool.toolCallId, tool);
-    if (this.completed.has(tool.toolCallId)) return [];
     const terminal = tool.status === 'completed' || tool.status === 'failed';
     const { text, images } = toolParts(tool, terminal);
     const events = [
@@ -199,6 +200,7 @@ export class AcpEvents {
     ];
     if (terminal) {
       this.completed.add(tool.toolCallId);
+      this.tools.delete(tool.toolCallId);
       events.push(
         this.transcript({
           kind: 'tool_result',

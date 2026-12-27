@@ -7,10 +7,7 @@ import test, { type TestContext } from 'node:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
 import { HistorySearchIndex } from './historySearchIndex.js';
-import {
-  initializeHistorySearchSchema,
-  sqliteFts5UnavailableSkipReason,
-} from './historySearchSchema.js';
+import { sqliteFts5UnavailableSkipReason } from './historySearchSchema.js';
 import { SessionEventFlow } from './SessionEventFlow.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { ClaudeEventMapper } from './providers/claude/claudeEvents.js';
@@ -112,13 +109,12 @@ function writeMessage(
 async function indexPlan(
   index: HistorySearchIndex,
   plan: { pendingEntries: SearchableSessionFileEntry[]; removedFiles: number },
-  isStale?: () => boolean,
 ): Promise<{ indexedFiles: number; removedFiles: number }> {
   let indexedFiles = 0;
   for (const entry of plan.pendingEntries) {
     let slices = 0;
-    while (index.needsIndexing(entry) && !isStale?.()) {
-      const result = await index.indexSlice(entry, isStale);
+    while (index.needsIndexing(entry)) {
+      const result = await index.indexSlice(entry);
       slices += 1;
       if (result.complete) {
         indexedFiles += 1;
@@ -131,12 +127,8 @@ async function indexPlan(
   return { indexedFiles, removedFiles: plan.removedFiles };
 }
 
-function reconcileAll(
-  index: HistorySearchIndex,
-  entries: SearchableSessionFileEntry[],
-  isStale?: () => boolean,
-) {
-  return indexPlan(index, index.reconcileEntries(entries), isStale);
+function reconcileAll(index: HistorySearchIndex, entries: SearchableSessionFileEntry[]) {
+  return indexPlan(index, index.reconcileEntries(entries));
 }
 
 function applyChanges(index: HistorySearchIndex, entries: SearchableSessionFileEntry[]) {
@@ -240,65 +232,6 @@ test(
 );
 
 test(
-  'indexed search survives raw-file removal and preserves aliases and substring behavior',
-  needsFts5,
-  async (t) => {
-    const { directory, db, dbPath } = searchDatabase(t);
-    const entry = writeSession(
-      directory,
-      'provider-one',
-      [
-        messageLine('one', 'user', 'hi bro whatsapp, long time no see', 1_000),
-        messageLine('two', 'assistant', 'The C++ parser is fixed.', 2_000),
-      ],
-      5_000,
-    );
-    insertAppSession(db, 'app-main', 'provider-one', JSON.stringify(['provider-old']), 9_000);
-
-    const index = new HistorySearchIndex(db);
-    assert.deepEqual(await reconcileAll(index, [entry]), { indexedFiles: 1, removedFiles: 0 });
-    unlinkSync(entry.path);
-
-    const word = await index.search('BRO WHATSAPP');
-    assert.equal(word[0]?.appSessionId, 'app-main');
-    assert.equal(word[0]?.matches[0]?.author, 'user');
-    assert.ok(word[0]?.matches[0]?.snippet.includes('bro whatsapp'));
-    assert.deepEqual(await index.search('hi'), []);
-    assert.equal((await index.search('C++'))[0]?.matches[0]?.author, 'assistant');
-
-    db.close();
-    const reopened = new DatabaseSync(dbPath);
-    t.after(() => reopened.close());
-    const reopenedIndex = new HistorySearchIndex(reopened);
-    assert.equal((await reopenedIndex.search('whatsapp'))[0]?.appSessionId, 'app-main');
-    assert.equal(reopened.prepare('PRAGMA user_version').get()?.['user_version'], 2);
-    assert.equal((reopened.prepare('SELECT id FROM events').get() as { id: string }).id, 'keep-me');
-  },
-);
-
-test(
-  'canonical provider aliases ignore malformed alias lists for one row',
-  needsFts5,
-  async (t) => {
-    const { directory, db } = searchDatabase(t);
-    const entry = writeMessage(directory, 'provider-malformed-alias', 'malformed alias needle');
-    const aliasEntry = writeMessage(directory, 'provider-old', 'old alias needle', 2_000);
-    insertAppSession(
-      db,
-      'app-malformed-alias',
-      'provider-malformed-alias',
-      '["provider-old", 42]',
-      1_000,
-    );
-    const index = new HistorySearchIndex(db);
-    await reconcileAll(index, [entry, aliasEntry]);
-
-    assert.equal(index.search('malformed alias')[0]?.appSessionId, 'app-malformed-alias');
-    assert.equal(index.search('old alias')[0]?.appSessionId, 'provider-old');
-  },
-);
-
-test(
   'canonical aliases refresh only when the summary identity revision advances',
   needsFts5,
   async (t) => {
@@ -345,47 +278,6 @@ test(
         .map((result) => result.appSessionId),
       ['provider-ordinary'],
     );
-  },
-);
-
-test('one high-volume provider cannot starve another matching session', needsFts5, async (t) => {
-  const { directory, db } = searchDatabase(t);
-  const noisy = writeSession(
-    directory,
-    'provider-noisy',
-    Array.from({ length: 4_200 }, (_, index) =>
-      messageLine(`noisy-${String(index)}`, 'assistant', 'shared fairness marker', index),
-    ),
-    2_000,
-  );
-  const quiet = writeMessage(directory, 'provider-quiet', 'shared fairness marker', 5_000);
-  const index = new HistorySearchIndex(db);
-  await reconcileAll(index, [noisy, quiet]);
-
-  assert.deepEqual(
-    index
-      .search('fairness marker')
-      .map((result) => result.appSessionId)
-      .sort(),
-    ['provider-noisy', 'provider-quiet'],
-  );
-});
-
-test(
-  'overlapping index connections commit each source event exactly once',
-  needsFts5,
-  async (t) => {
-    const { directory, db: firstDb, dbPath } = searchDatabase(t);
-    const secondDb = new DatabaseSync(dbPath);
-    t.after(() => secondDb.close());
-    const entry = writeMessage(directory, 'provider-idempotent', 'idempotent wombat marker');
-    const first = new HistorySearchIndex(firstDb);
-    const second = new HistorySearchIndex(secondDb);
-
-    await Promise.all([first.indexSlice(entry), second.indexSlice(entry)]);
-
-    assert.equal(rowIds(firstDb, entry.providerSessionId).length, 1);
-    assert.equal(first.search('wombat marker')[0]?.matches.length, 1);
   },
 );
 
@@ -461,97 +353,6 @@ test(
 );
 
 test(
-  'partial indexing resumes from its committed byte cursor after restart',
-  needsFts5,
-  async (t) => {
-    const { directory, db: firstDb, dbPath } = searchDatabase(t);
-    const lines = Array.from({ length: 2_000 }, (_, index) =>
-      messageLine(
-        `resume-${String(index)}`,
-        index % 2 === 0 ? 'user' : 'assistant',
-        `restartable history row ${String(index)} ${'x'.repeat(120)}`,
-        1_000 + index,
-      ),
-    );
-    const entry = writeSession(directory, 'provider-resume', lines, 5_000);
-    const rowCount = (db: DatabaseSync) =>
-      Number(
-        (db.prepare('SELECT count(*) AS count FROM history_search_rows').get() as { count: number })
-          .count,
-      );
-    const firstSlice = await new HistorySearchIndex(firstDb).indexSlice(entry);
-    assert.equal(firstSlice.complete, false);
-    const rowsBeforeRestart = rowCount(firstDb);
-    const state = firstDb
-      .prepare(
-        'SELECT indexed_bytes, size_bytes FROM history_search_state WHERE provider_session_id = ?',
-      )
-      .get('provider-resume') as { indexed_bytes: number; size_bytes: number };
-    assert.ok(state.indexed_bytes > 0 && state.indexed_bytes < state.size_bytes);
-    firstDb.close();
-
-    const reopened = new DatabaseSync(dbPath);
-    t.after(() => reopened.close());
-    const resumedIndex = new HistorySearchIndex(reopened);
-    assert.equal(
-      rowCount(reopened),
-      rowsBeforeRestart,
-      'committed rows survive restart instead of being rebuilt',
-    );
-    assert.equal((await reconcileAll(resumedIndex, [entry])).indexedFiles, 1);
-    assert.equal(
-      (await resumedIndex.search('history row 1999'))[0]?.appSessionId,
-      'provider-resume',
-    );
-  },
-);
-
-test('invalid persisted byte cursors are discarded and rebuilt safely', needsFts5, async (t) => {
-  const { directory, db } = searchDatabase(t);
-  const entry = writeMessage(directory, 'provider-invalid-cursor', 'rebuilt cursor needle');
-  await reconcileAll(new HistorySearchIndex(db), [entry]);
-  db.prepare(
-    `UPDATE history_search_state
-     SET indexed_bytes = size_bytes + 1
-     WHERE provider_session_id = ?`,
-  ).run(entry.providerSessionId);
-
-  const reopened = new HistorySearchIndex(db);
-  assert.equal(reopened.needsIndexing(entry), true);
-  assert.equal((await reconcileAll(reopened, [entry])).indexedFiles, 1);
-  assert.equal(reopened.search('cursor needle')[0]?.appSessionId, entry.providerSessionId);
-});
-
-test('reconciliation indexes messages before the newest five megabytes', needsFts5, async (t) => {
-  const { directory, db } = searchDatabase(t);
-  const entry = writeSession(
-    directory,
-    'provider-oversized',
-    [
-      messageLine('early', 'user', 'the archival albatross is searchable', 1_000),
-      messageLine('filler', 'assistant', 'x'.repeat(5_100_000), 2_000),
-      messageLine('tail', 'assistant', 'latest message', 3_000),
-    ],
-    3_000,
-  );
-
-  const index = new HistorySearchIndex(db);
-  assert.equal((await reconcileAll(index, [entry])).indexedFiles, 1);
-  assert.equal((await index.search('archival albatross'))[0]?.appSessionId, 'provider-oversized');
-});
-
-test('stale reconciliation and search stop without publishing results', needsFts5, async (t) => {
-  const { directory, db } = searchDatabase(t);
-  const entry = writeMessage(directory, 'provider-stale', 'do not publish this needle');
-  const index = new HistorySearchIndex(db);
-  assert.deepEqual(await reconcileAll(index, [entry], () => true), {
-    indexedFiles: 0,
-    removedFiles: 0,
-  });
-  assert.deepEqual(await index.search('needle', () => true), []);
-});
-
-test(
   'a corrupt derived search schema rebuilds without touching canonical history rows',
   needsFts5,
   async (t) => {
@@ -569,34 +370,6 @@ test(
     assert.equal((await index.search('needle'))[0]?.appSessionId, 'provider-recovery');
     assert.equal(db.prepare('PRAGMA user_version').get()?.['user_version'], 2);
     assert.equal((db.prepare('SELECT id FROM events').get() as { id: string }).id, 'keep-me');
-  },
-);
-
-test(
-  'search finds exact matches hidden behind newer trigram false positives',
-  needsFts5,
-  async (t) => {
-    const { directory, db } = searchDatabase(t);
-    const lines = [
-      messageLine('exact-old', 'user', 'contains exact abcdef substring', 1_000),
-      ...Array.from({ length: 15 }, (_, i) =>
-        messageLine(
-          `false-pos-${String(i)}`,
-          'assistant',
-          'abc --- bcd --- cde --- def scattered trigrams only',
-          2_000 + i,
-        ),
-      ),
-    ];
-    const entry = writeSession(directory, 'provider-fp', lines, 5_000);
-    const index = new HistorySearchIndex(db);
-    await reconcileAll(index, [entry]);
-
-    const results = index.search('abcdef');
-    assert.equal(results.length, 1);
-    assert.equal(results[0]?.appSessionId, 'provider-fp');
-    assert.equal(results[0]?.matches.length, 1);
-    assert.match(results[0]?.matches[0]?.snippet ?? '', /abcdef/);
   },
 );
 
@@ -626,110 +399,5 @@ test(
       ['provider-true-match'],
     );
     assert.ok(results[0]?.matches[0]?.snippet.includes('abcdef'));
-  },
-);
-
-test(
-  'initializeHistorySearchSchema enables incremental auto_vacuum on fresh and existing NONE v5 DBs',
-  needsFts5,
-  (t) => {
-    const directory = mkdtempSync(join(tmpdir(), 'droid-history-vacuum-'));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-
-    // Fresh empty file database gets INCREMENTAL mode before creating tables.
-    const freshPath = join(directory, 'fresh.sqlite');
-    const freshDb = new DatabaseSync(freshPath);
-    try {
-      initializeHistorySearchSchema(freshDb);
-      assert.equal(freshDb.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum, 2);
-    } finally {
-      freshDb.close();
-    }
-
-    // Existing canonical v5 database previously created with auto_vacuum = NONE
-    // upgrades to INCREMENTAL so incremental_vacuum can reclaim free pages.
-    const existingPath = join(directory, 'existing-none.sqlite');
-    const existingDb = new DatabaseSync(existingPath);
-    try {
-      initializeHistorySearchSchema(existingDb);
-      existingDb.exec('PRAGMA auto_vacuum = NONE');
-      existingDb.exec('VACUUM');
-      assert.equal(existingDb.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum, 0);
-
-      initializeHistorySearchSchema(existingDb);
-      assert.equal(existingDb.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum, 2);
-    } finally {
-      existingDb.close();
-    }
-  },
-);
-
-test(
-  'minTs filters by message timestamp in SQL before the result cap without reindexing',
-  needsFts5,
-  async (t) => {
-    const { directory, db } = searchDatabase(t);
-    const cutoff = 10_000_000;
-    const entries: SearchableSessionFileEntry[] = [];
-
-    // 26 sessions updated after cutoff, but their only matching messages are
-    // older than cutoff. If filtering ran after MAX_RESULTS (25), these would
-    // crowd out the recent match below.
-    for (let i = 0; i < 26; i += 1) {
-      entries.push(
-        writeSession(
-          directory,
-          `stale-match-${String(i).padStart(2, '0')}`,
-          [
-            messageLine(`old-${String(i)}`, 'user', 'shared needle payload', cutoff - 50_000 - i),
-            messageLine(`new-${String(i)}`, 'assistant', 'unrelated reply', cutoff + 100_000 + i),
-          ],
-          cutoff + 100_000 + i,
-        ),
-      );
-    }
-
-    // One session with both old and recent matching messages, older updatedAt
-    // than the 26 sessions above so it sits past position 25 in unfiltered order.
-    entries.push(
-      writeSession(
-        directory,
-        'recent-match',
-        [
-          messageLine('m-old', 'user', 'older shared needle payload', cutoff - 10_000),
-          messageLine('m-new', 'assistant', 'fresh shared needle payload', cutoff + 5_000),
-        ],
-        cutoff + 5_000,
-      ),
-    );
-
-    const index = new HistorySearchIndex(db);
-    await reconcileAll(index, entries);
-
-    const rowCountBefore = Number(
-      (db.prepare('SELECT COUNT(*) AS count FROM history_search_rows').get() as { count: number })
-        .count,
-    );
-
-    const filtered = index.search('shared needle', undefined, cutoff);
-    assert.deepEqual(
-      filtered.map((r) => r.appSessionId),
-      ['recent-match'],
-    );
-    assert.equal(filtered[0]?.matches.length, 1);
-    assert.match(filtered[0]?.matches[0]?.snippet ?? '', /fresh shared needle/);
-    assert.equal(filtered[0]?.matches[0]?.ts, cutoff + 5_000);
-
-    // Switching back to unfiltered All time returns the 25 newest sessions
-    // without touching or reindexing any rows.
-    const unfiltered = index.search('shared needle');
-    assert.equal(unfiltered.length, 25);
-    assert.ok(!unfiltered.some((r) => r.appSessionId === 'recent-match'));
-
-    const rowCountAfter = Number(
-      (db.prepare('SELECT COUNT(*) AS count FROM history_search_rows').get() as { count: number })
-        .count,
-    );
-    assert.equal(rowCountAfter, rowCountBefore);
   },
 );

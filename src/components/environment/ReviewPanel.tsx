@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -16,6 +17,7 @@ import {
 } from '@droidex/icons';
 import { Copy, PanelLeft } from '@droidex/icons';
 import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/EmptyState';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -160,7 +162,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
   const commitRef = useRef<HTMLButtonElement>(null);
   const prRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const seen = useRef<Set<string>>(new Set());
   // Last scope-fallback dispatched for the in-flight focus request, so a
@@ -690,7 +691,9 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                       ))}
                     </div>
                   ) : (
-                    <div className="px-3 py-3 text-body text-muted">No changes in this scope</div>
+                    <div className="px-3 py-3 text-body text-muted">
+                      {review.failed ? 'Couldn’t load changes' : 'No changes in this scope'}
+                    </div>
                   )
                 ) : (
                   <>
@@ -721,7 +724,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           )}
         </AnimatePresence>
 
-        <div ref={scrollRef} className="review-diff-scroll min-h-0 min-w-0 flex-1">
+        <div className="review-diff-scroll min-h-0 min-w-0 flex-1">
           {detachedFocus ? (
             <DetachedFocusPane
               focus={detachedFocus}
@@ -733,6 +736,16 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           ) : review.files.length === 0 ? (
             review.loadingList ? (
               <DiffListSkeleton />
+            ) : review.failed ? (
+              <EmptyState
+                role="alert"
+                icon={AlertTriangle}
+                title="Couldn’t load changes"
+                description="Git couldn’t read this repository, or took too long."
+                className="h-full justify-center px-4"
+              >
+                <Button onClick={review.refresh}>Try again</Button>
+              </EmptyState>
             ) : (
               <div className="flex h-full items-center justify-center text-body text-muted">
                 No changes in this scope

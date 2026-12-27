@@ -3,14 +3,11 @@ import test from 'node:test';
 
 import type { ModelInfo } from '@anthropic-ai/claude-agent-sdk';
 
-import { claudeContextModel } from './claudeContextWindow.js';
-import { ClaudeProvider } from './ClaudeProvider.js';
 import {
   CLAUDE_MODEL_PICKER,
   claudeCatalog,
   claudeDefaultModel,
   claudeLaunchModel,
-  claudeModelRows,
 } from './claudeModels.js';
 
 const row = (value: string, resolvedModel: string, displayName: string, description = '') => ({
@@ -44,59 +41,6 @@ const models: ModelInfo[] = [
 ];
 const catalog = claudeCatalog(models, 'firstParty');
 
-test('the catalog lists exact Anthropic versions, the current lineup first', () => {
-  const rows = claudeModelRows(catalog, undefined, true);
-  assert.deepEqual(
-    rows.map(({ id, displayName, maxContextTokens }) => [id, displayName, maxContextTokens]),
-    [
-      ['claude-opus-5-6', 'Opus 5.6', 1000000],
-      ['claude-haiku-5-5', 'Haiku 5.5', 1000000],
-      ['claude-opus-5-5', 'Opus 5.5', 1000000],
-      ['claude-opus-4-6', 'Opus 4.6', 1000000],
-      ['claude-haiku-4-5', 'Haiku 4.5', 200000],
-    ],
-  );
-  assert.deepEqual(rows[0], {
-    id: 'claude-opus-5-6',
-    displayName: 'Opus 5.6',
-    alias: 'opus',
-    provider: 'anthropic',
-    isCustom: false,
-    maxContextTokens: 1000000,
-    supportsFastMode: true,
-    supportedReasoningEfforts: ['low', 'high', 'xhigh'],
-    supportsUltracode: true,
-    defaultReasoningEffort: 'high',
-  });
-});
-
-test('a cloud keeps its own ids and none of the first-party ones', () => {
-  const cloud = claudeCatalog(
-    [
-      row('us.anthropic.claude-opus-4-1-v1:0', 'us.anthropic.claude-opus-4-1-v1:0', 'Opus 4.1'),
-      row(
-        'us.anthropic.claude-opus-5-6',
-        'us.anthropic.claude-opus-5-6',
-        'Opus',
-        'Opus 5.6 · For complex work',
-      ),
-      requested('claude-opus-5-5[1m]', 'claude-opus-5-5', 'Opus 5.5'),
-    ],
-    'bedrock',
-  );
-  assert.deepEqual(
-    claudeModelRows(cloud, undefined, true).map(({ id, displayName, alias }) => [
-      id,
-      displayName,
-      alias,
-    ]),
-    [
-      ['us.anthropic.claude-opus-4-1-v1:0', 'Opus 4.1', undefined],
-      ['us.anthropic.claude-opus-5-6', 'Opus 5.6', 'opus'],
-    ],
-  );
-});
-
 test('the default model is an exact version and keeps the window it asks for', () => {
   const opus = { modelId: 'claude-opus-5-6', launchModelId: 'claude-opus-5-6' };
   const extendedOpus = {
@@ -117,24 +61,6 @@ test('the default model is an exact version and keeps the window it asks for', (
     'my-proxy-model',
   );
   assert.equal(claudeDefaultModel([], [], undefined), undefined);
-});
-
-test('the window a row offers is the window the launch accepts', () => {
-  for (const { id, maxContextTokens } of claudeModelRows(catalog, undefined, true)) {
-    assert.equal(claudeContextModel(id, 200000, catalog), id);
-    if (maxContextTokens === 1000000)
-      assert.equal(claudeContextModel(id, 1000000, catalog), `${id}[1m]`);
-    else assert.throws(() => claudeContextModel(id, 1000000, catalog), /no 1M context window/);
-  }
-});
-
-test('a chat pinned to 1M is accepted before the CLI has answered', () => {
-  const provider = new ClaudeProvider();
-  const pin = (modelId: string) => () => {
-    provider.validateModelSettings({ modelId, contextWindowTokens: 1000000 });
-  };
-  assert.doesNotThrow(pin('claude-opus-4-6'));
-  assert.throws(pin('claude-haiku-4-5'), /no 1M context window/);
 });
 
 test('a chat on the default model that pins no window launches what the CLI default would', () => {

@@ -6,7 +6,7 @@
 
 import postcss from 'postcss';
 import { readConfigTheme, type ConfigValue } from './configLiterals.js';
-import { tokenValueSchema } from './designSystemDocument.js';
+import { tokenValueSchema } from '@droidex/protocol/wire';
 import { literalValue, placeIn, tokenName } from './designSystemSources.js';
 import {
   THEME_NAMESPACES,

@@ -6,7 +6,7 @@ import { Menu } from '../../components/ui/Menu';
 import { formatRelativeTime } from '../../lib/time';
 import { toast } from '../../lib/toast';
 import type { FrameHistory, RevisionList } from './frameHistory';
-import { MAX_REVISION_PAGE_SIZE, type RevisionSummary } from '@droidex/protocol';
+import { CANVAS_LIMITS, type RevisionSummary } from '@droidex/protocol';
 
 const MENU_WIDTH_PX = 200;
 
@@ -74,7 +74,7 @@ export function RevisionHistory({
           />
         ))}
       {list.status === 'listed' && !list.complete && (
-        <Menu.Label>{`The newest ${String(MAX_REVISION_PAGE_SIZE)} versions`}</Menu.Label>
+        <Menu.Label>{`The newest ${String(CANVAS_LIMITS.maxRevisionPageSize)} versions`}</Menu.Label>
       )}
     </Menu>
   );

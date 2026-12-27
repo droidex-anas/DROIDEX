@@ -60,9 +60,7 @@ async function saveHardwareAccelerationPreference(options) {
 }
 
 module.exports = {
-  HARDWARE_ACCELERATION_DEFAULT,
   loadHardwareAccelerationPreference,
-  parseHardwareAccelerationPreference,
   preferenceFilePath,
   readHardwareAccelerationPreferenceSync,
   saveHardwareAccelerationPreference,

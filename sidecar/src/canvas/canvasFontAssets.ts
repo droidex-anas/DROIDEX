@@ -6,6 +6,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { droidexUserDataDir } from '../droidexPaths.js';
+import { hasCode, writeNewFile } from './fileSystem.js';
 
 const FONT_URL = /url\(\s*(['"]?)data:font\/woff2;base64,([A-Za-z0-9+/=]+)\1\s*\)/gi;
 const MAX_FONT_BYTES = 1024 * 1024;
@@ -87,7 +88,7 @@ async function isValidFontDirectory(directory: string): Promise<boolean> {
     }
     return true;
   } catch (error) {
-    if (isCode(error, 'ENOENT')) return false;
+    if (hasCode(error, 'ENOENT')) return false;
     throw error;
   }
 }
@@ -154,7 +155,7 @@ async function saveFont(
   try {
     await mkdir(directory, { recursive: true });
   } catch (error) {
-    if (!isCode(error, 'EEXIST')) throw error;
+    if (!hasCode(error, 'EEXIST')) throw error;
   }
   const directoryInfo = await lstat(directory);
   if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink())
@@ -163,21 +164,11 @@ async function saveFont(
   try {
     return await verifyExistingFont(target, fontId);
   } catch (error) {
-    if (!isCode(error, 'ENOENT')) throw error;
+    if (!hasCode(error, 'ENOENT')) throw error;
   }
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
-    const file = await open(
-      temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    );
-    try {
-      await file.writeFile(bytes);
-      await file.sync();
-    } finally {
-      await file.close();
-    }
+    await writeNewFile(temporary, bytes);
     await rename(temporary, target);
     if (process.platform !== 'win32') {
       const folder = await open(directory, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -194,8 +185,4 @@ async function saveFont(
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;
   }
-}
-
-function isCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }

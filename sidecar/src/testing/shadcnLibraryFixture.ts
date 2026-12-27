@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
-export const COMPONENTS_JSON = {
+const COMPONENTS_JSON = {
   $schema: 'https://ui.shadcn.com/schema.json',
   style: 'new-york',
   rsc: true,

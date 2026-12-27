@@ -165,7 +165,7 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
   );
 }
 
-export function McpServersSection(props: McpServersSectionProps) {
+function McpServersSection(props: McpServersSectionProps) {
   const [isAdding, setIsAdding] = useState(false);
   const addStarted = useRef(false);
   const toolsByServer = useMemo(() => {

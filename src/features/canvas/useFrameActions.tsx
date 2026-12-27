@@ -4,19 +4,13 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useSessionLive } from '../../hooks/useSessionLive';
 import { useStoreSelector } from '../../hooks/useStore';
-import { canvasClient as canvas, variantSets } from './canvasClient';
+import { canvasClient as canvas, canvasHistoryClient, variantSets } from './canvasClient';
 import { exportableRevision } from './captureCanvasImage';
 import { useElementPins } from './elementPins';
 import { ExportImageDialog } from './ExportImageDialog';
 import { ExportToProjectDialog } from './ExportToProjectDialog';
-import type { HistoryClient } from './frameHistory';
 import type { FrameActions } from './FrameToolbar';
-import {
-  MAX_REVISION_PAGE_SIZE,
-  type CanvasFrame,
-  type FrameRect,
-  type RevisionRef,
-} from '@droidex/protocol';
+import type { CanvasFrame, FrameRect, RevisionRef } from '@droidex/protocol';
 import { SaveToLibraryDialog } from './SaveToLibraryDialog';
 import { useVariantRequests } from './useVariantRequests';
 import { variantSetSource } from './variantSets';
@@ -48,11 +42,7 @@ export function useFrameActions(
   });
   // Its identity is the toolbar's history owner, so it changes only with the chat or canvas.
   const history = useMemo(
-    (): HistoryClient => ({
-      listRevisions: (designId) =>
-        canvas.revisions.list(canvasId, designId, { limit: MAX_REVISION_PAGE_SIZE }),
-      switchRevision: (input) => canvas.revisions.switchTo(appSessionId, canvasId, input),
-    }),
+    () => canvasHistoryClient(appSessionId, canvasId),
     [appSessionId, canvasId],
   );
   // Every frame receives these, so a stable identity keeps memoized frames from re-rendering.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Settings, Worktree, GitBranch, Laptop } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 import { Picker, usePicker } from '../ui/Picker';
@@ -6,8 +6,8 @@ import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { worktreeName } from '../../lib/git';
 import { searchItems } from '../../lib/searchMatch';
 import { workspaceName } from '../../lib/workspaces';
-import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import type { GitWorktree } from '../../types/vcs';
+import { useLazyBodyFocus } from './useLazyBodyFocus';
 
 // Where the composer's chat runs: an automatically named worktree, the main
 // checkout, or one of the repository's other worktrees, which search narrows.
@@ -33,17 +33,7 @@ export function StartLocationMenu({
   onOpenSettings: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  // The popover's focus scan runs against the loading shell before this lazy
-  // body exists. If focus is still on the panel, hand it to the first action;
-  // focus anywhere else means the user already chose where it belongs.
-  useEffect(() => {
-    const panel = rootRef.current?.closest('[role="dialog"]');
-    if (!(panel instanceof HTMLElement) || document.activeElement !== panel) return;
-    const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
-      (element) => element.tabIndex >= 0,
-    );
-    first?.focus({ preventScroll: true });
-  }, []);
+  useLazyBodyFocus(rootRef);
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   const shown = searchItems(query, worktrees, (w) => [

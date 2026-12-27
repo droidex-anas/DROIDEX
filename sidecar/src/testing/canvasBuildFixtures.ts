@@ -25,11 +25,6 @@ export function diagnosticCodes(canvas: Board, designId: string): string[] {
   return build.status === 'failed' ? build.diagnostics.map((entry) => entry.code) : [];
 }
 
-export function diagnosticMessages(canvas: Board, designId: string): string[] {
-  const build = canvas.frame(designId).build;
-  return build.status === 'failed' ? build.diagnostics.map((entry) => entry.message) : [];
-}
-
 /** Every build state a published change reported for one frame, in order. */
 export function reportedStates(canvas: Board, designId: string): CanvasBuildState[] {
   return canvas.changes.flatMap((change) =>
