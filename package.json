@@ -24,7 +24,7 @@
     "release:verify:mac": "node tools/verify-macos-release.mjs",
     "electron": "npm run electron:dev",
     "electron:dev": "npm run sidecar:build && npm run simulator:build && node electron/dev.cjs",
-    "simulator:build": "node tools/build-simulator-engine.mjs",
+    "simulator:build": "node tools/build-simulator-engine.mjs && node tools/build-simulator-trace.mjs",
     "electron:check": "node tools/check-electron-syntax.mjs",
     "electron:rebuild": "electron-rebuild -f -w node-pty",
     "sidecar:build": "npm --prefix sidecar run build",

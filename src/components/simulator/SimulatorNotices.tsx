@@ -19,9 +19,7 @@ export function SimulatorNotices({
   onAskToFix: (errors: string) => void;
   onRestoreInput: () => void;
 }) {
-  const [dismissed, setDismissed] = useState<SimulatorRun | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
-  const failed = run?.state === 'failed' && run !== dismissed ? run : null;
   return (
     <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col items-center gap-2">
       {phase === 'reconnecting' && <Notice>Getting the picture back…</Notice>}
@@ -37,25 +35,9 @@ export function SimulatorNotices({
           Apple’s Device Hub has this simulator’s touch and keyboard.
         </Notice>
       )}
-      {run?.state === 'building' && (
-        <Notice action={{ label: 'Cancel', onClick: onCancelRun }}>Building {run.scheme}…</Notice>
-      )}
-      {failed && (
-        <Notice
-          problem
-          action={{
-            label: 'Ask the agent to fix it',
-            onClick: () => {
-              onAskToFix(failed.errors.map(describeError).join('\n'));
-              setDismissed(failed);
-            },
-          }}
-          onDismiss={() => {
-            setDismissed(failed);
-          }}
-        >
-          {failed.errors.length > 0 ? describeError(failed.errors[0]) : 'The app did not build.'}
-        </Notice>
+      {/* What was dismissed about one run is not about the next, which builds first. */}
+      {run && (
+        <RunNotice key={run.state} run={run} onCancel={onCancelRun} onAskToFix={onAskToFix} />
       )}
       {isRestoring && device && (
         <Dialog
@@ -89,5 +71,41 @@ export function SimulatorNotices({
         </Dialog>
       )}
     </div>
+  );
+}
+
+function RunNotice({
+  run,
+  onCancel,
+  onAskToFix,
+}: {
+  run: SimulatorRun;
+  onCancel: () => void;
+  onAskToFix: (errors: string) => void;
+}) {
+  const [isDismissed, setIsDismissed] = useState(false);
+  const dismiss = () => {
+    setIsDismissed(true);
+  };
+  if (isDismissed) return null;
+  if (run.state === 'building')
+    return <Notice action={{ label: 'Cancel', onClick: onCancel }}>Building {run.scheme}…</Notice>;
+  if (run.state === 'running' && !run.traced)
+    return <Notice onDismiss={dismiss}>Exact source is off for this build.</Notice>;
+  if (run.state !== 'failed') return null;
+  return (
+    <Notice
+      problem
+      action={{
+        label: 'Ask the agent to fix it',
+        onClick: () => {
+          onAskToFix(run.errors.map(describeError).join('\n'));
+          dismiss();
+        },
+      }}
+      onDismiss={dismiss}
+    >
+      {run.errors.length > 0 ? describeError(run.errors[0]) : 'The app did not build.'}
+    </Notice>
   );
 }

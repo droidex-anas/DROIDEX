@@ -55,6 +55,17 @@ test('one chat drives a device', async () => {
   assert.equal(states.get('first').phase, 'none');
 });
 
+test('an agent borrows a running device from a chat that is done with it', async () => {
+  const { simulators, states } = setUp();
+  await simulators.attach('first', 'running');
+  await simulators.attachForAgent('second', undefined, ['second']);
+  assert.equal(simulators.state('second').device.udid, 'running');
+  assert.equal(states.get('first').device, undefined);
+
+  await simulators.attachForAgent('third', undefined, ['second', 'third']);
+  assert.equal(simulators.state('third').device.udid, 'off');
+});
+
 test('an old engine changes nothing', async () => {
   const { simulators, engines, states } = setUp();
   await simulators.attach('chat', 'running');

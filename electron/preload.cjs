@@ -272,6 +272,8 @@ contextBridge.exposeInMainWorld('droidex', {
       ipcRenderer.invoke('simulator-dismiss-note', { appSessionId, id }),
     restoreInput: (appSessionId) => ipcRenderer.invoke('simulator-restore-input', { appSessionId }),
     read: (appSessionId) => ipcRenderer.invoke('simulator-read', { appSessionId }),
+    sourceOf: (appSessionId, { box, element }) =>
+      ipcRenderer.invoke('simulator-source', { appSessionId, box, element }),
     app: (appSessionId) => ipcRenderer.invoke('simulator-app', { appSessionId }),
     screenshot: (appSessionId) => ipcRenderer.invoke('simulator-screenshot', { appSessionId }),
     setAppearance: (appSessionId, appearance) =>

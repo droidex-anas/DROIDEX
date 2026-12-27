@@ -3,14 +3,14 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { text } = require('node:stream/consumers');
+const { forgetModules } = require('./simulatorModules.cjs');
+const { traceApp } = require('./simulatorTrace.cjs');
 const { findXcodeProject } = require('./xcodeProject.cjs');
 
 // An agent's tool call does not outlast a long build, so it hears that one is going on.
 const ANSWER_MS = 45_000;
 const UNUSED_MS = 14 * 24 * 60 * 60_000;
 const APP = 'com.apple.product-type.application';
-// Otherwise a build could rewrite the project's Package.resolved.
-const KEEP_PACKAGES = '-disableAutomaticPackageResolution';
 // CocoaPods adds a scheme for each library.
 const PODS = 'Pods/Pods.xcodeproj';
 const COMPILER_ERROR = /^(\/.+?):(\d+):(?:\d+:)? (?:fatal )?error: (.+)$/;
@@ -26,13 +26,17 @@ const STOP_MS = 5000;
  *
  * Each project has a folder of its own in `buildsFolder`, so that the user's
  * DerivedData is never touched. The project's last scheme is kept in it.
+ *
+ * The app is traced, so that it can tell which line each view comes from. When
+ * that does not work out for a project, it is built and run without.
  */
 function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcodebuild }) {
   const jobs = new Map(); // appSessionId -> the run under way
+  const untold = new Map(); // appSessionId -> an agent's run, until it has heard how it ended
   const turns = new Map(); // build folder -> its last build
 
   /** Answers once the app runs, or that it is still building after 45 seconds. */
-  function run(appSessionId, input, { byAgent = false } = {}) {
+  function run(appSessionId, input, { byAgent = false, working } = {}) {
     jobs.get(appSessionId)?.abort.abort();
     const abort = new AbortController();
     const startedAt = performance.now();
@@ -46,36 +50,40 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
     };
     const job = { abort, building };
     jobs.set(appSessionId, job);
-    job.result = perform(appSessionId, job, input, byAgent).finally(() => {
+    if (byAgent) untold.set(appSessionId, job);
+    job.result = perform(appSessionId, job, input, { byAgent, working }).finally(() => {
       if (jobs.get(appSessionId) === job) jobs.delete(appSessionId);
     });
     // Whoever still waits for it hears of a failure.
     job.result.catch(() => {});
-    return answer(job);
+    return answer(appSessionId, job);
   }
 
+  /** Answers like `run`, or with nothing when there is no run to hear of. */
   async function wait(appSessionId) {
-    const job = jobs.get(appSessionId);
-    if (job) return answer(job);
-    const last = simulators.state(appSessionId).run;
-    if (!last) throw new Error('No app has been run in this chat’s simulator.');
-    return last;
+    const job = jobs.get(appSessionId) ?? untold.get(appSessionId);
+    return job && answer(appSessionId, job);
   }
 
-  async function answer({ result, building }) {
+  async function answer(appSessionId, job) {
     let timer;
+    let isLate = false;
     const late = new Promise((resolve) => {
-      timer = setTimeout(resolve, ANSWER_MS, building);
+      timer = setTimeout(() => {
+        isLate = true;
+        resolve(job.building);
+      }, ANSWER_MS);
     });
     try {
-      return await Promise.race([result, late]);
+      return await Promise.race([job.result, late]);
     } finally {
       clearTimeout(timer);
+      if (!isLate && untold.get(appSessionId) === job) untold.delete(appSessionId);
     }
   }
 
-  async function perform(appSessionId, job, input, byAgent) {
-    const target = await simulators.openForRun(appSessionId, { byAgent });
+  async function perform(appSessionId, job, input, options) {
+    const target = await simulators.openForRun(appSessionId, options);
     const signal = AbortSignal.any([job.abort.signal, target.signal]);
     // The user is not kept waiting for Xcode to stop.
     const aborted = new Promise((_, reject) => {
@@ -99,20 +107,23 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
   async function buildAndOpen(target, signal, building, { folder, scheme, appPath }) {
     if (appPath) {
       target.setRun(building);
-      return open(target, signal, await target.install(path.resolve(folder, appPath)));
+      const app = await target.install(path.resolve(folder, appPath));
+      return open(target, app, { folder, signal });
     }
     const project = await findXcodeProject(folder);
     if (!project) throw new Error('There is no Xcode project in this folder.');
     signal.throwIfAborted();
     building.scheme = scheme ?? path.parse(project).name;
     target.setRun(building);
-    const { app, schemes } = await inTurn(buildFolderOf(project), async (buildFolder) => {
+    const { app, code, schemes } = await inTurn(buildFolderOf(project), async (buildFolder) => {
       signal.throwIfAborted();
       await startUsing(buildFolder);
       const xcode = createProjectBuild({
         project,
         buildFolder,
         udid: target.udid,
+        folder,
+        signal,
         run: (args) => xcodebuild(args, signal),
       });
       const build = async (name) => {
@@ -122,22 +133,21 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
         return xcode.build(name);
       };
       const known = scheme ?? (await lastScheme(buildFolder));
-      let appPath = known && (await build(known));
-      if (!appPath) {
+      let built = known && (await build(known));
+      if (!built) {
         const schemes = await xcode.appSchemes();
         if (scheme || schemes.length > 1) return { schemes };
-        appPath = await build(schemes[0]);
+        built = await build(schemes[0]);
       }
       signal.throwIfAborted();
-      return { app: await target.install(appPath) };
+      return { app: await target.install(built.appPath), code: built.code };
     });
-    return app ? open(target, signal, app) : { state: 'choose', schemes };
+    return app ? open(target, app, { folder, code, signal }) : { state: 'choose', schemes };
   }
 
-  async function open(target, signal, app) {
-    signal.throwIfAborted();
-    await target.launch(app.bundleId);
-    return { state: 'running', app, traced: false };
+  async function open(target, app, project) {
+    project.signal.throwIfAborted();
+    return { state: 'running', app, traced: await target.open(app, project) };
   }
 
   // Xcode refuses a second build in a folder, and one that was cancelled takes a moment to end.
@@ -191,22 +201,31 @@ async function lastScheme(buildFolder) {
 }
 
 /** What `xcodebuild` can say about one project and make of it, for one simulator. */
-function createProjectBuild({ project, buildFolder, udid, run }) {
+function createProjectBuild({ project, buildFolder, udid, folder, signal, run }) {
   const kind = project.endsWith('.xcworkspace') ? '-workspace' : '-project';
-  const forScheme = (scheme) => [
+  const packages = path.join(buildFolder, 'SourcePackages');
+  // Neither build could go on from the other's files.
+  const traced = path.join(buildFolder, 'traced');
+  const plain = path.join(buildFolder, 'plain');
+  // Xcode can spell the way to the build folder in another way.
+  const inBuildFolder = (derivedData) =>
+    path.sep + path.relative(path.dirname(buildFolder), derivedData) + path.sep;
+
+  const forScheme = (scheme, derivedData) => [
     ...[kind, project],
     ...['-scheme', scheme],
     ...['-configuration', 'Debug'],
     ...['-destination', `id=${udid}`],
-    ...['-derivedDataPath', buildFolder],
-    KEEP_PACKAGES,
+    ...['-derivedDataPath', derivedData],
+    ...['-clonedSourcePackagesDirPath', packages],
   ];
 
+  /** The app that a scheme makes, or nothing, with the `problem` when Xcode cannot say. */
   async function describe(scheme) {
     const { isOk, stdout, stderr } = await run([
       '-showBuildSettings',
       '-json',
-      ...forScheme(scheme),
+      ...forScheme(scheme, traced),
     ]);
     if (!isOk) return { problem: errorsIn(stderr)[0].message };
     const settings = JSON.parse(stdout).map(({ buildSettings }) => buildSettings);
@@ -214,7 +233,45 @@ function createProjectBuild({ project, buildFolder, udid, run }) {
       ({ PRODUCT_TYPE, PLATFORM_NAME }) =>
         PRODUCT_TYPE === APP && PLATFORM_NAME === 'iphonesimulator',
     );
-    return app ? { appPath: path.join(app.TARGET_BUILD_DIR, app.WRAPPER_NAME) } : {};
+    if (!app) return {};
+    return {
+      app: {
+        path: path.join(app.TARGET_BUILD_DIR, app.WRAPPER_NAME),
+        projectFile: app.PROJECT_FILE_PATH,
+        target: app.TARGET_NAME,
+        swiftFlags: app.OTHER_SWIFT_FLAGS,
+      },
+    };
+  }
+
+  const compile = (scheme, derivedData, settings = []) =>
+    run([
+      ...['build', '-quiet'],
+      ...forScheme(scheme, derivedData),
+      'COMPILER_INDEX_STORE_ENABLE=NO',
+      // Signed for this Mac alone, which needs no account and keeps the app's entitlements.
+      'CODE_SIGN_IDENTITY=-',
+      ...settings,
+    ]);
+
+  /** Resolves with what the trace is about, or with nothing when the app cannot be built with one. */
+  async function buildTraced(scheme, app) {
+    try {
+      // A project can choose the folder itself, and then a plain build would get the traced one's files.
+      if (!app.path.includes(inBuildFolder(traced)))
+        throw new Error('It has a build folder of its own.');
+      const copies = path.join(buildFolder, 'copies');
+      const { flags, code } = await traceApp({ derivedData: traced, copies, app, folder, signal });
+      const settings = [`OTHER_SWIFT_FLAGS=$(inherited) ${flags}`];
+      const { isOk, stdout, stderr } = await compile(scheme, traced, settings);
+      if (isOk) return code;
+      throw buildError(stdout + stderr);
+    } catch (error) {
+      signal.throwIfAborted();
+      const [{ message }] = error.buildErrors ?? [error];
+      console.error('[simulator] %s was not traced: %s', scheme, message);
+      return undefined;
+    }
   }
 
   async function schemesOf(kind, project) {
@@ -223,9 +280,8 @@ function createProjectBuild({ project, buildFolder, udid, run }) {
       '-list',
       '-json',
       ...[kind, project],
-      `-IDECustomDerivedDataLocation=${buildFolder}`,
-      ...['-clonedSourcePackagesDirPath', path.join(buildFolder, 'SourcePackages')],
-      KEEP_PACKAGES,
+      `-IDECustomDerivedDataLocation=${traced}`,
+      ...['-clonedSourcePackagesDirPath', packages],
     ]);
     if (!isOk) throw buildError(stderr);
     const listed = JSON.parse(stdout);
@@ -246,27 +302,25 @@ function createProjectBuild({ project, buildFolder, udid, run }) {
       for (const scheme of await schemesOf(kind, project)) {
         if (libraries.has(scheme)) continue;
         const described = await describe(scheme);
-        if (described.appPath) schemes.push(scheme);
+        if (described.app) schemes.push(scheme);
         problem = described.problem ?? problem;
       }
       if (schemes.length === 0) throw new Error(problem);
       return schemes;
     },
-    /** Resolves with where the app is, or nothing when the scheme makes none. */
+    /**
+     * Resolves with where the app is and what its trace is about, or with nothing
+     * when the scheme makes none. The errors are those of a build without a trace.
+     */
     async build(scheme) {
-      // Asking takes seconds, and Xcode answers while it builds.
-      const [{ appPath }, { isOk, stdout, stderr }] = await Promise.all([
-        describe(scheme),
-        run([
-          ...['build', '-quiet'],
-          ...forScheme(scheme),
-          'COMPILER_INDEX_STORE_ENABLE=NO',
-          // Signed for this Mac alone, which needs no account and keeps the app's entitlements.
-          'CODE_SIGN_IDENTITY=-',
-        ]),
-      ]);
-      if (appPath && !isOk) throw buildError(stdout + stderr);
-      return appPath;
+      await forgetModules(traced);
+      const { app } = await describe(scheme);
+      if (!app) return undefined;
+      const code = await buildTraced(scheme, app);
+      if (code) return { appPath: app.path, code };
+      const { isOk, stdout, stderr } = await compile(scheme, plain);
+      if (!isOk) throw buildError(stdout + stderr);
+      return { appPath: app.path.replace(inBuildFolder(traced), inBuildFolder(plain)) };
     },
   };
 }

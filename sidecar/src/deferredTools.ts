@@ -39,7 +39,7 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   ],
   [
     SIMULATOR_MCP_SERVER_NAME,
-    "DROIDEX simulator: build the user's iOS app, run it, read and use its screen, and point things out on it. Use it, not simctl or a simulator tool of your own, unless the user asks for that one.",
+    "DROIDEX simulator: build the user's iOS app, run it, read and use its screen, and point things out on it. Use it, not xcodebuild, simctl or a simulator tool of your own, unless the user asks for that one.",
   ],
   [
     LIBRARY_MCP_SERVER_NAME,

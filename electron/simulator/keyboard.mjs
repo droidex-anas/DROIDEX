@@ -68,4 +68,7 @@ function press(usage) {
   ];
 }
 
+/** A key that does nothing by itself. */
+export const SHIFT_KEYS = press(SHIFT);
+
 const holding = (usage, keys) => [{ type: 'down', usage }, ...keys, { type: 'up', usage }];

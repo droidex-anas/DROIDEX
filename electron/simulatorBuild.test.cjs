@@ -31,7 +31,10 @@ async function setUp(t, build) {
         signal: new AbortController().signal,
         setRun: () => {},
         install: async () => APP,
-        launch: async (bundleId) => void launched.push(bundleId),
+        open: async (app) => {
+          launched.push(app.bundleId);
+          return false;
+        },
       }),
     },
     xcodebuild: async (args, signal) => {
@@ -63,6 +66,25 @@ test('a new run cancels the one before', async (t) => {
   assert.deepEqual(await first, { state: 'cancelled' });
   assert.deepEqual(await second, { state: 'running', app: APP, traced: false });
   assert.deepEqual(xcode.launched, [APP.bundleId]);
+});
+
+test('tells an agent how its run ended once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const started = Promise.withResolvers();
+  const built = Promise.withResolvers();
+  const { builds, folder } = await setUp(t, () => {
+    started.resolve();
+    return built.promise;
+  });
+  assert.equal(await builds.wait('chat'), undefined);
+  const run = builds.run('chat', { folder }, { byAgent: true });
+  await started.promise;
+  t.mock.timers.tick(45_000);
+  assert.equal((await run).state, 'building');
+  built.resolve({ isOk: true, stdout: '', stderr: '' });
+
+  assert.equal((await builds.wait('chat')).state, 'running');
+  assert.equal(await builds.wait('chat'), undefined);
 });
 
 test('reports errors, not the log', async (t) => {

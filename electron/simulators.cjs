@@ -1,3 +1,4 @@
+const { openSimulatorApp } = require('./simulatorApp.cjs');
 const { createSimulatorDevices } = require('./simulatorDevices.cjs');
 const { createSimulatorEngine } = require('./simulatorEngine.cjs');
 const { noteFrom, stillThere } = require('./simulatorNotes.cjs');
@@ -230,7 +231,13 @@ function createSimulators({
     update(link, { device: { ...link.device, state: 'off' }, phase: 'off', screen: undefined });
   }
 
+  function forgetApp(link) {
+    link.app?.close();
+    link.app = undefined;
+  }
+
   function appsClosed(link) {
+    forgetApp(link);
     link.lastRead = undefined;
     link.notes = [];
     if (link.run?.state === 'running') link.run = undefined;
@@ -286,6 +293,7 @@ function createSimulators({
     link.chat.link = undefined;
     link.closing.abort();
     stopWatchingUnused(udid);
+    forgetApp(link);
     const stopped = stopEngine(link);
     lastEngines.set(udid, stopped);
     return stopped;
@@ -296,14 +304,18 @@ function createSimulators({
    * whatever is needed to show it, without waiting for that. `takeOverFrom` is the
    * chat it may be taken from. No link comes back once the chat has chosen again.
    */
-  async function open(appSessionId, udid, { takeOverFrom, byAgent = false } = {}) {
+  async function open(appSessionId, udid, { takeOverFrom, byAgent = false, working } = {}) {
     const chat = chatOf(appSessionId);
     const choice = (chat.choices += 1);
-    const device = await findDevice(udid ?? (await usualDevice(appSessionId)));
+    const device = udid ? await findDevice(udid) : await usualDevice(chat, working);
     if (chat.choices !== choice) return undefined;
     if (isClosing) throw new Error('DROIDEX is quitting.');
     const holder = linkOf(device.udid);
-    if (holder && holder.chat !== chat && holder.chat.appSessionId !== takeOverFrom)
+    if (
+      holder &&
+      holder.chat !== chat &&
+      holder.chat.appSessionId !== (udid ? takeOverFrom : device.usedBy)
+    )
       throw inUse(holder);
     if (byAgent) chat.agentOpened += 1;
     let { link } = chat;
@@ -329,25 +341,32 @@ function createSimulators({
     return state(appSessionId);
   }
 
-  /** The chat's own device, its last one, or else a free iPhone, a running one first. */
-  async function usualDevice(appSessionId) {
-    const chat = chatOf(appSessionId);
-    if (chat.link) return chat.link.device.udid;
-    const free = (await list()).filter(({ usedBy }) => !usedBy);
+  /**
+   * The chat's own device, its last one, or else an iPhone. A running one comes
+   * first, even another chat's that is done with it, as each more slows the Mac down.
+   */
+  async function usualDevice(chat, working) {
+    if (chat.link) return findDevice(chat.link.device.udid);
+    const isDone = ({ link, isShown, appSessionId }) =>
+      working && !working.includes(appSessionId) && !isShown && link.run?.state !== 'building';
+    const rank = ({ state, usedBy }) => (state === 'on' ? 0 : 2) + (usedBy ? 1 : 0);
+    const usable = (await list())
+      .filter(({ usedBy }) => !usedBy || isDone(chatOf(usedBy)))
+      .toSorted((a, b) => rank(a) - rank(b));
     const device =
-      free.find(({ udid }) => udid === chat.lastUdid) ??
-      free.find(({ family }) => family === 'iphone') ??
-      free[0];
+      usable.find(({ udid }) => udid === chat.lastUdid) ??
+      usable.find(({ family }) => family === 'iphone') ??
+      usable[0];
     if (!device) throw new Error('No simulator is free.');
-    return device.udid;
+    return device;
   }
 
   /**
    * The simulator a chat's app is to run on, which can still be starting while
    * the app is built. `signal` aborts once the chat has let go of it.
    */
-  async function openForRun(appSessionId, { byAgent }) {
-    const link = await open(appSessionId, undefined, { byAgent });
+  async function openForRun(appSessionId, options) {
+    const link = await open(appSessionId, undefined, options);
     if (!link) throw new Error('The chat has let go of its simulator.');
     if (link.notes.length > 0) update(link, { notes: [] });
     return {
@@ -357,8 +376,25 @@ function createSimulators({
         if (isCurrent(link)) update(link, { run });
       },
       install: (appPath) => onDevice(link, (udid) => devices.install(udid, appPath)),
-      launch: (bundleId) => onDevice(link, (udid) => devices.launch(udid, bundleId)),
+      open: (app, project) => openApp(link, app, project),
     };
+  }
+
+  /** Opens an installed app, and says whether it can tell exactly where its views come from. */
+  async function openApp(link, { bundleId }, { folder, code, signal }) {
+    forgetApp(link);
+    const app = await openSimulatorApp({
+      launch: (env) => onDevice(link, (udid) => devices.launch(udid, bundleId, env)),
+      folder,
+      code,
+      signal,
+    });
+    if (signal.aborted || !isCurrent(link) || link.phase === 'off') {
+      app.close();
+      throw lost(link);
+    }
+    link.app = { ...app, bundleId };
+    return app.isTraced;
   }
 
   /** Runs `work` on a device that is on, which needs no engine. */
@@ -419,9 +455,35 @@ function createSimulators({
 
   /** Reads the screen for DROIDEX itself: the refs of the agent's last read stay good. */
   async function look(link, { settled = false } = {}) {
-    const elements = await use(link, (engine) => engine.elements({ settled }));
+    const elements = await use(link, async (engine) => {
+      const found = await engine.elements({ settled });
+      const { app, screen } = link;
+      if (!app || !screen) return found;
+      const places = await app.sourcesOf(found, screen, () => isInFront(engine, app));
+      if (link.app !== app) return found;
+      return found.map((element, index) => {
+        const { source } = places[index];
+        return source ? { ...element, source } : element;
+      });
+    });
+    link.elements = elements;
     keepNotes(link, elements);
     return elements;
+  }
+
+  const isInFront = async (engine, { bundleId }) => (await engine.appInFront()) === bundleId;
+
+  /** Where an element, or else what is in the middle of a box, comes from in the user's code. */
+  async function sourceOf(appSessionId, marked) {
+    const link = requireLink(appSessionId);
+    return use(link, async (engine) => {
+      const { app, screen, elements = [] } = link;
+      const found =
+        app &&
+        screen &&
+        (await app.sourceOf(marked, elements, screen, () => isInFront(engine, app)));
+      return found && link.app === app ? found : { candidates: [] };
+    });
   }
 
   function keepNotes(link, elements) {
@@ -499,7 +561,8 @@ function createSimulators({
     shutDown,
     state,
     attach,
-    attachForAgent: (appSessionId, udid) => attach(appSessionId, udid, { byAgent: true }),
+    attachForAgent: (appSessionId, udid, working) =>
+      attach(appSessionId, udid, { byAgent: true, working }),
     openForRun,
     boot,
     detach,
@@ -523,6 +586,7 @@ function createSimulators({
     appInFront,
     read,
     look: async (appSessionId) => look(requireLink(appSessionId)),
+    sourceOf,
     screenshot: (appSessionId) =>
       call(appSessionId, async (engine) => {
         const { data, width, height } = await engine.screenshot();

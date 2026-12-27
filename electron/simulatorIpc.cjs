@@ -33,6 +33,9 @@ function registerSimulatorIpc({ ipcMain, assertRenderer, simulators, builds }) {
   );
   handle('simulator-restore-input', ({ appSessionId }) => simulators().restoreInput(appSessionId));
   handle('simulator-read', ({ appSessionId }) => simulators().look(appSessionId));
+  handle('simulator-source', ({ appSessionId, box, element }) =>
+    simulators().sourceOf(appSessionId, { box, element }),
+  );
   handle('simulator-app', ({ appSessionId }) => simulators().appInFront(appSessionId));
   handle('simulator-screenshot', ({ appSessionId }) => simulators().screenshot(appSessionId));
   handle('simulator-set-appearance', ({ appSessionId, appearance }) =>

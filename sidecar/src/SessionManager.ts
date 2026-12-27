@@ -373,6 +373,16 @@ export class SessionManager {
     return live && !live.turn.closeMode && !this.shutdownPromise ? live.session : undefined;
   }
 
+  private isChatWorking(id: string): boolean {
+    const live = this.registry.getLive(id);
+    return (
+      !!live &&
+      (live.turn.streaming ||
+        live.summary.streaming === true ||
+        this.childSessions.hasUnsettledChildren(id))
+    );
+  }
+
   private hasActiveTurns(): boolean {
     return (
       this.registry
@@ -494,15 +504,7 @@ export class SessionManager {
     liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
     learning: () => (this.library?.closed ? undefined : this.library?.learning),
     isAgentWorking: () => this.hasActiveTurns(),
-    isChatWorking: (id) => {
-      const live = this.registry.getLive(id);
-      return (
-        !!live &&
-        (live.turn.streaming ||
-          live.summary.streaming === true ||
-          this.childSessions.hasUnsettledChildren(id))
-      );
-    },
+    isChatWorking: (id) => this.isChatWorking(id),
     isAutomationRun: isUnattendedAutomationSession,
     automations: knownAutomations,
     isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
@@ -1474,6 +1476,11 @@ export class SessionManager {
         const mode = live.summary.interactionMode;
         return { folder: this.projectFolder(id), autonomy, mode };
       },
+      workingChats: () =>
+        this.registry
+          .liveSessionsSnapshot()
+          .map(({ summary }) => summary.appSessionId)
+          .filter((id) => this.isChatWorking(id)),
     });
     this.toolServers = new SessionToolServers({
       emit,

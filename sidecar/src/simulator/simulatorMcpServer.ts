@@ -96,6 +96,7 @@ export function createSimulatorMcpServer(simulator: SimulatorTools, chat: () => 
         SIMULATOR_RUN_TOOL,
         [
           "Build the project's iOS app and open it in the simulator the user sees, then return its screen.",
+          'Use it and not xcodebuild or simctl: the user only sees an app that it opened, and it can tell which line of code each thing on the screen comes from.',
           'Picks and starts a simulator if none is attached. Run it again after you change the code.',
           'A long build answers before it is done: call again with wait: true.',
         ].join(' '),
@@ -105,7 +106,7 @@ export function createSimulatorMcpServer(simulator: SimulatorTools, chat: () => 
       tool(
         SIMULATOR_TOOL,
         [
-          'Use the iOS simulator attached to this chat.',
+          `Use the iOS simulator attached to this chat. ${SIMULATOR_RUN_TOOL} builds and opens the user’s app in it.`,
           'read lists what is on the screen with refs; screenshot also returns its picture.',
           'Tap and swipe by ref where there is one. Set then_read on a step to see what it came to.',
           'To scroll down, swipe up.',

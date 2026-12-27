@@ -16,8 +16,12 @@ const STATE_ORDER = ['on', 'starting', 'off'];
 
 const execute = promisify(execFile);
 
-async function run(program, args, input) {
-  const running = execute(program, args, { maxBuffer: 32 * 1024 * 1024, timeout: SLOWEST_MS });
+async function run(program, args, { input, env = {} } = {}) {
+  const running = execute(program, args, {
+    env: { ...process.env, ...env },
+    maxBuffer: 32 * 1024 * 1024,
+    timeout: SLOWEST_MS,
+  });
   running.child.stdin.end(input);
   try {
     return (await running).stdout;
@@ -30,7 +34,9 @@ async function run(program, args, input) {
 /** The app that a property list describes, such as an app's Info.plist. */
 async function appIn(plist) {
   const read = async (key) =>
-    (await run('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', '-'], plist)).trim();
+    (
+      await run('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', '-'], { input: plist })
+    ).trim();
   const [bundleId, name] = await Promise.all([
     read('CFBundleIdentifier'),
     read('CFBundleDisplayName').catch(() => read('CFBundleName')),
@@ -186,6 +192,13 @@ function createSimulatorDevices({
     return app;
   }
 
+  /** Opens an app anew, with `env` added to its environment. */
+  async function launch(udid, bundleId, env = {}) {
+    const forApp = Object.entries(env).map(([name, value]) => [`SIMCTL_CHILD_${name}`, value]);
+    const args = ['simctl', 'launch', '--terminate-running-process', udid, bundleId];
+    await run('/usr/bin/xcrun', args, { env: Object.fromEntries(forApp) });
+  }
+
   /**
    * Reports the device each time it goes on or off, whoever did it, and whether
    * it was started again since the last report. No device means it was deleted.
@@ -237,7 +250,7 @@ function createSimulatorDevices({
     watch,
     /** Resolves with the app it was. */
     install,
-    launch: (udid, bundleId) => simctl('launch', '--terminate-running-process', udid, bundleId),
+    launch,
     installedApp: async (udid, bundleId) => appIn(await simctl('appinfo', udid, bundleId)),
     openUrl: (udid, url) => simctl('openurl', udid, url),
     setAppearance: (udid, appearance) => simctl('ui', udid, 'appearance', appearance),

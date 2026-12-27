@@ -74,6 +74,7 @@ function elementText(element: SimulatorElement): string {
     `at ${String(left)},${String(top)} size ${String(wide)}x${String(tall)}`,
     !enabled && '(disabled)',
     source && `from ${source.file}:${String(source.line)}`,
+    source?.use && `used at ${source.use.file}:${String(source.use.line)}`,
   ]
     .filter(Boolean)
     .join(' ');

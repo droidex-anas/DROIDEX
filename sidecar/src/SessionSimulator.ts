@@ -15,6 +15,7 @@ export interface SessionSimulatorDependencies {
   interactionsFor: (appSessionId: string) => ProviderInteractions;
   /** What an open chat's agent may do now, and the project folder it works in, if any. */
   chat: (appSessionId: string) => SimulatorChat | undefined;
+  workingChats: () => string[];
 }
 
 /** The iOS Simulator for the chats: its tools, the folders agents may use it for, and its picture for a prompt. */
@@ -35,6 +36,7 @@ export class SessionSimulator {
         ask,
         permissions: this.permissions,
         interactionsFor: (id) => d.interactionsFor(id),
+        workingChats: () => d.workingChats(),
         chat: (id) => {
           const chat = d.chat(id);
           if (!chat) throw new Error('This chat is no longer open.');

@@ -12,7 +12,7 @@ import { Orientation } from 'serve-sim/src/native.ts';
 import { PASTE_KEY_EVENTS, stagePasteboardText } from 'serve-sim/src/pasteboard.ts';
 import { displayTouchToRaw } from 'serve-sim/src/touch-remap.ts';
 import { readScreen } from './elements.mjs';
-import { keysFor, keysToRemoveBefore } from './keyboard.mjs';
+import { SHIFT_KEYS, keysFor, keysToRemoveBefore } from './keyboard.mjs';
 
 // iOS misses a tap that is over sooner.
 const SHORTEST_TOUCH_MS = 40;
@@ -101,6 +101,8 @@ export function createInput({ udid, hid, capture, screen, onShadowed }) {
   }
 
   async function paste(text) {
+    // When the first key a device gets is a paste, iOS asks whether the app may have the text.
+    if (!(await pressKeys(SHIFT_KEYS))) return false;
     const staged = await stagePasteboardText(udid, text);
     if (!staged.ok) return false;
     const changes = capture.contentChangeCount();
