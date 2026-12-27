@@ -391,6 +391,8 @@ test('no command sent again after a restart changes what Bot saved', async (t) =
     const command = { ...input(), requestId: `once-${String(index)}` } as BotCommand;
     const reply = await handlerWithoutDelivery(h.service, h.host.host)(command);
     assert.ok(reply.type !== 'bot.result' || reply.ok, `${command.type} ${JSON.stringify(reply)}`);
+    // Its id is the request's, so the window that sent it finds it among the saved ones.
+    if (reply.type === 'bot.home.queued') assert.equal(reply.messageId, command.requestId);
     sent.push(command);
   }
 

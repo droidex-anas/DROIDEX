@@ -301,6 +301,7 @@ let state: BotClientState = {
   syncing: false,
   snapshot: SNAPSHOT,
   homeMessages: MESSAGES,
+  homeSending: [],
   homeLoaded: true,
   homeNextCursor: undefined,
   homeLive: [],
