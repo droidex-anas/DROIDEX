@@ -11,10 +11,10 @@ import type {
   HarnessCliProvider,
   InstallChannel,
   LibraryAttachmentRef,
-  McpServerInput,
   NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
+  ProviderKind,
   ProviderMention,
   ResponseFormat,
   ChatOrganizationChange,
@@ -117,22 +117,19 @@ export const listSkills = (providerSessionId?: string) => {
 export const listMcpServers = (requestId: string, cwd?: string) => {
   bridge.send({ type: 'mcp.list', requestId, ...(cwd ? { cwd } : {}) });
 };
-export const addMcpServer = (requestId: string, server: McpServerInput, cwd?: string) => {
-  bridge.send({ type: 'mcp.add', requestId, server, ...(cwd ? { cwd } : {}) });
-};
-export const removeMcpServer = (requestId: string, serverName: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.remove', requestId, serverName, ...(cwd ? { cwd } : {}) });
-};
-export const toggleMcpServer = (
+export const listTaggableServers = (
   requestId: string,
-  serverName: string,
-  enabled: boolean,
-  cwd?: string,
+  taggableFor: ProviderKind,
+  appSessionId: string | null,
+  cwd: string | undefined,
 ) => {
-  bridge.send({ type: 'mcp.toggle', requestId, serverName, enabled, ...(cwd ? { cwd } : {}) });
-};
-export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });
+  bridge.send({
+    type: 'mcp.list',
+    requestId,
+    taggableFor,
+    ...(cwd ? { cwd } : {}),
+    ...(appSessionId ? { appSessionId } : {}),
+  });
 };
 export const listFactoryDefaults = () => {
   bridge.send({ type: 'settings.defaults' });
@@ -323,73 +320,6 @@ export const exportSessionMarkdown = (appSessionId: string, title: string): Prom
       globalThis.clearTimeout(timeout);
       unsubscribe();
       reject(new Error('Reconnect to DROIDEX before exporting a chat.'));
-    }
-  });
-};
-
-export const reanchorSessionsForWorktreeRemoval = (
-  fromCwd: string,
-  toCwd: string,
-): Promise<number> => {
-  const requestId = newClientRef();
-  return new Promise((resolve, reject) => {
-    const timeout = globalThis.setTimeout(() => {
-      unsubscribe();
-      reject(new Error('Timed out while updating sessions that used this worktree.'));
-    }, 10_000);
-    const unsubscribe = bridge.subscribe((event) => {
-      if (event.type !== 'sessions.cwdReanchored' || event.requestId !== requestId) return;
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      if (event.ok) resolve(event.count);
-      else reject(new Error(event.message ?? 'Could not update sessions that used this worktree.'));
-    });
-    if (!bridge.sendIfConnected({ type: 'sessions.reanchorCwd', requestId, fromCwd, toCwd })) {
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      reject(new Error('Reconnect to DROIDEX before removing a worktree.'));
-    }
-  });
-};
-
-export const removeUnusedTemporaryWorktree = (
-  fromCwd: string,
-  repositoryRoot: string,
-  signal?: AbortSignal,
-): Promise<'removed' | 'removedWithoutReanchor' | 'skipped' | 'failed'> => {
-  if (signal?.aborted) return Promise.resolve('skipped');
-  const requestId = newClientRef();
-  return new Promise((resolve) => {
-    const cancel = () => {
-      bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.cancel', requestId });
-    };
-    const cleanup = () => {
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      signal?.removeEventListener('abort', cancel);
-    };
-    const timeout = globalThis.setTimeout(() => {
-      cleanup();
-      cancel();
-      resolve('failed');
-    }, 20_000);
-    const unsubscribe = bridge.subscribe((event) => {
-      if (event.type !== 'sessions.worktreeRemoved' || event.requestId !== requestId) return;
-      cleanup();
-      resolve(event.result.status);
-    });
-    signal?.addEventListener('abort', cancel, { once: true });
-    if (
-      !bridge.sendIfConnected({
-        type: 'sessions.worktreeRemoval.remove',
-        requestId,
-        fromCwd,
-        repositoryRoot,
-        budgetMs: 10_000,
-      })
-    ) {
-      cleanup();
-      resolve('failed');
     }
   });
 };

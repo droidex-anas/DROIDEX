@@ -7,7 +7,6 @@ import {
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
-import { designSystemAppGuidance, PROJECT_GUIDES } from '../../sessionGuidance.js';
 import type { AcpCatalogOptions } from '../acp/acpCatalog.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { OPENCODE_EVENTS_CONFIG } from '../acp/acpEvents.js';
@@ -61,7 +60,7 @@ export function createOpenCodeClient(
     cwd,
     command: invocation.execPath,
     args: invocation.execArgs,
-    env: openCodeEnvironment(process.env, policy, extraEnv, version, instructions),
+    env: openCodeEnvironment(process.env, policy, extraEnv, version, { instructions, cwd }),
     windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     filterJsonRpcStdout: true,
     clientCapabilities: {
@@ -91,13 +90,6 @@ export class OpenCodeSession extends AcpSession {
   private currentAutonomy: Autonomy;
 
   constructor(executable: string, input: AcpSessionInput, version?: string) {
-    // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
-    const designSystem = input.sessionPurpose === 'design' ? undefined : input.appDesignSystem;
-    const projectGuidance = input.projectRole && PROJECT_GUIDES[input.projectRole];
-    const guidance =
-      [designSystem && designSystemAppGuidance(designSystem), input.systemPromptAppend?.trim()]
-        .filter(Boolean)
-        .join('\n\n') || undefined;
     super(
       {
         provider: 'opencode',
@@ -109,8 +101,6 @@ export class OpenCodeSession extends AcpSession {
         mcpCheckCapabilities: true,
         mcpAliasOwned: true,
         deferSeedUntilAck: true,
-        guidance: projectGuidance ? undefined : guidance,
-        projectGuidance,
       },
       input,
       (handlers) =>

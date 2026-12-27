@@ -41,6 +41,11 @@ import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
+import { hasCanvas, withoutSwitchedOff, withoutUnusableMemory } from './chatMcpServers.js';
+import type { ChatConnectors } from './connectors/chatConnectors.js';
+import { connectorInteractions, withMissingConnectors } from './connectors/chatConnectors.js';
+import { mcpSwitches } from './mcpSwitches.js';
+import { launchGuidance, toolGuide } from './toolGuide.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import { isCurrentBotToolSet } from './bot/botMcpServer.js';
 
@@ -82,6 +87,7 @@ import {
 import type {
   DelegatedTurnEnd,
   Provider,
+  ProviderOpenInput,
   ProviderSession,
   SteerOutcome,
 } from './providers/session.js';
@@ -149,10 +155,12 @@ export interface StartedLocalMcpResources {
   /** Bot child workspace and authority check, after MCP setup and before provider open. */
   validateWorkspace?: (cwd: string) => Promise<void>;
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
+  mcpChange?: number;
+  connectors?: ChatConnectors;
 }
 
 function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
-  const systemPromptAppend = parts.filter(Boolean).join('\n\n');
+  const systemPromptAppend = launchGuidance(...parts);
   return systemPromptAppend ? { systemPromptAppend } : {};
 }
 
@@ -254,11 +262,16 @@ export interface LiveSession {
   // turn ends so a lease never outlives the turn that pinned it.
   canvasTurn?: CanvasTurnLeases;
   restartBeforeNextTurn?: boolean;
+  /** Which change to its harness's MCP switches it opened with. */
+  readonly mcpChange?: number;
+  readonly connectors?: ChatConnectors;
   providerClosePromise?: Promise<void>;
   createAdmission?: SessionCreateAdmission;
   mcpServers: LocalMcpResource[];
   // Running MCP handles reused when compaction swaps the provider session.
   mcpConfigs: McpServerConfig[];
+  /** What its harness was told when it opened, which a compaction's replacement needs again. */
+  readonly told?: Pick<ProviderOpenInput, 'appDesignSystem' | 'systemPromptAppend'>;
   todoDisabled?: boolean;
   compacting?: boolean; // Manual-compaction overlap guard; auto-compaction is separate.
   unsubscribe?: () => void; // Primary provider notification subscription, replaced on swap.
@@ -416,7 +429,7 @@ export class SessionLifecycle {
   // but has not started its turn compares the count it was accepted at, so a
   // Stop takes it back even while there is no runtime to interrupt.
   private readonly stops = new Map<string, number>();
-  // A chat relaunching on a new context window: the prompts waiting for it, in
+  // A chat relaunching with new settings: the prompts waiting for it, in
   // the order they were sent, since it has no runtime to queue them on, and the
   // usage limit it is held on, which its reopened summary carries.
   private readonly relaunches = new Map<
@@ -425,6 +438,18 @@ export class SessionLifecycle {
   >();
 
   constructor(private readonly dependencies: SessionLifecycleDependencies) {}
+
+  private async startMcp(
+    ref: Parameters<SessionLifecycleDependencies['startLocalMcpServers']>[0],
+    kind: ProviderKind,
+    cwd: string | undefined,
+  ): Promise<StartedLocalMcpResources> {
+    const mcpChange = mcpSwitches.changesTo(kind, cwd);
+    const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
+    const given = { ...(await withoutSwitchedOff(mcp, kind, ref.purpose, cwd)), mcpChange };
+    const { withConnectors } = await import('./connectors/connectorGateway.js');
+    return withConnectors(given, kind, ref, this.dependencies.interactionsFor);
+  }
 
   // Fork admission carries the same fencing as every other open: refused
   // outright into committed or foreign-owned removal, and its cwd pins the
@@ -618,7 +643,7 @@ export class SessionLifecycle {
       appDesignSystem: input.appDesignSystem,
       projectRole: mcp.projectRole,
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
-      ...withGuidance(launchContext?.systemPromptAppend, mcp.guidance),
+      ...withGuidance(launchContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
       extraEnv: input.extraEnv,
       ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       interactionMode: input.interactionMode,
@@ -632,7 +657,7 @@ export class SessionLifecycle {
       ...(kind === 'claude'
         ? { canvasActiveScope: () => d.canvasTurns.activeScope(input.ref.id)?.scopeId }
         : {}),
-      interactions: d.interactionsFor(input.ref),
+      interactions: connectorInteractions(d.interactionsFor(input.ref), mcp.connectors),
       ...this.providerCreateExtras(input),
       ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
     };
@@ -764,9 +789,12 @@ export class SessionLifecycle {
         throw new Error('A Bot chat opens only with its role and current Bot tools.');
       const launch = await this.prepareCreateLaunch(command, botTools);
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
-      const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
+      const appDesignSystem =
+        appCwd && hasCanvas(launch.kind, command.sessionPurpose)
+          ? await readDesignSystemManifest(appCwd)
+          : undefined;
       this.requireOpenAdmission();
-      const mcp = await d.startLocalMcpServers(ref, launch.kind, appCwd);
+      const mcp = await this.startMcp(ref, launch.kind, appCwd);
       pendingMcpServers = mcp.servers;
       if (mcp.validateWorkspace) await mcp.validateWorkspace(appCwd);
       this.requireOpenAdmission();
@@ -776,24 +804,26 @@ export class SessionLifecycle {
       const launchContext =
         mcp.projectRole || mcp.botTools
           ? undefined
-          : d.prepareSessionLaunch?.({
-              appSessionId: requestedAppSessionId,
-              provider: launch.kind,
-              cwd: appCwd || runtimeCwd,
-            });
-      const providerSession = await launch.provider.create(
-        this.buildProviderCreateOptions({
-          ...launch,
-          command,
-          requestedAppSessionId,
-          ref,
-          runtimeCwd,
-          appDesignSystem,
-          launchContext,
-          mcp,
-          extraEnv: workerPorts?.extraEnv ?? launchContext?.extraEnv,
-        }),
-      );
+          : withoutUnusableMemory(
+              launch.kind,
+              d.prepareSessionLaunch?.({
+                appSessionId: requestedAppSessionId,
+                provider: launch.kind,
+                cwd: appCwd || runtimeCwd,
+              }),
+            );
+      const openInput = this.buildProviderCreateOptions({
+        ...launch,
+        command,
+        requestedAppSessionId,
+        ref,
+        runtimeCwd,
+        appDesignSystem,
+        launchContext,
+        mcp,
+        extraEnv: workerPorts?.extraEnv ?? launchContext?.extraEnv,
+      });
+      const providerSession = await launch.provider.create(openInput);
       pendingSession = providerSession;
       const droid = droidSessionOf(providerSession);
       this.requireOpenAdmission();
@@ -824,7 +854,14 @@ export class SessionLifecycle {
       // No first prompt is on its way, so `intake` would hold every delivery back for good.
       if (opensIdle) summary.phase = 'paused';
       ref.id = appSessionId;
-      const liveSession = createLiveSession(summary, providerSession, droid, mcp, workerPorts);
+      const liveSession = createLiveSession(
+        summary,
+        providerSession,
+        droid,
+        mcp,
+        openInput,
+        workerPorts,
+      );
       pendingLiveSession = liveSession;
       const admission = new SessionCreateAdmission(() =>
         this.isLiveRuntimeCurrent(liveSession, providerSession),
@@ -1145,11 +1182,11 @@ export class SessionLifecycle {
       // A resumed Bot session keeps its launch role's scope.
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       appDesignSystem: input.appDesignSystem,
-      ...withGuidance(restoredContext?.systemPromptAppend, mcp.guidance),
+      ...withGuidance(restoredContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),
-      interactions: d.interactionsFor(input.ref),
+      interactions: connectorInteractions(d.interactionsFor(input.ref), mcp.connectors),
       cwd: input.runtimeCwd,
       modelId,
       mcpServers: mcp.configs,
@@ -1285,7 +1322,7 @@ export class SessionLifecycle {
       // A chat saved as a family ("opus") or on the default takes its exact version here.
       if (historical && kind === 'claude')
         Object.assign(historical, modelToRun(d.providerStatus?.(kind), historical));
-      const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
+      const mcp = await this.startMcp(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
       if (mcp.validateWorkspace) await mcp.validateWorkspace(historical?.cwd ?? '');
       const projectTools = mcp.projectRole && projectToolSet(mcp.projectRole);
@@ -1301,34 +1338,36 @@ export class SessionLifecycle {
       if (historical && projectToolRole(historical) === 'worker' && !projectTools)
         throw new Error('This Project worker is no longer active.');
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
-      const appDesignSystem = historical?.cwd
-        ? await readDesignSystemManifest(historical.cwd)
-        : undefined;
+      const appDesignSystem =
+        historical?.cwd && hasCanvas(kind, historical.sessionPurpose)
+          ? await readDesignSystemManifest(historical.cwd)
+          : undefined;
       requireCurrentResume();
       workerPorts = await mcp.retainWorkerPorts?.();
       requireCurrentResume();
       const restoredContext =
         mcp.projectRole || mcp.botTools
           ? undefined
-          : d.restoreSessionLaunch?.({
-              appSessionId,
-              provider: kind,
-              cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
-            });
-      const providerSession = await d.provider(kind).resume(
-        providerSessionId,
-        this.buildProviderResumeOptions({
-          appSessionId,
-          historical,
-          kind,
-          ref,
-          runtimeCwd,
-          appDesignSystem,
-          restoredContext,
-          mcp,
-          extraEnv: workerPorts?.extraEnv ?? restoredContext?.extraEnv,
-        }),
-      );
+          : withoutUnusableMemory(
+              kind,
+              d.restoreSessionLaunch?.({
+                appSessionId,
+                provider: kind,
+                cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
+              }),
+            );
+      const openInput = this.buildProviderResumeOptions({
+        appSessionId,
+        historical,
+        kind,
+        ref,
+        runtimeCwd,
+        appDesignSystem,
+        restoredContext,
+        mcp,
+        extraEnv: workerPorts?.extraEnv ?? restoredContext?.extraEnv,
+      });
+      const providerSession = await d.provider(kind).resume(providerSessionId, openInput);
       pendingSession = providerSession;
       requireCurrentResume();
       const session = droidSessionOf(providerSession);
@@ -1353,6 +1392,7 @@ export class SessionLifecycle {
         providerSession,
         session,
         mcp,
+        openInput,
         workerPorts,
       );
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
@@ -1876,7 +1916,7 @@ export class SessionLifecycle {
   ): Promise<AdmittedPrompt | 'held' | undefined> {
     if (this.waitForRelaunch(id, prompt)) return 'held';
     const stops = this.stopCount(id);
-    const liveSession = await this.prepareTurn(id);
+    const liveSession = await this.prepareRuntime(id);
     if (this.stopCount(id) !== stops || isWithdrawn(prompt)) return undefined;
     if (!liveSession) {
       if (this.waitForRelaunch(id, prompt)) return 'held';
@@ -2416,7 +2456,8 @@ export class SessionLifecycle {
       if (!isCurrent()) return;
       if (liveSession.turn.delegatedTurnOpen)
         liveSession.turn.recordReportEvent(delegatedTurn, normalized);
-      this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
+      const event = withMissingConnectors(normalized, liveSession.connectors);
+      this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', event);
     });
     // A turn the provider started by itself is the session's turn like any
     // other: it streams, it can be stopped, and a typed prompt waits behind it.
@@ -2702,7 +2743,7 @@ export class SessionLifecycle {
     return liveSession;
   }
 
-  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
+  private async prepareRuntime(appSessionId: string): Promise<LiveSession | undefined> {
     if (this.refuseTurn(appSessionId)) return undefined;
     const liveSession = await this.resolveLiveSessionForTurn(appSessionId);
     if (!liveSession) return undefined;
@@ -2718,6 +2759,23 @@ export class SessionLifecycle {
       this.isLiveRuntimeCurrent(liveSession, provider) &&
       !this.refuseTurn(appSessionId, liveSession)
       ? liveSession
+      : undefined;
+  }
+
+  // Voice needs the runtime before it can send anything. Typed prompts queue
+  // through startDriveTurn, which relaunches with the prompt in its original place.
+  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
+    const liveSession = await this.prepareRuntime(appSessionId);
+    if (!liveSession || !this.isLiveRuntimeCurrent(liveSession, liveSession.session))
+      return undefined;
+    if (!liveSession.restartBeforeNextTurn) return liveSession;
+    if (liveSession.turn.streaming || this.relaunches.has(appSessionId)) return undefined;
+    const reopened = await this.relaunch(liveSession);
+    return reopened &&
+      this.isLiveRuntimeCurrent(reopened, reopened.session) &&
+      !reopened.restartBeforeNextTurn &&
+      !this.refuseTurn(appSessionId, reopened)
+      ? reopened
       : undefined;
   }
 
@@ -2837,7 +2895,7 @@ export class SessionLifecycle {
     // A scheduled prompt keeps the runtime it reserved; the new window waits
     // for the next message the user sends.
     if (liveSession.restartBeforeNextTurn && !delivery) {
-      return this.relaunch(liveSession, prompt);
+      return this.relaunch(liveSession, prompt).then(() => undefined);
     }
     return this.runTurn(liveSession, prompt, delivery);
   }
@@ -3158,15 +3216,19 @@ export class SessionLifecycle {
     else await this.runTurn(liveSession, first);
   }
 
-  // A chat whose context window changed runs on a new process. The runtime is
+  // A chat whose context window or MCP servers changed runs on a new process. The runtime is
   // released and reopened the way an idle one is. The prompt that found it
   // stale, what was queued behind it and what is sent meanwhile wait here in
   // order, because for that long the chat has no runtime to queue them on.
-  private async relaunch(stale: LiveSession, prompt: SessionPrompt): Promise<void> {
+  private async relaunch(
+    stale: LiveSession,
+    prompt?: SessionPrompt,
+  ): Promise<LiveSession | undefined> {
     const d = this.dependencies;
     const appSessionId = stale.summary.appSessionId;
     const usage = { tokensIn: stale.summary.tokensIn, tokensOut: stale.summary.tokensOut };
-    const waiting = [prompt, ...stale.turn.takeAllPending()];
+    const waiting = stale.turn.takeAllPending();
+    if (prompt) waiting.unshift(prompt);
     const relaunch = { waiting, usageLimit: stale.summary.usageLimit };
     this.relaunches.set(appSessionId, relaunch);
     // A discarding close removes the queue; a Stop only empties it.
@@ -3176,13 +3238,18 @@ export class SessionLifecycle {
     try {
       await this.close(appSessionId, 'preserve-pending');
       if (abandoned()) return;
-      if (await this.resume(appSessionId)) {
-        if (abandoned()) return;
+      const resumed = await this.resume(appSessionId);
+      if (resumed) {
+        if (abandoned() || !this.isLiveRuntimeCurrent(resumed, resumed.session)) return;
         d.context.preserveUsage(appSessionId, usage);
         // A preference accepted while the chat was relaunching belongs to the
         // turn about to start.
-        if (await d.applyPendingSessionSettings(appSessionId))
-          liveSession = d.registry.getLive(appSessionId);
+        const provider = resumed.session;
+        if (
+          (await d.applyPendingSessionSettings(appSessionId)) &&
+          this.isLiveRuntimeCurrent(resumed, provider)
+        )
+          liveSession = resumed;
       }
       if (abandoned()) return;
     } catch (error) {
@@ -3199,11 +3266,12 @@ export class SessionLifecycle {
       const lost = waiting.length > 0 ? `, so ${unsent(waiting.length)} not sent` : '';
       d.emitError({
         appSessionId,
-        message: `The chat could not restart on its new context window${reason}${lost}.`,
+        message: `The chat could not restart with its new settings${reason}${lost}.`,
       });
       return;
     }
     await this.dispatchRelaunchedPrompts(liveSession, waiting);
+    return liveSession;
   }
 
   // A relaunch queues typed prompts; reports stay pending with their sender.
@@ -3334,8 +3402,10 @@ function createLiveSession(
   session: ProviderSession,
   droid: FactorySession | undefined,
   mcp: StartedLocalMcpResources,
+  { appDesignSystem, systemPromptAppend }: NonNullable<LiveSession['told']>,
   workerPorts?: WorkerPortUse,
 ): LiveSession {
+  if (mcp.connectors?.missing.length) summary.failedMcpServers = [...mcp.connectors.missing];
   return {
     summary,
     session,
@@ -3346,6 +3416,9 @@ function createLiveSession(
     turn: new PrimaryTurnState(),
     mcpServers: mcp.servers,
     mcpConfigs: mcp.configs,
+    told: { appDesignSystem, systemPromptAppend },
+    ...(mcp.mcpChange === undefined ? {} : { mcpChange: mcp.mcpChange }),
+    ...(mcp.connectors ? { connectors: mcp.connectors } : {}),
     autoCompacting: false,
   };
 }

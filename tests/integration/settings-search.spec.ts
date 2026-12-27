@@ -37,7 +37,7 @@ async function openSettingsAndSearch(page: Page, query: string): Promise<void> {
   await page.getByRole('textbox', { name: 'Search settings' }).fill(query);
 }
 
-const openTab = (page: Page) => page.locator('nav [aria-current="page"]');
+const pageTitle = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 
 test.describe('settings search in a Remote browser', () => {
   test.beforeEach(async ({ page }) => {
@@ -49,8 +49,7 @@ test.describe('settings search in a Remote browser', () => {
   }) => {
     await openSettingsAndSearch(page, 'tokens');
 
-    await expect(page.getByText('1 match')).toBeVisible();
-    await expect(openTab(page)).toHaveText('General');
+    await expect(pageTitle(page, 'General')).toBeVisible();
     await expect(page.getByText(/Open DROIDEX on your laptop/)).toHaveCount(0);
   });
 });
@@ -60,6 +59,5 @@ test('settings search on the laptop still opens Passwords & keys for its own set
 }) => {
   await openSettingsAndSearch(page, 'tokens');
 
-  await expect(page.getByText('2 matches')).toBeVisible();
-  await expect(openTab(page)).toHaveText('Passwords & keys');
+  await expect(pageTitle(page, 'Passwords & keys')).toBeVisible();
 });

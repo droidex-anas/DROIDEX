@@ -156,6 +156,7 @@ import {
 } from './factoryDefaults.js';
 import type { HotPathResourceCounts } from './telemetry/hotPathMetrics.js';
 import { DroidMcpConfiguration, type McpConfiguration } from './DroidMcpConfiguration.js';
+import { openChats } from './chatMcpServers.js';
 import { McpSettings } from './McpSettings.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
@@ -838,6 +839,10 @@ export class SessionManager {
       (cwd) => this.loadConfiguredMcpServers(cwd),
       this.mcpConfiguration,
       emit,
+      openChats(
+        () => this.registry.liveSessionsSnapshot(),
+        (ref, kind, cwd) => this.toolServers.start(ref, kind, cwd),
+      ),
     );
     this.history.onDurable = () => {
       if (this.shutdownStarted) return;

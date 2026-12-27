@@ -1,6 +1,6 @@
 # SectionHeader
 
-The small heading that names a group: a settings section above its card ("Composer", "Voice"), a group of rows in a panel ("Environment", "Subagents"), a group on a page ("Suggestions", "Checks").
+The small heading that names a group: a settings section above its card ("Composer", "Voice mode"), a group of rows in a panel ("Environment", "Subagents"), a group on a page ("Suggestions", "Checks").
 
 - **Title**: `label` in `text-muted`, sentence case, one line that truncates. It is an `h2`: the page or panel title is the level above. Sidebar section headings are different: each is `control-md` tall with `space-3` side padding, like the rows under it, in the same `label` and `text-muted`.
 - **Description** (optional): a line or two of `body` in `text-muted`, `space-1` under the title, saying what the group holds or how it works.

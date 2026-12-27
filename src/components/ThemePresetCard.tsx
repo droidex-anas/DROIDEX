@@ -3,7 +3,7 @@
 // themes, edit, export, delete). Manual color edits detach from
 // the active preset into an unsaved custom look until saved as a theme.
 
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, Pencil, Plus, Trash, Upload } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { persistCustomThemes, type ThemeConfig } from '../hooks/persistedThemePreferences';
@@ -26,6 +26,7 @@ import { ColorPicker, ColorPopover } from './ColorPicker';
 import { ThemeEditor, type ThemeDraft } from './ThemeEditor';
 import { ThemeSwatches } from './ThemePreview';
 import { SettingFold, SettingRow } from './settingsKit';
+import { FoundContext } from './ui/found';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { Select } from './ui/Select';
@@ -115,14 +116,7 @@ function ThemeColorRow({
   );
 }
 
-export function ThemePresetCard({
-  resolvedScheme,
-  found = [],
-}: {
-  resolvedScheme: 'light' | 'dark';
-  /** Labels the settings search found. */
-  found?: readonly string[];
-}) {
+export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 'dark' }) {
   const dispatch = useStoreDispatch();
   const { theme, customThemes } = useStoreSelector(
     (state) => ({ theme: state.theme, customThemes: state.customThemes }),
@@ -131,7 +125,8 @@ export function ThemePresetCard({
   const [editor, setEditor] = useState<EditorState | null>(null);
   // Colors edited by hand are what someone came back to change.
   const [showsColors, setShowsColors] = useState(theme.presetId === CUSTOM_THEME_ID);
-  const colorFound = COLOR_ROWS.some((row) => found.includes(row.label));
+  const found = useContext(FoundContext);
+  const colorFound = COLOR_ROWS.some((row) => row.label === found?.label);
   useEffect(() => {
     if (colorFound) setShowsColors(true);
   }, [colorFound]);
