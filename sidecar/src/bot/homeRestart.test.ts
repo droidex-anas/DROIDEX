@@ -51,11 +51,15 @@ test('a turn that quitting DROIDEX cut short is gone on with at the next start',
 
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const next = new BotRuntime(service, host);
-  t.after(() => {
+  try {
+    await next.start();
+    await pass(t, COALESCE_MS);
+    await until(() => turns.length === 2);
+    assert.match(turns[1]?.prompt ?? '', /DROIDEX closed before your last turn ended/);
+  } finally {
+    // It writes to the folder that home() removes, so it settles first.
     next.stop();
-  });
-  await next.start();
-  await pass(t, COALESCE_MS);
-  await until(() => turns.length === 2);
-  assert.match(turns[1]?.prompt ?? '', /DROIDEX closed before your last turn ended/);
+    turns[1]?.end();
+    await next.settled();
+  }
 });

@@ -90,12 +90,16 @@ test("Home's gated step is the user's card, which lets it run once, ends with th
   );
 
   // Another chat takes Home's place, and nobody could act on a yes to the old one's step.
-  await service.restartHome('restart', () => ({
-    appSessionId: '33333333-3333-4333-8333-333333333333',
-    login,
-    botTools: botToolSet('home'),
-    startedAt: 2,
-  }));
+  await service.restartHome(
+    'restart',
+    () => ({
+      appSessionId: '33333333-3333-4333-8333-333333333333',
+      login,
+      botTools: botToolSet('home'),
+      startedAt: 2,
+    }),
+    () => true,
+  );
   assert.deepEqual(service.snapshot().decisions, []);
   const { inbox } = service.readRecord();
   assert.ok(inbox.some(({ text }) => text.includes('was withdrawn from the user')));

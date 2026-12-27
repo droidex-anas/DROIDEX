@@ -1,6 +1,11 @@
 // What the chat shows, worked out from what Bot's backend holds.
 
-import type { BotActivityRow, BotDecisionView, BotHomeMessage } from '@droidex/protocol';
+import type {
+  BotActivityRow,
+  BotDecisionView,
+  BotHomeMessage,
+  BotHomeSettings,
+} from '@droidex/protocol';
 import {
   extractLibraryArtifactTags,
   libraryArtifactTag,
@@ -45,6 +50,8 @@ function messageEntry(message: BotHomeMessage): ThreadEntry {
 export const takesAnswer = ({ subject, awaitsUser, settlement }: BotDecisionView) =>
   subject.kind === 'user-choice' && awaitsUser && !settlement;
 
+const modelKey = ({ login, modelId }: BotHomeSettings) => `${loginKey(login)} ${modelId}`;
+
 export function threadEntries({
   messages,
   jobs,
@@ -71,9 +78,10 @@ export function threadEntries({
   for (const message of messages) {
     if (message.kind === 'divider') {
       // A new name or personality starts a new chat too; only a move is news.
-      const { login, modelId } = message.settings;
-      const before = runsOn;
-      runsOn = `${loginKey(login)} ${modelId}`;
+      const { settings, previous } = message;
+      // The one before it may be on a page that is not loaded.
+      const before = previous ? modelKey(previous) : runsOn;
+      runsOn = modelKey(settings);
       if (before === undefined || before === runsOn) continue;
     }
     entries.push(messageEntry(message));
