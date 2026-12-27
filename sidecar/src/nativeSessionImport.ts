@@ -1102,6 +1102,11 @@ function isClaudeTurnStart(record: Record<string, unknown>): boolean {
   );
 }
 
+/** Row ids are numbered by it. Rows added later get numbers no row of the chat has yet. */
+function firstRowSeq(after?: NativePosition): number {
+  return after ? Date.now() * 1000 : 0;
+}
+
 async function importClaudeTranscript(
   projectsDir: string,
   nativeSessionId: string,
@@ -1118,7 +1123,7 @@ async function importClaudeTranscript(
   let latestTs = Math.round(file.mtimeMs);
   const messages = new BoundedTranscriptBuffer();
 
-  let messageSeq = after?.bytes ?? 0;
+  let messageSeq = firstRowSeq(after);
   let isNew = after?.turnEndedAt === undefined;
   const end = await forEachJsonlLine(
     file.path,
@@ -1829,7 +1834,7 @@ async function importCodexTranscript(
   const responseMessages = new BoundedTranscriptBuffer();
   let itemSeq = 0;
   let legacySeq = 0;
-  let responseSeq = after?.bytes ?? 0;
+  let responseSeq = firstRowSeq(after);
   let firstUserText: string | undefined;
   let isNew = after?.turnEndedAt === undefined;
 

@@ -347,8 +347,8 @@ export interface SessionLifecycleDependencies {
   recordLineage: (appSessionId: string, lineage: SessionLineage) => void;
   applyPendingSessionSettings: (appSessionId: string) => Promise<boolean>;
   waitForSettingsMutations?: (appSessionId: string) => Promise<void>;
-  /** Brings in the turns a chat's session took outside DROIDEX. Never rejects. */
-  syncOutsideTurns?: (appSessionId: string) => Promise<void>;
+  /** Brings in the turns a chat's session took outside DROIDEX. Never rejects; undefined when there is nothing to wait for. */
+  syncOutsideTurns?: (appSessionId: string) => Promise<void> | undefined;
   runPrimaryTurn: (liveSession: LiveSession, request: PrimaryTurnRequest) => Promise<void>;
   canvasTurns: Pick<CanvasTurns, 'beginTurn' | 'endSession' | 'activeScope'>;
   projectExports: Pick<ProjectExports, 'endSession' | 'endAll'>;
@@ -2748,7 +2748,13 @@ export class SessionLifecycle {
 
   private async prepareRuntime(appSessionId: string): Promise<LiveSession | undefined> {
     if (this.refuseTurn(appSessionId)) return undefined;
-    await this.dependencies.syncOutsideTurns?.(appSessionId);
+    const stops = this.stopCount(appSessionId);
+    const syncing = this.dependencies.syncOutsideTurns?.(appSessionId);
+    if (syncing) {
+      await syncing;
+      // The user closed the chat meanwhile, so it must not be opened again.
+      if (this.stopCount(appSessionId) !== stops) return undefined;
+    }
     const liveSession = await this.resolveLiveSessionForTurn(appSessionId);
     if (!liveSession) return undefined;
     const admission = liveSession.createAdmission;

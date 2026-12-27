@@ -113,6 +113,9 @@ export async function deliverScheduledMessage(
   let live = d.registry.getLive(appSessionId);
   if (historical.provider === 'claude' || historical.provider === 'codex') {
     await d.syncOutsideTurns?.(appSessionId);
+    if (!available()) return refusal();
+    if (stopped())
+      return deliveryId ? { status: 'cancelled' } : { status: 'busy', retryOn: 'target' };
     live = d.registry.getLive(appSessionId);
     // The runtime may not know the turns taken outside, so the delivery gets a new one.
     if (live?.restartBeforeNextTurn && !isBusy(live, d)) await context.release?.(appSessionId);

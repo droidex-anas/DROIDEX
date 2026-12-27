@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import fsPromises from 'node:fs/promises';
@@ -16,6 +17,7 @@ import { botAnswerDeliveryId } from '../bot/answeredBy.js';
 import { reconcileDeliveryFromJsonl } from '../sessionAutomationDelivery.js';
 import { createSessionTimelineHarness } from '../testing/sessionTimelineHarness.js';
 import { readFullTranscript } from '../testing/sessionTranscriptSupport.js';
+import { buildImportedProviderTranscript } from '../nativeSessionImport.js';
 import { ProviderTranscriptFile } from './ProviderTranscriptFile.js';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 
@@ -201,6 +203,12 @@ for (const provider of ['claude', 'codex'] as const) {
         await file.flush();
         write(rest);
       },
+      // A Stop right behind a prompt the provider has saved.
+      stopped: async (name: string) => {
+        await file.appendPrompt(name);
+        write(turn(name, new Date().toISOString()).slice(0, 1));
+        await file.flush();
+      },
       sync: () => file.appendOutsideTurns(() => true),
     };
   }
@@ -208,7 +216,7 @@ for (const provider of ['claude', 'codex'] as const) {
   const whole = (name: string) => [name, undefined, `ran ${name}`, `did ${name}`];
 
   test(`${provider} turns taken outside DROIDEX are added once, in order`, async (t) => {
-    const { file, inside, outside, sync } = chat(t);
+    const { file, inside, outside, stopped, sync } = chat(t);
     await inside('one');
     assert.equal(await sync(), false, 'its own turn is not new');
     outside('two');
@@ -229,6 +237,9 @@ for (const provider of ['claude', 'codex'] as const) {
     outside('nine');
     assert.equal(await sync(), true);
     assert.equal(await sync(), false);
+    await stopped('ten');
+    outside('ten');
+    assert.equal(await sync(), true);
 
     assert.deepEqual(await savedTexts(file), [
       'one',
@@ -242,18 +253,25 @@ for (const provider of ['claude', 'codex'] as const) {
       ...whole('seven'),
       'eight',
       ...whole('nine'),
+      'ten',
+      ...whole('ten'),
     ]);
   });
 
   test(`a ${provider} chat from before positions were kept takes only turns begun later`, async (t) => {
-    const { file, inside, outside, sync } = chat(t);
-    await inside('one');
-    const lines = readFileSync(file.path, 'utf8').split('\n');
-    writeFileSync(file.path, lines.filter((line) => !line.includes('native_position')).join('\n'));
+    const { file, outside, sync } = chat(t);
+    outside('one');
+    const nativeSessionId = provider === 'codex' ? 'native' : 'chat';
+    const { lines } = await buildImportedProviderTranscript({ provider, nativeSessionId });
+    mkdirSync(dirname(file.path));
+    writeFileSync(file.path, `${lines.join('\n')}\n`);
+    utimesSync(file.path, new Date(), new Date());
     outside('two');
     assert.equal(await sync(), true);
     assert.equal(await sync(), false);
-    assert.deepEqual(await savedTexts(file), ['one', 'did one', ...whole('two')]);
+    assert.deepEqual(await savedTexts(file), [...whole('one'), ...whole('two')]);
+    const rows = (await file.read()).match(/"type":"message","id":"[^"]+"/g);
+    assert.equal(new Set(rows).size, 8, 'no row takes the id of another');
   });
 
   test(`a rewritten ${provider} session file adds nothing, and is followed from there`, async (t) => {

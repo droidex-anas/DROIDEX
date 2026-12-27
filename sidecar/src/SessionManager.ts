@@ -2696,10 +2696,13 @@ export class SessionManager {
   /**
    * Brings in the turns a Claude or Codex chat took outside DROIDEX since it was
    * last here. Never rejects, since a chat opens and takes prompts without them.
+   * Undefined for a chat that cannot have any, so nothing waits for it.
    */
-  private syncOutsideTurns(appSessionId: string): Promise<void> {
+  private syncOutsideTurns(appSessionId: string): Promise<void> | undefined {
     const running = this.outsideSyncs.get(appSessionId);
     if (running) return running;
+    const known = this.registry.resolveSummary(appSessionId);
+    if (known && !this.canSyncOutsideTurns(known)) return undefined;
     const sync = this.appendOutsideTurns(appSessionId)
       .catch((error: unknown) => {
         console.warn(`Could not sync ${appSessionId} with its session file: ${errMsg(error)}`);
@@ -2709,16 +2712,23 @@ export class SessionManager {
     return sync;
   }
 
+  private canSyncOutsideTurns({ appSessionId, provider }: SessionSummary): boolean {
+    const live = this.registry.getLive(appSessionId);
+    return (
+      (provider === 'claude' || provider === 'codex') &&
+      !this.shutdownStarted &&
+      !live?.createAdmission &&
+      !live?.turn.streaming &&
+      !live?.turn.closeMode
+    );
+  }
+
   private async appendOutsideTurns(requestedId: string): Promise<void> {
     if (!this.registry.getLive(requestedId)) await this.sessionFiles.whenBootReconciled();
     const summary = this.registry.resolveSummary(requestedId);
-    if (summary?.provider !== 'claude' && summary?.provider !== 'codex') return;
+    if (!summary || !this.canSyncOutsideTurns(summary)) return;
     const { appSessionId } = summary;
-    const isIdle = () => {
-      const turn = this.registry.getLive(appSessionId)?.turn;
-      return !this.shutdownStarted && !turn?.streaming && !turn?.closeMode;
-    };
-    if (!isIdle()) return;
+    const isIdle = () => this.canSyncOutsideTurns(summary);
     const hasNewTurns = await (this.timeline.appendOutsideTurns(appSessionId, isIdle) ??
       new ProviderTranscriptFile(appSessionId, () => summary).appendOutsideTurns(isIdle));
     if (!hasNewTurns) return;

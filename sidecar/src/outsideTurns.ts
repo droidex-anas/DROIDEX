@@ -4,6 +4,7 @@ import { nativePositionAt, type NativePosition } from './nativePosition.js';
 import { buildImportedProviderTranscript, locateNativeSessionFile } from './nativeSessionImport.js';
 
 const POSITION_LINE = /^\{"type":"native_position",.*\}$/gm;
+const NOTHING_COVERED: NativePosition = { type: 'native_position', bytes: 0, hash: '' };
 const PROMPT_TEXT =
   /"message":\{"role":"user","content":\[\{"type":"text","text":("[^"\\]*(?:\\.[^"\\]*)*")/;
 
@@ -26,8 +27,8 @@ function promptText(line = ''): string | undefined {
 function storedPosition(
   transcript: string,
   modifiedAt: number,
-): NativePosition & { openPrompt?: string } {
-  const last = [...transcript.matchAll(POSITION_LINE)].at(-1);
+): NativePosition & { openPrompt?: string; previous?: NativePosition } {
+  const [last, before] = [...transcript.matchAll(POSITION_LINE)].reverse();
   const position = last && (JSON.parse(last[0]) as NativePosition);
   const isMessage = (line: string) => line.startsWith('{"type":"message"');
   const wasCutOff = !position || transcript.slice(last.index).split('\n').some(isMessage);
@@ -37,12 +38,13 @@ function storedPosition(
   // The provider can save a prompt later still, when the turn stopped right behind it.
   const openPrompt = turnEndedAt && promptText(transcript.split('\n').findLast(isMessage));
   return {
-    type: 'native_position',
-    bytes: 0,
-    hash: '',
+    ...NOTHING_COVERED,
     ...position,
     turnEndedAt,
     ...(openPrompt ? { openPrompt } : {}),
+    ...(wasCutOff
+      ? {}
+      : { previous: { ...NOTHING_COVERED, ...(before && (JSON.parse(before[0]) as object)) } }),
   };
 }
 
@@ -62,7 +64,14 @@ export async function readOutsideTurns(
   const after = isSameFile ? stored : { ...stored, bytes: 0, turnEndedAt: Date.now() };
   const read = await buildImportedProviderTranscript(native, undefined, after);
   const lines = read.lines.slice(1);
-  if (stored.openPrompt && promptText(lines[0]) === stored.openPrompt) lines.shift();
+  if (stored.openPrompt && promptText(lines[0]) === stored.openPrompt) {
+    // It is the chat's own prompt saved late, unless the stored position covers that
+    // one already. Then the same prompt was sent again outside.
+    const withLastTurn =
+      stored.previous &&
+      (await buildImportedProviderTranscript(native, undefined, stored.previous));
+    if (!withLastTurn || withLastTurn.lines.length === read.lines.length) lines.shift();
+  }
   if (!read.position || (lines.length === 0 && after.bytes > 0)) return undefined;
   return lines.length > 0
     ? { lines, position: read.position, updatedAt: Math.max(mtimeMs, read.updatedAt) }

@@ -46,7 +46,7 @@ export interface SessionHistoryQueriesDependencies {
     patch: SessionSummaryPatch,
   ) => Promise<SessionSummary | undefined>;
   /** Brings in the turns a chat's session took outside DROIDEX. */
-  syncOutsideTurns?: (appSessionId: string) => Promise<void>;
+  syncOutsideTurns?: (appSessionId: string) => Promise<void> | undefined;
   nativeSessionSources?: Partial<NativeSessionSources>;
   emit: Emit;
 }

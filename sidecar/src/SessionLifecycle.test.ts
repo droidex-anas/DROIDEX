@@ -2461,6 +2461,21 @@ for (const how of ['typed', 'scheduled'])
     await h.lifecycle.closeAll();
   });
 
+test('a chat closed while its outside turns are read stays closed', async () => {
+  const chat = { ...summary('closed-meanwhile'), provider: 'claude' as const };
+  const h: Harness = createHarness([chat], undefined, {
+    syncOutsideTurns: (id) => h.lifecycle.close(id),
+  });
+  h.setProvider(
+    harnessResumeProvider(h, new FakeFactorySession('closed-meanwhile', {}, h.calls), 'claude'),
+  );
+  await h.lifecycle.send('closed-meanwhile', 'typed');
+  assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
+  await h.lifecycle.deliverScheduled('closed-meanwhile', 'scheduled', () => true);
+  assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
+  await h.lifecycle.closeAll();
+});
+
 test('a context switch waits for the turn and resumes the same chat before queued work', async () => {
   const stored: SessionSummary[] = [];
   const userMessages: string[] = [];
