@@ -96,7 +96,7 @@ function RecentCanvases() {
               key={summary.canvasId}
               summary={summary}
               onOpen={() => {
-                openCanvas(summary);
+                void openCanvas(summary);
               }}
             />
           ))}

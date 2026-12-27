@@ -19,8 +19,9 @@ export type Canvases =
  * which is what recovers a list that was asked for too early. The last answer
  * stays on screen through a refresh rather than blinking.
  */
-export function useCanvases(enabled = true): { canvases: Canvases } {
+export function useCanvases(enabled = true): { canvases: Canvases; retry: () => void } {
   const [canvases, setCanvases] = useState<Canvases>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   const connection = useStoreSelector((current) => current.connection);
 
   useEffect(() => {
@@ -40,7 +41,11 @@ export function useCanvases(enabled = true): { canvases: Canvases } {
       active = false;
       stopWatching();
     };
-  }, [connection, enabled]);
+  }, [attempt, connection, enabled]);
 
-  return { canvases };
+  const retry = () => {
+    setCanvases({ status: 'loading' });
+    setAttempt((current) => current + 1);
+  };
+  return { canvases, retry };
 }

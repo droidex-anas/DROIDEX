@@ -265,6 +265,13 @@ describe('LibraryService', () => {
       const linked = service.searchArtifacts({ query: 'Account settings' })[0];
       assert.equal(linked.title, 'Account settings');
       assert.equal(linked.versionCount, 1);
+      // A design attached to a prompt is the folder its canvas keeps, not a copy.
+      const attached = [{ artifactId: linked.id, version: 1 }];
+      assert.equal(service.resolveAttachmentsForTurn(attached).missing[0].reason, 'file_missing');
+      const source = join(board, 'revisions', 'r0', 'files');
+      mkdirSync(source, { recursive: true });
+      assert.equal(service.resolveAttachmentsForTurn(attached).resolved[0].path, source);
+      assert.equal(service.readArtifact(linked.id).objectPath, source);
       service.updateArtifact({ id: linked.id, title: 'My design' });
       service.captureFrame({ ...frame, revision: 'new', frameName: 'Settings' });
       assert.equal(service.readArtifact(linked.id).artifact.title, 'My design');

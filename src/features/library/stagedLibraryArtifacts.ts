@@ -7,6 +7,8 @@ export interface StagedLibraryArtifact {
   /** Exact version pinned when the user attached this artifact to the draft. */
   version?: number;
   content?: string;
+  /** The canvas a design is on, as it was named when the design was attached. */
+  canvasName?: string;
   /** Non-empty when verification found the artifact or its backing file missing. */
   missingReason?: string;
 }
@@ -15,19 +17,17 @@ export function pinnedArtifactVersion(item: StagedLibraryArtifact): number {
   return item.version ?? item.artifact.currentVersion;
 }
 
-/** The files to deliver beside a prompt. A design has none; its tag in the text is enough. */
+/** The files to deliver beside a prompt; a design is delivered as the folder of its source. */
 export function toLibraryAttachmentRefs(
   items: readonly StagedLibraryArtifact[],
 ): LibraryAttachmentRef[] {
-  return items
-    .filter(({ artifact }) => artifact.kind !== 'design')
-    .map((item) => ({
-      artifactId: item.artifact.id,
-      version: pinnedArtifactVersion(item),
-      title: item.artifact.title,
-      kind: item.artifact.kind,
-      mimeType: item.artifact.mimeType,
-    }));
+  return items.map((item) => ({
+    artifactId: item.artifact.id,
+    version: pinnedArtifactVersion(item),
+    title: item.artifact.title,
+    kind: item.artifact.kind,
+    mimeType: item.artifact.mimeType,
+  }));
 }
 
 const NONE: readonly StagedLibraryArtifact[] = [];

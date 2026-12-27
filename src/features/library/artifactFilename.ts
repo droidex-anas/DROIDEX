@@ -8,8 +8,9 @@ const DEFAULT_EXT: Partial<Record<ArtifactKind, string>> = {
 
 type NamedArtifact = Pick<ArtifactRecord, 'kind' | 'title' | 'ext'>;
 
-/** The artifact's extension, with its dot, when its title does not already end in it. */
+/** The artifact's extension, with its dot, when its title does not already end in it. A design is no file, so it has none. */
 export function untitledExt(artifact: NamedArtifact): string {
+  if (artifact.kind === 'design') return '';
   const ext = artifact.ext.replace(/^\./, '').trim().toLowerCase();
   return ext && !artifact.title.toLowerCase().endsWith(`.${ext}`) ? `.${ext}` : '';
 }
