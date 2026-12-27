@@ -14,15 +14,18 @@ import {
   type McpServerInfo,
   type McpStatusSummary,
   type McpToolInfo,
+  type ProviderKind,
   type ServerEvent,
   type SkillCommand,
 } from '@droidex/protocol';
-import type { OpenChats } from './chatMcpServers.js';
+import type { ChatServers, OpenChats } from './chatMcpServers.js';
 import { connectors } from './connectors/Connectors.js';
 import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { errMsg } from './errors.js';
-import { McpOverview } from './McpOverview.js';
+import { isChatServer, McpOverview } from './McpOverview.js';
 import { mcpSwitches } from './mcpSwitches.js';
+import { sharedServersOff } from './providers/droid/droidOff.js';
+import { mcpHarnesses } from './providers/mcpHarnesses.js';
 
 type McpCommand = Extract<ClientCommand, { type: `mcp.${string}` }>;
 type Emit = (event: ServerEvent) => void;
@@ -66,11 +69,14 @@ export class McpSettings {
         return;
       }
       if (command.type === 'mcp.list') {
-        if ('connectorsFor' in command) {
-          const { connectorsFor, appSessionId } = command;
-          const given = appSessionId ? this.chats.connectorsOf(appSessionId) : undefined;
+        if ('taggableFor' in command) {
+          const { taggableFor, appSessionId } = command;
+          const chat = appSessionId ? this.chats.serversOf(appSessionId) : undefined;
           const { usableConnectors } = await import('./connectors/connectorGateway.js');
-          const servers = await usableConnectors(connectorsFor, given);
+          const servers = [
+            ...(await usableConnectors(taggableFor, chat?.names)),
+            ...(await this.usableAddedServers(taggableFor, cwd, chat)),
+          ];
           const count = (status: McpServerInfo['status']) =>
             servers.filter((server) => server.status === status).length;
           this.emit({
@@ -124,6 +130,36 @@ export class McpSettings {
       unsubscribe?.();
       await session?.close().catch(() => undefined);
     }
+  }
+
+  /** The servers of Droid's settings that a new chat on this harness gets, or this open one has. */
+  private async usableAddedServers(
+    harness: ProviderKind,
+    cwd: string | undefined,
+    chat: ChatServers | undefined,
+  ): Promise<McpServerInfo[]> {
+    if (!(await mcpHarnesses())[harness].takesShared) return [];
+    const off = sharedServersOff(harness, cwd);
+    const servers = readFactoryMcpServers(cwd)
+      .servers.map(({ config }) => config)
+      .filter(
+        (server) =>
+          isChatServer(server) &&
+          !off.has(server.name) &&
+          (chat?.names.includes(server.name) ?? true),
+      );
+    const hosts = configuredHosts(servers);
+    return servers.map(({ name }) => {
+      const host = hosts.get(name);
+      return {
+        name,
+        status: chat?.failed.includes(name) ? 'failed' : 'unchecked',
+        source: 'user',
+        isManaged: false,
+        owner: 'shared',
+        ...(host ? { host } : {}),
+      };
+    });
   }
 
   /** A sign-in can take minutes, so the page may have been left and opened again since. */

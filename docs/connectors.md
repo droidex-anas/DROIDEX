@@ -34,11 +34,11 @@ every harness.
   nothing meant for one account reaches the next. The chat needs a restart to
   use the new one.
 - The tool guide has one line for all of them. Each server describes itself.
-- The composer's `@` and plus menus list the ones the chat can use
-  (`usableConnectors`): for an open chat those it was given, for a new one those
-  its harness gets. They are asked for when a menu opens, and no service is. A
-  picked one goes into the prompt as words that name its server (`connectorTag`),
-  so every harness reads it.
+- The composer's `@` and plus menus list the connectors (`usableConnectors`) and
+  the servers of Droid's settings that the chat can use. An open chat shows those
+  it was given, a new one those its harness gets. They are asked for when a menu
+  opens, and no service is. A picked one goes into the prompt as words that name
+  its server (`connectorTag`), so every harness reads it.
 
 Tool names are cut and cleaned to what every harness accepts. A schema that
 cannot be compiled is replaced with a plain object, because Codex refuses to open

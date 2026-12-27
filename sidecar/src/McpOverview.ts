@@ -245,7 +245,8 @@ export class McpOverview {
 
 // Through these an agent outside DROIDEX reaches it, so no chat is given them.
 const OUTSIDE = new Set([OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName));
-const isChatServer = ({ name }: { name: string }) => !OUTSIDE.has(normalizeMcpServerName(name));
+export const isChatServer = ({ name }: { name: string }) =>
+  !OUTSIDE.has(normalizeMcpServerName(name));
 
 function ownServers(
   { inAppServers = [], guidance = '' }: Awaited<ReturnType<OpenChats['ownServers']>>,

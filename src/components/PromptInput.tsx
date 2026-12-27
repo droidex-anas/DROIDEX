@@ -861,6 +861,7 @@ export default function PromptInput({
   const connectors = useConnectorTags(
     composerProvider,
     appSessionId,
+    cwd ?? undefined,
     !(activeSession && isProjectLead(activeSession)) && (trigger?.kind === 'file' || addMenuOpen),
   );
   // The skills this prompt invokes: the ones staged as chips, then the ones

@@ -66,8 +66,14 @@ export interface OpenChats {
   behind(): { chatsBehind: number; chatsPendingRestart: number };
   /** Has those chats reopen, with their history, on their next message. */
   restartBehind(): void;
-  /** The connectors an open chat has. Nothing for one whose next message opens it anew. */
-  connectorsOf(appSessionId: string): readonly string[] | undefined;
+  /** What an open chat was given. Nothing for one whose next message opens it anew. */
+  serversOf(appSessionId: string): ChatServers | undefined;
+}
+
+export interface ChatServers {
+  names: readonly string[];
+  /** The ones its harness could not start. */
+  failed: readonly string[];
 }
 
 export function openChats(
@@ -94,9 +100,15 @@ export function openChats(
     restartBehind: () => {
       for (const chat of chatsBehind()) chat.restartBeforeNextTurn = true;
     },
-    connectorsOf: (appSessionId) => {
+    serversOf: (appSessionId) => {
       const chat = liveSessions().find(({ summary }) => summary.appSessionId === appSessionId);
-      return chat && !chat.restartBeforeNextTurn ? (chat.connectors?.names ?? []) : undefined;
+      if (!chat || chat.restartBeforeNextTurn) return undefined;
+      const { connectors, mcpConfigs, summary } = chat;
+      return {
+        // A connector is not among the configs of a harness that takes it in-app.
+        names: [...(connectors?.names ?? []), ...mcpConfigs.map(({ name }) => name)],
+        failed: summary.failedMcpServers ?? [],
+      };
     },
   };
 }

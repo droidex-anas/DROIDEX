@@ -173,10 +173,11 @@ export type McpClientCommand =
    */
   | (McpRequest & { type: 'mcp.list'; overview?: boolean; refresh?: boolean })
   /**
-   * The connectors a new chat on this harness gets, or the ones this open chat
-   * has. Answered with a catalog of them alone, from memory: no service is asked.
+   * The services to tag in a prompt: the connectors and added servers a new chat
+   * on this harness gets, or the ones this open chat has. Answered with a catalog
+   * of them alone, and no service is asked.
    */
-  | (McpRequest & { type: 'mcp.list'; connectorsFor: ProviderKind; appSessionId?: string })
+  | (McpRequest & { type: 'mcp.list'; taggableFor: ProviderKind; appSessionId?: string })
   | (McpRequest & { type: 'mcp.add'; server: McpServerInput })
   /** Connects a service. It answers once the user has signed in, or with why they did not. */
   | (McpRequest & { type: 'mcp.add'; connector: ConnectorInput })

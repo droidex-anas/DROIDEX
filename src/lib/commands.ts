@@ -117,15 +117,17 @@ export const listSkills = (providerSessionId?: string) => {
 export const listMcpServers = (requestId: string, cwd?: string) => {
   bridge.send({ type: 'mcp.list', requestId, ...(cwd ? { cwd } : {}) });
 };
-export const listChatConnectors = (
+export const listTaggableServers = (
   requestId: string,
-  connectorsFor: ProviderKind,
+  taggableFor: ProviderKind,
   appSessionId: string | null,
+  cwd: string | undefined,
 ) => {
   bridge.send({
     type: 'mcp.list',
     requestId,
-    connectorsFor,
+    taggableFor,
+    ...(cwd ? { cwd } : {}),
     ...(appSessionId ? { appSessionId } : {}),
   });
 };

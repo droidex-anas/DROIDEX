@@ -37,25 +37,32 @@ export function isAppTool(row: SkillInfo): boolean {
 export const connectorPreset = (serverName: string) =>
   CONNECTOR_PRESETS.find(({ id }) => connectorServerName(id) === serverName);
 
-/** Whose icon a connector has. A preset's MCP address is not where its icon is. */
+/** Whose icon a server has. The service's own site has it, not its MCP address. */
 export const connectorHost = ({ name, host }: Pick<McpServerInfo, 'name' | 'host'>) =>
-  connectorPreset(name)?.host ?? host;
+  connectorPreset(name)?.host ?? host?.replace(/^mcp\.(?=[^.]+\.)/, '');
 
-/** A service the user connected, tagged in a prompt the way DROIDEX's own tools are. */
+/** A service or server the user added, tagged in a prompt the way DROIDEX's own tools are. */
 export function connectorTag({
   name: serverName,
   label,
   host,
-}: Pick<McpServerInfo, 'name' | 'label' | 'host'>): SkillInfo {
-  const name = plainName(label ?? '') || serverName;
+  owner,
+  status,
+}: Pick<McpServerInfo, 'name' | 'label' | 'host'> &
+  Partial<Pick<McpServerInfo, 'owner' | 'status'>>): SkillInfo {
+  const name = plainName(label ?? '') || serverName.charAt(0).toUpperCase() + serverName.slice(1);
   const iconHost = connectorHost({ name: serverName, host });
+  const about = owner === 'shared' ? 'Use this server you added' : 'Use this connected service';
   return {
-    ...appTool(name, 'Use this connected service'),
+    ...appTool(name, status === 'failed' ? 'It did not start in this chat' : about),
     displayName: name,
     filePath: `${CONNECTOR_SCHEME}${serverName}`,
     ...(iconHost ? { icon: { host: iconHost } } : {}),
   };
 }
+
+/** Whether a server's name can stand in a prompt and be read back out of it. */
+export const isTaggable = ({ name }: Pick<McpServerInfo, 'name'>) => /^[\w.-]+$/.test(name);
 
 /** The MCP server a connector's tag stands for. */
 export function taggedConnector({ filePath }: SkillInfo): string | null {
@@ -70,11 +77,16 @@ const plainName = (label: string) => label.replace(/["'`@\s]+/g, ' ').trim();
 // in the same message.
 function requestFor(row: SkillInfo): string {
   const connector = taggedConnector(row);
-  return connector === null
-    ? `Use the DROIDEX ${row.name} tools (droidex-${row.name.toLowerCase()}) for this.`
-    : `Use the connected ${row.name} tools (${connector}) for this.`;
+  if (connector === null) {
+    return `Use the DROIDEX ${row.name} tools (droidex-${row.name.toLowerCase()}) for this.`;
+  }
+  // The sent message is all there is to draw the tag from later, its icon included.
+  const host =
+    row.icon && 'host' in row.icon && !connectorPreset(connector) ? row.icon.host : undefined;
+  return `Use the connected ${row.name} tools (${connector}${host ? `, ${host}` : ''}) for this.`;
 }
-const CONNECTOR_REQUEST = /^Use the connected (.+?) tools \((droidex-[a-z0-9-]+)\) for this\.\s*/;
+const CONNECTOR_REQUEST =
+  /^Use the connected (.+?) tools \(([\w.-]+)(?:, ([\w.-]+))?\) for this\.\s*/;
 
 // A harness reads a command only at the start of a prompt, so a request follows it.
 function splitCommand(text: string): [command: string, rest: string] {
@@ -102,7 +114,7 @@ export function promptTools(text: string): { text: string; tools: SkillInfo[] } 
     return true;
   });
   for (let tag = CONNECTOR_REQUEST.exec(rest); tag; tag = CONNECTOR_REQUEST.exec(rest)) {
-    tools.push(connectorTag({ label: tag[1], name: tag[2] }));
+    tools.push(connectorTag({ label: tag[1], name: tag[2], host: tag[3] }));
     rest = rest.slice(tag[0].length);
   }
   return { text: tools.length > 0 ? command + rest : text, tools };
