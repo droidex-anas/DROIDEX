@@ -14,7 +14,6 @@ import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
-import { BOT_MCP_SERVER_NAME } from './bot/botMcpServer.js';
 import type { OpenChats } from './chatMcpServers.js';
 import { connectorsAsServers } from './connectors/connectorListing.js';
 import { connectors } from './connectors/Connectors.js';
@@ -283,16 +282,14 @@ function ownServers(
       })),
     };
   });
-  const locked = (name: string, fixed: string): FoundServer => ({
-    owner: 'droidex',
-    server: { name, status: 'connected', origin: 'DROIDEX' },
-    loads: [],
-    fixed,
-  });
   return [
     ...found,
-    locked(PROJECT_MCP_SERVER_NAME, 'Only in Projects, which cannot run without it.'),
-    locked(BOT_MCP_SERVER_NAME, 'Only in Bot’s own chats, which cannot run without it.'),
+    {
+      owner: 'droidex',
+      server: { name: PROJECT_MCP_SERVER_NAME, status: 'connected', origin: 'DROIDEX' },
+      loads: [],
+      fixed: 'Only in Projects, which cannot run without it.',
+    },
   ];
 }
 

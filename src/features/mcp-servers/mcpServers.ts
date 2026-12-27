@@ -19,7 +19,6 @@ export const OWN_SERVERS: Partial<Record<string, { label: string; about: string 
   'droidex-automations': { label: 'Automations', about: 'Schedules prompts and tasks' },
   'droidex-sessions': { label: 'Chats', about: 'Starts, reads and messages your other chats' },
   'droidex-project': { label: 'Projects', about: '' },
-  'droidex-bot': { label: 'Bot', about: '' },
 };
 
 export const isConnector = (server: McpServerInfo) => server.owner === 'connector';

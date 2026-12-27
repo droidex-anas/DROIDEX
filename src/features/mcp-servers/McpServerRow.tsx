@@ -11,9 +11,8 @@ import {
   Project,
   type IconComponent,
 } from '@droidex/icons';
-import type { BotLook, McpServerInfo, McpSwitchTarget } from '@droidex/protocol';
+import type { McpServerInfo, McpSwitchTarget } from '@droidex/protocol';
 
-import { BotGlyph } from '../../components/bots/BotGlyph';
 import { ModelIcon } from '../../components/ModelIcon';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
@@ -34,16 +33,6 @@ import {
   tokenCount,
   tokenRange,
 } from './mcpServers';
-
-// Any bot's outline will do: this is the server, not the user's own Bot.
-const BOT_LOOK: BotLook = {
-  shape: 'orb',
-  hue: 'blue',
-  eyes: 'round',
-  head: null,
-  face: null,
-  tilt: 0,
-};
 
 const OWN_ICONS: Partial<Record<string, IconComponent>> = {
   'droidex-canvas': DesignCanvas,
@@ -191,7 +180,6 @@ function RowControl({
 
 function ServerIcon({ server }: { server: McpServerInfo }) {
   if (isConnector(server)) return <ConnectorMark host={connectorHost(server)} />;
-  if (isOwn(server) && server.name === 'droidex-bot') return <BotGlyph look={BOT_LOOK} />;
   const Icon = (isOwn(server) ? OWN_ICONS[server.name] : undefined) ?? Mcp;
   return <Icon className="size-icon-md" aria-hidden="true" />;
 }
