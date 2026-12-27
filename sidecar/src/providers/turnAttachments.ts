@@ -45,6 +45,11 @@ export function promptWithTurnAttachments(
     FILES_OPEN,
     'Exact versioned Library files attached to this message (scoped to this turn only; read directly from path when needed):',
     ...lines,
+    ...(attachments.some(({ kind }) => kind === 'design')
+      ? [
+          "A design's path is the folder of its saved source files. Read them to see the design, and never edit them there.",
+        ]
+      : []),
     FILES_CLOSE,
   ].join('\n');
   return prompt.trim() ? `${prompt}\n\n${block}` : block;
@@ -215,6 +220,8 @@ export function buildAcpAttachmentBlocks(
   const supportsImage = capabilities?.image === true;
 
   for (const att of attachments) {
+    // A design is a folder, which a link cannot carry; the prompt names its path.
+    if (att.kind === 'design') continue;
     if (att.isImage) {
       if (supportsImage) {
         const encoded = readNativeBase64Image(att);
