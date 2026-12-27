@@ -282,6 +282,8 @@ export interface ComposerMenuSources {
   catalog: SkillInfo[];
   /** DROIDEX's own tools this chat has, whatever its harness. */
   appTools: SkillInfo[];
+  /** The services the user connected that this chat can use. */
+  connectors: SkillInfo[];
   files: string[];
   /** The frames of the chat's canvas, which `@` tags in the next prompt. */
   frames: readonly CanvasFrame[];
@@ -293,15 +295,12 @@ export interface ComposerMenuSources {
  * The menu for what has been typed so far. An empty result closes the menu, so a
  * query that matches nothing gets out of the way.
  */
-export function composerMenu(
-  trigger: ComposerTrigger,
-  { commands, catalog, appTools, files, frames, components }: ComposerMenuSources,
-): ComposerMenu {
+export function composerMenu(trigger: ComposerTrigger, sources: ComposerMenuSources): ComposerMenu {
   const { query } = trigger;
-  const { provider, commands: appCommands } = commands;
-  const scopedCatalog = catalog.filter((item) => item.provider === provider);
+  const { provider, commands: appCommands } = sources.commands;
+  const scopedCatalog = sources.catalog.filter((item) => item.provider === provider);
   if (trigger.kind === 'file')
-    return flatten(mentionSections(query, scopedCatalog, appTools, files, frames, components));
+    return flatten(mentionSections(query, { ...sources, catalog: scopedCatalog }));
   const named = exactlyNamed(query, appCommands, scopedCatalog);
   return flatten(slashSections(query, provider, named.commands, named.catalog));
 }
@@ -393,11 +392,7 @@ function slashSections(
 // and then a component of its kit.
 function mentionSections(
   query: string,
-  catalog: SkillInfo[],
-  appTools: SkillInfo[],
-  files: string[],
-  frames: readonly CanvasFrame[],
-  components: readonly CatalogListing[],
+  { catalog, appTools, connectors, files, frames, components }: ComposerMenuSources,
 ): Section[] {
   const byKind = (kind: SkillInfo['kind']) =>
     group(catalogRows(rankCatalog(query, offerable(catalog, kind))), query);
@@ -405,6 +400,7 @@ function mentionSections(
     ...section('Frames', [group(frameRows(query, frames), query)], query),
     ...section('Components', [group(componentRows(query, components), query)], query),
     ...section('DROIDEX', [group(catalogRows(rankCatalog(query, appTools)), query)], query),
+    ...section('Connectors', [group(catalogRows(rankCatalog(query, connectors)), query)], query),
     ...section('Files', [group(fileRows(query, files), query)], query),
     ...section('Apps', [byKind('app')], query),
     ...section('Plugins', [byKind('plugin')], query),

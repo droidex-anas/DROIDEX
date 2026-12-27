@@ -325,20 +325,20 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 
 `docs/suggestions.md` says how they are made. Both parts use the ordinary suggestion commands and events of `packages/protocol/src/suggestions.ts`. `homeId` is `snapshot.home.activeAppSessionId`: it changes when Bot moves to another session, so read it from the latest snapshot.
 
-**Settings.** `settings.botPredictions` turns on the next message to Bot, off by default. Change it with `suggestions.configure { change: { botPredictions } }`. The model, its effort and the last guess are those of the ordinary predictions, and the switch for habits works when either is on. The tasks follow `settings.tasks` and have no switch of their own.
+**Settings.** `settings.botPredictions` turns on the replies to Bot, on by default. Change it with `suggestions.configure { change: { botPredictions } }`. The model, its effort and the last guess are those of the ordinary predictions, and the switch for habits works when either is on. The tasks follow `settings.tasks` and have no switch of their own.
 
-**The next message to Bot**
+**Replies to Bot**
 
-- Send what any chat sends, with `homeId`: `app.backgroundWork` with it in `visibleAppSessionIds` while Bot's chat is on screen and as `focusedAppSessionId` while it has the focus; `suggestions.drafting` as the composer stops and starts being empty; `suggestions.dismissPrediction` on Escape. Ask `botPredictions` where an ordinary chat asks `predictions`.
-- `suggestions.prediction { appSessionId, prediction }` brings a guess of at most 120 characters, or `null` to take it back. Show it as the composer's grey text, with no button and no hint. It only fills the composer.
-- It comes a few seconds after Bot is at rest, at most once for each thing Bot said. Often there is none, which is right: nothing is left to do, or only the user knows the answer.
+- Send what any chat sends, with `homeId`: `app.backgroundWork` with it in `visibleAppSessionIds` while Bot's chat is on screen and as `focusedAppSessionId` while it has the focus; `suggestions.drafting` as the composer stops and starts being empty. Ask `botPredictions` where an ordinary chat asks `predictions`.
+- `suggestions.prediction { appSessionId, prediction, others }` brings up to three answers of at most 48 characters, `prediction` first, or `prediction: null` to take them back. An older laptop sends no `others`. Show them as bubbles over the field. A press sends one.
+- They come a few seconds after Bot is at rest, at most once for each thing Bot said. Often there are none, which is right: nothing is left to do, or only the user knows the answer.
 
-**Tasks in Bot's panel**
+**Bot's tasks**
 
-- Send `suggestions.showBotTasks` when the panel opens, after a reconnect, and when `settings.tasksForgottenAt` changes while it is open. `suggestions.botTasks { tasks }` answers and comes again on every change, always the whole list: at most five, best first.
-- A task is the ordinary `SuggestedTask` with its `workspace`. `key` is unique only together with that, so use both. `sources[0].title` says where it comes from. When that is Bot's name, its `appSessionId` is a session of Bot's, so do not link it.
+- Send `suggestions.showBotTasks` when Bot's chat opens, after a reconnect, when `settings.tasksForgottenAt` changes, and every five minutes while the chat is in view. `suggestions.botTasks { tasks }` answers and comes again on every change, always the whole list: at most five, best first.
+- A `BotSuggestedTask` has a `kind`, a `title` that is an order to Bot, a `why` for the line below it, `isUrgent`, and `sources`, the pages (`url`) or chats (`chat`) it is about. `outline` holds what its page shows, a `summary` and `steps`. It is absent from what Bot wrote down in 1.8.1. `notedAt` is there only for what Bot wrote down. `key` is unique only together with `workspace`, so use both.
 - Hide with `suggestions.hideTask { cwd: workspace, key }`, undo with `suggestions.restoreTask { workspace, key }`.
-- Give it to Bot with `client.sendHomeMessage(text, { workspace, key })`, which sends `bot.home.send` with `task`. `text` is what the conversation shows, such as "Do this: <title>". Leave the brief out, since Bot gets it with the message. The task leaves the list, and comes back if the user takes the message back in time.
+- Give it to Bot with `client.sendHomeMessage(text, { workspace, key })`, which sends `bot.home.send` with `task`. `text` is what the conversation shows, such as "Do this: <title>". The brief never reaches the window, and Bot gets it with the message. The task leaves the list, and comes back if the user takes the message back in time.
 - Empty: `tasks: []`. With `settings.tasks` off it is always empty, so say then that suggested tasks are off.
 
 ## 9. Acceptance checklist

@@ -156,14 +156,7 @@ function StepRow({ step, last }: { step: Step; last: boolean }) {
   const { at, title, mark, words, command } = step;
   const day = dayName(at);
   return (
-    <li className={cn('relative flex gap-3', !last && 'pb-4')}>
-      {!last && (
-        <span
-          aria-hidden="true"
-          className="absolute bottom-0.5 left-2 top-5 w-px -translate-x-1/2 bg-divider"
-        />
-      )}
-      <StepMark>{mark}</StepMark>
+    <StepItem mark={mark} last={last}>
       <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-3">
           <span className="min-w-0 flex-1 text-pretty break-words text-body-strong text-primary">
@@ -175,6 +168,30 @@ function StepRow({ step, last }: { step: Step; last: boolean }) {
         </p>
         {words && <Words text={words} code={command !== undefined} className="mt-0.5" />}
       </div>
+    </StepItem>
+  );
+}
+
+/** One of several steps, joined to the next by a line. */
+export function StepItem({
+  mark,
+  last,
+  children,
+}: {
+  mark: ReactNode;
+  last: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <li className={cn('relative flex gap-3', !last && 'pb-4')}>
+      {!last && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-0.5 left-2 top-5 w-px -translate-x-1/2 bg-divider"
+        />
+      )}
+      <StepMark>{mark}</StepMark>
+      {children}
     </li>
   );
 }

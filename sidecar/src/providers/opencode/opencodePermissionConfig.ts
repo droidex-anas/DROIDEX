@@ -1,6 +1,9 @@
 import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { BOT_AGENT_SERVERS, BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.js';
 import { childEnv } from '../../childEnv.js';
+import { openCodeServers } from './opencodeMcpServers.js';
+import { mcpSwitches } from '../../mcpSwitches.js';
+import { skillSwitches } from '../../skills/skillSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
 type Effect = 'allow' | 'ask' | 'deny';
@@ -74,12 +77,6 @@ function inheritedRules(value: unknown): Rule[] {
 const SESSION_CONFIG = {
   // OpenCode's todowrite tool is off unless asked for; its list is the plan card.
   experimental: { todo: true },
-  // The servers agents outside DROIDEX reach it through stay off in its own
-  // chats, wherever the user's OpenCode config defines them.
-  mcp: {
-    [OUTSIDE_SECRETS_SERVER]: { enabled: false },
-    [OUTSIDE_CHATS_SERVER]: { enabled: false },
-  },
 };
 
 type JsonObject = Record<string, unknown>;
@@ -110,12 +107,42 @@ function v1Permissions(rules: Rule[], inherited: unknown) {
     execute: 'deny',
   };
   for (const { action, resource, effect } of rules) {
-    if (action === 'read') {
-      const read = permissions.read;
-      permissions.read = { ...(isJsonObject(read) ? read : {}), [resource]: effect };
+    if (action === 'read' || action === 'skill') {
+      const known = permissions[action];
+      permissions[action] = {
+        ...(isJsonObject(known) ? known : { '*': known ?? fallback }),
+        [resource]: effect,
+      };
     } else permissions[action] = effect;
   }
   return permissions;
+}
+
+/**
+ * Turns off the servers agents outside DROIDEX reach it through, and the ones
+ * switched off for OpenCode, wherever the user's config defines them. OpenCode
+ * 1.x merges a lone flag into the entry it knows. Later versions ignore an
+ * incomplete entry, so there a whole one takes its place.
+ */
+function serversOff(
+  inherited: unknown,
+  v1: boolean,
+  env: NodeJS.ProcessEnv,
+  cwd?: string,
+): JsonObject {
+  const servers: JsonObject = isJsonObject(inherited) ? { ...inherited } : {};
+  const names = [
+    OUTSIDE_SECRETS_SERVER,
+    OUTSIDE_CHATS_SERVER,
+    ...mcpSwitches.offFor('opencode', () => openCodeServers(cwd, env)).map(({ name }) => name),
+  ];
+  for (const name of names) {
+    const known = servers[name];
+    servers[name] = v1
+      ? { ...(isJsonObject(known) ? known : {}), enabled: false }
+      : { type: 'local', command: ['true'], enabled: false };
+  }
+  return servers;
 }
 
 /** The environment to hand an OpenCode ACP process. */
@@ -124,8 +151,7 @@ export function openCodeEnvironment(
   policy: OpenCodePolicy = 'session',
   extraEnv?: Readonly<Record<string, string>>,
   version?: string,
-  /** Takes the place of OpenCode's own instructions. */
-  instructions?: string,
+  { instructions, cwd }: { instructions?: string; cwd?: string } = {},
 ): Record<string, string> {
   const inherited = childEnv(base);
   const existingContent = parseJsonObject(inherited.OPENCODE_CONFIG_CONTENT);
@@ -135,8 +161,17 @@ export function openCodeEnvironment(
 
   const config = mergeJson(existingContent ?? {}, SESSION_CONFIG);
   config.default_agent = 'build';
-  const rules = policies[policy];
+  // OpenCode leaves a skill it may not load out of the list the model gets.
+  const skillsOff = skillSwitches
+    .offFor('opencode', cwd)
+    .map((name) => rule('skill', 'deny', name));
+  const rules = [...policies[policy], ...skillsOff];
   const v1 = /^[01]\.\d+\.\d+/.test(version ?? '');
+  const mcp = config.mcp;
+  config.mcp =
+    !v1 && isJsonObject(mcp) && isJsonObject(mcp.servers)
+      ? { ...mcp, servers: serversOff(mcp.servers, v1, inherited, cwd) }
+      : serversOff(mcp, v1, inherited, cwd);
   const agentKey = v1 ? 'agent' : 'agents';
   if (v1) {
     delete config.permissions;

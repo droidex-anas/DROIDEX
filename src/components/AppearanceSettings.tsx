@@ -85,7 +85,7 @@ function SliderRow({
 }
 
 /* ── appearance content ── */
-export function AppearanceSection({ found }: { found: readonly string[] }) {
+export function AppearanceSection() {
   const dispatch = useStoreDispatch();
   const { theme, customThemes } = useStoreSelector(
     (state) => ({ theme: state.theme, customThemes: state.customThemes }),
@@ -139,7 +139,7 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
       </div>
 
       <SectionHeader title="Theme" />
-      <ThemePresetCard resolvedScheme={resolvedScheme} found={found} />
+      <ThemePresetCard resolvedScheme={resolvedScheme} />
 
       <SectionHeader title="Text" />
       <Card className="mb-8">

@@ -60,6 +60,7 @@ const menuFor = (
     commands: { provider, commands },
     catalog,
     appTools: [],
+    connectors: [],
     files,
     frames,
     components,

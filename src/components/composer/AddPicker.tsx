@@ -43,6 +43,7 @@ export default function AddPicker({
   commands,
   catalog,
   appTools,
+  connectors,
   onPickRow,
   close,
 }: {
@@ -54,6 +55,7 @@ export default function AddPicker({
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
   appTools: SkillInfo[];
+  connectors: SkillInfo[];
   onPickRow: (row: SkillInfo) => void;
   close: () => void;
 }) {
@@ -97,7 +99,11 @@ export default function AddPicker({
         ]
       : []),
   ];
-  const groups = [{ label: 'Add', rows: actions }, ...catalogGroups(commands, catalog, onPickRow)];
+  const groups = [
+    { label: 'Add', rows: actions },
+    { label: 'Connectors', rows: catalogRows(connectors, onPickRow) },
+    ...catalogGroups(commands, catalog, onPickRow),
+  ];
 
   return (
     <AddList groups={groups} placeholder="Search commands, skills and plugins" close={close} />

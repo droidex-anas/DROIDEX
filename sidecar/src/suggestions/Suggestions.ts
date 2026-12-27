@@ -29,8 +29,9 @@ import {
 } from './exchanges.js';
 import { HabitLearner } from './habits/HabitLearner.js';
 import { HABIT_INSTRUCTIONS } from './habits/habitQuestion.js';
-import { PREDICTION_WORDING, predictionIn, predictionQuestion } from './predictionPrompt.js';
+import { PREDICTION_WORDING, predictionQuestion, predictionsIn } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
+import { BotTasks, type BotTasksHost } from './botTasks/BotTasks.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { IdeaReader, type AskedModel, type IdeaReaderHost } from './tasks/IdeaReader.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
@@ -68,7 +69,8 @@ export interface BotReply {
 // Someone looking through old chats is not about to go on with them.
 const READ_BACK_MS = 3 * 24 * 60 * 60 * 1_000;
 
-export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
+export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants' | 'changed'> &
+  Pick<BotTasksHost, 'automations'> &
   Omit<LearningPassHost, 'mayRead'> &
   Pick<IdeaReaderHost, 'isChatWorking' | 'isAutomationRun'> & {
     /** The harness is installed and signed in. */
@@ -87,8 +89,8 @@ export class Suggestions {
   private readonly predictions = new PromptPredictions({
     inFront: () => this.host.inFront().filter((appSessionId) => !this.drafting.has(appSessionId)),
     readBack: (appSessionId) => this.readBack(appSessionId),
-    publish: (appSessionId, prediction) => {
-      this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
+    publish: (appSessionId, [prediction = null, ...others]) => {
+      this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction, others });
     },
     ended: (guess) => {
       // Two chats' guesses may end in the other order.
@@ -101,13 +103,21 @@ export class Suggestions {
   private botReply?: BotReply;
 
   readonly tasks: SuggestedTasks;
+  readonly botTasks: BotTasks;
   private readonly learning: LearningPass;
   private readonly reader: IdeaReader;
   private readonly habits: HabitLearner;
 
   constructor(private readonly host: SuggestionsHost) {
     const wants = (workspace: string) => this.settings.current.tasks && !this.isLeftOut(workspace);
-    this.tasks = new SuggestedTasks({ ...host, wants });
+    this.tasks = new SuggestedTasks({
+      ...host,
+      wants,
+      changed: () => {
+        this.botTasks.publish();
+      },
+    });
+    this.botTasks = new BotTasks({ ...host, wants }, this.tasks);
     this.reader = new IdeaReader(
       {
         ...host,
@@ -182,13 +192,14 @@ export class Suggestions {
         this.tasks.show(command.cwd);
         return;
       case 'suggestions.showBotTasks':
-        this.tasks.showForBot();
+        void this.botTasks.show();
         return;
       case 'suggestions.hideTask':
-        this.tasks.hide(command.cwd, command.key);
+        if (!this.botTasks.hide(command.cwd, command.key))
+          this.tasks.hide(command.cwd, command.key);
         return;
       case 'suggestions.restoreTask':
-        this.tasks.restore(command.workspace, command.key);
+        this.botTasks.restore(command.workspace, command.key);
         return;
       case 'suggestions.listHidden':
         this.tasks.listHidden();
@@ -217,6 +228,7 @@ export class Suggestions {
     const saved = this.settings.change({ ...change, tasksForgottenAt: Date.now() });
     this.reader.stop();
     this.tasks.forget();
+    this.botTasks.forget();
     this.announce();
     await saved;
   }
@@ -246,7 +258,10 @@ export class Suggestions {
         this.learning.interrupt();
       } else this.learning.chatSettled();
     }
-    if (event.type === 'pr_watch.updated') this.tasks.pullRequestsChanged();
+    if (event.type === 'pr_watch.updated') {
+      this.tasks.pullRequestsChanged();
+      this.botTasks.publish();
+    }
     // Automatic had no harness to ask before this.
     if (event.type === 'provider.status') this.inFrontChanged();
   }
@@ -379,7 +394,7 @@ export class Suggestions {
           effort,
           ...predictionQuestion(provider, chat, this.habits.habits),
         };
-        return predictionIn((await this.host.ask(provider, question, signal)).text);
+        return predictionsIn((await this.host.ask(provider, question, signal)).text, chat);
       } catch (error) {
         if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
         // The harness's own words stay in the log: Settings must not show any of the chat.

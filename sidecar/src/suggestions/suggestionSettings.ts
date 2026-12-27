@@ -10,7 +10,7 @@ const settingsSchema = z.object({
   predictions: z.boolean(),
   predictionModel: predictionModelSchema,
   // A file from before these existed has none of them.
-  botPredictions: z.boolean().default(false),
+  botPredictions: z.boolean().default(true),
   learnHabits: z.boolean().default(false),
   tasks: z.boolean(),
   taskSearch: taskSearchSchema.default('off'),
@@ -50,7 +50,8 @@ export class SuggestionSettingsFile {
       return {
         // Each one spends the user's tokens, so they turn it on themselves.
         predictions: false,
-        botPredictions: false,
+        // Bot is made to be answered with a press, and speaks far less often than a chat.
+        botPredictions: isNew,
         predictionModel: null,
         learnHabits: false,
         tasks: isNew,

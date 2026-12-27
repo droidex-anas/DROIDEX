@@ -98,8 +98,9 @@ import { useComposerCatalog } from './composer/useComposerCatalog';
 import { useDraftSelections } from './composer/useDraftSelections';
 import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
-import { usePromptPrediction } from './composer/usePromptPrediction';
+import { usePromptPredictions } from './composer/usePromptPredictions';
 import { useComponentMentions } from './composer/useComponentMentions';
+import { useConnectorTags } from '../features/mcp-servers/connectors/useConnectorTags';
 import { useFrameMentions } from './composer/useFrameMentions';
 import { useCanvasImageReferences } from './composer/useCanvasImageReferences';
 import { NEW_CANVAS_KEY, oweCreatedCanvasChoice } from '../features/canvas/designSystemChoices';
@@ -136,7 +137,7 @@ import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { AUTONOMY_LABELS } from '../lib/autonomy';
-import { isProjectWorker } from '../lib/listedChats';
+import { isProjectLead, isProjectWorker } from '../lib/listedChats';
 import InlineInteractions from './InlineInteractions';
 import {
   ModelIcon,
@@ -675,7 +676,7 @@ export default function PromptInput({
   const appTools = activeSession?.projectTools ? NO_APP_TOOLS : APP_TOOLS;
   const isLive = useSessionLive(appSessionId);
   const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, isLive);
-  useMcpServersOffToast(activeSession?.appSessionId, activeSession?.failedMcpServers);
+  useMcpServersOffToast(activeSession?.failedMcpServers);
 
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.
@@ -858,6 +859,12 @@ export default function PromptInput({
     skillsProviderSessionId: state.skillsProviderSessionId,
     providerStatuses: state.providerStatuses,
   });
+  const connectors = useConnectorTags(
+    composerProvider,
+    appSessionId,
+    cwd ?? undefined,
+    !(activeSession && isProjectLead(activeSession)) && (trigger?.kind === 'file' || addMenuOpen),
+  );
   // The skills this prompt invokes: the ones staged as chips, then the ones
   // named mid-sentence, which the draft's own text holds.
   const invokedSkills = useMemo(() => {
@@ -909,6 +916,7 @@ export default function PromptInput({
             commands: slashCommands,
             catalog,
             appTools,
+            connectors,
             files: listing?.cwd === cwd ? listing.files : [],
             frames: frameMentions.frames,
             components: componentMentions.components,
@@ -920,6 +928,7 @@ export default function PromptInput({
       cwd,
       catalog,
       appTools,
+      connectors,
       slashCommands,
       frameMentions.frames,
       componentMentions.components,
@@ -1698,7 +1707,7 @@ export default function PromptInput({
     imageAttachments.images.length > 0 ||
     libraryArtifacts.length > 0 ||
     sideChatReplies.length > 0;
-  const prediction = usePromptPrediction(appSessionId, {
+  const [prediction] = usePromptPredictions(appSessionId, {
     drafting: input !== '' || chipCount > 0 || composerSelections.length > 0 || hasContent,
     free: !isLive && !menuOpen && !addMenuOpen,
   });
@@ -2339,6 +2348,7 @@ export default function PromptInput({
                 commands={slashCommands}
                 catalog={catalog}
                 appTools={appTools}
+                connectors={connectors}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {
                   // A harness reads a command only at the start of the prompt.

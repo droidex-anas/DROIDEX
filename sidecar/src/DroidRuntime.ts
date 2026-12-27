@@ -52,6 +52,8 @@ import type {
   SessionInteractionMode,
 } from '@droidex/protocol';
 import { droidHome } from './droidProfiles.js';
+import { droidOffSettings } from './providers/droid/droidOff.js';
+import { mergeGuidance } from './toolGuide.js';
 import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
@@ -996,7 +998,7 @@ export class DroidRuntime implements FactoryRuntime {
     let isFirstHandle = false;
     try {
       isFirstHandle = await host.prepareLoad(sessionId, entry, () => {
-        if (handlers.systemPromptAppend && !host.hasInteractiveHandle(sessionId)) {
+        if (handlers.systemPromptAppend !== undefined && !host.hasInteractiveHandle(sessionId)) {
           ensurePersistedSystemPromptAppend(host.home, sessionId, handlers.systemPromptAppend);
         }
       });
@@ -1012,6 +1014,7 @@ export class DroidRuntime implements FactoryRuntime {
       const init = (await host.controller.loadSession({
         sessionId,
         ...(handlers.mcpServers?.length ? { mcpServers: handlers.mcpServers } : {}),
+        ...droidOff(handlers),
         sessionSource: {
           platform: SessionPlatform.Api,
           delegationSessionId: sessionId,
@@ -1377,6 +1380,7 @@ export function createInitializeSessionParams(
     params.specModeReasoningEffort = factoryReasoningEffort(options.specModeReasoningEffort);
   if (options.autonomyLevel) params.autonomyLevel = mapAutonomy(options.autonomyLevel);
   if (options.mcpServers?.length) params.mcpServers = options.mcpServers;
+  Object.assign(params, droidOff(options));
   if (options.question) {
     params.systemPrompt = options.question.instructions;
     params.runtimeSettingsPath = options.question.settingsPath;
@@ -1386,6 +1390,15 @@ export function createInitializeSessionParams(
   }
 
   return params;
+}
+
+// Only a chat answers permission requests. The session the settings page lists
+// servers through does not, and it must see the ones that are off. A Bot
+// session's own Factory home has none of the user's servers.
+function droidOff(options: RuntimeHandlers): { runtimeSettingsPath?: string } {
+  if (!options.permissionHandler || options.fencedFolder) return {};
+  const runtimeSettingsPath = droidOffSettings(options.cwd);
+  return runtimeSettingsPath ? { runtimeSettingsPath } : {};
 }
 
 export function mapInteractionMode(mode: SessionInteractionMode): DroidInteractionMode {
@@ -1570,9 +1583,11 @@ function findProfileSessionFile(sessionsRoot: string, sessionId: string): string
 }
 
 function mergeSystemPromptAppend(existing: unknown, append: string): unknown {
-  if (existing === undefined) return { type: 'preset', preset: 'droid', append };
+  if (existing === undefined)
+    return append ? { type: 'preset', preset: 'droid', append } : undefined;
   if (typeof existing === 'string') {
-    return existing.includes(append) ? undefined : `${existing}\n\n${append}`;
+    const merged = mergeGuidance(existing, append);
+    return merged === existing ? undefined : merged;
   }
   if (
     existing &&
@@ -1585,9 +1600,8 @@ function mergeSystemPromptAppend(existing: unknown, append: string): unknown {
     'append' in existing &&
     typeof existing.append === 'string'
   ) {
-    return existing.append.includes(append)
-      ? undefined
-      : { ...existing, append: `${existing.append}\n\n${append}` };
+    const merged = mergeGuidance(existing.append, append);
+    return merged === existing.append ? undefined : { ...existing, append: merged };
   }
   return undefined;
 }
