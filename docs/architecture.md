@@ -419,7 +419,8 @@ channel the browser uses (`desktopRequestChannel.ts`, answered by
 - DROIDEX shuts down a simulator that it started when its chat lets go of it or takes
   another, after ten minutes in which nobody used or watched it, and when it quits. One
   that somebody else started is left running. Xcode builds give way to everything else
-  on the Mac.
+  on the Mac, and a simulator that DROIDEX starts goes without the iOS background jobs
+  that no app calls on (`electron/simulatorLoad.cjs`) until its next start.
 - While the chat's simulator is on screen, what the user sends takes a picture of it
   along ([below](#what-a-prompt-carries)).
 
