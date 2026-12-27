@@ -1949,7 +1949,8 @@ export class BotService {
         settleDelivery(draft, delivery, isKnown ? arrived.outcome : 'unknown');
       }
       const { busy, settings, activeAppSessionId: replaced } = home;
-      endTurn(home);
+      // Not `endTurn`: the turn that carries on still owes its answer.
+      home.busy = false;
       releaseHome(draft, 'all');
       releaseHome(draft, 'updates');
       if (!settings || replaced === undefined) return undefined;

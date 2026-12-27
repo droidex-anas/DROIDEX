@@ -69,7 +69,7 @@ test('a model change, unlike a new effort, waits for the running turn, whose rep
 
 test('a restart frees a model change that waits for a stuck turn, and the fresh Home runs on the new model', async (t) => {
   const { service, runtime, turns, settings, calls, created, update, settled } = await home(t);
-  await runtime.send('Status?');
+  const asked = await runtime.send('Status?');
   await until(() => turns.length === 1 && wasHeard(service));
   await update({ modelId: 'haiku' });
   await runtime.restart();
@@ -81,6 +81,7 @@ test('a restart frees a model change that waits for a stuck turn, and the fresh 
   assert.deepEqual(calls.stopped, [OLD_HOME]);
   await until(() => turns.length === 2);
   assert.deepEqual([turns[1]?.segment], created);
+  assert.deepEqual(service.snapshot().home.answering, [asked]);
   assert.equal(after.activeAppSessionId, created[0]);
 });
 
