@@ -285,6 +285,8 @@ export interface SimulatorApi {
   choices: () => Promise<SimulatorChoices>;
   add: (input: { typeId: string; runtimeId: string }) => Promise<SimulatorDevice>;
   shutDown: (udid: string) => Promise<void>;
+  /** Shuts the chat's simulator down and starts it again, unless it has another by now. */
+  restart: (appSessionId: string, udid: string) => Promise<void>;
   state: (appSessionId: string) => Promise<SimulatorState>;
   onState: (handler: (state: SimulatorState) => void) => () => void;
   attach: (

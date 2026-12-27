@@ -17,7 +17,7 @@ import {
   shouldAutoApproveComputerUse,
 } from './computerUse/computerUsePolicy.js';
 import { shouldAutoApproveLoadTools } from './deferredTools.js';
-import { shouldAutoApproveSimulator } from './simulator/simulatorPolicy.js';
+import { SIMULATOR_CONFIRMATION, shouldAutoApproveSimulator } from './simulator/simulatorPolicy.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
@@ -406,7 +406,7 @@ export class SessionInteractions {
     }
     // A Project worker's step runs unless a Project gate holds it. Auto-fix at
     // full access runs whatever blockedDuringAutoFix let through, apart from
-    // using an app, which is always the user's to allow.
+    // using an app or the simulator, which is always the user's to allow.
     const runs =
       projectRole === 'worker'
         ? this.projectGate?.(appSessionId, approval) === 'none'
@@ -414,6 +414,7 @@ export class SessionInteractions {
           liveSession.turn?.typedTurn?.autoFix &&
           (providerSession.autonomy === 'high' || providerSession.autonomy === 'bypass') &&
           approval.confirmationType !== COMPUTER_USE_CONFIRMATION &&
+          approval.confirmationType !== SIMULATOR_CONFIRMATION &&
           approval.request.kind !== 'spec';
     if (runs)
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';

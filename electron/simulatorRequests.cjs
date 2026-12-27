@@ -29,7 +29,8 @@ function createSimulatorRequests({ simulators, builds }) {
         appSessionId,
         await builds().run(appSessionId, { folder, scheme, appPath }, { byAgent: true, working }),
       ),
-    wait: async ({ appSessionId }) => withScreen(appSessionId, await builds().wait(appSessionId)),
+    // Without the screen: the build can be the user's own, which no agent was let see.
+    wait: async ({ appSessionId }) => ({ run: await builds().wait(appSessionId) }),
     cancel_run: async ({ appSessionId }) => {
       builds().cancelByAgent(appSessionId);
     },
@@ -85,18 +86,18 @@ function createSimulatorRequests({ simulators, builds }) {
 
   // Two of an agent's calls at once would mix one's touch with the other's.
   function inTurn(appSessionId, thenRead, work) {
-    const deviceNow = () => simulators().state(appSessionId).device?.udid;
-    const device = deviceNow();
+    const attachment = simulators().attachment(appSessionId);
+    const isSame = () => simulators().attachment(appSessionId) === attachment;
     const turn = (turns.get(appSessionId) ?? Promise.resolve())
       .then(() => {
-        if (deviceNow() !== device) throw new Error('The chat has another simulator now.');
+        if (!isSame()) throw new Error('The chat has let go of that simulator since.');
         return work();
       })
       .then(async () => {
-        if (!thenRead || deviceNow() !== device) return undefined;
-        const seen = await lookAtScreen(appSessionId);
+        if (!thenRead || !isSame()) return undefined;
+        const seen = await lookAtScreen(appSessionId, { isWanted: isSame });
         // The chat may have taken another in the meantime, which this would be of.
-        return deviceNow() === device ? seen : undefined;
+        return isSame() ? seen : undefined;
       });
     turns.set(
       appSessionId,
@@ -111,10 +112,10 @@ function createSimulatorRequests({ simulators, builds }) {
   }
 
   // What was asked before this is done, whether or not the screen can be read now.
-  async function lookAtScreen(appSessionId, { withPicture = false } = {}) {
+  async function lookAtScreen(appSessionId, { withPicture = false, isWanted = () => true } = {}) {
     const read = await readScreen(appSessionId).catch(() => undefined);
     // Words cost a model far less than a picture, which it can still ask for.
-    if (!withPicture && read?.elements.length > 0) return read;
+    if ((!withPicture && read?.elements.length > 0) || !isWanted()) return read;
     const picture = await simulators()
       .screenshot(appSessionId)
       .catch(() => undefined);

@@ -62,10 +62,14 @@ export const LAZY_SURFACE_LOADERS = {
     () => import('../components/browser/BrowserFocusWorkspace'),
     'BrowserFocusWorkspace',
   ),
-  simulator: named(
-    () => import('../components/simulator/SimulatorWorkspace'),
-    'SimulatorWorkspace',
-  ),
+  simulator: named(async () => {
+    // A prompt takes the shown simulator's picture along, which the composer has to be able to say.
+    const [workspace] = await Promise.all([
+      import('../components/simulator/SimulatorWorkspace'),
+      import('../components/composer/SimulatorPictureChip'),
+    ]);
+    return workspace;
+  }, 'SimulatorWorkspace'),
   terminal: named(() => import('../components/terminal/TerminalWorkspace'), 'TerminalWorkspace'),
   files: named(() => import('../components/files/FilesWorkspace'), 'FilesWorkspace'),
   agents: named(() => import('../components/agents/AgentsWorkspace'), 'AgentsWorkspace'),

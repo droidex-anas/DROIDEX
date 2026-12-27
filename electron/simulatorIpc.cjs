@@ -16,6 +16,7 @@ function registerSimulatorIpc({ ipcMain, assertRenderer, simulators, builds }) {
   handle('simulator-choices', () => simulators().choices());
   handle('simulator-add', ({ typeId, runtimeId }) => simulators().add({ typeId, runtimeId }));
   handle('simulator-shut-down', ({ udid }) => simulators().shutDown(udid));
+  handle('simulator-restart', ({ appSessionId, udid }) => simulators().restart(appSessionId, udid));
   handle('simulator-state', ({ appSessionId }) => simulators().state(appSessionId));
   handle('simulator-attach', async ({ appSessionId, udid, takeOverFrom }) => {
     try {

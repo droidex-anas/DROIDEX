@@ -69,10 +69,13 @@ export class SimulatorTools {
 
   /** The chats whose last run was still building when it was heard of. */
   private readonly building = new Set<string>();
+  /** How often the user has stopped each chat. */
+  private readonly stops = new Map<string, number>();
 
   constructor(private readonly host: SimulatorToolsHost) {}
 
   async run(chat: string, call: SimulatorRunCall): Promise<ToolHandlerResult> {
+    // It says how the build went and never shows the screen, so it needs no yes.
     const waited = call.wait ? await this.ask(chat, { action: 'wait' }) : undefined;
     // Models also ask to wait on their first call, when there is nothing to wait for yet.
     const answer = waited?.run ? waited : await this.startRun(chat, call);
@@ -89,7 +92,7 @@ export class SimulatorTools {
         return failure('The build was stopped.');
       case 'running':
         return answerWith(
-          `${call.app_path ? 'Opened' : 'Built'} ${run.app.name}${call.app_path ? '' : ' and opened it'}.`,
+          `${call.app_path ? 'Opened' : 'Built'} ${run.app.name}${call.app_path ? '' : ' and opened it'}.${waited?.run ? ` Call ${SIMULATOR_TOOL} with read to see its screen.` : ''}`,
           answer,
         );
       case undefined:
@@ -125,8 +128,9 @@ export class SimulatorTools {
     this.lastRead.delete(chat);
   }
 
-  /** A stopped turn takes the build its agent started with it. */
+  /** A stopped turn takes the build its agent started with it, and the calls that have not begun. */
   stopRun(chat: string): void {
+    this.stops.set(chat, (this.stops.get(chat) ?? 0) + 1);
     if (!this.building.delete(chat)) return;
     this.host.ask(chat, { action: 'cancel_run' }).catch((error: unknown) => {
       console.warn(`Could not stop a build for the simulator: ${errMsg(error)}`);
@@ -163,22 +167,35 @@ export class SimulatorTools {
   }
 
   private async ask(chat: string, request: SimulatorRequest) {
+    const checkWanted = this.wanted(chat);
     const picksDevice = request.action === 'run' || request.action === 'attach';
     if (request.action === 'run') this.building.add(chat);
     const answer = await this.host.ask(
       chat,
       picksDevice ? { ...request, working: this.host.workingChats() } : request,
     );
+    // A late answer says nothing about what the chat has begun since.
+    checkWanted();
     if (answer.run && answer.run.state !== 'building') this.building.delete(chat);
     if (answer.elements) this.lastRead.set(chat, answer.elements);
     return answer;
   }
 
+  /** Checks, after a wait, that the turn that asked was not stopped in the meantime. */
+  private wanted(chat: string): () => void {
+    const stops = this.stops.get(chat);
+    return () => {
+      if (this.stops.get(chat) !== stops) throw new Error('The user stopped this.');
+    };
+  }
+
   /** What to tell the agent instead of acting, or undefined when it may act. */
   private async refusal(chat: string, question: Question): Promise<string | undefined> {
+    const checkWanted = this.wanted(chat);
     const { action, asks, input } = question;
     // Chats of one project often each work in a worktree of their own.
     const folder = question.folder && (await folderInMainCheckout(question.folder));
+    checkWanted();
     const { autonomy, mode } = this.host.chat(chat);
     if (this.host.permissions.mayUse(autonomy, mode, action, folder)) return undefined;
     // While the agent plans, and for what no folder answers for, a yes is for this one call.
@@ -193,6 +210,7 @@ export class SimulatorTools {
       return 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
     if (outcome === 'cancel')
       return 'This was taken back before the user answered, so they did not refuse it. Ask again only if you still need it.';
+    checkWanted();
     // One answer covers one call, so the first call it reaches takes it.
     const isUnused = this.answers.get(key) === answer;
     if (isUnused) this.answers.delete(key);

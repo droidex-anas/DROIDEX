@@ -15,6 +15,7 @@ import type { ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
 import { deferred } from './testing/deferred.js';
+import { SIMULATOR_CONFIRMATION } from './simulator/simulatorPolicy.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import {
   approvalRequests,
@@ -549,6 +550,31 @@ test('Full access covers the browser, but a lower level or Spec asks', async () 
     approvalRequests(h.emitted).map(({ request }) => request.requestId),
     ['spec', 'medium'],
   );
+});
+
+test('Auto-fix at full access leaves a simulator card to the user', async () => {
+  const h = createInteractionsHarness();
+  const live = h.addLiveSession('chat');
+  live.summary.autonomy = 'bypass';
+  live.summary.interactionMode = 'spec';
+  live.turn = {
+    typedTurn: { identity: Symbol(), prompt: '', reportReply: '', autoFix: true },
+    interrupting: false,
+  };
+  void h.interactions.interactionsFor({ id: 'chat' }).requestApproval({
+    request: {
+      appSessionId: 'chat',
+      requestId: 'simulator',
+      kind: 'mcp',
+      canAlwaysAllow: false,
+      title: 'Use the iOS Simulator',
+      detail: 'Tap Save',
+      raw: {},
+    },
+    confirmationType: SIMULATOR_CONFIRMATION,
+  });
+  await Promise.resolve();
+  assert.equal(latestApprovalRequest(h.emitted).requestId, 'simulator');
 });
 
 test('a resumed historical session asks once under its stable app identity', async () => {

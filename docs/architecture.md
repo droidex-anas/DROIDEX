@@ -401,7 +401,8 @@ channel the browser uses (`desktopRequestChannel.ts`, answered by
 `electron/simulatorRequests.cjs`).
 
 - A build that takes longer than 45 seconds goes on after `simulator_run` answers, and the
-  agent waits for it with `wait: true`.
+  agent waits for it with `wait: true`. That tells how the build went, which can be the
+  user's own, and never shows the screen.
 - Every look at the screen answers with its elements as text, so a model that sees no
   pictures can still work. A screenshot and a finished run add the picture, and so does
   a step with `then_read` when there is nothing to read. A ref names an element of the

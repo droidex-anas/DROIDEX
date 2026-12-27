@@ -259,6 +259,8 @@ contextBridge.exposeInMainWorld('droidex', {
     choices: () => ipcRenderer.invoke('simulator-choices'),
     add: ({ typeId, runtimeId }) => ipcRenderer.invoke('simulator-add', { typeId, runtimeId }),
     shutDown: (udid) => ipcRenderer.invoke('simulator-shut-down', { udid }),
+    restart: (appSessionId, udid) =>
+      ipcRenderer.invoke('simulator-restart', { appSessionId, udid }),
     state: (appSessionId) => ipcRenderer.invoke('simulator-state', { appSessionId }),
     onState: (handler) => on('simulator-changed', handler),
     attach: (appSessionId, udid, { takeOverFrom } = {}) =>

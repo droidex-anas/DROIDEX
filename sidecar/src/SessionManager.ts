@@ -586,8 +586,8 @@ export class SessionManager {
       let approve: PermissionOutcome = 'proceed_once';
       // A plan runs at the autonomy its own card's Implement starts on.
       if (request?.kind === 'spec') approve = 'proceed_auto_run_high';
-      // Access to an app is for good, as its own card's Allow gives it.
-      if (request?.access) approve = 'proceed_always';
+      // Access to an app or a project's simulator is for good, as its own card's Allow gives it.
+      if (request?.access || request?.simulatorFolder) approve = 'proceed_always';
       const outcome = decision === 'approve' ? approve : 'refuse';
       return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
     },

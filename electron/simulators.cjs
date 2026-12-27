@@ -31,6 +31,7 @@ function createSimulators({
   const shutdowns = new Set(); // under way
   let shutdownsBegun = 0;
   const bootedAlone = new Map(); // udid -> the timer of a device that no chat has taken yet
+  const bootingAlone = new Map(); // udid -> its start, which that timer follows, so nothing else shuts it down
   const watches = new Map(); // udid -> stops watching it
   const lastEngines = new Map(); // udid -> resolves once its last engine has let go of it
   let isClosing = false;
@@ -199,9 +200,13 @@ function createSimulators({
   }
 
   function shutDownOurs(udid) {
-    if (!startedHere.has(udid)) return;
+    if (!startedHere.has(udid) || bootingAlone.has(udid)) return;
     turnOff(udid).catch((error) => {
       console.error('[simulator] An unused simulator was not shut down:', error);
+      if (!startedHere.has(udid)) return;
+      const link = linkOf(udid);
+      if (!link) keepForNow(udid);
+      else if (link.uses === 0) rest(link);
     });
   }
 
@@ -258,12 +263,14 @@ function createSimulators({
       update(link, { device: { ...link.device, state: 'on' }, phase: 'connecting' });
     })();
     link.started.catch(() => {
-      if (isCurrent(link) && link.phase === 'starting') turnedOff(link);
+      if (!isCurrent(link) || link.phase !== 'starting') return;
+      turnedOff(link);
+      // It can be on without ever having finished starting.
+      shutDownOurs(udid);
     });
   }
 
   function turnedOff(link) {
-    startedHere.delete(link.device.udid);
     void stopEngine(link);
     appsClosed(link);
     update(link, { device: { ...link.device, state: 'off' }, phase: 'off', screen: undefined });
@@ -489,12 +496,42 @@ function createSimulators({
     if (link && link.phase !== 'off') turnedOff(link);
   }
 
+  /** Shuts the chat's device down and starts it again, unless the chat chooses again meanwhile. */
+  async function restart(appSessionId, udid) {
+    const link = requireLink(appSessionId);
+    if (link.device.udid !== udid) return;
+    const { chat } = link;
+    const choice = chat.choices;
+    await turnOff(udid);
+    if (isCurrent(link) && chat.choices === choice) await attach(appSessionId, udid);
+  }
+
   /** Starts a device without showing it. */
   async function boot(appSessionId, udid) {
-    await findDevice(udid);
+    let begun;
+    // What was found on can be shutting down by now.
+    do {
+      begun = shutdownsBegun;
+      await findDevice(udid);
+    } while (shutdownsBegun !== begun);
     const holder = linkOf(udid);
     if (holder && holder.chat.appSessionId !== appSessionId) throw inUse(holder);
-    await start(udid);
+    if (!bootingAlone.has(udid)) bootingAlone.set(udid, startAlone(udid));
+    await bootingAlone.get(udid);
+  }
+
+  async function startAlone(udid) {
+    try {
+      await start(udid);
+    } finally {
+      bootingAlone.delete(udid);
+      // It can be on without ever having finished starting.
+      if (startedHere.has(udid) || linkOf(udid)) keepForNow(udid);
+    }
+  }
+
+  /** Shuts down a device that no chat takes for a while. */
+  function keepForNow(udid) {
     watch(udid);
     clearTimeout(bootedAlone.get(udid));
     const timer = setTimeout(() => {
@@ -627,7 +664,10 @@ function createSimulators({
     add: devices.add,
     list,
     shutDown,
+    restart,
     state,
+    /** The same for as long as the chat keeps its device, and never again after that. */
+    attachment: (appSessionId) => chatOf(appSessionId).link,
     attach,
     attachForAgent: (appSessionId, udid, working) =>
       attach(appSessionId, udid, { byAgent: true, working }),

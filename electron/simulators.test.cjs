@@ -5,7 +5,11 @@ const { createSimulators } = require('./simulators.cjs');
 const RUNNING = { udid: 'running', name: 'iPhone 18 Pro', family: 'iphone', state: 'on' };
 const OFF = { udid: 'off', name: 'iPhone 17', family: 'iphone', state: 'off' };
 
-function setUp({ canConnect = () => true } = {}) {
+function setUp({
+  canConnect = () => true,
+  canShutDown = () => true,
+  finishStarting = async () => {},
+} = {}) {
   const engines = [];
   const states = new Map();
   const shutDown = [];
@@ -20,9 +24,10 @@ function setUp({ canConnect = () => true } = {}) {
         started.add(udid);
         return wasOff;
       },
-      finishStarting: async () => {},
+      finishStarting,
       shutDown: async (udid) => {
         await new Promise(setImmediate);
+        if (!canShutDown()) throw new Error('It would not shut down.');
         started.delete(udid);
         shutDown.push(udid);
       },
@@ -150,6 +155,46 @@ test('letting go counts while a device is being attached', async () => {
   await simulators.detach('chat');
   assert.equal((await attaching).phase, 'none');
   assert.equal(engines.length, 0);
+});
+
+test('a restart gives way to another choice made meanwhile', async () => {
+  const { simulators } = setUp();
+  await simulators.attach('chat', 'off');
+  await Promise.all([simulators.restart('chat', 'off'), simulators.attach('chat', 'running')]);
+  assert.equal(simulators.state('chat').device.udid, 'running');
+});
+
+test('shuts down what never finished starting', async (t) => {
+  const finishStarting = async () => {
+    throw new Error('It took too long.');
+  };
+  const attached = setUp({ finishStarting });
+  await assert.rejects(attached.simulators.attach('chat', 'off'));
+  await attached.simulators.list();
+  assert.deepEqual(attached.shutDown, ['off']);
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const booted = setUp({ finishStarting });
+  await assert.rejects(booted.simulators.boot('chat', 'off'), /too long/);
+  t.mock.timers.tick(10 * 60_000);
+  await booted.simulators.list();
+  assert.deepEqual(booted.shutDown, ['off']);
+});
+
+test('tries again when an unused simulator could not be shut down', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'error', () => {});
+  let failures = 1;
+  const { simulators, shutDown } = setUp({ canShutDown: () => failures-- <= 0 });
+  await simulators.attach('chat', 'off');
+  t.mock.timers.tick(30_000);
+  t.mock.timers.tick(10 * 60_000);
+  await simulators.list();
+  await Promise.resolve();
+  assert.deepEqual(shutDown, []);
+  t.mock.timers.tick(10 * 60_000);
+  await simulators.list();
+  assert.deepEqual(shutDown, ['off']);
 });
 
 test("an agent's note follows its element and goes with it", async () => {
