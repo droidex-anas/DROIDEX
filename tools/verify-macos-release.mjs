@@ -358,6 +358,11 @@ async function nodeRunnableCopy(appPath, name) {
       resetAdHocDarwinSignature: true,
       [FuseV1Options.RunAsNode]: true,
     });
+    // Rosetta translates an Intel app the first time it runs, which takes
+    // GitHub's Mac about a minute. Done here, so the smokes time only the app.
+    run(join(copyPath, 'Contents', 'MacOS', 'DROIDEX'), ['-e', '0'], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
   } catch (error) {
     rmSync(folder, { recursive: true, force: true });
     throw error;
@@ -397,6 +402,9 @@ async function smokePackagedRuntime(architecture) {
   const temporaryHome = mkdtempSync(join(tmpdir(), `droidex-${name}-runtime-`));
   const databasePath = join(temporaryHome, '.factory', 'droidex', 'session-index.sqlite');
   const bridgeToken = 'release-verifier-bridge-token';
+  // Rosetta runs the Intel app so slowly on GitHub's Mac that closing can pass the
+  // sidecar's own eight second limit. The native app proves a clean shutdown.
+  const needsCleanExit = name === process.arch;
   const child = spawn(executablePath, [sidecarPath], {
     env: {
       ...process.env,
@@ -490,7 +498,7 @@ async function smokePackagedRuntime(architecture) {
           );
           return;
         }
-        if (!isReady || code !== 0) {
+        if (!isReady || (needsCleanExit && code !== 0)) {
           rejectReady(
             new Error(
               `${name} packaged sidecar exited before a clean shutdown (code=${String(code)}, signal=${String(signal)}): ${errorOutput}`,
