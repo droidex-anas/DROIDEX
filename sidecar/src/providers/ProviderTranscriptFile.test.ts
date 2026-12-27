@@ -205,7 +205,8 @@ for (const provider of ['claude', 'codex'] as const) {
         t.mock.timers.tick(1000);
         if (savedLate) await file.flush();
         t.mock.timers.tick(1000);
-        write(turn(name, new Date().toISOString()).slice(0, 1));
+        const files = '\n\n<attached-library-files>\n- a file\n</attached-library-files>';
+        write(turn(savedLate ? name + files : name, new Date().toISOString()).slice(0, 1));
         if (!savedLate) await file.flush();
         t.mock.timers.tick(1000);
       },

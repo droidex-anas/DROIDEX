@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import type { SessionSummary } from '@droidex/protocol';
 import { nativePositionAt, type NativePosition } from './nativePosition.js';
 import { buildImportedProviderTranscript, locateNativeSessionFile } from './nativeSessionImport.js';
+import { promptWithoutTurnAttachments } from './providers/turnAttachments.js';
 
 const POSITION_LINE = /^\{"type":"native_position",.*\}$/gm;
 const NOTHING_COVERED: NativePosition = { type: 'native_position', bytes: 0, hash: '' };
@@ -21,7 +22,8 @@ export async function sessionFileOf(summary: SessionSummary): Promise<string | u
 
 function promptText(line = ''): string | undefined {
   const text = PROMPT_TEXT.exec(line)?.[1];
-  return text && (JSON.parse(text) as string).trim();
+  // The provider's copy also lists the files attached to it.
+  return text && promptWithoutTurnAttachments((JSON.parse(text) as string).trim());
 }
 
 function timeOf(line = ''): string | undefined {
