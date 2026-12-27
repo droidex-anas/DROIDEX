@@ -194,6 +194,7 @@ const permissionRequestSchema = z
     canAlwaysAllow: z.boolean(),
     app: computerUseAppSchema.optional(),
     access: computerAccessSchema.optional(),
+    simulatorFolder: z.string().optional(),
     diff: z.string().optional(),
     raw: z.unknown(),
   })
@@ -834,6 +835,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     apps: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'computerUse.picture': computerUsePictureSchema,
+  'simulator.folders': z.object({ folders: z.array(z.string()) }),
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'suggestions.settings': z.object({
     settings: z.object({

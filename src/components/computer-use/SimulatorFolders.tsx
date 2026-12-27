@@ -1,53 +1,56 @@
+import { useEffect, useState } from 'react';
 import { Folder } from '@droidex/icons';
+import { bridge } from '../../lib/bridge';
+import { listSimulatorFolders, removeSimulatorFolder } from '../../lib/commands';
+import { simulatorApi } from '../../lib/simulator';
 import { SettingRow } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { SectionHeader } from '../ui/SectionHeader';
-import { Spinner } from '../ui/Spinner';
 
-/** The project folders whose iOS apps agents may build and use without asking. */
-export function SimulatorFolders({
-  folders,
-  error,
-  onRetry,
-  onRemove,
-}: {
-  /** Each project's real path, or null until the list has come. */
-  folders: string[] | null;
-  /** Why the list could not be read or changed. */
-  error: string | null;
-  onRetry: () => void;
-  onRemove: (folder: string) => void;
-}) {
+/** The projects whose iOS apps agents may build and use without asking. The sidecar keeps them. */
+export function SimulatorFolders() {
+  const [folders, setFolders] = useState<string[]>([]);
+  const [isSupported, setSupported] = useState(false);
+
+  useEffect(() => {
+    let isCurrent = true;
+    const unsubscribe = bridge.subscribe((event) => {
+      if (event.type === 'simulator.folders') setFolders(event.folders);
+    });
+    listSimulatorFolders();
+    simulatorApi()
+      ?.support()
+      .then(
+        ({ ok }) => {
+          if (isCurrent) setSupported(ok);
+        },
+        (error: unknown) => {
+          console.error('Could not tell whether this Mac can show simulators.', error);
+        },
+      );
+    return () => {
+      isCurrent = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // A project allowed once stays removable, whatever has become of Xcode since.
+  if (!isSupported && folders.length === 0) return null;
   return (
-    <section className="mt-8">
+    <section className="mt-8 animate-fade">
       <SectionHeader
         title="iOS apps"
         description="Projects whose apps agents may build and use in the simulator without asking. Building runs the project’s own scripts on this Mac."
       />
-      <Card aria-busy={!folders && !error}>
-        {error && (
-          <div role="alert">
-            <SettingRow label={error}>
-              <Button size="sm" onClick={onRetry}>
-                Try again
-              </Button>
-            </SettingRow>
-          </div>
-        )}
-        {!folders && !error && (
-          <SettingRow
-            icon={<Spinner className="size-icon-sm" aria-hidden="true" />}
-            label={<span role="status">Loading projects…</span>}
-          />
-        )}
-        {folders?.length === 0 && (
+      <Card>
+        {folders.length === 0 && (
           <SettingRow
             label="No projects yet"
             description="A project is listed here once you let agents build its app from a chat."
           />
         )}
-        {folders?.map((folder) => (
+        {folders.map((folder) => (
           <SettingRow
             key={folder}
             icon={<Folder aria-hidden className="size-icon-md shrink-0 text-muted" />}
@@ -59,7 +62,7 @@ export function SimulatorFolders({
               size="sm"
               aria-label={`Remove ${folder}`}
               onClick={() => {
-                onRemove(folder);
+                removeSimulatorFolder(folder);
               }}
             >
               Remove

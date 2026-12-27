@@ -128,6 +128,8 @@ export interface PermissionRequest {
   connector?: string;
   /** It asks for that level, not for one step. */
   access?: { reason: string };
+  /** The project folder whose app agents could use in the simulator from now on. */
+  simulatorFolder?: string;
   diff?: string;
   plan?: string; // full plan/spec body (exit_spec_mode)
   options?: string[]; // custom option names offered by the tool

@@ -304,8 +304,8 @@ app window's own IPC, never by an agent or Remote.
 
 ### Loading the agent tools on demand
 
-A chat carries no definitions for the browser or computer use until the agent
-wants them, only a line on what each server is for (`MCP_SERVER_DESCRIPTIONS`).
+A chat carries no definitions for the browser, computer use or the simulator until the
+agent wants them, only a line on what each server is for (`MCP_SERVER_DESCRIPTIONS`).
 Claude Code, Droid, Codex and Devin each look tools up themselves.
 OpenCode cannot, unless it is given its script tool, whose approvals do not say
 which tool a script calls. So there each server lists one small `load_tools`
@@ -313,7 +313,7 @@ which tool a script calls. So there each server lists one small `load_tools`
 their own names, for the next step. Bot's chats load them the same way. Their own
 `droidex-bot` tools are always in view on Claude Code (`alwaysLoad`).
 
-A new harness gets both sets without changes to them. Its provider supplies four things:
+A new harness gets all three sets without changes to them. Its provider supplies four things:
 
 - Its line in `DEFERS_TOOLS` (`sidecar/src/onDemandMcpServer.ts`), which says whether
   it looks tools up itself. Typechecking fails until the line is there.
@@ -389,9 +389,38 @@ sidecar build copies: the user picks one, `droidex` at
 first, and chats that work at the same time each take the next. The session ends
 after five idle minutes or with the chat.
 
+### The iOS Simulator
+
+Every harness gets the same two tools in the `droidex-simulator` server
+(`sidecar/src/simulator/`): `simulator_run` builds and opens the project's app, and
+`simulator` reads and uses the screen. Only an ordinary chat the user opened gets them,
+and only on a Mac whose Xcode has simulators: a Bot chat, an automation, a Design chat
+and a Project's worker have no pane to show one in. Electron owns the devices, the
+builds and which chat has which simulator. The sidecar asks it over the private IPC
+channel the browser uses (`desktopRequestChannel.ts`, answered by
+`electron/simulatorRequests.cjs`).
+
+- A build that takes longer than 45 seconds goes on after `simulator_run` answers, and the
+  agent waits for it with `wait: true`.
+- A read, a screenshot, a finished run and any step with `then_read` answer with the
+  picture and with the elements as text, so a model that sees no pictures can still
+  work. A ref names an element of the chat's last read only, and an old one is refused.
+- Building runs the project's own scripts, which an agent could have edited. So below
+  High the user is asked once for each project folder before an agent does anything in
+  the simulator, and the answer holds for every chat there and in its worktrees.
+  `simulator-folders.json` keeps the folders by their real path, and Settings lists and
+  removes them
+  (`simulator.folders.list`, `simulator.folders.remove`). A chat with no folder, and an
+  app from outside it, ask each time instead. While a chat plans, at any level, it may
+  look freely, and every other step asks for itself. Only the user can answer the card.
+- `point_out` puts a short note on an element or an area of the screen. The user answers
+  it by pressing it, which marks the same thing for them.
+- While the chat's simulator is on screen, what the user sends takes a picture of it
+  along ([below](#what-a-prompt-carries)).
+
 ### Agent screens in the chat
 
-A turn that works in the browser or in a Mac app gets one card for each
+A turn that works in the browser, the simulator or a Mac app gets one card for each
 (`src/components/agent-screen/`). The card names the page or app, says what the
 agent is doing there, and holds one live screen: a thumbnail while the agent
 works, the card's width once the reader opens it, and put away when the agent is
@@ -642,8 +671,14 @@ and the quote lands in that chat's own draft. Library files travel as `<library-
 visible prompt plus `libraryAttachments`, the exact versions, on the command.
 
 The sidecar resolves those versions and appends their paths for the harness in an
-`<attached-library-files>` block (`turnAttachments.ts`). A stored prompt is replayed
-without that block. The renderer reads the other blocks back in one place,
+`<attached-library-files>` block (`turnAttachments.ts`). While the chat's simulator is
+showing, it also asks Electron for a picture of it, for a prompt, a design prompt and a
+queued one alike (`SessionSimulator.sendWithPicture`). The harness gets the picture beside
+the text, and a `<simulator-screen>` block says what it is. It stays in memory, a prompt
+waits at most two seconds for it, and one that fails is left out. The composer says that
+the picture goes along; removing it there sends the prompt with `withoutSimulator`. A
+slash command takes none, since the harness would read the block as its arguments. A
+stored prompt is replayed without either block. The renderer reads the other blocks back in one place,
 `src/lib/promptContents.ts`, so sent, queued and scheduled prompts show the same cards and
 "Edit in composer" returns each part to where it came from.
 

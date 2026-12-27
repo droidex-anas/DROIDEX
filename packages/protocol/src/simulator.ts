@@ -155,7 +155,9 @@ export type SimulatorRequest =
     }
   | { action: 'appearance'; appearance: 'light' | 'dark' }
   | { action: 'text_size'; size: string }
-  | { action: 'open_url'; url: string };
+  | { action: 'open_url'; url: string }
+  /** Puts a note for the user on an element of the last read or on an area, in points. */
+  | { action: 'point_out'; at: { ref: string } | { area: SimulatorBox }; text: string };
 
 export type SimulatorTarget = { ref: string } | { x: number; y: number };
 

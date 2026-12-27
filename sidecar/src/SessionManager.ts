@@ -80,10 +80,12 @@ import { droidexUserDataDir } from './droidexPaths.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
 import { SessionComputerUse } from './SessionComputerUse.js';
+import { SessionSimulator } from './SessionSimulator.js';
 import { SessionToolServers, type StartableLocalMcpResource } from './SessionToolServers.js';
 import { appendSessionNotice } from './sessionNotices.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
 import type { AgentDesktopFiles } from './computerUse/agentDesktop.js';
+import type { RequestSimulator } from './simulator/desktopSimulatorChannel.js';
 import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
@@ -165,7 +167,8 @@ import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { harnessCommand } from './providers/codex/codexTurn.js';
 import { AccountUsage } from './providers/accountUsage.js';
 import { HarnessLimits } from './providers/harnessLimits.js';
-import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
+import { droidCatalogItems, droidCommandItems, isSlashCommand } from './providers/catalog.js';
+import type { TurnAttachment } from './providers/turnAttachments.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { runPrimaryTurn, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { agentWakePrompt, AGENT_WAKE_NOTICE } from './childWaveWake.js';
@@ -276,6 +279,8 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   providerProbes?: ProviderProbeMap;
   /** The desktop app's browser channel; without one, browser actions fail. */
   requestBrowser?: RequestBrowser;
+  /** The desktop app's simulator channel; without one no chat gets its tools. */
+  requestSimulator?: RequestSimulator | undefined;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
   agentDesktop?: AgentDesktopFiles | undefined;
@@ -354,6 +359,7 @@ export class SessionManager {
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
   readonly computerUse: SessionComputerUse;
+  private readonly simulator: SessionSimulator;
   readonly chatOrganization: ChatOrganizationStore;
   private readonly windowOpen: SessionManagerOptions['windowOpen'];
   /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
@@ -1280,6 +1286,7 @@ export class SessionManager {
       closeBrowserSession: async (appSessionId) => {
         await this.browsers.close(appSessionId);
         await this.computerUse.tool?.closeChat(appSessionId);
+        this.simulator.closeChat(appSessionId);
         if (!this.shutdownStarted && !this.browsers.hasSession(appSessionId))
           emit({ type: 'browser.closed', appSessionId, keepPane: true });
       },
@@ -1418,19 +1425,16 @@ export class SessionManager {
       emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
-      sendPrompt: async (appSessionId, prompt, mentions, canvasContext, libraryAttachments) => {
-        const resolved = resolveTurnAttachments(this.library, libraryAttachments);
+      sendPrompt: async (cmd, prompt) => {
+        const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
         if (!resolved.ok) throw new Error(resolved.message);
         // Checked again once stored chats are known, as the send itself waits for them.
         await this.sessionFiles.whenBootReconciled();
-        if (this.isBotSession(appSessionId)) throw new Error(MANAGED_BY_BOT);
-        await this.lifecycle.send(
-          appSessionId,
+        if (this.isBotSession(cmd.appSessionId)) throw new Error(MANAGED_BY_BOT);
+        await this.sendFromUser(
+          cmd,
           prompt,
-          mentions,
-          undefined,
-          canvasContext,
-          { isCurrent: this.stillOrdinary(appSessionId) },
+          { isCurrent: this.stillOrdinary(cmd.appSessionId) },
           resolved.attachments,
         );
       },
@@ -1460,11 +1464,23 @@ export class SessionManager {
       },
       showSetting: (id, text) => this.appendStoredStatus(id, text, { newSetting: true }),
     });
+    this.simulator = new SessionSimulator(options.requestSimulator, {
+      emit,
+      interactionsFor: (id) => this.interactions.interactionsFor({ id }),
+      chat: (id) => {
+        const live = this.registry.getLive(id);
+        if (!live) return undefined;
+        const { autonomy } = live.session;
+        const mode = live.summary.interactionMode;
+        return { folder: this.projectFolder(id), autonomy, mode };
+      },
+    });
     this.toolServers = new SessionToolServers({
       emit,
       canvas: canvasHost,
       browsers: resolved.browserSessionManager,
       computerUse: this.computerUse.tool,
+      simulatorFor: (id) => this.simulator.toolsFor(id),
       library: this.library,
       projectTools: this.projectTools,
       prWatch: this.prWatch,
@@ -1907,12 +1923,9 @@ export class SessionManager {
           this.timeline.appendError(cmd.appSessionId, resolved.message);
           return;
         }
-        return this.lifecycle.send(
-          cmd.appSessionId,
+        return this.sendFromUser(
+          cmd,
           this.sessionPrompt(cmd.appSessionId, cmd.text, cmd.responseFormat),
-          cmd.mentions,
-          cmd.steerId,
-          cmd.canvasContext,
           {
             onUserDelivery: (appSessionId) => {
               this.projectTools?.heardUser(appSessionId, cmd.text);
@@ -1932,8 +1945,12 @@ export class SessionManager {
           undefined,
           { isCurrent: this.stillOrdinary(cmd.appSessionId) },
         ),
-      'session.sendNow': (cmd) => this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId),
+      'session.sendNow': async (cmd) => {
+        await this.simulator.allSent(cmd.appSessionId);
+        await this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId);
+      },
       'session.withdrawSteer': async (cmd) => {
+        await this.simulator.allSent(cmd.appSessionId);
         const prompt = await this.lifecycle.withdrawSteer(cmd.appSessionId, cmd.steerId);
         this.emit({
           type: 'session.steerWithdrawn',
@@ -2104,6 +2121,8 @@ export class SessionManager {
       'computerUse.setOthers': computerUse,
       'computerUse.setCursor': computerUse,
       'computerUse.dismiss': computerUse,
+      'simulator.folders.list': (cmd) => this.simulator.handle(cmd),
+      'simulator.folders.remove': (cmd) => this.simulator.handle(cmd),
       'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
       'suggestions.leaveOut': (cmd) => this.suggestions.handle(cmd),
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
@@ -2250,6 +2269,32 @@ export class SessionManager {
         null,
       autonomy: summary.autonomy,
     };
+  }
+
+  /** Sends what the user wrote with what their command carries, and the simulator they look at. */
+  private sendFromUser(
+    cmd: Extract<ClientCommand, { type: 'session.send' | 'design.sendPrompt' }>,
+    prompt: string,
+    sender: Parameters<SessionLifecycle['send']>[5],
+    files: readonly TurnAttachment[] = [],
+  ): Promise<void> {
+    const { appSessionId, mentions, canvasContext, withoutSimulator } = cmd;
+    const stops = this.lifecycle.stopCount(appSessionId);
+    // A harness takes a slash command by itself: a picture would only get in its way.
+    const takesPicture = !withoutSimulator && !isSlashCommand(prompt);
+    return this.simulator.sendWithPicture(appSessionId, takesPicture, async (picture) => {
+      // A Stop takes back whatever was about to be sent.
+      if (this.lifecycle.stopCount(appSessionId) !== stops) return;
+      await this.lifecycle.send(
+        appSessionId,
+        prompt,
+        mentions,
+        'steerId' in cmd ? cmd.steerId : undefined,
+        canvasContext,
+        sender,
+        picture ? [...files, picture] : files,
+      );
+    });
   }
 
   /** The chat's project folder, or null for a chat started outside a project. */

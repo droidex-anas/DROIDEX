@@ -1,7 +1,9 @@
 import { Phone } from '@droidex/icons';
-import type { SimulatorState } from '@droidex/protocol';
+import { isRecord, type SimulatorState, type TranscriptEvent } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { callInFlight } from '../../lib/callInFlight';
 import { useSimulatorShown, useSimulatorState } from '../../lib/simulator';
+import { describeSimulatorCall, simulatorAppIn } from '../../lib/simulatorTool';
 import { SimulatorScreen } from '../simulator/SimulatorScreen';
 import { Button } from '../ui/Button';
 import { Menu } from '../ui/Menu';
@@ -12,22 +14,18 @@ import { ScreenCard, ScreenMark, ScreenMenu, ScreenNotice } from './ScreenCard';
  * screen is on the card, unless the Simulator pane already shows it.
  */
 export default function SimulatorCard({
-  appSessionId,
-  app,
-  doing,
+  events,
   working,
   ended,
 }: {
-  appSessionId: string;
-  /** The app the turn worked in, once a call has named it. */
-  app?: string;
-  /** The step in flight, such as "Tapping Scan pairing code". */
-  doing: string | null;
+  /** The turn's simulator calls and their results, in order. */
+  events: TranscriptEvent[];
   /** The card's turn is still running. */
   working: boolean;
   /** A later turn has begun, so what is on screen now is no longer this card's. */
   ended: boolean;
 }) {
+  const { appSessionId } = events[0];
   const dispatch = useStoreDispatch();
   // Open shows the pane of the chat on screen, so only that chat's cards offer it.
   const inActiveChat = useStoreSelector((state) => state.activeAppSessionId === appSessionId);
@@ -35,6 +33,9 @@ export default function SimulatorCard({
   const inPane = useSimulatorShown(appSessionId);
   // An ended card is about its own turn, not about the device the chat has now.
   const device = ended ? undefined : state?.device;
+  const app = events
+    .map(({ kind, text }) => (kind === 'tool_result' && text ? simulatorAppIn(text) : undefined))
+    .findLast(Boolean);
 
   return (
     <ScreenCard
@@ -45,7 +46,7 @@ export default function SimulatorCard({
       }
       title={app ?? device?.name ?? 'iOS app'}
       detail={app && device ? `${device.name} · Simulator` : 'Simulator'}
-      doing={working ? doing : null}
+      doing={working ? doingIn(events) : null}
       working={working}
       actions={
         <>
@@ -76,6 +77,14 @@ export default function SimulatorCard({
       }
     />
   );
+}
+
+/** The step in flight, such as "Building Pocket". */
+function doingIn(events: TranscriptEvent[]): string | null {
+  const call = callInFlight(events);
+  if (!isRecord(call?.toolArgs)) return null;
+  const step = describeSimulatorCall(call.toolName, call.toolArgs);
+  return step && [step.verbs[1], step.thing, step.object].filter(Boolean).join(' ');
 }
 
 function CardScreen({ state, udid }: { state: SimulatorState; udid: string }) {

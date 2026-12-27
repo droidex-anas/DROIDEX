@@ -2,6 +2,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { isImagePath } from '../lib/localImage';
 import { browserToolOf } from '../lib/browserTools';
 import { isComputerUseTool } from '../lib/computerUseTool';
+import { isSimulatorTool } from '../lib/simulatorTool';
 import {
   describeToolCall,
   isImageGenerationTool,
@@ -66,6 +67,7 @@ export function liveStep(item: FeedItem): string | undefined {
   }
   if (browserToolOf(name)) return 'Using the browser';
   if (isComputerUseTool(name)) return 'Using an app on your Mac';
+  if (isSimulatorTool(name)) return 'Using the simulator';
   const { cat, detail } = toolMeta(name, event.toolArgs);
   if (cat === 'read' && !isListingTool(name) && isImagePath(detail)) return 'Viewing an image';
   // A connector's "create comment" writes no file: without a path, it is a tool.

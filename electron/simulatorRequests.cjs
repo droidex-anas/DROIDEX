@@ -32,6 +32,7 @@ function createSimulatorRequests({ simulators, builds }) {
     wait: async ({ appSessionId }) => withScreen(appSessionId, await builds().wait(appSessionId)),
     read: ({ appSessionId }) => readScreen(appSessionId),
     screenshot: async ({ appSessionId }) => ({
+      ...(await readScreen(appSessionId).catch(() => undefined)),
       picture: await simulators().screenshot(appSessionId),
     }),
     prompt_picture: ({ appSessionId }) => promptPicture(appSessionId),
@@ -50,6 +51,9 @@ function createSimulatorRequests({ simulators, builds }) {
     },
     open_url: async ({ appSessionId, url }) => {
       await simulators().openUrl(appSessionId, url);
+    },
+    point_out: async ({ appSessionId, at, text }) => {
+      simulators().pointOut(appSessionId, { ...at, text });
     },
   };
 

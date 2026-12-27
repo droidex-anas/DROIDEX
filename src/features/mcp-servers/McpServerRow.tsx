@@ -8,6 +8,7 @@ import {
   DesignCanvas,
   Lock,
   Mcp,
+  Phone,
   type IconComponent,
 } from '@droidex/icons';
 import type { McpServerInfo, McpSwitchTarget } from '@droidex/protocol';
@@ -37,6 +38,7 @@ const OWN_ICONS: Partial<Record<string, IconComponent>> = {
   'droidex-canvas': DesignCanvas,
   'droidex-browser': Browser,
   'droidex-computer': ComputerUse,
+  'droidex-simulator': Phone,
   'droidex-library': Books,
   'droidex-automations': Automation,
   'droidex-sessions': Chat,

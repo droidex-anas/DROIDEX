@@ -22,6 +22,7 @@ import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
 import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js';
+import { createDesktopSimulatorChannel } from './simulator/desktopSimulatorChannel.js';
 import { startOutsideEndpoint } from './secrets/outsideEndpoint.js';
 import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
@@ -305,6 +306,7 @@ manager = new SessionManager(
     kitPreviews,
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
+    requestSimulator: process.connected ? createDesktopSimulatorChannel() : undefined,
     secretsChannel,
     agentDesktop: agentDesktop
       ? {

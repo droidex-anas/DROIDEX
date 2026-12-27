@@ -53,6 +53,7 @@ import {
 import type { PastedText } from '../lib/pastedText';
 import { promptContents } from '../lib/promptContents';
 import type { QueuedPrompt } from '../lib/promptQueue';
+import { leaveSimulatorOut } from '../lib/simulator';
 import { removeDesignMark, returnDesignMarks, useDesignMarks } from './browser/designMarks';
 import {
   claimPendingLibraryArtifacts,
@@ -1494,6 +1495,7 @@ export default function PromptInput({
       ...new Map([...current, ...added].map((row) => [catalogRowKey(row), row])).values(),
     ]);
     if (p.design) returnDesignMarks(activeSession.appSessionId, p.design.references);
+    if (p.withoutSimulator) leaveSimulatorOut(activeSession.appSessionId);
     references.restore(p);
     requestAnimationFrame(() => editorRef.current?.focus());
   };

@@ -169,6 +169,18 @@ async function registeredWorktreePath(
   return null;
 }
 
+/** For a folder in one of a repository's worktrees, the same folder in its main checkout. */
+export async function folderInMainCheckout(folder: string): Promise<string> {
+  const root = await repositoryRoot(folder);
+  if (!root) return folder;
+  const main = await worktreeHome(root);
+  if (main === root) return folder;
+  // The folder's own .git file could name any repository, so that one has to know it.
+  const listed = await git(main, ['worktree', 'list', '--porcelain', '-z']).catch(() => '');
+  if (!(await registeredWorktreePath(parseWorktreePaths(listed, '\0'), root))) return folder;
+  return join(main, relative(root, await realpath(folder)));
+}
+
 /** True when the path is one DROIDEX made: `<repo>/.worktrees/<name>/<repo>`. */
 async function isManagedWorktreePath(
   worktrees: readonly string[],

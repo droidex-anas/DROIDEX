@@ -33,6 +33,8 @@ export interface QueuedPrompt {
   /** What it runs under, fixed when it was queued: a later kit choice reaches only later prompts. */
   canvasContext?: CanvasTurnContext;
   design?: { references: DesignReference[] };
+  /** The user took the simulator's picture out of it. */
+  withoutSimulator?: true;
 }
 
 export const newQueueId = () => `q-${String(Date.now())}-${Math.random().toString(36).slice(2, 7)}`;

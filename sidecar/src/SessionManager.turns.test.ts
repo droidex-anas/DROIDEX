@@ -756,3 +756,38 @@ test('a browser design prompt runs under the canvas context it was sent with', a
     await h.dispose();
   }
 });
+
+test('a message taken back while its simulator picture is taken is never sent', async (t) => {
+  const picture = deferred<void>();
+  const h = createSessionManagerTestContext({
+    requestSimulator: async (appSessionId, { action }) => {
+      if (action === 'prompt_picture') await picture.promise;
+      return { ok: true, state: { appSessionId, phase: 'none', input: 'ok', agentOpened: 0 } };
+    },
+  });
+  t.after(() => h.dispose());
+  const session = await createSession(h);
+  h.runtime.steer = () => Promise.resolve(false);
+  const turn = h.provider.deferNextStream('provider-1');
+  const running = h.handle({
+    type: 'session.send',
+    appSessionId: 'provider-1',
+    text: 'running',
+    withoutSimulator: true,
+  });
+  await h.provider.waitForPrompts('provider-1', 2);
+
+  const message = { appSessionId: 'provider-1', steerId: 'steer' };
+  const sending = h.handle({ type: 'session.send', ...message, text: 'taken back' });
+  const takingBack = h.handle({ type: 'session.withdrawSteer', ...message, requestId: 'back' });
+  picture.resolve();
+  await Promise.all([sending, takingBack]);
+  turn.resolve();
+  await running;
+  await h.waitForIdle();
+
+  const answer = h.events.find((event) => event.type === 'session.steerWithdrawn');
+  assert.equal(answer?.withdrawn, true);
+  assert.equal(answer.text, 'taken back');
+  assert.deepEqual(session.prompts, ['initial', 'running']);
+});

@@ -49,8 +49,7 @@ import {
   type SteeringQuery,
 } from './claudeMessages.js';
 import { sessionOptions, claudeEffort } from './claudeOptions.js';
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
-import { buildClaudeUserMessageContent } from '../turnAttachments.js';
+import { buildClaudeUserMessageContent, type TurnAttachment } from '../turnAttachments.js';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
 import { ClaudeUsage } from './claudeRateLimits.js';
 
@@ -276,7 +275,7 @@ export class ClaudeSession implements ProviderSession {
     _mentions?: ProviderMention[],
     _autoFix?: boolean,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.startingTurnId || this.activeTurnId)
       throw new Error('This Claude session is already running a turn.');
@@ -452,6 +451,7 @@ export class ClaudeSession implements ProviderSession {
     text: string,
     _mentions: ProviderMention[] | undefined,
     uuid: string,
+    attachments?: readonly TurnAttachment[],
   ): Promise<SteerOutcome> {
     if (!this.steerable || this.isClosed || isSlashCommand(text)) return Promise.resolve(false);
     const delivery = new Promise<SteerOutcome>((resolve) => {
@@ -462,7 +462,10 @@ export class ClaudeSession implements ProviderSession {
       uuid: uuid as SDKUserMessage['uuid'],
       session_id: this.providerSessionId,
       parent_tool_use_id: null,
-      message: { role: 'user', content: text },
+      message: {
+        role: 'user',
+        content: buildClaudeUserMessageContent(text, attachments).content,
+      },
       priority: 'next',
     });
     return delivery;
