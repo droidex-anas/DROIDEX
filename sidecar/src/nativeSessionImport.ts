@@ -1889,6 +1889,7 @@ async function importCodexTranscript(
         const truncatedText = `${parsed.text}\n… [truncated]`;
         firstUserText ??= parsed.text;
         if (parsed.target === 'response') {
+          isNew ||= extractJsonTimestampMs(prefix, 0) > (after?.turnEndedAt ?? 0);
           if (!isNew) return;
           const id = `codex-r-${String(responseSeq)}`;
           responseSeq += 1;

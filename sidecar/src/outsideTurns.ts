@@ -27,27 +27,25 @@ function promptText(line = ''): string | undefined {
 function storedPosition(
   transcript: string,
   modifiedAt: number,
-): NativePosition & { openPrompt?: string; previous?: NativePosition } {
-  const lines = [...transcript.matchAll(POSITION_LINE)];
-  const last = lines.at(-1);
-  const before = lines.at(-2);
+): NativePosition & { openPrompt?: { text: string; sentAt: NativePosition } } {
+  const positions = [...transcript.matchAll(POSITION_LINE)];
+  const last = positions.at(-1);
   const position = last && (JSON.parse(last[0]) as NativePosition);
-  const isMessage = (line: string) => line.startsWith('{"type":"message"');
-  const wasCutOff = !position || transcript.slice(last.index).split('\n').some(isMessage);
+  const messageAt = transcript.lastIndexOf('\n{"type":"message"') + 1;
   // The chat is older than positions, or was cut off in a turn. All it holds was
   // written by its last change.
-  const turnEndedAt = wasCutOff ? modifiedAt : position.turnEndedAt;
+  const turnEndedAt = !position || last.index < messageAt ? modifiedAt : position.turnEndedAt;
+  const message = transcript.slice(messageAt).split('\n', 1)[0];
   // The provider can save a prompt later still, when the turn stopped right behind it.
-  const openPrompt = turnEndedAt && promptText(transcript.split('\n').findLast(isMessage));
-  return {
+  const text = turnEndedAt && promptText(message);
+  if (!text) return { ...NOTHING_COVERED, ...position, turnEndedAt };
+  const before = positions.findLast(({ index }) => index < messageAt);
+  const sentAt = {
     ...NOTHING_COVERED,
-    ...position,
-    turnEndedAt,
-    ...(openPrompt ? { openPrompt } : {}),
-    ...(wasCutOff
-      ? {}
-      : { previous: { ...NOTHING_COVERED, ...(before && (JSON.parse(before[0]) as object)) } }),
+    ...(before && (JSON.parse(before[0]) as NativePosition)),
+    turnEndedAt: Date.parse((JSON.parse(message) as { timestamp: string }).timestamp) - 1,
   };
+  return { ...NOTHING_COVERED, ...position, turnEndedAt, openPrompt: { text, sentAt } };
 }
 
 /** The turns a chat's session took outside DROIDEX, or undefined when the transcript is up to date. */
@@ -66,13 +64,11 @@ export async function readOutsideTurns(
   const after = isSameFile ? stored : { ...stored, bytes: 0, turnEndedAt: Date.now() };
   const read = await buildImportedProviderTranscript(native, undefined, after);
   const lines = read.lines.slice(1);
-  if (stored.openPrompt && promptText(lines[0]) === stored.openPrompt) {
-    // It is the chat's own prompt saved late, unless the stored position covers that
-    // one already. Then the same prompt was sent again outside.
-    const withLastTurn =
-      stored.previous &&
-      (await buildImportedProviderTranscript(native, undefined, stored.previous));
-    if (!withLastTurn || withLastTurn.lines.length === read.lines.length) lines.shift();
+  const { openPrompt } = stored;
+  if (openPrompt && promptText(lines[0]) === openPrompt.text) {
+    // The first prompt since the chat's own was sent is that one. A later one was sent outside.
+    const since = await buildImportedProviderTranscript(native, undefined, openPrompt.sentAt);
+    if (since.lines.length === read.lines.length) lines.shift();
   }
   if (!read.position || (lines.length === 0 && after.bytes > 0)) return undefined;
   return lines.length > 0

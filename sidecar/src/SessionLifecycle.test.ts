@@ -2461,17 +2461,28 @@ for (const how of ['typed', 'scheduled'])
     await h.lifecycle.closeAll();
   });
 
-test('a chat closed while its outside turns are read stays closed', async () => {
+test('a chat closed while its outside turns are read or its agent is released stays closed', async () => {
   const chat = { ...summary('closed-meanwhile'), provider: 'claude' as const };
-  const h: Harness = createHarness([chat], undefined, {
-    syncOutsideTurns: (id) => h.lifecycle.close(id),
-  });
-  h.setProvider(
-    harnessResumeProvider(h, new FakeFactorySession('closed-meanwhile', {}, h.calls), 'claude'),
-  );
+  let onSync = (): Promise<void> => h.lifecycle.close('closed-meanwhile');
+  const h: Harness = createHarness([chat], undefined, { syncOutsideTurns: () => onSync() });
+  const agent = new FakeFactorySession('closed-meanwhile', {}, h.calls);
+  h.setProvider(harnessResumeProvider(h, agent, 'claude'));
   await h.lifecycle.send('closed-meanwhile', 'typed');
   assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
   await h.lifecycle.deliverScheduled('closed-meanwhile', 'scheduled', () => true);
+  assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
+
+  onSync = () => {
+    requireLive(h, 'closed-meanwhile').restartBeforeNextTurn = true;
+    return Promise.resolve();
+  };
+  await h.lifecycle.resume('closed-meanwhile');
+  const release = agent.deferNextClose();
+  const delivery = h.lifecycle.deliverScheduled('closed-meanwhile', 'scheduled', () => true);
+  await release.entered;
+  const closing = h.lifecycle.close('closed-meanwhile');
+  release.resolve();
+  await Promise.all([delivery, closing]);
   assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
   await h.lifecycle.closeAll();
 });

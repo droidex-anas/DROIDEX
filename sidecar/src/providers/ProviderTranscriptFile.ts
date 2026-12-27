@@ -17,6 +17,7 @@ import {
   open,
   readFile,
   stat,
+  truncate,
   utimes,
   writeFile,
 } from 'node:fs/promises';
@@ -190,9 +191,17 @@ export class ProviderTranscriptFile {
       if (!outside || !isIdle()) return false;
       const { lines, position, updatedAt } = outside;
       const text = [...lines, JSON.stringify(position)].map((line) => `${line}\n`).join('');
-      await appendFile(this.path, (await lineBreakIfUnterminated(this.path)) + text);
+      const { size, atime, mtime } = await stat(this.path);
+      try {
+        await appendFile(this.path, (await lineBreakIfUnterminated(this.path)) + text);
+      } catch (error) {
+        // Half of the turns would pass for a DROIDEX turn, and the rest would never be read.
+        await truncate(this.path, size);
+        await utimes(this.path, atime, mtime);
+        throw error;
+      }
       // The chat was last active when its last turn was, not when it was opened.
-      await utimes(this.path, new Date(), new Date(updatedAt));
+      await utimes(this.path, new Date(), new Date(updatedAt)).catch(() => undefined);
       return lines.length > 0;
     });
     const rereadFile = () => {

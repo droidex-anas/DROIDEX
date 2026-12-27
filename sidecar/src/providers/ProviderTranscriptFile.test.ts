@@ -73,8 +73,7 @@ test('a head line a failed first write cut off is written again', async (t) => {
   assert.deepEqual(await savedTexts(file), ['one']);
 });
 
-test('a write that fails halfway does not break the replies after it', async (t) => {
-  const { file } = transcriptFile(t);
+function failHalfway(t: TestContext): void {
   const append = fsPromises.appendFile;
   const appendFile = t.mock.method(fsPromises, 'appendFile');
   appendFile.mock.mockImplementationOnce(async (path, data) => {
@@ -86,6 +85,11 @@ test('a write that fails halfway does not break the replies after it', async (t)
     appendFile.mock.restore();
     syncBuiltinESMExports();
   });
+}
+
+test('a write that fails halfway does not break the replies after it', async (t) => {
+  const { file } = transcriptFile(t);
+  failHalfway(t);
 
   file.append(reply('first', 'one'));
   await assert.rejects(file.flush(), /disk full/);
@@ -195,11 +199,21 @@ for (const provider of ['claude', 'codex'] as const) {
         await file.flush();
         write(rest);
       },
-      // A Stop right behind a prompt the provider has saved.
-      stopped: async (name: string) => {
+      // A Stop right behind a prompt, before or after the provider has saved it.
+      stopped: async (name: string, savedLate = false) => {
+        await file.appendPrompt(name);
+        t.mock.timers.tick(1000);
+        if (savedLate) await file.flush();
+        t.mock.timers.tick(1000);
+        write(turn(name, new Date().toISOString()).slice(0, 1));
+        if (!savedLate) await file.flush();
+        t.mock.timers.tick(1000);
+      },
+      crashed: async (name: string) => {
         await file.appendPrompt(name);
         write(turn(name, new Date().toISOString()).slice(0, 1));
-        await file.flush();
+        t.mock.timers.tick(1000);
+        utimesSync(file.path, new Date(), new Date());
       },
       sync: () => file.appendOutsideTurns(() => true),
     };
@@ -208,7 +222,7 @@ for (const provider of ['claude', 'codex'] as const) {
   const whole = (name: string) => [name, undefined, `ran ${name}`, `did ${name}`];
 
   test(`${provider} turns taken outside DROIDEX are added once, in order`, async (t) => {
-    const { file, inside, outside, stopped, sync } = chat(t);
+    const { file, inside, outside, stopped, crashed, sync } = chat(t);
     await inside('one');
     assert.equal(await sync(), false, 'its own turn is not new');
     outside('two');
@@ -232,6 +246,18 @@ for (const provider of ['claude', 'codex'] as const) {
     await stopped('ten');
     outside('ten');
     assert.equal(await sync(), true);
+    // Two Stops in a row, each prompt saved after it.
+    for (const name of ['eleven', 'twelve']) {
+      await stopped(name, true);
+      if (name === 'eleven') assert.equal(await sync(), false);
+    }
+    outside('thirteen');
+    assert.equal(await sync(), true);
+    // A crash after the provider took the prompt, which was then sent again outside.
+    await crashed('fourteen');
+    outside('fourteen');
+    assert.equal(await sync(), true);
+    assert.equal(await sync(), false);
 
     assert.deepEqual(await savedTexts(file), [
       'one',
@@ -247,6 +273,11 @@ for (const provider of ['claude', 'codex'] as const) {
       ...whole('nine'),
       'ten',
       ...whole('ten'),
+      'eleven',
+      'twelve',
+      ...whole('thirteen'),
+      'fourteen',
+      ...whole('fourteen'),
     ]);
   });
 
@@ -259,6 +290,8 @@ for (const provider of ['claude', 'codex'] as const) {
     writeFileSync(file.path, `${lines.join('\n')}\n`);
     utimesSync(file.path, new Date(), new Date());
     outside('two');
+    failHalfway(t);
+    await assert.rejects(sync(), /disk full/);
     assert.equal(await sync(), true);
     assert.equal(await sync(), false);
     assert.deepEqual(await savedTexts(file), [...whole('one'), ...whole('two')]);
