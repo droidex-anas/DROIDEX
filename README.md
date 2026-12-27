@@ -2,10 +2,10 @@
 
 **A Mac app for coding agents, with a Bot you text to get work done and a canvas to design on.**
 
-DROIDEX runs Claude Code, Codex, Factory Droid, Devin and OpenCode in one
-window, on the accounts you already have. Work with an agent directly, or tell
-Bot what you need and let it run the agents for you. When the work is a screen,
-design it on the canvas in the same app.
+DROIDEX runs Claude Code, Codex, Factory Droid, Devin, OpenCode, Copilot CLI,
+Grok Build and Antigravity in one window, on the accounts you already have. Work with an agent
+directly, or tell Bot what you need and let it run the agents for you. When the
+work is a screen, design it on the canvas in the same app.
 
 [![Latest release](https://img.shields.io/github/v/release/droidex-anas/droidex-releases?label=download&color=orange)](https://github.com/droidex-anas/droidex-releases/releases/latest)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/droidex-anas/droidex-releases/releases/latest)
@@ -109,6 +109,9 @@ paths and costs are never part of it.
 | Factory Droid | The Droid CLI |
 | Devin | The Devin CLI, signed in with `devin auth login` |
 | OpenCode | The OpenCode CLI, signed in with `opencode auth login` |
+| Copilot CLI | GitHub's Copilot CLI, signed in with `copilot login` |
+| Grok Build | xAI's Grok CLI, signed in with `grok login` |
+| Antigravity | Google's Antigravity CLI, signed in with `agy login` |
 
 You need at least one. First-run setup can install the ones you're missing, and
 **Settings → Setup & updates** shows which are signed in.
@@ -190,6 +193,7 @@ the [architecture overview](docs/architecture.md).
 
 - [Architecture overview](docs/architecture.md)
 - [Agent setup notes](docs/agents.md)
+- [Adding a harness](docs/adding-a-harness.md)
 - [Projects](docs/projects.md)
 - [Library and memory](docs/library-memory.md)
 - [Automations](docs/automations.md)

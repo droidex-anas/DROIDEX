@@ -1,18 +1,20 @@
 // The agents and accounts the bot can use, read from what its backend last saw
 // of them. The welcome and Customize ask the same questions of it.
 
-import type {
-  BotDelegation,
-  BotHarnessOption,
-  BotHomeSettings,
-  BotLogin,
-  BotQuotaLine,
-  BotSnapshot,
-  ProviderKind,
-  ReasoningEffort,
+import {
+  BOT_HARNESSES,
+  BOT_HOME_HARNESSES,
+  type BotDelegation,
+  type BotHarnessOption,
+  type BotHomeSettings,
+  type BotLogin,
+  type BotQuotaLine,
+  type BotSnapshot,
+  type ProviderKind,
+  type ReasoningEffort,
+  type BotHomeHarness,
 } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
-import { BOT_AGENTS, HOME_AGENTS, type HomeAgent } from './kit/botAgents';
 
 type Harnesses = BotSnapshot['customize'];
 type Logins = BotDelegation['logins'];
@@ -63,14 +65,14 @@ export function usable(harnesses: Harnesses, logins: Logins, provider: ProviderK
 
 /** Everyone signed in and switched on. */
 export function onTheTeam(harnesses: Harnesses, logins: Logins): ProviderKind[] {
-  return BOT_AGENTS.filter((agent) => usable(harnesses, logins, agent).length > 0);
+  return BOT_HARNESSES.filter((agent) => usable(harnesses, logins, agent).length > 0);
 }
 
 /** Why the bot cannot think with this agent, or null when it can. */
 export function whyNotThinking(
   harnesses: Harnesses,
   logins: Logins,
-  agent: HomeAgent,
+  agent: BotHomeHarness,
 ): string | null {
   const harness = harnessOf(harnesses, agent);
   if (!harness || signedIn(harnesses, agent).length === 0)
@@ -82,7 +84,7 @@ export function whyNotThinking(
 
 /** The first agent that can do the bot's thinking, on an account that is on. */
 export function firstToThink(harnesses: Harnesses, logins: Logins): BotLogin | undefined {
-  const agent = HOME_AGENTS.find((one) => whyNotThinking(harnesses, logins, one) === null);
+  const agent = BOT_HOME_HARNESSES.find((one) => whyNotThinking(harnesses, logins, one) === null);
   return agent && usable(harnesses, logins, agent).at(0);
 }
 
@@ -152,7 +154,7 @@ export function accountUsage({
         pools: [pool],
       });
   }
-  return BOT_AGENTS.flatMap((agent) =>
+  return BOT_HARNESSES.flatMap((agent) =>
     [...accounts.values()].filter(({ provider }) => provider === agent),
   );
 }

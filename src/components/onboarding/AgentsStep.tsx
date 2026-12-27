@@ -1,12 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Plus, RefreshCw } from '@droidex/icons';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
-import type { InstallChannel, ProviderKind } from '@droidex/protocol';
+import { HARNESSES, type InstallChannel, type ProviderKind } from '@droidex/protocol';
 import { Expand } from '../transcript/primitives';
 import { Button } from '../ui/Button';
 import { AgentTile } from './AgentTile';
 import {
-  AGENT_MAKERS,
   AGENTS,
   installOptionFor,
   installOptions,
@@ -138,7 +137,7 @@ function AgentRow({
             <span className="flex items-baseline gap-1.5">
               <span className="shrink-0 text-body-strong text-primary">{label}</span>
               <span className="min-w-0 truncate text-caption text-muted">
-                {AGENT_MAKERS[agent]}
+                {HARNESSES[agent].maker}
               </span>
             </span>
             <span className="flex h-4 min-w-0 items-center text-caption text-secondary">

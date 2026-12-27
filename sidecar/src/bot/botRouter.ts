@@ -1,4 +1,7 @@
 import {
+  HARNESSES,
+  harnessDefinition,
+  BOT_HARNESSES,
   PROVIDER_KINDS,
   catalogModel,
   type BotChildKind,
@@ -16,7 +19,7 @@ import {
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
-import { harnessNames } from '../providers/providerKind.js';
+import { harnessNames } from '../providers/harnessNames.js';
 import {
   DROID_CORE_POOL,
   admissionSampleFromLimitRow,
@@ -34,7 +37,8 @@ import { localTime } from './reminders.js';
 
 const MAX_CANDIDATES = 5;
 
-const PROVIDER_ORDER: readonly ProviderKind[] = ['codex', 'claude', 'droid', 'opencode', 'devin'];
+const routeOrder = (provider: ProviderKind) =>
+  harnessDefinition(provider).bot?.routeOrder ?? PROVIDER_KINDS.length;
 
 const CONCRETE_EFFORT_ORDER: readonly ReasoningEffort[] = [
   'off',
@@ -525,17 +529,12 @@ interface ParsedPrefer {
   readonly avoidProvider?: ProviderKind;
 }
 
-const PROVIDER_ALIASES: ReadonlyMap<string, ProviderKind> = new Map([
-  ['claude', 'claude'],
-  ['claude code', 'claude'],
-  ['claude-code', 'claude'],
-  ['codex', 'codex'],
-  ['droid', 'droid'],
-  ['opencode', 'opencode'],
-  ['open code', 'opencode'],
-  ['open-code', 'opencode'],
-  ['devin', 'devin'],
-]);
+const PROVIDER_ALIASES: ReadonlyMap<string, ProviderKind> = new Map(
+  BOT_HARNESSES.flatMap((provider) => {
+    const { name, bot } = HARNESSES[provider];
+    return [provider, name.toLowerCase(), ...bot.aliases].map((alias) => [alias, provider]);
+  }),
+);
 
 const LOGIN_ALIASES: ReadonlyMap<string, BotLogin> = new Map([
   ['droid:alt', { provider: 'droid', droidProfile: 'alt' }],
@@ -590,11 +589,7 @@ function profileOrder(profile: DroidProfile | undefined): number {
 }
 
 function canonicalLoginOrder(login: BotLogin): number {
-  const providerIndex = PROVIDER_ORDER.indexOf(login.provider);
-  return (
-    (providerIndex < 0 ? PROVIDER_KINDS.length : providerIndex) * 10 +
-    profileOrder(login.droidProfile)
-  );
+  return routeOrder(login.provider) * 10 + profileOrder(login.droidProfile);
 }
 
 function candidateReason(parts: {
@@ -635,11 +630,12 @@ function collectLogins(input: BotRouteInput): {
   };
 
   for (const row of input.limits) {
+    if (!harnessDefinition(row.harness).bot) continue;
     const login = loginFromRow(row);
     addLogin(login);
     rowsByKey.set(loginKey(login), row);
   }
-  for (const provider of PROVIDER_KINDS) {
+  for (const provider of BOT_HARNESSES) {
     const avail = input.availability[provider];
     if (!avail) continue;
     addLogin({ provider });

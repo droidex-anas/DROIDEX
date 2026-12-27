@@ -3,9 +3,10 @@ import type {
   InitializeResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
+  ResumeSessionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import { z } from 'zod';
-import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import { HARNESSES, type Autonomy, type SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { errMsg } from '../../errors.js';
 import { childEnv } from '../../childEnv.js';
@@ -74,7 +75,7 @@ export function createDevinClient(
     label: 'Devin',
     cwd,
     command: executable,
-    args: [...mcpOff.args, 'acp'],
+    args: [...mcpOff.args, ...HARNESSES.devin.cli.launchArgs],
     env: { ...env, ...extraEnv, ...mcpOff.env },
     clientCapabilities: {
       terminal: true,
@@ -145,7 +146,7 @@ export class DevinSession extends AcpSession {
     this.hooks = {
       afterInitialize: (initialized, abort) =>
         authenticateDevin(this.client, initialized.authMethods, abort),
-      newSessionMeta: () =>
+      sessionMeta: () =>
         persistOnCreate && this.capabilities?._meta?.['cognition.ai/persistOnCreate'] === true
           ? { 'cognition.ai/persistOnCreate': true }
           : undefined,
@@ -274,7 +275,7 @@ export class DevinSession extends AcpSession {
     resumeId: string,
     cwd: string,
     mcpServers: StartedAcpMcp['servers'],
-  ): Promise<void> {
+  ): Promise<ResumeSessionResponse> {
     if (!this.capabilities?.loadSession) throw new Error('Devin cannot load saved conversations.');
     this.sessionId = resumeId;
     this.subagents = new DevinSubagents(this.input.appSessionId ?? resumeId, resumeId);
@@ -285,6 +286,7 @@ export class DevinSession extends AcpSession {
     });
     this.requireOpen();
     if (loaded.configOptions) this.configOptions = loaded.configOptions;
+    return loaded;
   }
 
   protected override handlePermission(

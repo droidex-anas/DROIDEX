@@ -9,7 +9,7 @@ import {
   installHarnessCli,
   refreshProviders,
 } from '../../lib/commands';
-import type { HarnessCliProvider, InstallChannel, ProviderKind } from '@droidex/protocol';
+import { mapHarnesses, type InstallChannel, type ProviderKind } from '@droidex/protocol';
 import { droidStatus, harnessStatus, type AgentStatuses } from './agents';
 
 /** One install setup started, with its output so far. */
@@ -39,12 +39,7 @@ export function useAgentSetup(controller: OnboardingController) {
   const providerStatuses = useStoreSelector((state) => state.providerStatuses);
   const clis = useHarnessClis();
   const [droidChannel, setDroidChannel] = useState<InstallChannel | null>(null);
-  const [harnessRuns, setHarnessRuns] = useState<Record<HarnessCliProvider, InstallRun | null>>({
-    claude: null,
-    codex: null,
-    devin: null,
-    opencode: null,
-  });
+  const [harnessRuns, setHarnessRuns] = useState<InstallRuns>(() => mapHarnesses(() => null));
 
   useEffect(
     () =>
@@ -69,18 +64,14 @@ export function useAgentSetup(controller: OnboardingController) {
   );
 
   const statuses = useMemo<AgentStatuses>(() => {
-    const harness = (provider: HarnessCliProvider) =>
-      harnessStatus(
-        providerStatuses.find((status) => status.provider === provider),
-        clis?.find((cli) => cli.provider === provider),
-      );
-    return {
-      droid: droidStatus(env),
-      claude: harness('claude'),
-      codex: harness('codex'),
-      devin: harness('devin'),
-      opencode: harness('opencode'),
-    };
+    return mapHarnesses((provider) =>
+      provider === 'droid'
+        ? droidStatus(env)
+        : harnessStatus(
+            providerStatuses.find((status) => status.provider === provider),
+            clis?.find((cli) => cli.provider === provider),
+          ),
+    );
   }, [env, providerStatuses, clis]);
 
   let droidRun: InstallRun | null = null;
@@ -90,7 +81,7 @@ export function useAgentSetup(controller: OnboardingController) {
     const outcome = lastResult.ok ? 'succeeded' : 'failed';
     droidRun = { channel: droidChannel, log: installLog, outcome };
   }
-  const runs: InstallRuns = { droid: droidRun, ...harnessRuns };
+  const runs: InstallRuns = { ...harnessRuns, droid: droidRun };
 
   const install = useCallback(
     (agent: ProviderKind, channel: InstallChannel) => {

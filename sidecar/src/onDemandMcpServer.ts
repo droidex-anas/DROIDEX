@@ -1,4 +1,4 @@
-import type { ProviderKind } from '@droidex/protocol';
+import { HARNESSES, type ProviderKind } from '@droidex/protocol';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
 import { RawArgsMcpServer, safeTool, type ServedTool } from './mcpToolUtils.js';
@@ -9,18 +9,9 @@ type DescribedServer = SdkMcpServer & { readonly description?: string };
 export const serverDescription = ({ name, description }: DescribedServer): string =>
   description ?? MCP_SERVER_DESCRIPTIONS.get(name) ?? '';
 
-/** Whether a harness loads tool definitions only when a chat needs them. */
-const DEFERS_TOOLS: Record<ProviderKind, boolean> = {
-  claude: true,
-  codex: true,
-  devin: true,
-  droid: true,
-  opencode: false,
-};
-
 /** A server that adds next to nothing to a chat until its tools are used. */
 export function lightMcpServer(kind: ProviderKind, server: DescribedServer): RawArgsMcpServer {
-  return DEFERS_TOOLS[kind] ? describedMcpServer(server) : new OnDemandMcpServer(server);
+  return HARNESSES[kind].defersTools ? describedMcpServer(server) : new OnDemandMcpServer(server);
 }
 
 /**

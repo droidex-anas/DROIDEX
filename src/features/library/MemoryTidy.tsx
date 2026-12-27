@@ -12,7 +12,7 @@ import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { Select } from '../../components/ui/Select';
+import { Select, type SelectOption } from '../../components/ui/Select';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
@@ -107,9 +107,13 @@ export function MemoryUpkeepSettings({
   const catalog = tidy.provider
     ? providerModelCatalog(tidy.provider, models, providerStatuses)
     : [];
-  const modelOptions = [
+  const modelOptions: SelectOption<string>[] = [
     { value: '', label: 'Default model' },
-    ...catalog.map((model) => ({ value: model.id, label: model.displayName })),
+    ...catalog.map((model) => ({
+      value: model.id,
+      label: model.displayName,
+      disabledReason: model.unavailableReason,
+    })),
   ];
   const tidyModel = catalogModel(catalog, tidy.modelId);
   if (tidy.modelId && !tidyModel) {

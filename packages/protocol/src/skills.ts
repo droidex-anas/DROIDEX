@@ -1,4 +1,4 @@
-import type { ProviderKind } from './providers.js';
+import type { ProviderKind } from './harnesses.js';
 
 /** Shared is `~/.agents/skills`, user any other folder in the home folder. */
 export type SkillScope = 'shared' | 'user' | 'project';

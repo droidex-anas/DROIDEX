@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { BotLogin, BotSnapshot } from '@droidex/protocol';
+import { BOT_HOME_HARNESSES, type BotLogin, type BotSnapshot } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogActions, DialogTitle } from '../../ui/Dialog';
@@ -14,7 +14,6 @@ import {
   type HomeSettings,
 } from '../accounts';
 import { modelNameOf, nameOf } from '../botView';
-import { HOME_AGENTS } from '../kit/botAgents';
 import { attempt, saveHome, type HomeChanges } from './act';
 import { HomeEffort, ModelMark, ModelMenu } from './HomeControls';
 import { SettingsGroup } from './SettingsGroup';
@@ -77,12 +76,12 @@ export function ThinksWith({ snapshot }: { snapshot: BotSnapshot }) {
         label="Thinks with"
         fill
         disabled={moving}
-        value={HOME_AGENTS.find((agent) => agent === provider) ?? ''}
+        value={BOT_HOME_HARNESSES.find((agent) => agent === provider) ?? ''}
         onChange={(agent) => {
           const login = usable(customize, delegation.logins, agent).at(0);
           if (login) setMoveTo(login);
         }}
-        options={HOME_AGENTS.map((agent) => {
+        options={BOT_HOME_HARNESSES.map((agent) => {
           const reason = whyNotThinking(customize, delegation.logins, agent);
           const label = PROVIDER_LABELS[agent];
           return {

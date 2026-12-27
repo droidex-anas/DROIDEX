@@ -30,6 +30,8 @@ export interface HarnessSkills {
   readsNested?: true;
   /** It knows a skill by the name of its folder, not the `name` in its SKILL.md. */
   namedByFolder?: true;
+  /** The skills switched off in the harness's own settings, for every chat. */
+  off?: () => readonly string[];
   /** Why DROIDEX cannot start its chats without one skill. */
   fixed?: string;
 }
@@ -48,6 +50,16 @@ export const projectSkills = (project: string, ...folders: string[]): SkillFolde
 
 export const own = (folders: SkillFolder[]): SkillFolder[] =>
   folders.map((folder) => ({ ...folder, own: true }));
+
+/** The skill names a settings file lists. One that cannot be read switches nothing off. */
+export function namesIn(read: () => unknown): string[] {
+  try {
+    const names = read();
+    return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The chat's folder and those above it in its repository, nearest first. */
 export function skillProjects(cwd: string): string[] {

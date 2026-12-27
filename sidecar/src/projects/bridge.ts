@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { PROVIDER_KINDS, type ProjectEvent, type ServerEvent } from '@droidex/protocol';
+import { PROJECT_HARNESSES, type ProjectEvent, type ServerEvent } from '@droidex/protocol';
 
 import type { ProjectRuntime } from './ProjectRuntime.js';
 import type { ProjectService } from './ProjectService.js';
@@ -9,7 +9,7 @@ const requestId = { requestId: id };
 const project = { ...requestId, projectId: id };
 const path = z.string().min(1).max(200);
 const message = z.string().trim().min(1).max(20_000);
-const lead = z.object({ provider: z.enum(PROVIDER_KINDS), modelId: id.optional() }).strict();
+const lead = z.object({ provider: z.enum(PROJECT_HARNESSES), modelId: id.optional() }).strict();
 const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('projects.list') }).strict(),
   z

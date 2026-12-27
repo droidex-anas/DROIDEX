@@ -1,4 +1,4 @@
-import type { ProviderKind } from './providers.js';
+import type { ProviderKind } from './harnesses.js';
 import type { SkillCatalog } from './skills.js';
 
 export type McpServerType = 'http' | 'sse' | 'stdio';

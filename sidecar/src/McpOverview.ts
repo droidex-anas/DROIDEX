@@ -21,7 +21,7 @@ import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
 import { errMsg } from './errors.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
 import { mcpSwitches, type SwitchedOffServer } from './mcpSwitches.js';
-import { harnessNames } from './providers/providerKind.js';
+import { harnessNames } from './providers/harnessNames.js';
 import { mcpHarnesses, type Harnesses } from './providers/mcpHarnesses.js';
 import {
   definitionsOf,

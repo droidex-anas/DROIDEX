@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BotDelegation, BotLogin, BotSnapshot } from '@droidex/protocol';
+import type { BotDelegation, BotLogin, BotSnapshot, BotHomeHarness } from '@droidex/protocol';
 import {
   providerDefaultModel,
   providerModelCatalog,
@@ -16,7 +16,6 @@ import {
   type Home,
   type HomeSettings,
 } from '../accounts';
-import type { HomeAgent } from '../kit/botAgents';
 
 /**
  * What the bot will run on: your pick for as long as its account is on the
@@ -27,7 +26,7 @@ export function useHomeDraft(
   logins: BotDelegation['logins'],
 ): {
   home: Home | null;
-  onAgent: (agent: HomeAgent) => void;
+  onAgent: (agent: BotHomeHarness) => void;
   onHome: (next: HomeSettings) => void;
 } {
   const [picked, setPicked] = useState<HomeSettings | null>(null);

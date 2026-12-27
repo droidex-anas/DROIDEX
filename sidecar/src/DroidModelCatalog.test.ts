@@ -33,6 +33,20 @@ function writeHelp(path: string, customId: string): void {
   );
 }
 
+test('a model the organization turned off keeps its reason across a restart', async (t) => {
+  const home = pinHome(t);
+  const helpPath = join(home, 'help.txt');
+  writeHelp(helpPath, 'custom:one');
+  const catalog = new DroidModelCatalog(() => writeFakeDroid(home, helpPath));
+  await catalog.readHelp();
+  const row = { id: 'base-a', displayName: 'Base A' };
+  catalog.adoptSession([row]);
+  const off = { ...row, disabled: true, disabledReason: 'Organization policy' };
+  assert.equal(catalog.adoptSession([off]), true);
+  const reloaded = new DroidModelCatalog(() => writeFakeDroid(home, helpPath));
+  assert.equal(reloaded.known()[0]?.unavailableReason, 'Organization policy');
+});
+
 const ids = (models: readonly ModelInfo[]): string[] => models.map((model) => model.id);
 
 test('invalidation keeps account rows visible while requiring their replacement', async (t) => {

@@ -2,6 +2,7 @@
 // actually type ("play sound", "theme", "autonomy"). The settings shell lists what
 // matches under its page and opens the page at that setting.
 
+import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import {
   FINISH_NOTIFICATION_TEST_ACTION,
   FINISH_NOTIFICATION_TOGGLES,
@@ -236,11 +237,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'default model',
     'reasoning effort',
     'harness',
-    'droid',
-    'claude code',
-    'codex',
-    'devin',
-    'opencode',
+    ...Object.values(PROVIDER_LABELS).map((name) => name.toLowerCase()),
     'new chat model',
   ]),
   e('Configuration', 'Transcript', [
