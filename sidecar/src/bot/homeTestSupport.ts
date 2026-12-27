@@ -100,6 +100,7 @@ export async function home(
   const settings: unknown[] = [];
   const accept = (segment: string, prompt: string, isCurrent: () => boolean) => {
     if (!isCurrent()) return Promise.resolve<AutomationDeliveryReceipt>({ status: 'cancelled' });
+    live.add(segment);
     const settled = new Promise<void>((resolve) => {
       turns.push({ segment, prompt: withoutContext(prompt), end: resolve });
     });
@@ -159,10 +160,7 @@ export async function home(
       turns.findLast(({ segment }) => segment === id)?.end();
       return Promise.resolve();
     },
-    deliver: (id, prompt, isCurrent) => {
-      live.add(id);
-      return accept(id, prompt, isCurrent);
-    },
+    deliver: accept,
     steer: () => Promise.resolve('declined'),
     stopCount: () => 0,
     reconcile: () => Promise.resolve('not-delivered'),
