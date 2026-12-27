@@ -56,6 +56,7 @@ export default tseslint.config(
       'packages/icons/dist/',
       'remote-web/dist/',
       'relay/.wrangler/',
+      'electron/dist/',
       'electron/vendor/',
       'node_modules/',
       'sidecar/node_modules/',
@@ -238,6 +239,11 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': ['error', ...electronRestrictedSyntax],
     },
+  },
+
+  {
+    files: ['electron/simulator/*.mjs'],
+    languageOptions: { globals: globals.nodeBuiltin },
   },
 
   {

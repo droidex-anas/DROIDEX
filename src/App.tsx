@@ -69,6 +69,7 @@ import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
 import { ResizableSidebar } from './components/ResizableSidebar';
 import { MainPanel } from './components/MainPanel';
 import { toolAvailable } from './components/utility/utilityToolOptions';
+import { useSimulatorOpening } from './components/simulator/useSimulatorOpening';
 import { terminalInstances, releaseTerminalInstancesExcept } from './lib/terminalInstanceRegistry';
 import {
   isExpandableTool,
@@ -119,6 +120,7 @@ import {
   LazyLibraryRoute,
   LazyProfilePage,
   LazyBrowserFocusWorkspace,
+  LazySimulatorWorkspace,
   LazyCanvasChatBootstrap,
   LazyCanvasHeader,
   LazyCanvasWorkspace,
@@ -378,6 +380,7 @@ function AppShell() {
   useFinishNotifications(!embedded && !showWizard);
   useAutomaticWorktreeCleanup(!embedded && !isRemoteClient() && !showWizard);
   useFirstArtifactPane(!embedded);
+  useSimulatorOpening();
   const activeSession = state.activeSession;
   const canvasAttachment = useStoreSelector((current) =>
     activeSession ? (current.canvasAttachments[activeSession.appSessionId] ?? null) : null,
@@ -812,6 +815,7 @@ function AppShell() {
     >
       <LazyUtilityPane
         panel={utilityPanel}
+        cwd={workingDirectory}
         expanded={paneExpanded}
         {...(paneExpanded && activeUtilityTab?.tool === 'canvas'
           ? {
@@ -935,6 +939,14 @@ function AppShell() {
                 <LazyBrowserFocusWorkspace
                   expanded={paneExpanded}
                   onToggleExpanded={toggleExpanded}
+                />
+              );
+            }
+            if (tab.tool === 'simulator') {
+              return (
+                <LazySimulatorWorkspace
+                  appSessionId={activeSession.appSessionId}
+                  cwd={workingDirectory}
                 />
               );
             }

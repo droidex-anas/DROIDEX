@@ -21,7 +21,7 @@ import {
   viewportFromFrame,
 } from './browserViewport';
 import { EmptyState } from '../ui/EmptyState';
-import { PageNotice } from './PageNotice';
+import { Notice } from '../ui/Notice';
 import { PasskeyNote } from './PasskeyNote';
 import { ImportSignInsButton } from '../../features/sign-ins/ImportSignInsButton';
 import { ProfileMenu } from '../../features/sign-ins/ProfileMenu';
@@ -467,25 +467,32 @@ export default function BrowserWorkspace({
         />
         <div className="pointer-events-none absolute inset-x-3 top-3 z-10 mx-auto flex max-w-lg flex-col gap-2">
           {browserError && (
-            <PageNotice
-              message={browserError}
+            <Notice
+              problem
               onDismiss={() => {
                 dispatch({ type: 'BROWSER_ERROR_DISMISSED', appSessionId: browserKey });
               }}
-            />
+            >
+              {browserError}
+            </Notice>
           )}
           {browser && <PasskeyNote browserSessionId={browser.browserSessionId} url={activeUrl} />}
           {pageProblem && (
-            <PageNotice
-              message={pageProblem}
-              onRetry={() => {
-                clearPageProblem();
-                startLoading();
-                if (browserKey && browser) reloadBrowser(browserKey);
-                else openCurrentUrl();
+            <Notice
+              problem
+              action={{
+                label: 'Retry',
+                onClick: () => {
+                  clearPageProblem();
+                  startLoading();
+                  if (browserKey && browser) reloadBrowser(browserKey);
+                  else openCurrentUrl();
+                },
               }}
               onDismiss={clearPageProblem}
-            />
+            >
+              {pageProblem}
+            </Notice>
           )}
         </div>
         {browserKey && frameReady ? (

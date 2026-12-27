@@ -36,6 +36,7 @@ import { useComposerDraft } from './composer/useComposerDraft';
 import { useVoiceControls } from '../features/voice/VoiceProvider';
 import { canUseVoice } from '../features/voice/voiceAvailability';
 import { useComposerFileDrop } from '../hooks/useComposerFileDrop';
+import { SimulatorPictureChip } from './composer/SimulatorPictureChip';
 import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ComposerImageViewer } from './composer/ComposerImageViewer';
 import { isDrawableImage } from '../lib/images';
@@ -2221,6 +2222,9 @@ export default function PromptInput({
             questions={!voiceCoversComposer}
             questionSurface="composer"
           />
+          {!questionCoversField && activeSession && (
+            <SimulatorPictureChip appSessionId={activeSession.appSessionId} />
+          )}
           {!questionCoversField && hasTiles && (
             <ComposerAttachments
               draftKey={draftKey}

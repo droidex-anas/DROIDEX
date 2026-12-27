@@ -28,6 +28,7 @@ import type {
   OutsideAgentHarness,
   OutsideAgentSummary,
   OutsideChatAccess,
+  SimulatorBody,
   SimulatorChoices,
   SimulatorDevice,
   SimulatorElement,
@@ -264,7 +265,8 @@ export type SimulatorFrame =
   { kind: 'config'; data: Uint8Array } | { kind: 'key' | 'delta' | 'jpeg'; data: Uint8Array };
 
 export interface SimulatorStream {
-  onFrame: (handler: (frame: SimulatorFrame) => void) => void;
+  /** More frames wait in the simulator while the handler is behind with a few. */
+  onFrame: (handler: (frame: SimulatorFrame) => Promise<void> | undefined) => void;
   /** Asks for JPEG pictures from here on, where this machine cannot decode the video. */
   useJpeg: () => void;
   close: () => void;
@@ -275,6 +277,8 @@ export interface SimulatorApi {
   /** Whether the folder holds an Xcode project, a few levels down at most. */
   hasProject: (folder: string) => Promise<boolean>;
   devices: () => Promise<(SimulatorDevice & { usedBy?: string })[]>;
+  /** What the device looks like, one for each screen it has. */
+  bodies: (udid: string) => Promise<SimulatorBody[]>;
   choices: () => Promise<SimulatorChoices>;
   add: (input: { typeId: string; runtimeId: string }) => Promise<SimulatorDevice>;
   shutDown: (udid: string) => Promise<void>;
@@ -283,7 +287,8 @@ export interface SimulatorApi {
   attach: (
     appSessionId: string,
     udid: string,
-    options?: { takeOver?: boolean },
+    /** The chat the user lets it be taken from. */
+    options?: { takeOverFrom?: string },
   ) => Promise<SimulatorState | SimulatorInUse>;
   detach: (appSessionId: string) => Promise<void>;
   /** Whether the chat's pane is showing it, which is when a prompt takes its picture along. */

@@ -3,6 +3,7 @@ import {
   Download,
   FileText,
   GitPullRequest,
+  Phone,
   Settings,
   SquarePen,
   SquareTerminal,
@@ -12,6 +13,7 @@ import { activeProduct } from '../features/tabs/tabStrip';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { isEmbedded } from '../lib/embed';
+import { simulatorApi } from '../lib/simulator';
 import { formatChord } from '../lib/shortcuts';
 import type { UtilityTool } from '../lib/utilityPanel';
 
@@ -53,6 +55,16 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
         shortcut: formatChord('Ctrl+`'),
         run: () => {
           onOpenTool('terminal');
+        },
+      });
+    }
+    if (chatShown && !phone && simulatorApi()) {
+      commands.push({
+        label: 'iOS Simulator',
+        icon: Phone,
+        keywords: 'iphone ipad xcode',
+        run: () => {
+          onOpenTool('simulator');
         },
       });
     }

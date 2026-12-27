@@ -65,6 +65,7 @@ function harness({
     isRestartConfirmed: () => isRestarting,
     hideWindows: () => calls.push('hide windows'),
     saveDocuments: async () => unsaved,
+    closeSimulators: async () => {},
     closeServices: () => calls.push('close services'),
     logError: () => {},
   });

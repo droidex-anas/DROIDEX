@@ -115,6 +115,7 @@ module.exports = {
     'NOTICE',
     'dist/**',
     'electron/**',
+    '!electron/dist/simulator-engine/**',
     '!**/*.test.*',
     '!**/*.map',
   ],
@@ -155,6 +156,7 @@ module.exports = {
       from: 'node_modules/agent-desktop/bin/agent-desktop-darwin-${arch}',
       to: 'agent-desktop/agent-desktop',
     },
+    { from: 'electron/dist/simulator-engine', to: 'simulator-engine', filter: ['**/*'] },
   ],
   npmRebuild: true,
   mac: {
