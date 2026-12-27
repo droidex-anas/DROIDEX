@@ -80,8 +80,10 @@ function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
 
 /** What Always allow covers. Codex holds it to the request, for the chat; the
     other harnesses keep rules of their own, so nothing narrower is promised. */
-function alwaysMeans({ app, kind }: PermissionRequest, provider: ProviderKind): string {
+function alwaysMeans({ app, connector, kind }: PermissionRequest, provider: ProviderKind): string {
   if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
+  // DROIDEX keeps this one itself, whatever the harness.
+  if (connector) return 'Stop asking about this tool in this chat.';
   if (provider !== 'codex')
     return `${PROVIDER_LABELS[provider]} decides what to remember, which can go beyond this request and chat.`;
   if (kind === 'exec') return 'Stop asking about this command in this chat.';
@@ -189,7 +191,7 @@ function PermissionCard({
   waiting: number;
 }) {
   const dispatch = useStoreDispatch();
-  const { access, app, appSessionId, kind, requestId } = request;
+  const { access, app, appSessionId, connector, kind, requestId } = request;
   const agent = PROVIDER_LABELS[provider];
   const detail = cleanDetail(request);
   const title = readableTitle(request.title);
@@ -221,7 +223,7 @@ function PermissionCard({
     );
   return (
     <Approval
-      asks={`${agent} ${KIND_PROMPT[kind]}`}
+      asks={`${agent} ${connector ? `wants to make a change in ${connector}` : KIND_PROMPT[kind]}`}
       why={
         (title || file) && (
           <>

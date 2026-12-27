@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { APP_TOOLS, promptTextWithTools } from './appTools';
-import { composePrompt, runsAsCompactCommand } from './composePrompt';
+import { APP_TOOLS, connectorTag, promptTextWithTools } from './appTools';
+import { composePrompt, promptDisplayParts, runsAsCompactCommand } from './composePrompt';
 import { withPastedTexts } from './pastedText';
 
 test('composePrompt uses a slash invocation for one skill, an explicit instruction for several, and leaves /visualize alone', () => {
@@ -38,6 +38,18 @@ test('a bare compact alias runs as a command only when nothing is staged', () =>
     false,
   );
   assert.equal(runsAsCompactCommand('/compact', { ...nothingStaged, skillCount: 1 }), false);
+});
+
+test('a tagged connector names its server to the agent and comes back as its tag', () => {
+  const notion = connectorTag({ name: 'droidex-notion', label: 'Notion', host: 'mcp.notion.com' });
+  const wiki = connectorTag({ name: 'droidex-my-team-wiki', label: 'Team "wiki" (v2)' });
+  const figma = connectorTag({ name: 'figma', host: 'mcp.figma.com' });
+  const library = APP_TOOLS.filter((tool) => tool.name === 'Library');
+  const sent = promptTextWithTools('find the plan', [notion, wiki, figma, ...library]);
+  assert.match(sent, /Use the connected Notion tools \(droidex-notion\) for this\. /);
+  const { text, tools } = promptDisplayParts(sent);
+  assert.equal(text, 'find the plan');
+  assert.deepEqual(tools, [...library, notion, wiki, figma]);
 });
 
 test('tagged DROIDEX tools travel as words after a command', () => {

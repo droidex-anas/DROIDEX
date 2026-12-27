@@ -1,5 +1,6 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from './cn';
+import { useFound } from './found';
 
 interface SectionHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   title: ReactNode;
@@ -24,8 +25,10 @@ export function SectionHeader({
   className,
   ...rest
 }: SectionHeaderProps) {
+  const [ref, found] = useFound(title);
   return (
     <div
+      ref={ref}
       {...rest}
       className={cn(
         'flex select-none flex-wrap items-center gap-x-2',
@@ -33,7 +36,11 @@ export function SectionHeader({
         className,
       )}
     >
-      <h2 className="min-w-0 flex-1 truncate text-label text-muted">{title}</h2>
+      <h2
+        className={cn('min-w-0 flex-1 truncate text-label', found ? 'text-primary' : 'text-muted')}
+      >
+        {title}
+      </h2>
       {action}
       {description ? (
         <p className="mt-1 basis-full text-pretty text-body text-muted">{description}</p>

@@ -6,16 +6,16 @@ import { Button } from './ui/Button';
 import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
 
 const CHAT_BYPASS_COPY =
-  'This chat will skip all permission checks and safety prompts, using the harness’s bypass mode.';
+  'This chat will skip as many permission checks as its harness allows. Some actions can still ask.';
 
 const BYPASS_CONFIRM_COPY: Record<BypassConfirmScope, string> = {
   draft: CHAT_BYPASS_COPY,
   session: CHAT_BYPASS_COPY,
   settings:
-    'New sessions will skip all permission checks and safety prompts by default, using each harness’s bypass mode.',
+    'New sessions will skip as many permission checks as their harness allows. Some actions can still ask.',
   automation:
-    'Runs of this automation will skip permission checks and safety prompts using the harness’s bypass mode.',
-  bot: 'This agent will skip harness permission prompts using its bypass mode. Bot policy gates still ask before risky steps.',
+    'Runs of this automation will skip as many permission checks as the harness allows. Some actions can still ask.',
+  bot: 'This agent will run without asking, except before risky steps.',
 };
 
 export interface BypassConfirmDialogProps {

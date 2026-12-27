@@ -317,8 +317,8 @@ A new harness gets both sets without changes to them. Its provider supplies four
 
 - Its line in `DEFERS_TOOLS` (`sidecar/src/onDemandMcpServer.ts`), which says whether
   it looks tools up itself. Typechecking fails until the line is there.
-- The chat's `mcpServers`, passed on to its CLI. If its model is not told what a
-  server is for, `toolGuidance` gives it those lines, as for Devin.
+- The chat's `mcpServers`, passed on to its CLI. `toolGuide` tells its model
+  what each one is for (see [session tools](session-tools.md)).
 - `mcpTools` on each approval it raises, so DROIDEX knows which tool is asking and
   the user is not asked twice.
 - Tool names in its events in a form `splitToolName` (`src/lib/toolNames.ts`) reads,

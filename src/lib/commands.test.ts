@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bridge } from './bridge';
-import {
-  exportSessionMarkdown,
-  removeUnusedTemporaryWorktree,
-  settleNeedsYou,
-  withdrawSteer,
-} from './commands';
+import { exportSessionMarkdown, settleNeedsYou, withdrawSteer } from './commands';
+import { removeUnusedTemporaryWorktree } from './worktreeCommands';
 import { resetRuntimeHealthForTests, setTransportHealth } from './runtimeHealth';
 import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 

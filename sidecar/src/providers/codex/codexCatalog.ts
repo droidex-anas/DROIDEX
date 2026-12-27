@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { isRecord, type SkillInfo, type SkillLocation } from '@droidex/protocol';
 import { errMsg } from '../../errors.js';
+import { skillSwitches } from '../../skills/skillSwitches.js';
 import { trimmedString } from '../../values.js';
 import type { AppServerClient } from './appServer.js';
 
@@ -127,10 +128,13 @@ async function loadCodexSkills(client: AppServerClient, cwds: string[]): Promise
   const response = await client.request<unknown>('skills/list', { cwds });
   if (!isRecord(response) || !Array.isArray(response.data))
     throw new Error('Codex returned an invalid skills catalog.');
+  const off = skillSwitches.offFor('codex', cwds.at(0));
   return response.data.flatMap((entry) => {
     if (!isRecord(entry) || !Array.isArray(entry.skills))
       throw new Error('Codex returned an invalid skills catalog entry.');
-    return entry.skills.map(skillInfo);
+    return entry.skills
+      .map(skillInfo)
+      .map((skill) => (off.includes(skill.name) ? { ...skill, enabled: false } : skill));
   });
 }
 
