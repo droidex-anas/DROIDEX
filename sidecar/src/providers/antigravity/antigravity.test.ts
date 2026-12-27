@@ -135,6 +135,26 @@ test('an MCP call is asked about for what it is, however the messages about it s
       owned,
       true,
     ],
+    // Without the dispatcher's name, half of one or another tool's settles nothing.
+    [
+      () => [
+        { title: 'Call', kind: 'execute', rawInput: { ServerName: 'a' } },
+        { asks: true, kind: 'execute' },
+      ],
+      undefined,
+      false,
+    ],
+    [
+      (alias) => [
+        {
+          title: 'Call',
+          rawInput: { ServerName: alias, ToolName: 'session_list', Arguments: {} },
+        },
+        { asks: true, rawInput: { ServerName: 'a', ToolName: 'b', Arguments: {} } },
+      ],
+      undefined,
+      false,
+    ],
     // Half a name is not the arguments of the tool named before.
     [
       () => [

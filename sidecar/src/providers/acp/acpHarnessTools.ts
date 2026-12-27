@@ -70,7 +70,7 @@ export function harnessCall(
     mcpDispatcher &&
     (name
       ? name === mcpDispatcher.name
-      : before?.target !== undefined || isNamed(toolParts(input, mcpDispatcher)));
+      : before?.target !== undefined || saysTool(toolParts(input, mcpDispatcher)));
   const target = isDispatched
     ? // Its input can come before the name that says how to read it.
       dispatchTarget(before?.target ? tool.rawInput : input, before?.target, mcpDispatcher)
@@ -79,7 +79,7 @@ export function harnessCall(
   const saidKind = tool.kind ?? before?.kind;
   // The model can write a title, so it only counts when the harness gives no name.
   let owned = ownedTool(calledName, aliases);
-  if (!calledName && (!saidKind || saidKind === 'other'))
+  if (!target && !calledName && (!saidKind || saidKind === 'other'))
     owned = ownedTool(tool.title, aliases) ?? before?.owned;
   // What it says of its own dispatcher is not about the tool: Antigravity calls that a command.
   const kind = target || owned ? 'other' : saidKind;
@@ -107,8 +107,7 @@ const saysNothing = (input: unknown) =>
 const toolParts = (input: unknown, { server, tool }: McpDispatcher): unknown[] =>
   [server, tool].filter((key) => key !== null).map((key) => objectValue(input)?.[key]);
 
-const isNamed = (parts: unknown[]): boolean =>
-  parts.every((part) => typeof part === 'string' && part);
+const saysTool = (parts: unknown[]): boolean => parts.some((part) => part !== undefined);
 
 function dispatchTarget(
   input: unknown,
@@ -121,11 +120,11 @@ function dispatchTarget(
   const parts = toolParts(input, dispatcher);
   const id = JSON.stringify(parts);
   if (typeof before !== 'object')
-    return isNamed(parts)
+    return parts.every((part) => typeof part === 'string' && part)
       ? { name: parts.join('__'), id, input: call?.[dispatcher.input] }
       : 'unsaid';
   // Once it has named the tool, it can send that tool's own arguments alone.
-  if (parts.every((part) => part === undefined)) return { ...before, input };
+  if (!saysTool(parts)) return { ...before, input };
   if (id !== before.id) return 'contradicted';
   return { ...before, input: call?.[dispatcher.input] ?? before.input };
 }
