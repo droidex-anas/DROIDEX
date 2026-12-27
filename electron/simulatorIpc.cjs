@@ -28,8 +28,12 @@ function registerSimulatorIpc({ ipcMain, assertRenderer, simulators, builds }) {
   });
   handle('simulator-detach', ({ appSessionId }) => simulators().detach(appSessionId));
   handle('simulator-input', ({ appSessionId, event }) => simulators().input(appSessionId, event));
+  handle('simulator-dismiss-note', ({ appSessionId, id }) =>
+    simulators().dismissNote(appSessionId, id),
+  );
   handle('simulator-restore-input', ({ appSessionId }) => simulators().restoreInput(appSessionId));
-  handle('simulator-read', ({ appSessionId }) => simulators().read(appSessionId));
+  handle('simulator-read', ({ appSessionId }) => simulators().look(appSessionId));
+  handle('simulator-app', ({ appSessionId }) => simulators().appInFront(appSessionId));
   handle('simulator-screenshot', ({ appSessionId }) => simulators().screenshot(appSessionId));
   handle('simulator-set-appearance', ({ appSessionId, appearance }) =>
     simulators().setAppearance(appSessionId, appearance),

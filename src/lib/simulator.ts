@@ -103,6 +103,13 @@ function sharingChanged(): void {
   for (const listener of sharingListeners) listener();
 }
 
+function onSharingChange(listener: () => void): () => void {
+  sharingListeners.add(listener);
+  return () => {
+    sharingListeners.delete(listener);
+  };
+}
+
 export function setSimulatorShown(appSessionId: string, isShown: boolean): void {
   simulatorApi()?.setShown(appSessionId, isShown);
   if (isShown) shown.add(appSessionId);
@@ -118,12 +125,7 @@ export function leaveSimulatorOut(appSessionId: string): void {
 /** Whether the chat's next prompt takes a picture of its simulator along. */
 export function useSimulatorShared(appSessionId: string): boolean {
   return useSyncExternalStore(
-    (listener) => {
-      sharingListeners.add(listener);
-      return () => {
-        sharingListeners.delete(listener);
-      };
-    },
+    onSharingChange,
     () => shown.has(appSessionId) && !leftOut.has(appSessionId),
   );
 }

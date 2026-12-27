@@ -18,7 +18,7 @@ export function DesignMarkChip({
   const { anchor } = mark;
   const number = String(anchor.mark ?? '');
   const label = designMarkLabel(mark);
-  const source = anchor.source;
+  const source = mark.kind === 'simulator' ? mark.source : anchor.source;
   const where = source?.file ? `${source.file}${source.line ? `:${String(source.line)}` : ''}` : '';
   const crop = mark.screenshot?.base64 ? `data:image/png;base64,${mark.screenshot.base64}` : '';
   const color = designMarkColor();
@@ -64,7 +64,7 @@ export function DesignMarkChip({
 
 // The tag of an element, the strokes of a sketch, the size of an area.
 function markDetail(anchor: DesignReference['anchor']): string {
-  if (anchor.kind === 'element') return anchor.tag ?? 'element';
+  if (anchor.kind === 'element') return anchor.tag ?? anchor.role ?? 'element';
   const strokes = anchor.strokes?.length ?? 0;
   if (strokes > 0) return `${String(strokes)} stroke${strokes === 1 ? '' : 's'}`;
   return `${String(anchor.box.width)} × ${String(anchor.box.height)}`;

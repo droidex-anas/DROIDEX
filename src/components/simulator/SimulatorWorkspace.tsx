@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { SimulatorInput, SimulatorState, SimulatorSupport } from '@droidex/protocol';
-import { Appshots, Phone, Play, Tablet } from '@droidex/icons';
+import type {
+  SimulatorInput,
+  SimulatorNote,
+  SimulatorState,
+  SimulatorSupport,
+} from '@droidex/protocol';
+import { Appshots, MousePointerSquareDashed, Pencil, Phone, Play, Tablet } from '@droidex/icons';
 import { useEditChatDraft } from '../../features/composer-drafts/chatDraft';
+import { useStoreDispatch } from '../../hooks/useStore';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { saveImage } from '../../lib/desktop';
 import type { SimulatorApi } from '../../lib/desktopContract';
@@ -15,11 +21,13 @@ import { Menu } from '../ui/Menu';
 import { PanelHeader } from '../ui/PanelHeader';
 import { Spinner } from '../ui/Spinner';
 import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
+import { SimulatorMarks } from './SimulatorMarks';
 import { SimulatorMenu } from './SimulatorMenu';
 import { SimulatorNotices } from './SimulatorNotices';
 import { SimulatorPicker } from './SimulatorPicker';
 import { SimulatorScreen } from './SimulatorScreen';
 import { SimulatorTouch } from './SimulatorTouch';
+import { useSimulatorMarks, type MarkMode } from './useSimulatorMarks';
 
 /** The Simulator pane: the chat's iOS simulator, live, with what can be done to it. */
 export function SimulatorWorkspace({ appSessionId, cwd }: { appSessionId: string; cwd: string }) {
@@ -66,6 +74,10 @@ function Simulator({ state, cwd }: { state: SimulatorState; cwd: string }) {
   const paneRef = useRef<HTMLDivElement>(null);
   const isVisible = useDocumentVisible();
   const isLive = phase === 'live';
+  const [markMode, setMarkMode] = useState<MarkMode>('off');
+  const toggleMode = (mode: MarkMode) => {
+    setMarkMode((current) => (current === mode ? 'off' : mode));
+  };
   const editDraft = useEditChatDraft(appSessionId);
   const attempt = useCallback((action: (api: SimulatorApi) => Promise<unknown>) => {
     const api = simulatorApi();
@@ -117,6 +129,24 @@ function Simulator({ state, cwd }: { state: SimulatorState; cwd: string }) {
       >
         <RunButton state={state} onRun={run} />
         <WorkspaceHeaderButton
+          label="Mark"
+          icon={MousePointerSquareDashed}
+          pressed={markMode === 'mark'}
+          disabled={!isLive}
+          onClick={() => {
+            toggleMode('mark');
+          }}
+        />
+        <WorkspaceHeaderButton
+          label="Draw"
+          icon={Pencil}
+          pressed={markMode === 'draw'}
+          disabled={!isLive}
+          onClick={() => {
+            toggleMode('draw');
+          }}
+        />
+        <WorkspaceHeaderButton
           label="Add screenshot to prompt"
           icon={Appshots}
           disabled={!isLive}
@@ -136,6 +166,13 @@ function Simulator({ state, cwd }: { state: SimulatorState; cwd: string }) {
       <div className="relative min-h-0 flex-1 px-4 pb-4 pt-2">
         <Stage
           state={state}
+          markMode={markMode}
+          onMark={() => {
+            setMarkMode('mark');
+          }}
+          onStepBack={() => {
+            setMarkMode((mode) => (mode === 'draw' ? 'mark' : 'off'));
+          }}
           onStart={() => {
             if (device) attempt((api) => api.attach(appSessionId, device.udid));
           }}
@@ -207,8 +244,33 @@ function RunButton({
 }
 
 /** The device, saying on its own screen why there is no picture, or a choice of one. */
-function Stage({ state, onStart }: { state: SimulatorState; onStart: () => void }) {
+function Stage({
+  state,
+  markMode,
+  onMark,
+  onStepBack,
+  onStart,
+}: {
+  state: SimulatorState;
+  markMode: MarkMode;
+  onMark: () => void;
+  onStepBack: () => void;
+  onStart: () => void;
+}) {
   const { appSessionId, device, phase } = state;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const marking = useSimulatorMarks(state, markMode, canvasRef);
+  const dispatch = useStoreDispatch();
+  const openSource = (filePath: string, fileLine: number) => {
+    dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'files', appSessionId, filePath, fileLine });
+  };
+  // The user's answer is a mark of their own on the same thing, which replaces the note.
+  const answer = ({ id, box, element }: SimulatorNote) => {
+    onMark();
+    void marking.pick({ box, element }).then((isMade) => {
+      if (isMade) void simulatorApi()?.dismissNote(appSessionId, id);
+    });
+  };
   if (!device || phase === 'none')
     return (
       <Centered>
@@ -222,14 +284,30 @@ function Stage({ state, onStart }: { state: SimulatorState; onStart: () => void 
       </Centered>
     );
   return (
-    <SimulatorScreen key={device.udid} state={state} udid={device.udid}>
-      {phase === 'live' && (
-        <SimulatorTouch
-          appSessionId={appSessionId}
-          deviceName={device.name}
-          turn={state.screen?.turn}
-        />
-      )}
+    <SimulatorScreen
+      key={device.udid}
+      state={state}
+      udid={device.udid}
+      canvasRef={canvasRef}
+      onAnswer={answer}
+    >
+      {phase === 'live' &&
+        (markMode !== 'off' && state.screen ? (
+          <SimulatorMarks
+            state={state}
+            screen={state.screen}
+            mode={markMode}
+            marking={marking}
+            onStepBack={onStepBack}
+            onOpenSource={openSource}
+          />
+        ) : (
+          <SimulatorTouch
+            appSessionId={appSessionId}
+            deviceName={device.name}
+            turn={state.screen?.turn}
+          />
+        ))}
       {phase === 'starting' && (
         <Centered>
           <Spinner className="size-icon-md" aria-hidden="true" />

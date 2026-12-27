@@ -55,6 +55,14 @@ export function createScreen({ udid, capture, onChange }) {
     return looking;
   }
 
+  // A device says it has started a little before anything on it has a way up.
+  async function lookUntilKnown() {
+    while (!orientation) {
+      await look();
+      if (!orientation) await delay(LOOK_MS);
+    }
+  }
+
   return {
     /** Resolves once the first picture is there and it is known how to show it. */
     async start(isFoldable) {
@@ -63,7 +71,7 @@ export function createScreen({ udid, capture, onChange }) {
         await capture.setPreferredScreenSize(DUO_COVER_SIZE.width, DUO_COVER_SIZE.height);
       const [declaredScale] = await Promise.all([
         simctl('getenv', udid, 'SIMULATOR_MAINSCREEN_SCALE'),
-        look(),
+        lookUntilKnown(),
         new Promise((resolve, reject) => {
           capture
             .subscribeSize((size) => {

@@ -343,11 +343,11 @@ export type ClientCommand =
       /** The pane's size for Fit, taken only while the page is on Fit. */
       follow?: boolean;
     }
-  | { type: 'browser.design.addReference'; appSessionId: string; reference: DesignReference }
+  | { type: 'design.addReference'; appSessionId: string; reference: DesignReference }
   /** Marks the user took away or picked again, so design-mode reads only live ones. */
-  | { type: 'browser.design.removeReferences'; appSessionId: string; ids: string[] }
+  | { type: 'design.removeReferences'; appSessionId: string; ids: string[] }
   | {
-      type: 'browser.design.sendPrompt';
+      type: 'design.sendPrompt';
       appSessionId: string;
       instruction: string;
       /** The prompt's own snapshots of its marks, each under an id no other pick has. */

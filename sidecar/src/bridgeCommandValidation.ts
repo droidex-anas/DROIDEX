@@ -281,7 +281,7 @@ function assertValidNativeImportCommand(command: object): void {
 const LIBRARY_ATTACHMENT_COMMANDS = new Set([
   'session.create',
   'session.send',
-  'browser.design.sendPrompt',
+  'design.sendPrompt',
 ]);
 
 function assertValidLibraryAttachments(command: object): void {

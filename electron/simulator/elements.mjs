@@ -8,6 +8,12 @@ import { axDescribeAsync } from 'serve-sim/src/native.ts';
 const PATIENCE_MS = 10_000;
 const RETRY_MS = 500;
 
+export async function readScreen(udid) {
+  const found = await collectAxSnapshot(udid, (id) => axDescribeAsync(id, 'agent'));
+  if (found.errors.length > 0) throw new Error('The simulator’s screen could not be read.');
+  return found;
+}
+
 /**
  * Reads what is on the screen. An element keeps its ref for as long as it is
  * certainly the same one, and a ref is never used for another, counting on from
@@ -24,17 +30,11 @@ export function createElementReader({ udid, capture, firstRef }) {
     nextRef: firstRef,
   };
 
-  async function snapshot() {
-    const found = await collectAxSnapshot(udid, (id) => axDescribeAsync(id, 'agent'));
-    if (found.errors.length > 0) throw new Error('The simulator’s screen could not be read.');
-    return found;
-  }
-
   async function patientSnapshot() {
     const deadline = performance.now() + PATIENCE_MS;
     for (;;) {
       try {
-        return await snapshot();
+        return await readScreen(udid);
       } catch (error) {
         if (performance.now() > deadline) throw error;
       }
@@ -48,7 +48,7 @@ export function createElementReader({ udid, capture, firstRef }) {
       sleep: delay,
       frames: async () => capture.contentChangeCount(),
       read: async () => {
-        const value = await snapshot();
+        const value = await readScreen(udid);
         return { value, signature: signatureOf(value) };
       },
     });

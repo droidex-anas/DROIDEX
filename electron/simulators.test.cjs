@@ -111,3 +111,25 @@ test('letting go counts while a device is being attached', async () => {
   assert.equal((await attaching).phase, 'none');
   assert.equal(engines.length, 0);
 });
+
+test("an agent's note follows its element and goes with it", async () => {
+  const { simulators, engines, states } = setUp();
+  await simulators.attach('chat', 'running');
+  const [engine] = engines;
+  engine.onScreen({ width: 400, height: 800, turn: 0 });
+  const button = { role: 'button', label: 'Save', box: { x: 10, y: 700, width: 100, height: 40 } };
+  const see = (...elements) => {
+    engine.elements = async () => elements;
+    return simulators.read('chat');
+  };
+  await see({ ...button, ref: 'e1' });
+  assert.throws(() => simulators.pointOut('chat', { ref: 'e1', text: 'a'.repeat(141) }));
+  const area = { x: 390, y: 0, width: 20, height: 20 };
+  assert.throws(() => simulators.pointOut('chat', { area, text: 'Here' }), /not inside/);
+  simulators.pointOut('chat', { ref: 'e1', text: 'Moved this' });
+
+  await see({ ...button, ref: 'e2', box: { ...button.box, y: 500 } });
+  assert.equal(states.get('chat').notes[0].box.y, 500);
+  await see();
+  assert.equal(states.get('chat').notes, undefined);
+});

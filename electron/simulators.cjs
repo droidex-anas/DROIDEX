@@ -1,11 +1,13 @@
 const { createSimulatorDevices } = require('./simulatorDevices.cjs');
 const { createSimulatorEngine } = require('./simulatorEngine.cjs');
+const { noteFrom, stillThere } = require('./simulatorNotes.cjs');
 const { playTouch } = require('./simulatorTouch.cjs');
 
 const RECONNECTS = 3;
 // An engine that ran for longer than this did not fail to reconnect.
 const STEADY_MS = 10_000;
 const IDLE_MS = 30_000;
+const MOST_NOTES = 5;
 
 /**
  * Which chat has which simulator, and what it looks like to the user. A chat's
@@ -39,7 +41,7 @@ function createSimulators({
   function state(appSessionId) {
     const { link, agentOpened } = chatOf(appSessionId);
     if (!link) return { appSessionId, phase: 'none', input: 'ok', agentOpened };
-    const { device, phase, screen, input, run } = link;
+    const { device, phase, screen, input, run, notes } = link;
     return {
       appSessionId,
       device,
@@ -47,6 +49,7 @@ function createSimulators({
       ...(screen ? { screen } : {}),
       input,
       ...(run ? { run } : {}),
+      ...(notes.length > 0 ? { notes } : {}),
       agentOpened,
     };
   }
@@ -105,7 +108,7 @@ function createSimulators({
       let readyAt;
       const engine = createEngine({
         udid: link.device.udid,
-        onScreen: (screen) => isOurs(engine) && update(link, { screen }),
+        onScreen: (screen) => isOurs(engine) && screenChanged(link, screen),
         onInput: (input) => isOurs(engine) && update(link, { input }),
         onExit: () => {
           if (readyAt === undefined || !isOurs(engine)) return;
@@ -129,6 +132,12 @@ function createSimulators({
       update(link, { phase: 'live' });
       return engine;
     }
+  }
+
+  function screenChanged(link, screen) {
+    const hasTurned = link.screen && link.screen.turn !== screen.turn;
+    // What the notes are on has moved.
+    update(link, { screen, ...(hasTurned ? { notes: [] } : {}) });
   }
 
   // Counts an engine that ended by itself, and says whether to give up.
@@ -223,6 +232,7 @@ function createSimulators({
 
   function appsClosed(link) {
     link.lastRead = undefined;
+    link.notes = [];
     if (link.run?.state === 'running') link.run = undefined;
   }
 
@@ -260,6 +270,7 @@ function createSimulators({
       input: 'ok',
       failures: 0,
       uses: 0,
+      notes: [],
       closing: new AbortController(),
     };
     chat.link = link;
@@ -338,6 +349,7 @@ function createSimulators({
   async function openForRun(appSessionId, { byAgent }) {
     const link = await open(appSessionId, undefined, { byAgent });
     if (!link) throw new Error('The chat has let go of its simulator.');
+    if (link.notes.length > 0) update(link, { notes: [] });
     return {
       udid: link.device.udid,
       signal: link.closing.signal,
@@ -401,15 +413,63 @@ function createSimulators({
   /** With `settled`, once the screen has stopped changing. */
   async function read(appSessionId, { settled = false } = {}) {
     const link = requireLink(appSessionId);
+    link.lastRead = await look(link, { settled });
+    return link.lastRead;
+  }
+
+  /** Reads the screen for DROIDEX itself: the refs of the agent's last read stay good. */
+  async function look(link, { settled = false } = {}) {
     const elements = await use(link, (engine) => engine.elements({ settled }));
-    link.lastRead = elements;
+    keepNotes(link, elements);
     return elements;
+  }
+
+  function keepNotes(link, elements) {
+    if (link.notes.length === 0 || !link.screen) return;
+    const notes = stillThere(link.notes, elements, link.screen);
+    if (JSON.stringify(notes) !== JSON.stringify(link.notes)) update(link, { notes });
+  }
+
+  /** Looks again at what the notes are on, once an input has had its effect. */
+  async function checkNotes(link) {
+    if (link.isCheckingNotes || !link.notes.some(({ element }) => element)) return;
+    link.isCheckingNotes = true;
+    try {
+      await look(link, { settled: true });
+    } catch {
+      // The chat's state tells of a lost connection, and the next input looks again.
+    } finally {
+      link.isCheckingNotes = false;
+    }
+  }
+
+  /** Puts an agent's note on an element of the last read or an area, in points. */
+  function pointOut(appSessionId, { ref, area, text }) {
+    const link = requireLink(appSessionId);
+    if (link.phase !== 'live' || !link.screen) throw new Error('The simulator is not showing yet.');
+    const note = noteFrom({ ref, area, text }, link);
+    update(link, { notes: [...link.notes, note].slice(-MOST_NOTES) });
+    return note;
+  }
+
+  function dismissNote(appSessionId, id) {
+    const { link } = chatOf(appSessionId);
+    if (link?.notes.some((note) => note.id === id))
+      update(link, { notes: link.notes.filter((note) => note.id !== id) });
+  }
+
+  async function input(appSessionId, event) {
+    const link = requireLink(appSessionId);
+    await use(link, (engine) => engine.input(event));
+    const hasEnded = event.type !== 'touch' || event.phase === 'end';
+    if (hasEnded) void checkNotes(link);
   }
 
   /** A tap, or a drag when it goes `to` somewhere, from an element of the last read or a point. */
   async function touch(appSessionId, gesture) {
     const link = requireLink(appSessionId);
     await use(link, (engine) => playTouch(engine, link, gesture));
+    void checkNotes(link);
   }
 
   /** The app in front, or none on the home screen. */
@@ -444,19 +504,25 @@ function createSimulators({
     boot,
     detach,
     stream,
-    input: (appSessionId, event) => call(appSessionId, (engine) => engine.input(event)),
+    input,
+    pointOut,
+    dismissNote,
     /** Several inputs for one device: what is left is dropped if the chat takes another. */
-    inputs: (appSessionId, events, checkWanted) =>
-      call(appSessionId, async (engine) => {
+    async inputs(appSessionId, events, checkWanted) {
+      const link = requireLink(appSessionId);
+      await use(link, async (engine) => {
         for (const event of events) {
           checkWanted();
           await engine.input(event);
         }
-      }),
+      });
+      void checkNotes(link);
+    },
     touch,
     restoreInput,
     appInFront,
     read,
+    look: async (appSessionId) => look(requireLink(appSessionId)),
     screenshot: (appSessionId) =>
       call(appSessionId, async (engine) => {
         const { data, width, height } = await engine.screenshot();

@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import {
   browserTranscriptReferencesFromDesignReferences,
   type BrowserTranscriptReference,
+  type PageReference,
+  type SavedDesignReference,
 } from '@droidex/protocol';
-import type { DesignPromptPack } from './types.js';
 import { isBrowserAssetPath } from './browserPaths.js';
 import { appPromptDisplayFromText } from '../appPrompt.js';
 import { sideChatPromptDisplayFromText } from '../sideChatPrompt.js';
@@ -46,9 +47,16 @@ function readBrowserRefsFromPack(
   const packPath = PACK_PATH_RE.exec(text)?.[1]?.trim();
   if (!packPath || !isBrowserAssetPath(packPath, browserDataDir)) return [];
   try {
-    const pack = JSON.parse(readFileSync(packPath, 'utf8')) as Partial<DesignPromptPack>;
+    const pack = JSON.parse(readFileSync(packPath, 'utf8')) as {
+      references?: (SavedDesignReference | Partial<PageReference>)[];
+    };
     if (!Array.isArray(pack.references)) return [];
-    return browserTranscriptReferencesFromDesignReferences(pack.references);
+    return browserTranscriptReferencesFromDesignReferences(
+      // Packs saved before simulators had marks say no kind.
+      pack.references.map((reference) =>
+        reference.kind === 'simulator' ? reference : { ...reference, kind: 'page' },
+      ),
+    );
   } catch {
     return [];
   }

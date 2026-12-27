@@ -15,6 +15,11 @@ export type UtilityTool =
   | 'document'
   | 'file';
 
+export interface FileLine {
+  // Counted from 1.
+  line: number;
+}
+
 export interface UtilityTab {
   id: string;
   tool: UtilityTool;
@@ -22,6 +27,9 @@ export interface UtilityTab {
   terminalId?: string;
   cwd?: string;
   filePath?: string;
+  // The line the Files pane was asked to show. Each ask is a new object, so
+  // asking for the same line again scrolls back to it.
+  fileLine?: FileLine | null;
   // The pull-request pane: the number it shows in the tab's cwd repository.
   prNumber?: number;
   // The document pane: the Library doc it shows.
@@ -43,6 +51,8 @@ export interface UtilityTab {
 // The ids that point a singleton pane at one thing. Opening the tool again with
 // a different one re-points the pane that is already open.
 const TARGET_KEYS = [
+  'filePath',
+  'fileLine',
   'opened',
   'agentId',
   'canvasId',
@@ -101,7 +111,7 @@ export function openUtilityTool(
   tool: UtilityTool,
   createId: () => string,
   details: Partial<
-    Pick<UtilityTab, 'terminalId' | 'cwd' | 'filePath' | 'prNumber' | 'artifactId' | TargetKey>
+    Pick<UtilityTab, 'terminalId' | 'cwd' | 'prNumber' | 'artifactId' | TargetKey>
   > & {
     label?: string;
   } = {},
@@ -115,10 +125,13 @@ export function openUtilityTool(
     current.tabs.find((tab) => tab.id === id) ??
     (SINGLETON_TOOLS.has(tool) ? current.tabs.find((tab) => tab.tool === tool) : undefined);
   if (existing) {
-    const requested =
-      existing.designSystemId && showsBoard(details)
-        ? { ...details, designSystemId: null, designSystemVersion: null }
-        : details;
+    const requested = { ...details };
+    if (existing.designSystemId && showsBoard(details)) {
+      requested.designSystemId = null;
+      requested.designSystemVersion = null;
+    }
+    // A file opened without a line must not keep the last file's line.
+    if (existing.fileLine && details.filePath !== undefined) requested.fileLine ??= null;
     const target = Object.fromEntries(
       TARGET_KEYS.filter((key) => requested[key] !== undefined).map((key) => [key, requested[key]]),
     );
@@ -207,6 +220,7 @@ export function updateUtilityTab(
     Object.entries(rest as Record<string, unknown>).filter(([, value]) => value !== undefined),
   ) as Partial<UtilityTab>;
   const next = { ...tabs[index], ...nextDetails };
+  if (rest.filePath !== undefined) delete next.fileLine;
   if (agentId === null) delete next.agentId;
   else if (agentId !== undefined) next.agentId = agentId;
   tabs[index] = next;

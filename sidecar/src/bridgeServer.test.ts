@@ -186,7 +186,7 @@ test('a browser design prompt may carry provider mentions across the bridge', as
   });
   const { socket } = await connect(t, harness);
   const command: ClientCommand = {
-    type: 'browser.design.sendPrompt',
+    type: 'design.sendPrompt',
     appSessionId: 'app-one',
     instruction: 'restyle the panel',
     references: [],
