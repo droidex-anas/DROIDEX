@@ -1,14 +1,10 @@
 import { Phone, X } from '@droidex/icons';
-import { leaveSimulatorOut, useSimulatorShared, useSimulatorState } from '../../lib/simulator';
+import { leaveSimulatorOut, useSimulatorState } from '../../lib/simulator';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 
 /** Says that the prompt takes a picture of the simulator beside the chat along. */
-export function SimulatorPictureChip({ appSessionId }: { appSessionId: string }) {
-  return useSimulatorShared(appSessionId) ? <SharedPicture appSessionId={appSessionId} /> : null;
-}
-
-function SharedPicture({ appSessionId }: { appSessionId: string }) {
+export default function SimulatorPictureChip({ appSessionId }: { appSessionId: string }) {
   const device = useSimulatorState(appSessionId)?.device;
   if (!device) return null;
   return (

@@ -8,7 +8,7 @@ import type { UtilityPanelState, UtilityTab, UtilityTool } from '../../lib/utili
 import { useStoreSelector } from '../../hooks/useStore';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { isRemoteClient } from '../../lib/desktop';
-import { useIosProject } from '../../lib/simulator';
+import { useIosProject } from './useIosProject';
 import { mainRowLeadPx, revealActiveTab, scrollTabsSideways } from '../../features/tabs/tabStrip';
 import { PaneResizeHandle } from './PaneResizeHandle';
 import { UtilityToolGrid, UtilityToolList, UtilityToolMenu } from './UtilityToolPicker';

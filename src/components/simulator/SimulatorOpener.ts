@@ -18,7 +18,7 @@ const hasSimulatorOpen = (panel: UtilityPanelState | undefined) =>
  * they write again. A chat that is archived or deleted lets go of its simulator,
  * and one whose simulator went to another chat loses its marks with it.
  */
-export function useSimulatorOpening(): void {
+export default function SimulatorOpener(): null {
   const store = useStoreApi();
   const dispatch = useStoreDispatch();
   useEffect(() => {
@@ -67,4 +67,5 @@ export function useSimulatorOpening(): void {
       stopFollowing();
     };
   }, [dispatch, store]);
+  return null;
 }

@@ -1,5 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { SimulatorBody, SimulatorState } from '@droidex/protocol';
+import { useEffect, useSyncExternalStore } from 'react';
+import type { SimulatorState } from '@droidex/protocol';
 import { desktopApi, isRemoteClient } from './desktop';
 import type { SimulatorApi } from './desktopContract';
 
@@ -50,49 +50,6 @@ export function useSimulatorState(appSessionId: string): SimulatorState | undefi
   return useSyncExternalStore(onSimulatorState, () => states.get(appSessionId));
 }
 
-/** What the device looks like, one for each screen it has. Null until that is known. */
-export function useSimulatorBodies(udid: string): SimulatorBody[] | null {
-  const [bodies, setBodies] = useState<SimulatorBody[] | null>(null);
-  useEffect(() => {
-    let isCurrent = true;
-    void simulatorApi()
-      ?.bodies(udid)
-      .catch((error: unknown) => {
-        // The screen is as useful without its device around it.
-        console.error('The simulator’s frame could not be read from Xcode.', error);
-        return [];
-      })
-      .then((found) => {
-        if (isCurrent) setBodies(found);
-      });
-    return () => {
-      isCurrent = false;
-    };
-  }, [udid]);
-  return bodies;
-}
-
-/** Whether an iOS app in the folder could run on this Mac's simulators. */
-export function useIosProject(folder: string | undefined): boolean {
-  const [found, setFound] = useState<string | null>(null);
-  useEffect(() => {
-    const api = simulatorApi();
-    if (!api || !folder) return;
-    let isCurrent = true;
-    void api
-      .hasProject(folder)
-      // Asking Xcode takes a second or two, which other projects are spared.
-      .then((hasProject) => (hasProject && isCurrent ? api.support() : undefined))
-      .then((support) => {
-        if (isCurrent && support?.ok) setFound(folder);
-      });
-    return () => {
-      isCurrent = false;
-    };
-  }, [folder]);
-  return found !== null && found === folder;
-}
-
 // The chats whose pane shows a live simulator, whose picture goes along with
 // each prompt, and those whose next prompt goes without it.
 const shown = new Set<string>();
@@ -138,9 +95,9 @@ export function useSimulatorShown(appSessionId: string): boolean {
 }
 
 /** Whether the chat's next prompt takes a picture of its simulator along. */
-export function useSimulatorShared(appSessionId: string): boolean {
+export function useSimulatorShared(appSessionId: string | undefined): boolean {
   return useSyncExternalStore(
     onSharingChange,
-    () => shown.has(appSessionId) && !leftOut.has(appSessionId),
+    () => appSessionId !== undefined && shown.has(appSessionId) && !leftOut.has(appSessionId),
   );
 }

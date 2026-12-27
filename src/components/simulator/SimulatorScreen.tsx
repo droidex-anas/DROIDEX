@@ -8,10 +8,11 @@ import {
 } from 'react';
 import type { SimulatorBody, SimulatorBox, SimulatorNote, SimulatorState } from '@droidex/protocol';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
-import { simulatorApi, useSimulatorBodies } from '../../lib/simulator';
+import { simulatorApi } from '../../lib/simulator';
 import { playSimulator } from '../../lib/simulatorVideo';
 import { cn } from '../ui/cn';
 import { AgentNotes } from './AgentNotes';
+import { useSimulatorBodies } from './useSimulatorBodies';
 
 type Screen = NonNullable<SimulatorState['screen']>;
 type Size = Pick<Screen, 'width' | 'height'>;

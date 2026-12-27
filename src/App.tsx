@@ -69,7 +69,6 @@ import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
 import { ResizableSidebar } from './components/ResizableSidebar';
 import { MainPanel } from './components/MainPanel';
 import { toolAvailable } from './components/utility/utilityToolOptions';
-import { useSimulatorOpening } from './components/simulator/useSimulatorOpening';
 import { terminalInstances, releaseTerminalInstancesExcept } from './lib/terminalInstanceRegistry';
 import {
   isExpandableTool,
@@ -171,6 +170,7 @@ if (window.matchMedia(PHONE_QUERY).matches) {
   });
 }
 const LazyPhoneNavDrawer = lazy(() => import('./components/PhoneNavDrawer'));
+const LazySimulatorOpener = lazy(() => import('./components/simulator/SimulatorOpener'));
 const LazyPublicProfileKeeper = lazy(() =>
   import('./features/profile/PublicProfileKeeper').then((module) => ({
     default: module.PublicProfileKeeper,
@@ -380,7 +380,6 @@ function AppShell() {
   useFinishNotifications(!embedded && !showWizard);
   useAutomaticWorktreeCleanup(!embedded && !isRemoteClient() && !showWizard);
   useFirstArtifactPane(!embedded);
-  useSimulatorOpening();
   const activeSession = state.activeSession;
   const canvasAttachment = useStoreSelector((current) =>
     activeSession ? (current.canvasAttachments[activeSession.appSessionId] ?? null) : null,
@@ -1467,6 +1466,11 @@ function AppShell() {
       <Suspense fallback={null}>
         <LazyRemoteApprovalPanel />
       </Suspense>
+      {!isRemoteClient() && (
+        <Suspense fallback={null}>
+          <LazySimulatorOpener />
+        </Suspense>
+      )}
       {!isRemoteClient() && !embedded && (
         <Suspense fallback={null}>
           <LazyPublicProfileKeeper />
