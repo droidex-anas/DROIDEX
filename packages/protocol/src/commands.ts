@@ -127,6 +127,9 @@ export type ClientCommand =
       canvasContext?: CanvasTurnContext;
       // Exact versioned Library files attached to this turn only.
       libraryAttachments?: LibraryAttachmentRef[];
+      // The user took the simulator's picture out of this prompt. Otherwise one
+      // goes along while the chat's simulator is showing.
+      withoutSimulator?: true;
     }
   // Stops the running turn so a steer the model has not taken in yet goes first.
   | { type: 'session.sendNow'; appSessionId: string; steerId: string }
@@ -357,9 +360,13 @@ export type ClientCommand =
       // What the prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
       libraryAttachments?: LibraryAttachmentRef[];
+      withoutSimulator?: true;
     }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
   | ComputerUseCommand
+  /** The project folders whose apps agents may use in the simulator; answered by `simulator.folders`. */
+  | { type: 'simulator.folders.list' }
+  | { type: 'simulator.folders.remove'; folder: string }
   | SuggestionsCommand
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap }

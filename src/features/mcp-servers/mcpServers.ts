@@ -15,6 +15,7 @@ export const OWN_SERVERS: Partial<Record<string, { label: string; about: string 
   'droidex-canvas': { label: 'Canvas', about: 'Draws and edits your boards' },
   'droidex-browser': { label: 'Browser', about: 'Reads and clicks pages in the DROIDEX browser' },
   'droidex-computer': { label: 'Computer use', about: 'Works in your Mac apps' },
+  'droidex-simulator': { label: 'Simulator', about: 'Builds and uses your iOS app' },
   'droidex-library': { label: 'Library', about: 'Shared memory and saved files' },
   'droidex-automations': { label: 'Automations', about: 'Schedules prompts and tasks' },
   'droidex-sessions': { label: 'Chats', about: 'Starts, reads and messages your other chats' },

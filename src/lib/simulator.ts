@@ -122,6 +122,21 @@ export function leaveSimulatorOut(appSessionId: string): void {
   sharingChanged();
 }
 
+/**
+ * Whether the prompt being sent goes without the picture; the next one takes it along
+ * again. A paired browser shows no simulator, so nothing goes along unseen.
+ */
+export function takeSimulatorLeftOut(appSessionId: string): boolean {
+  const isLeftOut = leftOut.delete(appSessionId);
+  if (isLeftOut) sharingChanged();
+  return isLeftOut || isRemoteClient();
+}
+
+/** Whether the chat's pane is showing its simulator live. */
+export function useSimulatorShown(appSessionId: string): boolean {
+  return useSyncExternalStore(onSharingChange, () => shown.has(appSessionId));
+}
+
 /** Whether the chat's next prompt takes a picture of its simulator along. */
 export function useSimulatorShared(appSessionId: string): boolean {
   return useSyncExternalStore(

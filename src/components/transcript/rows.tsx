@@ -29,6 +29,7 @@ import {
   isQuestionTool,
 } from '../../lib/tools';
 import { computerUseApp } from '../../lib/computerUseTool';
+import { isSimulatorTool } from '../../lib/simulatorTool';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent, needsItsCall } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
@@ -418,7 +419,11 @@ function summarizeRun(steps: RunStep[], labelProjectTool: ProjectToolLabel | und
   const { verb } = labels[0];
   const count = String(steps.length);
   if (labels.some((label) => label.verb !== verb)) {
-    const apps = new Set(steps.map(({ call }) => computerUseApp(call)));
+    const apps = new Set(
+      steps.map(({ call }) =>
+        isSimulatorTool(call.toolName) ? 'the simulator' : computerUseApp(call),
+      ),
+    );
     const [app] = apps;
     return app && apps.size === 1 ? `Took ${count} steps in ${app}` : `Took ${count} steps`;
   }

@@ -49,7 +49,9 @@ function createSimulators({
       ...(screen ? { screen } : {}),
       input,
       ...(run ? { run } : {}),
-      ...(notes.length > 0 ? { notes } : {}),
+      ...(notes.length > 0
+        ? { notes: notes.map(({ id, text, box, element }) => ({ id, text, box, element })) }
+        : {}),
       agentOpened,
     };
   }
@@ -432,7 +434,7 @@ function createSimulators({
 
   /** Looks again at what the notes are on, once an input has had its effect. */
   async function checkNotes(link) {
-    if (link.isCheckingNotes || !link.notes.some(({ element }) => element)) return;
+    if (link.isCheckingNotes || link.notes.length === 0) return;
     link.isCheckingNotes = true;
     try {
       await look(link, { settled: true });

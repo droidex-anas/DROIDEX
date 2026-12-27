@@ -3,9 +3,12 @@ import { isAbsolute } from 'node:path';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { Autonomy, ProviderMention } from '@droidex/protocol';
 
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import type { ProviderModelSettings, SteerOutcome } from '../session.js';
-import { buildCodexImageInputs, promptWithTurnAttachments } from '../turnAttachments.js';
+import {
+  buildCodexImageInputs,
+  promptWithTurnAttachments,
+  type TurnAttachment,
+} from '../turnAttachments.js';
 import {
   codexAutonomy,
   codexReviewer,
@@ -29,7 +32,7 @@ export function turnStartParams(
   prompt: string,
   mentions: ProviderMention[] | undefined,
   settings: TurnSettings,
-  attachments?: readonly ResolvedTurnAttachment[],
+  attachments?: readonly TurnAttachment[],
 ) {
   const { approvalPolicy, sandbox } = codexAutonomy(settings.autonomy, settings.role);
   const model = settings.model.modelId ?? settings.threadModel;
@@ -52,7 +55,7 @@ export function turnStartParams(
 export function turnInput(
   prompt: string,
   mentions: ProviderMention[] = [],
-  attachments?: readonly ResolvedTurnAttachment[],
+  attachments?: readonly TurnAttachment[],
 ) {
   const { inputs: localImages } = buildCodexImageInputs(attachments);
   return [

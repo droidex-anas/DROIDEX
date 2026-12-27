@@ -1,11 +1,8 @@
 import type {
   BrowserNativeRequest,
   ClientCommand,
-  LibraryAttachmentRef,
-  ProviderMention,
   ResponseFormat,
   ServerEvent,
-  CanvasTurnContext,
   BrowserViewport,
 } from '@droidex/protocol';
 
@@ -38,13 +35,8 @@ export interface SessionBrowserDependencies {
   emit: Emit;
   /** Frames a prompt's text for its chat: an App request or a side-chat question. */
   framePrompt: (appSessionId: string, text: string, responseFormat?: ResponseFormat) => string;
-  sendPrompt: (
-    appSessionId: string,
-    prompt: string,
-    mentions?: ProviderMention[],
-    canvasContext?: CanvasTurnContext,
-    libraryAttachments?: LibraryAttachmentRef[],
-  ) => Promise<void>;
+  /** Sends the composed prompt with everything else its command carries. */
+  sendPrompt: (cmd: DesignPromptCommand, prompt: string) => Promise<void>;
   /** Waits for any in-flight runtime close before opening a browser for this chat. */
   waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
   /** Runs a request in the desktop app, which owns the pages. */
@@ -54,6 +46,8 @@ export interface SessionBrowserDependencies {
 let nativeBrowserSeq = 0;
 const nextNativeBrowserRequestId = () =>
   `browser-native-${Date.now().toString(36)}-${(nativeBrowserSeq++).toString(36)}`;
+
+type DesignPromptCommand = Extract<ClientCommand, { type: 'design.sendPrompt' }>;
 
 type BrowserCommand = Exclude<
   Extract<ClientCommand, { type: `browser.${string}` | `design.${string}` }>,
@@ -201,9 +195,7 @@ export class SessionBrowser {
     });
   }
 
-  private async sendDesignPrompt(
-    cmd: Extract<ClientCommand, { type: 'design.sendPrompt' }>,
-  ): Promise<void> {
+  private async sendDesignPrompt(cmd: DesignPromptCommand): Promise<void> {
     await this.handleBrowser(cmd.appSessionId, async () => {
       const appSessionId = this.requireBrowserAppSessionId(cmd.appSessionId);
       // Only the instruction is framed, so the pack stays first and the turn
@@ -213,13 +205,7 @@ export class SessionBrowser {
         appSessionId,
         frame: (instruction) => this.d.framePrompt(appSessionId, instruction, cmd.responseFormat),
       });
-      await this.d.sendPrompt(
-        appSessionId,
-        prompt,
-        cmd.mentions,
-        cmd.canvasContext,
-        cmd.libraryAttachments,
-      );
+      await this.d.sendPrompt(cmd, prompt);
     });
   }
 

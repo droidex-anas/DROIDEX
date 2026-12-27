@@ -6,6 +6,7 @@ import { COMPUTER_USE_CONFIRMATION } from '../computerUse/computerUsePolicy.js';
 import { CONNECTOR_CONFIRMATION } from '../connectors/connectorPolicy.js';
 import { canonicalPath } from '../filesystemPaths.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { SIMULATOR_CONFIRMATION } from '../simulator/simulatorPolicy.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
 import {
   classifyGatePrompt,
@@ -62,6 +63,7 @@ const userOnly = new Set([
   'switch_mode',
   COMPUTER_USE_CONFIRMATION,
   CONNECTOR_CONFIRMATION,
+  SIMULATOR_CONFIRMATION,
 ]);
 const shells = new Set(['exec', 'bash', 'execute', 'commandexecution', 'shell']);
 
