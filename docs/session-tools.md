@@ -68,7 +68,10 @@ Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
 `session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
 and `check_limits`, for every sidebar chat whatever that chat's autonomy, and the
 secret tools, and no call asks. Its `session_start` is on its own server, with
-the accounts and folders the user gave it; its agents start with `chat_start`. Its secret cards show where those of agents outside
+the accounts and folders the user gave it; its agents start with `chat_start`.
+There `worktree` takes a `branch` name and an optional `from`, the branch to
+start at, fetched from origin first. The repository's hooks do not run while the
+checkout is made, as for the agents of its jobs. Its secret cards show where those of agents outside
 DROIDEX do, under Bot's name, since no window lists Bot's own chat, and end
 with its turn when the user stops it; each `secret_run` names its folder. Bot
 can read, message, stop and mark the user's Design sessions too, which other
@@ -189,7 +192,8 @@ led by "Message from" and that chat's name.
 
 A message from the user's Bot (`sidecar/src/sidebar/botMessage.ts`), its first one
 in a chat it opened included, says so in its first line, and the window shows it
-as a text from the Bot. That line also tells the agent to follow Bot as it would
+as a text from the Bot, as it does what the Bot writes to the agents of its jobs.
+That line also tells the agent to follow Bot as it would
 the user: change files, commit, push its branch, open pull requests. A merge or
 push to the default branch, a deploy, publishing, spending, sending something to
 others and deleting what Git cannot bring back still need the user's own words.

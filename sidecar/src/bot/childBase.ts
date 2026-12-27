@@ -1,4 +1,4 @@
-import { git, resolveCommit } from '../gitWorktrees.js';
+import { git, HOOKS_OFF, resolveCommit } from '../gitWorktrees.js';
 import type { BotChildKind } from '@droidex/protocol';
 import { defaultBranches } from '../projects/gateNet.js';
 import type { PrSnapshot } from '../pullRequests/prSnapshot.js';
@@ -80,8 +80,7 @@ export async function branchBase(
     since: from === undefined ? commit : await workBegan(root, commit, branch, children),
   });
   if (branch) {
-    if (!(await isBranchName(root, branch)))
-      throw new Error('Pass a branch name or the full URL of a pull request in from.');
+    if (!(await isBranchName(root, branch))) throw new Error(`${branch} is not a branch name.`);
     // Offline, or before the branch is pushed, the local copy is all there is.
     await fetchRefs(root, [remoteRefspec(branch)]).catch(() => undefined);
     const [local, remote] = await Promise.all([
@@ -204,9 +203,6 @@ export async function readChanges(child: BotChildLaunch, path?: string): Promise
     ...(files.length > MAX_FILES && { notListed: files.length - MAX_FILES }),
   };
 }
-
-/** What keeps Git from running the repository's own hooks. */
-const HOOKS_OFF = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 
 function fetchRefs(root: string, refspecs: string[]): Promise<string> {
   return git(

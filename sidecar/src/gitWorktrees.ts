@@ -133,18 +133,22 @@ export async function ensureWorktreeDirectoryIgnored(root: string): Promise<void
   }
 }
 
+/** What keeps Git from running the repository's own hooks. */
+export const HOOKS_OFF = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+
 /** Adds the worktree, on its own branch when one is named. */
 export async function addWorktree(
   root: string,
   target: string,
   commit: string,
   branch?: string,
+  config: readonly string[] = [],
 ): Promise<void> {
   await mkdir(dirname(target), { recursive: true });
   const args = branch
     ? ['worktree', 'add', '-b', branch, target, commit]
     : ['worktree', 'add', '--detach', target, commit];
-  await git(root, args, 90_000);
+  await git(root, [...config, ...args], 90_000);
 }
 
 function parseWorktreePaths(output: string, separator: string): string[] {
