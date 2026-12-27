@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import type { SimulatorDevice, SimulatorState } from '@droidex/protocol';
+import type { SimulatorState } from '@droidex/protocol';
 import { ChevronDown, Phone, Plus, Tablet } from '@droidex/icons';
 import { useStoreSelector } from '../../hooks/useStore';
 import type { SimulatorApi } from '../../lib/desktopContract';
@@ -88,7 +88,27 @@ export function SimulatorPicker({
               >
                 Add simulator
               </Menu.Item>
-              {device && <DeviceActions appSessionId={appSessionId} device={device} />}
+              {device && (
+                <Menu.Item
+                  onSelect={() => {
+                    simulatorApi()?.detach(appSessionId).catch(reportProblem);
+                  }}
+                >
+                  Detach from this chat
+                </Menu.Item>
+              )}
+              {devices
+                .filter(({ state }) => state !== 'off')
+                .map(({ udid, name }) => (
+                  <Menu.Item
+                    key={udid}
+                    onSelect={() => {
+                      simulatorApi()?.shutDown(udid).catch(reportProblem);
+                    }}
+                  >
+                    Shut down {name}
+                  </Menu.Item>
+                ))}
             </Menu.Footer>
           </>
         )}
@@ -164,33 +184,6 @@ function DeviceList({
         ))}
     </div>
   ));
-}
-
-function DeviceActions({
-  appSessionId,
-  device,
-}: {
-  appSessionId: string;
-  device: SimulatorDevice;
-}) {
-  return (
-    <>
-      <Menu.Item
-        onSelect={() => {
-          simulatorApi()?.detach(appSessionId).catch(reportProblem);
-        }}
-      >
-        Detach from this chat
-      </Menu.Item>
-      <Menu.Item
-        onSelect={() => {
-          simulatorApi()?.shutDown(device.udid).catch(reportProblem);
-        }}
-      >
-        Shut down {device.name}
-      </Menu.Item>
-    </>
-  );
 }
 
 function DeviceItem({

@@ -154,12 +154,16 @@ function Simulator({ state, cwd }: { state: SimulatorState; cwd: string }) {
         />
         <SimulatorMenu
           disabled={!isLive}
+          deviceName={device?.name}
           onPress={press}
           onAppearance={(appearance) => {
             attempt((api) => api.setAppearance(appSessionId, appearance));
           }}
           onTextSize={(size) => {
             attempt((api) => api.setTextSize(appSessionId, size));
+          }}
+          onShutDown={() => {
+            if (device) attempt((api) => api.shutDown(device.udid));
           }}
         />
       </PanelHeader>
@@ -174,7 +178,12 @@ function Simulator({ state, cwd }: { state: SimulatorState; cwd: string }) {
             setMarkMode((mode) => (mode === 'draw' ? 'mark' : 'off'));
           }}
           onStart={() => {
-            if (device) attempt((api) => api.attach(appSessionId, device.udid));
+            if (!device) return;
+            attempt(async (api) => {
+              // One that shows no picture while it is on needs a new start.
+              if (phase === 'lost') await api.shutDown(device.udid);
+              await api.attach(appSessionId, device.udid);
+            });
           }}
         />
         <SimulatorNotices
@@ -323,11 +332,11 @@ function Stage({
             title={phase === 'off' ? `${device.name} is off` : `Lost the picture of ${device.name}`}
             description={
               phase === 'off'
-                ? 'Start it to go on.'
-                : 'DROIDEX tried three times to get it back. The simulator may still be running.'
+                ? 'Start it to go on. DROIDEX shuts down one that it started when nobody has used it for ten minutes.'
+                : 'DROIDEX tried three times to get it back. Restarting it closes its apps.'
             }
           >
-            <Button onClick={onStart}>{phase === 'off' ? 'Start' : 'Try again'}</Button>
+            <Button onClick={onStart}>{phase === 'off' ? 'Start' : 'Restart'}</Button>
           </EmptyState>
         </Centered>
       )}

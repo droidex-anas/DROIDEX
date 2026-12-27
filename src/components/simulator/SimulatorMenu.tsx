@@ -15,14 +15,18 @@ const TEXT_SIZES = [
 /** The simulator's own buttons and settings. */
 export function SimulatorMenu({
   disabled,
+  deviceName,
   onPress,
   onAppearance,
   onTextSize,
+  onShutDown,
 }: {
   disabled: boolean;
+  deviceName: string | undefined;
   onPress: (event: SimulatorInput) => void;
   onAppearance: (appearance: 'light' | 'dark') => void;
   onTextSize: (size: string) => void;
+  onShutDown: () => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -101,6 +105,9 @@ export function SimulatorMenu({
             {label}
           </Menu.Item>
         ))}
+        <Menu.Footer>
+          <Menu.Item onSelect={onShutDown}>Shut down {deviceName}</Menu.Item>
+        </Menu.Footer>
       </Menu>
     </>
   );

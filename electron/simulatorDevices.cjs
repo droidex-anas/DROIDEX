@@ -13,6 +13,8 @@ const DEVICE_FOLDERS = path.join(os.homedir(), 'Library/Developer/CoreSimulator/
 const FAMILIES = { iPhone: 'iphone', iPad: 'ipad' };
 const STATES = { Booted: 'on', Booting: 'starting' };
 const STATE_ORDER = ['on', 'starting', 'off'];
+// How `simctl` ends when a part of the device refuses to start with it.
+const REFUSED = 22;
 
 const execute = promisify(execFile);
 
@@ -173,8 +175,17 @@ function createSimulatorDevices({
   /** Turns a device on, and says whether it was off. It then still has to finish starting. */
   async function boot(udid) {
     if ((await find(udid))?.state !== 'off') return false;
-    await simctl('boot', udid);
-    return true;
+    for (let hasFailed = false; ; hasFailed = true) {
+      try {
+        await simctl('boot', udid);
+        return true;
+      } catch (error) {
+        if (error.cause?.code !== REFUSED) throw error;
+        // Apple's rendering can refuse, and the device then counts as on but has no screen.
+        await shutDown(udid);
+        if (hasFailed) throw error;
+      }
+    }
   }
 
   // Asked at once, because DROIDEX may be quitting.

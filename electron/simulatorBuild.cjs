@@ -362,7 +362,8 @@ function fromFolder(folder, error) {
 async function runXcodebuild(args, signal) {
   signal.throwIfAborted();
   // A group of its own, so that its compilers and the project's scripts end with it.
-  const child = spawn('/usr/bin/xcodebuild', args, {
+  // Everything else on the Mac goes first, as Xcode would take every core.
+  const child = spawn('/usr/sbin/taskpolicy', ['-c', 'utility', '/usr/bin/xcodebuild', ...args], {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });

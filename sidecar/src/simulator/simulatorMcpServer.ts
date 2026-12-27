@@ -84,7 +84,9 @@ const simulatorShape = {
   then_read: z
     .boolean()
     .optional()
-    .describe('tap, swipe, type, press, rotate: also return the screen once it has settled.'),
+    .describe(
+      'tap, swipe, type, press, rotate: also list what is on the screen once it has settled.',
+    ),
 };
 
 export function createSimulatorMcpServer(simulator: SimulatorTools, chat: () => string) {
