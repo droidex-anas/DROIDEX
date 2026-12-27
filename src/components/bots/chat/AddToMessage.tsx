@@ -12,7 +12,7 @@ import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
 import { Popover } from '../../ui/Popover';
 import { Tooltip } from '../../ui/Tooltip';
-import { addFromLibrary, addPaths } from './draft';
+import { addFromLibrary, addPaths, useAddFiles } from './draft';
 
 /** The plus beside what you write: photos and files, or something from your library. */
 export function AddToMessage({
@@ -68,6 +68,7 @@ export function AddToMessage({
 /** Read only while the menu is open. */
 function Choices({ draftId, close }: { draftId: string; close: () => void }) {
   const { snapshot, loading, error } = useLibrary();
+  const addFiles = useAddFiles(draftId);
   const artifacts = snapshot?.artifacts;
   const groups = useMemo<AddGroup[]>(
     () => [
@@ -80,8 +81,9 @@ function Choices({ draftId, close }: { draftId: string; close: () => void }) {
             description: 'From your computer',
             icon: Paperclip,
             run: () => {
-              void pickFiles().then((paths) => {
+              void pickFiles().then(({ paths, files }) => {
                 addPaths(draftId, paths);
+                addFiles(files);
               });
             },
           },
@@ -109,7 +111,7 @@ function Choices({ draftId, close }: { draftId: string; close: () => void }) {
           }),
       },
     ],
-    [artifacts, draftId],
+    [addFiles, artifacts, draftId],
   );
   let note: string | undefined;
   if (artifacts?.length === 0) note = 'What agents make for you lands in your library.';

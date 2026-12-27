@@ -394,7 +394,8 @@ export interface DroidexApi {
   sidecarStatus: () => Promise<SidecarSupervisorSnapshot>;
   onSidecarStatus: (handler: (status: SidecarSupervisorSnapshot) => void) => () => void;
   pickDirectory: () => Promise<string | null>;
-  pickFiles: () => Promise<string[]>;
+  /** Their paths, or from a phone the files themselves: the laptop cannot reach those. */
+  pickFiles: () => Promise<(string | File)[]>;
   canvasPickImage: (canvasId: string) => Promise<OwnedAsset | null>;
   canvasDropImage: (canvasId: string, file: File) => Promise<OwnedAsset>;
   canvasPasteSvg: (canvasId: string, svg: string) => Promise<OwnedAsset>;

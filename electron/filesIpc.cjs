@@ -30,10 +30,14 @@ function attachmentOwnerState(sender) {
 }
 
 function attachmentOwnerKey(sender) {
+  // A phone keeps its draft while its connection comes and goes, so its files
+  // belong to no single connection.
+  if (isRemoteSender(sender)) return 'remote';
   return attachmentOwnerState(sender)?.key ?? 'unknown';
 }
 
 function watchAttachmentOwner(sender, attachmentsDir) {
+  if (isRemoteSender(sender)) return;
   const state = attachmentOwnerState(sender);
   if (!state || typeof sender.once !== 'function' || state.watching) return;
   state.watching = true;

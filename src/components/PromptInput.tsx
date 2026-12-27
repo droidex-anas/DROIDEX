@@ -38,6 +38,7 @@ import { canUseVoice } from '../features/voice/voiceAvailability';
 import { useComposerFileDrop } from '../hooks/useComposerFileDrop';
 import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ComposerImageViewer } from './composer/ComposerImageViewer';
+import { isDrawableImage } from '../lib/images';
 import { partitionImagePaths } from '../lib/localImage';
 import { isDurableAttachmentPath } from '../lib/fileKind';
 import { useAppUpdateInstalling } from '../lib/appUpdate';
@@ -560,7 +561,7 @@ export default function PromptInput({
     (dropped: File[]) => {
       for (const file of dropped) {
         const seq = takeIntakeSeq();
-        if (file.type.startsWith('image/')) {
+        if (isDrawableImage(file)) {
           addImageBlob(file, seq);
           importCanvasImageFile(file, seq);
           continue;
@@ -1144,10 +1145,9 @@ export default function PromptInput({
       pendingCaret.current = next.length;
       return;
     }
-    const paths = await pickFiles();
-    if (paths.length > 0) {
-      appendAttachedPaths(paths);
-    }
+    const { paths, files } = await pickFiles();
+    if (paths.length > 0) appendAttachedPaths(paths);
+    addComposerFiles(files);
   };
 
   const caretRange = (): DraftRange => {
