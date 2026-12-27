@@ -1,7 +1,4 @@
-import {
-  PROVIDER_LABELS,
-  providerUnavailableReason,
-} from '../../features/providers/providerIdentity';
+import { providerUnavailableReason } from '../../features/providers/providerIdentity';
 import {
   HARNESSES,
   PROVIDER_KINDS,
@@ -145,12 +142,4 @@ export function installOptionFor(
   picked: InstallChannel | undefined,
 ): InstallOption | null {
   return options.find((option) => option.channel === picked) ?? options.at(0) ?? null;
-}
-
-/** "Droid", "Droid and Codex", "Droid, Claude Code and Codex". */
-export function joinNames(agents: readonly ProviderKind[]): string {
-  const names = agents.map((agent) => PROVIDER_LABELS[agent]);
-  const last = names.pop();
-  if (last === undefined) return '';
-  return names.length === 0 ? last : `${names.join(', ')} and ${last}`;
 }
