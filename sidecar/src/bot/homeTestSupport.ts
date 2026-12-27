@@ -172,6 +172,8 @@ export async function home(
     runtime.stop();
     await service.idle();
     // Bot may still be saving how its last delivery ended, so a folder that fills again is retried.
+    // The retry waits on a timer, which a mocked clock never fires.
+    t.mock.timers.reset();
     if (!options.directory) await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   });
   if (!options.directory) await runtime.start();
