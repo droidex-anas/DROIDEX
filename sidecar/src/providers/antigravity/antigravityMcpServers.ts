@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { HARNESSES } from '@droidex/protocol';
 import { resolveHarnessCli } from '../../Environment.js';
 import { objectValue } from '../../values.js';
-import { configuredServer, projectFolders, readConfig } from '../mcpConfig.js';
+import { configuredServer, readConfig } from '../mcpConfig.js';
 import { homeRelative, sentAsLine, type HarnessMcp, type ListedMcpServer } from '../mcpListing.js';
+import { skillProjects } from '../skillListing.js';
 
 export const antigravityMcp: HarnessMcp = {
   list: (cwd) =>
@@ -27,7 +28,7 @@ export function antigravityServers(cwd: string | undefined): ListedMcpServer[] {
     }
   }
   add(join(homedir(), '.gemini', 'config', 'mcp_config.json'));
-  for (const dir of cwd ? projectFolders(cwd) : [])
+  for (const dir of cwd ? skillProjects(cwd).reverse() : [])
     add(join(dir, '.agents', 'mcp_config.json'), dir);
   return [...servers.values()];
 }

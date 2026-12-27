@@ -15,16 +15,16 @@ export async function harnessMcpList(
 ): Promise<{ list: unknown } | undefined> {
   const executable = resolveHarnessCli(HARNESSES[provider].cli);
   if (!executable) return undefined;
-  const { stdout } = await exec(executable, ['mcp', 'list', '--json'], {
-    cwd,
-    env: childEnv(),
-    signal,
-    timeout: 20_000,
-  });
   try {
+    const { stdout } = await exec(executable, ['mcp', 'list', '--json'], {
+      cwd,
+      env: childEnv(),
+      signal,
+      timeout: 20_000,
+    });
     return { list: JSON.parse(stdout) as unknown };
   } catch {
-    // Parser messages may include a line of credentials.
+    // What the harness printed can include a line of credentials.
     throw new Error(`Could not read the MCP servers of ${harnessNames[provider]}.`);
   }
 }

@@ -50,7 +50,9 @@ export async function harnessPermission(
       ? sessionsToolDisplay(owned.serverName, owned.toolName, args, interactions.sessionFolder?.())
       : undefined;
   const plan = kind === 'spec' ? planText(toolCall) : undefined;
+  // DROIDEX's own tools stay with the app's policy, which still asks about some.
   const allowed =
+    !owned &&
     acpAutonomyAllows(kind, autonomy) &&
     (autonomy === 'high' || autonomy === 'bypass' || !deletesFiles(toolCall));
   const answer = await resolveAcpPermissionApproval({
@@ -64,7 +66,7 @@ export async function harnessPermission(
     ...(plan ? { plan } : {}),
     signature: acpPermissionSignature(
       provider,
-      owned ? `${owned.serverName}__${owned.toolName}` : acpToolName(toolCall),
+      owned ? `${owned.serverName}__${owned.toolName}` : (announced?.name ?? acpToolName(toolCall)),
       toolCall,
     ),
     ...(owned ? { mcpTools: [permissionTarget(owned, input)] } : {}),

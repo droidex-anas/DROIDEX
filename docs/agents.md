@@ -1,7 +1,7 @@
 # Agent setup notes
 
 DROIDEX runs each agent through its own CLI and sign-in. Most need nothing more
-than that. These two have more to know.
+than that. These have more to know.
 
 ## Devin
 
@@ -14,6 +14,19 @@ views. Copies start idle with bounded transcript context, including copies from
 a selected answer; that context is sent once with the first prompt. Steering waits
 until the current turn finishes. Account usage meters are not supported. Devin accepts edits in both
 Supervised and Auto-accept edits: it has no mode that asks before edits.
+
+## Copilot CLI and Grok Build
+
+Both use the MCP servers set up in their own CLI. DROIDEX does not pass them the
+servers in Droid's settings, because each would open a browser sign-in for the
+ones that need it.
+
+Grok also reads Claude Code's settings. With `"defaultMode": "bypassPermissions"`
+in `~/.claude/settings.json`, Grok edits files and runs tools without asking,
+whatever mode the chat is in, and DROIDEX cannot override it. Run
+`/import-claude` in Grok to make it stop reading that setting.
+
+Neither can run Bot or Project work yet.
 
 ## Use subscriptions with Droid
 

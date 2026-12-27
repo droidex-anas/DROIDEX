@@ -30,7 +30,7 @@ export interface FakeHarness {
   /** How a DROIDEX tool call is titled or named, from its server's alias and its tool. */
   ownTool?: (alias: string, tool: string) => Record<string, unknown>;
   /** Whether a permission for that call repeats it whole, instead of only pointing at it. */
-  repeatsCall?: boolean;
+  repeatsCall?: boolean | 'kind';
 }
 
 // The prompt's first word picks what a turn does; every message it gets is logged.
@@ -81,7 +81,7 @@ async function turn(id,{sessionId,prompt}){
   const own={toolCallId:call,kind:'other',status:'pending',rawInput:{title:'Next'}};
   const announced={...own,...ownTool(mcpServers[0].name,'session_start')};
   update({sessionUpdate:'tool_call',...announced});
-  await permission(profile.repeatsCall?announced:{...own,title:'session_start'});
+  await permission(profile.repeatsCall==='kind'?{toolCallId:call,kind:announced.kind}:profile.repeatsCall?announced:{...own,title:'session_start'});
   update({sessionUpdate:'tool_call_update',toolCallId:call,status:'completed',rawOutput:'started'});
  }
  if(word==='leave-plan'&&profile.planRequest)await ask(profile.planRequest,{sessionId,toolCallId:call,planContent:'1. Do it'});

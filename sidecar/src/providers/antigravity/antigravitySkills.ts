@@ -8,6 +8,7 @@ export const antigravitySkills: HarnessSkills = {
     [
       ...projects.flatMap((dir) => projectSkills(dir, '.agents')),
       ...own(homeSkills('.gemini/antigravity-cli', '.gemini', '.gemini/config')),
+      ...homeSkills('.agents'),
     ],
   ],
   fixed: 'Antigravity has no setting to leave one skill out of a chat.',

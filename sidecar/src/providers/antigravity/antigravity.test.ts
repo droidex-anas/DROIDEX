@@ -35,8 +35,8 @@ const published: FakeHarness = {
   repeatsCall: true,
 };
 
-async function antigravity(t: TestContext) {
-  const fake = await fakeHarness(t, HARNESSES.antigravity, published);
+async function antigravity(t: TestContext, profile: FakeHarness = published) {
+  const fake = await fakeHarness(t, HARNESSES.antigravity, profile);
   const provider = new AcpHarnessProvider('antigravity', HARNESSES.antigravity);
   const asked: ProviderApprovalRequest[] = [];
   const input = {
@@ -87,4 +87,15 @@ test('an MCP call Antigravity reports as a command is asked about as the tool it
     asked.map(({ mcpTools }) => mcpTools),
     [tool, tool],
   );
+});
+
+test('it is still that tool when the request repeats only its kind, with every prompt bypassed', async (t) => {
+  const { provider, input, asked } = await antigravity(t, { ...published, repeatsCall: 'kind' });
+  const session = await provider.create({ ...input, autonomy: 'bypass' });
+  t.after(() => session.close());
+  await collect(session.stream('own'));
+  // DROIDEX's own policy decides, since it still asks about some of its tools.
+  assert.deepEqual(asked[0]?.mcpTools, [
+    { serverName: 'droidex-sessions', toolName: 'session_start' },
+  ]);
 });

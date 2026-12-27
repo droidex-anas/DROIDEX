@@ -45,6 +45,8 @@ export interface AcpClientHandlers {
   update: (notification: SessionNotification) => void;
   permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
   isClosed: () => boolean;
+  /** Aborted once the turn is stopped, so nothing it asked for reaches the user after that. */
+  turnSignal: () => AbortSignal;
   isActiveSession: (sessionId: string) => boolean;
 }
 
@@ -148,6 +150,7 @@ export abstract class AcpSession implements ProviderSession {
       },
       permission: (request) => this.handlePermission(request),
       isClosed: () => this.isClosed,
+      turnSignal: () => this.permissionAbort.signal,
       isActiveSession: (sessionId) =>
         !this.isClosed && sessionId === this.sessionId && input.interactions.isActive(),
     });
@@ -635,9 +638,11 @@ export abstract class AcpSession implements ProviderSession {
 
   private async applyModelSettings(settings: ProviderModelSettings): Promise<void> {
     const modelId = this.optionId('model');
-    const effortId = this.optionId('effort');
+    const previousEffortId = this.optionId('effort');
     const currentModel = this.configOptions.find((option) => option.id === modelId)?.currentValue;
-    const currentEffort = this.configOptions.find((option) => option.id === effortId)?.currentValue;
+    const currentEffort = this.configOptions.find(
+      (option) => option.id === previousEffortId,
+    )?.currentValue;
     const previousModel = typeof currentModel === 'string' ? currentModel : undefined;
     const previousEffort = typeof currentEffort === 'string' ? currentEffort : undefined;
     let modelChanged = false;
@@ -646,6 +651,8 @@ export abstract class AcpSession implements ProviderSession {
         await this.configure(modelId, settings.modelId);
         modelChanged = true;
       }
+      // Another model can offer its effort under another option.
+      const effortId = this.optionId('effort');
       if (settings.reasoningEffort) {
         await this.configure(effortId, settings.reasoningEffort);
         this.selectedReasoningEffort = settings.reasoningEffort;

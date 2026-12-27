@@ -7,6 +7,7 @@ import type {
   SessionConfigOption,
   SessionModeState,
   SessionNotification,
+  ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import type { NormalizedEvent } from '../../normalize.js';
@@ -57,6 +58,7 @@ export class AcpHarnessSession extends AcpSession {
   private currentAutonomy: Autonomy;
   private modes?: SessionModeState | null | undefined;
   private readonly ownedCalls = new Map<string, OwnedTool>();
+  private readonly dispatchedCalls = new Set<string>();
   private lostControl = false;
   /** What the harness called itself in its answer to `initialize`. */
   agentVersion?: string | undefined;
@@ -99,10 +101,12 @@ export class AcpHarnessSession extends AcpSession {
           {
             ...handlers,
             leavePlan: (request) => leavePlan(request, handlers),
-            elicitation: (request, signal) =>
-              handlers.isClosed()
+            elicitation: (request, requestSignal) => {
+              const signal = AbortSignal.any([requestSignal, handlers.turnSignal()]);
+              return handlers.isClosed() || signal.aborted
                 ? Promise.resolve({ action: 'cancel' })
-                : mcpElicitation(request, input.interactions, signal),
+                : mcpElicitation(request, input.interactions, signal);
+            },
           },
         ),
     );
@@ -203,7 +207,7 @@ export class AcpHarnessSession extends AcpSession {
   ): Promise<RequestPermissionResponse> {
     if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId)
       return Promise.resolve(ACP_CANCELLED_PERMISSION);
-    const toolCall = dispatchedTool(request.toolCall, this.harness.runtime);
+    const toolCall = this.unwrapped(request.toolCall);
     return harnessPermission(
       { ...request, toolCall },
       {
@@ -268,6 +272,15 @@ export class AcpHarnessSession extends AcpSession {
     return ownedTool(tool, this.ownedServerAliases, this.harness.runtime.toolNameMeta);
   }
 
+  private unwrapped<Tool extends ToolCallUpdate>(tool: Tool): Tool {
+    const call = dispatchedTool(tool, this.harness.runtime);
+    if (call !== tool) this.dispatchedCalls.add(tool.toolCallId);
+    else if (this.dispatchedCalls.has(tool.toolCallId))
+      // A later message can repeat the dispatcher's own kind without the arguments.
+      return { ...tool, kind: undefined, name: undefined, rawInput: undefined };
+    return call;
+  }
+
   /** Copilot first names a chat after all the text it was sent, DROIDEX's guidance included. */
   private titleOf(title: string): string {
     const [opening] = this.wholeGuidance.split('\n');
@@ -290,7 +303,7 @@ export class AcpHarnessSession extends AcpSession {
       return { ...notification, update: { ...update, title: this.titleOf(update.title) } };
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
       return notification;
-    update = dispatchedTool(update, this.harness.runtime);
+    update = this.unwrapped(update);
     const announced = this.mapper?.toolCall(update.toolCallId);
     // Some harnesses announce a call before they know its kind, then say it.
     const isRefined = !announced || (update.kind ?? announced.kind) !== announced.kind;
