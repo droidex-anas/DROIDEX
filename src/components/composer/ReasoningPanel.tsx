@@ -19,6 +19,9 @@ import useModelPicker from '../useModelPicker';
 
 const WIDTH_PX = 280;
 
+/** The stop a chat sits on while its harness picks the effort without naming it. */
+const HARNESS_DEFAULT = { value: 'default', label: 'Default' };
+
 // The effort slider for the chat's current model, with the harness's fast mode,
 // context window and Ultracode when it offers them: how the model runs, apart from which.
 export default function ReasoningPanel({ appSessionId }: { appSessionId: string | null }) {
@@ -42,10 +45,15 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
   // rather than the slider, as every layer does (openingFocus.ts).
   const { phone, touch } = useViewportLayout();
   const efforts = effortsFor(activeModel, effReasoning);
-  const levels = useMemo(() => effortSliderLevels(efforts), [efforts]);
   // An unset effort is provider-managed; the slider sits on the model's default.
   const shown = effReasoning ?? activeModel?.defaultReasoningEffort;
-  const value = shown !== undefined && efforts.includes(shown) ? shown : efforts.at(-1);
+  const isUnnamed = shown === undefined && efforts.length > 0;
+  const levels = useMemo(() => {
+    const named = effortSliderLevels(efforts);
+    return isUnnamed ? [HARNESS_DEFAULT, ...named] : named;
+  }, [efforts, isUnnamed]);
+  const offered = shown !== undefined && efforts.includes(shown) ? shown : efforts.at(-1);
+  const value = isUnnamed ? HARNESS_DEFAULT.value : offered;
   const showsFastMode = offersFastMode(provider);
   const showsContextWindow = offersContextWindow(provider);
 
