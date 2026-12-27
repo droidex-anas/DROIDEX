@@ -18,7 +18,6 @@ export const OWN_SERVERS: Partial<Record<string, { label: string; about: string 
   'droidex-library': { label: 'Library', about: 'Shared memory and saved files' },
   'droidex-automations': { label: 'Automations', about: 'Schedules prompts and tasks' },
   'droidex-sessions': { label: 'Chats', about: 'Starts, reads and messages your other chats' },
-  'droidex-project': { label: 'Projects', about: '' },
 };
 
 export const isConnector = (server: McpServerInfo) => server.owner === 'connector';
@@ -117,8 +116,7 @@ export function serverSections(
     {
       id: 'droidex',
       title: 'DROIDEX',
-      // Its own come in the order DROIDEX lists them, the locked ones last.
-      servers: servers.filter(isOwn).sort((a, b) => Number(!!a.fixed) - Number(!!b.fixed)),
+      servers: servers.filter(isOwn),
       isLoading: owned?.state === 'loading',
     },
   ];

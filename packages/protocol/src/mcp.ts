@@ -49,8 +49,6 @@ export interface McpServerInfo {
   tools?: { name: string; description?: string; asksFirst?: boolean }[];
   /** The harnesses whose chats get it. */
   loads?: McpServerLoad[];
-  /** Why it has no switch anywhere. */
-  fixed?: string;
 }
 
 /** Built in, a service connected in DROIDEX, shared from Droid settings, or native to a harness. */

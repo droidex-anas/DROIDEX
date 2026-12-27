@@ -21,7 +21,6 @@ import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
 import { errMsg } from './errors.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
 import { mcpSwitches, type SwitchedOffServer } from './mcpSwitches.js';
-import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
 import { harnessNames } from './providers/providerKind.js';
 import { mcpHarnesses, type Harnesses } from './providers/mcpHarnesses.js';
 import {
@@ -41,8 +40,6 @@ interface FoundServer {
   owner: McpServerOwner;
   server: ListedMcpServer;
   loads: Pick<McpServerLoad, 'harness' | 'startTokens' | 'measured' | 'note'>[];
-  /** Why it has no switch at all. */
-  fixed?: string;
 }
 
 /** Settings reads configuration and local tool definitions without opening a chat. */
@@ -153,13 +150,7 @@ export class McpOverview {
           row.server.project === project &&
           row.loads.some((load) => load.harness === harness),
       );
-      if (
-        cwd !== this.cwd ||
-        !row ||
-        row.fixed ||
-        row.server.fixed ||
-        row.server.status === 'disabled'
-      )
+      if (cwd !== this.cwd || !row || row.server.fixed || row.server.status === 'disabled')
         throw new Error('This server changed. Refresh MCP servers and try again.');
       const isGivenByDroidex = owner === 'droidex' || owner === 'connector';
       const newChatsOnly = isGivenByDroidex && this.harnesses?.[harness].ownNewChatsOnly;
@@ -252,7 +243,7 @@ function ownServers(
   { inAppServers = [], guidance = '' }: Awaited<ReturnType<OpenChats['ownServers']>>,
   harnesses: Harnesses,
 ): FoundServer[] {
-  const found = inAppServers.map(({ name, tools }): FoundServer => {
+  return inAppServers.map(({ name, tools }): FoundServer => {
     const server: ListedMcpServer = {
       name,
       status: 'connected',
@@ -283,15 +274,6 @@ function ownServers(
       })),
     };
   });
-  return [
-    ...found,
-    {
-      owner: 'droidex',
-      server: { name: PROJECT_MCP_SERVER_NAME, status: 'connected', origin: 'DROIDEX' },
-      loads: [],
-      fixed: 'Only in Projects, which cannot run without it.',
-    },
-  ];
 }
 
 const ownNote = ({ ownNewChatsOnly }: HarnessMcp): { note?: string } =>
@@ -305,7 +287,7 @@ function startEstimate(harness: HarnessMcp, server: ListedMcpServer, guide: stri
   return estimateTokens(line + harness.sentAtStart(server, description));
 }
 
-function serverInfo({ owner, server, loads, fixed }: FoundServer): McpServerInfo {
+function serverInfo({ owner, server, loads }: FoundServer): McpServerInfo {
   const { name, label, plugin, status, origin, serverType, url, error, requiresAuth, tools } =
     server;
   const scope = server.project ? 'project' : 'user';
@@ -324,7 +306,6 @@ function serverInfo({ owner, server, loads, fixed }: FoundServer): McpServerInfo
     ...(error ? { error } : {}),
     ...(requiresAuth ? { requiresAuth } : {}),
     ...(tools ? { tools, toolCount: tools.length } : {}),
-    ...(fixed ? { fixed } : {}),
     loads: loads.map((load) => serverLoad(owner, server, load)),
   };
 }

@@ -8,7 +8,6 @@ import {
   DesignCanvas,
   Lock,
   Mcp,
-  Project,
   type IconComponent,
 } from '@droidex/icons';
 import type { McpServerInfo, McpSwitchTarget } from '@droidex/protocol';
@@ -41,7 +40,6 @@ const OWN_ICONS: Partial<Record<string, IconComponent>> = {
   'droidex-library': Books,
   'droidex-automations': Automation,
   'droidex-sessions': Chat,
-  'droidex-project': Project,
 };
 
 export interface McpServerActions {
@@ -72,7 +70,7 @@ export function McpServerRow({
   const places = everywhere(servers, server);
   const switchable = places.filter((load) => !load.fixed);
   const isOn = (switchable.length ? switchable : places).some((load) => load.enabled);
-  const fixed = server.fixed ?? (switchable.length === 0 ? loads.at(0)?.fixed : undefined);
+  const fixed = switchable.length === 0 ? loads.at(0)?.fixed : undefined;
   const only = places.length === 1 ? places[0] : undefined;
 
   return (
@@ -96,7 +94,7 @@ export function McpServerRow({
               <span
                 className={cn(
                   'truncate text-body-strong transition-colors',
-                  isOn || server.fixed ? 'text-primary' : 'text-muted',
+                  isOn ? 'text-primary' : 'text-muted',
                 )}
               >
                 {label}
