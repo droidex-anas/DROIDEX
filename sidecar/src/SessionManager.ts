@@ -1268,6 +1268,7 @@ export class SessionManager {
       cancelSecrets: (appSessionId) => {
         this.interactions.cancelSecrets(appSessionId);
         this.toolServers.cancelBotSecrets(appSessionId);
+        this.simulator.stopRun(appSessionId);
       },
       cancelPending: this.interactions.cancelPending.bind(this.interactions),
       forgetEventFlow: (appSessionId) => {

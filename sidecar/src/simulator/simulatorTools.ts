@@ -8,6 +8,7 @@ import type {
   SimulatorElement,
   SimulatorRequest,
 } from '@droidex/protocol';
+import { errMsg } from '../errors.js';
 import { canonicalPath, pathWithin } from '../filesystemPaths.js';
 import { folderInMainCheckout } from '../gitWorktrees.js';
 import type { ToolHandlerResult } from '../mcpToolUtils.js';
@@ -64,6 +65,9 @@ export class SimulatorTools {
   /** The questions a chat's calls wait on, and the answers kept for a call that asks again. */
   private readonly answers = new Map<string, Promise<PermissionOutcome>>();
 
+  /** The chats whose last run was still building when it was heard of. */
+  private readonly building = new Set<string>();
+
   constructor(private readonly host: SimulatorToolsHost) {}
 
   async run(chat: string, call: SimulatorRunCall): Promise<ToolHandlerResult> {
@@ -119,6 +123,14 @@ export class SimulatorTools {
     this.lastRead.delete(chat);
   }
 
+  /** A stopped turn takes the build its agent started with it. */
+  stopRun(chat: string): void {
+    if (!this.building.delete(chat)) return;
+    this.host.ask(chat, { action: 'cancel_run' }).catch((error: unknown) => {
+      console.warn(`Could not stop a build for the simulator: ${errMsg(error)}`);
+    });
+  }
+
   private async startRun(chat: string, { scheme, app_path: appPath }: SimulatorRunCall) {
     const { folder } = this.host.chat(chat);
     if (!folder && (!appPath || !isAbsolute(appPath)))
@@ -126,9 +138,10 @@ export class SimulatorTools {
         'This chat has no project folder to build. Give app_path, the whole path of a built .app.',
       );
     const from = folder ?? dirname(appPath ?? '');
-    const app = appPath && resolve(from, appPath);
+    // Where it really is, so that what is opened is what was allowed.
+    const app = appPath && canonicalPath(resolve(from, appPath));
     // An app in the simulator is a program on this Mac, and the folder answers only for its own.
-    const isOwn = !app || pathWithin(canonicalPath(from), canonicalPath(app));
+    const isOwn = !app || pathWithin(canonicalPath(from), app);
     const refusal = await this.refusal(chat, {
       action: 'run',
       folder: isOwn ? folder : null,
@@ -148,7 +161,9 @@ export class SimulatorTools {
   }
 
   private async ask(chat: string, request: SimulatorRequest) {
+    if (request.action === 'run') this.building.add(chat);
     const answer = await this.host.ask(chat, request);
+    if (answer.run && answer.run.state !== 'building') this.building.delete(chat);
     if (answer.elements) this.lastRead.set(chat, answer.elements);
     return answer;
   }
@@ -176,6 +191,8 @@ export class SimulatorTools {
     const isUnused = this.answers.get(key) === answer;
     if (isUnused) this.answers.delete(key);
     if (!outcome.startsWith('proceed')) return 'The user did not allow this. Go on without it.';
+    if (forGood && this.host.chat(chat).mode === 'spec')
+      return 'The chat went to planning before the user answered. Call again to ask them for this one call.';
     return isUnused || outcome === 'proceed_always'
       ? undefined
       : 'The user allowed this once, for another call. Call again to ask them again.';

@@ -140,6 +140,7 @@ export type SimulatorRequest =
   | { action: 'shutdown'; udid: string }
   | { action: 'run'; folder: string; scheme?: string; appPath?: string }
   | { action: 'wait' }
+  | { action: 'cancel_run' }
   | { action: 'read' }
   | { action: 'screenshot' }
   /** The picture that goes with the user's prompt, or none when no simulator is showing. */

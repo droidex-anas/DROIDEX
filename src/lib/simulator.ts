@@ -1,11 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { SimulatorBody, SimulatorState } from '@droidex/protocol';
-import { desktopApi } from './desktop';
+import { desktopApi, isRemoteClient } from './desktop';
 import type { SimulatorApi } from './desktopContract';
 
 /** The Mac's simulators, or undefined in a paired browser. */
 export function simulatorApi(): SimulatorApi | undefined {
-  return desktopApi()?.simulator;
+  return isRemoteClient() ? undefined : desktopApi()?.simulator;
 }
 
 // Main owns each chat's simulator and says when it changes; this is its latest word.
@@ -122,11 +122,14 @@ export function leaveSimulatorOut(appSessionId: string): void {
   sharingChanged();
 }
 
-/** Whether the prompt being sent goes without the picture; the next one takes it along again. */
+/**
+ * Whether the prompt being sent goes without the picture; the next one takes it along
+ * again. A paired browser shows no simulator, so nothing goes along unseen.
+ */
 export function takeSimulatorLeftOut(appSessionId: string): boolean {
   const isLeftOut = leftOut.delete(appSessionId);
   if (isLeftOut) sharingChanged();
-  return isLeftOut;
+  return isLeftOut || !simulatorApi();
 }
 
 /** Whether the chat's pane is showing its simulator live. */

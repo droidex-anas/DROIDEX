@@ -4,6 +4,7 @@ import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { isChatHidden, type ChatMetadataMap } from '../../lib/chatMetadata';
 import { chatsWithSimulator, onSimulatorState, simulatorApi } from '../../lib/simulator';
 import type { UtilityPanelState } from '../../lib/utilityPanel';
+import { dropDesignMarks } from '../browser/designMarks';
 
 // What an agent asks of its own agents is in the chat's transcript as well.
 const isUserPrompt = ({ author, role }: TranscriptEvent) => author === 'user' && role === 'primary';
@@ -14,13 +15,15 @@ const hasSimulatorOpen = (panel: UtilityPanelState | undefined) =>
 /**
  * Opens the Simulator pane in a chat whose agent runs or attaches one. It does so
  * once for each of the user's prompts, so a pane they close stays closed until
- * they write again. A chat that is archived or deleted lets go of its simulator.
+ * they write again. A chat that is archived or deleted lets go of its simulator,
+ * and one whose simulator went to another chat loses its marks with it.
  */
 export function useSimulatorOpening(): void {
   const store = useStoreApi();
   const dispatch = useStoreDispatch();
   useEffect(() => {
     const opens = new Map<string, number>();
+    const devices = new Map<string, string | undefined>();
     // The prompt a chat's pane has been opened or closed for already.
     const settledFor = new Map<string, string>();
     const promptOf = (appSessionId: string) => {
@@ -30,7 +33,10 @@ export function useSimulatorOpening(): void {
         : '';
     };
 
-    const stopOpening = onSimulatorState(({ appSessionId, agentOpened }) => {
+    const stopOpening = onSimulatorState(({ appSessionId, agentOpened, device }) => {
+      const before = devices.get(appSessionId);
+      devices.set(appSessionId, device?.udid);
+      if (before && before !== device?.udid) dropDesignMarks(appSessionId, 'simulator');
       if (agentOpened <= (opens.get(appSessionId) ?? 0)) return;
       opens.set(appSessionId, agentOpened);
       const prompt = promptOf(appSessionId);

@@ -30,6 +30,9 @@ function createSimulatorRequests({ simulators, builds }) {
         await builds().run(appSessionId, { folder, scheme, appPath }, { byAgent: true }),
       ),
     wait: async ({ appSessionId }) => withScreen(appSessionId, await builds().wait(appSessionId)),
+    cancel_run: async ({ appSessionId }) => {
+      builds().cancelByAgent(appSessionId);
+    },
     read: ({ appSessionId }) => readScreen(appSessionId),
     screenshot: async ({ appSessionId }) => ({
       ...(await readScreen(appSessionId).catch(() => undefined)),
@@ -82,9 +85,14 @@ function createSimulatorRequests({ simulators, builds }) {
 
   // Two of an agent's calls at once would mix one's touch with the other's.
   function inTurn(appSessionId, thenRead, work) {
+    const deviceNow = () => simulators().state(appSessionId).device?.udid;
+    const device = deviceNow();
     const turn = (turns.get(appSessionId) ?? Promise.resolve())
-      .then(work)
-      .then(() => (thenRead ? lookAtScreen(appSessionId) : undefined));
+      .then(() => {
+        if (deviceNow() !== device) throw new Error('The chat has another simulator now.');
+        return work();
+      })
+      .then(() => (thenRead && deviceNow() === device ? lookAtScreen(appSessionId) : undefined));
     turns.set(
       appSessionId,
       turn.catch(() => {}),

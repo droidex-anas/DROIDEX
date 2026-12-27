@@ -44,7 +44,7 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
         return Math.round((performance.now() - startedAt) / 1000);
       },
     };
-    const job = { abort, building };
+    const job = { abort, building, byAgent };
     jobs.set(appSessionId, job);
     job.result = perform(appSessionId, job, input, byAgent).finally(() => {
       if (jobs.get(appSessionId) === job) jobs.delete(appSessionId);
@@ -171,6 +171,11 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
     run,
     wait,
     cancel: (appSessionId) => jobs.get(appSessionId)?.abort.abort(),
+    /** Leaves a run that the user started alone. */
+    cancelByAgent(appSessionId) {
+      const job = jobs.get(appSessionId);
+      if (job?.byAgent) job.abort.abort();
+    },
     /** Resolves once every build has ended. */
     async cancelAll() {
       for (const { abort } of jobs.values()) abort.abort();

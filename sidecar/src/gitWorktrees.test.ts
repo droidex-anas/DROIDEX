@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -18,6 +18,12 @@ test('a worktree answers to its main checkout, and a copy of one to nobody', asy
   await mkdir(join(worktree, 'ios'));
   assert.equal(await folderInMainCheckout(main), main);
   assert.equal(await folderInMainCheckout(join(worktree, 'ios')), join(main, 'ios'));
+
+  // A link in the main checkout leads to another project, which did not say yes to this one.
+  await mkdir(join(root, 'other'));
+  await symlink(join(root, 'other'), join(main, 'linked'));
+  await mkdir(join(worktree, 'linked'));
+  assert.equal(await folderInMainCheckout(join(worktree, 'linked')), join(worktree, 'linked'));
 
   // Its .git file still names the repository, which knows nothing of it.
   const copy = join(root, 'copy');

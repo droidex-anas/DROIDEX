@@ -100,7 +100,10 @@ export class SessionSimulator {
     try {
       const { picture, app, state } = await ask(appSessionId, { action: 'prompt_picture' });
       if (!picture || !state.device) return undefined;
-      const shown = app ? `app ${JSON.stringify(app.name).slice(1, -1)}` : 'on the Home Screen';
+      // The app chose its name, which must not read as anything but a name.
+      const shown = app
+        ? `app ${JSON.stringify(app.name.replace(/[<>]/g, ''))}`
+        : 'on the Home Screen';
       return {
         about: `The user's iOS Simulator as they sent this: ${deviceName(state.device)}, ${shown}. When they say "this" or name something on a screen, it is most likely this. If you cannot see its picture, the simulator tool's read action lists what is on it.`,
         data: picture.data,
@@ -110,6 +113,10 @@ export class SessionSimulator {
       console.warn(`Sent a prompt without the simulator's picture: ${errMsg(error)}`);
       return undefined;
     }
+  }
+
+  stopRun(appSessionId: string): void {
+    this.tools?.stopRun(appSessionId);
   }
 
   closeChat(appSessionId: string): void {

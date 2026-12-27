@@ -106,3 +106,23 @@ Failed frontend command:
 note: Using codesigning identity override: -
 ** BUILD FAILED **
 `;
+
+test("stopping a turn cancels its agent's run and not the user's", async (t) => {
+  let started = Promise.withResolvers();
+  const { builds, folder } = await setUp(t, async (signal) => {
+    started.resolve(signal);
+    await new Promise((resolve) => signal.addEventListener('abort', resolve));
+    return { isOk: true, stdout: '', stderr: '' };
+  });
+  const byUser = builds.run('chat', { folder });
+  const usersSignal = await started.promise;
+  builds.cancelByAgent('chat');
+  assert.equal(usersSignal.aborted, false);
+
+  started = Promise.withResolvers();
+  const byAgent = builds.run('chat', { folder }, { byAgent: true });
+  await byUser;
+  await started.promise;
+  builds.cancelByAgent('chat');
+  assert.deepEqual(await byAgent, { state: 'cancelled' });
+});
