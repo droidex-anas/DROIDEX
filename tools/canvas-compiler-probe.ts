@@ -229,7 +229,9 @@ for (const [module, names] of [
 globalThis.fetch = refuse;
 `;
 
-// Starts the compiler thread with the guard loaded and relays its messages.
+// Starts the compiler thread with the guard loaded and relays its messages, as
+// JSON because the packaged Node and this one can differ. It ends with the probe:
+// left behind, it holds the output the release verifier waits on.
 const WORKER_HOST = `
 const { Worker } = require('node:worker_threads');
 const [entry, guard] = process.argv.slice(2);
@@ -238,6 +240,7 @@ process.on('message', (message) => worker.postMessage(message));
 worker.on('message', (message) => process.send(message));
 worker.on('error', (error) => console.error(error));
 worker.on('exit', (code) => { process.exitCode = code; process.disconnect?.(); });
+process.on('disconnect', () => process.exit());
 `;
 
 interface ProbeTarget {
@@ -320,7 +323,6 @@ async function runWorker(
   const compiler = fork(host, [target.compilerEntry, guard], {
     execArgv: [],
     execPath: target.execPath,
-    serialization: 'advanced',
     env: {
       PATH: '/usr/bin:/bin',
       HOME: home,
