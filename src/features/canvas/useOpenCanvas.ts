@@ -6,15 +6,20 @@
 // the session with its canvas intent; `CanvasChatBootstrap` opens the attached pane.
 
 import { useCallback } from 'react';
-import { useStoreApi, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { findSession } from '../../lib/commands';
+import { toast } from '../../lib/toast';
+import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { livePage, pageShowsChat, tabPage } from '../tabs/tabStrip';
 import { useOpenCanvasPane } from './openCanvasPane';
 import { recentAttachedChat } from './canvasChats';
-import type { CanvasSummary } from '@droidex/protocol';
+import type { CanvasSummary, SessionSummary } from '@droidex/protocol';
+
+// Whatever is opened while a canvas's chat is being looked up takes its place.
+let latestOpening = 0;
 
 export function useOpenCanvas(): {
-  /** Opens this canvas, starting a chat on it when none of its chats is loaded here. */
-  openCanvas: (summary: CanvasSummary) => void;
+  /** Opens this canvas in its latest chat, starting one when none of its chats is left. */
+  openCanvas: (summary: CanvasSummary) => Promise<void>;
   /** Shows `canvasId` through one of the chats already attached to it. */
   showCanvasInChat: (appSessionId: string, canvasId: string) => void;
   /** Drafts a chat for `canvasId`, or for a canvas minted on its first send. */
@@ -23,12 +28,12 @@ export function useOpenCanvas(): {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const openPane = useOpenCanvasPane();
-  const sessions = useStoreSelector((current) => current.sessions);
 
   // A design chat is folder-less: designing needs no repository, and a new
   // worktree is a side effect nobody asked for by pressing New canvas.
   const startCanvasChat = useCallback(
     (canvasId: string | null) => {
+      latestOpening += 1;
       dispatch({ type: 'START_CHAT', cwd: '', executionMode: 'local', canvas: { canvasId } });
     },
     [dispatch],
@@ -38,6 +43,7 @@ export function useOpenCanvas(): {
   // same chat's pane, or the user lands on whatever tool it last showed.
   const showCanvasInChat = useCallback(
     (appSessionId: string, canvasId: string) => {
+      latestOpening += 1;
       dispatch({ type: 'MARK_DESIGN_CHAT', appSessionId });
       dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
       openPane({ appSessionId, canvasId });
@@ -46,7 +52,8 @@ export function useOpenCanvas(): {
   );
 
   const openCanvas = useCallback(
-    (summary: CanvasSummary) => {
+    async (summary: CanvasSummary) => {
+      const opening = ++latestOpening;
       // A canvas already open in a tab is shown there, through the chat that tab has.
       const state = store.getState();
       const live = livePage(state);
@@ -55,16 +62,41 @@ export function useOpenCanvas(): {
       );
       const attached =
         open ??
-        recentAttachedChat(summary, (id) => (id in sessions ? sessions[id].updatedAt : undefined));
-      // Its own chats are the way in. With none of them here, a fresh chat on
-      // the same canvas is the honest alternative to a dead card.
-      if (!attached) {
-        startCanvasChat(summary.canvasId);
+        recentAttachedChat(summary, (id) =>
+          id in state.sessions ? state.sessions[id].updatedAt : undefined,
+        );
+      if (attached) {
+        showCanvasInChat(attached, summary.canvasId);
         return;
       }
-      showCanvasInChat(attached, summary.canvasId);
+      // The list holds only the chats of open folders, so one from a folder
+      // since closed or removed is asked for by name.
+      let found: SessionSummary | null = null;
+      if (summary.attachedAppSessionIds.length > 0) {
+        try {
+          found = await findSession(summary.attachedAppSessionIds);
+        } catch (cause) {
+          // One with a code is already on screen, from the bridge itself.
+          if (!(cause instanceof Error)) toast.error('Could not open this canvas.');
+          else if (!('code' in cause)) toast.error(cause.message);
+          return;
+        }
+        const now = store.getState();
+        const movedOn =
+          opening !== latestOpening ||
+          now.activeAppSessionId !== state.activeAppSessionId ||
+          now.draftChat !== state.draftChat ||
+          now.mainView !== state.mainView;
+        if (movedOn) return;
+      }
+      if (found) {
+        dispatch({ type: 'SESSION_UPDATED', session: found });
+        showCanvasInChat(found.appSessionId, summary.canvasId);
+      } else {
+        startCanvasChat(summary.canvasId);
+      }
     },
-    [sessions, showCanvasInChat, startCanvasChat, store],
+    [dispatch, showCanvasInChat, startCanvasChat, store],
   );
 
   return { openCanvas, showCanvasInChat, startCanvasChat };

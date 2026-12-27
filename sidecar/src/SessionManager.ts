@@ -1975,6 +1975,13 @@ export class SessionManager {
       'session.compact': (cmd) => this.compactSession(cmd.appSessionId, cmd.customInstructions),
       'session.fork': (cmd) => this.forks.fork(cmd),
       'session.rename': (cmd) => this.renameSession(cmd.appSessionId, cmd.title),
+      'session.find': async (cmd) => {
+        await this.sessionFiles.whenBootReconciled();
+        const [session = null] = cmd.appSessionIds
+          .flatMap((id) => (this.isOwnedSession(id) ? [] : (this.sessionSummary(id) ?? [])))
+          .sort((left, right) => right.updatedAt - left.updatedAt);
+        this.emit({ type: 'session.found', requestId: cmd.requestId, session });
+      },
       'session.exportMarkdown': (cmd) => this.historyQueries.exportMarkdown(cmd),
       'settings.defaults': () => {
         this.emit({

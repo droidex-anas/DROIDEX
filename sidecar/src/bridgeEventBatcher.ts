@@ -14,6 +14,7 @@ const IMMEDIATE_EVENT_TYPES = new Set<ServerEvent['type']>([
   'session.closed',
   'sessions.cwdReanchored',
   'sessions.worktreeRemoved',
+  'session.found',
   'session.markdownExported',
   'session.steerWithdrawn',
   'child.updated',

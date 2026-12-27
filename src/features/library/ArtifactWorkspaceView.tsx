@@ -537,7 +537,7 @@ function DesignFullStage({
     if (canvases.status === 'listed') {
       const match = canvases.summaries.find((item) => item.canvasId === canvasId);
       if (match) {
-        openCanvas(match);
+        void openCanvas(match);
         return;
       }
     }
