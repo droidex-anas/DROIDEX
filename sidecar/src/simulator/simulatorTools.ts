@@ -200,7 +200,8 @@ export class SimulatorTools {
     if (this.host.permissions.mayUse(autonomy, mode, action, folder)) return undefined;
     // While the agent plans, and for what no folder answers for, a yes is for this one call.
     const forGood = mode === 'spec' ? null : folder;
-    const key = JSON.stringify([chat, forGood ?? [asks, input]]);
+    // A Stop takes back a yes that no call has used yet.
+    const key = JSON.stringify([chat, this.stops.get(chat), forGood ?? [asks, input]]);
     const answer = this.answers.get(key) ?? this.openCard(chat, key, question, forGood);
     const outcome = await Promise.race([
       answer,

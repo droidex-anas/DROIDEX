@@ -187,8 +187,9 @@ function createSimulators({
     void stopEngine(link);
     link.idle = setTimeout(() => {
       if (!isCurrent(link)) return;
-      if (link.run?.state === 'building') rest(link);
-      else shutDownOurs(link.device.udid);
+      const { udid } = link.device;
+      if (link.run?.state === 'building' || bootingAlone.has(udid)) rest(link);
+      else shutDownOurs(udid);
     }, UNUSED_MS).unref();
   }
 
@@ -633,9 +634,12 @@ function createSimulators({
   }
 
   /** A tap, or a drag when it goes `to` somewhere, from an element of the last read or a point. */
-  async function touch(appSessionId, gesture) {
+  async function touch(appSessionId, gesture, checkWanted) {
     const link = requireLink(appSessionId);
-    await use(link, (engine) => playTouch(engine, link, gesture));
+    await use(link, (engine) => {
+      checkWanted();
+      return playTouch(engine, link, gesture);
+    });
     void checkNotes(link);
   }
 

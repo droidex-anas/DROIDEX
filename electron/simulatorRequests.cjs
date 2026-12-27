@@ -43,10 +43,9 @@ function createSimulatorRequests({ simulators, builds }) {
     input: ({ appSessionId, steps, thenRead, checkWanted }) =>
       inTurn(appSessionId, thenRead, () => simulators().inputs(appSessionId, steps, checkWanted)),
     touch: ({ appSessionId, from, to, seconds, thenRead, checkWanted }) =>
-      inTurn(appSessionId, thenRead, async () => {
-        checkWanted();
-        await simulators().touch(appSessionId, { from, to, seconds });
-      }),
+      inTurn(appSessionId, thenRead, () =>
+        simulators().touch(appSessionId, { from, to, seconds }, checkWanted),
+      ),
     appearance: async ({ appSessionId, appearance }) => {
       await simulators().setAppearance(appSessionId, appearance);
     },
@@ -86,19 +85,13 @@ function createSimulatorRequests({ simulators, builds }) {
 
   // Two of an agent's calls at once would mix one's touch with the other's.
   function inTurn(appSessionId, thenRead, work) {
-    const attachment = simulators().attachment(appSessionId);
-    const isSame = () => simulators().attachment(appSessionId) === attachment;
+    const isSame = sameAttachment(appSessionId);
     const turn = (turns.get(appSessionId) ?? Promise.resolve())
       .then(() => {
         if (!isSame()) throw new Error('The chat has let go of that simulator since.');
         return work();
       })
-      .then(async () => {
-        if (!thenRead || !isSame()) return undefined;
-        const seen = await lookAtScreen(appSessionId, { isWanted: isSame });
-        // The chat may have taken another in the meantime, which this would be of.
-        return isSame() ? seen : undefined;
-      });
+      .then(() => (thenRead && isSame() ? lookAtScreen(appSessionId) : undefined));
     turns.set(
       appSessionId,
       turn.catch(() => {}),
@@ -111,15 +104,24 @@ function createSimulatorRequests({ simulators, builds }) {
     return { elements, app: await simulators().appInFront(appSessionId) };
   }
 
+  /** Tells whether the chat still has the simulator it has now. */
+  function sameAttachment(appSessionId) {
+    const attachment = simulators().attachment(appSessionId);
+    return () => simulators().attachment(appSessionId) === attachment;
+  }
+
   // What was asked before this is done, whether or not the screen can be read now.
-  async function lookAtScreen(appSessionId, { withPicture = false, isWanted = () => true } = {}) {
+  // The chat may take another simulator in the meantime, which nothing is told of.
+  async function lookAtScreen(appSessionId, { withPicture = false } = {}) {
+    const isSame = sameAttachment(appSessionId);
     const read = await readScreen(appSessionId).catch(() => undefined);
+    if (!isSame()) return undefined;
     // Words cost a model far less than a picture, which it can still ask for.
-    if ((!withPicture && read?.elements.length > 0) || !isWanted()) return read;
+    if (!withPicture && read?.elements.length > 0) return read;
     const picture = await simulators()
       .screenshot(appSessionId)
       .catch(() => undefined);
-    return { ...read, picture };
+    return isSame() ? { ...read, picture } : undefined;
   }
 
   async function withScreen(appSessionId, run) {
