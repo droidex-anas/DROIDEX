@@ -728,13 +728,15 @@ function requestKey(
 }
 
 /** Stores the user's message for Home. The user is present, so nothing held waits for it. */
-function queueUserMessage(draft: BotRecord, key: EffectKey, text: string, at: number): string {
-  const messageId = randomUUID();
+function queueUserMessage(
+  draft: BotRecord,
+  key: EffectKey,
+  { messageId, text, at }: BotRecord['home']['queued'][number],
+): void {
   draft.intents.push({ ...key, state: 'delivered', result: messageId });
   draft.home.queued.push({ messageId, text, at });
   addHomeMessage(draft, { kind: 'user', id: messageId, at, text, delivery: 'queued' });
   releaseHome(draft, 'all');
-  return messageId;
 }
 
 /** Makes `segment` Home, after one that ran on `previous`. Until a turn reaches it, it holds none of the conversation. */
@@ -1381,7 +1383,8 @@ export class BotService {
       if (findIntent(draft, key)) return;
       const { title } = findControllable(draft, id, revision);
       const at = Date.now();
-      queueUserMessage(draft, key, `About "${title}" (${id}): ${text}`, at);
+      const said = `About "${title}" (${id}): ${text}`;
+      queueUserMessage(draft, key, { messageId: requestId, text: said, at });
       showEvent(draft, { commitmentId: id, at, kind: 'message', text }, 'You sent a message.');
     });
     return seq;
@@ -1993,17 +1996,20 @@ export class BotService {
     });
   }
 
-  /** Stores a message of the user's once per request. A repeat names the first one and is not new. */
+  /**
+   * Stores a message of the user's once per request, under the request's id, by
+   * which the window that sent it knows it. A repeat names the first and is not new.
+   */
   async queueHomeMessage(
     text: string,
-    requestId: string = randomUUID(),
+    messageId: string = randomUUID(),
     task?: Omit<BotHandedTask, 'messageId' | 'brief'> & { brief: string | undefined },
   ): Promise<{ messageId: string; isNew: boolean }> {
-    const key = requestKey(requestId, 'send', text);
+    const key = requestKey(messageId, 'send', text);
     const { value } = await this.mutate((draft) => {
       const sent = findIntent(draft, key)?.result;
       if (typeof sent === 'string') return { messageId: sent, isNew: false };
-      const messageId = queueUserMessage(draft, key, text, Date.now());
+      queueUserMessage(draft, key, { messageId, text, at: Date.now() });
       if (task) {
         const { brief } = task;
         if (brief === undefined)
