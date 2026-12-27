@@ -65,12 +65,12 @@ export function taskTools(appSessionId: () => string, tasks: TaskSuggester) {
   ];
 }
 
-/** What Bot leaves shows in its own panel, and in the folder it names. */
+/** What Bot leaves shows in its own panel only. */
 export function botTaskTools(appSessionId: () => string, tasks: TaskSuggester) {
   return [
     sessionTool(
       'task_suggest',
-      'Leave the user a task they can start later, with a full brief, in the folder it is about. For work you saw but were not asked to do: a bug a child left alone, a follow-up a review recommends. What you were asked to do is an item, never a suggestion. It starts nothing by itself: the user may give it to you, or open a chat with it. The same title again replaces the brief.',
+      'Leave the user a task they can start later, with a full brief, in the folder it is about. For work you saw but were not asked to do: a bug a child left alone, a follow-up a review recommends. What you were asked to do is an item, never a suggestion. It starts nothing by itself: the user gives it to you from your panel when they want it done. Failing checks, open pull requests and failed automations show there by themselves. The same title again replaces the brief.',
       suggestInput.extend({ folder }),
       {
         caller: appSessionId,

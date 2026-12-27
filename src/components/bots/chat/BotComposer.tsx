@@ -3,23 +3,25 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, X } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
-import { dismissPrediction } from '../../../lib/commands';
+import { useBotTasks, useLookForBotTasks } from '../../../features/suggestions/useSuggestedTasks';
 import { markdownToPlainText } from '../../../lib/markdownText';
+import { workspaceName } from '../../../lib/workspaces';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
-import { usePromptPrediction } from '../../composer/usePromptPrediction';
+import { usePromptPredictions } from '../../composer/usePromptPredictions';
 import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import { Button } from '../../ui/Button';
 import { isTextEntry } from '../../ui/openingFocus';
 import { reactBot } from '../botReactions';
 import { nameOf } from '../botView';
-import { attempt, settle } from './act';
+import { attempt, handOver, settle } from './act';
 import { BOT_ID, cancelReply, read, setBotUi, useBotUi } from './botUi';
 import { CHAT_DRAFT, isBlank, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
 import { useHoldsPage } from './pageControl';
 import { MessageField } from './MessageField';
-import { suggestionsFor } from './suggestions';
+import { bubblesFor, type Bubble } from './suggestions';
+import { TASK_ICONS } from './taskIcons';
 import { excerpt, takesAnswer, writeMessage, type ThreadEntry } from './thread';
 import { useBotEscape } from './useBotEscape';
 
@@ -64,14 +66,11 @@ export function BotComposer({
   const asked = answering?.kind === 'decision';
   const drafting = !isBlank(draft);
   const { touch } = useViewportLayout();
-  // A touch keyboard has no Tab to take the guess with.
-  const prediction = usePromptPrediction(
-    ownChat ?? null,
-    { drafting, free: met && !answering && !snapshot.home.busy && !touch },
-    'botPredictions',
-  );
-  const offers = met && !drafting && !answering && !prediction;
-  const suggestions = offers ? suggestionsFor(snapshot, entries) : [];
+  const free = met && !answering;
+  const predictions = usePromptPredictions(ownChat ?? null, { drafting, free }, 'botPredictions');
+  useLookForBotTasks();
+  const { tasks } = useBotTasks();
+  const bubbles = free && !drafting ? bubblesFor(snapshot, entries, predictions, tasks) : [];
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
   // A touch screen raises its keyboard only for a tap, so there the field
@@ -108,16 +107,12 @@ export function BotComposer({
       {isHeld(snapshot) || holdsPage ? (
         <Held snapshot={snapshot} holdsPage={holdsPage} />
       ) : (
-        <Suggestions suggestions={suggestions} />
+        <Bubbles bubbles={bubbles} />
       )}
       <MessageField
         draftId={CHAT_DRAFT}
         label={`Message ${name}`}
         placeholder={asked ? 'Your answer' : `Message ${name}`}
-        prediction={prediction}
-        onDismissPrediction={() => {
-          if (ownChat) dismissPrediction(ownChat);
-        }}
         // An answer to a question is words alone.
         wordsAlone={asked}
         above={
@@ -141,14 +136,16 @@ export function BotComposer({
   );
 }
 
-function Suggestions({ suggestions }: { suggestions: string[] }) {
+/** What you might say next, sent with a press. */
+function Bubbles({ bubbles }: { bubbles: Bubble[] }) {
   const still = prefersReducedMotion();
   return (
     <div className="mb-2.5 flex min-h-control-sm flex-wrap justify-end gap-2">
       <AnimatePresence initial={false}>
-        {suggestions.map((suggestion, index) => (
+        {bubbles.map(({ text, task }, index) => (
           <motion.div
-            key={suggestion}
+            key={task ? `${task.workspace}:${task.key}` : text}
+            className="min-w-0 max-w-full"
             initial={still ? { opacity: 0 } : { opacity: 0, y: 6 }}
             animate={{
               opacity: 1,
@@ -160,11 +157,15 @@ function Suggestions({ suggestions }: { suggestions: string[] }) {
             <Button
               size="sm"
               shape="round"
-              onClick={() => {
-                void attempt(bot.sendHomeMessage(suggestion));
+              icon={task && TASK_ICONS[task.kind]}
+              title={task && `${workspaceName(task.workspace)} · ${task.why}`}
+              className="max-w-full"
+              onClick={(event) => {
+                if (event.detail > 1) return;
+                void (task ? handOver(task) : attempt(bot.sendHomeMessage(text)));
               }}
             >
-              {suggestion}
+              {text}
             </Button>
           </motion.div>
         ))}

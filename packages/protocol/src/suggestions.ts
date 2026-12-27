@@ -74,9 +74,32 @@ export interface SuggestedTaskSource {
   ts: number;
 }
 
-/** One in Bot's panel, which gathers them from every repository. */
-export interface BotSuggestedTask extends SuggestedTask {
+/** What one of Bot's tasks is about. A `brief` is one Bot wrote down itself. */
+export const BOT_TASK_KINDS = [
+  'branch',
+  'pullRequest',
+  'review',
+  'security',
+  'automation',
+  'watch',
+  'tidy',
+  'brief',
+] as const;
+
+export type BotTaskKind = (typeof BOT_TASK_KINDS)[number];
+
+/** Something Bot could take on, found on GitHub, on this Mac or by Bot. Not what a chat left open. */
+export interface BotSuggestedTask {
   workspace: string;
+  /** Unique only together with the workspace. */
+  key: string;
+  kind: BotTaskKind;
+  /** An order to Bot. */
+  title: string;
+  /** The fact behind it, in a line. */
+  why: string;
+  /** Something is broken or held up now. */
+  isUrgent: boolean;
 }
 
 /** A task the user does not want suggested again. */
@@ -109,7 +132,7 @@ export type SuggestionsCommand =
   | { type: 'suggestions.dismissPrediction'; appSessionId: string }
   /** A new chat screen shows this folder. Its tasks follow, and again each time they change. */
   | { type: 'suggestions.showTasks'; cwd: string }
-  /** The same for Bot's panel, from every repository at once. */
+  /** Bot's chat is open. Its tasks follow, and again as they change. Ask every few minutes to have it look again. */
   | { type: 'suggestions.showBotTasks' }
   | { type: 'suggestions.hideTask'; cwd: string; key: string }
   | { type: 'suggestions.restoreTask'; workspace: string; key: string }

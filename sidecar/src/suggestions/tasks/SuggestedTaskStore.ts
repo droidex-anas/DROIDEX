@@ -54,6 +54,17 @@ const MIGRATIONS = [
   ALTER TABLE chats_opened_with_brief ADD COLUMN title TEXT;
   ALTER TABLE chats_opened_with_brief ADD COLUMN prompt TEXT;
   `,
+  // Of the troubles found for Bot, the user passes on what is in them, not on the kind.
+  `
+  CREATE TABLE passed_on (
+    workspace TEXT NOT NULL,
+    key TEXT NOT NULL,
+    item TEXT NOT NULL,
+    title TEXT NOT NULL,
+    passed_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace, key, item)
+  );
+  `,
 ];
 
 type Brief = Pick<WrittenTask, 'title' | 'prompt'>;
@@ -226,8 +237,15 @@ export class SuggestedTaskStore {
       .run(workspace, key, JSON.stringify(terms), title, Date.now());
   }
 
+  /** Of what was found for Bot, only what the user passed on last. */
   restore(workspace: string, key: string): void {
     this.db.prepare('DELETE FROM hidden_tasks WHERE workspace = ? AND key = ?').run(workspace, key);
+    this.db
+      .prepare(
+        `DELETE FROM passed_on WHERE workspace = ?1 AND key = ?2 AND passed_at =
+         (SELECT max(passed_at) FROM passed_on WHERE workspace = ?1 AND key = ?2)`,
+      )
+      .run(workspace, key);
   }
 
   /** Whether the user hid this, in these words or close to them. */
@@ -240,9 +258,39 @@ export class SuggestedTaskStore {
       hidden.some(({ key, terms }) => key === task.key || sameTask(terms, task.terms));
   }
 
+  /** What the user passed on of one of the troubles found for Bot, such as each pull request. */
+  passedOn(workspace: string, key: string): Set<string> {
+    const rows = this.db
+      .prepare('SELECT item FROM passed_on WHERE workspace = ? AND key = ?')
+      .all(workspace, key);
+    return new Set(rows.map(({ item }) => String(item)));
+  }
+
+  passOn(workspace: string, { key, title }: Pick<HiddenTask, 'key' | 'title'>, items: string[]) {
+    const insert = this.db.prepare(
+      'INSERT OR REPLACE INTO passed_on (workspace, key, item, title, passed_at) VALUES (?, ?, ?, ?, ?)',
+    );
+    const now = Date.now();
+    for (const item of items) insert.run(workspace, key, item, title, now);
+  }
+
+  /** Forgets that the user passed on what is no longer in this trouble, so it may come up again. */
+  dropSettled(workspace: string, key: string, standing: readonly string[]): void {
+    const drop = this.db.prepare(
+      'DELETE FROM passed_on WHERE workspace = ? AND key = ? AND item = ?',
+    );
+    for (const item of this.passedOn(workspace, key))
+      if (!standing.includes(item)) drop.run(workspace, key, item);
+  }
+
   hiddenTasks(): HiddenTask[] {
     return this.db
-      .prepare('SELECT workspace, key, title FROM hidden_tasks ORDER BY hidden_at DESC')
+      .prepare(
+        `SELECT workspace, key, title, hidden_at FROM hidden_tasks
+         UNION ALL
+         SELECT workspace, key, title, max(passed_at) FROM passed_on GROUP BY workspace, key
+         ORDER BY hidden_at DESC`,
+      )
       .all()
       .map((row) => ({
         workspace: String(row.workspace),
@@ -252,7 +300,7 @@ export class SuggestedTaskStore {
   }
 
   forgetHidden(): void {
-    this.db.exec('DELETE FROM hidden_tasks');
+    this.db.exec('DELETE FROM hidden_tasks; DELETE FROM passed_on;');
   }
 
   close(): void {

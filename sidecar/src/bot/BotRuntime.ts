@@ -101,7 +101,7 @@ import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint, openWork } from './homeCheckpoint.js';
 import { briefOf, HomeReply, homePage } from './homeConversation.js';
 import { heldUntil } from './homeHolds.js';
-import { handedOver, homeReply } from './homeSuggestions.js';
+import { followedPullRequests, handedOver, homeReply } from './homeSuggestions.js';
 import {
   BotHomeSwitch,
   homeCommand,
@@ -213,7 +213,7 @@ export interface BotHomeHost {
   /** Keeps the computer from falling asleep on its own while it is on. */
   keepAwake?: (isOn: boolean) => void;
   /** The guess in Bot's composer and the tasks in its panel. */
-  suggestions?: Pick<Suggestions, 'botChanged' | 'tasks'>;
+  suggestions?: Pick<Suggestions, 'botChanged' | 'botTasks'>;
   deliver: (
     appSessionId: string,
     prompt: string,
@@ -690,7 +690,7 @@ export class BotRuntime {
    * about using an app from now on counts, once.
    */
   async send(text: string, requestId?: string, task?: SuggestedTaskRef): Promise<string> {
-    const tasks = this.host.suggestions?.tasks;
+    const tasks = this.host.suggestions?.botTasks;
     const found = task && tasks?.find(task.workspace, task.key);
     const handed = task && { ...task, brief: found && handedOver(task.workspace, found) };
     const { messageId, isNew } = await this.service.queueHomeMessage(text, requestId, handed);
@@ -706,7 +706,7 @@ export class BotRuntime {
   /** `bot.home.withdraw`: takes back a message no turn was given, and suggests the task it handed over again. */
   async withdraw(messageId: string): Promise<number> {
     const { seq, task } = await this.service.withdrawHomeMessage(messageId);
-    if (task) this.host.suggestions?.tasks.restore(task.workspace, task.key);
+    if (task) this.host.suggestions?.botTasks.restore(task.workspace, task.key);
     return seq;
   }
 
@@ -1093,6 +1093,7 @@ export class BotRuntime {
       this.watches.sync();
       this.userApprovals?.committed();
       this.host.suggestions?.botChanged(this.service.peek(homeReply));
+      this.host.suggestions?.botTasks.follows(this.service.peek(followedPullRequests));
       this.children.startDue(async (chat, reason) => {
         if (!this.stopped) await this.service.lineBroke(chat, reason);
       });

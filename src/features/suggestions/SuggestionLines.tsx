@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from 'react';
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { SuggestedTask } from '@droidex/protocol';
 import { Undo, X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
@@ -7,7 +7,6 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { hideSuggestedTask, restoreSuggestedTask } from '../../lib/commands';
-import { workspaceName } from '../../lib/workspaces';
 import { isStuck, taskPrompt, whyOpen } from './taskWords';
 import { useSuggestedTasks } from './useSuggestedTasks';
 
@@ -47,7 +46,15 @@ export function SuggestionLines({ cwd }: { cwd: string | null }) {
       <ul aria-label="Suggested" className="[container-type:inline-size]" {...still}>
         {cwd &&
           tasks.map((task) => (
-            <TaskLine key={task.key} cwd={cwd} task={task} onPick={pick(taskPrompt(task))} />
+            <TaskLine
+              key={task.key}
+              cwd={cwd}
+              task={task}
+              icon={<SuggestionMark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
+              why={whyOpen(task)}
+              isStuck={isStuck(task)}
+              onPick={pick(taskPrompt(task))}
+            />
           ))}
         {prompts.slice(0, LINES - tasks.length).map((prompt) => (
           <li key={prompt} className="group animate-fade-in">
@@ -79,22 +86,29 @@ function LineText({ children }: { children: string }) {
 const SHOWN_IN_USE =
   'opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100';
 
-/** One open task, and the way to hide it. */
+/** One suggested task, and the way to hide it. */
 export function TaskLine({
   cwd,
   task,
-  inPanel = false,
+  icon,
+  why,
+  isStuck = false,
+  isStacked = false,
   onPick,
 }: {
   cwd: string;
-  task: SuggestedTask;
-  /** In a narrow list of every repository's, so the repository and the reason go below the title. */
-  inPanel?: boolean;
+  /** Another object under the same key is the task suggested anew. */
+  task: Pick<SuggestedTask, 'key' | 'title'>;
+  icon?: ReactNode;
+  why: string;
+  isStuck?: boolean;
+  /** In a narrow list, so the reason goes below the title. */
+  isStacked?: boolean;
   onPick: (event: MouseEvent) => void;
 }) {
   // A hidden line keeps its place, so the next one never slides under the pointer.
   // It holds for this list only: one that brings the task back shows it again.
-  const [hidden, setHidden] = useState<SuggestedTask | null>(null);
+  const [hidden, setHidden] = useState<typeof task | null>(null);
   // Hiding and undoing each take their own button away. The keyboard goes on from
   // the next, and on a touch screen, where no pointer rests on the list, its
   // focus is what keeps the lines still.
@@ -111,7 +125,7 @@ export function TaskLine({
     return (
       <li className="relative">
         <Row
-          icon={null}
+          icon={icon && null}
           label={<span className="text-muted">Won’t be suggested again</span>}
           role="status"
         />
@@ -132,32 +146,30 @@ export function TaskLine({
   return (
     <li className="group relative animate-fade-in">
       <Row
-        icon={<SuggestionMark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
+        icon={icon}
         autoFocus={takesFocus}
         // A narrow list has no room for the reason beside the title.
-        title={`${task.title}. ${whyOpen(task)}`}
+        title={`${task.title}. ${why}`}
         label={
-          inPanel ? (
+          isStacked ? (
             <>
               <span className="block truncate">
                 <LineText>{task.title}</LineText>
               </span>
-              <span className="block truncate text-caption text-muted">
-                {workspaceName(cwd)} · {whyOpen(task)}
-              </span>
+              <span className="block truncate text-caption text-muted">{why}</span>
             </>
           ) : (
             <LineText>{task.title}</LineText>
           )
         }
         // The title keeps its room before the note does.
-        labelClassName={inPanel ? 'py-1.5' : 'grow-0 basis-auto'}
+        labelClassName={isStacked ? 'py-1.5' : 'grow-0 basis-auto'}
         trailing={
-          !inPanel && (
+          !isStacked && (
             <span
-              className={`min-w-0 flex-1 truncate text-right text-caption ${isStuck(task) ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
+              className={`min-w-0 flex-1 truncate text-right text-caption ${isStuck ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
             >
-              {whyOpen(task)}
+              {why}
             </span>
           )
         }
