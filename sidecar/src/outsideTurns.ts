@@ -24,6 +24,10 @@ function promptText(line = ''): string | undefined {
   return text && (JSON.parse(text) as string).trim();
 }
 
+function timeOf(line = ''): string | undefined {
+  return /"timestamp":"([^"]*)"/.exec(line)?.[1];
+}
+
 function storedPosition(
   transcript: string,
   modifiedAt: number,
@@ -43,7 +47,7 @@ function storedPosition(
   const sentAt = {
     ...NOTHING_COVERED,
     ...(before && (JSON.parse(before[0]) as NativePosition)),
-    turnEndedAt: Date.parse((JSON.parse(message) as { timestamp: string }).timestamp) - 1,
+    turnEndedAt: Date.parse(timeOf(message) ?? '') - 1,
   };
   return { ...NOTHING_COVERED, ...position, turnEndedAt, openPrompt: { text, sentAt } };
 }
@@ -68,7 +72,7 @@ export async function readOutsideTurns(
   if (openPrompt && promptText(lines[0]) === openPrompt.text) {
     // The first prompt since the chat's own was sent is that one. A later one was sent outside.
     const since = await buildImportedProviderTranscript(native, undefined, openPrompt.sentAt);
-    if (since.lines.length === read.lines.length) lines.shift();
+    if (timeOf(since.lines[1]) === timeOf(lines[0])) lines.shift();
   }
   if (!read.position || (lines.length === 0 && after.bytes > 0)) return undefined;
   return lines.length > 0
