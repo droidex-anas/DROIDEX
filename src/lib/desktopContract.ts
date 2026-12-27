@@ -28,6 +28,15 @@ import type {
   OutsideAgentHarness,
   OutsideAgentSummary,
   OutsideChatAccess,
+  SimulatorChoices,
+  SimulatorDevice,
+  SimulatorElement,
+  SimulatorInput,
+  SimulatorInUse,
+  SimulatorPicture,
+  SimulatorRun,
+  SimulatorState,
+  SimulatorSupport,
 } from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
@@ -248,6 +257,48 @@ export type TerminalEvent =
       kind: 'error';
       message: string;
     };
+
+/** One picture of a simulator's screen, whole or as a change to the ones before it. */
+export type SimulatorFrame =
+  /** The H.264 settings the frames after it need (an `avcC` box). */
+  { kind: 'config'; data: Uint8Array } | { kind: 'key' | 'delta' | 'jpeg'; data: Uint8Array };
+
+export interface SimulatorStream {
+  onFrame: (handler: (frame: SimulatorFrame) => void) => void;
+  /** Asks for JPEG pictures from here on, where this machine cannot decode the video. */
+  useJpeg: () => void;
+  close: () => void;
+}
+
+export interface SimulatorApi {
+  support: () => Promise<SimulatorSupport>;
+  /** Whether the folder holds an Xcode project, a few levels down at most. */
+  hasProject: (folder: string) => Promise<boolean>;
+  devices: () => Promise<(SimulatorDevice & { usedBy?: string })[]>;
+  choices: () => Promise<SimulatorChoices>;
+  add: (input: { typeId: string; runtimeId: string }) => Promise<SimulatorDevice>;
+  shutDown: (udid: string) => Promise<void>;
+  state: (appSessionId: string) => Promise<SimulatorState>;
+  onState: (handler: (state: SimulatorState) => void) => () => void;
+  attach: (
+    appSessionId: string,
+    udid: string,
+    options?: { takeOver?: boolean },
+  ) => Promise<SimulatorState | SimulatorInUse>;
+  detach: (appSessionId: string) => Promise<void>;
+  /** Whether the chat's pane is showing it, which is when a prompt takes its picture along. */
+  setShown: (appSessionId: string, shown: boolean) => void;
+  stream: (appSessionId: string) => SimulatorStream;
+  input: (appSessionId: string, event: SimulatorInput) => Promise<void>;
+  /** Restarts the simulator's touch service after Device Hub took it. Its open apps close. */
+  restoreInput: (appSessionId: string) => Promise<void>;
+  read: (appSessionId: string) => Promise<SimulatorElement[]>;
+  screenshot: (appSessionId: string) => Promise<SimulatorPicture>;
+  setAppearance: (appSessionId: string, appearance: 'light' | 'dark') => Promise<void>;
+  setTextSize: (appSessionId: string, size: string) => Promise<void>;
+  run: (appSessionId: string, input: { folder: string; scheme?: string }) => Promise<SimulatorRun>;
+  cancelRun: (appSessionId: string) => Promise<void>;
+}
 
 export interface TerminalDataChannel {
   postInput: (data: string) => void;
@@ -560,6 +611,8 @@ export interface DroidexApi {
   terminalHasChildren: (id: string) => Promise<boolean>;
   terminalList: (appSessionId: string) => Promise<TerminalSessionInfo[]>;
   terminalSubscribe: (id: string) => TerminalDataChannel;
+  /** iOS simulators. Absent in a paired browser. */
+  simulator?: SimulatorApi;
   /** macOS permissions. Absent in a paired browser and used only on a Mac. */
   macPermissions?: {
     /** What macOS allows right now, whatever the switches in System Settings show. */
