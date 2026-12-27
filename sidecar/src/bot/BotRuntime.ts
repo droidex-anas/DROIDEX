@@ -587,6 +587,8 @@ export class BotRuntime {
   private stopped = false;
   /** Ends the wait for a hand-over that may never come back. */
   private abandonHandOver?: () => void;
+  /** Ends the wait for a turn that may never end. */
+  private abandonTurn?: () => void;
   private readonly children: BotChildLauncher;
   private readonly decisions?: BotDecisions;
   private readonly userApprovals?: UserApprovals;
@@ -748,10 +750,15 @@ export class BotRuntime {
     await this.start();
     const { delivery } = this.service.readRecord();
     const arrived = delivery && (await this.whatArrived(delivery));
-    const replaced = await this.service.restartHome(requestId, newHomeSegment, arrived);
+    const replaced = await this.service.restartHome(
+      requestId,
+      newHomeSegment,
+      () => this.homeSwitch.canRestart(),
+      arrived,
+    );
     if (replaced !== undefined) {
       if (this.turn?.segment === replaced) this.turn = undefined;
-      this.turnEnded = Promise.resolve();
+      this.abandonTurn?.();
       this.steered = Promise.resolve();
       // What it had half said goes with it.
       this.reply.finish();
@@ -1670,7 +1677,12 @@ export class BotRuntime {
         this.refusals = 0;
         this.told.set(segment, told);
         // Hooked first, so the turn's end frees Home even if the receipt write fails.
-        this.turnEnded = receipt.settled
+        this.turnEnded = Promise.race([
+          receipt.settled,
+          new Promise<void>((resolve) => {
+            this.abandonTurn = resolve;
+          }),
+        ])
           .catch(() => undefined)
           .then(async () => {
             // One that quitting cuts short stays open in the store, for the next start to go on with.

@@ -195,12 +195,19 @@ export class BotHomeSwitch {
   private candidate?: string;
   /** The segment whose live settings may differ from the confirmed ones, until the change settles. */
   private unconfirmed?: string;
+  /** An in-place change waits for the running turn, and has reached no session yet. */
+  private waitsForTurn = false;
 
   constructor(
     private readonly service: BotService,
     private readonly host: BotHomeHost,
     private readonly turns: HomeTurns,
   ) {}
+
+  /** Whether Home may restart: a waiting change then applies to its fresh segment. */
+  canRestart(): boolean {
+    return this.waitsForTurn || !this.service.peek(({ home }) => homeChanging(home));
+  }
 
   isCandidate(appSessionId: string): boolean {
     return this.candidate === appSessionId;
@@ -443,12 +450,19 @@ export class BotHomeSwitch {
     { requestId, interrupt }: HomeRequest,
     settings: BotHomeSettings,
   ): Promise<void> {
-    await this.turns.handedOver();
-    const running = this.activeSegment();
-    if (interrupt && running !== undefined) await this.interruptTurn(running);
-    // What the old model is still writing belongs above the line that names the new one.
-    if (this.service.peek(({ home }) => home.settings?.modelId) !== settings.modelId)
-      await this.turns.ended();
+    this.waitsForTurn = true;
+    try {
+      await this.turns.handedOver();
+      const running = this.activeSegment();
+      if (interrupt && running !== undefined) await this.interruptTurn(running);
+      // What the old model is still writing belongs above the line that names the new one.
+      if (this.service.peek(({ home }) => home.settings?.modelId) !== settings.modelId)
+        await this.turns.ended();
+    } finally {
+      this.waitsForTurn = false;
+    }
+    // A restart allowed during the wait may still be saving the segment to change.
+    await this.service.idle();
     if (this.turns.isStopped()) throw new Error('Bot is shutting down.');
     await this.renewIfUnopenable();
     const segment = this.activeSegment();

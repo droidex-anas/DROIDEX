@@ -67,6 +67,23 @@ test('a model change, unlike a new effort, waits for the running turn, whose rep
   assert.deepEqual([line.previous?.modelId, line.settings.modelId], ['opus', 'haiku']);
 });
 
+test('a restart frees a model change that waits for a stuck turn, and the fresh Home runs on the new model', async (t) => {
+  const { service, runtime, turns, settings, calls, created, update, settled } = await home(t);
+  await runtime.send('Status?');
+  await until(() => turns.length === 1 && wasHeard(service));
+  await update({ modelId: 'haiku' });
+  await runtime.restart();
+  await settled();
+  const { home: after } = service.readRecord();
+  assert.equal(after.request?.fields.modelId?.state, 'applied');
+  assert.equal(after.settings?.modelId, 'haiku');
+  assert.deepEqual(settings, []);
+  assert.deepEqual(calls.stopped, [OLD_HOME]);
+  await until(() => turns.length === 2);
+  assert.deepEqual([turns[1]?.segment], created);
+  assert.equal(after.activeAppSessionId, created[0]);
+});
+
 test('a message sent during an in-place change waits for it, and a refused change keeps the old settings', async (t) => {
   const { service, runtime, host, turns, update, settled } = await home(t);
   let answer: (applied: boolean) => void = () => undefined;
@@ -79,6 +96,7 @@ test('a message sent during an in-place change waits for it, and a refused chang
   });
   await update({ modelId: 'haiku' });
   await until(() => change.mock.callCount() === 1);
+  await assert.rejects(runtime.restart(), /moving to other settings/);
   await runtime.send('Status?');
   // The queued message has had its chance to be claimed by the time a second commit lands.
   await service.updateProfile(0, { name: 'Scout' });

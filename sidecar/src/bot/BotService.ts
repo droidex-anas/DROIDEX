@@ -1934,13 +1934,14 @@ export class BotService {
   async restartHome(
     requestId: string,
     segmentOn: (login: BotLogin) => BotHomeSegment,
+    canRestart: () => boolean,
     arrived?: { deliveryId: string; outcome: HomeDeliveryOutcome },
   ): Promise<string | undefined> {
     const key = requestKey(requestId, 'restart');
     const { value } = await this.mutate((draft) => {
       if (findIntent(draft, key)) return undefined;
       const { home, delivery } = draft;
-      if (homeChanging(home))
+      if (!canRestart())
         throw new BotMutationError('refused', 'It is moving to other settings. Try again after.');
       draft.intents.push({ ...key, state: 'delivered' });
       if (delivery) {
