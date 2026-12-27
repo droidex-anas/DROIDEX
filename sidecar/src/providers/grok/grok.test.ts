@@ -104,7 +104,7 @@ test('Grok takes a model and an effort in the running session', async (t) => {
   const { provider, input, sent } = await grok(t);
   const session = await provider.create(input);
   t.after(() => session.close());
-  assert.equal(session.effortNeedsRestart, false);
+  assert.equal(session.effortNeedsRestart('high'), false);
   await session.setModel({ modelId: 'grok-4', reasoningEffort: 'high' });
   assert.deepEqual(
     (await sent('session/set_config_option')).map((params) => [params?.configId, params?.value]),

@@ -63,7 +63,7 @@ export async function harnessPermission(
     isSettled(call) &&
     acpAutonomyAllows(kind, autonomy) &&
     (autonomy === 'high' || autonomy === 'bypass' || !call.deletes);
-  const calledName = typeof call.target === 'object' ? call.target.name : undefined;
+  const called = typeof call.target === 'object' ? call.target : undefined;
   // The harness's own name tells apart tools the feed draws alike. The model can
   // write the title, so it is the last resort.
   const signedName = owned
@@ -75,7 +75,7 @@ export async function harnessPermission(
     options: withoutUnattended(request.options),
     kind,
     confirmationType: kind === 'spec' ? 'exit_spec_mode' : kind,
-    title: display?.title ?? calledName ?? title ?? call.name ?? 'Tool',
+    title: display?.title ?? owned?.toolName ?? called?.name ?? title ?? call.name ?? 'Tool',
     detail: plan ?? display?.detail ?? JSON.stringify(input ?? call.input ?? title ?? ''),
     ...(plan ? { plan } : {}),
     signature: isSettled(call)
@@ -83,8 +83,7 @@ export async function harnessPermission(
           provider,
           signedName,
           toolCall,
-          // The whole input keeps an MCP server's name apart from its tool's.
-          call.target && !owned && input != null ? [call.input, input] : input,
+          called && !owned && input != null ? [called.id, input] : input,
         )
       : undefined,
     ...(isJudged ? { mcpTools: [target] } : {}),
@@ -100,7 +99,8 @@ export async function harnessPermission(
 
 /** "Allow once" can also be offered as running with every approval off from then on. */
 function withoutUnattended(options: RequestPermissionRequest['options']) {
-  const unattended = /auto.?(?:pilot|approve|accept)|bypass|yolo|always|allow.?all/i;
+  // Antigravity's plain "allow Allow" is not an "allow all".
+  const unattended = /auto.?(?:pilot|approve|accept)|bypass|yolo|always|allow.?all(?!ow)/i;
   return options.filter(
     ({ kind, optionId, name }) => kind !== 'allow_once' || !unattended.test(`${optionId} ${name}`),
   );

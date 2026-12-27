@@ -73,6 +73,11 @@ export interface AcpRuntime {
   /** Where a tool call's `_meta` keeps the tool's own name. Null when it sends none. */
   toolNameMeta: readonly string[] | null;
   /**
+   * Where a model's `_meta` says whether the account can run it, and the value for
+   * yes. Null when it does not say, or lists only the models that can run.
+   */
+  modelAccessMeta: { key: string; usable: string } | null;
+  /**
    * The tool that calls every MCP tool for the model, and where its input names the
    * one it calls. `server` is null when `tool` already carries the server's name.
    */
@@ -566,6 +571,7 @@ export const HARNESSES = {
       // The same as launching with --allow-all, which turning allow_all off leaves in place.
       clearedEnv: ['COPILOT_ALLOW_ALL'],
       toolNameMeta: null,
+      modelAccessMeta: { key: 'copilotEnablement', usable: 'enabled' },
       mcpDispatcher: null,
       planRequest: null,
       hiddenCommands: [
@@ -643,6 +649,7 @@ export const HARNESSES = {
       commandMcpServers: true,
       clearedEnv: ['GROK_SANDBOX_AUTO_ALLOW_BASH', 'GROK_DEFAULT_PERMISSION_MODE'],
       toolNameMeta: ['x.ai/tool', 'name'],
+      modelAccessMeta: null,
       mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
       // Grok cancels the turn when a client does not know it.
       planRequest: '_x.ai/exit_plan_mode',
@@ -719,6 +726,7 @@ export const HARNESSES = {
       commandMcpServers: true,
       clearedEnv: [],
       toolNameMeta: null,
+      modelAccessMeta: null,
       mcpDispatcher: {
         name: 'call_mcp_tool',
         server: 'ServerName',

@@ -2350,13 +2350,18 @@ export class SessionManager {
   }
 
   /** What each provider can run right now, for callers that must validate a choice. */
+  /** What an agent may start a chat on, so without the models the account cannot run. */
   async providerCatalog(droidDefaultModelId?: string): Promise<ProviderStatus[]> {
-    return providerStatuses(
+    const statuses = providerStatuses(
       this.runtime.status().droidPath,
       await this.getModels(),
       droidDefaultModelId,
       (provider) => this.providerProbes.status(provider),
     );
+    return statuses.map((status) => ({
+      ...status,
+      models: status.models.filter((model) => !model.unavailableReason),
+    }));
   }
 
   /** Resolves once this harness's sign-in was checked, without waiting for startup discovery. */

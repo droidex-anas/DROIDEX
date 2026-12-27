@@ -320,7 +320,7 @@ export interface ProviderSession {
   // Present only on a provider that can hold a voice conversation.
   readonly voice?: ProviderVoice;
   /** Whether a new effort takes a fresh process, which the next turn then starts. */
-  readonly effortNeedsRestart?: boolean;
+  effortNeedsRestart?(effort: ReasoningEffort | null): boolean;
   // Present when the session's own connection can read the account's usage.
   readonly usage?: { read(signal: AbortSignal): Promise<UsageReading> };
   interrupt(): Promise<void>;

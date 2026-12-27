@@ -1,5 +1,8 @@
 import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 
+/** Shown for a model whose harness only says the account cannot run it. */
+export const NO_MODEL_ACCESS = 'Not available on your account';
+
 type ModelRecord = Record<string, unknown>;
 
 export function mergeModelCatalog(sdkModels: (ModelRecord | ModelInfo)[]): ModelInfo[] {
@@ -33,6 +36,10 @@ function fromSdkModel(model: ModelRecord | ModelInfo): ModelInfo {
     maxContextTokens: numberValue(raw.maxContextLimit) ?? numberValue(raw.maxContextTokens),
     supportedReasoningEfforts: reasoningArray(raw.supportedReasoningEfforts),
     defaultReasoningEffort: reasoningValue(raw.defaultReasoningEffort),
+    unavailableReason:
+      raw.disabled === true
+        ? (stringValue(raw.disabledReason) ?? NO_MODEL_ACCESS)
+        : stringValue(raw.unavailableReason),
   };
 }
 

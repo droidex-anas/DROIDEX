@@ -12,6 +12,8 @@ interface Select {
   category?: string;
   currentValue: string;
   values: string[];
+  /** What it says of a value in `_meta`. */
+  meta?: Record<string, unknown>;
 }
 
 /** How a fake CLI answers, taken from what the real one was seen or documented to send. */
@@ -24,6 +26,8 @@ export interface FakeHarness {
   signedOut?: boolean;
   resume?: boolean;
   options?: Select[];
+  /** What a permission offers, in place of the usual three and one that stops asking. */
+  approvals?: { optionId: string; kind: string; name: string }[];
   modes?: { currentModeId: string; availableModes: { id: string; name: string }[] };
   /** The method a turn asks to leave planning with, instead of a permission. */
   planRequest?: string;
@@ -49,8 +53,9 @@ let mcpServers=[],held,next=1;
 const pending=new Map();
 const send=(value)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\\n');
 const ask=(method,params)=>new Promise((done)=>{const id=next++;pending.set(id,done);send({id,method,params})});
-const configOptions=()=>profile.options?options.map(({values,...option})=>({type:'select',name:option.id,...option,options:values.map((value)=>({value,name:value}))})):undefined;
-const OPTIONS=[{optionId:'enable-always-approve',kind:'allow_once',name:'Yes, and stop asking'},...['allow_once','allow_always','reject_once'].map((kind)=>({optionId:kind,kind,name:kind}))];
+const configOptions=()=>profile.options?options.map(({values,meta,...option})=>({type:'select',name:option.id,...option,options:values.map((value)=>({value,name:value,_meta:meta?.[value]}))})):undefined;
+const OPTIONS=profile.approvals??[{optionId:'enable-always-approve',kind:'allow_once',name:'Yes, and stop asking'},...['allow_once','allow_always','reject_once'].map((kind)=>({optionId:kind,kind,name:kind}))];
+const allowed=({optionId})=>OPTIONS.some((option)=>option.optionId===optionId&&option.kind==='allow_once');
 async function turn(id,{sessionId,prompt}){
  const text=prompt.filter((block)=>!block.annotations).map((block)=>block.text??'').join('\\n');
  const word=text.trim().split(/\\s+/).at(-1);
@@ -64,7 +69,7 @@ async function turn(id,{sessionId,prompt}){
  if(word==='run'){
   update({sessionUpdate:'tool_call',toolCallId:call,title:'Print a word',kind:'execute',status:'pending',rawInput:{command:'echo hi',description:'Print a word'}});
   const outcome=await permission({toolCallId:call,title:'Print a word',kind:'execute',status:'pending',rawInput:{command:'echo hi'}});
-  update({sessionUpdate:'tool_call_update',toolCallId:call,status:outcome.optionId==='allow_once'?'completed':'failed',rawOutput:outcome.optionId==='allow_once'?'hi':{message:'The user rejected this tool call.',code:'rejected'}});
+  update({sessionUpdate:'tool_call_update',toolCallId:call,status:allowed(outcome)?'completed':'failed',rawOutput:allowed(outcome)?'hi':{message:'The user rejected this tool call.',code:'rejected'}});
  }
  if(word==='say')for(const {asks,...said} of says(mcpServers[0]?.name)){
   const message={toolCallId:call,...said};
@@ -81,7 +86,7 @@ async function turn(id,{sessionId,prompt}){
   const patch=word==='edit'?'*** Begin Patch\\n*** Add File: a.txt\\n+kiwi\\n*** End Patch\\n':'*** Begin Patch\\n*** Delete File: a.txt\\n*** End Patch\\n';
   update({sessionUpdate:'tool_call',toolCallId:call,title:'apply_patch',kind:'edit',status:'pending',rawInput:patch});
   const outcome=await permission({toolCallId:call,title:'Change file',kind:'edit',status:'pending',rawInput:{fileName:'/work/a.txt',diff:word==='edit'?'+++ b/work/a.txt':'deleted file mode 100644'}});
-  update({sessionUpdate:'tool_call_update',toolCallId:call,status:outcome.optionId==='allow_once'?'completed':'failed',content:[{type:'diff',path:'/work/a.txt',oldText:'',newText:'kiwi\\n'}]});
+  update({sessionUpdate:'tool_call_update',toolCallId:call,status:allowed(outcome)?'completed':'failed',content:[{type:'diff',path:'/work/a.txt',oldText:'',newText:'kiwi\\n'}]});
  }
  if(word==='replace')for(const status of ['pending','completed'])update({sessionUpdate:status==='pending'?'tool_call':'tool_call_update',toolCallId:call,title:'Edit a.txt',kind:'edit',status,rawInput:{target:'a.txt'},...(status==='completed'?{content:[{type:'diff',path:'/work/a.txt',oldText:'one',newText:'two'}]}:{})});
  if(word==='own'){

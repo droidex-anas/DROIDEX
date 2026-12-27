@@ -50,7 +50,7 @@ test('a new effort restarts Copilot on the same chat, with its approvals on agai
   const { provider, input, sent } = await copilot(t);
   const before = await provider.create({ ...input, reasoningEffort: 'low' });
   await collect(before.stream('hello'));
-  assert.equal(before.effortNeedsRestart, true);
+  assert.equal(before.effortNeedsRestart('xhigh'), true);
   await before.close();
   const after = await provider.resume(before.providerSessionId, {
     ...input,

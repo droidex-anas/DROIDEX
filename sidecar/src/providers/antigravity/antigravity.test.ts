@@ -10,8 +10,8 @@ import {
 import { AcpHarnessProvider } from '../acp/AcpHarnessProvider.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
 
-// What Antigravity CLI 1.6.4 answers, from Google's ACP docs and calls its users published.
-const published: FakeHarness = {
+// What Antigravity CLI 1.6.4 answers.
+const real: FakeHarness = {
   version: '1.6.4',
   resume: true,
   authMethods: [
@@ -33,9 +33,13 @@ const published: FakeHarness = {
     rawInput: { ServerName: alias, ToolName: tool, Arguments: { title: 'Next' } },
   }),
   repeatsCall: true,
+  approvals: [
+    { optionId: 'allow', kind: 'allow_once', name: 'Allow' },
+    { optionId: 'deny', kind: 'reject_once', name: 'Deny' },
+  ],
 };
 
-async function antigravity(t: TestContext, profile: FakeHarness = published) {
+async function antigravity(t: TestContext, profile: FakeHarness = real) {
   const fake = await fakeHarness(t, HARNESSES.antigravity, profile);
   const provider = new AcpHarnessProvider('antigravity', HARNESSES.antigravity);
   const asked: ProviderApprovalRequest[] = [];
@@ -117,6 +121,32 @@ test('an MCP call is asked about for what it is, however the messages about it s
       undefined,
       false,
     ],
+    // Its input can come before the name that says how to read it.
+    [
+      (alias) => [
+        {
+          title: 'Call',
+          rawInput: { ServerName: alias, ToolName: 'session_start', Arguments: { title: 'a' } },
+        },
+        { name: 'call_mcp_tool' },
+        { asks: true },
+      ],
+      owned,
+      true,
+    ],
+    // Half a name is not the arguments of the tool named before.
+    [
+      () => [
+        {
+          name: 'call_mcp_tool',
+          title: 'Call',
+          rawInput: { ServerName: 'a', ToolName: 'preview', Arguments: {} },
+        },
+        { asks: true, rawInput: { ToolName: 'publish', Arguments: {} } },
+      ],
+      undefined,
+      false,
+    ],
     // Arguments that look like another call do not turn it into that one.
     [
       (alias) => [
@@ -136,7 +166,7 @@ test('an MCP call is asked about for what it is, however the messages about it s
     ],
   ];
   for (const [says, mcpTools, canAlwaysAllow] of cases) {
-    const { provider, input, asked } = await antigravity(t, { ...published, says });
+    const { provider, input, asked } = await antigravity(t, { ...real, says });
     const session = await provider.create({ ...input, autonomy: 'bypass' });
     t.after(() => session.close());
     await collect(session.stream('say'));
@@ -146,4 +176,30 @@ test('an MCP call is asked about for what it is, however the messages about it s
       assert.equal(request.request.canAlwaysAllow, canAlwaysAllow);
     }
   }
+});
+
+test('"always" for one MCP tool does not cover another given the same', async (t) => {
+  const signatures = [];
+  for (const ToolName of ['preview', 'publish']) {
+    const says: FakeHarness['says'] = () => [
+      { name: 'call_mcp_tool', title: 'Call', rawInput: { ServerName: 'a', ToolName } },
+      { asks: true, rawInput: { id: 1 } },
+    ];
+    const { provider, input, asked } = await antigravity(t, { ...real, says });
+    const session = await provider.create(input);
+    t.after(() => session.close());
+    await collect(session.stream('say'));
+    signatures.push(asked[0]?.signature);
+  }
+  assert.ok(signatures[0] && signatures[1]);
+  assert.notEqual(signatures[0], signatures[1]);
+});
+
+test('approving a command runs it, though its option reads like one that allows all', async (t) => {
+  const { provider, input } = await antigravity(t);
+  const session = await provider.create(input);
+  t.after(() => session.close());
+  const events = await collect(session.stream('run'));
+  const result = events.find(({ transcript }) => transcript?.kind === 'tool_result')?.transcript;
+  assert.equal(result?.text, 'hi');
 });

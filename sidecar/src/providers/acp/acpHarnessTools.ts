@@ -29,6 +29,8 @@ type McpDispatcher = NonNullable<AcpRuntime['mcpDispatcher']>;
 
 interface McpTarget {
   name: string;
+  /** Keeps the server's name apart from the tool's, which `name` runs together. */
+  id: string;
   /** Absent while the harness has not said it. No arguments are an empty object. */
   input?: unknown;
 }
@@ -65,7 +67,8 @@ export function harnessCall(
   const content = tool.content ?? before?.content;
   const target =
     mcpDispatcher && name === mcpDispatcher.name
-      ? dispatchTarget(tool.rawInput, before?.target, mcpDispatcher)
+      ? // Its input can come before the name that says how to read it.
+        dispatchTarget(before?.target ? tool.rawInput : input, before?.target, mcpDispatcher)
       : undefined;
   const calledName = typeof target === 'object' ? target.name : name;
   const saidKind = tool.kind ?? before?.kind;
@@ -87,7 +90,7 @@ export function harnessCall(
     deletes: before?.deletes === true || deletesFiles(kind, input),
     change:
       kind === 'edit' && typeof input !== 'string'
-        ? (editedFile(tool.content) ?? before?.change)
+        ? editedFile(tool.content, before?.change)
         : undefined,
   };
 }
@@ -107,12 +110,13 @@ function dispatchTarget(
     .filter((key) => key !== null)
     .map((key) => call?.[key]);
   const isNamed = parts.every((part) => typeof part === 'string' && part);
+  const id = JSON.stringify(parts);
   if (typeof before !== 'object')
-    return isNamed ? { name: parts.join('__'), input: call?.[dispatcher.input] } : 'unsaid';
+    return isNamed ? { name: parts.join('__'), id, input: call?.[dispatcher.input] } : 'unsaid';
   // Once it has named the tool, it can send that tool's own arguments alone.
-  if (!isNamed) return { name: before.name, input };
-  if (parts.join('__') !== before.name) return 'contradicted';
-  return { name: before.name, input: call?.[dispatcher.input] ?? before.input };
+  if (parts.every((part) => part === undefined)) return { ...before, input };
+  if (id !== before.id) return 'contradicted';
+  return { ...before, input: call?.[dispatcher.input] ?? before.input };
 }
 
 /** Whether the harness has said all of what the call would do. */
@@ -148,10 +152,15 @@ export function harnessToolName(call: HarnessCall): string | undefined {
   return (call.kind ? KIND_NAMES[call.kind] : undefined) ?? name;
 }
 
-function editedFile(content: ToolCallUpdate['content']): Record<string, string> | undefined {
+/** The single file an edit changed. A message that shows no diff leaves the earlier one. */
+function editedFile(
+  content: ToolCallUpdate['content'],
+  before: HarnessCall['change'],
+): HarnessCall['change'] {
   const diffs = (content ?? []).filter((item) => item.type === 'diff');
   const [diff] = diffs;
-  if (diffs.length !== 1) return undefined;
+  if (diffs.length === 0) return before;
+  if (diffs.length > 1) return undefined;
   return { file_path: diff.path, old_string: diff.oldText ?? '', new_string: diff.newText };
 }
 

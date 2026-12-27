@@ -1,5 +1,9 @@
-import type { SessionConfigOption } from '@agentclientprotocol/sdk/unstable';
-import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
+import type {
+  SessionConfigOption,
+  SessionConfigSelectOption,
+} from '@agentclientprotocol/sdk/unstable';
+import type { AcpRuntime, ModelInfo, ReasoningEffort } from '@droidex/protocol';
+import { NO_MODEL_ACCESS } from '../../modelCatalog.js';
 
 const ACP_EFFORT_ORDER: readonly ReasoningEffort[] = [
   'off',
@@ -27,7 +31,7 @@ interface AcpModelCatalog {
 /** One row per value: Copilot lists its "Auto" model twice. */
 export function selectOptions(
   option: SessionConfigOption | undefined,
-): { value: string; name: string }[] {
+): SessionConfigSelectOption[] {
   if (option?.type !== 'select') return [];
   const entries = option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
   return entries.filter(
@@ -77,6 +81,7 @@ export function effortMetadata(
 export function configModelCatalog(
   model: SessionConfigOption | undefined,
   efforts: ReadonlyMap<string, AcpEffortMetadata>,
+  access: AcpRuntime['modelAccessMeta'] = null,
 ): AcpModelCatalog {
   if (model?.type !== 'select') return { models: [] };
   const models = selectOptions(model).map((option) => {
@@ -91,6 +96,8 @@ export function configModelCatalog(
     if (effort && effort.supportedReasoningEfforts.length > 0)
       row.supportedReasoningEfforts = effort.supportedReasoningEfforts;
     if (effort?.defaultReasoningEffort) row.defaultReasoningEffort = effort.defaultReasoningEffort;
+    const said = access && option._meta?.[access.key];
+    if (said != null && said !== access?.usable) row.unavailableReason = NO_MODEL_ACCESS;
     return row;
   });
   return {

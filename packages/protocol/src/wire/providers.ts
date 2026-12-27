@@ -51,6 +51,7 @@ export const modelInfoSchema = z.object({
   supportsUltracode: z.boolean().optional(),
   costTier: nonEmptyStr.optional(),
   costSummary: nonEmptyStr.optional(),
+  unavailableReason: nonEmptyStr.optional(),
 });
 
 export const skillInfoSchema = z.object({

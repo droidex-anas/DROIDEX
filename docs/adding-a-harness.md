@@ -53,6 +53,7 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 | `commandMcpServers` | It runs MCP servers given as commands. |
 | `clearedEnv` | A variable in the user's environment turns the CLI's approvals off. |
 | `toolNameMeta` | A tool's real name is only in `_meta`. |
+| `modelAccessMeta` | It lists models the account cannot run, and says so in `_meta`. |
 | `mcpDispatcher` | The model calls MCP tools through one tool of the CLI's. |
 | `planRequest` | The CLI asks to leave planning with a request of its own. |
 | `hiddenCommands` | A slash command changes approvals or mode. |

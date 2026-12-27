@@ -69,7 +69,7 @@ export default function ModelPicker({
         // only confirms its text, and a highlight the search hid is not chosen.
         const onButton = e.target instanceof Element && e.target.closest('button') !== null;
         const highlighted = models.find((model) => model.id === selectedModelId);
-        if (onButton || e.isComposing || !highlighted) return;
+        if (onButton || e.isComposing || !highlighted || highlighted.unavailableReason) return;
         e.preventDefault();
         onSelectModel(highlighted.id);
         return;

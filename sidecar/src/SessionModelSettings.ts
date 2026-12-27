@@ -56,9 +56,9 @@ interface MutationQueue {
 
 function needsRestartForEffort(live: LiveSession, { reasoningEffort }: ProviderModelSettings) {
   return (
-    live.session.effortNeedsRestart === true &&
     reasoningEffort !== undefined &&
-    (reasoningEffort ?? undefined) !== live.summary.reasoningEffort
+    (reasoningEffort ?? undefined) !== live.summary.reasoningEffort &&
+    live.session.effortNeedsRestart?.(reasoningEffort) === true
   );
 }
 

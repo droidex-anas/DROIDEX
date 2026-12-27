@@ -27,6 +27,7 @@ const runtime: AcpRuntime = {
   commandMcpServers: false,
   clearedEnv: ['ACME_ALLOW_ALL'],
   toolNameMeta: ['acme/tool', 'name'],
+  modelAccessMeta: { key: 'acme/access', usable: 'yes' },
   mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
   planRequest: '_acme/exit_plan',
   hiddenCommands: ['yolo'],
@@ -272,7 +273,7 @@ test('stopping cancels the turn and the session takes the next one', async (t) =
 test('an effort fixed at launch needs a new process, which loads the same chat', async (t) => {
   const { open, provider, input, sent } = await setup(t);
   const first = await open({ reasoningEffort: 'low' });
-  assert.equal(first.effortNeedsRestart, true);
+  assert.equal(first.effortNeedsRestart(null), true);
   const { providerSessionId } = first;
   await first.close();
   const second = await provider.resume(providerSessionId, input({ reasoningEffort: 'high' }));
@@ -290,7 +291,9 @@ test('an effort fixed at launch needs a new process, which loads the same chat',
 test('an effort the harness offers as an option changes in the running session', async (t) => {
   const { open, sent } = await setup(t, { options: [MODEL, EFFORT, MODE, ALLOW_ALL] });
   const session = await open();
-  assert.equal(session.effortNeedsRestart, false);
+  assert.equal(session.effortNeedsRestart(null), false);
+  assert.equal(session.effortNeedsRestart('high'), false);
+  assert.equal(session.effortNeedsRestart('max'), true, 'the option does not have it');
   await session.setModel({ modelId: 'large', reasoningEffort: 'high' });
   const changes = (await sent('session/set_config_option')).map((params) => [
     params?.configId,
@@ -382,7 +385,11 @@ test('a mode the harness has no option for is set the older way', async (t) => {
 });
 
 test('the probe reads models and efforts, and leaves the harness as it found it', async (t) => {
-  const { provider, sent } = await setup(t, { options: [MODEL, EFFORT, MODE, ALLOW_ALL] });
+  const model = {
+    ...MODEL,
+    meta: { small: { 'acme/access': 'yes' }, large: { 'acme/access': 'no' } },
+  };
+  const { provider, sent } = await setup(t, { options: [model, EFFORT, MODE, ALLOW_ALL] });
   const status = await provider.probe(AbortSignal.timeout(10_000));
   assert.equal(status.readiness, 'ready');
   assert.equal(status.version, '9.0.0');
@@ -393,6 +400,10 @@ test('the probe reads models and efforts, and leaves the harness as it found it'
       ['small', ['low', 'high']],
       ['large', ['low', 'high']],
     ],
+  );
+  assert.deepEqual(
+    status.models.map(({ unavailableReason }) => unavailableReason),
+    [undefined, 'Not available on your account'],
   );
   assert.deepEqual(
     (await sent('session/set_config_option')).slice(-2).map((params) => params?.value),

@@ -9,9 +9,10 @@ import type {
   SessionNotification,
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable';
-import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import type { Autonomy, ReasoningEffort, SessionInteractionMode } from '@droidex/protocol';
 import type { NormalizedEvent } from '../../normalize.js';
 import { mcpElicitation } from '../mcpElicitation.js';
+import { selectValues } from './acpModels.js';
 import {
   acceptHarness,
   createHarnessClient,
@@ -123,8 +124,10 @@ export class AcpHarnessSession extends AcpSession {
   }
 
   /** The effort is fixed at launch when the harness offers no option to change it. */
-  get effortNeedsRestart(): boolean {
-    return this.harness.runtime.launchEffort !== null && !this.optionFor('effort');
+  effortNeedsRestart(effort: ReasoningEffort | null): boolean {
+    if (this.harness.runtime.launchEffort === null) return false;
+    const option = this.optionFor('effort');
+    return !option || (effort !== null && !selectValues(option).includes(effort));
   }
 
   setAutonomy(autonomy: Autonomy): Promise<void> {

@@ -39,12 +39,16 @@ export function stepModel(
   current: string | undefined,
   down: boolean,
 ): string | undefined {
-  if (models.length === 0) return undefined;
-  const last = models.length - 1;
   const index = models.findIndex((model) => model.id === current);
-  if (index === -1) return models[down ? 0 : last].id;
-  const next = Math.min(last, Math.max(0, index + (down ? 1 : -1)));
-  return next === index ? undefined : models[next].id;
+  const isAhead = (_: ModelInfo, at: number) => index === -1 || (down ? at > index : at < index);
+  const ahead = models.filter(isAhead).filter((model) => !model.unavailableReason);
+  return ahead.at(down ? 0 : -1)?.id;
+}
+
+/** How a model's row looks and answers the pointer. */
+export function modelRowState({ unavailableReason }: ModelInfo, selected: boolean): string {
+  if (unavailableReason) return 'relative cursor-not-allowed opacity-40';
+  return selected ? 'relative cursor-default' : `cursor-pointer ${rowFill(false)}`;
 }
 
 type Pick = (modelId: string, effort?: ReasoningEffort) => void;
@@ -113,10 +117,10 @@ const ModelRow = memo(function ModelRow({
   pick: Pick;
   provider: ProviderKind;
 }) {
-  const { id, displayName: label, costTier, costSummary } = model;
+  const { id, displayName: label, costTier, costSummary, unavailableReason } = model;
   // A model whose harness offers no effort for it gets no stepper, the way the
   // composer badge and the context panel already drop the pill for it.
-  const offersReasoning = offersReasoningEffort(model);
+  const offersReasoning = !unavailableReason && offersReasoningEffort(model);
   const efforts = effortsFor(model, reasoning);
   // A chat with no effort of its own runs at its model's default.
   const shown = selected
@@ -151,6 +155,7 @@ const ModelRow = memo(function ModelRow({
       role="option"
       tabIndex={selected ? 0 : -1}
       aria-selected={selected}
+      aria-disabled={unavailableReason !== undefined}
       // A click must not focus the row: the popover steps effort from a window
       // keydown, and the first arrow after a focusing click would otherwise
       // draw the browser's focus ring on the row.
@@ -158,17 +163,15 @@ const ModelRow = memo(function ModelRow({
         e.preventDefault();
       }}
       onClick={() => {
-        pick(id);
+        if (!unavailableReason) pick(id);
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
-        pick(id);
+        if (!unavailableReason) pick(id);
       }}
-      title={label}
-      className={`flex items-center gap-2.5 h-control-md rounded-md px-2 select-none focus-visible:-outline-offset-2 ${
-        selected ? 'relative cursor-default' : `cursor-pointer ${rowFill(false)}`
-      }`}
+      title={unavailableReason ?? label}
+      className={`flex items-center gap-2.5 h-control-md rounded-md px-2 select-none focus-visible:-outline-offset-2 ${modelRowState(model, selected)}`}
     >
       <span
         className={`w-4 h-4 shrink-0 flex items-center justify-center ${selected ? '' : 'opacity-70'}`}
