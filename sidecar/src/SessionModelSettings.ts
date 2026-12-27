@@ -179,10 +179,12 @@ export class SessionModelSettings {
         // new model now. An id at 200K runs there whatever window it was launched with.
         else if (selected.modelId !== undefined && next.contextWindowTokens === 200_000)
           await live.session.setModel({ ...runtimeSettings, contextWindowTokens: 200_000 });
+        // The model it runs now can be one whose effort is fixed at launch.
+        const needsRestart = restart || (live && needsRestartForEffort(live, selected));
         if (!isCurrent()) return false;
         await this.persistAccepted(summary, live, selection);
         if (!isCurrent()) return false;
-        if (restart) live.restartBeforeNextTurn = true;
+        if (live && needsRestart) live.restartBeforeNextTurn = true;
         // Only a model change earns a row; a new effort shows on the chip.
         if (change) await this.d.onPrimaryModelChanged(next, change);
         if (!isCurrent()) return false;
@@ -240,7 +242,10 @@ export class SessionModelSettings {
           const resolved = await this.runtimeSettings(live.summary, pending);
           if (!isCurrent()) return false;
           if (needsRestartForEffort(live, pending)) live.restartBeforeNextTurn = true;
-          if (!live.restartBeforeNextTurn) await live.session.setModel(resolved);
+          if (!live.restartBeforeNextTurn) {
+            await live.session.setModel(resolved);
+            if (needsRestartForEffort(live, pending)) live.restartBeforeNextTurn = true;
+          }
           if (!isCurrent()) return false;
           const { provider } = live.summary;
           const patch = this.summaryPatch(

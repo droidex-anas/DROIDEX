@@ -1,16 +1,14 @@
 import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
-  ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { permissionTarget } from '../../automations/permissionPolicy.js';
 import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue, trimmedString } from '../../values.js';
 import type { ProviderInteractions } from '../interactions.js';
-import { acpToolName } from './acpEvents.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
-import { deletesFiles, type HarnessCall } from './acpHarnessTools.js';
+import { callInput, harnessToolName, isSettled, type HarnessCall } from './acpHarnessTools.js';
 import {
   ACP_CANCELLED_PERMISSION,
   acpAutonomyAllows,
@@ -25,9 +23,7 @@ interface HarnessPermissionContext {
   appSessionId: string;
   autonomy: Autonomy;
   interactionMode: SessionInteractionMode;
-  /** The call the request is about, as the harness announced it. */
-  announced: ToolCallUpdate | undefined;
-  /** The same call in the harness's own words. */
+  /** All the harness has said of the call, this request included. */
   call: HarnessCall;
   interactions: ProviderInteractions;
   signal: AbortSignal;
@@ -37,47 +33,61 @@ export async function harnessPermission(
   request: RequestPermissionRequest,
   context: HarnessPermissionContext,
 ): Promise<RequestPermissionResponse> {
-  const { provider, autonomy, interactionMode, announced, call, interactions, signal } = context;
+  const { provider, autonomy, interactionMode, call, interactions, signal } = context;
   if (signal.aborted || !interactions.isActive()) return ACP_CANCELLED_PERMISSION;
-  const toolCall = withAnnounced(request.toolCall, announced);
-  const kind = acpPermissionKind(toolCall.kind);
+  const kind = acpPermissionKind(call.kind);
   if (interactionMode === 'spec' && (kind === 'edit' || kind === 'exec'))
     return rejectAcpPermission(request.options);
-  const owned = kind === 'other' ? call.owned : undefined;
-  const input = toolCall.rawInput;
+  const input = callInput(call) ?? call.change;
+  const { title, content, locations, owned } = call;
+  const toolCall = {
+    ...request.toolCall,
+    kind: call.kind,
+    title,
+    content,
+    locations,
+    rawInput: input,
+  };
   const args = objectValue(input);
   const display =
     owned && args
       ? sessionsToolDisplay(owned.serverName, owned.toolName, args, interactions.sessionFolder?.())
       : undefined;
-  const plan = kind === 'spec' ? planText(toolCall) : undefined;
+  const target = owned && permissionTarget(owned, input);
+  // The app's policy reads these arguments, so it only decides on ones the harness gave.
+  const isJudged = target && (!('input' in target) || input !== undefined);
+  const plan = kind === 'spec' ? planText(call) : undefined;
   // DROIDEX's own tools stay with the app's policy, which still asks about some.
-  // Nor does a call go ahead unasked before the harness has said which tool it is for.
-  const isKnown = !call.dispatch || call.dispatch.target !== undefined;
   const allowed =
     !owned &&
-    isKnown &&
+    isSettled(call) &&
     acpAutonomyAllows(kind, autonomy) &&
-    (autonomy === 'high' || autonomy === 'bypass' || !deletesFiles(toolCall));
+    (autonomy === 'high' || autonomy === 'bypass' || !call.deletes);
+  const calledName = typeof call.target === 'object' ? call.target.name : undefined;
+  // The harness's own name tells apart tools the feed draws alike. The model can
+  // write the title, so it is the last resort.
+  const signedName = owned
+    ? `${owned.serverName}__${owned.toolName}`
+    : (call.name ?? harnessToolName(call) ?? title ?? 'Tool');
   const answer = await resolveAcpPermissionApproval({
     appSessionId: context.appSessionId,
     toolCall,
     options: withoutUnattended(request.options),
     kind,
     confirmationType: kind === 'spec' ? 'exit_spec_mode' : kind,
-    title: display?.title ?? acpToolName(toolCall),
-    detail: plan ?? display?.detail ?? JSON.stringify(input ?? toolCall.title ?? ''),
+    title: display?.title ?? calledName ?? title ?? call.name ?? 'Tool',
+    detail: plan ?? display?.detail ?? JSON.stringify(input ?? call.input ?? title ?? ''),
     ...(plan ? { plan } : {}),
-    // Its own words tell apart tools the feed draws alike, and an MCP server from its tool.
-    signature: owned
-      ? acpPermissionSignature(provider, `${owned.serverName}__${owned.toolName}`, toolCall)
-      : acpPermissionSignature(
+    signature: isSettled(call)
+      ? acpPermissionSignature(
           provider,
-          call.name ?? acpToolName(toolCall),
+          signedName,
           toolCall,
-          input == null ? undefined : [call.input, input],
-        ),
-    ...(owned ? { mcpTools: [permissionTarget(owned, input)] } : {}),
+          // The whole input keeps an MCP server's name apart from its tool's.
+          call.target && !owned && input != null ? [call.input, input] : input,
+        )
+      : undefined,
+    ...(isJudged ? { mcpTools: [target] } : {}),
     autoApprove: allowed && !interactions.requiresApprovalReview?.(kind, toolCall),
     asksEveryTime: true,
     interactions,
@@ -88,18 +98,6 @@ export async function harnessPermission(
   return declined && interactions.isActive() ? rejectAcpPermission(request.options) : answer;
 }
 
-/** The request often leaves out what the call it is about already said. */
-function withAnnounced(asked: ToolCallUpdate, announced: ToolCallUpdate = asked): ToolCallUpdate {
-  return {
-    ...asked,
-    kind: asked.kind ?? announced.kind,
-    title: asked.title ?? announced.title,
-    rawInput: asked.rawInput ?? announced.rawInput,
-    content: asked.content ?? announced.content,
-    locations: asked.locations ?? announced.locations,
-  };
-}
-
 /** "Allow once" can also be offered as running with every approval off from then on. */
 function withoutUnattended(options: RequestPermissionRequest['options']) {
   const unattended = /auto.?(?:pilot|approve|accept)|bypass|yolo|always|allow.?all/i;
@@ -108,9 +106,9 @@ function withoutUnattended(options: RequestPermissionRequest['options']) {
   );
 }
 
-function planText({ rawInput, content }: ToolCallUpdate): string | undefined {
+function planText({ input, content }: HarnessCall): string | undefined {
   const text = (content ?? []).flatMap((item) =>
     item.type === 'content' && item.content.type === 'text' ? [item.content.text] : [],
   );
-  return trimmedString(objectValue(rawInput)?.plan) ?? trimmedString(text.join('\n'));
+  return trimmedString(objectValue(input)?.plan) ?? trimmedString(text.join('\n'));
 }

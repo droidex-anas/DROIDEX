@@ -30,9 +30,9 @@ export interface FakeHarness {
   /** How a DROIDEX tool call is titled or named, from its server's alias and its tool. */
   ownTool?: (alias: string, tool: string) => Record<string, unknown>;
   /** Whether a permission for that call repeats it whole, instead of only pointing at it. */
-  repeatsCall?: boolean | 'kind';
-  /** The call is announced by name alone. Its arguments and its status follow, each on its own. */
-  announcesInParts?: 'all' | 'withoutArguments';
+  repeatsCall?: boolean;
+  /** What a 'say' turn sends of its calls, word for word. One with `asks` is a permission. */
+  says?: (alias: string) => ({ asks?: true } & Record<string, unknown>)[];
 }
 
 // The prompt's first word picks what a turn does; every message it gets is logged.
@@ -66,10 +66,10 @@ async function turn(id,{sessionId,prompt}){
   const outcome=await permission({toolCallId:call,title:'Print a word',kind:'execute',status:'pending',rawInput:{command:'echo hi'}});
   update({sessionUpdate:'tool_call_update',toolCallId:call,status:outcome.optionId==='allow_once'?'completed':'failed',rawOutput:outcome.optionId==='allow_once'?'hi':{message:'The user rejected this tool call.',code:'rejected'}});
  }
- if(word==='same')for(const name of ['deploy','destroy']){
-  update({sessionUpdate:'tool_call',toolCallId:call+name,title:'Run it',name,kind:'execute',rawInput:{target:'a'}});
-  await permission({toolCallId:call+name});
-  update({sessionUpdate:'tool_call_update',toolCallId:call+name,status:'completed'});
+ if(word==='say')for(const {asks,...said} of says(mcpServers[0]?.name)){
+  const message={toolCallId:call,...said};
+  if(asks)await permission(message);
+  else update({sessionUpdate:message.title?'tool_call':'tool_call_update',...message});
  }
  if(word==='refine'){
   const _meta={'acme/tool':{name:'run_shell'}};
@@ -87,15 +87,8 @@ async function turn(id,{sessionId,prompt}){
  if(word==='own'){
   const own={toolCallId:call,kind:'other',status:'pending',rawInput:{title:'Next'}};
   const announced={...own,...ownTool(mcpServers[0].name,'session_start')};
-  if(profile.announcesInParts){
-   const {rawInput,...rest}=announced;
-   update({sessionUpdate:'tool_call',...rest});
-   if(profile.announcesInParts==='all')update({sessionUpdate:'tool_call_update',toolCallId:call,rawInput});
-   update({sessionUpdate:'tool_call_update',toolCallId:call,status:'in_progress'});
-   await permission({toolCallId:call});
-  }
-  else{update({sessionUpdate:'tool_call',...announced});
-  await permission(profile.repeatsCall==='kind'?{toolCallId:call,kind:announced.kind}:profile.repeatsCall?announced:{...own,title:'session_start'})}
+  update({sessionUpdate:'tool_call',...announced});
+  await permission(profile.repeatsCall?announced:{...own,title:'session_start'});
   update({sessionUpdate:'tool_call_update',toolCallId:call,status:'completed',rawOutput:'started'});
  }
  if(word==='leave-plan'&&profile.planRequest)await ask(profile.planRequest,{sessionId,toolCallId:call,planContent:'1. Do it'});
@@ -142,7 +135,7 @@ after(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, fo
 export async function fakeHarness(
   t: TestContext,
   definition: HarnessDefinition,
-  { ownTool, ...profile }: FakeHarness,
+  { ownTool, says = () => [], ...profile }: FakeHarness,
 ) {
   const cwd = await mkdtemp(join(tmpdir(), 'acp-harness-'));
   folders.push(cwd);
@@ -150,7 +143,7 @@ export async function fakeHarness(
   const name = ownTool ?? ((alias: string, tool: string) => ({ title: `${alias}-${tool}` }));
   await writeFile(
     executable,
-    `#!/usr/bin/env node\nconst profile=${JSON.stringify({ version: '9.0.0', ...profile })};const ownTool=${name.toString()};${SOURCE}`,
+    `#!/usr/bin/env node\nconst profile=${JSON.stringify({ version: '9.0.0', ...profile })};const ownTool=${name.toString()};const says=${says.toString()};${SOURCE}`,
     { mode: 0o755 },
   );
   const { pathEnv } = definition.cli;

@@ -118,12 +118,53 @@ test('an approval goes to DROIDEX, and "always" never reaches the harness', asyn
   assert.equal(result(denied)?.isError, true);
 });
 
-test('"always" for one tool does not cover another the feed draws alike', async (t) => {
-  const { open, asked } = await setup(t);
-  await collect((await open()).stream('same'));
-  const [deploy, destroy] = asked.map(({ signature }) => signature);
-  assert.ok(deploy && destroy);
+test('"always" covers the same command under another title, and no other tool', async (t) => {
+  const { open, asked } = await setup(t, {
+    says: () =>
+      [
+        { title: 'Say hi', rawInput: { command: 'echo hi' } },
+        { title: 'Greet', rawInput: { command: 'echo hi' } },
+        { title: 'Run it', name: 'deploy', rawInput: { target: 'a' } },
+        { title: 'Run it', name: 'destroy', rawInput: { target: 'a' } },
+      ].flatMap((call, index) => [
+        { toolCallId: String(index), kind: 'execute', ...call },
+        { toolCallId: String(index), asks: true as const },
+      ]),
+  });
+  await collect((await open()).stream('say'));
+  const [hi, greet, deploy, destroy] = asked.map(({ signature }) => signature);
+  assert.ok(hi && deploy && destroy);
+  assert.equal(hi, greet);
   assert.notEqual(deploy, destroy);
+});
+
+test('a field a later message leaves empty still counts in an approval', async (t) => {
+  const { open, asked } = await setup(t, {
+    says: () => [
+      { toolCallId: 'run', title: 'Run', kind: 'execute', rawInput: { command: 'rm a' } },
+      { toolCallId: 'run', kind: null, title: null, rawInput: null },
+      { toolCallId: 'run', asks: true },
+      // The one change it reports does not hide that its patch deletes a file.
+      {
+        toolCallId: 'edit',
+        title: 'Edit',
+        kind: 'edit',
+        rawInput: { patch: '*** Delete File: a.txt' },
+        content: [{ type: 'diff', path: 'a.txt', oldText: 'x', newText: '' }],
+      },
+      { toolCallId: 'edit', asks: true },
+    ],
+  });
+  const session = await open({ autonomy: 'low' });
+  await collect(session.stream('say'));
+  assert.deepEqual(
+    asked.map(({ request }) => request.kind),
+    ['exec', 'edit'],
+  );
+  assert.match(asked[0]?.request.detail ?? '', /rm a/);
+  await session.setInteractionMode('spec');
+  await collect(session.stream('say'));
+  assert.equal(asked.length, 2);
 });
 
 test('autonomy approves edits but still asks before one deletes a file', async (t) => {

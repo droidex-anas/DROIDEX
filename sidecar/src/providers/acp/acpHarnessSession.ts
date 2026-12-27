@@ -23,13 +23,7 @@ import {
   type PlanRequest,
 } from './acpHarness.js';
 import { harnessPermission } from './acpHarnessPermissions.js';
-import {
-  editedFile,
-  harnessCall,
-  harnessToolName,
-  withoutDispatcher,
-  type HarnessCall,
-} from './acpHarnessTools.js';
+import { callInput, harnessCall, harnessToolName, type HarnessCall } from './acpHarnessTools.js';
 import type { StartedAcpMcp } from './acpMcp.js';
 import { ACP_CANCELLED_PERMISSION } from './acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from './acpSession.js';
@@ -145,8 +139,9 @@ export class AcpHarnessSession extends AcpSession {
     });
   }
 
-  protected override canSetEffort(): boolean {
-    return !this.effortNeedsRestart;
+  // Launched with an effort, a harness may still offer an option that lacks it.
+  protected override skipsUnlistedEffort(): boolean {
+    return this.harness.runtime.launchEffort !== null;
   }
 
   override async *stream(
@@ -206,20 +201,17 @@ export class AcpHarnessSession extends AcpSession {
     if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId || !signal)
       return Promise.resolve(ACP_CANCELLED_PERMISSION);
     const call = this.callOf(request.toolCall);
-    const toolCall = withoutDispatcher(request.toolCall, call);
-    return harnessPermission(
-      { ...request, toolCall },
-      {
-        provider: this.provider,
-        appSessionId: this.input.appSessionId ?? this.providerSessionId,
-        autonomy: this.currentAutonomy,
-        interactionMode: this.interactionMode,
-        announced: this.mapper?.toolCall(toolCall.toolCallId),
-        call,
-        interactions: this.input.interactions,
-        signal,
-      },
-    );
+    // The feed learns what a dispatcher calls from the request, when that says it first.
+    if (call.target) this.calls.set(request.toolCall.toolCallId, call);
+    return harnessPermission(request, {
+      provider: this.provider,
+      appSessionId: this.input.appSessionId ?? this.providerSessionId,
+      autonomy: this.currentAutonomy,
+      interactionMode: this.interactionMode,
+      call,
+      interactions: this.input.interactions,
+      signal,
+    });
   }
 
   private optionFor(option: 'model' | 'effort'): SessionConfigOption | undefined {
@@ -274,12 +266,16 @@ export class AcpHarnessSession extends AcpSession {
 
   /** Copilot first names a chat after all the text it was sent, DROIDEX's guidance included. */
   private titleOf(title: string): string {
-    let own = title;
+    const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
     for (const guidance of [this.sentGuidance, this.wholeGuidance]) {
-      const opening = guidance?.split('\n')[0];
-      if (opening) own = own.split(opening)[0];
+      const opening = guidance?.split('\n')[0].trim();
+      if (!guidance || !opening) continue;
+      // The user can write the same words, so only what runs on as the guidance does is cut.
+      for (let at = title.indexOf(opening); at !== -1; at = title.indexOf(opening, at + 1))
+        if (flat(guidance).startsWith(flat(title.slice(at).replace(/(?:…|\.{3})\s*$/, ''))))
+          return title.slice(0, at).trim();
     }
-    return own.trim();
+    return title.trim();
   }
 
   private readNotification(notification: SessionNotification): SessionNotification {
@@ -303,14 +299,14 @@ export class AcpHarnessSession extends AcpSession {
       this.calls.delete(update.toolCallId);
     else this.calls.set(update.toolCallId, call);
     const name = harnessToolName(call);
-    const edited =
-      call.kind === 'edit' && typeof call.input !== 'string' ? editedFile(update) : undefined;
     return {
       ...notification,
       update: {
-        ...withoutDispatcher(update, call),
+        ...update,
         ...(name ? { name } : {}),
-        ...(edited ? { rawInput: edited } : {}),
+        ...(call.kind ? { kind: call.kind } : {}),
+        ...(call.title ? { title: call.title } : {}),
+        rawInput: call.change ?? callInput(call) ?? call.input,
       },
     };
   }

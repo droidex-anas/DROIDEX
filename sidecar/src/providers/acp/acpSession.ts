@@ -404,8 +404,8 @@ export abstract class AcpSession implements ProviderSession {
     return option === 'model' ? 'model' : this.config.effortConfigId;
   }
 
-  protected canSetEffort(): boolean {
-    return true;
+  protected skipsUnlistedEffort(): boolean {
+    return false;
   }
 
   protected change<T>(apply: () => Promise<T>): Promise<T> {
@@ -561,12 +561,8 @@ export abstract class AcpSession implements ProviderSession {
       }
       this.hooks?.onTurnStart?.();
       this.queue = queue;
-      this.promptSignal = signal;
-      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(
-        () => {
-          this.promptSignal = undefined;
-          return this.hooks?.onTurnEnd?.();
-        },
+      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(() =>
+        this.hooks?.onTurnEnd?.(),
       );
       if (!this.config.eventsConfig.cumulativeUsageMeta) {
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
@@ -626,10 +622,12 @@ export abstract class AcpSession implements ProviderSession {
     };
     if (!defer && seed !== undefined) consumeSeed();
     this.mapper?.startTurn();
-    const promptResponse = this.client.connection.agent.request('session/prompt', {
-      sessionId: this.providerSessionId,
-      prompt: content,
-    });
+    this.promptSignal = this.permissionAbort.signal;
+    const promptResponse = this.client.connection.agent
+      .request('session/prompt', { sessionId: this.providerSessionId, prompt: content })
+      .finally(() => {
+        this.promptSignal = undefined;
+      });
     const ack = defer && seed !== undefined ? consumeSeed : undefined;
     this.acknowledgeSeedInFlight = ack;
     // Cleared first, since a compaction during the turn sets it again.
@@ -665,8 +663,9 @@ export abstract class AcpSession implements ProviderSession {
       }
       // Another model can offer its effort under another option.
       const effortId = this.optionId('effort');
+      const offered = selectValues(this.configOptions.find((value) => value.id === effortId));
       if (settings.reasoningEffort) {
-        if (!this.canSetEffort()) return;
+        if (this.skipsUnlistedEffort() && !offered.includes(settings.reasoningEffort)) return;
         await this.configure(effortId, settings.reasoningEffort);
         this.selectedReasoningEffort = settings.reasoningEffort;
         return;
@@ -677,8 +676,7 @@ export abstract class AcpSession implements ProviderSession {
       }
       const effort = this.selectedReasoningEffort;
       if (!settings.modelId || !effort) return;
-      const option = this.configOptions.find((value) => value.id === effortId);
-      if (selectValues(option).includes(effort)) await this.configure(effortId, effort);
+      if (offered.includes(effort)) await this.configure(effortId, effort);
     } catch (error) {
       if (modelChanged && previousModel && previousModel !== settings.modelId) {
         await this.rollbackModel(previousModel, previousEffort);

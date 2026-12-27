@@ -152,10 +152,11 @@ export class AcpHarnessProvider implements ProbedProvider {
     if (!launchEffort || !session.effortNeedsRestart) return catalog;
     return {
       ...catalog,
-      models: catalog.models.map((row) => ({
-        ...row,
-        supportedReasoningEfforts: [...launchEffort.levels],
-      })),
+      models: catalog.models.map((row) =>
+        row.supportedReasoningEfforts?.length
+          ? row
+          : { ...row, supportedReasoningEfforts: [...launchEffort.levels] },
+      ),
     };
   }
 

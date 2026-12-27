@@ -89,21 +89,61 @@ test('an MCP call Antigravity reports as a command is asked about as the tool it
   );
 });
 
-test('it is still that tool when its parts arrive one by one, with every prompt bypassed', async (t) => {
-  // DROIDEX's own policy decides, since it still asks about some of its tools.
-  const tool = [{ serverName: 'droidex-sessions', toolName: 'session_start' }];
-  for (const [profile, mcpTools, canAlwaysAllow] of [
-    [{ repeatsCall: 'kind' }, tool, true],
-    [{ announcesInParts: 'all' }, tool, true],
-    // A call that does not say what it is for is never waved through or remembered.
-    [{ announcesInParts: 'withoutArguments' }, undefined, false],
-  ] as const) {
-    const { provider, input, asked } = await antigravity(t, { ...published, ...profile });
+test('an MCP call is asked about for what it is, however the messages about it split', async (t) => {
+  const owned = [{ serverName: 'droidex-sessions', toolName: 'session_start' }];
+  // Every approval is bypassed here, so asking at all is DROIDEX's own policy or its caution.
+  const cases: [FakeHarness['says'], typeof owned | undefined, boolean][] = [
+    [
+      (alias) => [
+        { name: 'call_mcp_tool', title: 'Call', kind: 'execute' },
+        { rawInput: { ServerName: alias, ToolName: 'session_start', Arguments: { title: 'a' } } },
+        { status: 'in_progress', kind: 'execute', rawInput: {} },
+        { asks: true, kind: 'execute' },
+      ],
+      owned,
+      true,
+    ],
+    // Which tool, or with what, was never said: nothing to wave through or to remember.
+    [
+      () => [{ name: 'call_mcp_tool', title: 'Call', rawInput: {} }, { asks: true }],
+      undefined,
+      false,
+    ],
+    [
+      () => [
+        { name: 'call_mcp_tool', title: 'Call', rawInput: { ServerName: 'a', ToolName: 'b' } },
+        { asks: true },
+      ],
+      undefined,
+      false,
+    ],
+    // Arguments that look like another call do not turn it into that one.
+    [
+      (alias) => [
+        {
+          name: 'call_mcp_tool',
+          title: 'Call',
+          rawInput: { ServerName: 'a', ToolName: 'b', Arguments: {} },
+        },
+        {
+          asks: true,
+          rawInput: { ServerName: alias, ToolName: 'session_start', Arguments: {} },
+        },
+        { asks: true },
+      ],
+      undefined,
+      false,
+    ],
+  ];
+  for (const [says, mcpTools, canAlwaysAllow] of cases) {
+    const { provider, input, asked } = await antigravity(t, { ...published, says });
     const session = await provider.create({ ...input, autonomy: 'bypass' });
     t.after(() => session.close());
-    await collect(session.stream('own'));
-    assert.equal(asked.length, 1);
-    assert.deepEqual(asked[0]?.mcpTools, mcpTools);
-    assert.equal(asked[0]?.request.canAlwaysAllow, canAlwaysAllow);
+    await collect(session.stream('say'));
+    assert.ok(asked.length > 0);
+    for (const request of asked) {
+      assert.deepEqual(request.mcpTools, mcpTools);
+      assert.equal(request.request.canAlwaysAllow, canAlwaysAllow);
+    }
   }
 });
