@@ -29,7 +29,7 @@ import {
 } from './exchanges.js';
 import { HabitLearner } from './habits/HabitLearner.js';
 import { HABIT_INSTRUCTIONS } from './habits/habitQuestion.js';
-import { PREDICTION_WORDING, predictionIn, predictionQuestion } from './predictionPrompt.js';
+import { PREDICTION_WORDING, predictionQuestion, predictionsIn } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { IdeaReader, type AskedModel, type IdeaReaderHost } from './tasks/IdeaReader.js';
@@ -87,8 +87,8 @@ export class Suggestions {
   private readonly predictions = new PromptPredictions({
     inFront: () => this.host.inFront().filter((appSessionId) => !this.drafting.has(appSessionId)),
     readBack: (appSessionId) => this.readBack(appSessionId),
-    publish: (appSessionId, prediction) => {
-      this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
+    publish: (appSessionId, [prediction = null, ...others]) => {
+      this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction, others });
     },
     ended: (guess) => {
       // Two chats' guesses may end in the other order.
@@ -379,7 +379,7 @@ export class Suggestions {
           effort,
           ...predictionQuestion(provider, chat, this.habits.habits),
         };
-        return predictionIn((await this.host.ask(provider, question, signal)).text);
+        return predictionsIn((await this.host.ask(provider, question, signal)).text, chat);
       } catch (error) {
         if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
         // The harness's own words stay in the log: Settings must not show any of the chat.

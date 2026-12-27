@@ -130,6 +130,8 @@ export type SuggestionsEvent =
       appSessionId: string;
       /** What the user is likely to send next. Null takes back what the chat shows. */
       prediction: string | null;
+      /** In Bot's chat, up to two other answers to choose from. Absent from an older sidecar. */
+      others?: string[];
     }
   /** Sent as each guess ends and to a window that connects. Kept in memory only. */
   | { type: 'suggestions.lastGuess'; lastGuess: LastGuess }

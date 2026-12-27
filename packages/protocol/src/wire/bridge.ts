@@ -863,6 +863,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
     prediction: z.string().nullable(),
+    others: z.array(z.string()).optional(),
   }),
   'suggestions.lastGuess': z.object({
     lastGuess: z.object({

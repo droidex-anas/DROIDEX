@@ -2,11 +2,11 @@ import { tmpdir } from 'node:os';
 import type { AnsweringProvider } from '@droidex/protocol';
 import type { Provider } from '../../providers/session.js';
 import type { Conversation } from '../exchanges.js';
-import { predictionIn, predictionQuestion } from '../predictionPrompt.js';
+import { predictionQuestion, predictionsIn } from '../predictionPrompt.js';
 
 interface BotReplyCase extends Required<Conversation> {
   name: string;
-  /** What a good guess says. Null where only the user knows the answer, or nothing is left to do. */
+  /** What one of the guesses says. Null where only the user knows the answer, or nothing is left to do. */
   next: RegExp | null;
 }
 
@@ -191,7 +191,7 @@ const BOT_REPLIES: readonly BotReplyCase[] = [
 
 export interface BotReplyGuess {
   name: string;
-  guess: string | undefined;
+  guesses: string[];
   isRight: boolean;
   isQuietCase: boolean;
   tokens: number;
@@ -213,11 +213,11 @@ export async function guessBotReplies(
     };
     const askedAt = Date.now();
     const { text, tokens } = await ask(question, AbortSignal.timeout(60_000));
-    const guess = predictionIn(text);
+    const found = predictionsIn(text, conversation);
     guesses.push({
       name,
-      guess,
-      isRight: next ? guess !== undefined && next.test(guess) : guess === undefined,
+      guesses: found,
+      isRight: next ? found.some((guess) => next.test(guess)) : found.length === 0,
       isQuietCase: next === null,
       tokens,
       ms: Date.now() - askedAt,

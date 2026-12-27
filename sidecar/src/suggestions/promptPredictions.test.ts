@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 
 function chat({ isInFront }: { isInFront: boolean }) {
-  const published: (string | null)[] = [];
+  const published: (readonly string[])[] = [];
   const asked: {
     signal: AbortSignal;
     answer: (prediction?: Awaited<ReturnType<Guess>>) => void;
@@ -16,7 +16,7 @@ function chat({ isInFront }: { isInFront: boolean }) {
   const predictions = new PromptPredictions({
     inFront: () => (state.isInFront ? ['chat'] : []),
     readBack: () => guess,
-    publish: (_chat, prediction) => published.push(prediction),
+    publish: (_chat, predictions) => published.push(predictions),
     ended: () => undefined,
   });
   return { published, asked, state, predictions, guess };
@@ -28,15 +28,15 @@ test('a prediction reaches the chat only while its turn is still the last one', 
   const late = predictions.turnAnswered('chat', guess);
   predictions.drop('chat');
   assert.equal(asked[0].signal.aborted, true);
-  asked[0].answer('Fix it.');
+  asked[0].answer(['Fix it.']);
   await late;
   assert.deepEqual(published, [], 'a guess about an earlier turn never shows');
 
   const shown = predictions.turnAnswered('chat', guess);
-  asked[1].answer(' Run the tests. ');
+  asked[1].answer(['Run the tests.', 'Leave it.']);
   await shown;
   predictions.drop('chat');
-  assert.deepEqual(published, ['Run the tests.', null]);
+  assert.deepEqual(published, [['Run the tests.', 'Leave it.'], []]);
 });
 
 test('a reply nobody saw is asked about once, when the user comes to its chat', async (t) => {
@@ -58,10 +58,10 @@ test('a reply nobody saw is asked about once, when the user comes to its chat', 
   goTo(true);
   t.mock.timers.tick(1_000);
   goTo(false);
-  asked[0].answer('Run the tests.');
+  asked[0].answer(['Run the tests.']);
   await new Promise(setImmediate);
   goTo(true);
   t.mock.timers.tick(1_000);
   assert.equal(asked.length, 1, 'leaving before the guess arrives does not ask twice');
-  assert.deepEqual(published, ['Run the tests.']);
+  assert.deepEqual(published, [['Run the tests.']]);
 });
