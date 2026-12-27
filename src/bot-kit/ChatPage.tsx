@@ -69,10 +69,7 @@ export function ChatPage({ snapshot }: { snapshot: BotSnapshot }) {
           <Receipts />
         </Specimen>
         <Specimen name="BotText" from="transcript/BotText.tsx, in any other chat" wide>
-          <BotText
-            name={nameOf(snapshot)}
-            text="Passing this on: the release is on hold until Monday morning. Can you park the changelog until then?"
-          />
+          <BotText text="Passing this on: the release is on hold until Monday morning. Can you park the changelog until then?" />
         </Specimen>
       </Section>
       <Section title="Asking and working">

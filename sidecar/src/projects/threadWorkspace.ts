@@ -6,6 +6,7 @@ import {
   ensureWorktreeDirectoryIgnored,
   freeWorktreePath,
   git,
+  HOOKS_OFF,
   removeManagedWorktree,
   repositoryRoot,
   requireDirectory,
@@ -28,6 +29,8 @@ interface ThreadWorkspaceRequest {
   branch?: string;
   /** Commit-ish the branch starts at. The checkout's HEAD when absent. */
   base?: string;
+  /** For one nobody watches being made. */
+  withoutHooks?: true;
 }
 
 export interface ThreadWorkspace {
@@ -107,7 +110,7 @@ export async function openThreadWorkspace(
     },
   );
   requireCurrent();
-  const args = ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add'];
+  const args = [...HOOKS_OFF, 'worktree', 'add'];
   if (existingCommit) {
     const registered = await git(root, ['worktree', 'list', '--porcelain', '-z']);
     requireCurrent();
@@ -160,12 +163,31 @@ export async function createThreadWorkspace(
 
   const branch = await freeBranch(root, threadBranchName(request.branch ?? request.title));
   const home = await worktreeHome(root);
-  const target = freeWorktreePath(home, branch.replaceAll('/', '-'));
+  const workspace = {
+    cwd: freeWorktreePath(home, branch.replaceAll('/', '-')),
+    branch,
+    baseCommit: commit,
+  };
+  await cutWorkspace(root, home, workspace, request.withoutHooks && HOOKS_OFF);
+  return workspace;
+}
 
+async function cutWorkspace(
+  root: string,
+  home: string,
+  workspace: ThreadWorkspace,
+  config?: readonly string[],
+): Promise<void> {
+  const { cwd, branch, baseCommit } = workspace;
   await ensureWorktreeDirectoryIgnored(root);
-  await requireRealDirectoryPath(home, target, OUTSIDE_REPOSITORY);
-  await addWorktree(root, target, commit, branch);
-  return { cwd: target, branch, baseCommit: commit };
+  await requireRealDirectoryPath(home, cwd, OUTSIDE_REPOSITORY);
+  try {
+    await addWorktree(root, cwd, baseCommit, branch, config);
+  } catch (error) {
+    // A failed add can leave its new branch behind, and a failing hook its checkout too.
+    await removeThreadWorkspace(root, workspace).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**
@@ -199,15 +221,7 @@ export async function createIntegrationWorkspace(
     branch,
     baseCommit: commit,
   };
-  await ensureWorktreeDirectoryIgnored(root);
-  await requireRealDirectoryPath(home, workspace.cwd, OUTSIDE_REPOSITORY);
-  try {
-    await addWorktree(root, workspace.cwd, commit, branch);
-  } catch (error) {
-    // A failed add can leave its new branch behind, and a failing hook its checkout too.
-    await removeThreadWorkspace(root, workspace).catch(() => undefined);
-    throw error;
-  }
+  await cutWorkspace(root, home, workspace);
   return { ...workspace, folder: resolve(workspace.cwd, prefix) };
 }
 

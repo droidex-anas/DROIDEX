@@ -264,7 +264,7 @@ async function cutWorktree(cwd: string, title: string, branch: string) {
   }
 }
 
-async function discardWorktree(cwd: string, workspace: ThreadWorkspace): Promise<void> {
+export async function discardWorktree(cwd: string, workspace: ThreadWorkspace): Promise<void> {
   try {
     await removeThreadWorkspace(cwd, workspace);
   } catch (error) {
