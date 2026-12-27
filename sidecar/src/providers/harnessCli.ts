@@ -132,7 +132,7 @@ async function installedVersion(
       env: invocation.env,
       windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
-    return /\d+\.\d+\.\d+[\w.-]*/.exec(stdout)?.[0];
+    return /\d+\.\d+\.\d+(?:[\w.-]*\w)?/.exec(stdout)?.[0];
   } catch (error) {
     // Such as Codex needing Node.js: installed, with no version to show.
     console.error(`${provider} --version failed:`, error instanceof Error ? error.message : error);

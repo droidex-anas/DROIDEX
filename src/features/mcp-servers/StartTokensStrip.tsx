@@ -19,7 +19,7 @@ export function StartTokensStrip({
     return state !== 'missing';
   });
   return (
-    <Card padded className="grid grid-cols-3 gap-x-4 gap-y-6 lg:grid-cols-5">
+    <Card padded className="grid grid-cols-3 gap-x-4 gap-y-6 lg:grid-cols-4">
       {shown.map((kind) => (
         <HarnessTotal
           key={kind}
