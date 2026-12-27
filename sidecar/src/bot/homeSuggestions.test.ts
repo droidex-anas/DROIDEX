@@ -13,16 +13,16 @@ import { homeCheckpoint } from './homeCheckpoint.js';
 import { homeReply } from './homeSuggestions.js';
 import { home, OLD_HOME, pass, progressed, until } from './homeTestSupport.js';
 
-const GUESS = 'Yes, merge it.';
+const GUESS = 'Yes, merge it. | Not yet.';
 
 /** The user's real suggestions, with a model that always guesses the same and Bot's chat in front of them. */
 function suggesting(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const profile = realpathSync(mkdtempSync(join(tmpdir(), 'droidex-bot-suggestions-')));
   process.env.DROIDEX_USER_DATA_DIR = profile;
-  // Saved before guesses in Bot's chat had a switch.
   const saved = {
     predictions: true,
+    botPredictions: false,
     predictionModel: null,
     tasks: true,
     leftOut: [],
@@ -30,12 +30,13 @@ function suggesting(t: TestContext) {
   };
   writeFileSync(join(profile, 'suggestions.json'), JSON.stringify(saved));
   const asked: ProviderQuestion[] = [];
-  const guesses: (string | null)[] = [];
+  const guesses: string[] = [];
   const lists: { bot: BotSuggestedTask[]; folder: SuggestedTask[] } = { bot: [], folder: [] };
   const suggestions = new Suggestions({
     emit: (event) => {
       assert.ok(isServerEvent(event), event.type);
-      if (event.type === 'suggestions.prediction') guesses.push(event.prediction);
+      if (event.type === 'suggestions.prediction')
+        guesses.push([event.prediction ?? [], event.others ?? []].flat().join(' | '));
       if (event.type === 'suggestions.botTasks') lists.bot = event.tasks;
       if (event.type === 'suggestions.tasks') lists.folder = event.tasks;
       progressed();
@@ -43,18 +44,28 @@ function suggesting(t: TestContext) {
     inFront: () => [OLD_HOME],
     ask: (_provider, question) => {
       asked.push(question);
-      return Promise.resolve({ text: `<message>${GUESS}</message>`, tokens: 1 });
+      return Promise.resolve({
+        text: '<message>Yes, merge it.</message><message>Not yet.</message>',
+        tokens: 1,
+      });
     },
     isReady: () => true,
     history: () => ({}),
     whenHistoryKnown: () => Promise.resolve(),
     chats: () => [],
-    chat: (id) => ({ appSessionId: id, title: 'Juno', cwd: profile }) as SessionSummary,
+    chat: (id) =>
+      ({
+        appSessionId: id,
+        title: 'Juno',
+        cwd: profile,
+        botTools: 'home-1',
+      }) as unknown as SessionSummary,
     organization: () => undefined,
     isOwnChat: () => false,
     isAutomationRun: () => Promise.resolve(false),
     pullRequests: () => [],
     liveSessionFile: () => undefined,
+    automations: () => Promise.resolve([]),
     learning: () => undefined,
     isAgentWorking: () => false,
     isChatWorking: () => false,
@@ -114,14 +125,14 @@ test('what Bot said last has one guess, made with its work, until something foll
   await until(idle);
   assert.deepEqual(guesses, [GUESS]);
 
-  await runtime.send(GUESS);
-  assert.deepEqual(guesses, [GUESS, null]);
+  await runtime.send('Yes, merge it.');
+  assert.deepEqual(guesses, [GUESS, '']);
   await until(() => turns.length === 3);
   await service.recordHomeReply(OLD_HOME, 'Merged. Shall I deploy it?');
   turns[2].end();
   await until(() => guesses.length === 3);
   await runtime.restart();
-  assert.deepEqual(guesses, [GUESS, null, GUESS, null]);
+  assert.deepEqual(guesses, [GUESS, '', GUESS, '']);
   assert.equal(asked.length, 2);
 });
 
@@ -151,7 +162,7 @@ test('Bot is not guessed at while it works, long after, or about a skipped folde
   assert.match(asked[0].prompt, /Done\./);
 });
 
-test("Bot's panel has the best tasks of every folder, and Home reads the brief of one it is given", async (t) => {
+test('what Bot leaves is in its panel only, and Home reads the brief of one it is given', async (t) => {
   const { suggestions, lists, folder } = suggesting(t);
   const { service, runtime, host, turns } = await home(t);
   host.suggestions = suggestions;
@@ -161,6 +172,7 @@ test("Bot's panel has the best tasks of every folder, and Home reads the brief o
   await suggestions.handle({ type: 'suggestions.showBotTasks' });
   await suggestions.handle({ type: 'suggestions.showTasks', cwd: shop });
   const prompt = 'Try the export <once> more when the disk was full.';
+  const outline = { summary: 'I’ll have it try once more.', steps: ['Read the export', 'Add it'] };
   for (const [title, cwd] of [
     ['Resize the cover images', blog],
     ['Add an archive page', blog],
@@ -169,12 +181,10 @@ test("Bot's panel has the best tasks of every folder, and Home reads the brief o
     ['Rotate the signing certificate', skipped],
     ['Repeat a failed export', shop],
   ])
-    suggestions.tasks.suggest(OLD_HOME, { title, prompt }, cwd);
+    suggestions.tasks.suggest(OLD_HOME, { title, prompt, outline }, cwd);
   assert.equal(lists.bot.length, 5);
-  assert.deepEqual(lists.folder.map(({ title }) => title).sort(), [
-    'Rename the pier page',
-    'Repeat a failed export',
-  ]);
+  assert.deepEqual(lists.bot[0].outline, outline);
+  assert.deepEqual(lists.folder, []);
 
   await suggestions.handle({ type: 'suggestions.leaveOut', cwd: skipped, leftOut: true });
   await suggestions.handle({ type: 'suggestions.showBotTasks' });
@@ -200,6 +210,7 @@ test("Bot's panel has the best tasks of every folder, and Home reads the brief o
   await assert.rejects(send('second'), /no longer suggested/);
   await until(() => turns.length === 1);
   assert.match(turns[0].prompt, /Try the export &lt;once> more when the disk was full\./);
+  assert.match(turns[0].prompt, /I’ll have it try once more\.\n- Read the export\n- Add it/);
   assert.ok(turns[0].prompt.endsWith('Do this one'));
   const { conversation } = service.readRecord();
   assert.deepEqual(

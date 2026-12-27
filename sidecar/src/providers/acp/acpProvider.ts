@@ -5,6 +5,7 @@ import type { AcpClient } from './acpClient.js';
 import { readAcpForkSeed, saveAcpForkSeed, type AcpProviderKind } from './acpForkSeed.js';
 import { selectValues } from './acpModels.js';
 import type { AcpSession } from './acpSession.js';
+import { copyTold } from './acpToldGuidance.js';
 
 export function acpProbeInput(): ProviderOpenInput {
   return {
@@ -46,7 +47,8 @@ export async function acpFork(options: AcpForkOptions): Promise<ProviderForkHand
     if (!native) validateFallbackFork(options, initialized);
     await options.authenticate?.(client, initialized, signal);
     const copy = await requestForkSession(client, options, cwd, native, signal);
-    if (!native && options.source.transcriptSeed !== undefined)
+    if (native) await copyTold(options.provider, options.source.providerSessionId, copy.sessionId);
+    else if (options.source.transcriptSeed !== undefined)
       await saveAcpForkSeed(options.provider, copy.sessionId, options.source.transcriptSeed);
     return { providerSessionId: copy.sessionId };
   } catch (error) {

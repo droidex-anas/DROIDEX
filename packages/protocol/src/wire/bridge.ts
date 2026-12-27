@@ -21,7 +21,7 @@ import {
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import { ANSWERING_PROVIDERS } from '../providers.js';
-import { GUESS_OUTCOMES, TASK_SEARCHES } from '../suggestions.js';
+import { BOT_TASK_KINDS, GUESS_OUTCOMES, TASK_SEARCHES } from '../suggestions.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -863,6 +863,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
     prediction: z.string().nullable(),
+    others: z.array(z.string()).optional(),
   }),
   'suggestions.lastGuess': z.object({
     lastGuess: z.object({
@@ -874,7 +875,24 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.habits': z.object({ habits: z.array(z.string()) }),
   'suggestions.tasks': z.object({ cwd: z.string(), tasks: z.array(suggestedTaskSchema) }),
   'suggestions.botTasks': z.object({
-    tasks: z.array(suggestedTaskSchema.extend({ workspace: z.string() })),
+    tasks: z.array(
+      z.object({
+        workspace: z.string(),
+        key: z.string(),
+        kind: z.enum(BOT_TASK_KINDS),
+        title: z.string(),
+        why: z.string(),
+        isUrgent: z.boolean(),
+        outline: z.object({ summary: z.string(), steps: z.array(z.string()) }).optional(),
+        sources: z.array(
+          z.union([
+            z.object({ label: z.string(), url: z.string() }),
+            z.object({ label: z.string(), chat: z.string() }),
+          ]),
+        ),
+        notedAt: z.number().optional(),
+      }),
+    ),
   }),
   'suggestions.hidden': z.object({
     tasks: z.array(

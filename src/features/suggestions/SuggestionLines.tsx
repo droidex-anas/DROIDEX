@@ -7,7 +7,6 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { hideSuggestedTask, restoreSuggestedTask } from '../../lib/commands';
-import { workspaceName } from '../../lib/workspaces';
 import { isStuck, taskPrompt, whyOpen } from './taskWords';
 import { useSuggestedTasks } from './useSuggestedTasks';
 
@@ -79,22 +78,22 @@ function LineText({ children }: { children: string }) {
 const SHOWN_IN_USE =
   'opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100';
 
-/** One open task, and the way to hide it. */
-export function TaskLine({
+/** One suggested task, and the way to hide it. */
+function TaskLine({
   cwd,
   task,
-  inPanel = false,
   onPick,
 }: {
   cwd: string;
+  /** Another object under the same key is the task suggested anew. */
   task: SuggestedTask;
-  /** In a narrow list of every repository's, so the repository and the reason go below the title. */
-  inPanel?: boolean;
   onPick: (event: MouseEvent) => void;
 }) {
+  const why = whyOpen(task);
+  const stuck = isStuck(task);
   // A hidden line keeps its place, so the next one never slides under the pointer.
   // It holds for this list only: one that brings the task back shows it again.
-  const [hidden, setHidden] = useState<SuggestedTask | null>(null);
+  const [hidden, setHidden] = useState<typeof task | null>(null);
   // Hiding and undoing each take their own button away. The keyboard goes on from
   // the next, and on a touch screen, where no pointer rests on the list, its
   // focus is what keeps the lines still.
@@ -132,34 +131,19 @@ export function TaskLine({
   return (
     <li className="group relative animate-fade-in">
       <Row
-        icon={<SuggestionMark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
+        icon={<SuggestionMark tone={stuck ? 'bg-warning' : 'bg-link'} />}
         autoFocus={takesFocus}
         // A narrow list has no room for the reason beside the title.
-        title={`${task.title}. ${whyOpen(task)}`}
-        label={
-          inPanel ? (
-            <>
-              <span className="block truncate">
-                <LineText>{task.title}</LineText>
-              </span>
-              <span className="block truncate text-caption text-muted">
-                {workspaceName(cwd)} · {whyOpen(task)}
-              </span>
-            </>
-          ) : (
-            <LineText>{task.title}</LineText>
-          )
-        }
+        title={`${task.title}. ${why}`}
+        label={<LineText>{task.title}</LineText>}
         // The title keeps its room before the note does.
-        labelClassName={inPanel ? 'py-1.5' : 'grow-0 basis-auto'}
+        labelClassName="grow-0 basis-auto"
         trailing={
-          !inPanel && (
-            <span
-              className={`min-w-0 flex-1 truncate text-right text-caption ${isStuck(task) ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
-            >
-              {whyOpen(task)}
-            </span>
-          )
+          <span
+            className={`min-w-0 flex-1 truncate text-right text-caption ${stuck ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
+          >
+            {why}
+          </span>
         }
         // The cross at the end stands clear of both.
         className="pr-9 group-hover:before:bg-raised-hover"

@@ -32,6 +32,7 @@ import {
   effectiveConfig,
   executionRuleFiles,
   outsideServersOff,
+  skillsOff,
   type AppServerClient,
   type CodexConfig,
 } from './appServer.js';
@@ -370,7 +371,8 @@ export class CodexSession implements ProviderSession {
     const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.role);
     // Given again on resume too: Codex applies config overrides per load.
     const threadConfig = {
-      ...outsideServersOff(config, contained).config,
+      ...outsideServersOff(config, contained, this.cwd).config,
+      ...skillsOff(this.cwd),
       ...(botRole ? BOT_THREAD_CONFIG : {}),
     };
     const settings = {
@@ -431,8 +433,8 @@ export class CodexSession implements ProviderSession {
   ): string | undefined {
     // Codex keeps the tools a thread started with, so a thread an earlier
     // DROIDEX started can lack tools named here or list ones it no longer answers.
-    const staleTools = resuming && this.tools.instructions ? STALE_TOOLS_NOTE : undefined;
-    const note = [this.tools.instructions, this.guidance, staleTools].filter(Boolean).join('\n\n');
+    const staleTools = resuming && this.tools.declarations.length ? STALE_TOOLS_NOTE : undefined;
+    const note = [this.guidance, staleTools].filter(Boolean).join('\n\n');
     if (!note) return undefined;
     return [config?.developer_instructions, note].filter(Boolean).join('\n\n');
   }

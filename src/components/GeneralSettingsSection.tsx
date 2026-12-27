@@ -389,7 +389,7 @@ export function GeneralSettingsSection() {
         </SettingRow>
       </Card>
 
-      <SectionHeader title="Voice" />
+      <SectionHeader title="Voice mode" />
       <Card className="mb-8">
         <SettingRow
           label="Voice"

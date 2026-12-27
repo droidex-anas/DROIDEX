@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { createConnectorVault } = require('./connectorVault.cjs');
 const { createTerminalAdmissionChannel } = require('./terminalAdmission.cjs');
 const { forkUtilitySidecar } = require('./utilitySidecar.cjs');
 
@@ -24,6 +25,7 @@ const FACTORY_API_KEY_READ_WARNING =
 
 function createSidecarSupervisor(options) {
   const canvasAssetSecret = crypto.randomBytes(32).toString('hex');
+  const connectorVault = createConnectorVault({ userData: () => options.userData() });
   const spawnProcess = options.spawnProcess || forkUtilitySidecar;
   const output = options.stdout || process.stdout;
   const errorOutput = options.stderr || process.stderr;
@@ -306,14 +308,12 @@ function createSidecarSupervisor(options) {
           answerFactoryApiKey(nextChild, run);
           return;
         }
-        options.onMessage?.(
-          message,
-          (reply) => {
-            // A sidecar closing as the answer goes out simply never gets it.
-            if (nextChild.connected) nextChild.send(reply, () => undefined);
-          },
-          () => activeRun !== run,
-        );
+        // A sidecar closing as the answer goes out simply never gets it.
+        const send = (reply) => {
+          if (nextChild.connected) nextChild.send(reply, () => undefined);
+        };
+        if (connectorVault.answer(message, send)) return;
+        options.onMessage?.(message, send, () => activeRun !== run);
       });
     });
     const wrappedStart = startPromise.finally(() => {

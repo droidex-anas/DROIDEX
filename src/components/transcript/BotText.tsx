@@ -9,9 +9,9 @@ import { MessageBody } from '../MessageBody';
 import { ClampedBlock } from './ClampedBlock';
 import { useProseWorkspaceRoot } from './ProseFileLink';
 
-/** What the user's Bot wrote to this chat, as a text it sent, with the pictures it passed on. */
-export function BotText({ name, text }: { name: string; text: string }) {
-  const { look } = useBotStatus();
+/** What the user's Bot wrote to this chat, or opened it with, as a text it sent, with the pictures it passed on. */
+export function BotText({ text }: { text: string }) {
+  const { look, name } = useBotStatus();
   const workspaceRoot = useProseWorkspaceRoot();
   const message = userMessageAttachments(text, undefined);
   const images = message.files.filter(isImageFilePath).map(fileImageReference);

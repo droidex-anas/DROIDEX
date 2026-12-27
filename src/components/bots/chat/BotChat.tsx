@@ -206,6 +206,6 @@ const CHAT_MIN_PX = 440;
 function panelWidthFor(page: PanelPage, width: number): number {
   if (width > 0 && width < CHAT_MIN_PX) return width;
   if (page.kind === 'about') return 360;
-  if (page.kind === 'job') return 400;
+  if (page.kind === 'job' || page.kind === 'suggestion') return 400;
   return Math.round(Math.min(720, Math.max(400, width * 0.52)));
 }

@@ -26,7 +26,6 @@ export default function MessageEditor({
   ComponentProps<typeof ComposerEditor>,
   | 'value'
   | 'placeholder'
-  | 'prediction'
   | 'ariaLabel'
   | 'onChange'
   | 'onKeyDown'

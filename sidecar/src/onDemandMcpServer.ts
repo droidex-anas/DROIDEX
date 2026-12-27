@@ -1,7 +1,13 @@
 import type { ProviderKind } from '@droidex/protocol';
-import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk/node';
+import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
-import { RawArgsMcpServer, safeTool } from './mcpToolUtils.js';
+import { RawArgsMcpServer, safeTool, type ServedTool } from './mcpToolUtils.js';
+
+/** A server, with what the model reads of it before its tools load when that is not fixed. */
+type DescribedServer = SdkMcpServer & { readonly description?: string };
+
+export const serverDescription = ({ name, description }: DescribedServer): string =>
+  description ?? MCP_SERVER_DESCRIPTIONS.get(name) ?? '';
 
 /** Whether a harness loads tool definitions only when a chat needs them. */
 const DEFERS_TOOLS: Record<ProviderKind, boolean> = {
@@ -13,7 +19,7 @@ const DEFERS_TOOLS: Record<ProviderKind, boolean> = {
 };
 
 /** A server that adds next to nothing to a chat until its tools are used. */
-export function lightMcpServer(kind: ProviderKind, server: SdkMcpServer): RawArgsMcpServer {
+export function lightMcpServer(kind: ProviderKind, server: DescribedServer): RawArgsMcpServer {
   return DEFERS_TOOLS[kind] ? describedMcpServer(server) : new OnDemandMcpServer(server);
 }
 
@@ -23,9 +29,10 @@ export function lightMcpServer(kind: ProviderKind, server: SdkMcpServer): RawArg
  * harness this way: the memory header names its tools, so none may be hidden
  * behind a call to load them.
  */
-export function describedMcpServer({ name, version, tools }: SdkMcpServer): RawArgsMcpServer {
+export function describedMcpServer(server: DescribedServer): RawArgsMcpServer {
+  const { name, version, tools } = server;
   return new RawArgsMcpServer(
-    { name, version, tools: answering(tools), instructions: MCP_SERVER_DESCRIPTIONS.get(name) },
+    { name, version, tools: answering(tools), instructions: serverDescription(server) },
     (toolName) => `There is no tool ${toolName}.`,
   );
 }
@@ -36,9 +43,9 @@ export function describedMcpServer({ name, version, tools }: SdkMcpServer): RawA
  * that reads a tool's name has to know they were loaded late.
  */
 export class OnDemandMcpServer extends RawArgsMcpServer {
-  private listed: readonly DroidTool[];
+  private listed: readonly ServedTool[];
 
-  constructor(server: SdkMcpServer) {
+  constructor(server: DescribedServer) {
     const tools = answering(server.tools);
     super({ name: server.name, version: server.version, tools }, (toolName) =>
       toolName === LOAD_TOOLS
@@ -48,7 +55,7 @@ export class OnDemandMcpServer extends RawArgsMcpServer {
     this.listed = [
       {
         name: LOAD_TOOLS,
-        description: `Loads these tools, ready for your next step. ${MCP_SERVER_DESCRIPTIONS.get(server.name) ?? ''}`,
+        description: `Loads these tools, ready for your next step. ${serverDescription(server)}`,
         inputSchema: {},
         handler: () => {
           this.listed = tools;
@@ -64,6 +71,6 @@ export class OnDemandMcpServer extends RawArgsMcpServer {
 }
 
 // The SDK's tools throw on a bad argument; here that has to be an answer.
-function answering(tools: readonly DroidTool[]): DroidTool[] {
+function answering(tools: readonly ServedTool[]): ServedTool[] {
   return tools.map((entry) => ({ ...entry, handler: safeTool(entry.handler) }));
 }

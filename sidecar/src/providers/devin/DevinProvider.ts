@@ -27,7 +27,7 @@ import {
 
 const exec = promisify(execFile);
 const INSTALL_HINT = 'Install Devin CLI from https://cli.devin.ai, then run devin auth login.';
-const resolveDevinPath = () =>
+export const resolveDevinPath = () =>
   resolveCliExecutable('devin', 'DEVIN_PATH', { pathFirst: true, requireFile: true });
 
 interface DevinCommandOptions {

@@ -196,6 +196,7 @@ for (const fastMode of [undefined, true]) {
       assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), {
         ultracode: true,
         fastMode: fastMode ?? false,
+        deniedMcpServers: [{ serverName: 'droidex-secrets' }, { serverName: 'droidex-chats' }],
       });
       const controls: { subtype: string; settings?: unknown; forwardSubagentText?: boolean }[] =
         readFileSync(join(directory, 'controls.jsonl'), 'utf8')

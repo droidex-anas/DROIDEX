@@ -117,7 +117,10 @@ import {
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
-import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
+import {
+  isUnattendedAutomationSession,
+  knownAutomations,
+} from './automations/automationSessionLookup.js';
 import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
@@ -153,6 +156,7 @@ import {
 } from './factoryDefaults.js';
 import type { HotPathResourceCounts } from './telemetry/hotPathMetrics.js';
 import { DroidMcpConfiguration, type McpConfiguration } from './DroidMcpConfiguration.js';
+import { openChats } from './chatMcpServers.js';
 import { McpSettings } from './McpSettings.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
@@ -493,6 +497,7 @@ export class SessionManager {
       );
     },
     isAutomationRun: isUnattendedAutomationSession,
+    automations: knownAutomations,
     isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
     transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit, true),
     ask: async (provider, question, signal) => {
@@ -834,6 +839,10 @@ export class SessionManager {
       (cwd) => this.loadConfiguredMcpServers(cwd),
       this.mcpConfiguration,
       emit,
+      openChats(
+        () => this.registry.liveSessionsSnapshot(),
+        (ref, kind, cwd) => this.toolServers.start(ref, kind, cwd),
+      ),
     );
     this.history.onDurable = () => {
       if (this.shutdownStarted) return;
