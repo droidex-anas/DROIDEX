@@ -36,6 +36,10 @@ const WAKE_PATIENCE_MS = 1_000;
 const RECONNECT_CAP_MS = 15_000;
 // The laptop's reply to a request that reads a large file can take a while.
 const CALL_TIMEOUT_MS = 120_000;
+// The largest upload takes minutes on a slow network. A dead line shows sooner by itself.
+const UPLOAD_TIMEOUT_MS = 10 * 60_000;
+// Each new try sends the whole file again, so a link that keeps dropping has to give up.
+const MAX_UPLOAD_TRIES = 5;
 const MAX_LAPTOP_PACKET_CHARS = 64 * 1024 * 1024;
 
 export type ConnectionStatus =
@@ -47,6 +51,9 @@ export type ConnectionStatus =
   | { kind: 'denied' }
   | { kind: 'removed' }
   | { kind: 'error'; message: string };
+
+/** The link dropped before the laptop answered, so the call may be made again. */
+class LinkDroppedError extends Error {}
 
 interface PendingCall {
   resolve: (value: unknown) => void;
@@ -153,6 +160,22 @@ export class RemoteConnection {
     return this.request((id) => ({ type: 'call', id, method, args: toWire(args) as unknown[] }));
   }
 
+  /** Saves a file on the laptop, starting again when the link drops: saving twice does no harm. */
+  async upload(method: 'saveImage' | 'saveAttachment', args: string[]): Promise<string> {
+    for (let tries = 1; ; tries++) {
+      await this.ready();
+      try {
+        const path = await this.request(
+          (id) => ({ type: 'call', id, method, args }),
+          UPLOAD_TIMEOUT_MS,
+        );
+        return String(path);
+      } catch (error) {
+        if (!(error instanceof LinkDroppedError) || tries === MAX_UPLOAD_TRIES) throw error;
+      }
+    }
+  }
+
   updatePush(subscription: unknown): Promise<unknown> {
     return this.request((id) =>
       subscription === null
@@ -242,15 +265,33 @@ export class RemoteConnection {
     }, patienceMs);
   }
 
-  private request(build: (id: number) => RemoteRequest): Promise<unknown> {
+  /** Resolves once the laptop answers calls. Rejects when only the user can bring it back. */
+  private ready(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const settle = () => {
+        if (this.disposed || this.waitsForUser())
+          reject(new Error('Your laptop is not connected.'));
+        else if (this.status.kind === 'ready') resolve();
+        else return;
+        stop();
+      };
+      const stop = this.onStatus(settle);
+      settle();
+    });
+  }
+
+  private request(
+    build: (id: number) => RemoteRequest,
+    timeoutMs = CALL_TIMEOUT_MS,
+  ): Promise<unknown> {
     if (this.status.kind !== 'ready' || !this.link?.tunnel)
-      return Promise.reject(new Error('Your laptop is not connected.'));
+      return Promise.reject(new LinkDroppedError('Your laptop is not connected.'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.calls.delete(id);
         reject(new Error('Your laptop did not answer in time.'));
-      }, CALL_TIMEOUT_MS);
+      }, timeoutMs);
       this.calls.set(id, { resolve, reject, timer });
       this.send(build(id));
     });
@@ -539,7 +580,7 @@ export class RemoteConnection {
   private disconnectChannels(reason: string): void {
     for (const call of this.calls.values()) {
       clearTimeout(call.timer);
-      call.reject(new Error(reason));
+      call.reject(new LinkDroppedError(reason));
     }
     this.calls.clear();
     for (const [socketId, socket] of [...this.bridges])

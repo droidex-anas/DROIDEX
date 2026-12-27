@@ -15,6 +15,7 @@ import {
 import {
   desktopApi,
   isDesktop,
+  isRemoteClient,
   discardAttachment,
   discardImage,
   saveAttachment,
@@ -141,6 +142,13 @@ export async function draftFilesReady(
 
 const MAX_PASTED_FILE_BYTES = 40 * 1024 * 1024;
 
+const isTooLarge = (error: unknown) =>
+  error instanceof Error && error.message.includes('size limit');
+const tooLarge = () =>
+  isRemoteClient()
+    ? 'That file is too large to send from here. Attach it on your laptop instead.'
+    : 'That file is too large to paste. Drop it onto the composer instead.';
+
 function stageImageBlob({
   targetKey,
   entry,
@@ -185,8 +193,10 @@ function stageImageBlob({
         images: insertOrdered(current.images, image),
         nextSequence: Math.max(current.nextSequence, sequence + 1),
       }));
-    } catch {
-      toast.error('Could not attach that image');
+    } catch (error) {
+      toast.error(
+        isRemoteClient() && isTooLarge(error) ? tooLarge() : 'Could not attach that image',
+      );
     }
   })();
   entry.additions.track(task);
@@ -212,7 +222,7 @@ function stageFileBlob({
     return;
   }
   if (file.size > MAX_PASTED_FILE_BYTES) {
-    toast.error('That file is too large to paste. Drop it onto the composer instead.');
+    toast.error(tooLarge());
     return;
   }
   const task = (async () => {
@@ -238,11 +248,7 @@ function stageFileBlob({
         nextSequence: Math.max(current.nextSequence, sequence + 1),
       }));
     } catch (error) {
-      toast.error(
-        error instanceof Error && error.message.includes('size limit')
-          ? 'That file is too large to paste. Drop it onto the composer instead.'
-          : 'Could not attach that file',
-      );
+      toast.error(isTooLarge(error) ? tooLarge() : 'Could not attach that file');
     }
   })();
   entry.additions.track(task);
