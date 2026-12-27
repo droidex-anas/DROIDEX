@@ -147,6 +147,46 @@ test('a reconnect fails requests the old socket carried, and offline mutations a
   client.dispose();
 });
 
+test('a message you send stays in the conversation from the press until its saved copy takes its place', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+  const shown = () => {
+    const { homeMessages, homeSending } = client.getState();
+    return [...homeMessages, ...homeSending].map(({ id }) => id);
+  };
+
+  // Events wait while the window reads everything again, also the one with the saved message.
+  transport.triggerReconnect();
+  const sent = client.sendHomeMessage('Ship it');
+  const { requestId } = transport.lastCommand('bot.home.send');
+  assert.deepEqual(shown(), [requestId]);
+  transport.emitBatch(10, [
+    {
+      kind: 'homeMessage',
+      message: { kind: 'user', id: requestId, at: 1, text: 'Ship it', delivery: 'queued' },
+    },
+  ]);
+  transport.emitReply({ type: 'bot.home.queued', requestId, messageId: requestId });
+  await sent;
+  assert.deepEqual(shown(), [requestId]);
+
+  transport.replySnapshot('bot.snapshot', { seq: 9 });
+  await flush();
+  assert.deepEqual(client.getState().homeSending, []);
+  assert.deepEqual(shown(), [requestId]);
+
+  const refused = client.sendHomeMessage('And this');
+  transport.emitReply({
+    type: 'bot.result',
+    requestId: transport.lastCommand('bot.home.send').requestId,
+    ok: false,
+    code: 'refused',
+    message: 'No.',
+  });
+  await refused;
+  assert.deepEqual(shown(), [requestId]);
+  client.dispose();
+});
+
 test('opening while a look is under way still opens, and answers both', async () => {
   const transport = new FakeBotTransport();
   const client = new BotClient(transport);

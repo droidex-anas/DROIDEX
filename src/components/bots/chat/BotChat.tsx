@@ -98,14 +98,24 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
   const welcome = useWelcomeCover();
   const met = useBotStatus().met;
   const meetsHere = !met && welcome === null;
-  const messages = useBot((state) => state.homeMessages);
+  const saved = useBot((state) => state.homeMessages);
+  const sending = useBot((state) => state.homeSending);
   const doing = useBot(doingOf);
   const page = useOpenPage(snapshot.home.activeAppSessionId);
   const app = inApp?.since ?? null;
   const { activity: jobs, decisions } = snapshot;
   const entries = useMemo(
-    () => threadEntries({ messages, jobs, decisions, settled, page, app, doing }),
-    [messages, jobs, decisions, settled, page, app, doing],
+    () =>
+      threadEntries({
+        messages: [...saved, ...sending],
+        jobs,
+        decisions,
+        settled,
+        page,
+        app,
+        doing,
+      }),
+    [saved, sending, jobs, decisions, settled, page, app, doing],
   );
 
   // Left from under them, such as by a notification, neither waits for your return.
