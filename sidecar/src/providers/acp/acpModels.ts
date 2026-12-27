@@ -24,11 +24,15 @@ interface AcpModelCatalog {
   defaultModelId?: string;
 }
 
+/** One row per value: Copilot lists its "Auto" model twice. */
 export function selectOptions(
   option: SessionConfigOption | undefined,
 ): { value: string; name: string }[] {
   if (option?.type !== 'select') return [];
-  return option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
+  const entries = option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
+  return entries.filter(
+    ({ value }, index) => entries.findIndex((entry) => entry.value === value) === index,
+  );
 }
 
 export function selectValues(option: SessionConfigOption | undefined): string[] {

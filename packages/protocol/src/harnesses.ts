@@ -13,6 +13,7 @@ export const PROVIDER_KINDS = [
   'opencode',
   'copilot',
   'grok',
+  'antigravity',
 ] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
@@ -71,8 +72,11 @@ export interface AcpRuntime {
   clearedEnv: readonly string[];
   /** Where a tool call's `_meta` keeps the tool's own name. Null when it sends none. */
   toolNameMeta: readonly string[] | null;
-  /** The tool that calls every MCP tool for the model, and where its input names the one it calls. */
-  mcpDispatcher: { name: string; tool: string; input: string } | null;
+  /**
+   * The tool that calls every MCP tool for the model, and where its input names the
+   * one it calls. `server` is null when `tool` already carries the server's name.
+   */
+  mcpDispatcher: { name: string; server: string | null; tool: string; input: string } | null;
   /**
    * A request of its own that asks to leave planning, for a harness that does not
    * use `session/request_permission`. It carries `planContent` and takes the
@@ -624,10 +628,82 @@ export const HARNESSES = {
       commandMcpServers: true,
       clearedEnv: ['GROK_SANDBOX_AUTO_ALLOW_BASH', 'GROK_DEFAULT_PERMISSION_MODE'],
       toolNameMeta: ['x.ai/tool', 'name'],
-      mcpDispatcher: { name: 'use_tool', tool: 'tool_name', input: 'tool_input' },
+      mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
       // Grok cancels the turn when a client does not know it.
       planRequest: '_x.ai/exit_plan_mode',
       hiddenCommands: ['always-approve', 'yolo', 'auto', 'plan'],
+    },
+  },
+  antigravity: {
+    name: 'Antigravity',
+    shortName: 'Antigravity',
+    maker: 'Google',
+    mark: 'antigravity',
+    artColor: '#4285f4',
+    listOrder: 8,
+    cli: {
+      command: 'agy',
+      pathEnv: 'AGY_PATH',
+      homeBins: [],
+      launchArgs: ['acp'],
+      updateArgs: ['update'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Official installer',
+          url: 'https://antigravity.google/cli/install.sh',
+          shell: 'bash',
+        },
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask antigravity-cli' },
+      ],
+      resume: 'agy --conversation ',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'agy login',
+      account: 'your Google account',
+      reportsAccount: false,
+      // It can also be ready on a Gemini API key.
+      readyAccount: null,
+    },
+    usage: { url: 'https://antigravity.google/docs/plans/', planLimits: false },
+    models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
+    autonomy: { asksBeforeEdits: true, specMode: true, notes: {} },
+    answersQuestions: false,
+    voice: false,
+    defersTools: true,
+    designGuidance: 'launch',
+    seedsForks: true,
+    restartsUsage: true,
+    library: null,
+    sessionImport: null,
+    bot: null,
+    projects: null,
+    // Google's terms allow another UI over the unmodified CLI's own ACP server, and
+    // forbid using its login anywhere else. So DROIDEX only starts `agy`, and never
+    // reads its credentials or calls its models itself.
+    runtime: {
+      kind: 'acp',
+      // Before it, `agy acp` ignored the deny rules in the user's own settings.
+      minimumVersion: '1.5.30',
+      // A session starts in `auto`, which approves edits and commands by itself.
+      modes: { auto: 'default', spec: 'plan' },
+      pinnedOptions: {},
+      sessionMeta: null,
+      launchEffort: null,
+      // It uses the login `agy` already has. Each method it offers would replace that one.
+      storedLogins: [],
+      commandMcpServers: true,
+      clearedEnv: [],
+      toolNameMeta: null,
+      mcpDispatcher: {
+        name: 'call_mcp_tool',
+        server: 'ServerName',
+        tool: 'ToolName',
+        input: 'Arguments',
+      },
+      planRequest: null,
+      hiddenCommands: ['plan', 'permissions', 'config', 'settings'],
     },
   },
 } as const satisfies Record<ProviderKind, HarnessDefinition>;

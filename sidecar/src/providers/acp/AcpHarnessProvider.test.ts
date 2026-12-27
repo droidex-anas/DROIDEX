@@ -27,7 +27,7 @@ const runtime: AcpRuntime = {
   commandMcpServers: false,
   clearedEnv: ['ACME_ALLOW_ALL'],
   toolNameMeta: ['acme/tool', 'name'],
-  mcpDispatcher: { name: 'use_tool', tool: 'tool_name', input: 'tool_input' },
+  mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
   planRequest: '_acme/exit_plan',
   hiddenCommands: ['yolo'],
 };

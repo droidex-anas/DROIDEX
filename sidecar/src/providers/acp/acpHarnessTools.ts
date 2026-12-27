@@ -25,17 +25,21 @@ function metaToolName(tool: ToolCallUpdate, path: AcpRuntime['toolNameMeta']): s
   return typeof value === 'string' && value ? value : undefined;
 }
 
-/** The MCP tool and arguments behind a call to the harness's dispatcher. */
+/**
+ * The MCP tool and arguments behind a call to the harness's dispatcher. Its kind
+ * describes the dispatcher, and Antigravity calls that running a command.
+ */
 export function dispatchedTool<Tool extends ToolCallUpdate>(
   tool: Tool,
   { mcpDispatcher, toolNameMeta }: AcpRuntime,
 ): Tool {
-  if (!mcpDispatcher || metaToolName(tool, toolNameMeta) !== mcpDispatcher.name) return tool;
+  if (!mcpDispatcher) return tool;
+  if (![tool.name, metaToolName(tool, toolNameMeta)].includes(mcpDispatcher.name)) return tool;
   const call = objectValue(tool.rawInput);
-  const name = call?.[mcpDispatcher.tool];
-  return typeof name === 'string'
-    ? { ...tool, name, rawInput: call?.[mcpDispatcher.input] ?? {} }
-    : tool;
+  const { server, tool: toolField, input } = mcpDispatcher;
+  const parts = (server === null ? [toolField] : [server, toolField]).map((key) => call?.[key]);
+  if (!parts.every((part) => typeof part === 'string')) return tool;
+  return { ...tool, name: parts.join('__'), kind: 'other', rawInput: call?.[input] ?? {} };
 }
 
 /**
