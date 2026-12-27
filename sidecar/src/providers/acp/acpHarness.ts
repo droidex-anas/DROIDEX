@@ -40,7 +40,7 @@ export const isReadOnlyRole = ({ projectRole, botTools }: HarnessRole): boolean 
   projectRole === 'rescue' || isReadOnlyBot(botTools);
 
 /** What a chat's process and session start with, over what the definition says. */
-export interface HarnessStart {
+interface HarnessStart {
   launchArgs?: readonly string[];
   env?: Readonly<Record<string, string>>;
   /** Joins the definition's `_meta`. */
