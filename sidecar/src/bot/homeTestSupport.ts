@@ -1,5 +1,4 @@
-import { rmSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -99,7 +98,9 @@ export async function home(
   const created: string[] = [];
   const calls = { stopped: [] as string[], interrupted: [] as string[], resumed: [] as string[] };
   const settings: unknown[] = [];
-  const accept = (segment: string, prompt: string) => {
+  const accept = (segment: string, prompt: string, isCurrent: () => boolean) => {
+    if (!isCurrent()) return Promise.resolve<AutomationDeliveryReceipt>({ status: 'cancelled' });
+    live.add(segment);
     const settled = new Promise<void>((resolve) => {
       turns.push({ segment, prompt: withoutContext(prompt), end: resolve });
     });
@@ -134,7 +135,7 @@ export async function home(
       created.push(id);
       progressed();
       const first = launch.firstTurn;
-      first?.dispatched(accept(id, first.prompt() ?? ''));
+      first?.dispatched(accept(id, first.prompt() ?? '', first.isCurrent));
       return Promise.resolve(true);
     },
     resume: (id) => {
@@ -159,10 +160,7 @@ export async function home(
       turns.findLast(({ segment }) => segment === id)?.end();
       return Promise.resolve();
     },
-    deliver: (id, prompt) => {
-      live.add(id);
-      return accept(id, prompt);
-    },
+    deliver: accept,
     steer: () => Promise.resolve('declined'),
     stopCount: () => 0,
     reconcile: () => Promise.resolve('not-delivered'),
@@ -171,10 +169,10 @@ export async function home(
   wired.runtime = runtime;
   t.after(async () => {
     runtime.stop();
+    for (const { end } of turns) end();
+    await runtime.settled();
     await service.idle();
-    // Bot may still be saving how its last delivery ended, so a folder that fills again is retried.
-    // `rm` would wait for that on a timer, which never fires once a test mocked the clock.
-    if (!options.directory) rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+    if (!options.directory) await rm(directory, { recursive: true, force: true });
   });
   if (!options.directory) await runtime.start();
   let requests = 0;

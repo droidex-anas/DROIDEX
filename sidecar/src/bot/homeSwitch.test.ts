@@ -43,6 +43,48 @@ function failSave(t: TestContext, matches: (bot: BotRecord) => boolean): void {
   });
 }
 
+test('a model change, unlike a new effort, waits for the running turn, whose reply stays above the line naming the new model', async (t) => {
+  const { service, runtime, turns, settings, update, settled } = await home(t);
+  await runtime.send('Status?');
+  await until(() => turns.length === 1 && wasHeard(service));
+  await update({ reasoningEffort: 'medium' });
+  await settled();
+  assert.deepEqual(settings.splice(0), [{ modelId: 'opus', reasoningEffort: 'medium' }]);
+  await update({ modelId: 'haiku' });
+  // The change has had its chance to be applied by the time a second commit lands.
+  await service.updateProfile(0, { name: 'Scout' });
+  assert.deepEqual(settings, []);
+  await service.recordHomeReply(OLD_HOME, 'Green.');
+  turns[0]?.end();
+  await settled();
+  assert.deepEqual(settings, [{ modelId: 'haiku', reasoningEffort: 'medium' }]);
+  assert.deepEqual(
+    service.readRecord().conversation.map(({ kind }) => kind),
+    ['divider', 'user', 'bot', 'divider'],
+  );
+  const line = service.readRecord().conversation.at(-1);
+  assert.ok(line?.kind === 'divider');
+  assert.deepEqual([line.previous?.modelId, line.settings.modelId], ['opus', 'haiku']);
+});
+
+test('a restart frees a model change that waits for a stuck turn, and the fresh Home runs on the new model', async (t) => {
+  const { service, runtime, turns, settings, calls, created, update, settled } = await home(t);
+  const asked = await runtime.send('Status?');
+  await until(() => turns.length === 1 && wasHeard(service));
+  await update({ modelId: 'haiku' });
+  await runtime.restart();
+  await settled();
+  const { home: after } = service.readRecord();
+  assert.equal(after.request?.fields.modelId?.state, 'applied');
+  assert.equal(after.settings?.modelId, 'haiku');
+  assert.deepEqual(settings, []);
+  assert.deepEqual(calls.stopped, [OLD_HOME]);
+  await until(() => turns.length === 2);
+  assert.deepEqual([turns[1]?.segment], created);
+  assert.deepEqual(service.snapshot().home.answering, [asked]);
+  assert.equal(after.activeAppSessionId, created[0]);
+});
+
 test('a message sent during an in-place change waits for it, and a refused change keeps the old settings', async (t) => {
   const { service, runtime, host, turns, update, settled } = await home(t);
   let answer: (applied: boolean) => void = () => undefined;
@@ -55,6 +97,7 @@ test('a message sent during an in-place change waits for it, and a refused chang
   });
   await update({ modelId: 'haiku' });
   await until(() => change.mock.callCount() === 1);
+  await assert.rejects(runtime.restart(), /moving to other settings/);
   await runtime.send('Status?');
   // The queued message has had its chance to be claimed by the time a second commit lands.
   await service.updateProfile(0, { name: 'Scout' });
@@ -451,29 +494,50 @@ test("background work on a Droid Core model keeps to the user's line for the Cor
   assert.match(turns[0]?.prompt ?? '', /The child reported\.[^]*Status\?$/);
 });
 
-test("an Alt account's model is checked against its own list, which opens with the new Home", async (t) => {
-  const alt = { login: { provider: 'droid', droidProfile: 'alt' } } as const;
+test('an Alt account runs a model Droid lists for it, whatever default its settings name', async (t) => {
+  const alt = { login: { provider: 'droid', droidProfile: 'alt2' } } as const;
+  const main = { login: { provider: 'droid' }, reasoningEffort: 'low' } as const;
+  const altDefault = { ...alt, modelId: 'alt-default', reasoningEffort: 'medium' } as const;
   const cases = [
-    { changes: alt, settings: { ...alt, modelId: 'alt-only', reasoningEffort: 'medium' } },
-    { changes: { ...alt, modelId: 'alt-only', reasoningEffort: 'xhigh' } as const },
+    { from: start, changes: alt, settings: altDefault },
+    // The same harness: its model moves along when the other account has it.
+    {
+      from: { ...main, modelId: 'shared' },
+      changes: alt,
+      settings: { ...alt, modelId: 'shared', reasoningEffort: 'low' },
+    },
+    // Not at a level only Main offers it at.
+    {
+      from: { ...main, modelId: 'shared', reasoningEffort: 'xhigh' } as const,
+      changes: alt,
+      settings: { ...alt, modelId: 'shared', reasoningEffort: 'medium' },
+    },
+    { from: { ...main, modelId: 'main-only' }, changes: alt, settings: altDefault },
+    {
+      from: start,
+      changes: { ...alt, reasoningEffort: 'xhigh' } as const,
+      settings: altDefault,
+      refused: /does not offer xhigh/,
+    },
+    {
+      from: start,
+      changes: { ...alt, modelId: 'custom:main-only' },
+      settings: start,
+      refused: /does not offer custom:main-only/,
+    },
   ];
-  for (const { changes, settings } of cases) {
-    const { service, host, created, live, update, settled } = await home(t);
-    t.mock.method(host, 'loginStatus', () =>
-      Promise.resolve({
-        readiness: 'ready',
-        defaultModelId: 'alt-only',
-        models: live.has(created[0] ?? '') ? [model('alt-only', ['low', 'medium'])] : [],
-      }),
+  for (const { from, changes, settings, refused } of cases) {
+    const { service, host, update, settled } = await home(t, { settings: from });
+    const offered = ['shared', 'alt-default'].map((id) => model(id, ['low', 'medium']));
+    t.mock.method(host, 'loginStatus', () => Promise.resolve({ readiness: 'ready', models: [] }));
+    t.mock.method(host, 'readAltLogin', () =>
+      Promise.resolve({ readiness: 'ready', defaultModelId: 'alt-default', models: offered }),
     );
     await update(changes);
     await settled();
     const { home: after } = service.readRecord();
-    if (settings) assert.deepEqual(after.settings, settings);
-    else {
-      assert.match(JSON.stringify(after.request?.fields), /does not offer xhigh/);
-      assert.deepEqual(after.settings, start);
-    }
+    assert.deepEqual(after.settings, settings);
+    if (refused) assert.match(JSON.stringify(after.request?.fields), refused);
   }
 });
 
