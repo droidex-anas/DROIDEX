@@ -9,6 +9,7 @@ import { ImageStrip } from '../media/ImageStrip';
 import { withVisualsNamed } from '../../lib/appBlocks';
 import { partitionImagePaths } from '../../lib/localImage';
 import { promptDisplayParts, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
+import { groupByCanvas } from '../../features/library/groupByCanvas';
 import { promptContents, promptCopyText } from '../../lib/promptContents';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { LazyBoundary } from '../ui/LazyBoundary';
@@ -215,12 +216,12 @@ export function UserBubble({
           {browserRefs.map((reference) => (
             <BrowserReferenceChip key={`${reference.kind}:${reference.id}`} reference={reference} />
           ))}
-          {contents.artifacts.map((artifact) => (
+          {groupByCanvas(contents.artifacts, (artifact) => artifact.canvasId).map((group) => (
             <LazyBoundary
-              key={artifact.id}
+              key={group[0].id}
               loading={<span className="h-28 w-32 shrink-0 rounded-lg bg-text/5" />}
             >
-              <ChatArtifactCard item={artifact} />
+              <ChatArtifactCard items={group} />
             </LazyBoundary>
           ))}
           {tiledImages.map((path) => (

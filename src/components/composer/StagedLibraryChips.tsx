@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { DesignCanvasFilled } from '@droidex/icons';
 import { artifactFilename } from '../../features/library/artifactFilename';
+import { CanvasCard } from '../../features/library/CanvasCard';
+import { groupByCanvas } from '../../features/library/groupByCanvas';
 import { LibraryCardPreview } from '../../features/library/LibraryCardPreview';
 import { readLibraryArtifact } from '../../features/library/libraryClient';
 import {
@@ -55,14 +58,33 @@ export default function StagedLibraryChips({
 
   return (
     <>
-      {items.map((item) => {
+      {groupByCanvas(items, ({ artifact }) => artifact.designLink?.canvasId).map((group) => {
+        // The one that needs the user leads its canvas's card.
+        const item = group.find((staged) => staged.missingReason) ?? group[0];
         const { artifact, missingReason } = item;
+        const status = missingReason ? (
+          <span className="block truncate text-caption text-danger">Missing from Library</span>
+        ) : undefined;
         const remove = () => {
-          removeStagedLibraryArtifact(draftKey, artifact.id);
+          for (const staged of group) removeStagedLibraryArtifact(draftKey, staged.artifact.id);
         };
         const open = () => {
           void openItem(item);
         };
+        if (group.length > 1 && artifact.designLink) {
+          return (
+            <CanvasCard
+              key={artifact.designLink.canvasId}
+              canvasId={artifact.designLink.canvasId}
+              name={group.find((staged) => staged.canvasName)?.canvasName}
+              designs={group.map((staged) => staged.artifact.title)}
+              problem={missingReason}
+              status={status}
+              onOpen={open}
+              onRemove={remove}
+            />
+          );
+        }
         if (artifact.kind === 'image') {
           const src = objectUrl(artifact.id, { version: pinnedArtifactVersion(item) });
           return (
@@ -83,6 +105,7 @@ export default function StagedLibraryChips({
             key={artifact.id}
             name={artifact.title}
             iconName={fileName}
+            icon={artifact.kind === 'design' ? DesignCanvasFilled : undefined}
             title={missingReason ?? `View ${artifact.title}`}
             removeTitle={`Remove ${artifact.title}`}
             preview={
@@ -92,16 +115,9 @@ export default function StagedLibraryChips({
                 kind={artifact.kind}
                 fileName={fileName}
                 excerpt={artifact.previewText}
-                canvasId={artifact.designLink?.canvasId}
               />
             }
-            status={
-              missingReason ? (
-                <span className="block truncate text-caption text-danger">
-                  Missing from Library
-                </span>
-              ) : undefined
-            }
+            status={status}
             onOpen={open}
             onRemove={remove}
           />

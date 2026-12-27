@@ -1,25 +1,30 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Books, Chat, Search } from '@droidex/icons';
-import type { ArtifactRecord } from '@droidex/protocol';
+import { Books, DesignCanvasFilled, Search } from '@droidex/icons';
+import { MAX_LIBRARY_ATTACHMENTS, type ArtifactRecord } from '@droidex/protocol';
 import { ArtifactRowsSkeleton } from '../../features/library/ArtifactRowsSkeleton';
-import { ArtifactThumb } from '../../features/library/ArtifactThumb';
-import { untitledExt } from '../../features/library/artifactFilename';
+import { useCanvasCover } from '../../features/canvas/canvasCovers';
+import { artifactFilename, untitledExt } from '../../features/library/artifactFilename';
 import { verifyLibraryAttachmentsForSubmit } from '../../features/library/libraryClient';
-import { ARTIFACT_KIND_META, formatRelativeTime } from '../../features/library/libraryFormat';
+import { formatRelativeTime } from '../../features/library/libraryFormat';
 import {
   stageLibraryArtifacts,
   toLibraryAttachmentRefs,
   useStagedLibraryArtifacts,
 } from '../../features/library/stagedLibraryArtifacts';
 import { useLibraryObjectUrl } from '../../features/library/useLibrary';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { toast } from '../../lib/toast';
+import { FileTypeIcon } from '../FileTypeIcon';
 import { Button } from '../ui/Button';
+import { FoldChevron } from '../ui/Collapse';
 import { EmptyState } from '../ui/EmptyState';
 import { Kbd } from '../ui/Kbd';
+import { Menu } from '../ui/Menu';
 import { PickMark } from '../ui/PickedMark';
 import { Picker, usePicker } from '../ui/Picker';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { useAttachableArtifacts, type LibraryScope } from './useAttachableArtifacts';
+import { useAttachableCanvases, type AttachableCanvas } from './useAttachableCanvases';
 import { BackButton } from '../ui/BackButton';
 
 interface LibraryAttachPickerProps {
@@ -33,6 +38,22 @@ interface LibraryAttachPickerProps {
   isOpen: () => boolean;
 }
 
+type PickerScope = LibraryScope | 'canvases';
+
+const SCOPES = {
+  project: { value: 'project', label: 'This project' },
+  recent: { value: 'recent', label: 'Recent' },
+  canvases: { value: 'canvases', label: 'Canvases' },
+} as const;
+
+const SEARCH_PLACEHOLDER: Record<PickerScope, string> = {
+  project: 'Search this project’s files…',
+  recent: 'Search the Library…',
+  canvases: 'Search canvases and designs…',
+};
+
+// Every row is mounted. A search reaches the ones past these.
+const MAX_ROWS = 200;
 const NONE_PICKED: ReadonlyMap<string, ArtifactRecord> = new Map();
 
 /** Which of the files can no longer be read, with why. */
@@ -45,52 +66,116 @@ async function findMissing(
   return check.ok ? new Map() : check.missingById;
 }
 
-// One file on one line, in the Library page's columns: its picture and name,
-// the chat it came from, its time, and whether it is picked.
-function AttachRow({
-  index,
+/** One line of the list, and what picking it takes: a file, or every design of a canvas. */
+interface AttachRow {
+  key: string;
+  artifacts: readonly ArtifactRecord[];
+  /** The canvas the line stands for. Its designs follow it once it is open. */
+  canvas?: AttachableCanvas;
+  /** The canvas is open because the search found designs on it, not its name. */
+  held?: boolean;
+  /** A design listed under its canvas. */
+  nested?: boolean;
+}
+
+function fileRow(artifact: ArtifactRecord): AttachRow {
+  return { key: artifact.id, artifacts: [artifact] };
+}
+
+/** The canvases a search leaves. One found by its designs' names opens to show them. */
+function canvasRows(
+  canvases: readonly AttachableCanvas[],
+  query: string,
+  open: ReadonlySet<string>,
+): AttachRow[] {
+  const needle = query.trim().toLowerCase();
+  const rows = canvases.flatMap((canvas) => {
+    const named = canvas.name.toLowerCase().includes(needle);
+    const found = named
+      ? canvas.designs
+      : canvas.designs.filter(({ title }) => title.toLowerCase().includes(needle));
+    if (found.length === 0) return [];
+    const row: AttachRow = {
+      key: canvas.canvasId,
+      artifacts: canvas.designs,
+      canvas,
+      held: !named,
+    };
+    if (canvas.designs.length === 1 || (named && !open.has(canvas.canvasId))) return [row];
+    return [row, ...found.map((design) => ({ ...fileRow(design), nested: true }))];
+  });
+  return rows.slice(0, MAX_ROWS);
+}
+
+/** What leads a line, in one column with the search's back arrow: a picture, or the mark of its type. */
+function RowPicture({ src, children }: { src: string | null; children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex aspect-square w-icon-lg shrink-0 items-center justify-center overflow-hidden rounded-md"
+    >
+      {src ? <img src={src} alt="" className="size-full object-cover object-top" /> : children}
+    </span>
+  );
+}
+
+function CanvasPicture({ canvasId }: { canvasId: string }) {
+  return (
+    <RowPicture src={useCanvasCover(canvasId) ?? null}>
+      <DesignCanvasFilled className="size-icon-md text-muted" />
+    </RowPicture>
+  );
+}
+
+function FilePicture({
   artifact,
   imageUrl,
-  picked,
-  staged,
-  onToggle,
 }: {
-  index: number;
   artifact: ArtifactRecord;
   imageUrl: string | null;
-  picked: boolean;
-  /** Already in the draft, so it cannot be picked again. */
-  staged: boolean;
-  onToggle: () => void;
 }) {
-  const type =
-    untitledExt(artifact) || (artifact.ext ? '' : ` ${ARTIFACT_KIND_META[artifact.kind].label}`);
   return (
-    <Picker.Option
-      index={index}
-      aria-selected={picked || staged}
-      disabled={staged}
-      onSelect={onToggle}
-      className="gap-3"
+    <RowPicture src={imageUrl}>
+      {artifact.kind === 'design' ? (
+        <DesignCanvasFilled className="size-icon-md text-muted" />
+      ) : (
+        <FileTypeIcon filename={artifactFilename(artifact)} className="size-icon-md" />
+      )}
+    </RowPicture>
+  );
+}
+
+/** How many designs a canvas has. It keeps its place beside a long name, and a press shows them. */
+function DesignCount({
+  canvas,
+  taken,
+  open,
+  onToggle,
+}: {
+  canvas: AttachableCanvas;
+  taken: number;
+  open: boolean;
+  /** Absent while a search holds the canvas open. */
+  onToggle?: () => void;
+}) {
+  const { designs } = canvas;
+  const some = taken > 0 && taken < designs.length ? `${String(taken)} of ` : '';
+  const count = `${some}${String(designs.length)} designs`;
+  if (!onToggle) return <span className="shrink-0 text-caption text-muted">{count}</span>;
+  return (
+    <button
+      type="button"
+      // The arrows do the same from the search, which keeps the focus.
+      tabIndex={-1}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+      className="group touch-target relative flex shrink-0 items-center gap-1 text-caption text-muted transition-colors hover:text-primary"
     >
-      <ArtifactThumb artifact={artifact} objectUrl={imageUrl} className="bg-text/5" />
-      <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
-        {artifact.title}
-        {type && <span className="text-muted">{type}</span>}
-      </span>
-      <span className="flex w-32 shrink-0 items-center gap-2 text-body text-muted [@container(min-width:560px)]:w-52">
-        {artifact.threadTitle && (
-          <>
-            <Chat className="size-icon-sm shrink-0" aria-hidden="true" />
-            <span className="truncate">{artifact.threadTitle}</span>
-          </>
-        )}
-      </span>
-      <span className="hidden w-16 shrink-0 text-body tabular-nums text-muted [@container(min-width:560px)]:block">
-        {staged ? 'Attached' : formatRelativeTime(artifact.updatedAt)}
-      </span>
-      <PickMark picked={picked || staged} />
-    </Picker.Option>
+      {count}
+      <FoldChevron open={open} />
+    </button>
   );
 }
 
@@ -108,20 +193,38 @@ export default function LibraryAttachPicker({
 }: LibraryAttachPickerProps) {
   const staged = useStagedLibraryArtifacts(draftKey);
   const stagedIds = useMemo(() => new Set(staged.map(({ artifact }) => artifact.id)), [staged]);
-  const [scope, setScope] = useState<LibraryScope>('project');
+  const [scope, setScope] = useState<PickerScope>('project');
   const [query, setQuery] = useState('');
   const [picks, setPicks] = useState(NONE_PICKED);
   const [attaching, setAttaching] = useState(false);
-  const { rows, projectName, waiting, failed, retry } = useAttachableArtifacts({
+  const [openCanvases, setOpenCanvases] = useState<ReadonlySet<string>>(new Set());
+  const files = useAttachableArtifacts({
     appSessionId,
     cwd: workspaceCwd,
-    scope,
+    scope: scope === 'project' ? 'project' : 'recent',
     query,
   });
+  // Design is a desktop surface; a phone offers files alone.
+  const { phone } = useViewportLayout();
+  const boards = useAttachableCanvases(!phone);
+  const { waiting, failed, retry } = scope === 'canvases' ? boards : files;
+  const rows = useMemo(
+    () =>
+      scope === 'canvases'
+        ? canvasRows(boards.canvases, query, openCanvases)
+        : files.rows.map(fileRow),
+    [scope, boards.canvases, files.rows, query, openCanvases],
+  );
+  const canvasNames = useMemo(
+    () => new Map(boards.canvases.map(({ canvasId, name }) => [canvasId, name])),
+    [boards.canvases],
+  );
+  const canvasNameOf = ({ designLink }: ArtifactRecord) =>
+    designLink && canvasNames.get(designLink.canvasId);
   const objectUrl = useLibraryObjectUrl();
   const searchRef = useRef<HTMLInputElement>(null);
-  const keys = useMemo(() => rows.map((item) => item.id), [rows]);
-  const picker = usePicker(rows.length, 0, keys);
+  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  const picker = usePicker(rows.length, rows.at(0)?.held && rows.at(1)?.nested ? 1 : 0, keys);
 
   // The user can close the menu, or another chat take the composer, while the
   // files are being checked.
@@ -133,22 +236,49 @@ export default function LibraryAttachPicker({
     };
   }, []);
 
-  const toggle = (artifact: ArtifactRecord) => {
-    if (stagedIds.has(artifact.id)) return;
+  /** Where a line's file is from: the canvas or chat it was made in, or a canvas's one design. */
+  const noteOf = ({ canvas, nested, artifacts: [artifact] }: AttachRow) => {
+    if (nested) return undefined;
+    return canvas ? artifact.title : (canvasNameOf(artifact) ?? artifact.threadTitle);
+  };
+  const isTaken = ({ id }: ArtifactRecord) => picks.has(id) || stagedIds.has(id);
+  const isStaged = ({ artifacts }: AttachRow) => artifacts.every(({ id }) => stagedIds.has(id));
+
+  const toggle = (row: AttachRow) => {
+    const free = row.artifacts.filter(({ id }) => !stagedIds.has(id));
+    const taken = free.every(({ id }) => picks.has(id));
     setPicks((current) => {
       const next = new Map(current);
-      if (!next.delete(artifact.id)) next.set(artifact.id, artifact);
+      for (const artifact of free) {
+        if (taken) next.delete(artifact.id);
+        else next.set(artifact.id, artifact);
+      }
       return next;
     });
   };
 
-  const showScope = (next: LibraryScope) => {
+  const setCanvasOpen = (canvasId: string, open: boolean) => {
+    setOpenCanvases((current) => {
+      const next = new Set(current);
+      if (open) next.add(canvasId);
+      else next.delete(canvasId);
+      return next;
+    });
+  };
+
+  const showScope = (next: PickerScope) => {
     setScope(next);
     picker.restart();
   };
 
   const attach = async (artifacts: readonly ArtifactRecord[]) => {
     if (attaching || artifacts.length === 0) return;
+    if (staged.length + artifacts.length > MAX_LIBRARY_ATTACHMENTS) {
+      toast.error(
+        `A message can carry ${String(MAX_LIBRARY_ATTACHMENTS)} Library files. Pick fewer to attach them.`,
+      );
+      return;
+    }
     setAttaching(true);
     try {
       const missing = await findMissing(artifacts);
@@ -161,7 +291,11 @@ export default function LibraryAttachPicker({
       if (found.length === 0) return;
       stageLibraryArtifacts(
         draftKey,
-        found.map((artifact) => ({ artifact, version: artifact.currentVersion })),
+        found.map((artifact) => ({
+          artifact,
+          version: artifact.currentVersion,
+          canvasName: canvasNameOf(artifact),
+        })),
       );
       close();
     } catch (cause) {
@@ -180,10 +314,20 @@ export default function LibraryAttachPicker({
     } else if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (picks.size > 0) void attach([...picks.values()]);
-      else if (highlighted && !stagedIds.has(highlighted.id)) void attach([highlighted]);
+      else if (highlighted) {
+        void attach(highlighted.artifacts.filter(({ id }) => !stagedIds.has(id)));
+      }
     } else if (event.key === 'Enter' || (event.key === ' ' && !query)) {
       event.preventDefault();
       if (highlighted) toggle(highlighted);
+    } else if (!query && highlighted && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      // As in a tree: right opens a canvas, left closes the one the highlight is in.
+      const canvasId =
+        highlighted.canvas?.canvasId ?? highlighted.artifacts[0].designLink?.canvasId;
+      if (!canvasId || scope !== 'canvases') return;
+      event.preventDefault();
+      setCanvasOpen(canvasId, event.key === 'ArrowRight');
+      picker.move(keys.indexOf(event.key === 'ArrowRight' ? highlighted.key : canvasId));
     }
   };
 
@@ -192,7 +336,7 @@ export default function LibraryAttachPicker({
     instead = (
       <EmptyState
         icon={Books}
-        title="Could not load the Library"
+        title={scope === 'canvases' ? 'Could not load your canvases' : 'Could not load the Library'}
         description={failed}
         className="h-full justify-center"
       >
@@ -202,19 +346,27 @@ export default function LibraryAttachPicker({
       </EmptyState>
     );
   } else if (rows.length === 0 && waiting) {
-    instead = <ArtifactRowsSkeleton label="Loading files" rowClassName="h-11 px-2" />;
+    instead = <ArtifactRowsSkeleton label="Loading files" rowClassName="h-control-md px-2" />;
   } else if (rows.length === 0) {
     const searched = query.trim();
-    const place = scope === 'project' ? (projectName ?? 'this project') : 'the Library';
+    const place = scope === 'project' ? (files.projectName ?? 'this project') : 'the Library';
+    const empty =
+      scope === 'canvases'
+        ? {
+            title: 'No canvases yet',
+            description: 'Designs you make on a canvas will appear here.',
+            noMatch: 'No canvas or design has these words.',
+          }
+        : {
+            title: 'No files yet',
+            description: `Files saved in ${place} will appear here.`,
+            noMatch: `No file in ${place} has these words.`,
+          };
     instead = (
       <EmptyState
-        icon={searched ? Search : Books}
-        title={searched ? `Nothing matches “${searched}”` : 'No files yet'}
-        description={
-          searched
-            ? `No file in ${place} has these words.`
-            : `Files saved in ${place} will appear here.`
-        }
+        icon={searched ? Search : scope === 'canvases' ? DesignCanvasFilled : Books}
+        title={searched ? `Nothing matches “${searched}”` : empty.title}
+        description={searched ? empty.noMatch : empty.description}
         className="h-full justify-center"
       >
         {scope === 'project' && (
@@ -239,10 +391,10 @@ export default function LibraryAttachPicker({
         ref={searchRef}
         value={query}
         aria-label="Search Library artifacts"
-        placeholder={scope === 'project' ? 'Search this project’s files…' : 'Search the Library…'}
+        placeholder={SEARCH_PLACEHOLDER[scope]}
         leading={
           // The width of a row's picture, so the search lines up with the names.
-          <span className="mr-1 flex w-8 shrink-0 justify-center">
+          <span className="flex w-icon-lg shrink-0 justify-center">
             <BackButton to="the add menu" onClick={onBack} />
           </span>
         }
@@ -257,14 +409,15 @@ export default function LibraryAttachPicker({
             if (event.detail > 0) searchRef.current?.focus();
           }}
         >
-          <SegmentedControl<LibraryScope>
+          <SegmentedControl<PickerScope>
             label="Library scope"
             value={scope}
             onChange={showScope}
-            options={[
-              { value: 'project', label: 'This project' },
-              { value: 'recent', label: 'Recent' },
-            ]}
+            options={
+              phone
+                ? [SCOPES.project, SCOPES.recent]
+                : [SCOPES.project, SCOPES.recent, SCOPES.canvases]
+            }
           />
         </div>
       </Picker.Search>
@@ -275,27 +428,68 @@ export default function LibraryAttachPicker({
         className="basis-80 overscroll-contain [container-type:inline-size]"
       >
         {instead ??
-          rows.map((artifact, index) => (
-            <AttachRow
-              key={artifact.id}
-              index={index}
-              artifact={artifact}
-              imageUrl={
-                artifact.kind === 'image'
-                  ? objectUrl(artifact.id, { version: artifact.currentVersion })
-                  : null
-              }
-              picked={picks.has(artifact.id)}
-              staged={stagedIds.has(artifact.id)}
-              onToggle={() => {
-                toggle(artifact);
-              }}
-            />
-          ))}
+          rows.map((row, index) => {
+            const { canvas, nested = false } = row;
+            const [artifact] = row.artifacts;
+            const picked = row.artifacts.every(isTaken);
+            const expanded = rows.at(index + 1)?.nested === true;
+            return (
+              <Picker.Option
+                key={row.key}
+                index={index}
+                aria-selected={picked}
+                aria-expanded={canvas && canvas.designs.length > 1 ? expanded : undefined}
+                disabled={isStaged(row)}
+                onSelect={() => {
+                  toggle(row);
+                }}
+              >
+                {nested && <span className="w-icon-lg shrink-0" />}
+                {canvas ? (
+                  <CanvasPicture canvasId={canvas.canvasId} />
+                ) : (
+                  <FilePicture
+                    artifact={artifact}
+                    imageUrl={
+                      artifact.kind === 'image'
+                        ? objectUrl(artifact.id, { version: artifact.currentVersion })
+                        : null
+                    }
+                  />
+                )}
+                {canvas && canvas.designs.length > 1 ? (
+                  <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                    <span className="truncate">{canvas.name}</span>
+                    <DesignCount
+                      canvas={canvas}
+                      taken={row.artifacts.filter(isTaken).length}
+                      open={expanded}
+                      onToggle={
+                        row.held
+                          ? undefined
+                          : () => {
+                              setCanvasOpen(canvas.canvasId, !expanded);
+                            }
+                      }
+                    />
+                  </span>
+                ) : (
+                  <Menu.Text description={noteOf(row)}>
+                    {canvas ? canvas.name : artifact.title}
+                    {!canvas && <span className="text-muted">{untitledExt(artifact)}</span>}
+                  </Menu.Text>
+                )}
+                <Menu.Meta>
+                  {isStaged(row) ? 'Attached' : formatRelativeTime((canvas ?? artifact).updatedAt)}
+                </Menu.Meta>
+                <PickMark picked={picked} />
+              </Picker.Option>
+            );
+          })}
       </Picker.List>
 
       <Picker.Footer className="flex items-center justify-between gap-3 py-2 pl-3.5 pr-2">
-        <div className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
+        <div className="flex min-h-control-sm min-w-0 items-center gap-1.5 text-caption text-muted">
           {picks.size > 0 ? (
             <>
               <span role="status" className="tabular-nums">
@@ -317,21 +511,28 @@ export default function LibraryAttachPicker({
               <Kbd>↩</Kbd>
               <span className="mr-2">Attach</span>
               <Kbd>⇧↩</Kbd>
-              <span>Select several</span>
+              <span className="mr-2">Select several</span>
+              {scope === 'canvases' && !query && (
+                <>
+                  <Kbd>→</Kbd>
+                  <span>Show designs</span>
+                </>
+              )}
             </>
           )}
         </div>
-        <Button
-          variant="primary"
-          size="sm"
-          busy={attaching}
-          disabled={picks.size === 0}
-          onClick={() => {
-            void attach([...picks.values()]);
-          }}
-        >
-          {picks.size > 1 ? `Attach ${String(picks.size)}` : 'Attach'}
-        </Button>
+        {picks.size > 0 && (
+          <Button
+            variant="primary"
+            size="sm"
+            busy={attaching}
+            onClick={() => {
+              void attach([...picks.values()]);
+            }}
+          >
+            {picks.size > 1 ? `Attach ${String(picks.size)}` : 'Attach'}
+          </Button>
+        )}
       </Picker.Footer>
     </Picker>
   );
