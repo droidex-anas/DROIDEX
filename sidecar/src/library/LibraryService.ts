@@ -488,7 +488,7 @@ function botMetadataUpdateFingerprint(params: {
 const UNASSIGNED_PROJECT_FILTER = '__unassigned__';
 // The most rows one search returns, as a project's page grows by "Show more".
 const MAX_SEARCH_ROWS = 2000;
-export const FOLDER_MIME = 'inode/directory';
+const FOLDER_MIME = 'inode/directory';
 
 // A capture's state for one path, kept per owner so each Project deletes only its own card.
 function captureFileKey(path: string, projectId?: string): string {
@@ -560,6 +560,8 @@ export interface ResolvedTurnAttachment {
   mimeType: string;
   sizeBytes: number;
   path: string;
+  /** A design: `path` is the folder of its source files. */
+  isFolder?: boolean;
   isImage: boolean;
 }
 
@@ -2893,6 +2895,7 @@ export class LibraryService {
         filename,
         path: filePath,
         mimeType,
+        isFolder,
         kind: row.kind,
         sizeBytes,
         isImage,

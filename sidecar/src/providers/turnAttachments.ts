@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk/unstable';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages/messages.js';
 import type { Base64ImageSource, DocumentSource } from '@factory/droid-sdk/node';
-import { FOLDER_MIME, type ResolvedTurnAttachment } from '../library/LibraryService.js';
+import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 
 type NativeImageMediaType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 
@@ -45,7 +45,7 @@ export function promptWithTurnAttachments(
     FILES_OPEN,
     'Exact versioned Library files attached to this message (scoped to this turn only; read directly from path when needed):',
     ...lines,
-    ...(attachments.some(({ mimeType }) => mimeType === FOLDER_MIME)
+    ...(attachments.some(({ isFolder }) => isFolder)
       ? [
           "A design's path is the folder of its saved source files. Read them to see the design, and never edit them there.",
         ]
@@ -221,7 +221,7 @@ export function buildAcpAttachmentBlocks(
 
   for (const att of attachments) {
     // A design is a folder, which a link cannot carry; the prompt names its path.
-    if (att.mimeType === FOLDER_MIME) continue;
+    if (att.isFolder) continue;
     if (att.isImage) {
       if (supportsImage) {
         const encoded = readNativeBase64Image(att);
