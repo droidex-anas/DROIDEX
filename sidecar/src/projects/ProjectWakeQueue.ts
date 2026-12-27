@@ -1,6 +1,7 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { wakePrompt } from './projectMessages.js';
 import type { ProjectService } from './ProjectService.js';
+import { errorMessage } from './projectTools.js';
 import type { PullRequestPort, PullRequestReading } from './pullRequests.js';
 import type { ProjectWake, PullRequestSeen } from './types.js';
 
@@ -60,7 +61,7 @@ interface Watch {
   timer?: { handle: NodeJS.Timeout; at: number };
   poll?: NodeJS.Timeout;
   polling: boolean;
-  /** The last problem reported for each pull request wake, so a poll that keeps failing says so once. */
+  /** The last problem reported for each pull request wake and URL, so a poll that keeps failing says so once. */
   problems: Map<string, string>;
 }
 
@@ -132,7 +133,7 @@ export class ProjectWakeQueue {
           watch.steps = watch.steps
             .then(() => this.deliver(projectId, watch))
             .catch((error: unknown) => {
-              this.failed(projectId, describe(error));
+              this.failed(projectId, errorMessage(error));
             });
         },
         Math.min(COALESCE_MS * 2 ** watch.refused, MAX_REDELIVERY_MS),
@@ -185,7 +186,7 @@ export class ProjectWakeQueue {
           this.react(projectId);
         },
         (error: unknown) => {
-          this.failed(projectId, describe(error));
+          this.failed(projectId, errorMessage(error));
           // The wake is still due, so waiting avoids retrying in a tight loop.
           if (!this.closed && this.watches.get(projectId) === watch)
             this.setTimer(projectId, watch, at, FIRE_RETRY_MS);
@@ -209,9 +210,11 @@ export class ProjectWakeQueue {
       watch.problems.clear();
     }
     // A pull request watched for the first time is read at once too, so a
-    // change before the next poll is not taken for how it started.
-    if (readNow || wakes.some((wake) => wake.kind === 'pull-request' && !wake.seen))
-      void this.pollPullRequests(projectId);
+    // change before the next poll is not taken for how it started. One that
+    // could not be read waits for the next poll.
+    const isUnread = (wake: ProjectWake) =>
+      wake.kind === 'pull-request' && !wake.seen && !watch.problems.has(problemKey(wake));
+    if (readNow || wakes.some(isUnread)) void this.pollPullRequests(projectId);
   }
 
   private async deliver(projectId: string, watch: Watch): Promise<void> {
@@ -230,7 +233,7 @@ export class ProjectWakeQueue {
       try {
         receipt = await this.lead.deliver(projectId, wakePrompt(wakes), isCurrent);
       } catch (error) {
-        receipt = { status: 'unavailable', error: describe(error) };
+        receipt = { status: 'unavailable', error: errorMessage(error) };
       }
     }
     const currentBatch = isCurrent();
@@ -331,15 +334,16 @@ export class ProjectWakeQueue {
     };
     const url = find()?.url;
     if (url === undefined) return;
+    const key = problemKey({ id: wakeId, url });
     try {
       const reading = await this.pullRequests.view(url);
       const wake = find();
       if (this.closed || wake?.url !== url) return;
       if (reading.status !== 'ok') {
-        this.report(projectId, watch, wakeId, problemText(reading.status, url));
+        this.report(projectId, watch, key, problemText(reading.status, url));
         return;
       }
-      watch.problems.delete(wakeId);
+      watch.problems.delete(key);
       const reasons = changes(wake.seen, reading, this.autoFixWatching(url));
       if (reasons.length)
         await this.projects.firePullRequestWake(
@@ -354,15 +358,20 @@ export class ProjectWakeQueue {
           review: reading.review,
         });
     } catch (error) {
-      this.report(projectId, watch, wakeId, `Reading ${url} failed: ${describe(error)}`);
+      this.report(projectId, watch, key, `Reading ${url} failed: ${errorMessage(error)}`);
     }
   }
 
-  private report(projectId: string, watch: Watch, wakeId: string, problem: string): void {
-    if (watch.problems.get(wakeId) === problem) return;
-    watch.problems.set(wakeId, problem);
+  private report(projectId: string, watch: Watch, key: string, problem: string): void {
+    if (watch.problems.get(key) === problem) return;
+    watch.problems.set(key, problem);
     this.failed(projectId, problem);
   }
+}
+
+/** A wake set again for another pull request is one not read yet. */
+function problemKey(wake: { id: string; url: string }): string {
+  return `${wake.id} ${wake.url}`;
 }
 
 /**
@@ -394,8 +403,4 @@ function problemText(status: 'no-gh' | 'signed-out' | 'no-pr', url: string): str
   if (status === 'signed-out')
     return 'The GitHub CLI (gh) is not signed in, so DROIDEX cannot check pull requests for the lead.';
   return `No pull request was found at ${url}.`;
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -171,7 +171,7 @@ export class AcpClient {
 function rawStdoutStream(
   stdout: ChildProcessWithoutNullStreams['stdout'],
 ): ReadableStream<Uint8Array> {
-  const output = stdout[Symbol.asyncIterator]();
+  const output: AsyncIterator<Buffer> = stdout[Symbol.asyncIterator]();
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       const chunk = await output.next();

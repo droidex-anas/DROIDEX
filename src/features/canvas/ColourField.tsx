@@ -13,12 +13,14 @@ import { cn } from '../../components/ui/cn';
 import { colourFace, typedColour } from './panelValues';
 import { OptionList, Swatch, type ValueOption } from './ValuePickerField';
 
-const HEX = /^#(?:[0-9a-f]{3}){1,2}$/i;
+// The picker has no alpha, so a translucent colour opens on its opaque part.
+const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/;
 const RGB = /^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/;
 
 /** The picker's start colour: the value as hex when it reads as one, else black. */
 function hexOf(value: string): string {
-  if (HEX.test(value.trim())) return value.trim().toLowerCase();
+  const hex = value.trim().toLowerCase();
+  if (HEX.test(hex)) return hex.slice(0, hex.length < 6 ? 4 : 7);
   const rgb = RGB.exec(value.trim());
   if (!rgb) return '#000000';
   const channel = (part: string | undefined) =>

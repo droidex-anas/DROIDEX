@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { Ellipsis } from '@droidex/icons';
 import { Switch } from '../../components/Switch';
 import { SettingRow } from '../../components/settingsKit';
@@ -21,7 +20,7 @@ interface Loaded {
 
 /** Settings › Passwords & keys: what DROIDEX's own browser signs in with. */
 export function BrowserSignInsSettings() {
-  const [signIns] = useState(browserSignIns);
+  const signIns = browserSignIns();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [unreadable, setUnreadable] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -105,17 +104,15 @@ export function BrowserSignInsSettings() {
 
       <BrowserProfilesSettings />
 
-      <AnimatePresence>
-        {isAddOpen && (
-          <AddLoginDialog
-            onAdd={(login) => signIns.addLogin(login)}
-            onClose={() => {
-              setIsAddOpen(false);
-              void refresh();
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {isAddOpen && (
+        <AddLoginDialog
+          onAdd={(login) => signIns.addLogin(login)}
+          onClose={() => {
+            setIsAddOpen(false);
+            void refresh();
+          }}
+        />
+      )}
     </>
   );
 }

@@ -583,6 +583,7 @@ export function renderToolEvents(
       const step = detailed
         ? undefined
         : { call: e, output: result?.text, foldable: Boolean(result) && !isError && !interrupted };
+      const card = { event: e, output: result?.text, error: isError, interrupted, running };
       const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
@@ -608,85 +609,33 @@ export function renderToolEvents(
           step,
         );
       } else if (isQuestionTool(e.toolName)) {
-        pushCallRow(
-          <QuestionLine
-            key={e.id}
-            event={e}
-            output={result?.text}
-            error={isError}
-            interrupted={interrupted}
-            running={running}
-          />,
-          images,
-        );
+        pushCallRow(<QuestionLine key={e.id} {...card} />, images);
       } else if (isWebSearchTool(e.toolName)) {
-        pushCallRow(
-          <WebSearchCard
-            key={e.id}
-            event={e}
-            output={result?.text}
-            error={isError}
-            interrupted={interrupted}
-            running={running}
-            forceOpen={detailed}
-          />,
-          images,
-        );
+        pushCallRow(<WebSearchCard key={e.id} {...card} forceOpen={detailed} />, images);
       } else if (isWebFetchTool(e.toolName) || cat === 'web') {
         // FetchUrl / page fetches get the same source-card treatment as search.
-        pushCallRow(
-          <WebFetchCard
-            key={e.id}
-            event={e}
-            output={result?.text}
-            error={isError}
-            interrupted={interrupted}
-            running={running}
-            forceOpen={detailed}
-          />,
-          images,
-        );
+        pushCallRow(<WebFetchCard key={e.id} {...card} forceOpen={detailed} />, images);
       } else if (cat === 'skill') {
         // A skill invocation reads as the skill, not as its raw payload.
-        pushCallRow(
-          <SkillCard
-            key={e.id}
-            event={e}
-            output={result?.text}
-            error={isError}
-            interrupted={interrupted}
-            running={running}
-            forceOpen={detailed}
-          />,
-          images,
-        );
+        pushCallRow(<SkillCard key={e.id} {...card} forceOpen={detailed} />, images);
       } else if (cat === 'exec') {
-        const command = shellCommandOf(e.toolArgs) ?? detail;
+        const terminal = {
+          command: shellCommandOf(e.toolArgs) ?? detail,
+          output: result?.text ?? e.text,
+          images: rowImages,
+          error: isError,
+          interrupted,
+          running,
+        };
         // Detailed density shows the terminal body inline; other densities keep
         // a one-line row that expands to it (a live call shimmers until done).
         pushCallRow(
           detailed ? (
             <RowBody key={e.id} open scroll under="flush">
-              <CommandCard
-                command={command}
-                output={result?.text ?? e.text}
-                images={rowImages}
-                error={isError}
-                interrupted={interrupted}
-                running={running}
-              />
+              <CommandCard {...terminal} />
             </RowBody>
           ) : (
-            <CommandLine
-              key={e.id}
-              command={command}
-              output={result?.text ?? e.text}
-              images={rowImages}
-              error={isError}
-              interrupted={interrupted}
-              running={running}
-              forceOpen={false}
-            />
+            <CommandLine key={e.id} {...terminal} />
           ),
           images,
           step,
@@ -712,12 +661,8 @@ export function renderToolEvents(
         pushCallRow(
           <ToolLine
             key={e.id}
-            event={e}
-            output={result?.text}
+            {...card}
             images={rowImages}
-            error={isError}
-            interrupted={interrupted}
-            running={running}
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,

@@ -22,7 +22,9 @@ function createNotificationActivation({ openMainWindow }) {
     });
   }
 
-  function pendingNotificationPayload() {
+  // Renderer pull on focus or load. Only a matching ack or expiry clears the
+  // open, so a reload before its chat has loaded still gets it.
+  function readPendingNotificationOpen() {
     if (!pendingNotificationOpen) return null;
     if (Date.now() > pendingNotificationOpen.expiresAt) {
       pendingNotificationOpen = null;
@@ -32,16 +34,11 @@ function createNotificationActivation({ openMainWindow }) {
   }
 
   function deliverPendingNotificationOpen() {
-    const payload = pendingNotificationPayload();
+    const payload = readPendingNotificationOpen();
     if (!payload || !isWindowUsable(getMainWindow())) return;
     getMainWindow().webContents.send('notification-activate', payload);
   }
 
-  // Renderer pull on focus or load. Only a matching ack or expiry clears the
-  // open, so a reload before its chat has loaded still gets it.
-  function readPendingNotificationOpen() {
-    return pendingNotificationPayload();
-  }
   function acknowledge(appSessionId) {
     if (
       pendingNotificationOpen &&

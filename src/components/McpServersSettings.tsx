@@ -176,7 +176,7 @@ interface McpServersSectionProps extends Listing {
   actions: McpServerActions;
 }
 
-export function McpServersSection(props: McpServersSectionProps) {
+function McpServersSection(props: McpServersSectionProps) {
   const [isAdding, setIsAdding] = useState(false);
   const addStarted = useRef(false);
 

@@ -4,8 +4,19 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { cn } from '../../components/ui/cn';
 import { dateFromDayKey, heatFill } from './activityCalendar';
 import type { ProfileUsageSnapshot } from './profileShare';
-import { tokenGap } from './usageGap';
 import { formatTokens, formatUsd } from './usageFormat';
+
+// A handful of entries without a count does not qualify a total of billions.
+const MATERIAL_GAP_SHARE = 0.01;
+
+function hasMaterialTokenGap(usage: ProfileUsageSnapshot): boolean {
+  const missing = (field: 'inputTokens' | 'outputTokens') => {
+    const coverage = Object.hasOwn(usage.coverage, field) ? usage.coverage[field] : undefined;
+    return coverage ? coverage.events - coverage.known : 0;
+  };
+  const missingEvents = Math.max(missing('inputTokens'), missing('outputTokens'));
+  return usage.totals.events > 0 && missingEvents / usage.totals.events > MATERIAL_GAP_SHARE;
+}
 
 /** Only what the ledger measured: a value nothing reported has no row. */
 function insights(usage: ProfileUsageSnapshot): { label: string; value: string }[] {
@@ -138,7 +149,7 @@ export function ProfileInsights({ usage, color }: { usage: ProfileUsageSnapshot;
       <p className="mt-6 text-pretty text-caption text-muted">
         Counted on this computer from your Droid, Claude Code, Codex and OpenCode history. Prompts
         and replies are never stored.
-        {tokenGap(usage).isMaterial &&
+        {hasMaterialTokenGap(usage) &&
           ' Some agents did not report every token, so real totals are higher.'}
       </p>
     </section>

@@ -5,8 +5,7 @@ import type { CanvasFiles } from './canvasFiles.js';
 import type { CanvasHeads } from './canvasHeads.js';
 import { requireDesign, type CanvasManifest } from './canvasManifest.js';
 import type { RevisionMetadata } from './canvasRevisionMetadata.js';
-import type { RevisionDiff, RevisionPage, RevisionSummary, SourceFiles } from '@droidex/protocol';
-import { CANVAS_LIMITS } from './schema.js';
+import type { RevisionPage, RevisionSummary, SourceFiles } from '@droidex/protocol';
 
 /** A commit-index entry and its place among the design's revisions, counted from 1. */
 interface VersionedRecord {
@@ -62,42 +61,6 @@ export class CanvasRevisionHistory {
     return this.files.readRevisionMetadata(canvasId, { designId, revisionId });
   }
 
-  async diffRevisions(
-    canvasId: string,
-    designId: string,
-    from: string,
-    to: string,
-  ): Promise<RevisionDiff> {
-    const [previous, next] = await Promise.all([
-      this.readRevisionFiles(canvasId, designId, from),
-      this.readRevisionFiles(canvasId, designId, to),
-    ]);
-    const result: RevisionDiff = { from, to, files: [] };
-    let remainingBytes = CANVAS_LIMITS.maxRevisionDiffBytes;
-    const paths = [...new Set([...Object.keys(previous), ...Object.keys(next)])].sort();
-    for (const path of paths) {
-      const before = Object.hasOwn(previous, path) ? previous[path] : undefined;
-      const after = Object.hasOwn(next, path) ? next[path] : undefined;
-      if (before === after) continue;
-      let kind: 'added' | 'removed' | 'modified' = 'modified';
-      if (before === undefined) kind = 'added';
-      else if (after === undefined) kind = 'removed';
-      let diff = '';
-      let truncated = false;
-      for (const line of unifiedLines(path, before, after)) {
-        const bytes = Buffer.byteLength(line, 'utf8');
-        if (bytes > remainingBytes) {
-          truncated = true;
-          break;
-        }
-        diff += line;
-        remainingBytes -= bytes;
-      }
-      result.files.push({ path, kind, diff, truncated });
-    }
-    return result;
-  }
-
   /** A revision whose saved metadata cannot be read is listed as damaged, not dropped. */
   private async summary(
     canvasId: string,
@@ -148,59 +111,4 @@ export class CanvasRevisionHistory {
     )
       throw canvasError('invalid_input', 'That revision is not in this design’s saved history.');
   }
-}
-
-// One exact replacement hunk with shared prefix/suffix context. Linear work avoids
-// quadratic line matching on maximum-sized source; this is deliberately not a minimal diff.
-function* unifiedLines(
-  path: string,
-  before: string | undefined,
-  after: string | undefined,
-): Generator<string> {
-  const oldLines = sourceLines(before);
-  const newLines = sourceLines(after);
-  let prefix = 0;
-  while (
-    prefix < oldLines.length &&
-    prefix < newLines.length &&
-    oldLines[prefix] === newLines[prefix]
-  )
-    prefix += 1;
-  let suffix = 0;
-  while (
-    suffix < oldLines.length - prefix &&
-    suffix < newLines.length - prefix &&
-    oldLines[oldLines.length - suffix - 1] === newLines[newLines.length - suffix - 1]
-  )
-    suffix += 1;
-  const start = Math.max(0, prefix - 3);
-  const context = Math.min(3, suffix);
-  const oldEnd = oldLines.length - suffix;
-  const newEnd = newLines.length - suffix;
-  yield `--- ${before === undefined ? '/dev/null' : `a/${path}`}\n`;
-  yield `+++ ${after === undefined ? '/dev/null' : `b/${path}`}\n`;
-  const oldCount = oldEnd + context - start;
-  const newCount = newEnd + context - start;
-  const oldStart = oldCount === 0 ? 0 : start + 1;
-  const newStart = newCount === 0 ? 0 : start + 1;
-  yield `@@ -${String(oldStart)},${String(oldCount)} +${String(newStart)},${String(newCount)} @@\n`;
-  for (let index = start; index < prefix; index += 1) yield diffLine(' ', oldLines[index]);
-  for (let index = prefix; index < oldEnd; index += 1) yield diffLine('-', oldLines[index]);
-  for (let index = prefix; index < newEnd; index += 1) yield diffLine('+', newLines[index]);
-  for (let index = 0; index < context; index += 1) yield diffLine(' ', oldLines[oldEnd + index]);
-}
-
-function sourceLines(source: string | undefined): string[] {
-  if (source === undefined || source === '') return [];
-  const lines = source.split('\n');
-  const last = lines.pop();
-  const complete = lines.map((line) => `${line}\n`);
-  if (last !== undefined && last !== '') complete.push(last);
-  return complete;
-}
-
-function diffLine(prefix: string, line: string): string {
-  return line.endsWith('\n')
-    ? `${prefix}${line}`
-    : `${prefix}${line}\n\\ No newline at end of file\n`;
 }

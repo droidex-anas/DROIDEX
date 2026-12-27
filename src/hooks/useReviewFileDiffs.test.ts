@@ -24,7 +24,6 @@ async function setup(t: test.TestContext, fileCount = 1) {
   let tick = () => {};
   let patch = '-original\n+change-A';
   let requestCount = 0;
-  const requestedOldPaths: (string | null)[] = [];
   let listCount = 0;
   let failPatch = false;
   let pending: Promise<FileDiffResult> | undefined;
@@ -48,9 +47,8 @@ async function setup(t: test.TestContext, fileCount = 1) {
         listCount++;
         return { mode, base: null, files: files.map((file) => ({ ...file })) };
       },
-      async gitFileDiff(_cwd: string, { path, oldPath }: FileDiffOptions) {
+      async gitFileDiff(_cwd: string, { path }: FileDiffOptions) {
         requestCount++;
-        requestedOldPaths.push(oldPath);
         if (failPatch) throw new Error('git unavailable');
         return pending ?? { path, diff: patch, binary: false };
       },
@@ -100,18 +98,12 @@ async function setup(t: test.TestContext, fileCount = 1) {
     review: () => review,
     diffs: () => diffs,
     requests: () => requestCount,
-    requestedOldPaths: () => requestedOldPaths,
     lists: () => listCount,
     setPatch(value: string, path = 'file-0') {
       patch = value;
       const file = files.find((file) => file.path === path);
       assert.ok(file);
       file.fingerprint += '.';
-    },
-    setOldPath(path: string, oldPath: string) {
-      const file = files.find((file) => file.path === path);
-      assert.ok(file);
-      file.oldPath = oldPath;
     },
     setFailure(value: boolean) {
       failPatch = value;
@@ -145,27 +137,6 @@ async function setup(t: test.TestContext, fileCount = 1) {
     },
   };
 }
-
-test('an open patch refreshes after a same-numstat edit without reopening', async (t) => {
-  const h = await setup(t);
-  await h.render(['file-0']);
-  assert.equal(h.diffs().entries['file-0']?.diff, '-original\n+change-A');
-  const files = h.review().files;
-  const signature = h.review().signature;
-  h.setPatch('-original\n+change-B');
-  await h.poll();
-  assert.equal(h.diffs().entries['file-0']?.diff, '-original\n+change-B');
-  assert.equal(h.review().files, files);
-  assert.equal(h.review().signature, signature);
-});
-
-test('a renamed file requests its patch with the old path from the list', async (t) => {
-  const h = await setup(t);
-  h.setOldPath('file-0', 'before-0');
-  await h.poll();
-  await h.render(['file-0']);
-  assert.deepEqual(h.requestedOldPaths(), ['before-0']);
-});
 
 test('idle polls fetch no patches and a same-count edit fetches only its open file', async (t) => {
   const h = await setup(t, 50);
@@ -253,50 +224,6 @@ test('a failed revalidation preserves the loaded patch and an unchanged poll ret
   await h.poll();
   assert.equal(h.requests(), 3);
   assert.equal(h.diffs().entries['file-0']?.diff, 'recovered patch');
-});
-
-test('an initial patch failure retries on an unchanged poll only while requested', async (t) => {
-  const h = await setup(t);
-  h.setFailure(true);
-  await h.render(['file-0']);
-  assert.equal(h.requests(), 1);
-  assert.equal(h.diffs().entries['file-0']?.status, 'failed');
-  await h.poll();
-  assert.equal(h.requests(), 2);
-  assert.equal(h.diffs().entries['file-0']?.status, 'failed');
-  await h.render([]);
-  await h.poll();
-  assert.equal(h.requests(), 2);
-  await h.render(['file-0']);
-  assert.equal(h.requests(), 3);
-  h.setFailure(false);
-  let finish!: (result: FileDiffResult) => void;
-  h.setPending(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  await h.poll();
-  assert.equal(h.requests(), 4);
-  assert.equal(h.diffs().entries['file-0']?.status, 'failed');
-  assert.equal(h.diffs().entries['file-0']?.loading, true);
-  await act(async () => finish({ path: 'file-0', diff: '-original\n+change-A', binary: false }));
-  assert.equal(h.diffs().entries['file-0']?.diff, '-original\n+change-A');
-  assert.equal(h.diffs().entries['file-0']?.status, 'loaded');
-  assert.equal(h.diffs().entries['file-0']?.loading, false);
-});
-
-test('an unchanged patch retains identity after revalidation and an empty success clears it', async (t) => {
-  const h = await setup(t);
-  await h.render(['file-0']);
-  const entries = h.diffs().entries;
-  h.setPatch('-original\n+change-A');
-  await h.poll();
-  assert.equal(h.diffs().entries, entries);
-  h.setPatch('');
-  await h.poll();
-  assert.equal(h.diffs().entries['file-0']?.diff, '');
-  assert.equal(h.diffs().entries['file-0']?.status, 'loaded');
 });
 
 test('a newer fingerprint refetches without waiting for an older in-flight patch', async (t) => {

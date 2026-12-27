@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createSocket } from 'node:dgram';
 import { createServer } from 'node:http';
 import type { Socket } from 'node:net';
@@ -14,20 +14,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import {
-  type CanvasEvent,
-  type CanvasReply,
-  BRIDGE_PROTOCOL_VERSION,
-  type ServerWireMessage,
-} from '@droidex/protocol';
 import { skipIntroductions } from './skipIntroductions';
-
-const PREVIEW_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src 'none'; img-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-
-export function previewDocument(body: string, script: string): string {
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"></head><body>${body}<script>(()=>{${script}})();</script></body></html>`;
-}
 
 export async function bounded<T>(
   promise: Promise<T>,
@@ -44,83 +31,6 @@ export async function bounded<T>(
     ]);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-export async function withCanvasBridge(
-  page: Page,
-  use: (send: (command: Record<string, unknown>) => Promise<CanvasReply>) => Promise<void>,
-): Promise<void> {
-  const { port, token } = await page.evaluate(() => window.droidex!.bridgeInfo());
-  const socket = new WebSocket(
-    `ws://127.0.0.1:${String(port)}?token=${token}&bridgeProtocol=${String(BRIDGE_PROTOCOL_VERSION)}&pageId=asset-smoke`,
-  );
-  try {
-    await bounded(
-      new Promise<void>((resolve, reject) => {
-        socket.addEventListener('open', () => resolve(), { once: true });
-        socket.addEventListener('error', () => reject(new Error('Canvas bridge did not open')), {
-          once: true,
-        });
-      }),
-      'canvas bridge open',
-      15_000,
-    );
-    const listed = bounded(
-      new Promise<void>((resolve) => {
-        const receive = (message: MessageEvent) => {
-          const wire = JSON.parse(String(message.data)) as ServerWireMessage;
-          if (
-            wire.type !== 'events.batch' ||
-            !wire.events.some((entry) => entry.event.type === 'sessions.list')
-          )
-            return;
-          socket.removeEventListener('message', receive);
-          resolve();
-        };
-        socket.addEventListener('message', receive);
-      }),
-      'saved Canvas chats ready',
-      15_000,
-    );
-    socket.send(JSON.stringify({ type: 'sessions.list', includePlainChats: true }));
-    await listed;
-    let sequence = 0;
-    const send = async (command: Record<string, unknown>): Promise<CanvasReply> => {
-      const requestId = `asset-smoke-${String(++sequence)}`;
-      const response = bounded(
-        new Promise<CanvasEvent>((resolve) => {
-          const receive = (message: MessageEvent) => {
-            const wire = JSON.parse(String(message.data)) as ServerWireMessage;
-            if (wire.type !== 'events.batch') return;
-            const found = wire.events
-              .map((entry) => entry.event)
-              .find(
-                (event): event is CanvasEvent =>
-                  'requestId' in event && event.requestId === requestId,
-              );
-            if (!found) return;
-            socket.removeEventListener('message', receive);
-            resolve(found);
-          };
-          socket.addEventListener('message', receive);
-        }),
-        requestId,
-        15_000,
-      );
-      socket.send(JSON.stringify({ ...command, requestId }));
-      const event = await response;
-      assert.ok(
-        event.type === 'canvas.result' && event.ok,
-        `Canvas command ${requestId} failed: ${
-          event.type === 'canvas.result' && !event.ok ? JSON.stringify(event.error) : event.type
-        }`,
-      );
-      return event.reply;
-    };
-    await use(send);
-  } finally {
-    socket.close();
   }
 }
 
@@ -227,7 +137,7 @@ export async function withNetworkListener(
   }
 }
 
-export function processAlive(pid: number): boolean {
+function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -252,7 +162,6 @@ function descendants(rootPid: number): number[] {
 
 export async function withCanvasHost(
   run: (app: ElectronApplication, page: Page) => Promise<void>,
-  options: { realSidecar?: boolean; savedChatIds?: string[] } = {},
 ): Promise<void> {
   const smokeHome = mkdtempSync(path.join(tmpdir(), 'droidex-canvas-smoke-'));
   const environment = { ...process.env };
@@ -261,23 +170,6 @@ export async function withCanvasHost(
   let app: ElectronApplication | undefined;
   let childPids: number[] = [];
   try {
-    const sessions = path.join(smokeHome, '.factory', 'sessions');
-    mkdirSync(sessions, { recursive: true });
-    for (const sessionId of options.savedChatIds ?? []) {
-      const lines = [
-        { type: 'session_start', sessionId, sessionTitle: sessionId, cwd: '' },
-        ...['user', 'assistant'].map((role) => ({
-          type: 'message',
-          id: `${sessionId}-${role}`,
-          timestamp: new Date().toISOString(),
-          message: { role, content: [{ type: 'text', text: 'Canvas smoke fixture' }] },
-        })),
-      ];
-      writeFileSync(
-        path.join(sessions, `${sessionId}.jsonl`),
-        `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`,
-      );
-    }
     app = await electron.launch({
       args: [path.resolve('electron/main.cjs')],
       cwd: process.cwd(),
@@ -286,9 +178,7 @@ export async function withCanvasHost(
         HOME: smokeHome,
         DROIDEX_USER_DATA_DIR: path.join(smokeHome, 'profile'),
         ELECTRON_START_URL: 'data:text/html,Canvas%20smoke%20bootstrap',
-        ...(options.realSidecar
-          ? {}
-          : { SIDECAR_ENTRY: path.resolve('sidecar/test-fixtures/childSessionsSidecar.mjs') }),
+        SIDECAR_ENTRY: path.resolve('sidecar/test-fixtures/childSessionsSidecar.mjs'),
         CHILD_SESSIONS_SMOKE_LOG: path.join(smokeHome, 'commands.jsonl'),
         BRIDGE_PORT: '0',
         NODE_BIN: process.execPath,
@@ -354,58 +244,4 @@ export async function withCanvasHost(
       rmSync(smokeHome, { recursive: true, force: true });
     }
   }
-}
-
-export async function mountFrame(
-  page: Page,
-  script: string,
-  body = '<p>preview</p>',
-): Promise<void> {
-  await bounded(
-    page.evaluate(
-      (srcdoc) => {
-        const frame = document.createElement('iframe');
-        frame.id = 'canvas-probe';
-        frame.setAttribute('sandbox', 'allow-scripts');
-        frame.setAttribute('referrerpolicy', 'no-referrer');
-        frame.srcdoc = srcdoc;
-        frame.style.cssText =
-          'position:fixed;top:20px;left:20px;width:320px;height:120px;border:0;z-index:99999';
-        document.body.append(frame);
-      },
-      previewDocument(body, script + '; document.body.dataset.canvasReady="true";'),
-    ),
-    'mount preview',
-  );
-  await expect(page.frameLocator('#canvas-probe').locator('body')).toHaveAttribute(
-    'data-canvas-ready',
-    'true',
-  );
-}
-
-export async function framePid(app: ElectronApplication): Promise<number> {
-  return bounded(
-    app.evaluate(({ BrowserWindow }) => {
-      const contents = BrowserWindow.getAllWindows()[0].webContents;
-      const frame = contents.mainFrame.frames.find((frame) => frame.url.startsWith('about:srcdoc'));
-      if (!frame || frame.osProcessId <= 0) return 0;
-      if (frame.osProcessId === contents.mainFrame.osProcessId)
-        throw new Error('Preview shares host process');
-      return frame.osProcessId;
-    }),
-    'frame PID',
-  );
-}
-
-export async function terminateFrame(app: ElectronApplication, pid: number): Promise<void> {
-  await bounded(
-    app.evaluate(({ BrowserWindow }, previewPid) => {
-      const contents = BrowserWindow.getAllWindows()[0].webContents;
-      const frame = contents.mainFrame.frames.find((frame) => frame.osProcessId === previewPid);
-      if (!frame || frame.osProcessId === contents.mainFrame.osProcessId)
-        throw new Error('Unsafe preview PID');
-      process.kill(frame.osProcessId, 'SIGKILL');
-    }, pid),
-    'main-process termination',
-  );
 }

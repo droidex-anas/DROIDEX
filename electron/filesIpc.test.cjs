@@ -18,7 +18,7 @@ test('a Remote browser cannot sweep known laptop draft attachments', async (t) =
     userData,
     version: '0.0.0-test',
   });
-  electron.clipboard = { writeText() {}, writeImage() {} };
+  electron.clipboard = { writeText: async () => {}, write: async () => {} };
   electron.shell = { openExternal: async () => {} };
   installElectronStub(electron, path.join(userData, 'resources'));
 

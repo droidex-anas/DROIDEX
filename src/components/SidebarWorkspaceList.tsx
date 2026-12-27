@@ -47,13 +47,13 @@ function WorkspaceReorderItem({
   cwd,
   enabled,
   order,
-  onCommit,
+  onDragEnd,
   children,
 }: {
   cwd: string;
   enabled: boolean;
   order: string;
-  onCommit: () => void;
+  onDragEnd: (dropped: boolean) => void;
   children: (dragControls: DragControls | undefined) => ReactNode;
 }) {
   const dragControls = useDragControls();
@@ -67,7 +67,9 @@ function WorkspaceReorderItem({
       layout="position"
       layoutDependency={order}
       transition={reduceMotion ? { duration: 0 } : undefined}
-      onDragEnd={onCommit}
+      onDragEnd={(event) => {
+        onDragEnd(event.type !== 'pointercancel');
+      }}
       className="relative"
     >
       {children(enabled ? dragControls : undefined)}
@@ -142,11 +144,12 @@ export function SidebarWorkspaceList({
     dragOrderRef.current = cwds;
     setDragOrder(cwds);
   };
-  const commitReorder = () => {
+  // A cancelled gesture (pointercancel) drops the preview instead of saving it.
+  const endReorder = (dropped: boolean) => {
     const ordered = dragOrderRef.current;
     dragOrderRef.current = null;
     setDragOrder(null);
-    if (ordered) onReorderWorkspaces(ordered);
+    if (ordered && dropped) onReorderWorkspaces(ordered);
   };
   const orderedWorkspaces = dragOrder
     ? dragOrder.flatMap((cwd) => {
@@ -304,7 +307,7 @@ export function SidebarWorkspaceList({
                           cwd={ws.cwd}
                           enabled={canReorder}
                           order={workspaceOrder}
-                          onCommit={commitReorder}
+                          onDragEnd={endReorder}
                         >
                           {(dragControls) => (
                             <SidebarWorkspaceRow

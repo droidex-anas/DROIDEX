@@ -15,11 +15,9 @@ const EMPTY_RUNTIME = {
   apiKeyConfigured: false,
 };
 
-export function emptyRuntimeSnapshot(
-  runtime: BridgeRuntimeSnapshot['runtime'] = EMPTY_RUNTIME,
-): BridgeRuntimeSnapshot {
+export function emptyRuntimeSnapshot(): BridgeRuntimeSnapshot {
   return {
-    runtime,
+    runtime: EMPTY_RUNTIME,
     sessions: [],
     children: [],
     processes: {},

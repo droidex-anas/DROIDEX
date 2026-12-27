@@ -16,7 +16,6 @@ import {
   DEFAULT_APP_HEIGHT,
   createAppHeightScheduler,
   appBlockStartupTransition,
-  appBlockReadyFromMessage,
   appBlockEscapeFromMessage,
   appBlockHeightFromMessage,
   appBlockMathRequestFromMessage,
@@ -218,9 +217,6 @@ export function RunningAppFrame({
       if (startup.error) {
         bridge.guard.fail();
         setRuntimeError(startup.error);
-        return;
-      }
-      if (appBlockReadyFromMessage(event.data, instanceId, bridge.token)) {
         return;
       }
       if (startupState !== 'ready') return;

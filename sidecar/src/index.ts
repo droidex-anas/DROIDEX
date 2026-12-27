@@ -63,10 +63,6 @@ let manager: SessionManager;
 let automationManager: AutomationManager | null = null;
 let openBot: OpenBot | undefined;
 const usage = new UsageWorkerClient({
-  workerUrl: new URL(
-    import.meta.url.endsWith('.ts') ? './usage/usageWorkerLoader.mjs' : './usageWorker.mjs',
-    import.meta.url,
-  ),
   workerData: {
     databasePath: join(droidexUserDataDir(), 'usage.sqlite'),
     // Alt profiles run Droid under their own HOME, so their sessions live there.

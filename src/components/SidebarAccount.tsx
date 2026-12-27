@@ -7,7 +7,7 @@ import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
 import { isEmbedded } from '../lib/embed';
 import { formatChord } from '../lib/shortcuts';
-import { closeBotChat } from './bots/botChatOpen';
+import { closeBotChat, useBotChatOpen } from './bots/botChatOpen';
 import { Button } from './ui/Button';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
@@ -16,7 +16,9 @@ function ProfileRow({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
   const { state } = useRemoteAccess();
   const profile = useKnownProfile(state?.profile);
-  const active = useStoreSelector((current) => current.mainView === 'profile');
+  const botOpen = useBotChatOpen();
+  const isProfileOpen = useStoreSelector((current) => current.mainView === 'profile');
+  const active = !botOpen && isProfileOpen;
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => bindLazySurfaceIntent('profile', ref.current), []);
   const name = profile?.displayName ?? '';
@@ -32,6 +34,7 @@ function ProfileRow({ onNavigate }: { onNavigate?: () => void }) {
       }
       label={label}
       aria-label={name ? `Profile, ${name}` : 'Profile'}
+      aria-current={active ? 'page' : undefined}
       active={active}
       onClick={() => {
         dispatch({ type: 'OPEN_PROFILE' });

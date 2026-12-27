@@ -7,15 +7,11 @@
 
 import { AnimatePresence, motion as animated } from 'framer-motion';
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { fnv1a } from '../../lib/fnv1a';
 import { CanvasAgentCursor } from './CanvasAgentCursor';
 import type { PlacedFrame } from './canvasGeometry';
 import type { CanvasMotion } from './canvasMotion';
-import {
-  fnv1a,
-  type CanvasPresence,
-  type LandedWrites,
-  type PresenceAgent,
-} from './canvasPresence';
+import type { CanvasPresence, LandedWrites, PresenceAgent } from './canvasPresence';
 import type { PreviewRuns } from './previewRuns';
 import type { CanvasFrame, FrameRect } from '@droidex/protocol';
 import {

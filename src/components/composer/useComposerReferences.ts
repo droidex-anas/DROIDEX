@@ -2,7 +2,7 @@
 // frames and elements added from the chat's canvas, and components of its kit.
 // All sit as chips on the draft's first line, go with the prompt however it is sent, and come back when a
 // queued prompt is edited. A prompt on a canvas also carries the design system
-// chosen for it. A prompt to a child carries none of these.
+// chosen for it.
 
 import { createElement } from 'react';
 import { Component, SideChat, MousePointerSquareDashed, Frame } from '@droidex/icons';
@@ -48,9 +48,6 @@ import { promptWithSideChatReplies, sideChatPanel } from '../../lib/sideChats';
 import type { DraftSelection } from './DraftSelections';
 
 const NO_REPLIES: string[] = [];
-const NO_PINS: readonly FramePin[] = [];
-const NO_ELEMENTS: readonly ElementPin[] = [];
-const NO_COMPONENTS: readonly ComponentPin[] = [];
 
 /**
  * The canvas a composer's prompt works on: a chat's attached canvas, or the one
@@ -90,24 +87,19 @@ function repliesChip(count: number, onRemove: () => void): DraftSelection {
   };
 }
 
-export function useComposerReferences(appSessionId: string | null, toChild: boolean) {
+export function useComposerReferences(appSessionId: string | null) {
   const dispatch = useStoreDispatch();
   const attachedReplies = useStoreSelector((state) =>
     appSessionId ? sideChatPanel(state.sideChats, appSessionId).attachedReplies : undefined,
   );
-  const canvasKey = useStoreSelector((state) =>
-    toChild ? null : composerCanvasKey(state, appSessionId),
-  );
+  const canvasKey = useStoreSelector((state) => composerCanvasKey(state, appSessionId));
   const designSystem = useDesignSystemChoice(canvasKey);
-  const pinned = useFramePins(appSessionId);
-  const sideChatReplies = toChild ? NO_REPLIES : (attachedReplies ?? NO_REPLIES);
-  const framePins = toChild ? NO_PINS : pinned;
-  const pickedElements = useElementPins(appSessionId);
-  const elementPins = toChild ? NO_ELEMENTS : pickedElements;
+  const sideChatReplies = attachedReplies ?? NO_REPLIES;
+  const framePins = useFramePins(appSessionId);
+  const elementPins = useElementPins(appSessionId);
   const chosenKit = designSystem?.ref ?? null;
-  const taggedComponents = useComponentPins(appSessionId);
   const requestKit = canvasKey === null ? null : requestDesignSystem(framePins, chosenKit);
-  const heldComponents = toChild ? NO_COMPONENTS : taggedComponents;
+  const heldComponents = useComponentPins(appSessionId);
   const components = useSentComponents(heldComponents, requestKit, designSystem);
   const queued = {
     ...(sideChatReplies.length > 0 ? { sideChatReplies } : {}),

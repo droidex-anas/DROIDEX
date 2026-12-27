@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import type { SignInRequest } from '@droidex/protocol';
 import { ImportSignInsDialog } from '../../features/sign-ins/ImportSignInsDialog';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
@@ -171,21 +170,19 @@ export function SignInCard({ signIn, agent }: { signIn: SignInRequest; agent: st
         </>
       )}
 
-      <AnimatePresence>
-        {isImportOpen && (
-          <ImportSignInsDialog
-            site={hostname}
-            into={profiles ? profileOfPage(profiles, browserSessionId) : undefined}
-            onClose={() => {
-              setIsImportOpen(false);
-            }}
-            onImported={({ sites }) => {
-              if (sites.some((site) => isOnSite(hostname, site)))
-                void answer('import', () => vault?.signedIn({ requestId, reload: true }));
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {isImportOpen && (
+        <ImportSignInsDialog
+          site={hostname}
+          into={profiles ? profileOfPage(profiles, browserSessionId) : undefined}
+          onClose={() => {
+            setIsImportOpen(false);
+          }}
+          onImported={({ sites }) => {
+            if (sites.some((site) => isOnSite(hostname, site)))
+              void answer('import', () => vault?.signedIn({ requestId, reload: true }));
+          }}
+        />
+      )}
     </Approval>
   );
 }

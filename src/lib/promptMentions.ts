@@ -43,7 +43,7 @@ function looksLikeAttachmentPath(raw: string): boolean {
  * path that itself contains ` @` is the one case this cannot resolve, and it
  * splits into two mentions.
  */
-export function splitTrailingMentions(text: string): { text: string; files: string[] } {
+function splitTrailingMentions(text: string): { text: string; files: string[] } {
   const paragraphs = text.split('\n\n');
   const last = paragraphs[paragraphs.length - 1] ?? '';
   if (!last.startsWith('@')) return { text, files: [] };

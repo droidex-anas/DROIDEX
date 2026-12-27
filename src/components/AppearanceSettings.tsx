@@ -2,7 +2,6 @@
 // the window, and what a new chat shows. A colour edited by hand becomes an
 // unsaved custom look until it is saved as a theme.
 
-import { Monitor, Moon, Sun } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import type { ThemeConfig } from '../hooks/persistedThemePreferences';
 import {
@@ -111,9 +110,9 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
   };
 
   const schemes = [
-    { mode: 'system' as const, label: 'System', icon: Monitor },
-    { mode: 'light' as const, label: 'Light', icon: Sun },
-    { mode: 'dark' as const, label: 'Dark', icon: Moon },
+    { mode: 'system' as const, label: 'System' },
+    { mode: 'light' as const, label: 'Light' },
+    { mode: 'dark' as const, label: 'Dark' },
   ];
 
   return (

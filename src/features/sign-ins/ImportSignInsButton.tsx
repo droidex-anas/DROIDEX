@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { Button } from '../../components/ui/Button';
 import { switchPageProfile } from '../../lib/browserProfiles';
 import { browserToImportFrom, useSignInBrowsers } from '../../lib/signIns';
@@ -20,17 +19,15 @@ export function ImportSignInsButton() {
       >
         Import sign-ins from {browserToImportFrom(browsers)}
       </Button>
-      <AnimatePresence>
-        {isOpen && (
-          <ImportSignInsDialog
-            // The page the user opens next is on the profile they imported into.
-            onImported={({ into }) => void switchPageProfile(undefined, into)}
-            onClose={() => {
-              setIsOpen(false);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {isOpen && (
+        <ImportSignInsDialog
+          // The page the user opens next is on the profile they imported into.
+          onImported={({ into }) => void switchPageProfile(undefined, into)}
+          onClose={() => {
+            setIsOpen(false);
+          }}
+        />
+      )}
     </>
   );
 }

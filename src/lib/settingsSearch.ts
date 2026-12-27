@@ -200,7 +200,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   ]),
   e('Setup & updates', 'Current version', ['app version', 'installed version']),
   e('Setup & updates', 'Check for updates', ['check for updates', 'update check']),
-  e('Setup & updates', 'Check for DROIDEX updates', [
+  e('Setup & updates', 'Keep DROIDEX up to date', [
     'app update',
     'auto update',
     'download update',
@@ -245,6 +245,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'low',
     'medium',
     'high',
+    'bypass',
+    'bypass permissions',
     'default autonomy',
   ]),
   e('Configuration', 'Side chats open in', [

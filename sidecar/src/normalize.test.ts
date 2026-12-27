@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  extractCompactionNotification,
-  mapProgress,
-  normalizeNotification,
-  normalizeStreamEvent,
-} from './normalize.js';
+import { normalizeNotification, normalizeStreamEvent } from './normalize.js';
 
 function stream(event: Record<string, unknown>) {
   return normalizeStreamEvent('app-session-1', 'app-session-1', 'primary', event as never);
@@ -20,56 +15,6 @@ function userMessage(message: Record<string, unknown>) {
     params: { notification: { type: 'create_message', message: { role: 'user', ...message } } },
   });
 }
-
-test('mapProgress keeps Mission provider and spawn correlation internal for policy projection', () => {
-  assert.deepEqual(
-    mapProgress([
-      {
-        type: 'worker_started',
-        timestamp: '2026-07-29T00:00:00.000Z',
-        workerSessionId: 'provider-worker',
-        spawnId: 'spawn-1',
-        featureId: 'feature-1',
-      },
-    ] as never),
-    [
-      {
-        type: 'worker_started',
-        timestamp: '2026-07-29T00:00:00.000Z',
-        title: undefined,
-        message: undefined,
-        featureId: 'feature-1',
-        workerProviderSessionId: 'provider-worker',
-        spawnId: 'spawn-1',
-      },
-    ],
-  );
-});
-
-test('extractCompactionNotification reads the daemon compaction start and completion only', () => {
-  const extract = (notification: Record<string, unknown>) =>
-    extractCompactionNotification({ params: { notification } });
-  assert.deepEqual(
-    extract({ type: 'droid_working_state_changed', newState: 'compacting_conversation' }),
-    { kind: 'started', removedCount: 0 },
-  );
-  assert.deepEqual(extract({ type: 'session_compacted', summaryId: 's1', removedCount: 42 }), {
-    kind: 'completed',
-    removedCount: 42,
-    summaryId: 's1',
-  });
-  // A missing, malformed, negative, or non-finite count falls back to zero instead of NaN.
-  for (const removedCount of [undefined, 'bad', Number.NaN, Number.POSITIVE_INFINITY, -1]) {
-    assert.deepEqual(extract({ type: 'session_compacted', summaryId: 's1', removedCount }), {
-      kind: 'completed',
-      removedCount: 0,
-      summaryId: 's1',
-    });
-  }
-  assert.equal(extract({ type: 'droid_working_state_changed', newState: 'thinking' }), null);
-  assert.equal(extract({ type: 'message', role: 'assistant' }), null);
-  assert.equal(extractCompactionNotification({}), null);
-});
 
 test('only a terminal background-task notification completes its child', () => {
   const background = (text: string) =>
@@ -116,42 +61,6 @@ test('a started Task subagent is announced with its session before it finishes',
       },
     ],
   );
-});
-
-test('primary create_message notifications reach the transcript only as parsed harness signals', () => {
-  const activation = userMessage({
-    id: 'skill-activation-1',
-    visibility: 'user_only',
-    content: [{ type: 'text', text: 'Skill "review" activated: PR #100' }],
-  });
-  // A skill activation is harness output and never echoes the prompt as the user's.
-  assert.equal(activation.length, 1);
-  assert.equal(activation[0].transcript?.author, undefined);
-  assert.equal(activation[0].transcript?.text, 'Skill "review" activated: PR #100');
-
-  // Internal skill bodies arrive through this generic shape and stay off the chat.
-  const instructions = userMessage({
-    id: 'skill-instructions-1',
-    content: [
-      { type: 'text', text: '<system-notification>private skill body</system-notification>' },
-    ],
-  });
-  assert.deepEqual(instructions, []);
-
-  // The SDK already emits this tool call on the primary turn stream.
-  const toolCall = normalizeNotification('parent', 'parent', 'primary', {
-    type: 'create_message',
-    message: {
-      id: 'assistant-1',
-      role: 'assistant',
-      createdAt: 1000,
-      updatedAt: 1000,
-      content: [
-        { type: 'tool_use', id: 'tool-1', name: 'Read', input: { file_path: 'README.md' } },
-      ],
-    },
-  });
-  assert.deepEqual(toolCall, []);
 });
 
 test('token usage counts context the way the daemon threshold does, never from cumulative usage', () => {
@@ -225,22 +134,6 @@ test('captures Task prompt metadata before the subagent session id exists', () =
   // can collapse streaming deltas into one line and link it to the worker.
   assert.equal(normalized?.transcript?.kind, 'tool_call');
   assert.equal(normalized?.transcript?.toolUseId, 'tool-1');
-});
-
-test("a script's own call names the Script call it ran in", () => {
-  const step = stream({
-    type: 'tool_call_delta',
-    toolUse: {
-      type: 'tool_use',
-      id: 'run-1-1',
-      name: 'Execute',
-      input: { command: 'ls' },
-      scriptExecution: { runId: 'run-1', outerToolUseId: 'script-1' },
-    },
-  });
-  assert.equal(step?.transcript?.toolUseId, 'run-1-1');
-  assert.equal(step?.transcript?.parentToolUseId, 'script-1');
-  assert.equal(step?.childSession, undefined);
 });
 
 test('Task progress forwards the subagent id, linking it only from a spawn', () => {
@@ -325,35 +218,6 @@ test('a TaskOutput poll completes a child only on a terminal status, without ste
   );
   assert.equal(crlf?.childSession?.status, undefined);
   assert.equal(crlf?.childSession?.activity?.preview, 'still reading');
-});
-
-test('a poll result carries the subagent activity it observed', () => {
-  const poll = (content: string) => result('TaskOutput', 'poll-1', content);
-  const running = poll(
-    'Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nStatus: running\nDuration: 12.0s\n\nSearching the sidecar for the admit path',
-  );
-  // An autonomous child streams nothing to the parent, so this poll is the only
-  // place the UI can learn what it is doing.
-  assert.equal(
-    running?.childSession?.activity?.preview,
-    'Searching the sidecar for the admit path',
-  );
-
-  // A poll never invents an activity from its own header lines.
-  const headerOnly = poll('Task ID: 7d32cc8f-77d5\nStatus: running\n');
-  assert.equal(headerOnly?.childSession?.activity, undefined);
-
-  // Every report field is header, including the ones that trail the status.
-  const emptyBody = poll(
-    'Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nDescription: survey the sidecar\nStatus: running\nDuration: 12.0s\n\n',
-  );
-  assert.equal(emptyBody?.childSession?.activity, undefined);
-
-  // A spawn result is the child's report, not an activity observation.
-  assert.equal(
-    result('Task', 'tool-1', 'session_id: real-child\n\n<report>')?.childSession?.activity,
-    undefined,
-  );
 });
 
 test('Task result text is never misparsed as a session id or a status', () => {

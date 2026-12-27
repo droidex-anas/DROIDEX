@@ -43,11 +43,7 @@ export class CanvasAttachments {
   async attach(appSessionId: string, canvasId: string, isCurrent?: () => boolean): Promise<void> {
     this.requireChat(appSessionId, isCurrent);
     // Refuse an unknown canvas before detaching the chat from its current one.
-    const manifest = this.heads.find(canvasId);
-    if (!manifest) {
-      if (this.heads.isDamaged(canvasId)) throw canvasError('storage_failed', UNREADABLE_CANVAS);
-      throw canvasError('invalid_input', 'That canvas is not open.');
-    }
+    const manifest = this.heads.require(canvasId);
     await this.detachFrom(appSessionId, canvasId, isCurrent);
     this.requireChat(appSessionId, isCurrent);
     const next = structuredClone(manifest);

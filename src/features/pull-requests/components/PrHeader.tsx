@@ -6,7 +6,7 @@ import { prKind, prKindLabel, reviewDecisionBadge } from '../../../lib/github';
 import type { PullRequest } from '../../../types/vcs';
 import { displayLogin } from '../lib/prIdentity';
 import { PR_STATE_BADGE } from '../lib/prStateBadge';
-import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
+import { prAbsoluteTime, prTimeAgo } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
 
 // `owner/repo` as GitHub spells it, read from the pull request's own URL.
@@ -16,7 +16,7 @@ function repositoryName(url: string | undefined): string | null {
 }
 
 function Byline({ pr }: { pr: PullRequest }) {
-  const updated = prRelativeTime(pr.updatedAt ?? pr.createdAt);
+  const updated = prTimeAgo(pr.updatedAt ?? pr.createdAt);
   return (
     <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-body text-secondary">
       <span className="flex shrink-0 items-center gap-2">
@@ -27,9 +27,7 @@ function Byline({ pr }: { pr: PullRequest }) {
             title={prAbsoluteTime(pr.updatedAt ?? pr.createdAt)}
             className="tabular-nums text-muted"
           >
-            {/* `prRelativeTime` returns either "now" or an age like "3d",
-                and only an age reads as "ago". */}
-            {updated === 'now' ? 'updated now' : `updated ${updated} ago`}
+            {`updated ${updated}`}
           </span>
         ) : null}
       </span>

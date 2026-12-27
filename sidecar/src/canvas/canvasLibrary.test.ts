@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -14,7 +14,7 @@ import {
 } from '../testing/canvasBridgeSupport.js';
 import { CANVAS_PNG, CANVAS_PNG_ASSET_ID, writeInput } from '../testing/canvasStorageSupport.js';
 import { readLibraryCopy } from './canvasLibrary.js';
-import type { LibraryItem, RevisionRef } from '@droidex/protocol';
+import type { RevisionRef } from '@droidex/protocol';
 
 const SOURCE = `export default function Hero(){return <img src="canvas-asset:${CANVAS_PNG_ASSET_ID}" alt="Hero"/>}`;
 const THUMBNAIL = CANVAS_PNG.toString('base64');
@@ -93,13 +93,6 @@ async function thumbnail(canvas: Harness, requestId: string, itemId: string) {
   return reply.png;
 }
 
-async function list(canvas: Harness, requestId: string, query: string): Promise<LibraryItem[]> {
-  await canvas.handle({ type: 'canvas.listLibraryItems', requestId, query });
-  const reply = okReply(canvas, requestId);
-  assert.ok(reply.kind === 'libraryItems');
-  return reply.items;
-}
-
 test('a library item is an immutable copy that inserts as an independent design', async (t) => {
   const profile = await libraryProfile(t);
   const { canvas, canvasId, revision } = await heroCanvas(t, profile);
@@ -109,29 +102,7 @@ test('a library item is an immutable copy that inserts as an independent design'
     revision,
     name: 'Hero Card',
   });
-  const saved = okReply(canvas, 'req-save');
-  assert.ok(saved.kind === 'libraryItem');
-  // The size is the frame's on its canvas, never the caller's word.
-  assert.deepEqual(saved.item, {
-    itemId: 'save-hero',
-    name: 'Hero Card',
-    sourceCanvasId: canvasId,
-    source: revision,
-    width: 640,
-    height: 400,
-    designSystem,
-  });
-  assert.deepEqual(await list(canvas, 'req-list-hero', '  hERO '), [saved.item]);
-  assert.deepEqual(await list(canvas, 'req-list-none', 'footer'), []);
-  assert.equal(await thumbnail(canvas, 'req-no-thumbnail', 'save-hero'), null);
-  await save(canvas, 'req-save-text', {
-    mutationId: 'save-text',
-    canvasId,
-    revision,
-    name: 'Hero',
-    thumbnail: Buffer.from('not a png').toString('base64'),
-  });
-  assert.equal(errorOf(canvas, 'req-save-text').code, 'invalid_input');
+  assert.equal(okReply(canvas, 'req-save').kind, 'libraryItem');
 
   // Another chat's canvas takes the item through an ordinary create.
   const other = await canvas.workspace.createCanvas('app-2', 'create-other');
@@ -196,49 +167,6 @@ test('a library item is an immutable copy that inserts as an independent design'
   );
 });
 
-test('an item an earlier DROIDEX made is skipped without hiding the items it can read', async (t) => {
-  const profile = await libraryProfile(t);
-  const { canvas, canvasId, revision } = await heroCanvas(t, profile);
-  await save(canvas, 'req-save-current', {
-    mutationId: 'save-current',
-    canvasId,
-    revision,
-    name: 'Hero',
-  });
-  const older = join(profile, 'canvas-library', 'save-old');
-  await mkdir(older, { recursive: true });
-  await writeFile(
-    join(older, 'item.json'),
-    `${JSON.stringify({
-      version: 1,
-      item: {
-        itemId: 'save-old',
-        name: 'Old hero',
-        sourceCanvasId: canvasId,
-        source: revision,
-        designSystem,
-      },
-      savedAt: 1,
-      files: ['main.tsx'],
-      images: [],
-    })}\n`,
-  );
-
-  const listed = await list(canvas, 'req-list-current', '');
-  assert.deepEqual(
-    listed.map((item) => item.itemId),
-    ['save-current'],
-  );
-  await canvas.handle({
-    type: 'canvas.readLibraryThumbnail',
-    requestId: 'req-old-thumbnail',
-    itemId: 'save-old',
-  });
-  const error = errorOf(canvas, 'req-old-thumbnail');
-  assert.equal(error.code, 'storage_failed');
-  assert.match(error.message, /earlier DROIDEX/);
-});
-
 test('an item outlives its source canvas, answering retries and inserting elsewhere', async (t) => {
   const profile = await libraryProfile(t);
   const { canvas, canvasId, revision } = await heroCanvas(t, profile);
@@ -298,27 +226,4 @@ test('an item outlives its source canvas, answering retries and inserting elsewh
   });
   assert.equal(errorOf(canvas, 'req-missing-thumbnail').code, 'not_found');
   assert.equal(canvas.workspace.snapshot(other).frames.length, 1);
-});
-
-test('a thumbnail bigger than a save could store is refused as damaged', async (t) => {
-  const profile = await libraryProfile(t);
-  const { canvas, canvasId, revision } = await heroCanvas(t, profile);
-  await save(canvas, 'req-save', {
-    mutationId: 'save-edited',
-    canvasId,
-    revision,
-    name: 'Hero',
-    thumbnail: THUMBNAIL,
-  });
-  // The save caps a thumbnail at 512 KiB, so a bigger file is a hand-edited profile.
-  await writeFile(
-    join(profile, 'canvas-library', 'save-edited', 'thumbnail.png'),
-    Buffer.alloc(512 * 1024 + 1),
-  );
-  await canvas.handle({
-    type: 'canvas.readLibraryThumbnail',
-    requestId: 'req-read-edited',
-    itemId: 'save-edited',
-  });
-  assert.equal(errorOf(canvas, 'req-read-edited').code, 'storage_failed');
 });

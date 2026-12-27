@@ -164,7 +164,7 @@ export function CreatePrSheet({
               }}
             >
               <span className="flex-1 truncate">{option}</span>
-              {option === base && <PickedMark />}
+              {option === effectiveBase && <PickedMark />}
             </Menu.Item>
           ))}
         </Menu>

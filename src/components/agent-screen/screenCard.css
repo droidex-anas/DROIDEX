@@ -41,13 +41,6 @@
   transition-duration: var(--duration-fast);
   transition-timing-function: var(--ease-smooth-out);
 }
-@media (prefers-reduced-motion: reduce) {
-  .screen-card-header,
-  .screen-card-heading,
-  .screen-card-screen {
-    transition: none;
-  }
-}
 /* A thumbnail is too small to read a name on. */
 .screen-card[data-size='small'] {
   --agent-cursor-scale: 0.45;

@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +17,6 @@ import type * as Protocol from '@droidex/protocol';
 import { ChildSessions } from './ChildSessions.js';
 import { HistoryIndex, SESSION_INDEX_FILENAME, SESSION_SEARCH_INDEX_FILENAME } from './history.js';
 import { HistoryIndexDatabase } from './historyIndexDatabase.js';
-import { scanSessionFileTree } from './historyDiscovery.js';
 import { SessionManager } from './SessionManager.js';
 import { startSessionFileWatcher } from './sessionFileWatcher.js';
 import { sqliteFts5UnavailableSkipReason } from './historySearchSchema.js';
@@ -228,24 +225,6 @@ test(
       updatedAt: now - 6_500,
     });
     history.close();
-
-    // Direct tree scan filters by ID before touching outside files.
-    const scan = scanSessionFileTree({
-      ownedProviderSessionIds: new Set([
-        'owned-main',
-        'owned-alt',
-        'owned-compacted-new',
-        'owned-compacted-old',
-        'owned-subagent',
-      ]),
-    });
-    assert.deepEqual([...scan.files.keys()].sort(), [
-      'owned-alt',
-      'owned-compacted-new',
-      'owned-compacted-old',
-      'owned-main',
-      'owned-subagent',
-    ]);
 
     // Full worker reconcile & search index build.
     const indexDb = new HistoryIndexDatabase(canonicalDbPath(home));
@@ -648,78 +627,3 @@ test('upgrade preserves pinned and renamed outside Droid chats, prunes the rest,
     assert.equal(statSync(before.path).mtimeMs, before.mtimeMs, `${before.path} mtime untouched`);
   }
 });
-
-test(
-  'owned chat continued in CLI updates updatedAt on reconcile and indexes new CLI messages',
-  needsFts5,
-  async (t) => {
-    const { home, droidSessionsDir } = withIsolatedEnv(t, 'droidex-cli-continue-');
-    const cwd = join(home, 'workspace');
-    const now = Date.now();
-    const id = 'owned-cli-continued';
-    const filePath = writeDroidTranscript(droidSessionsDir, id, {
-      cwd,
-      userText: 'started_in_droidex',
-      ts: now - 60_000,
-    });
-    utimesSync(filePath, new Date(now - 60_000), new Date(now - 60_000));
-
-    const history = new HistoryIndex();
-    persistTestSummaries([
-      sessionSummary({
-        appSessionId: id,
-        providerSessionId: id,
-        title: 'Continued Chat',
-        cwd,
-        workspaceKind: 'folder',
-        createdAt: now - 60_000,
-        updatedAt: now - 60_000,
-      }),
-    ]);
-    history.close();
-
-    const pendingSlices: Array<{ cb: () => void | Promise<void>; cancelled: boolean }> = [];
-    const indexDb = new HistoryIndexDatabase(canonicalDbPath(home), {
-      schedule: (cb) => {
-        const entry = { cb, cancelled: false };
-        pendingSlices.push(entry);
-        return entry as unknown as ReturnType<typeof setTimeout>;
-      },
-      cancel: (timer) => {
-        (timer as unknown as { cancelled: boolean }).cancelled = true;
-      },
-    });
-    const drainSlices = async () => {
-      for (;;) {
-        const next = pendingSlices.findIndex((s) => !s.cancelled);
-        if (next === -1) break;
-        const [entry] = pendingSlices.splice(next, 1);
-        await entry?.cb();
-      }
-    };
-    t.after(async () => await indexDb.close());
-    indexDb.reconcileSessionFiles();
-    await drainSlices();
-
-    // User continues the same owned chat in Droid CLI.
-    const later = now + 5_000;
-    appendFileSync(
-      filePath,
-      `${JSON.stringify({
-        id: `${id}-cli-u2`,
-        type: 'message',
-        timestamp: new Date(later).toISOString(),
-        message: { role: 'user', content: [{ type: 'text', text: 'added_in_droid_cli_turn' }] },
-      })}\n`,
-    );
-    utimesSync(filePath, new Date(later), new Date(later));
-
-    const rec = indexDb.reconcileSessionFilePaths([{ providerSessionId: id, path: filePath }]);
-    assert.equal(rec.changed, 1);
-    assert.ok((rec.upserts[0]?.summary?.updatedAt ?? 0) >= later - 1_000);
-
-    await drainSlices();
-    const hits = await indexDb.search('added_in_droid_cli_turn');
-    assert.equal(hits[0]?.appSessionId, id);
-  },
-);

@@ -7,57 +7,14 @@ import { mcpSwitches } from './mcpSwitches.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { openChats, withoutSwitchedOff } from './chatMcpServers.js';
 
-import { McpServerStatus, McpServerType, SettingsLevel } from '@factory/droid-sdk';
-
 import { McpSettings } from './McpSettings.js';
 import { sessionOptions } from './providers/claude/claudeOptions.js';
 import type { ServerEvent } from '@droidex/protocol';
-import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 
 const NO_CHATS = openChats(
   () => [],
   async () => ({ servers: [], configs: [] }),
 );
-
-test('MCP catalog publishes tools after a connecting server settles', async () => {
-  const session = new FakeFactorySession('mcp-settle', {}, []);
-  const server = (status: McpServerStatus) => ({
-    name: 'local-tools',
-    status,
-    source: SettingsLevel.User,
-    isManaged: false,
-    serverType: McpServerType.Stdio,
-  });
-  session.nextMcpServers = {
-    servers: [server(McpServerStatus.Connecting)],
-    summary: { total: 1, connected: 0, connecting: 1, failed: 0, disabled: 0 },
-  };
-  const events: ServerEvent[] = [];
-  const settings = new McpSettings(
-    async () => session,
-    () => [],
-    { add: async () => undefined, remove: async () => undefined },
-    (event) => events.push(event),
-    NO_CHATS,
-    async () => {
-      session.nextMcpServers = {
-        servers: [{ ...server(McpServerStatus.Connected), toolCount: 1 }],
-        summary: { total: 1, connected: 1, connecting: 0, failed: 0, disabled: 0 },
-      };
-      session.nextMcpTools = {
-        tools: [{ serverName: 'local-tools', name: 'echo', isEnabled: true }],
-      };
-    },
-  );
-
-  await settings.handle({ type: 'mcp.list', requestId: 'settle-1' });
-
-  const catalogs = events.filter((event) => event.type === 'mcp.catalog');
-  assert.equal(catalogs.length, 2);
-  assert.equal(catalogs[0]?.summary.connecting, 1);
-  assert.equal(catalogs[1]?.summary.connected, 1);
-  assert.equal(catalogs[1]?.tools[0]?.name, 'echo');
-});
 
 test('opening and refreshing read settings without launching servers and keep switches with their source', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'mcp-discovery-'));

@@ -42,8 +42,8 @@ import {
  * Of a kit's files, these many are the library's components, and the rest its
  * own: half again shadcn/ui's 61-file ui folder.
  */
-export const MAX_LIBRARY_COMPONENTS = 96;
-export const TAILWIND_4_REFUSAL =
+const MAX_LIBRARY_COMPONENTS = 96;
+const TAILWIND_4_REFUSAL =
   'This project uses Tailwind 4. The canvas builds with Tailwind 3.4, so its kit cannot be imported yet.';
 
 const TAILWIND_4_VERSION = /^[\s^~>=v]*4(?:\.|$)/;

@@ -47,7 +47,7 @@ test('a lead answers a v2 choice and custom companion with one reply', async (t)
   }
 });
 
-test('answer_agent preserves exact choices and rejects unmatched blank form lines', async (t) => {
+test('answer_agent preserves exact choice labels, trims typed fields and rejects unmatched blanks', async (t) => {
   const { call, elicit, flush } = await formWorker(t);
   const { form, formId } = await elicit({
     type: 'object',
@@ -86,10 +86,6 @@ test('answer_agent preserves exact choices and rejects unmatched blank form line
     assert.deepEqual(await blank.form, { action: 'accept', content });
     await flush();
   }
-});
-
-test('answer_agent trims typed fields but not choice labels', async (t) => {
-  const { call, elicit, flush } = await formWorker(t);
   for (const color of ['red', ' red ']) {
     const { form, formId } = await elicit({
       type: 'object',

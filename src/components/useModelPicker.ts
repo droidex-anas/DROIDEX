@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import type { AgentKind, HarnessModel } from '../hooks/persistedUiPreferences';
+import type { HarnessModel } from '../hooks/persistedUiPreferences';
 import { catalogModel, type ProviderKind, type ReasoningEffort } from '@droidex/protocol';
 import {
   draftEffortFor,
@@ -8,14 +8,7 @@ import {
   reasoningForModelSwitch,
 } from '../lib/reasoningEffort';
 import { displayedModelSettings, type PendingModelSettings } from '../lib/pendingModelSettings';
-import {
-  updateAgentSettings,
-  updateChildSettings,
-  updateSessionSettings,
-  listModels,
-  refreshProviders,
-} from '../lib/commands';
-import { planChildModelUpdate, type ExactChildSettingsTarget } from '../lib/exactChildSettings';
+import { updateSessionSettings, listModels, refreshProviders } from '../lib/commands';
 import { effectiveProvider } from '../features/providers/providerDraft';
 import {
   providerDefaultModel,
@@ -29,19 +22,15 @@ import { contextWindowForModel } from '../lib/contextWindow';
 
 /**
  * Everything a model picker popover needs from the store: the active harness's
- * catalog, the effective model/effort for its scope (chat session, draft agent
- * config, or exact child), and the update paths for each. Presentation —
- * layout, search, rows, effort control — stays with the popover.
+ * catalog, the effective model/effort for its scope (chat session or draft),
+ * and the update paths for each. Presentation (layout, search, rows, effort
+ * control) stays with the popover.
  */
 export default function useModelPicker({
   appSessionId,
-  singleAgent,
-  childTarget,
 }: {
   // The chat the picker's composer writes into; null while drafting one.
   appSessionId: string | null;
-  singleAgent: boolean;
-  childTarget?: ExactChildSettingsTarget;
 }) {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector((current) => {
@@ -57,7 +46,6 @@ export default function useModelPicker({
       activeSessionModelId: activeSettings?.modelId,
       activeSessionReasoning: activeSettings?.reasoningEffort,
       activeSessionUltracode: activeSettings?.ultracode,
-      agentConfig: current.agentConfig,
       harnessModels: current.harnessModels,
       // The chat's provider owns the catalog: Droid's comes from the CLI,
       // every other provider reports its own with its status. A draft follows
@@ -69,14 +57,10 @@ export default function useModelPicker({
       models: current.models,
     };
   }, shallowEqual);
-  const [agent, setAgent] = useState<AgentKind>('primary');
-
-  const childMode = childTarget !== undefined;
 
   // A new chat's composer picks its harness here too. A chat keeps the harness
-  // it was created on, so once it exists there is none to pick; Mission and
-  // child pickers have no say in it either.
-  const showHarness = singleAgent && !childMode && state.activeSessionAppSessionId === undefined;
+  // it was created on, so once it exists there is none to pick.
+  const showHarness = state.activeSessionAppSessionId === undefined;
 
   // Opening the picker is explicit refresh intent. One round is enough; the
   // sidecar coalesces overlapping probes.
@@ -89,43 +73,18 @@ export default function useModelPicker({
     dispatch({ type: 'SET_DRAFT_PROVIDER', provider });
   };
 
-  const selectedAgent = childTarget?.role ?? agent;
-  // The primary's default is its harness's; worker/validator are Mission Control's own.
-  const cfg: HarnessModel =
-    selectedAgent === 'primary'
-      ? state.harnessModels[state.provider]
-      : state.agentConfig[selectedAgent];
+  const cfg: HarnessModel = state.harnessModels[state.provider];
 
   // For a single chat, the model/reasoning belong to that session, not the global default.
-  const scopedAppSessionId = singleAgent ? state.activeSessionAppSessionId : undefined;
+  const scopedAppSessionId = state.activeSessionAppSessionId;
   let effModelId = cfg.modelId;
   let effReasoning: ReasoningEffort | undefined = cfg.reasoning;
   if (scopedAppSessionId) {
     effModelId = state.activeSessionModelId;
     effReasoning = state.activeSessionReasoning;
   }
-  if (childTarget) {
-    effModelId = childTarget.modelId;
-    effReasoning = childTarget.reasoningEffort;
-  }
-  const childReady = childTarget?.readiness === 'ready';
-  const disabled = Boolean(childTarget && !childReady);
 
   const source = providerModelCatalog(state.provider, state.models, state.providerStatuses);
-  const hasRealModels = source.length > 0;
-  // A provider that publishes no reasoning efforts has nothing to offer per row:
-  // the effort control would be inert and the word beside it a Droid effort. A
-  // ready provider whose catalog has not arrived has not answered yet, so the
-  // control stays; one that cannot run has no efforts to offer at all.
-  const status = state.providerStatuses.find((entry) => entry.provider === state.provider);
-  const catalogPending = !status || (status.readiness === 'ready' && !hasRealModels);
-  const showsReasoning =
-    catalogPending ||
-    source.some(
-      (model) =>
-        (model.supportedReasoningEfforts?.length ?? 0) > 0 ||
-        model.defaultReasoningEffort !== undefined,
-    );
 
   // The row a chat with no model of its own runs on: the default its harness
   // reports, and the catalog's own default row only where none is reported.
@@ -134,17 +93,13 @@ export default function useModelPicker({
     [state.provider, state.providerStatuses, source],
   );
   // Saved ids remain authoritative even while the catalog omits their row.
-  const resolvedModelId =
-    childTarget || scopedAppSessionId
-      ? (catalogModel(source, effModelId)?.id ?? effModelId)
-      : providerModelSelection(state.provider, effModelId, source, state.providerStatuses);
-  const selectedLabel = resolvedModelId
-    ? (source.find((model) => model.id === resolvedModelId)?.displayName ?? resolvedModelId)
-    : (defaultModel?.displayName ?? 'Default');
+  const resolvedModelId = scopedAppSessionId
+    ? (catalogModel(source, effModelId)?.id ?? effModelId)
+    : providerModelSelection(state.provider, effModelId, source, state.providerStatuses);
   const activeModel = resolvedModelId ? source.find((x) => x.id === resolvedModelId) : defaultModel;
   // With no model of its own the chat runs on its default, so the list marks that row.
   const selectedRowId = resolvedModelId ?? defaultModel?.id;
-  if (!childTarget && !scopedAppSessionId) effReasoning = draftEffortFor(activeModel, effReasoning);
+  if (!scopedAppSessionId) effReasoning = draftEffortFor(activeModel, effReasoning);
 
   const updateSession = useCallback(
     (appSessionId: string, settings: PendingModelSettings) => {
@@ -157,19 +112,11 @@ export default function useModelPicker({
 
   const saveDefault = useCallback(
     (next: HarnessModel) => {
-      if (agent === 'primary') {
-        dispatch({ type: 'SET_HARNESS_MODEL', provider: state.provider, model: next });
-        return;
-      }
-      dispatch({ type: 'SET_AGENT_MODEL', agent, modelId: next.modelId });
-      if (next.reasoning)
-        dispatch({ type: 'SET_AGENT_REASONING', agent, reasoning: next.reasoning });
+      dispatch({ type: 'SET_HARNESS_MODEL', provider: state.provider, model: next });
     },
-    [agent, dispatch, state.provider],
+    [dispatch, state.provider],
   );
 
-  // Fast mode belongs to the chat this composer writes into; the mission and
-  // child pickers never offer it, so they read the draft's and leave it alone.
   const { fastMode, setFastMode } = useFastMode(scopedAppSessionId);
   const { contextWindowTokens, setContextWindow } = useContextWindow(scopedAppSessionId);
 
@@ -190,37 +137,17 @@ export default function useModelPicker({
 
   const updateReasoning = useCallback(
     (reasoning: ReasoningEffort) => {
-      if (childTarget) return;
       if (scopedAppSessionId) {
         updateSession(scopedAppSessionId, { reasoningEffort: reasoning });
         return;
       }
       saveDefault({ modelId: cfg.modelId, reasoning });
-      updateAgentSettings({
-        appSessionId: state.activeSessionAppSessionId,
-        agent,
-        reasoningEffort: reasoning,
-      });
     },
-    [
-      agent,
-      cfg.modelId,
-      childTarget,
-      saveDefault,
-      scopedAppSessionId,
-      state.activeSessionAppSessionId,
-      updateSession,
-    ],
+    [cfg.modelId, saveDefault, scopedAppSessionId, updateSession],
   );
 
   const updateModel = useCallback(
     (modelId: string) => {
-      if (childTarget) {
-        const update = planChildModelUpdate(childTarget, modelId, effReasoning, source);
-        if (update) updateChildSettings(update);
-        return;
-      }
-
       // Snap only an explicit effort, as part of the same user-requested update.
       const next = source.find((x) => x.id === modelId);
       const reasoningEffort = reasoningForModelSwitch(next, effReasoning);
@@ -231,9 +158,8 @@ export default function useModelPicker({
       // A window or fast mode the new model cannot run is set back in the same
       // change, so the model is never refused over it, a refused model leaves
       // them as they were, and the chip never claims what the chat does not do.
-      const losesFastMode = agent === 'primary' && fastMode && !!fastModeBlockedReason(next);
-      const window =
-        agent === 'primary' ? contextWindowForModel(next, contextWindowTokens) : undefined;
+      const losesFastMode = fastMode && !!fastModeBlockedReason(next);
+      const window = contextWindowForModel(next, contextWindowTokens);
       const preferences = {
         ...(losesFastMode ? { fastMode: false } : {}),
         ...(window ? { contextWindowTokens: window } : {}),
@@ -245,12 +171,9 @@ export default function useModelPicker({
       if (losesFastMode) setFastMode(false);
       if (window) setContextWindow(window);
       saveDefault({ modelId, reasoning: reasoningAfterModelSwitch(next, cfg.reasoning) });
-      updateAgentSettings({ appSessionId: state.activeSessionAppSessionId, agent, ...settings });
     },
     [
-      agent,
       cfg.reasoning,
-      childTarget,
       contextWindowTokens,
       effReasoning,
       fastMode,
@@ -259,29 +182,18 @@ export default function useModelPicker({
       setContextWindow,
       setFastMode,
       source,
-      state.activeSessionAppSessionId,
       updateSession,
     ],
   );
 
   return {
-    agent,
-    setAgent,
-    selectedAgent,
     provider: state.provider,
     providerStatuses: state.providerStatuses,
     showHarness,
     selectHarness,
-    childMode,
-    childReady,
-    disabled,
     catalog: source,
-    hasRealModels,
-    showsReasoning,
-    resolvedModelId,
     selectedRowId,
     defaultModelId: defaultModel?.id,
-    selectedLabel,
     activeModel,
     effReasoning,
     ultracode,

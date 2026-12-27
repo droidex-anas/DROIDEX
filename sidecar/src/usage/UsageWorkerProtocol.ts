@@ -1,19 +1,11 @@
 import type { MessagePort } from 'node:worker_threads';
 
-import type {
-  RemoteUsageSync,
-  UsageSyncState as RemoteUsageSyncState,
-} from '../../../packages/remote/src/usage.js';
-import type { OpenCodeReconcileResult } from './OpenCodeIngest.js';
-import type { DroidSettingsReconcileResult } from './DroidSettingsIngest.js';
-import type { UsageReconcileResult, UsageSourceRoot } from './UsageIngest.js';
+import type { RemoteUsageSync } from '../../../packages/remote/src/usage.js';
+import type { UsageSourceRoot } from './UsageIngest.js';
 import type { UsageSnapshot } from './UsageSnapshot.js';
 
-export type UsageSyncState = RemoteUsageSyncState;
-export type UsageSyncStatus = RemoteUsageSync;
-
 export interface UsageWorkerSnapshot extends UsageSnapshot {
-  sync: UsageSyncStatus;
+  sync: RemoteUsageSync;
 }
 
 export interface UsageWorkerData {
@@ -24,21 +16,13 @@ export interface UsageWorkerData {
   timeZone?: string;
 }
 
-export interface UsageWorkerReconcileResult {
-  jsonl: UsageReconcileResult;
-  openCode: OpenCodeReconcileResult;
-  droidSettings: DroidSettingsReconcileResult;
-}
-
 export type UsageWorkerRequest =
   | { type: 'snapshot' }
-  | { type: 'reconcile' }
   | { type: 'record-droidex-sessions'; ids: string[] }
   | { type: 'close' };
 
 export type UsageWorkerValue =
   | UsageWorkerSnapshot
-  | UsageWorkerReconcileResult
   | { insertedSessions: number }
   | { closed: true };
 

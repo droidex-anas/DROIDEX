@@ -13,7 +13,7 @@ import { sessionIsLive, sessionIsUnread } from './sessions';
 
 // Reply and ship read the chat's transcript and worktree, which only this
 // window looks at, so the sidecar's statuses leave them out.
-export type ActivityStatus = SessionActivityStatus | 'reply' | 'ship';
+export type ActivityStatus = SessionActivityStatus | 'plan' | 'reply' | 'ship';
 
 export const ACTIVITY_LABELS: Record<ActivityStatus, string> = {
   working: 'Working',
@@ -74,7 +74,7 @@ export function chatActivitySignals(
       state.pendingSecrets,
       sessionIsLive(session),
     ),
-    planReview: permissionKind === 'spec' || permissionKind === 'mission_plan',
+    planReview: permissionKind === 'spec',
     unread: sessionIsUnread(
       session,
       state.activeAppSessionId,
@@ -98,8 +98,6 @@ export function sessionActivityStatus(
   if (signals.attention === 'approval') return 'approval';
   if (signals.attention === 'question') return 'input';
   if (sessionIsLive(session)) return 'working';
-  if (session.phase === 'awaiting_plan_approval' || session.phase === 'awaiting_run_start')
-    return 'plan';
   // Reports from the chats it started wait for the user's next message here.
   if (session.reportsHeld) return 'reports';
   if (signals.settledAt !== undefined && session.updatedAt <= signals.settledAt) return 'settled';

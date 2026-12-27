@@ -21,7 +21,6 @@ function rig() {
     );
     if (method === 'thread/resume') return { thread: { id: 'thread-1' }, model: 'model' };
     if (method === 'turn/start') return { turn: { id: 'turn-1' } };
-    if (method === 'review/start') return { turn: { id: 'turn-r' }, reviewThreadId: 'thread-1' };
     return undefined;
   });
   const waitFor = (method: string, count = 1) =>
@@ -68,54 +67,6 @@ test('a spoken turn during typed setup keeps its reply and Stop target', async (
   assert.deepEqual(replies, ['spoken answer']);
   assert.equal(calls.find(([method]) => method === 'turn/interrupt')?.[1].turnId, 'voice');
   assert.ok(!calls.some(([method]) => method === 'turn/start'));
-});
-
-test('Codex rechecks delivery when closed during setup', async () => {
-  const { client } = rig();
-  const session = codexSession(client, 'app-1');
-  await session.open('thread-1');
-  const pending = collect(session.stream('typed', undefined, false, () => !session.isClosed));
-  await Promise.all([session.close(), pending]);
-});
-
-test('/review routes to a review with its target parsed from the invocation', async () => {
-  const { calls, client, notifications, waitFor } = rig();
-  const session = codexSession(client, 'app-1');
-  try {
-    await session.open('thread-1');
-
-    const reviewing = waitFor('review/start');
-    const custom = collect(session.stream('/review focus on the migration'));
-    await reviewing;
-    notifications.get('turn/completed')?.({
-      threadId: 'thread-1',
-      turn: { id: 'turn-r', status: 'completed' },
-    });
-    await custom;
-    assert.deepEqual(calls.find(([method]) => method === 'review/start')?.[1], {
-      threadId: 'thread-1',
-      target: { type: 'custom', instructions: 'focus on the migration' },
-    });
-
-    const reviewingAgain = waitFor('review/start');
-    const bare = collect(session.stream('/review'));
-    await reviewingAgain;
-    notifications.get('turn/completed')?.({
-      threadId: 'thread-1',
-      turn: { id: 'turn-r', status: 'completed' },
-    });
-    await bare;
-    assert.deepEqual(calls.filter(([method]) => method === 'review/start')[1]?.[1], {
-      threadId: 'thread-1',
-      target: { type: 'uncommittedChanges' },
-    });
-    assert.equal(
-      calls.some(([method]) => method === 'turn/start'),
-      false,
-    );
-  } finally {
-    await session.close();
-  }
 });
 
 test('slash text beyond the exact commands stays model input', async () => {

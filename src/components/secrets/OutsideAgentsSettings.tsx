@@ -25,7 +25,7 @@ import { useVaultAction } from './useVaultAction';
  * every run it asks for still waits for the user's OK here.
  */
 export function OutsideAgentsSettings() {
-  const [vault] = useState(secretVault);
+  const vault = secretVault();
   const [listing, setListing] = useState<OutsideAgentsListing | null>(null);
   const [unreadable, setUnreadable] = useState(false);
   const clis = useHarnessClis();

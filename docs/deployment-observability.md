@@ -98,8 +98,9 @@ Sparkle 2.9.5 is downloaded from its pinned official release and verified by
 SHA-256 during the build. Each architecture reads only its matching HTTPS
 appcast. The appcast and enclosed ZIP are signed with DROIDEX's EdDSA key;
 release verification checks both signatures against the public key embedded in
-the app. DROIDEX may check for updates in the background, but it never downloads
-or installs an app update without the user choosing the update action.
+the app. DROIDEX downloads updates in the background unless the user turns
+automatic updates off, and installs one only when they restart into it or next
+quit.
 Keep the private key only in the macOS Keychain and the protected
 `macos-release` GitHub environment.
 
@@ -163,7 +164,7 @@ Accessibility, Screen Recording and Full Disk Access are requested only from
 Settings > Computer use, which shows whether macOS really allows each one.
 Camera access is never requested.
 
-The sidecar uses Electron's bundled Node 22 runtime and its built-in
+The sidecar uses Electron's bundled Node 24 runtime and its built-in
 `node:sqlite`; users do not install or download SQLite. The canonical session
 index is `~/.factory/droidex/session-index.sqlite`. It is DROIDEX-owned derived
 state built from raw Factory session history under `~/.factory/sessions`.

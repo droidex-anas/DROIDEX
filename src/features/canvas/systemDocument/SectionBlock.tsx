@@ -275,7 +275,7 @@ function EmptySection({
       {editing && (
         <div className="flex gap-1">
           <AddRow
-            offers={{ note: true, group: holdsTokens }}
+            group={holdsTokens}
             onAdd={(kind) => {
               editing.onAdd(kind);
             }}
@@ -365,7 +365,6 @@ function blocksWithAddRows(
   holdsTokens: boolean,
   renderRun: (run: ItemRun) => ReactNode,
 ): ReactNode[] {
-  const offers = { note: true, group: holdsTokens };
   const blocks: ReactNode[] = [];
   for (const run of itemRuns(section.items)) {
     const first = run.kind === 'assets' ? run.items[0] : run.item;
@@ -373,7 +372,7 @@ function blocksWithAddRows(
       blocks.push(
         <AddRow
           key={`add-${first.id}`}
-          offers={offers}
+          group={holdsTokens}
           between
           onAdd={(kind) => {
             editing.onAdd(kind, first.id);
@@ -386,7 +385,7 @@ function blocksWithAddRows(
     blocks.push(
       <AddRow
         key="add-end"
-        offers={offers}
+        group={holdsTokens}
         onAdd={(kind) => {
           editing.onAdd(kind);
         }}

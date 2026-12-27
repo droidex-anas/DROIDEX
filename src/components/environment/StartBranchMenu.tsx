@@ -146,7 +146,7 @@ export function StartBranchMenu({
       const branch = newName.trim();
       if (!branch) return;
       try {
-        const res = await createGitBranch(cwd, { name: branch, base, checkout: true });
+        const res = await createGitBranch(cwd, { name: branch, base });
         if (res.ok) {
           toast.success(`Checked out ${branch}`);
           onStartIn(cwd, branch, 'local');

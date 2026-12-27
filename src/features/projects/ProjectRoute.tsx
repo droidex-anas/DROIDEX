@@ -238,8 +238,8 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     />
   );
 
-  // A phone shows one of the two panes at a time under a segmented switch, as
-  // Mission Control does; the project's name is the top bar's title there.
+  // A phone shows one of the two panes at a time under a segmented switch;
+  // the project's name is the top bar's title there.
   if (phone) {
     const panes: Segment<ProjectPhonePane>[] = [
       { value: 'lead', label: 'Lead' },

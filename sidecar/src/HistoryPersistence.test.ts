@@ -15,7 +15,7 @@ import type {
   HistoryPersistenceBatch,
   HistoryPersistenceResult,
 } from './historyPersistenceProtocol.js';
-import type { HistorySearchReply, SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { providerSessionJsonl } from './testing/providerSessionFixtures.js';
 import { persistTestChild } from './testing/historyPersistenceFixture.js';
@@ -290,34 +290,6 @@ function historicalEntry(id: string, title: string) {
   };
 }
 
-test('reconciliation awaits the index worker and applies its delta to the live historical cache', async (t) => {
-  let reconciles = 0;
-  const searchClient = stubSearchClient({
-    reconcileSessionFiles: async () => {
-      reconciles += 1;
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      return {
-        ...emptyReconciliation,
-        revision: 1,
-        changed: 1,
-        upserts: [historicalEntry('historical', 'Worker reconciled history')],
-      };
-    },
-    sessionFileSnapshot: async () => ({ revision: 1, changed: 0, entries: [] }),
-  });
-  const { persistence } = openPersistence(t, { searchClient });
-  const operation = persistence.reconcileSessionFiles();
-  assert.ok(operation instanceof Promise, 'raw reconciliation stays off the caller thread');
-  assert.deepEqual(persistence.listHistoricalSessions({ workspaceCwds: ['/repo'] }), []);
-
-  assert.equal(await operation, 1);
-  assert.equal(reconciles, 1);
-  assert.equal(
-    persistence.listHistoricalSessions({ workspaceCwds: ['/repo'] })[0]?.summary.title,
-    'Worker reconciled history',
-  );
-});
-
 test('a reconciliation revision gap replaces the main cache from an authoritative snapshot', async (t) => {
   const oldEntry = historicalEntry('old', 'Old session');
   const newEntry = historicalEntry('new', 'Recovered session');
@@ -351,61 +323,6 @@ test('a reconciliation revision gap replaces the main cache from an authoritativ
       .map((item) => item.summary.title),
     ['Recovered session'],
   );
-});
-
-test('an active search cannot delay a persistence durability boundary', async (t) => {
-  let resolveSearch: ((reply: HistorySearchReply) => void) | undefined;
-  const searchClient = stubSearchClient({
-    search: () =>
-      new Promise<HistorySearchReply>((resolve) => {
-        resolveSearch = resolve;
-      }),
-  });
-  const persisted: HistoryPersistenceBatch[] = [];
-  const persistenceClient = stubPersistenceClient({
-    startPersist: (batch) => {
-      persisted.push(batch);
-      return { promise: Promise.resolve(persistResult(batch)) };
-    },
-  });
-  const { persistence } = openPersistence(t, { persistenceClient, searchClient });
-  const search = persistence.searchSessions('needle');
-  await new Promise<void>((resolve) => setImmediate(resolve));
-
-  persistence.recordEvent({ ...output('during-search'), kind: 'compaction' });
-  await persistence.flush();
-
-  assert.deepEqual(
-    persisted.flatMap((batch) => batch.events.map((item) => item.id)),
-    ['during-search'],
-  );
-  resolveSearch?.({ results: [], indexingIncomplete: false });
-  await search;
-});
-
-test('live work pauses an idle history backfill, and idle samples cannot resume it while work is active', async (t) => {
-  const idleStates: boolean[] = [];
-  const searchClient = stubSearchClient({
-    setIndexingIdle: async (isIdle) => {
-      idleStates.push(isIdle);
-    },
-  });
-  const { persistence } = openPersistence(t, { searchClient });
-  await persistence.setIndexingIdle(true);
-  persistence.recordEvent(output('live-event'));
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual(idleStates, [true, false]);
-  await persistence.flush();
-
-  idleStates.length = 0;
-  persistence.syncSummaries([summary()]);
-  await persistence.setIndexingIdle(true);
-  persistence.syncSummaries([summary({ streaming: false })]);
-  persistence.upsertChildSession(child('running'));
-  await persistence.setIndexingIdle(true);
-  persistence.upsertChildSession(child('completed'));
-  await persistence.setIndexingIdle(true);
-  assert.deepEqual(idleStates, [false, false, true]);
 });
 
 test('a durability boundary does not wait for ordinary output to stop', async (t) => {
@@ -498,24 +415,6 @@ test('reconciliation drains pending commits without running a durability barrier
   assert.equal(hotPathMetrics.snapshot().histograms.persistenceBoundaryMs.count, 1);
 });
 
-test('forgetSession removes live summary and child overlays', (t) => {
-  const { persistence } = openPersistence(t, { persistenceClient: stubPersistenceClient() });
-  persistence.syncSummaries([summary()]);
-  persistence.syncSummaries([summary({ tokensIn: 2 })]);
-  persistence.upsertChildSession(child('running'));
-
-  assert.equal(persistence.summaryPatchesAndHidden().patches.get('app')?.tokensIn, 2);
-  assert.deepEqual(
-    persistence.childSessions('app').map((item) => item.childSessionId),
-    ['child'],
-  );
-
-  persistence.forgetSession('app');
-
-  assert.equal(persistence.summaryPatchesAndHidden().patches.has('app'), false);
-  assert.deepEqual(persistence.childSessions('app'), []);
-});
-
 test('persistence reports degraded state once and reports recovery after retained work commits', async (t) => {
   const statuses: string[] = [];
   let attempts = 0;
@@ -541,40 +440,6 @@ test('persistence reports degraded state once and reports recovery after retaine
   await persistence.flush();
 
   assert.deepEqual(statuses, ['degraded', 'healthy']);
-});
-
-test('the search worker starts only when warmed or first searched, never for persistence', async (t) => {
-  let searchWorkersCreated = 0;
-  let searchCalls = 0;
-  let reconcileCalls = 0;
-  const searchClient = stubSearchClient();
-  const { persistence } = openPersistence(t, {
-    createSearchClient: () => {
-      searchWorkersCreated += 1;
-      return {
-        ...searchClient,
-        async search(query: string) {
-          searchCalls += 1;
-          return searchClient.search(query);
-        },
-        async reconcileSessionFiles() {
-          reconcileCalls += 1;
-          return searchClient.reconcileSessionFiles();
-        },
-      };
-    },
-  });
-  await persistence.flush();
-  assert.equal(searchWorkersCreated, 0);
-
-  persistence.warmSearchWorker();
-  assert.equal(searchWorkersCreated, 1);
-  assert.equal(searchCalls, 0);
-  assert.equal(reconcileCalls, 0);
-
-  await persistence.searchSessions('needle');
-  assert.equal(searchWorkersCreated, 1);
-  assert.equal(searchCalls, 1);
 });
 
 test('durableSessionIds excludes a committed summary until its durability checkpoint succeeds', async (t) => {

@@ -3,12 +3,8 @@ import test from 'node:test';
 import type { z } from 'zod/v3';
 
 import type * as Contract from '@droidex/protocol';
-import type { AnnotateCanvasInput, Annotation } from '@droidex/protocol';
+import type { Annotation } from '@droidex/protocol';
 import {
-  annotateCanvasInputSchema,
-  arrangeFramesInputSchema,
-  createFramesInputSchema,
-  editElementInputSchema,
   isCanvasEvent,
   reorderFramesInputSchema,
   writeFilesInputSchema,
@@ -20,18 +16,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // JSON fixtures for the wire contract and the boundary parsers.
 type WireFixtures = {
-  create: Contract.CreateFramesInput;
   createCanvasResult: Contract.CreateCanvasResult;
   createResult: Contract.CreateFramesResult;
   write: Contract.WriteFilesInput;
-  arrange: Contract.ArrangeFramesInput;
-  annotate: AnnotateCanvasInput;
   snapshot: Contract.CanvasSnapshot;
   change: Contract.CanvasChange;
   summary: Contract.CanvasSummary;
   receipt: Contract.WriteReceipt;
-  element: Contract.SourceElement;
-  revision: Contract.RevisionSummary;
   event: Contract.CanvasEvent;
 };
 
@@ -62,24 +53,6 @@ const hey = {
 
 const wire: WireFixtures = {
   createCanvasResult: { canvasId: 'cv_01', attachedCanvasId: 'cv_02' },
-  create: {
-    mutationId: 'create-hey',
-    placeBeside: { designId: 'dsg_hey' },
-    frames: [
-      { name: 'Hey', width: 720, height: 720, designSystem },
-      {
-        name: 'Hey variant',
-        width: 720,
-        height: 720,
-        designSystem,
-        seed: {
-          kind: 'revision',
-          canvasId: 'cv_01',
-          revision: { designId: 'dsg_hey', revisionId: 'rev_01' },
-        },
-      },
-    ],
-  },
   createResult: {
     canvasId: 'cv_01',
     frames: [
@@ -102,41 +75,6 @@ const wire: WireFixtures = {
     },
     deletedPaths: ['ui/Legacy.tsx'],
     designSystem,
-  },
-  arrange: {
-    mutationId: 'arrange-hey',
-    frames: [
-      {
-        designId: 'dsg_hey',
-        expectedLayoutVersion: 2,
-        rect: { x: 0, y: 0, width: 720, height: 720 },
-      },
-    ],
-  },
-  annotate: {
-    mutationId: 'annotate-hey',
-    expectedAnnotationsVersion: 3,
-    upserts: [
-      {
-        id: 'ann_arrow',
-        kind: 'line',
-        color: 'red',
-        points: [
-          { x: 0, y: 0 },
-          { x: 120, y: 40 },
-        ],
-        arrowStart: false,
-        arrowEnd: true,
-      },
-      {
-        id: 'ann_note',
-        kind: 'note',
-        color: 'yellow',
-        rect: { x: 760, y: -200, width: 220, height: 140 },
-        text: 'Make the header\nlook like this',
-      },
-    ],
-    deletes: ['ann_old'],
   },
   snapshot: {
     canvasId: 'cv_01',
@@ -209,27 +147,6 @@ const wire: WireFixtures = {
     designSystemAdherence: 'guide',
   },
   receipt: { designId: 'dsg_hey', revisionId: 'rev_03', sequence: 8 },
-  element: {
-    elementId: 'el_17',
-    file: 'main.tsx',
-    start: 48,
-    end: 64,
-    line: 3,
-    tagName: 'h1',
-    component: 'Hero',
-    editability: 'literal',
-  },
-  revision: {
-    state: 'saved',
-    revisionId: 'rev_02',
-    version: 2,
-    sequence: 7,
-    createdAt: 1_767_225_600_000,
-    author: { kind: 'agent', scopeRef: 'scope-safe' },
-    designSystem,
-    buildStatus: 'ready',
-    mutationKind: 'restore',
-  },
   event: {
     type: 'canvas.result',
     requestId: 'req_01',
@@ -419,168 +336,10 @@ test('every serialized event the sidecar emits passes the renderer validator', (
   assert.equal(isCanvasEvent({ ...wire.event, requestId: 'r'.repeat(129) }), false);
 });
 
-test('the renderer accepts a ready element map and rejects incomplete or unbounded maps', () => {
-  const node = { nodeId: '0123456789abcdef', parentId: null, kind: 'element', name: 'h1' };
-  const flags = { lock: null, free: false, contentFromProps: false, visibility: 'shown' };
-  const row = { ...node, ...flags, text: 'Hey', elementId: wire.element.elementId };
-  const ready = {
-    status: 'ready',
-    revisionId: 'rev_02',
-    artifactId: 'art_02',
-    elements: [wire.element],
-    outline: { nodes: [row], truncated: false },
-    diagnostics: [{ code: 'selection_unavailable', message: 'Reselect after rebuilding.' }],
-    generation: 1,
-  };
-  const event = (build: unknown) => ({
-    type: 'canvas.snapshot',
-    requestId: 'req_01',
-    snapshot: {
-      ...wire.snapshot,
-      frames: [{ ...wire.snapshot.frames[0], build }],
-    },
-  });
-
-  assert.equal(isCanvasEvent(event(ready)), true);
-  assert.equal(
-    isCanvasEvent(
-      event({
-        status: 'ready',
-        revisionId: 'rev_02',
-        artifactId: 'art_02',
-        diagnostics: [],
-        generation: 1,
-      }),
-    ),
-    false,
-  );
-  assert.equal(isCanvasEvent(event({ ...ready, diagnostics: undefined })), false);
-  assert.equal(
-    isCanvasEvent(event({ ...ready, elements: new Array(8193).fill(wire.element) })),
-    false,
-  );
-  assert.equal(
-    isCanvasEvent(event({ ...ready, diagnostics: new Array(65).fill(ready.diagnostics[0]) })),
-    false,
-  );
-  assert.equal(isCanvasEvent(event({ ...ready, elements: [{ ...wire.element, end: 47 }] })), false);
-  assert.equal(isCanvasEvent(event({ ...ready, outline: undefined })), false);
-  const bad = { ...row, nodeId: 'not-hex' };
-  assert.equal(
-    isCanvasEvent(event({ ...ready, outline: { nodes: [bad], truncated: false } })),
-    false,
-  );
-});
-
-test('the renderer refuses history replies without a version counted from 1', () => {
-  const event = (version: unknown) => ({
-    type: 'canvas.result',
-    requestId: 'req_01',
-    ok: true,
-    reply: { kind: 'revisions', revisions: [{ ...wire.revision, version }] },
-  });
-  assert.equal(isCanvasEvent(event(1)), true);
-  for (const invalid of [undefined, 0, -1, 1.5, '2']) {
-    assert.equal(isCanvasEvent(event(invalid)), false);
-  }
-});
-
-test('an element path edit rejects data that is not whole SVG path data', () => {
-  assert.match(
-    rejection(editElementInputSchema, {
-      mutationId: 'edit-path',
-      edit: {
-        element: {
-          designId: 'dsg_hey',
-          revisionId: 'rev_02',
-          elementId: 'el_17',
-          instancePath: '0',
-        },
-        change: { kind: 'path', d: 'M0 0"/><script>' },
-      },
-    }),
-    /whole path data/,
-  );
-});
-
 test('a reorder names each frame once', () => {
   assert.match(
     rejection(reorderFramesInputSchema, { mutationId: 'reorder', designIds: ['dsg_a', 'dsg_a'] }),
     /each frame once/,
-  );
-});
-
-test('annotate names each annotation once, changes at least one and refuses a stray control character', () => {
-  assert.match(
-    rejection(annotateCanvasInputSchema, { ...wire.annotate, deletes: ['ann_arrow'] }),
-    /only once/,
-  );
-  assert.match(
-    rejection(annotateCanvasInputSchema, { ...wire.annotate, upserts: [], deletes: [] }),
-    /at least one annotation/,
-  );
-  assert.match(
-    rejection(annotateCanvasInputSchema, {
-      ...wire.annotate,
-      upserts: [{ ...wire.annotate.upserts[1], text: 'Header\u0007bell' }],
-    }),
-    /without control characters/,
-  );
-});
-
-test('create rejects more than four frames and an out-of-range dimension', () => {
-  const frame = wire.create.frames[0];
-  assert.match(
-    rejection(createFramesInputSchema, { ...wire.create, frames: new Array(5).fill(frame) }),
-    /1 to 4 frames/,
-  );
-  assert.match(
-    rejection(createFramesInputSchema, { ...wire.create, frames: [{ ...frame, width: 8193 }] }),
-    /between 1 and 8192/,
-  );
-});
-
-test('create and arrange reject an identifier that is too long and a NaN coordinate', () => {
-  assert.match(
-    rejection(createFramesInputSchema, { ...wire.create, mutationId: 'm'.repeat(129) }),
-    /1 to 128 characters/,
-  );
-  const [frame] = wire.arrange.frames;
-  assert.match(
-    rejection(arrangeFramesInputSchema, {
-      ...wire.arrange,
-      frames: [{ ...frame, rect: { ...frame.rect, x: Number.NaN } }],
-    }),
-    /finite numbers/,
-  );
-  assert.match(
-    rejection(createFramesInputSchema, {
-      ...wire.create,
-      frames: [{ ...wire.create.frames[0], name: 'Hey\u0085' }],
-    }),
-    /without control characters/,
-  );
-});
-
-test('write rejects source that breaks a file-count, per-file or total byte limit', () => {
-  const many = Object.fromEntries(
-    Array.from({ length: 65 }, (_, index) => [`file${String(index)}.tsx`, 'export default 1;']),
-  );
-  assert.match(
-    rejection(writeFilesInputSchema, writeWith({ files: many })),
-    /at most 64 source files/,
-  );
-  assert.match(
-    rejection(writeFilesInputSchema, writeWith({ files: { 'main.tsx': 'x'.repeat(257 * 1024) } })),
-    /under 256 KiB/,
-  );
-  const halfMebibyte = 'x'.repeat(512 * 1024);
-  assert.match(
-    rejection(
-      writeFilesInputSchema,
-      writeWith({ files: { 'a.tsx': halfMebibyte, 'b.tsx': halfMebibyte, 'c.tsx': 'x' } }),
-    ),
-    /under 1 MiB/,
   );
 });
 

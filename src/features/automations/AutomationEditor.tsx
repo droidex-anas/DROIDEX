@@ -1,6 +1,7 @@
 import { WindowBar } from '../../components/ui/WindowBar';
 import { X, ChatText } from '@droidex/icons';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { BypassConfirmDialog } from '../../components/AutonomySelector';
 import { ChipRow } from '../../components/composer/ChipRow';
 import ComposerQuotes from '../../components/composer/ComposerQuotes';
 import { FileCard } from '../../components/composer/FileCard';
@@ -13,10 +14,12 @@ import { AutomationModelPicker } from './AutomationModelPicker';
 import { SelectMenu } from './SelectMenu';
 import {
   AUTOMATION_AUTONOMY_OPTIONS,
+  CHECKOUT_OPTIONS,
+  REPEAT_OPTIONS,
   automationWorkspaceIssue,
   changeOnceTimezone,
   editedAutomationDraft,
-  supportedTimeZones,
+  timeZoneOptions,
   validateAutomationDraft,
   workspaceLabel,
 } from './schedule';
@@ -56,6 +59,7 @@ export function AutomationEditor({
   onClose,
 }: AutomationEditorProps) {
   const { draft, pastedTexts } = editor;
+  const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
   const pastes = pastedTexts.filter((pasted) => !pasted.quoted);
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
     draft.schedule,
@@ -68,18 +72,6 @@ export function AutomationEditor({
       validateAutomationDraft(editedAutomationDraft(editor), models) ??
       automationWorkspaceIssue(editor.draft, workspaceScopes, workspaceScopesReady),
     [editor, models, workspaceScopes, workspaceScopesReady],
-  );
-  const timeZones = useMemo(
-    () =>
-      supportedTimeZones().map((timezone) => ({
-        value: timezone,
-        label: timezone
-          .split('/')
-          .map((part) => part.replaceAll('_', ' '))
-          .join(' / '),
-        keywords: timezone,
-      })),
-    [],
   );
 
   const update = <Key extends keyof AutomationDraft>(key: Key, value: AutomationDraft[Key]) => {
@@ -246,10 +238,26 @@ export function AutomationEditor({
                     value={draft.autonomy}
                     ariaLabel="Automation autonomy"
                     onChange={(value) => {
+                      if (value === 'bypass' && draft.autonomy !== 'bypass') {
+                        setConfirmBypassOpen(true);
+                        return;
+                      }
                       update('autonomy', value);
                     }}
                     options={AUTOMATION_AUTONOMY_OPTIONS}
                   />
+                  {confirmBypassOpen && (
+                    <BypassConfirmDialog
+                      scope="automation"
+                      onCancel={() => {
+                        setConfirmBypassOpen(false);
+                      }}
+                      onConfirm={() => {
+                        setConfirmBypassOpen(false);
+                        update('autonomy', 'bypass');
+                      }}
+                    />
+                  )}
                 </EditorRow>
                 <EditorRow label="Workspace">
                   <SelectMenu
@@ -284,18 +292,7 @@ export function AutomationEditor({
                     onChange={(value) => {
                       update('executionMode', value);
                     }}
-                    options={[
-                      {
-                        value: 'local',
-                        label: 'Current workspace',
-                        detail: 'Runs in the selected checkout',
-                      },
-                      {
-                        value: 'worktree',
-                        label: 'Isolated worktree',
-                        detail: 'Creates a clean detached checkout for the run',
-                      },
-                    ]}
+                    options={CHECKOUT_OPTIONS}
                   />
                 </EditorRow>
               </Card>
@@ -313,14 +310,7 @@ export function AutomationEditor({
                     setInvalidInput(null);
                     updateSchedule(scheduleForKind(value, draft.schedule));
                   }}
-                  options={[
-                    { value: 'once', label: 'Once' },
-                    { value: 'hourly', label: 'Hourly' },
-                    { value: 'daily', label: 'Daily' },
-                    { value: 'weekdays', label: 'Weekdays' },
-                    { value: 'weekly', label: 'Weekly' },
-                    { value: 'cron', label: 'Custom schedule' },
-                  ]}
+                  options={REPEAT_OPTIONS}
                 />
               </EditorRow>
             )}
@@ -337,7 +327,7 @@ export function AutomationEditor({
                 ariaLabel="Automation timezone"
                 searchable
                 width={340}
-                options={timeZones}
+                options={timeZoneOptions()}
                 onChange={updateTimezone}
               />
             </EditorRow>

@@ -67,7 +67,7 @@ export class CanvasFrameCreation {
           const attached = this.heads.attachedCanvasId(scope.appSessionId);
           if (attached !== null) {
             const recorded = recordedCreate(
-              this.attachedCanvas(attached),
+              this.heads.require(attached),
               input.mutationId,
               fingerprint,
               this.builds,
@@ -176,12 +176,5 @@ export class CanvasFrameCreation {
     const recorded = recordedCreate(manifest, mutationId, fingerprint, this.builds);
     if (recorded && scope.canvasId === null) this.leases.claim(scope, canvasId);
     return recorded;
-  }
-
-  private attachedCanvas(canvasId: string): CanvasManifest {
-    const manifest = this.heads.find(canvasId);
-    if (manifest) return manifest;
-    if (this.heads.isDamaged(canvasId)) throw canvasError('storage_failed', UNREADABLE_CANVAS);
-    throw canvasError('invalid_input', 'That canvas is not open.');
   }
 }

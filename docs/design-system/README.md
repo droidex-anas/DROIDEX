@@ -72,7 +72,7 @@ The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundle
 - Titles: page and dialog titles and markdown h1 are `heading` (18/22, semibold, negative tracking). Card titles, empty-state headlines and markdown h2 to h3 are `prose` in semibold. The first-run setup alone sets larger, lighter titles: `hero` 48/52 at 400 for its welcome and closing screens, and `headline` 30/36 at 500 for each step.
 - Code, terminal, diffs: `code` (12/18) and `code-sm` (11/16) in `mono`, tabular figures.
 - Inline code in running text: a faint chip in mono at 0.9em and weight 400, radius 4px, never bold.
-- `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
+- `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design).
 - Weights are 400, 500 and 600 only. Medium (500) is the working weight for interactive labels; semibold (600) is for headings. Never bold (700).
 
 ### Text by surface
@@ -99,7 +99,7 @@ The scale is a cleaned-up version of what the code used before. Older sizes map 
 
 ## Elevation
 
-Two shadows only. Use `shadow-sm` for floating tool panels, chips and the composer, and `shadow-lg` for floating cards, popovers, menus and dialogs. Both are tuned per theme: dark gets a deep near-black drop with a faint highlight. Light layers are already near white and can't lift by tone, so a soft ink ring and drop carry the lift, enough to see a menu over the sidebar without looking dirty. Tone is the surface edge; never add a border or state ring on top. `shadow-focus-update` is only for the update pill's keyboard focus halo.
+Two shadows only. Use `shadow-sm` for floating tool panels, chips and the composer, and `shadow-lg` for floating cards, popovers, menus and dialogs. Both are tuned per theme: dark gets a deep near-black drop with a faint highlight. Light layers are already near white and can't lift by tone, so a soft ink ring and drop carry the lift, enough to see a menu over the sidebar without looking dirty. Tone is the surface edge; never add a border or state ring on top.
 
 ## Focus and states
 

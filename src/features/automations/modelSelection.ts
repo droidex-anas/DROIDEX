@@ -52,10 +52,6 @@ export function validateAutomationModelSelection(
   modelId: string | null,
   reasoningEffort: ReasoningEffort | null,
 ): string | null {
-  if (!modelId) return 'Choose a model from your DROIDEX model catalog.';
-  if (!reasoningEffort) return 'Choose a reasoning level for the model.';
-  // Catalog-missing custom/BYOK selections are already concrete; do not block
-  // confirm while the catalog request is still in flight.
-  if (models.length === 0) return null;
+  if (modelId && !reasoningEffort) return 'Choose a reasoning level for the model.';
   return automationModelSelectionIssue(models, modelId, reasoningEffort);
 }

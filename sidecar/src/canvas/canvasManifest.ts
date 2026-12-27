@@ -326,6 +326,10 @@ export function requireDesign(manifest: CanvasManifest, designId: string): Persi
 
 export function requireExpectedRevision(design: PersistedDesign, expected: string | null): void {
   if (design.revisionId === expected) return;
+  if (design.revisionId === null)
+    throw canvasError('revision_conflict', 'That frame has no source yet.', {
+      next: 'Call again with expectedRevisionId null.',
+    });
   throw canvasError(
     'revision_conflict',
     'That frame has a newer revision. Read it and apply your change again.',

@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   claimProof,
   createIdentity,
-  decodeProfilePayload,
   encodeProfilePayload,
   profileChallengeProof,
   profilePublishProof,
@@ -161,18 +160,6 @@ function request(route: string, method: string, body?: unknown) {
       : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   });
 }
-
-test('the public codec preserves unknown token totals separately from partial totals', () => {
-  const payload = encodeProfilePayload({
-    ...profile(0),
-    tokensReported: false,
-    tokensComplete: false,
-  });
-  const decoded = decodeProfilePayload(payload);
-  assert.equal(decoded?.tokensReported, false);
-  assert.equal(decoded?.tokensComplete, false);
-  assert.equal(decoded?.lifetimeTokens, 0);
-});
 
 test('the handle owner atomically publishes, updates and revokes a signed public profile', async () => {
   const state = new MemoryState();

@@ -8,8 +8,15 @@ import { attribute, attributeValue, isLiteral, propertyName } from './jsxAttribu
 import type { OutlineNode } from '@droidex/protocol';
 import { SourceElementError } from './sourceElementError.js';
 import type { ElementNode } from './sourceElements.js';
-import { cutRange, lineEnding, lineIndent, standsAlone, startsLine } from './sourceLines.js';
-import { splitOutside } from './tailwindStyles.js';
+import {
+  attributeStart,
+  cutRange,
+  lineEnding,
+  lineIndent,
+  standsAlone,
+  startsLine,
+} from './sourceLines.js';
+import { splitOutside } from './tailwindClasses.js';
 
 type Visibility = OutlineNode['visibility'];
 type HideLock = Exclude<Visibility, 'shown' | 'hidden'>;
@@ -176,10 +183,7 @@ function addedClassName(
 /** The attribute with its line where it has one, else with the spaces before it, keeping any comment. */
 function removed(written: ts.JsxAttribute, text: string): Replacement {
   if (standsAlone(text, written)) return { ...cutRange(text, written), replacement: '' };
-  const end = written.end;
-  let start = written.getStart();
-  while (/\s/.test(text[start - 1] ?? '')) start -= 1;
-  return { start, end, replacement: '' };
+  return { start: attributeStart(written), end: written.end, replacement: '' };
 }
 
 function tokens(raw: string): string[] {

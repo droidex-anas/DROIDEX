@@ -9,7 +9,8 @@
 // sessionTranscriptParser.ts maps the content blocks below back to transcript
 // events. Changing a shape here without reading those three is a silent
 // "session is empty after restart" bug.
-import { appendFile, copyFile, mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { appendFile, copyFile, mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { providerSessionsDir } from '../droidexPaths.js';
@@ -241,12 +242,13 @@ export class ProviderTranscriptFile {
   }
 
   // A resumed session appends to the transcript it already has: one head line
-  // per file, written with the session's first message. A file a failed first
-  // write left empty has no head yet.
+  // per file, written with the session's first message. A failed first write can
+  // leave the file empty or its head cut off, so the file then starts over.
   private async headIfMissing(): Promise<string> {
     if (this.headWritten) return '';
     await mkdir(dirname(this.path), { recursive: true });
-    if (await hasContent(this.path)) return '';
+    if (await hasHead(this.path)) return '';
+    await writeFile(this.path, '');
     const summary = this.summary();
     return serialize(
       this.parentAppSessionId
@@ -289,9 +291,11 @@ function addEvent(events: TranscriptEvent[], event: TranscriptEvent): void {
   else events.push(event);
 }
 
-async function hasContent(path: string): Promise<boolean> {
+async function hasHead(path: string): Promise<boolean> {
   try {
-    return (await stat(path)).size > 0;
+    for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>)
+      if (chunk.includes(0x0a)) return true;
+    return false;
   } catch (error) {
     if (isMissingFile(error)) return false;
     throw error;

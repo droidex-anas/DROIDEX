@@ -8,6 +8,7 @@ import type {
 } from '@droidex/protocol';
 import { assertBotMayRun, assertModelSelection, PAUSED_AFTER_FAILURES } from './automationInput.js';
 import { clip } from '../clipText.js';
+import { errMsg } from '../errors.js';
 import {
   auditRunSelection,
   failInterruptedRuns,
@@ -372,7 +373,7 @@ export class AutomationRuns {
       assertModelSelection(run.automation);
       await this.options.validateSelection(run.automation.modelId, run.automation.reasoningEffort);
     } catch (error) {
-      await this.finish(run.id, 'failed', errorMessage(error));
+      await this.finish(run.id, 'failed', errMsg(error));
       return;
     }
     const now = this.options.now();
@@ -388,7 +389,7 @@ export class AutomationRuns {
         this.projectRun(run, 'starting', now);
       });
     } catch (error) {
-      await this.finish(run.id, 'failed', errorMessage(error));
+      await this.finish(run.id, 'failed', errMsg(error));
       return;
     }
     const currentAfterPersist = this.runById(run.id);
@@ -400,14 +401,21 @@ export class AutomationRuns {
       runId: run.id,
     };
     let resolvedCwd = '';
+    const release = () =>
+      this.options.releaseWorkspace({
+        resolvedCwd,
+        executionMode: run.automation.executionMode,
+      });
+    const isStale = () => {
+      const live = this.runById(run.id);
+      return (
+        this.options.isClosed() || live?.status !== 'starting' || live.resolvedCwd !== resolvedCwd
+      );
+    };
     try {
       resolvedCwd = await this.options.prepareWorkspace(workspaceInput);
-      const current = this.runById(run.id);
-      if (this.options.isClosed() || current?.status !== 'starting') {
-        await this.options.releaseWorkspace({
-          resolvedCwd,
-          executionMode: run.automation.executionMode,
-        });
+      if (this.options.isClosed() || this.runById(run.id)?.status !== 'starting') {
+        await release();
         return;
       }
       await this.options.persist(() => {
@@ -415,40 +423,18 @@ export class AutomationRuns {
         if (live?.status !== 'starting') return;
         live.resolvedCwd = resolvedCwd;
       });
-      const persisted = this.runById(run.id);
-      if (
-        this.options.isClosed() ||
-        persisted?.status !== 'starting' ||
-        persisted.resolvedCwd !== resolvedCwd
-      ) {
-        await this.options.releaseWorkspace({
-          resolvedCwd,
-          executionMode: run.automation.executionMode,
-        });
+      if (isStale()) {
+        await release();
         return;
       }
       await this.options.createWorkspace(workspaceInput, resolvedCwd);
     } catch (error) {
-      const live = this.runById(run.id);
-      if (live?.resolvedCwd !== resolvedCwd) {
-        await this.options.releaseWorkspace({
-          resolvedCwd,
-          executionMode: run.automation.executionMode,
-        });
-      }
-      await this.finish(run.id, 'failed', errorMessage(error));
+      if (this.runById(run.id)?.resolvedCwd !== resolvedCwd) await release();
+      await this.finish(run.id, 'failed', errMsg(error));
       return;
     }
-    const materialized = this.runById(run.id);
-    if (
-      this.options.isClosed() ||
-      materialized?.status !== 'starting' ||
-      materialized.resolvedCwd !== resolvedCwd
-    ) {
-      await this.options.releaseWorkspace({
-        resolvedCwd,
-        executionMode: run.automation.executionMode,
-      });
+    if (isStale()) {
+      await release();
       return;
     }
     await this.launchChat(run.id);
@@ -460,12 +446,15 @@ export class AutomationRuns {
     const attempt = (this.launchAttempts.get(runId) ?? 0) + 1;
     this.launchAttempts.set(runId, attempt);
     if (run.clientRef) this.abandonClientRef(run.clientRef);
-    run.clientRef = `${AUTOMATION_RUN_CLIENT_REF_PREFIX}${runId}:${randomUUID()}`;
+    const clientRef = `${AUTOMATION_RUN_CLIENT_REF_PREFIX}${runId}:${randomUUID()}`;
+    run.clientRef = clientRef;
     this.timers.armSessionCreate(runId);
     try {
       await this.options.launchSession(sessionCommandForRun(run));
     } catch (error) {
-      await this.retryOrFail(runId, errorMessage(error));
+      // A launch that was given up on can still reject while a newer one is under way.
+      if (this.runById(runId)?.clientRef !== clientRef) return;
+      await this.retryOrFail(runId, errMsg(error));
     }
   }
 
@@ -769,10 +758,6 @@ export class AutomationRuns {
   private get runs(): AutomationRun[] {
     return this.store.runs;
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function consecutiveFailures(runs: readonly AutomationRun[], automationId: string): number {

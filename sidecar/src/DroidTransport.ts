@@ -2,7 +2,7 @@ import { IpcDaemonClientTransport, type DaemonIpcMessageChannel } from '@factory
 import { spawn, type ChildProcess } from 'node:child_process';
 import { applyBackgroundPriority, backgroundInvocation } from './processes/subprocessPriority.js';
 
-const DEFAULT_READY_TIMEOUT_MS = 30_000;
+const READY_TIMEOUT_MS = 30_000;
 const KILL_GRACE_MS = 5_000;
 const MAX_STDERR_BYTES = 8 * 1024;
 
@@ -10,7 +10,6 @@ export interface DroidDaemonSpawnOptions {
   droidExecPath: string;
   droidExecExtraArgs?: string[];
   env?: Record<string, string>;
-  readyTimeoutMs?: number;
 }
 
 export interface SpawnedDroidDaemon {
@@ -54,16 +53,11 @@ export async function spawnDroidDaemon(
   let stderr = '';
   child.stderr?.setEncoding('utf8');
   child.stderr?.on('data', (chunk: string) => {
-    if (stderr.length < MAX_STDERR_BYTES)
-      stderr += chunk.slice(0, MAX_STDERR_BYTES - stderr.length);
+    stderr = (stderr + chunk).slice(-MAX_STDERR_BYTES);
   });
 
   try {
-    await waitForDaemonReady(
-      child,
-      options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
-      () => stderr,
-    );
+    await waitForDaemonReady(child, () => stderr);
   } catch (error) {
     await terminateChild(child);
     throw error;
@@ -140,11 +134,7 @@ function isDaemonReadyMessage(message: unknown): boolean {
   );
 }
 
-function waitForDaemonReady(
-  child: ChildProcess,
-  timeoutMs: number,
-  getStderr: () => string,
-): Promise<void> {
+function waitForDaemonReady(child: ChildProcess, getStderr: () => string): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const cleanup = () => {
       clearTimeout(timer);
@@ -168,15 +158,14 @@ function waitForDaemonReady(
     const timer = setTimeout(() => {
       cleanup();
       const detail = getStderr().trim();
-      const timeoutSeconds = String(Math.round(timeoutMs / 1000));
       reject(
         new Error(
           detail
-            ? `Droid daemon did not become ready within ${timeoutSeconds}s: ${detail}`
-            : `Droid daemon did not become ready within ${timeoutSeconds}s.`,
+            ? `Droid daemon did not become ready within ${String(READY_TIMEOUT_MS / 1000)}s: ${detail}`
+            : `Droid daemon did not become ready within ${String(READY_TIMEOUT_MS / 1000)}s.`,
         ),
       );
-    }, timeoutMs);
+    }, READY_TIMEOUT_MS);
     timer.unref();
 
     child.on('message', onMessage);

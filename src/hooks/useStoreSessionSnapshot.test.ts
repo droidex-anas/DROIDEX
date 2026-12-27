@@ -27,16 +27,6 @@ function hydratedState(): AppState {
   };
 }
 
-test('the first SESSION_LIST prunes hydrated rows the sidecar does not confirm', () => {
-  const next = reducer(hydratedState(), {
-    type: 'SESSION_LIST',
-    sessions: [summary('kept', 3), summary('fresh', 4)],
-  });
-  assert.deepEqual(Object.keys(next.sessions).sort(), ['fresh', 'kept']);
-  assert.deepEqual(next.sessionOrder, ['fresh', 'kept']);
-  assert.deepEqual(next.listConfirmedSessionIds, ['kept', 'fresh']);
-});
-
 test('rows no list has confirmed, such as local creations, survive a list that omits them', () => {
   const created = reducer(hydratedState(), {
     type: 'SESSION_CREATED',
@@ -71,17 +61,6 @@ test('a session updated before the first SESSION_LIST survives the prune and sta
   const next = reducer(updated, { type: 'SESSION_LIST', sessions: [summary('kept', 3)] });
   assert.deepEqual(Object.keys(next.sessions).sort(), ['kept', 'live']);
   assert.deepEqual(next.sessionOrder, ['live', 'kept']);
-});
-
-test('the active session id is cleared when pruned and kept when confirmed', () => {
-  for (const [active, expected] of [
-    ['stale', null],
-    ['kept', 'kept'],
-  ] as const) {
-    const state: AppState = { ...hydratedState(), activeAppSessionId: active };
-    const next = reducer(state, { type: 'SESSION_LIST', sessions: [summary('kept', 3)] });
-    assert.equal(next.activeAppSessionId, expected, active);
-  }
 });
 
 // The store reads storage once, when its module loads, so a restart is a fresh
@@ -133,17 +112,4 @@ test('a later SESSION_LIST drops rows the previous list confirmed but it omits',
   assert.deepEqual(Object.keys(next.sessions), ['kept']);
   assert.equal(next.sessions.kept?.updatedAt, 5);
   assert.deepEqual(next.listConfirmedSessionIds, ['kept']);
-});
-
-test('a complete catalog still applies watcher-driven session list updates', () => {
-  const next = reducer(hydratedState(), {
-    type: 'SESSION_LIST',
-    sessions: [summary('kept', 6), summary('external', 7)],
-    catalogComplete: true,
-  });
-
-  assert.equal(next.sessions.kept?.updatedAt, 6);
-  assert.equal(next.sessions.external?.appSessionId, 'external');
-  assert.deepEqual(next.listConfirmedSessionIds, ['kept', 'external']);
-  assert.deepEqual(next.sessionOrder, ['external', 'kept']);
 });

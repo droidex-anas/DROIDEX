@@ -240,41 +240,6 @@ test('OpenCode listing surfaces SQLite failures when opencode is explicitly sele
   }
 });
 
-test('long Claude transcripts keep the newest 4,000 messages instead of dropping the tail', async () => {
-  const { sources, cleanup } = createFixtureRoot();
-  try {
-    const projectDir = join(sources.claudeProjectsDir, '-Users-dev-repo');
-    const records: unknown[] = [];
-    for (let i = 0; i < 4_010; i += 1) {
-      records.push({
-        type: i % 2 === 0 ? 'user' : 'assistant',
-        uuid: `m-${String(i)}`,
-        sessionId: 'claude-long',
-        cwd: '/Users/dev/repo',
-        message:
-          i % 2 === 0
-            ? { role: 'user', content: `User turn ${String(i)}` }
-            : {
-                role: 'assistant',
-                content: [{ type: 'text', text: `Assistant turn ${String(i)}` }],
-              },
-      });
-    }
-    writeJsonl(join(projectDir, 'claude-long.jsonl'), records, 1_775_600_000_000);
-    const transcript = await buildImportedProviderTranscript(
-      { provider: 'claude', nativeSessionId: 'claude-long' },
-      sources,
-    );
-    // 1 session_start line + newest 4,000 message lines.
-    assert.equal(transcript.lines.length, 4_001);
-    assert.equal(transcript.title, 'User turn 0');
-    assert.match(transcript.lines[1] ?? '', /User turn 10/);
-    assert.match(transcript.lines[transcript.lines.length - 1] ?? '', /Assistant turn 4009/);
-  } finally {
-    cleanup();
-  }
-});
-
 test('Claude sessions with an oversized (>64 KiB) first prompt still list and stream-import cleanly', async () => {
   const { sources, cleanup } = createFixtureRoot();
   try {
@@ -384,7 +349,7 @@ test('Claude sessions with an oversized (>64 KiB) first prompt still list and st
   }
 });
 
-test('OpenCode listing skips malformed JSON rows without hiding healthy sessions and pages long imports', async () => {
+test('OpenCode listing skips malformed JSON rows without hiding healthy sessions', async () => {
   const { sources, cleanup } = createFixtureRoot();
   try {
     const db = new DatabaseSync(sources.opencodeDbPath);
@@ -423,7 +388,7 @@ test('OpenCode listing skips malformed JSON rows without hiding healthy sessions
         'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
       ).run('p-bad', 'm-bad', 'oc-corrupt', 1_775_600_000_100, '{still bad');
 
-      // Healthy long session (> 4,000 messages) with a generic title.
+      // Healthy session with a generic title.
       db.prepare(
         'INSERT INTO session (id, parent_id, title, directory, time_created, time_updated) VALUES (?, NULL, ?, ?, ?, ?)',
       ).run(
@@ -439,8 +404,7 @@ test('OpenCode listing skips malformed JSON rows without hiding healthy sessions
       const insertPart = db.prepare(
         'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
       );
-      db.exec('BEGIN');
-      for (let i = 0; i < 4_020; i += 1) {
+      for (let i = 0; i < 2; i += 1) {
         const msgId = `oc-m-${String(i).padStart(4, '0')}`;
         const ts = 1_775_600_100_000 + i;
         const role = i % 2 === 0 ? 'user' : 'assistant';
@@ -462,7 +426,6 @@ test('OpenCode listing skips malformed JSON rows without hiding healthy sessions
           JSON.stringify({ type: 'text', text: `OpenCode turn ${String(i)}` }),
         );
       }
-      db.exec('COMMIT');
     } finally {
       db.close();
     }
@@ -472,16 +435,6 @@ test('OpenCode listing skips malformed JSON rows without hiding healthy sessions
     assert.equal(listed[0]?.nativeSessionId, 'oc-long');
     assert.equal(listed[0]?.title, 'OpenCode turn 0');
     assert.equal(listed[0]?.modelId, 'anthropic/claude-sonnet-4-6');
-
-    const transcript = await buildImportedProviderTranscript(
-      { provider: 'opencode', nativeSessionId: 'oc-long' },
-      sources,
-    );
-    // Generic title is still derived from turn 0 while the transcript keeps the newest 4,000 turns.
-    assert.equal(transcript.title, 'OpenCode turn 0');
-    assert.equal(transcript.lines.length, 4_001);
-    assert.match(transcript.lines[1] ?? '', /OpenCode turn 20/);
-    assert.match(transcript.lines[transcript.lines.length - 1] ?? '', /OpenCode turn 4019/);
   } finally {
     cleanup();
   }

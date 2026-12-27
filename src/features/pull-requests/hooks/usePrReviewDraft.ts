@@ -1,8 +1,8 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 
 import { useStoreDispatch, useStoreSelector } from '../../../hooks/useStore';
 import type { DiffLineTarget } from '../../../components/environment/DiffBody';
-import { emptyPrReviewDraft, type PrReviewDraft } from '../lib/prAnnotations';
+import { emptyPrReviewDraft } from '../lib/prAnnotations';
 import { prReviewKey } from '../lib/prReviewState';
 
 // The review draft (line annotations and viewed-file marks) for one pull
@@ -55,22 +55,5 @@ export function usePrReviewDraft(cwd: string, number: number) {
     [dispatch, key],
   );
 
-  return useMemo(
-    (): {
-      draft: PrReviewDraft;
-      addNote: (target: DiffLineTarget & { path: string }, body: string) => void;
-      updateNote: (id: string, body: string) => void;
-      removeNote: (id: string) => void;
-      clearNotes: () => void;
-      toggleViewed: (path: string) => void;
-    } => ({
-      draft,
-      addNote,
-      updateNote,
-      removeNote,
-      clearNotes,
-      toggleViewed,
-    }),
-    [draft, addNote, updateNote, removeNote, clearNotes, toggleViewed],
-  );
+  return { draft, addNote, updateNote, removeNote, clearNotes, toggleViewed };
 }

@@ -186,6 +186,9 @@ module.exports = {
     // Every build runs hardened, so no other program can inject code into the
     // app or attach a debugger to it and act under its Keychain identity.
     hardenedRuntime: true,
+    // Signing takes a separate codesign run for each file. These are not code, and
+    // the signature of the bundle around them covers them, so they need none.
+    signIgnore: ['\\.(nib|pak|png|strings)$'],
     timestamp: isUnsignedReleaseBuild || selfSignedIdentity ? 'none' : undefined,
     entitlements: 'assets/brand/entitlements.mac.plist',
     entitlementsInherit: 'assets/brand/entitlements.mac.plist',

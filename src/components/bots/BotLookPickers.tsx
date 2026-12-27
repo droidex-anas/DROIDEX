@@ -31,6 +31,11 @@ export function BotLookPickers({
   const reroll = (part: BotLookPart) => () => {
     onChange(rerollPart(value, part));
   };
+  const wear = (part: Partial<BotLook>, picked: boolean) => (
+    <Tile picked={picked}>
+      <BotAvatar look={{ ...value, ...part }} mood="idle" size={34} />
+    </Tile>
+  );
   return (
     <>
       <PickerRow
@@ -42,11 +47,7 @@ export function BotLookPickers({
         }}
         onReroll={reroll('shape')}
       >
-        {(shape, picked) => (
-          <Tile picked={picked}>
-            <BotAvatar look={{ ...value, shape, tilt: 0 }} mood="idle" size={34} />
-          </Tile>
-        )}
+        {(shape, picked) => wear({ shape, tilt: 0 }, picked)}
       </PickerRow>
       <PickerRow
         legend="Colour"
@@ -75,11 +76,7 @@ export function BotLookPickers({
         }}
         onReroll={reroll('eyes')}
       >
-        {(eyes, picked) => (
-          <Tile picked={picked}>
-            <BotAvatar look={{ ...value, eyes }} mood="idle" size={34} />
-          </Tile>
-        )}
+        {(eyes, picked) => wear({ eyes }, picked)}
       </PickerRow>
       <PickerRow
         legend="On its head"
@@ -90,11 +87,7 @@ export function BotLookPickers({
         }}
         onReroll={reroll('head')}
       >
-        {(head, picked) => (
-          <Tile picked={picked}>
-            <BotAvatar look={{ ...value, head }} mood="idle" size={34} />
-          </Tile>
-        )}
+        {(head, picked) => wear({ head }, picked)}
       </PickerRow>
       <PickerRow
         legend="On its face"
@@ -105,11 +98,7 @@ export function BotLookPickers({
         }}
         onReroll={reroll('face')}
       >
-        {(face, picked) => (
-          <Tile picked={picked}>
-            <BotAvatar look={{ ...value, face }} mood="idle" size={34} />
-          </Tile>
-        )}
+        {(face, picked) => wear({ face }, picked)}
       </PickerRow>
     </>
   );

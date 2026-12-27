@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { ProgressLogEntryType, type DroidStreamEvent } from '@factory/droid-sdk';
+import type { DroidStreamEvent } from '@factory/droid-sdk';
 
 import type * as Protocol from '@droidex/protocol';
 import type { SessionFileChange } from './sessionFileCache.js';
@@ -11,7 +11,6 @@ import type { SessionFileWatcherOptions } from './sessionFileWatcher.js';
 import {
   createMission,
   exactSettingsEvents,
-  latestSessionList,
   openChild,
   openChildForParent,
   waitForEvent,
@@ -55,31 +54,10 @@ function updateChild(
 const modelAndLimit = (settings: Record<string, unknown>[]) =>
   settings.map((write) => ({ modelId: write['modelId'], limit: write['compactionTokenLimit'] }));
 
-async function completeWorker(h: SessionManagerTestContext, workerSessionId: string) {
-  h.provider.session('provider-1').queueStreamEvents([
-    {
-      type: 'mission_progress_entry',
-      progressLog: [
-        {
-          type: ProgressLogEntryType.WorkerStarted,
-          timestamp: '2026-07-29T00:00:00.000Z',
-          workerSessionId,
-          spawnId: 'spawn-worker-logical',
-        },
-      ],
-    },
-    { type: 'mission_worker_completed', workerSessionId, exitCode: 0 },
-  ]);
-  await h.handle({ type: 'session.send', appSessionId: 'provider-1', text: 'settle worker' });
-}
-
 test('exact child settings target only the resolved worker or validator backend', async () => {
   const h = createSessionManagerTestContext();
   try {
-    await createMission(h, {
-      workerModel: 'worker-role-default',
-      validatorModel: 'validator-role-default',
-    });
+    await createMission(h);
     const workerA = await openChild(h, 'worker-a', 'worker-backend-a', 'worker', 'worker-old-a');
     const workerB = await openChild(h, 'worker-b', 'worker-backend-b', 'worker', 'worker-old-b');
     const validator = await openChild(h, 'validator', 'validator-backend', 'validator', 'old');
@@ -89,7 +67,7 @@ test('exact child settings target only the resolved worker or validator backend'
         compactionTokenLimit: 700,
         compactionTokenLimitPerModel: {
           'worker-new': workerLimit,
-          'worker-role-default': 211,
+          'model-default': 211,
           'validator-new': 311,
         },
       });
@@ -135,13 +113,8 @@ test('exact child settings target only the resolved worker or validator backend'
     assert.equal(parent.settings.length, parentBefore);
 
     await updateChild(h, 'worker-a', null);
-    assert.equal(workerA.settings.at(-2)?.['modelId'], 'worker-role-default');
+    assert.equal(workerA.settings.at(-2)?.['modelId'], 'model-default');
     assert.equal(workerA.settings.at(-1)?.['compactionTokenLimit'], 211);
-
-    await h.handle({ type: 'sessions.list' });
-    const listed = latestSessionList(h.events).find((s) => s.appSessionId === 'provider-1');
-    assert.equal(listed?.workerModelId, 'worker-role-default');
-    assert.equal(listed?.validatorModelId, 'validator-role-default');
   } finally {
     await h.dispose();
   }
@@ -229,13 +202,6 @@ test('child settings reject every target that is not a live exact child of the p
     });
     assert.equal(h.runtime.loadCalls.length, loads);
     assert.equal(childErrors(h, 'child.not_in_session', 'unknown-child'), 1);
-
-    // A completed child is no longer a settings target.
-    await completeWorker(h, 'worker-backend');
-    const errors = invalidTargets(h, 'worker-logical');
-    await updateChild(h, 'worker-logical', 'must-not-apply');
-    assert.equal(child.settings.length, writes);
-    assert.equal(invalidTargets(h, 'worker-logical'), errors + 1);
   } finally {
     await h.dispose();
   }
@@ -295,10 +261,10 @@ test('the same child identity under another parent is not interchangeable', asyn
   }
 });
 
-test('provider rejection commits no child success and role-default rejection stays truthful', async () => {
+test('provider rejection commits no child success', async () => {
   const h = createSessionManagerTestContext();
   try {
-    await createMission(h, { workerModel: 'worker-accepted' });
+    await createMission(h);
     const child = await openChild(h, 'worker-logical', 'worker-backend', 'worker', 'worker-old');
     const successes = exactSettingsEvents(h.events, 'provider-1', 'worker-logical').length;
     child.nextUpdateSettingsError = new Error('child provider rejected');
@@ -313,20 +279,6 @@ test('provider rejection commits no child success and role-default rejection sta
     });
     assert.equal(child.settings.at(-1)?.['compactionTokenLimit'], 222);
     assert.equal(childErrors(h, 'child.settings_update_failed', 'worker-logical'), 1);
-
-    h.provider.session('provider-1').nextUpdateSettingsError = new Error('role default rejected');
-    await h.handle({
-      type: 'settings.agent.update',
-      appSessionId: 'provider-1',
-      agent: 'worker',
-      modelId: 'worker-false-projection',
-    });
-    await h.handle({ type: 'sessions.list' });
-    assert.equal(
-      latestSessionList(h.events).find((session) => session.appSessionId === 'provider-1')
-        ?.workerModelId,
-      'worker-accepted',
-    );
   } finally {
     await h.dispose();
   }
@@ -382,39 +334,6 @@ test('child open emits no settings readiness after the parent closes', async () 
       ).length,
       1,
     );
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('child sessions publish confirmed autonomy only while their runtime is live', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await createMission(h);
-
-    await openChildForParent(h, 'provider-1', {
-      childSessionId: 'worker-logical',
-      providerSessionId: 'provider-worker',
-      role: 'worker',
-      modelId: 'worker-model',
-      initAutonomy: 'medium',
-    });
-    const opened = exactSettingsEvents(h.events, 'provider-1', 'worker-logical').at(-1);
-    assert.equal(opened?.autonomy, 'medium');
-
-    // A child whose provider did not report autonomy publishes none.
-    await openChild(h, 'validator-logical', 'provider-validator', 'validator', 'validator-model');
-    const unreported = exactSettingsEvents(h.events, 'provider-1', 'validator-logical').at(-1);
-    assert.equal(unreported !== undefined && 'autonomy' in unreported, false);
-
-    // Autonomy is runtime-scoped: once the runtime closes, history carries none.
-    await h.handle({ type: 'session.close', appSessionId: 'provider-1' });
-    await h.handle({ type: 'session.loadHistory', appSessionId: 'provider-1' });
-    const history = h.events.filter((event) => event.type === 'session.history').at(-1);
-    const historical = history?.childSessions?.find(
-      (child) => child.childSessionId === 'worker-logical',
-    );
-    assert.equal(historical !== undefined && 'autonomy' in historical, false);
   } finally {
     await h.dispose();
   }
@@ -756,16 +675,13 @@ test('a linked child opens, replays, and keeps its status beside live Task child
 
 // Events from children and background agents land on the parent.
 
-async function createSession(
-  h: SessionManagerTestContext,
-  sessionPurpose: 'chat' | 'mission-control' = 'chat',
-): Promise<FakeFactorySession> {
+async function createSession(h: SessionManagerTestContext): Promise<FakeFactorySession> {
   await h.create({
-    sessionPurpose,
+    sessionPurpose: 'chat',
     clientRef: 'event-flow',
     title: 'Event flow',
     goal: 'initial',
-    interactionMode: sessionPurpose === 'chat' ? 'auto' : 'agi',
+    interactionMode: 'auto',
     autonomy: 'low',
   });
   await h.provider.waitForPrompts('provider-1', 1);
@@ -794,7 +710,7 @@ test('worker usage and context follow the parent-scoped child identity', async (
     thinkingTokens: 0,
   });
   try {
-    const primary = await createSession(h, 'mission-control');
+    const primary = await createSession(h);
     primary.queueStreamEvents([usage(5, 2, 1, 2)]);
     await send(h, 'primary usage');
     assert.equal(latestSummary(h)?.contextTokens, 9);

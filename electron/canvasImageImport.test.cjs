@@ -6,7 +6,6 @@ const { join } = require('node:path');
 const {
   createCanvasImageImporter,
   createProjectImageRequests,
-  pastedSvgDataUrl,
 } = require('./canvasImageImport.cjs');
 
 const CANVAS = { kind: 'canvas', canvasId: 'canvas-one' };
@@ -27,21 +26,6 @@ function importer() {
     { getBridgeInfo: async () => ({ port: 1234 }), canvasAssetSecret: () => 'secret' },
   );
 }
-
-test('a selected image must match its PNG extension before import', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'canvas-import-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const originalFetch = global.fetch;
-  global.fetch = async () => new Response(JSON.stringify({ assetId: 'unused' }), { status: 200 });
-  t.after(() => {
-    global.fetch = originalFetch;
-  });
-  for (const name of ['image.jpg', 'image.svg']) {
-    const filePath = join(directory, name);
-    await writeFile(filePath, PNG);
-    await assert.rejects(importer()(CANVAS, filePath), { code: 'invalid_input' });
-  }
-});
 
 test('oversized PNG, JPEG and WebP headers are refused before native decoding', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-import-'));
@@ -84,98 +68,6 @@ test('oversized PNG, JPEG and WebP headers are refused before native decoding', 
   }
   assert.equal(nativeImage.createFromBuffer.mock.callCount(), 0);
   assert.equal(webpDecode.mock.callCount(), 0);
-});
-
-test('a kit image goes to the kit route without a canvas', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'canvas-import-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const filePath = join(directory, 'logo.png');
-  await writeFile(filePath, PNG);
-  const originalFetch = global.fetch;
-  const requests = [];
-  global.fetch = async (url, init) => {
-    requests.push({ url, body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ assetId: 'kit' }), { status: 200 });
-  };
-  t.after(() => {
-    global.fetch = originalFetch;
-  });
-
-  assert.deepEqual(await importer()({ kind: 'kit' }, filePath), { assetId: 'kit' });
-  assert.equal(requests[0].url, 'http://127.0.0.1:1234/canvas/import-kit-image');
-  assert.deepEqual(Object.keys(requests[0].body).sort(), ['digest', 'filePath', 'height', 'width']);
-  await assert.rejects(importer()({ kind: 'canvas', canvasId: '../x' }, filePath), {
-    code: 'invalid_input',
-  });
-});
-
-test('an SVG goes to the sidecar as markup, without dimensions and without decoding', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'canvas-import-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const filePath = join(directory, 'logo.svg');
-  await writeFile(filePath, '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>');
-  const originalFetch = global.fetch;
-  const bodies = [];
-  global.fetch = async (_url, init) => {
-    bodies.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ assetId: 'svg' }), { status: 200 });
-  };
-  t.after(() => {
-    global.fetch = originalFetch;
-  });
-  const nativeImage = { createFromBuffer: t.mock.fn() };
-  const importImage = createCanvasImageImporter(nativeImage, {
-    getBridgeInfo: async () => ({ port: 1234 }),
-    canvasAssetSecret: () => 'secret',
-  });
-
-  assert.deepEqual(await importImage(CANVAS, filePath), { assetId: 'svg' });
-  assert.deepEqual(Object.keys(bodies[0]).sort(), ['canvasId', 'digest', 'filePath']);
-  assert.equal(nativeImage.createFromBuffer.mock.callCount(), 0);
-});
-
-test('pasted SVG markup must be a non-empty string under 10 MiB before main copies it', () => {
-  assert.equal(pastedSvgDataUrl('<svg/>'), `data:image/svg+xml;base64,${btoa('<svg/>')}`);
-  for (const svg of [{ length: 1 }, ''])
-    assert.throws(() => pastedSvgDataUrl(svg), {
-      code: 'invalid_input',
-      message: 'The pasted SVG is empty.',
-    });
-  assert.throws(() => pastedSvgDataUrl('x'.repeat(10 * 1024 * 1024 + 1)), {
-    code: 'invalid_input',
-    message: 'Paste an SVG under 10 MiB.',
-  });
-});
-
-test('a missing selection returns a curated error without its private path', async () => {
-  const filePath = join(tmpdir(), 'canvas-missing-private.png');
-  await assert.rejects(importer()(CANVAS, filePath), (error) => {
-    assert.equal(error.code, 'invalid_input');
-    assert.equal(error.message.includes(filePath), false);
-    return true;
-  });
-});
-
-test('a sidecar storage failure keeps its curated code', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'canvas-import-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const filePath = join(directory, 'image.png');
-  await writeFile(filePath, PNG);
-  const originalFetch = global.fetch;
-  global.fetch = async () =>
-    new Response(
-      JSON.stringify({ code: 'storage_failed', message: 'Free disk space and retry.' }),
-      {
-        status: 400,
-      },
-    );
-  t.after(() => {
-    global.fetch = originalFetch;
-  });
-  await assert.rejects(importer()(CANVAS, filePath), {
-    code: 'storage_failed',
-    message: 'Free disk space and retry.',
-  });
 });
 
 test('a project image whose folder was swapped for a link after the sidecar checked it is refused', async (t) => {

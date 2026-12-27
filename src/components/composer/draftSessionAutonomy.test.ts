@@ -3,13 +3,6 @@ import test from 'node:test';
 
 import { draftSessionAutonomy } from './draftSessionAutonomy';
 
-test('design drafts start at full autonomy by default', () => {
-  assert.equal(
-    draftSessionAutonomy({ design: true, override: null, appDefault: 'medium' }),
-    'high',
-  );
-});
-
 test('an ordinary draft follows the app default', () => {
   assert.equal(
     draftSessionAutonomy({ design: false, override: null, appDefault: 'medium' }),

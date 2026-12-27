@@ -42,12 +42,6 @@ export interface FileIdentity {
   ino: number;
 }
 
-function nativeRealpath(targetPath: string): string {
-  return typeof realpathSync.native === 'function'
-    ? realpathSync.native(targetPath)
-    : realpathSync(targetPath);
-}
-
 export function statFileIdentity(targetPath: string): FileIdentity | undefined {
   try {
     const stat = statSync(targetPath);
@@ -65,7 +59,7 @@ export function pathsMatch(a: string, b: string): boolean {
 export function realOrResolved(path: string): string {
   const abs = resolve(path);
   try {
-    return nativeRealpath(abs);
+    return realpathSync.native(abs);
   } catch {
     const trailing: string[] = [];
     let cursor = abs;
@@ -75,7 +69,7 @@ export function realOrResolved(path: string): string {
       trailing.unshift(basename(cursor));
       cursor = parent;
       try {
-        return join(nativeRealpath(cursor), ...trailing);
+        return join(realpathSync.native(cursor), ...trailing);
       } catch {
         // Keep walking up to the nearest existing ancestor.
       }
@@ -186,7 +180,7 @@ export function resolveAndReadAllowedArtifactPath(
 
   let resolvedTarget: string;
   try {
-    resolvedTarget = nativeRealpath(absTarget);
+    resolvedTarget = realpathSync.native(absTarget);
   } catch {
     throw new Error('Artifact source path does not exist or cannot be accessed.');
   }
@@ -250,7 +244,7 @@ export function resolveAndReadAllowedArtifactPath(
     let verifiedPath: string;
     let verifiedStat: ReturnType<typeof lstatSync>;
     try {
-      verifiedPath = nativeRealpath(resolvedTarget);
+      verifiedPath = realpathSync.native(resolvedTarget);
       verifiedStat = lstatSync(verifiedPath);
     } catch {
       throw new LibraryAuthorizationError(

@@ -4,6 +4,15 @@ import type { DiffFile } from '../../types/vcs';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { Row } from '../ui/Row';
 
+export function LineCounts({ file }: { file: DiffFile }) {
+  return (
+    <span className="shrink-0 text-caption tabular-nums">
+      {file.additions > 0 && <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>}{' '}
+      {file.deletions > 0 && <span style={{ color: 'var(--diff-del-fg)' }}>−{file.deletions}</span>}
+    </span>
+  );
+}
+
 // One changed file: its folder and name, and what was added and removed.
 export const ChangedFileRow = memo(function ChangedFileRow({
   file,
@@ -34,16 +43,7 @@ export const ChangedFileRow = memo(function ChangedFileRow({
           <span className="text-primary">{name}</span>
         </>
       }
-      trailing={
-        <span className="shrink-0 text-caption tabular-nums">
-          {file.additions > 0 && (
-            <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
-          )}{' '}
-          {file.deletions > 0 && (
-            <span style={{ color: 'var(--diff-del-fg)' }}>−{file.deletions}</span>
-          )}
-        </span>
-      }
+      trailing={<LineCounts file={file} />}
     />
   );
 });

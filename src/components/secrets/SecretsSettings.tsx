@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { CircleAlert, Ellipsis, KeyRound } from '@droidex/icons';
 import type { SecretSummary } from '@droidex/protocol';
 import { listed, secretVault } from '../../lib/secrets';
@@ -33,7 +32,7 @@ type Editing =
 
 /** Settings › Passwords & keys: what agents may use, and whether it still works. Values never reach this page. */
 export function SecretsSettings() {
-  const [vault] = useState(secretVault);
+  const vault = secretVault();
   const [secrets, setSecrets] = useState<SecretSummary[] | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
@@ -177,32 +176,30 @@ export function SecretsSettings() {
       <BrowserSignInsSettings />
       <OutsideAgentsSettings />
 
-      <AnimatePresence>
-        {editing?.kind === 'add' && (
-          <AddSecretDialog onClose={close} onAdd={(secret) => vault?.add(secret)} />
-        )}
-        {editing?.kind === 'replace' && (
-          <ReplaceSecretDialog
-            secret={editing.secret}
-            onClose={close}
-            onReplace={(value) => vault?.replace({ id: editing.secret.id, value })}
-          />
-        )}
-        {editing?.kind === 'rename' && (
-          <RenameSecretDialog
-            secret={editing.secret}
-            onClose={close}
-            onRename={(label) => vault?.rename({ id: editing.secret.id, label })}
-          />
-        )}
-        {editing?.kind === 'delete' && (
-          <DeleteSecretDialog
-            secret={editing.secret}
-            onClose={close}
-            onDelete={() => vault?.remove({ id: editing.secret.id })}
-          />
-        )}
-      </AnimatePresence>
+      {editing?.kind === 'add' && (
+        <AddSecretDialog onClose={close} onAdd={(secret) => vault?.add(secret)} />
+      )}
+      {editing?.kind === 'replace' && (
+        <ReplaceSecretDialog
+          secret={editing.secret}
+          onClose={close}
+          onReplace={(value) => vault?.replace({ id: editing.secret.id, value })}
+        />
+      )}
+      {editing?.kind === 'rename' && (
+        <RenameSecretDialog
+          secret={editing.secret}
+          onClose={close}
+          onRename={(label) => vault?.rename({ id: editing.secret.id, label })}
+        />
+      )}
+      {editing?.kind === 'delete' && (
+        <DeleteSecretDialog
+          secret={editing.secret}
+          onClose={close}
+          onDelete={() => vault?.remove({ id: editing.secret.id })}
+        />
+      )}
     </div>
   );
 }

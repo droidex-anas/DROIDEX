@@ -90,9 +90,16 @@ export function kitComponents(
   let unnamed: string | null = null;
   for (const [name, module] of modules) {
     const duplicates: string[] = [];
+    const overLimit: string[] = [];
     const exported = entryExports(module.exports, name).filter(({ exportedName }) => {
-      if (Object.keys(components).length >= MAX_LIBRARY_EXPORTS) return false;
-      if (!Object.hasOwn(components, exportedName)) return true;
+      if (!Object.hasOwn(components, exportedName)) {
+        if (Object.keys(components).length >= MAX_LIBRARY_EXPORTS) {
+          overLimit.push(exportedName);
+          return false;
+        }
+        components[exportedName] = module.file;
+        return true;
+      }
       diagnostics.push({
         code: 'invalid_input',
         message: `${module.file} exports ${exportedName}, as ${components[exportedName]} does; the kit exports the first.`,
@@ -101,7 +108,12 @@ export function kitComponents(
       duplicates.push(exportedName);
       return false;
     });
-    for (const { exportedName } of exported) components[exportedName] = module.file;
+    if (overLimit.length > 0)
+      diagnostics.push({
+        code: 'invalid_input',
+        message: `A kit exports at most ${String(MAX_LIBRARY_EXPORTS)} names, so ${module.file} is kept without exporting ${overLimit.join(', ')}.`,
+        file: module.file,
+      });
     if (exported.length > 0)
       lines.push(
         `export { ${exported.map(({ exportedName, binding }) => bindingClause(binding, exportedName)).join(', ')} } from './${UI_FOLDER}/${name}';`,
@@ -114,11 +126,12 @@ export function kitComponents(
       });
     else if (exported.length === 0) {
       unnamed ??= module.file;
-      diagnostics.push({
-        code: 'manual_interpretation_required',
-        message: `${module.file} exports nothing the kit recognises, so the kit's entry does not export it.`,
-        file: module.file,
-      });
+      if (overLimit.length === 0)
+        diagnostics.push({
+          code: 'manual_interpretation_required',
+          message: `${module.file} exports nothing the kit recognises, so the kit's entry does not export it.`,
+          file: module.file,
+        });
       skipped.push({ file: module.file, reason: 'no_exports', detail: null });
     }
     files.push([kitComponentPath(name), module.source]);

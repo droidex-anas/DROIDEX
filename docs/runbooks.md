@@ -61,7 +61,7 @@ These runbooks cover local development and release triage for DROIDEX.
    authenticated preload bridge; there is no unauthenticated local mode.
 2. Run sidecar tests and typecheck:
    ```bash
-   npm --prefix sidecar run test
+   node tools/run-tests.mjs sidecar
    npm run sidecar:typecheck
    ```
 3. In development, rebuild the canonical sidecar entry with
@@ -133,16 +133,6 @@ conversation can be read again. Missing files stop search indexing until they
 return; delete/archive tombstones remain in renderer storage so retention cannot
 make hidden chats reappear.
 
-## Verify child navigation without Factory authentication
-
-Run the deterministic local Electron smoke:
-
-```bash
-npm run test:smoke:electron-child-sessions
-```
-
-The smoke uses the real Electron main process, preload, and built renderer with a local fixture sidecar. It strips `FACTORY_API_KEY` and `DROID_PATH`, makes no Factory/Droid calls, and verifies parent-only left navigation, parent-scoped child rows, exact transcripts, stale-open isolation, steer, and Stop targeting.
-
 ## Droid CLI cannot be found
 
 1. Run `droid --version` in the same shell that starts the app.
@@ -150,7 +140,7 @@ The smoke uses the real Electron main process, preload, and built renderer with 
 3. Remove stale `DROID_PATH` values if the binary was moved.
 4. Re-run sidecar environment tests:
    ```bash
-   npm --prefix sidecar run test
+   node tools/run-tests.mjs sidecar
    ```
 
 ## Factory API key problems
@@ -170,8 +160,7 @@ The smoke uses the real Electron main process, preload, and built renderer with 
    npm run typecheck
    npm run sidecar:typecheck
    npm run electron:check
-   npm run test
-   npm --prefix sidecar run test
+   npm run test:all
    npm run build
    ```
 3. Check whether generated docs are stale. If so, run `npm run docs:generate` and commit the generated file.

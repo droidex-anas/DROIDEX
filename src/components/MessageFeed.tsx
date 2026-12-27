@@ -198,9 +198,9 @@ export function MessageFeed({
 }) {
   // Child session cards, waiting label, and live timers are enabled only for the
   // chat/spec feed (which supplies onOpenChildSession). Per-turn change summaries
-  // are gated separately on onOpenReviewFile: Mission Control supplies
-  // onOpenChildSession for its orchestrator view but has no Review tab to open
-  // files in, so non-interactive Changes cards must not appear there.
+  // are gated separately on onOpenReviewFile: an agent's pane supplies
+  // onOpenChildSession but has no Review tab to open files in, so
+  // non-interactive Changes cards must not appear there.
   const rich = !!onOpenChildSession;
   const changes = !!onOpenReviewFile;
 

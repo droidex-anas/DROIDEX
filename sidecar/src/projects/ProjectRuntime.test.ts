@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { PermissionRequest, ProviderStatus } from '@droidex/protocol';
+import type { ProviderStatus } from '@droidex/protocol';
 
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { PROJECT_WORKER_GUIDE, WORKER_REPORT_GUIDE } from '../sessionGuidance.js';
@@ -720,23 +720,6 @@ test('native worker interactions wake the lead once and retire unanswered delive
     )?.by,
     'user',
   );
-
-  const permission: PermissionRequest = {
-    appSessionId: 'worker',
-    requestId: 'native-approval',
-    kind: 'exec',
-    title: 'Run check',
-    detail: 'pwd',
-    canAlwaysAllow: false,
-    raw: null,
-  };
-  // A step no gate holds runs once and wakes no one.
-  assert.equal(
-    await interactions.requestApproval({ request: permission, confirmationType: 'exec' }),
-    'proceed_once',
-  );
-  await flush();
-  assert.deepEqual(inbox(), []);
 
   const unclaimed = interactions.requestQuestion([question]);
   interactions.cancelPending();

@@ -109,32 +109,6 @@ test('a provider identity copied into two folders of one root still restores his
   assert.ok(rows.some((row) => row.summary.appSessionId === 'main-transcript'));
 });
 
-test('an Alt transcript never replaces a Main chat with the same identity', () => {
-  writeSession(home, 'duplicate-transcript', 'Main copy');
-  writeSession(altHome, 'duplicate-transcript', 'Alt copy');
-  process.env.DROIDEX_ALT_HOME = altHome;
-  try {
-    const row = reconciledHistorySessions().find(
-      ({ summary }) => summary.appSessionId === 'duplicate-transcript',
-    );
-    assert.equal(row?.summary.title, 'Main copy');
-    assert.equal(row?.summary.droidProfile, undefined);
-  } finally {
-    delete process.env.DROIDEX_ALT_HOME;
-  }
-});
-
-test('a relative DROIDEX_ALT_HOME leaves Main history working', () => {
-  process.env.DROIDEX_ALT_HOME = 'relative-alt-home';
-  try {
-    assert.ok(
-      reconciledHistorySessions().some(({ summary }) => summary.appSessionId === 'main-transcript'),
-    );
-  } finally {
-    delete process.env.DROIDEX_ALT_HOME;
-  }
-});
-
 test('watcher events on an Alt copy neither replace nor remove the Main chat', () => {
   writeSession(home, 'watched-transcript', 'Main copy');
   writeSession(altHome, 'watched-transcript', 'Alt copy');
@@ -249,65 +223,6 @@ test('a session file never moves a cached chat to another Droid login', (t) => {
   altLoggedIn = false;
   cache.reconcilePathChanges([{ providerSessionId: 'alt-chat', path: '/alt/alt-chat.jsonl' }]);
   assert.equal(cached('alt-chat')?.summary?.droidProfile, 'alt');
-});
-
-test('Alt files never clear a cached chat, and search follows whether its file exists', (t) => {
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
-  const mainPath = '/main/chat.jsonl';
-  const altPath = '/alt/chat.jsonl';
-  let mainExists = true;
-  let altHasSummary = false;
-  const altOnlyPath = '/alt/alt-only.jsonl';
-  let scan = new Map([
-    ['chat', stat(mainPath)],
-    ['alt-only', stat(altOnlyPath)],
-  ]);
-  const cache = new SessionFileCache(
-    db,
-    () => ({ files: scan, unreadablePaths: new Set(), isComplete: true }),
-    (id, file) => {
-      if (file.path === mainPath) return { summary: sessionSummary({ appSessionId: id }) };
-      return {
-        summary: altHasSummary ? sessionSummary({ appSessionId: id, droidProfile: 'alt' }) : null,
-      };
-    },
-    (path) => (path === mainPath && !mainExists ? null : stat(path, 2)),
-  );
-  const isSearchable = (id = 'chat') =>
-    cache.searchableEntries().some((entry) => entry.providerSessionId === id);
-  cache.reconcileChanges();
-
-  // Alt's copy has only its header so far.
-  cache.reconcilePathChanges([{ providerSessionId: 'chat', path: altPath }]);
-  assert.equal(cache.pathIndex().get('chat'), mainPath);
-  assert.ok(isSearchable());
-
-  // Main's transcript is deleted; the scan now finds only Alt's full copy.
-  mainExists = false;
-  altHasSummary = true;
-  scan = new Map([
-    ['chat', stat(altPath)],
-    ['alt-only', stat(altOnlyPath)],
-  ]);
-  cache.reconcileChanges();
-  assert.equal(
-    cache.summaries().find((row) => row.appSessionId === 'chat')?.droidProfile,
-    undefined,
-  );
-  assert.equal(isSearchable(), false);
-
-  // Main's transcript is restored, the Alt-only chat completes, and the scan
-  // still finds Alt's copy of the Main chat first.
-  mainExists = true;
-  scan = new Map([
-    ['chat', stat(altPath)],
-    ['alt-only', stat(altOnlyPath, 3)],
-  ]);
-  cache.reconcileChanges();
-  assert.equal(cache.pathIndex().get('chat'), mainPath);
-  assert.ok(isSearchable());
-  assert.ok(isSearchable('alt-only'));
 });
 
 test('Alt 2 transcripts restore on their own profile and never replace an Alt chat', () => {

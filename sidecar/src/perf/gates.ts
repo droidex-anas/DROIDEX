@@ -63,7 +63,7 @@ const CANVAS_LAYOUT_READS_PER_PAN_FRAME_BUDGET = 6.5;
 // 120 Hz: the main-thread work one frame may take.
 const CANVAS_FRAME_BUDGET_MS = 1000 / 120;
 
-export function expectedMarkerSamples(spec: PerfScenarioSpec): number {
+function expectedMarkerSamples(spec: PerfScenarioSpec): number {
   if (spec.toolMarkerEvery <= 0 || spec.deltasPerTurn <= 0) return 0;
   const pairs = Math.floor(spec.deltasPerTurn / spec.toolMarkerEvery);
   return spec.sessions * spec.turnsPerSession * pairs * 2;

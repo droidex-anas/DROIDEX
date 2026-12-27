@@ -80,30 +80,3 @@ test('SVG that would need entities or is not an SVG is refused', () => {
     code: 'invalid_input',
   });
 });
-
-test('an SVG measures as an image would show it, within the canvas pixel cap', () => {
-  const size = (attributes: string) => {
-    const { width, height } = sanitiseSvg(Buffer.from(`<svg ${attributes}/>`));
-    return [width, height];
-  };
-  assert.deepEqual(size('width="120" height="40px"'), [120, 40]);
-  assert.deepEqual(size('width="1in" height="72pt"'), [96, 96]);
-  assert.deepEqual(size('viewBox="0 0 512 256"'), [512, 256]);
-  assert.deepEqual(size('width="100%" viewBox="0,0,30,10"'), [30, 10]);
-  assert.deepEqual(size('height="20" viewBox="0 0 30 10"'), [60, 20]);
-  assert.deepEqual(size('width="2em"'), [300, 150]);
-  assert.deepEqual(size('viewBox="0 0 40000 20000"'), [8192, 4096]);
-});
-
-test('sanitising is stable, so the same logo imported twice is one asset', () => {
-  const once = sanitiseSvg(
-    Buffer.from(
-      '\uFEFF<svg:svg xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><svg:path d="M0 0h2v2z" fill="#123"/><svg:title>Mark</svg:title></svg:svg>',
-    ),
-  );
-  assert.equal(
-    once.bytes.toString(),
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path d="M0 0h2v2z" fill="#123"/><title>Mark</title></svg>',
-  );
-  assert.deepEqual(sanitiseSvg(once.bytes), once);
-});

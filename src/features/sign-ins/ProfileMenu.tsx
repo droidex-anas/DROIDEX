@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { CircleUser, Download, Plus, Settings } from '@droidex/icons';
 import { useCloseForPage } from '../../components/browser/useCloseForPage';
 import { Button } from '../../components/ui/Button';
@@ -111,31 +110,29 @@ export function ProfileMenu({
           Manage profiles
         </Menu.Item>
       </Menu>
-      <AnimatePresence>
-        {dialog === 'new' && (
-          <ProfileNameDialog
-            onSave={async (chosen) => {
-              const made = await browserSignIns()?.createProfile({ name: chosen });
-              return made?.ok ? switchPageProfile(browserSessionId, made.value.id) : made;
-            }}
-            onClose={() => {
-              setDialog(null);
-            }}
-          />
-        )}
-        {dialog === 'import' && (
-          <ImportSignInsDialog
-            into={id}
-            onImported={({ into }) => {
-              if (into === id) onReload();
-              else void switchTo(into);
-            }}
-            onClose={() => {
-              setDialog(null);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {dialog === 'new' && (
+        <ProfileNameDialog
+          onSave={async (chosen) => {
+            const made = await browserSignIns()?.createProfile({ name: chosen });
+            return made?.ok ? switchPageProfile(browserSessionId, made.value.id) : made;
+          }}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog === 'import' && (
+        <ImportSignInsDialog
+          into={id}
+          onImported={({ into }) => {
+            if (into === id) onReload();
+            else void switchTo(into);
+          }}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
     </>
   );
 }

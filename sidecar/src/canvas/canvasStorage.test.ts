@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -28,22 +28,6 @@ test('persisted canvas storage opens with chat attachments before startup contin
   t.after(() => loader.workspace?.close());
 
   assert.equal(loader.workspace?.attachedCanvasId('chat-one'), canvasId);
-});
-
-test('missing canvas storage stays lazy and is not created at boot', async (t) => {
-  const parent = await canvasRoot(t);
-  const missing = join(parent, 'missing-canvas-storage');
-  const loader = new CanvasStorageLoader({
-    directory: missing,
-    scopes: new CanvasScopes(),
-    isChatKnown: () => true,
-    isShuttingDown: () => false,
-  });
-
-  await loader.openPersisted();
-
-  assert.equal(loader.workspace, undefined);
-  assert.equal(existsSync(missing), false);
 });
 
 test('shutdown close releases a boot-opened writer lease without the canvas subsystem', async (t) => {

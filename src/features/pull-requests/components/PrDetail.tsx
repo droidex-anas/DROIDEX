@@ -36,7 +36,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
 }
 
-export function CodePane({
+function CodePane({
   diff,
   diffError,
   url,

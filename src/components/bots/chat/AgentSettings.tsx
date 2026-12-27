@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactElement } from 'react';
+import { Fragment, useRef, useState, type ReactElement } from 'react';
 import type { BotActivityDetail, BotActivityRow, BotSnapshot } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { bot } from '../../../features/bot/bot';
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../../lib/autonomy';
+import { BypassConfirmDialog } from '../../AutonomySelector';
 import { shortModelName } from '../../ModelIcon';
 import { Button } from '../../ui/Button';
 import { Menu } from '../../ui/Menu';
@@ -22,6 +23,7 @@ const ALLOWS: Record<Child['autonomy'], string> = {
   low: 'Edits its own folder. Asks before anything else.',
   medium: 'Edits its own folder and runs any command. Asks before risky ones.',
   high: 'Edits outside its folder too. Asks before risky steps.',
+  bypass: 'Skips harness permission prompts. Still asks before risky steps.',
 };
 
 const TAKES_CHANGES = new Set<Child['state']>(['running', 'waiting', 'idle']);
@@ -36,6 +38,7 @@ export function AgentSettings({ child, snapshot }: { child: Child; snapshot: Bot
   const { modelId, reasoningEffort, autonomy } = pending ?? child;
   const [refused, setRefused] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
   /** The next change names the last one, which can be ahead of what is shown. */
   const revision = useRef(0);
   const { models, model, efforts, effort } = homeOf(snapshot.customize, {
@@ -103,9 +106,14 @@ export function AgentSettings({ child, snapshot }: { child: Child; snapshot: Bot
               value: level,
               label: AUTONOMY_LABELS[level],
               detail: ALLOWS[level],
+              danger: level === 'bypass',
             }))}
             busy={saving}
             onPick={(next) => {
+              if (next === 'bypass' && autonomy !== 'bypass') {
+                setConfirmBypassOpen(true);
+                return;
+              }
               void change({ autonomy: next });
             }}
           />
@@ -117,6 +125,18 @@ export function AgentSettings({ child, snapshot }: { child: Child; snapshot: Bot
       >
         {note}
       </p>
+      {confirmBypassOpen && !saving && (
+        <BypassConfirmDialog
+          scope="bot"
+          onCancel={() => {
+            setConfirmBypassOpen(false);
+          }}
+          onConfirm={() => {
+            setConfirmBypassOpen(false);
+            void change({ autonomy: 'bypass' });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -135,12 +155,19 @@ function Choice<Value extends string>({
   value: Value;
   /** The value in words. */
   shown: string;
-  options: { value: Value; label: string; detail?: string; icon?: ReactElement }[];
+  options: {
+    value: Value;
+    label: string;
+    detail?: string;
+    icon?: ReactElement;
+    danger?: boolean;
+  }[];
   busy: boolean;
   onPick: (value: Value) => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const selectedDanger = options.some((option) => option.value === value && option.danger);
   return (
     <>
       <Button
@@ -159,7 +186,7 @@ function Choice<Value extends string>({
           setOpen((was) => !was);
         }}
       >
-        <span className="max-w-40 truncate">{shown}</span>
+        <span className={`max-w-40 truncate ${selectedDanger ? 'text-danger' : ''}`}>{shown}</span>
         <ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       </Button>
       <Menu
@@ -173,19 +200,22 @@ function Choice<Value extends string>({
         className="max-h-80"
       >
         {options.map((option) => (
-          <Menu.Item
-            key={option.value}
-            checked={option.value === value}
-            onSelect={() => {
-              if (!busy && option.value !== value) onPick(option.value);
-            }}
-          >
-            {option.icon}
-            <span className="min-w-0 flex-1">
-              {option.label}
-              {option.detail && <Menu.Description>{option.detail}</Menu.Description>}
-            </span>
-          </Menu.Item>
+          <Fragment key={option.value}>
+            {option.danger && <Menu.Divider />}
+            <Menu.Item
+              danger={option.danger}
+              checked={option.value === value}
+              onSelect={() => {
+                if (!busy && option.value !== value) onPick(option.value);
+              }}
+            >
+              {option.icon}
+              <span className="min-w-0 flex-1">
+                {option.label}
+                {option.detail && <Menu.Description>{option.detail}</Menu.Description>}
+              </span>
+            </Menu.Item>
+          </Fragment>
         ))}
       </Menu>
     </>

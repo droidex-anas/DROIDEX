@@ -409,26 +409,11 @@ export class CanvasBuilds {
    * result that lost its frame takes any file back and settles silently.
    */
   private publish(slot: BuildSlot, job: RunningBuild, outcome: BuildOutcome): Promise<void> {
-    const bounded: BuildOutcome =
-      'revisionFiles' in outcome
-        ? {
-            ...outcome,
-            result: {
-              ...outcome.result,
-              diagnostics: boundDiagnostics(outcome.result.diagnostics),
-            },
-          }
-        : {
-            ...outcome,
-            result: {
-              ...outcome.result,
-              diagnostics: boundDiagnostics(outcome.result.diagnostics),
-            },
-          };
-    const { persists, result } = bounded;
+    outcome.result.diagnostics = boundDiagnostics(outcome.result.diagnostics);
+    const { persists, result } = outcome;
     return this.owner.host.commitBuild(job.canvasId, job.designId, async () => {
       if (!this.wanted(slot, job)) return null;
-      if (persists) await this.saveOutcome(job, bounded);
+      if (persists) await this.saveOutcome(job, outcome);
       const target = this.wanted(slot, job);
       if (!target) {
         if (persists) await this.owner.cache.discardOutcome(job.canvasId, job.revisionId);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import {
-  sessionWorkingDirectoryForSource,
+  sessionWorkingDirectory,
   worktreeDiscoveryRevision,
   workingDirectoryDuringDiscovery,
 } from '../lib/sessionWorkingDirectory';
@@ -28,42 +28,27 @@ function sameTranscriptEvents(left: TranscriptEvent[], right: TranscriptEvent[])
   return left.length === right.length && left.every((event, index) => event === right[index]);
 }
 
-const canonicalFilteredTranscripts = new WeakMap<
-  readonly TranscriptEvent[],
-  Map<string, TranscriptEvent[]>
->();
+const canonicalFilteredTranscripts = new WeakMap<readonly TranscriptEvent[], TranscriptEvent[]>();
 
 function canonicalFilteredTranscript(
   source: readonly TranscriptEvent[],
-  sourceSessionId: string | undefined,
   filtered: TranscriptEvent[],
 ): TranscriptEvent[] {
-  const key = JSON.stringify(sourceSessionId ?? null);
-  let bySource = canonicalFilteredTranscripts.get(source);
-  if (!bySource) {
-    bySource = new Map();
-    canonicalFilteredTranscripts.set(source, bySource);
-  }
-  const canonical = bySource.get(key);
+  const canonical = canonicalFilteredTranscripts.get(source);
   if (canonical) return canonical;
-  bySource.set(key, filtered);
+  canonicalFilteredTranscripts.set(source, filtered);
   return filtered;
 }
 
 export function createWorkingDirectoryTranscriptSelector(
   appSessionId: string,
-  sourceSessionId?: string,
 ): (state: Pick<AppState, 'transcripts' | 'transcriptMutations'>) => TranscriptEvent[] {
   const filterTranscript = createIncrementalTranscriptFilter();
   let sourceTranscript = EMPTY_TRANSCRIPT;
   let filteredTranscript = EMPTY_TRANSCRIPT;
   let selectedTranscript = EMPTY_TRANSCRIPT;
-  const includes = (event: TranscriptEvent): boolean => {
-    const matchesSource = sourceSessionId
-      ? event.sourceSessionId === sourceSessionId
-      : event.role === 'primary';
-    return matchesSource && (event.kind === 'tool_call' || event.kind === 'tool_result');
-  };
+  const includes = (event: TranscriptEvent): boolean =>
+    event.role === 'primary' && (event.kind === 'tool_call' || event.kind === 'tool_result');
   return (state) => {
     const nextSource = appSessionId
       ? (state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT)
@@ -73,7 +58,6 @@ export function createWorkingDirectoryTranscriptSelector(
     const mutation = appSessionId ? state.transcriptMutations[appSessionId] : undefined;
     const nextSelected = canonicalFilteredTranscript(
       nextSource,
-      sourceSessionId,
       filterTranscript({
         conversationKey: appSessionId,
         source: nextSource,
@@ -96,38 +80,31 @@ export function createWorkingDirectoryTranscriptSelector(
 // spawning Git on every tool result in a genuine non-repository while still
 // letting a transient first probe recover on a later revision or visibility
 // change.
-export function isWorktreeDiscoveryStable(
+function isWorktreeDiscoveryStable(
   snapshot: WorktreeSnapshot | null,
   sessionKey: string,
   cwd: string,
   revision: string,
-  now = Date.now(),
 ): boolean {
   if (!snapshot) return false;
   if (snapshot.sessionKey !== sessionKey || snapshot.cwd !== cwd) return false;
   if (snapshot.worktrees.length === 0) {
-    return now - snapshot.discoveredAt < EMPTY_DISCOVERY_RETRY_MS;
+    return Date.now() - snapshot.discoveredAt < EMPTY_DISCOVERY_RETRY_MS;
   }
   return snapshot.revision === revision;
 }
 
-export function useSessionWorkingDirectory(
-  session: SessionSummary | null,
-  sourceSessionId?: string,
-): string {
+export function useSessionWorkingDirectory(session: SessionSummary | null): string {
   const sessionKey = session?.appSessionId ?? '';
   const sessionCwd = session?.cwd ?? '';
   const [discoveryTarget, setDiscoveryTarget] = useState({ sessionKey, cwd: sessionCwd });
   const discoveryCwd = discoveryTarget.sessionKey === sessionKey ? discoveryTarget.cwd : sessionCwd;
   const selectTranscript = useMemo(
-    () => createWorkingDirectoryTranscriptSelector(sessionKey, sourceSessionId),
-    [sessionKey, sourceSessionId],
+    () => createWorkingDirectoryTranscriptSelector(sessionKey),
+    [sessionKey],
   );
   const transcript = useStoreSelector(selectTranscript);
-  const revision = useMemo(
-    () => worktreeDiscoveryRevision(transcript, sourceSessionId),
-    [sourceSessionId, transcript],
-  );
+  const revision = useMemo(() => worktreeDiscoveryRevision(transcript), [transcript]);
   const visible = useDocumentVisible();
   const [snapshot, setSnapshot] = useState<WorktreeSnapshot | null>(null);
   const hasSnapshot =
@@ -140,8 +117,8 @@ export function useSessionWorkingDirectory(
   const discoveryStable = isWorktreeDiscoveryStable(snapshot, sessionKey, discoveryCwd, revision);
 
   const inferredDirectory = useMemo(
-    () => sessionWorkingDirectoryForSource(sessionCwd, transcript, worktrees, sourceSessionId),
-    [sessionCwd, sourceSessionId, transcript, worktrees],
+    () => sessionWorkingDirectory(sessionCwd, transcript, worktrees),
+    [sessionCwd, transcript, worktrees],
   );
   // The migrated cwd has no cached snapshot on its first render. Keep it as
   // the authoritative discovery target until that initial load settles;

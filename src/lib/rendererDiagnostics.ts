@@ -63,7 +63,7 @@ interface SchedulerRuntime {
  * timeout bounds a busy renderer; without both scheduling primitives one
  * cancelable timer provides the same bounded deferral.
  */
-export function scheduleTelemetryAfterFirstPaint(callback: () => void): () => void {
+function scheduleTelemetryAfterFirstPaint(callback: () => void): () => void {
   const runtime = globalThis as SchedulerRuntime;
   let cancelled = false;
   const run = () => {

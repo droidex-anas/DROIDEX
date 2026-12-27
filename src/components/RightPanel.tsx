@@ -1,6 +1,12 @@
 import { useState } from 'react';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import {
+  shallowEqualExcept,
+  useStoreDispatch,
+  useStoreSelector,
+  type AppState,
+} from '../hooks/useStore';
 import { useSessionLive } from '../hooks/useSessionLive';
+import { sameSessionExceptTelemetry } from '../lib/sessions';
 import { useGitEnvironment } from '../hooks/useGitEnvironment';
 import { useSessionWorkingDirectory } from '../hooks/useSessionWorkingDirectory';
 import { usePullRequest } from '../hooks/usePullRequest';
@@ -28,21 +34,30 @@ import { Card } from './ui/Card';
 import { PanelHeader } from './ui/PanelHeader';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 
+function selectRightPanelState(current: AppState) {
+  const activeSession = current.activeAppSessionId
+    ? current.sessions[current.activeAppSessionId]
+    : null;
+  return {
+    activeSession,
+    models: current.models,
+    providerStatuses: current.providerStatuses,
+    sessionSpecs: current.sessionSpecs,
+  };
+}
+
+type RightPanelState = ReturnType<typeof selectRightPanelState>;
+
+const equalRightPanelState = shallowEqualExcept<RightPanelState, 'activeSession'>(
+  'activeSession',
+  sameSessionExceptTelemetry,
+);
+
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
   const iconSize = useStoreSelector((current) => uiSizePx('icon-md', current.theme.spacing));
   const openAgent = useOpenAgent();
-  const state = useStoreSelector((current) => {
-    const activeSession = current.activeAppSessionId
-      ? current.sessions[current.activeAppSessionId]
-      : null;
-    return {
-      activeSession,
-      models: current.models,
-      providerStatuses: current.providerStatuses,
-      sessionSpecs: current.sessionSpecs,
-    };
-  }, shallowEqual);
+  const state = useStoreSelector(selectRightPanelState, equalRightPanelState);
   const activeSession = state.activeSession;
   const cwd = useSessionWorkingDirectory(activeSession);
   // On a phone the panel is the body of a Context sheet, which names and scrolls it.

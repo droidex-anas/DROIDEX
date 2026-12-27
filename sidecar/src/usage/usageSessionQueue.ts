@@ -27,23 +27,21 @@ export class UsageSessionQueue {
     for (const id of ids) this.pending.add(id);
     this.flushRequested ||= flush || this.pending.size >= FLUSH_THRESHOLD;
     if (!this.flushRequested) return Promise.resolve();
-    const operation = this.tail
-      .catch(() => undefined)
-      .then(async () => {
-        while (this.pending.size > 0) {
-          if (this.usage.hasFailed) {
-            this.pending.clear();
-            return;
-          }
-          const batch: string[] = [];
-          for (const id of this.pending) {
-            batch.push(id);
-            if (batch.length === BATCH_SIZE) break;
-          }
-          await this.usage.recordDroidexSessions(batch);
-          for (const id of batch) this.pending.delete(id);
+    const operation = this.tail.then(async () => {
+      while (this.pending.size > 0) {
+        if (this.usage.hasFailed) {
+          this.pending.clear();
+          return;
         }
-      });
+        const batch: string[] = [];
+        for (const id of this.pending) {
+          batch.push(id);
+          if (batch.length === BATCH_SIZE) break;
+        }
+        await this.usage.recordDroidexSessions(batch);
+        for (const id of batch) this.pending.delete(id);
+      }
+    });
     this.tail = operation.catch(() => undefined);
     return operation.catch((error: unknown) => {
       // Analytics are best-effort: a failed write drops that backlog rather

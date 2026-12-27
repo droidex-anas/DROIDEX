@@ -1,6 +1,6 @@
 import { cn } from '../ui/cn';
 import { ITEM_HIGHLIGHT, ITEM_ROW } from '../ui/Menu';
-import type { MarkdownHeadingItem } from './docPreferences';
+import type { MarkdownHeading } from '../../lib/markdownHeadings';
 
 const INDENT = { 1: '', 2: 'pl-4', 3: 'pl-6' };
 
@@ -9,8 +9,8 @@ export function HeadingList({
   headings,
   onSelect,
 }: {
-  headings: readonly MarkdownHeadingItem[];
-  onSelect: (heading: MarkdownHeadingItem) => void;
+  headings: readonly MarkdownHeading[];
+  onSelect: (heading: MarkdownHeading) => void;
 }) {
   return (
     <div className="-mr-1.5 max-h-72 overflow-y-auto">

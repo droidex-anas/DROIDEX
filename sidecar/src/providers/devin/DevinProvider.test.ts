@@ -299,14 +299,15 @@ test('Devin maps streamed text, reasoning, tools and context without leaking chi
 
 test('Devin resumes without replaying load history and applies live mode and model selections', async (t) => {
   const h = await fixture(t);
-  const created = await h.create();
-  await created.close();
+  await (await h.create()).close();
   const session = await h.provider.resume('devin-one', { ...h.input, modelId: 'swe-high' });
   h.sessions.push(session);
   const raised = session.setAutonomy('high');
   assert.equal(session.autonomy, 'low');
   await raised;
   assert.equal(session.autonomy, 'high');
+  await session.setAutonomy('bypass');
+  assert.equal(session.autonomy, 'bypass');
   await session.setInteractionMode('spec');
   const lowered = session.setAutonomy('medium');
   assert.equal(session.autonomy, 'medium');
@@ -316,12 +317,10 @@ test('Devin resumes without replaying load history and applies live mode and mod
   assert.equal(session.autonomy, 'medium');
   assert.deepEqual(await collect(session.stream('empty')), [{ done: true }]);
   assert.equal(await session.steer(), false);
-  const settings = (await h.requests()).filter(
-    (request) => request.method === 'session/set_config_option',
-  );
+  const settings = (await h.requests()).filter((r) => r.method === 'session/set_config_option');
   assert.deepEqual(
     settings.map((request) => request.params?.value),
-    ['accept-edits', 'accept-edits', 'swe-high', 'bypass', 'plan', 'plan', 'smart'],
+    ['accept-edits', 'accept-edits', 'swe-high', 'bypass', 'bypass', 'plan', 'plan', 'smart'],
   );
 });
 

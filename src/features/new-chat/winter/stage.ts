@@ -210,10 +210,9 @@ export class WinterStage {
     this.aurora.paint(this.world.width, this.world.height, this.palette.sky);
   }
 
-  // Lighting the last tree by hand brings the sky out.
+  // Lighting the last tree by hand brings the sky out. There are no trees until the page has a size.
   private noticeAllLit(): void {
     const { firs, season } = this.world;
-    // A scene not laid out yet has no trees, so none is lit.
     if (this.allLit || season !== 'christmas' || firs.length === 0) return;
     if (firs.some((fir) => fir.glow < 1)) return;
     this.allLit = true;

@@ -10,7 +10,6 @@ import { isEmbedded } from '../lib/embed';
 import { saveToolActivity } from '../lib/toolActivity';
 import { persistTheme } from './persistedThemePreferences';
 import {
-  saveAgentConfig,
   saveCompactionModel,
   saveDefaultVoice,
   saveDiffView,
@@ -39,7 +38,6 @@ const UI_STATE_FIELDS = [
   'sidebarWidth',
   'sidebarProjectsCollapsed',
   'specMode',
-  'missionControlMode',
   'browsers',
   'mainView',
   'activeProjectId',
@@ -69,7 +67,6 @@ const FIELD_SAVERS = [
   saver('toolActivity', saveToolActivity),
   saver('draftProvider', saveDraftProvider),
   saver('harnessModels', saveHarnessModels),
-  saver('agentConfig', saveAgentConfig),
   saver('compactionModel', saveCompactionModel),
   saveTabsOnChange,
 ];

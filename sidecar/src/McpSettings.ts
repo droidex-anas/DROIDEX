@@ -43,7 +43,6 @@ export class McpSettings {
     private readonly configuration: McpConfiguration,
     private readonly emit: Emit,
     private readonly chats: OpenChats,
-    private readonly settleWait: (delayMs: number) => Promise<void> = wait,
   ) {
     this.overview = new McpOverview(emit, chats);
   }
@@ -204,7 +203,7 @@ export class McpSettings {
   ): Promise<void> {
     let connectedWithoutTools = 0;
     for (let attempt = 0; attempt < MCP_SETTLE_ATTEMPTS; attempt += 1) {
-      await this.settleWait(MCP_SETTLE_POLL_MS);
+      await wait(MCP_SETTLE_POLL_MS);
       const serverResult = await session.listMcpServers();
       if (serverResult.summary.connecting > 0) continue;
       const toolResult = await session.listMcpTools();

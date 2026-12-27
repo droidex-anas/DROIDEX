@@ -39,6 +39,7 @@ const AUTONOMY: Record<Autonomy, { approvalPolicy: AskForApproval; sandbox: Sand
   low: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
   medium: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
   high: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
+  bypass: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
 };
 
 /** The role a session launched with, which bounds what its autonomy can reach. */
@@ -61,7 +62,7 @@ export function codexAutonomy(
 } {
   if (role === 'rescue' || role === 'reader') return READ_ONLY;
   // Home and a Bot writer never lose their sandbox. From medium DROIDEX lets them out for any step it does not gate.
-  if (isBotRole(role) && autonomy === 'high') return AUTONOMY.medium;
+  if (isBotRole(role) && (autonomy === 'high' || autonomy === 'bypass')) return AUTONOMY.medium;
   return AUTONOMY[autonomy];
 }
 

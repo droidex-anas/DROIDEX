@@ -96,7 +96,7 @@ function FileName({ path }: { path: string }) {
 export function WorkerFileDiff({ checkout, path }: { checkout: OwnCheckout; path: string }) {
   const { cwd, baseCommit } = checkout;
   const basis = { since: baseCommit };
-  const { files, fileVersions, loadingList } = useReviewDiff(cwd, 'worktree', true, basis);
+  const { files, fileVersions, loadingList, failed } = useReviewDiff(cwd, 'worktree', true, basis);
   const { entries, ensure } = useReviewFileDiffs(cwd, 'worktree', false, fileVersions, basis);
   const file = files.find((candidate) => candidate.path === path);
   const listed = file !== undefined;
@@ -107,7 +107,9 @@ export function WorkerFileDiff({ checkout, path }: { checkout: OwnCheckout; path
   if (!listed && !loadingList)
     return (
       <div className="px-2 pt-3">
-        <PanelText muted>This file has no changes now.</PanelText>
+        <PanelText muted>
+          {failed ? 'Couldn’t load this file’s changes.' : 'This file has no changes now.'}
+        </PanelText>
       </div>
     );
   return (

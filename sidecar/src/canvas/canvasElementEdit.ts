@@ -4,7 +4,7 @@
 
 import type { CanvasWorkspace } from './CanvasWorkspace.js';
 import { canvasError, CanvasCommandError } from './canvasError.js';
-import { CompileCancelledError, CompilerWorker, type EditedSource } from './compiler.js';
+import { CompileCancelledError, editSource, type EditedSource } from './compiler.js';
 import type { EditElementInput, WriteReceipt } from '@droidex/protocol';
 import type { CanvasScope } from './canvasScopes.js';
 import { CANVAS_LIMITS } from './schema.js';
@@ -38,21 +38,19 @@ export async function editCanvasElement(
       'Image replacement is unavailable until Canvas assets can verify ownership.',
     );
   const source = await workspace.readFiles(canvasId, edited);
-  const worker = new CompilerWorker();
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, CANVAS_LIMITS.buildDeadlineMs).unref();
   let result: EditedSource;
   try {
-    result = await worker.edit(source, build.elements, edit, frame.designSystem, controller.signal);
+    result = await editSource(
+      source,
+      build.elements,
+      edit,
+      frame.designSystem,
+      AbortSignal.timeout(CANVAS_LIMITS.buildDeadlineMs),
+    );
   } catch (error) {
     if (error instanceof CompileCancelledError)
       throw canvasError('build_timeout', 'This edit took too long. Try again.');
     throw error;
-  } finally {
-    clearTimeout(timer);
-    await worker.terminate();
   }
   try {
     const receipt = await workspace.write(

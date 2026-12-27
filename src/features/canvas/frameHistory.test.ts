@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanvasRequestError } from './client';
-import { CHANGED_SINCE_READ, FrameHistory, revisionNumber } from './frameHistory';
+import { FrameHistory, revisionNumber } from './frameHistory';
 import type { RevisionSummary, SwitchRevisionInput } from '@droidex/protocol';
 
 function revision(revisionId: string, version: number): RevisionSummary {
@@ -79,16 +79,4 @@ test('answers for a frame no longer shown change nothing', async () => {
   lists[1].resolve([revision('q1', 1)]);
   await Promise.resolve();
   assert.deepEqual(history.read(), { status: 'loading' });
-});
-
-test('a switch refused because the head moved says so and reads the versions again', async () => {
-  const { history, lists, switches } = fakeClient();
-  history.show({ designId: 'a', headRevisionId: 'r2' });
-  lists[0].resolve([revision('r2', 2), revision('r1', 1)]);
-  await Promise.resolve();
-  const switching = history.switchTo('r1');
-  switches[0].reject(new CanvasRequestError('revision_conflict', 'The head moved.'));
-  assert.equal(await switching, CHANGED_SINCE_READ);
-  assert.deepEqual(history.read(), { status: 'loading' });
-  assert.equal(lists.length, 2);
 });

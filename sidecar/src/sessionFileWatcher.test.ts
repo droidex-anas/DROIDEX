@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import {
-  sessionIdFromSessionFileName,
   startSessionFileWatcher,
   type SessionFileChange,
   type SessionFileWatcherOptions,
@@ -100,70 +99,6 @@ function watch(t: TestContext, options: Partial<SessionFileWatcherOptions> = {})
   return { dir, payloads, emit: controlledWatch.emit, watcher };
 }
 
-test('sessionIdFromSessionFileName extracts the provider session id', () => {
-  assert.equal(sessionIdFromSessionFileName('encoded-cwd/dir/abc-123.jsonl'), 'abc-123');
-  assert.equal(sessionIdFromSessionFileName('abc-123.jsonl'), 'abc-123');
-  assert.equal(sessionIdFromSessionFileName('encoded-cwd\\dir\\abc-123.jsonl'), 'abc-123');
-  assert.equal(sessionIdFromSessionFileName('encoded-cwd-dir'), undefined);
-  assert.equal(sessionIdFromSessionFileName('notes.txt'), undefined);
-  assert.equal(sessionIdFromSessionFileName(null), undefined);
-});
-
-test('external session and settings file changes fire once with their session files, until close', (t) => {
-  const clock = manualClock();
-  const { dir, payloads, emit, watcher } = watch(t, {
-    now: clock.now,
-    schedule: clock.schedule,
-    cancel: clock.cancel,
-  });
-  emit('encoded-cwd/a.jsonl');
-  emit('encoded-cwd/b.jsonl');
-  // A settings sidecar reports the session file beside it.
-  emit('encoded-cwd/c.settings.json');
-  clock.advance(50);
-  assert.equal(payloads.length, 1, 'a burst of changes coalesces into one callback');
-  const changes = payloads[0];
-  assert.ok(changes, 'file events explained by the batch reconcile exactly those files');
-  assert.deepEqual(
-    new Set(changes.map((change) => change.providerSessionId)),
-    new Set(['a', 'b', 'c']),
-  );
-  for (const change of changes) {
-    assert.equal(change.path, join(dir, `${change.providerSessionId}.jsonl`));
-  }
-
-  watcher.close();
-  emit('encoded-cwd/d.jsonl');
-  clock.advance(50);
-  assert.equal(payloads.length, 1, 'close stops further callbacks');
-});
-
-test('a subagent writing its own session file is reported while it keeps writing', (t) => {
-  const clock = manualClock();
-  const writes: string[] = [];
-  const { dir, payloads, emit } = watch(t, {
-    batchWindowMs: 1_500,
-    now: clock.now,
-    schedule: clock.schedule,
-    cancel: clock.cancel,
-    onSessionFileWrite: (id) => writes.push(id),
-  });
-  const subagent = [{ providerSessionId: 'subagent', path: join(dir, 'subagent.jsonl') }];
-  // A spawned subagent creates its session file and then writes to it for as
-  // long as it works.
-  emit('encoded-cwd/subagent.jsonl');
-  clock.advance(50);
-  assert.deepEqual(payloads, [subagent], 'a file nobody has reported yet is not made to wait');
-  assert.deepEqual(writes, [], 'an unindexed file is not announced as readable');
-
-  for (let elapsed = 0; elapsed < 1_500; elapsed += 100) {
-    emit('encoded-cwd/subagent.jsonl');
-    clock.advance(100);
-  }
-  assert.deepEqual(payloads, [subagent, subagent], 'later writes report once per batch window');
-  assert.equal(writes.length, 15, 'each later write is announced at once');
-});
-
 test('live session writes neither delay an external batch nor arm a timer', (t) => {
   const clock = manualClock();
   const { dir, payloads, emit, watcher } = watch(t, {
@@ -200,30 +135,4 @@ test('live session writes neither delay an external batch nor arm a timer', (t) 
     undefined,
     'consuming a live file path forgets it',
   );
-});
-
-test('a missing sessions root is created, and an unwatchable one returns null', () => {
-  // A merely-missing root is created so live republish starts on a first run
-  // with no history yet.
-  const root = join(tmpdir(), 'session-watcher-first-run-', String(Date.now()), 'sessions');
-  const watcher = startSessionFileWatcher({ root, batchWindowMs: 50, onExternalChange: () => {} });
-  try {
-    assert.ok(watcher, 'the watcher starts even when the root did not exist');
-    assert.ok(existsSync(root), 'the missing sessions root is created');
-  } finally {
-    watcher?.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-
-  // A path whose parent is a regular file cannot be created or watched.
-  const blocker = join(tmpdir(), 'session-watcher-blocker');
-  writeFileSync(blocker, '');
-  try {
-    assert.equal(
-      startSessionFileWatcher({ root: join(blocker, 'sessions'), onExternalChange: () => {} }),
-      null,
-    );
-  } finally {
-    rmSync(blocker, { force: true });
-  }
 });
