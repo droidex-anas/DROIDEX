@@ -26,12 +26,6 @@ import { SectionHeader } from './ui/SectionHeader';
 
 type SettingKey = keyof FinishNotificationSettings;
 
-function rowMatches(label: string, description: string, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return false;
-  return `${label} ${description}`.toLowerCase().includes(q);
-}
-
 function notificationFailureMessage(result: Exclude<NotifyResult, { shown: true }>): string {
   if (result.reason === 'permission_denied') {
     return 'Notifications are disabled for DROIDEX. Enable them in macOS System Settings.';
@@ -57,7 +51,7 @@ function notificationPermissionFailureMessage(
   return 'Desktop notifications are unavailable in this DROIDEX environment.';
 }
 
-export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?: string }) {
+export function NotificationsSettings() {
   const [settings, setSettings] = useState<FinishNotificationSettings>(() =>
     loadFinishNotificationSettings(),
   );
@@ -101,12 +95,6 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
     }
   };
 
-  const testHighlighted = rowMatches(
-    FINISH_NOTIFICATION_TEST_ACTION.label,
-    FINISH_NOTIFICATION_TEST_ACTION.description,
-    highlightQuery,
-  );
-
   return (
     <div>
       <PageHeader title="Notifications" description="Click a notification to open its chat." />
@@ -114,9 +102,8 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
       <SectionHeader title="When a chat has news" />
       <Card className="mb-6">
         {FINISH_NOTIFICATION_TOGGLES.map(({ key, label, description, needsMaster }) => {
-          const highlighted = rowMatches(label, description, highlightQuery);
           return (
-            <SettingRow key={key} label={label} description={description} highlighted={highlighted}>
+            <SettingRow key={key} label={label} description={description}>
               <Switch
                 label={label}
                 checked={settings[key]}
@@ -135,7 +122,6 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
         <SettingRow
           label={FINISH_NOTIFICATION_TEST_ACTION.label}
           description={FINISH_NOTIFICATION_TEST_ACTION.description}
-          highlighted={testHighlighted}
         >
           <Button
             size="sm"

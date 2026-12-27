@@ -26,10 +26,16 @@ import {
   Skill,
   type IconComponent,
 } from '@droidex/icons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useViewportLayout } from '../hooks/useViewportLayout';
-import { pushEscapeLayer } from './ui/escapeStack';
+import { useEscapeLayer } from './ui/useEscapeLayer';
 import { INLINE_CARD_DURATION_S } from './inlineCardMotion';
 import { EASE_SMOOTH_OUT } from '../lib/motion';
 import { WindowBar } from './ui/WindowBar';
@@ -54,20 +60,21 @@ import { Select } from './ui/Select';
 import { HarnessModelSettings } from './HarnessModelSettings';
 import { ArchivedChatsSettings } from './ArchivedChatsSettings';
 import {
-  bestTabForQuery,
+  isSameSetting,
   NO_HIDDEN_TABS,
   searchSettings,
-  tabMatchesQuery,
-  type SettingsSearchHit,
   type SettingsTab,
+  type SettingsTarget,
 } from '../lib/settingsSearch';
+import { SettingsSearchResults } from './SettingsSearchResults';
 import { ToolActivitySettings } from './ToolActivitySettings';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { cn } from './ui/cn';
+import { FoundContext } from './ui/found';
 import { Page, PageHeader } from './ui/Page';
 import { SECTION_GAP, SidebarHeading } from './SidebarSectionHeading';
-import { Row, rowFill } from './ui/Row';
+import { Row } from './ui/Row';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
 
@@ -110,6 +117,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [{ label: 'Archived chats', icon: Archive }],
   },
 ];
+const TAB_ICONS: ReadonlyMap<SettingsTab, IconComponent> = new Map(
+  NAV.flatMap(({ items }) => items.map(({ label, icon }) => [label, icon] as const)),
+);
 // Notifications are the laptop's desktop banners; a paired browser turns on its
 // own alerts under Remote. Secrets are typed and managed only where the Keychain
 // holding them is, and only the laptop can grant control of itself.
@@ -182,52 +192,6 @@ function LaptopOnlySection({ title }: { title: string }) {
   );
 }
 
-/** Soft jump list above the active section while a search is active. */
-function SettingsSearchResults({
-  hits,
-  activeTab,
-  onOpen,
-}: {
-  hits: SettingsSearchHit[];
-  activeTab: SettingsTab | null;
-  onOpen: (hit: SettingsSearchHit) => void;
-}) {
-  return (
-    <div className="mb-8">
-      <div className="mb-2 px-3 text-caption tabular-nums text-muted">
-        {hits.length === 1 ? '1 match' : `${String(hits.length)} matches`}
-      </div>
-      <div className="flex flex-col">
-        {hits.map((hit) => {
-          const onActiveTab = hit.tab === activeTab;
-          return (
-            <button
-              key={`${hit.tab}::${hit.label}`}
-              type="button"
-              onClick={() => {
-                onOpen(hit);
-              }}
-              className={`group flex w-full select-none items-center justify-between gap-3 px-3 py-2 text-left ${rowFill(onActiveTab)}`}
-            >
-              <div className="min-w-0">
-                <div className="truncate text-body-strong text-primary">{hit.label}</div>
-                <div className="mt-0.5 truncate text-caption text-muted">{hit.tab}</div>
-              </div>
-              <span
-                className={`shrink-0 text-caption transition-opacity ${
-                  onActiveTab ? 'text-muted' : 'text-muted/0 group-hover:text-muted'
-                }`}
-              >
-                {onActiveTab ? 'Here' : 'Open'}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 /* ── main full-page settings ── */
 export default function SettingsPanel() {
   const dispatch = useStoreDispatch();
@@ -252,17 +216,16 @@ export default function SettingsPanel() {
   const shownTab = active ?? 'General';
   const selectedTab = phone ? active : shownTab;
   const [query, setQuery] = useState('');
+  /** The setting a search led to on the open page. */
+  const [found, setFound] = useState<{ label: string }>();
   const navRef = useRef<HTMLElement>(null);
   useScrolling(navRef);
   const phoneDetailOpen = phone && active !== null;
 
   // Escape on a phone's open section goes back to the list before it closes settings.
-  useEffect(() => {
-    if (!phoneDetailOpen) return;
-    return pushEscapeLayer(() => {
-      setActive(null);
-    });
-  }, [phoneDetailOpen]);
+  useEscapeLayer(phoneDetailOpen, () => {
+    setActive(null);
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -281,17 +244,43 @@ export default function SettingsPanel() {
   const remote = isRemoteClient();
   const hiddenTabs = hiddenSettingsTabs(remote, touch);
   const showsTab = (label: SettingsTab) => !hiddenTabs.has(label);
-  const hits = searchSettings(q, hiddenTabs);
+  const groups = searchSettings(q, hiddenTabs);
 
-  // Content-aware search: typing "play sound" jumps to Notifications so the
-  // matching controls are on screen (nav filter alone only matched tab titles).
+  const open = (target: SettingsTarget) => {
+    setActive(target.tab);
+    setFound(target.label ? { label: target.label } : undefined);
+  };
+  // The best match opens as the words are typed, so its page is already there.
   const changeQuery = (next: string) => {
     setQuery(next);
-    // A phone shows the list while searching, so it lists the matches instead of jumping.
+    // A phone shows the list or a page, so there the match has to be tapped.
     if (phone) return;
-    const bestTab = bestTabForQuery(next, hiddenTabs);
-    if (bestTab) setActive(bestTab);
+    const first = searchSettings(next, hiddenTabs).at(0);
+    if (first) open(first.best);
+    else setFound(undefined);
   };
+  const isSearching = q !== '';
+  useEscapeLayer(isSearching && !phoneDetailOpen, () => {
+    setQuery('');
+    setFound(undefined);
+  });
+
+  const picked = selectedTab && { tab: selectedTab, ...found };
+  // The field keeps the focus, so the words can be changed on the way.
+  const stepThroughResults = (event: ReactKeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step || phone || event.nativeEvent.isComposing) return;
+    const targets = groups.flatMap(({ tab, settings }): SettingsTarget[] => [
+      { tab },
+      ...settings.map(({ label }) => ({ tab, label })),
+    ]);
+    if (targets.length === 0) return;
+    event.preventDefault();
+    const at = targets.findIndex((target) => picked && isSameSetting(target, picked));
+    const next = targets.at(Math.min(Math.max(at + step, 0), targets.length - 1));
+    if (next) open(next);
+  };
+
   let content: ReactNode;
   switch (showsTab(shownTab) ? shownTab : 'Laptop only') {
     case 'Laptop only':
@@ -304,7 +293,7 @@ export default function SettingsPanel() {
       content = remote ? <RemoteBrowserSettings /> : <RemoteSettings />;
       break;
     case 'Appearance':
-      content = <AppearanceSection found={hits.map((hit) => hit.label)} />;
+      content = <AppearanceSection />;
       break;
     case 'General':
       content = <GeneralSettingsSection />;
@@ -319,7 +308,7 @@ export default function SettingsPanel() {
       content = <ConfigurationSection />;
       break;
     case 'Notifications':
-      content = <NotificationsSettings highlightQuery={q} />;
+      content = <NotificationsSettings />;
       break;
     case 'Suggestions':
       content = <SuggestionsSettings />;
@@ -350,9 +339,7 @@ export default function SettingsPanel() {
       break;
   }
 
-  const openHit = (hit: SettingsSearchHit) => {
-    setActive(hit.tab);
-  };
+  const page = <FoundContext value={found}>{content}</FoundContext>;
 
   const search = (
     <div className="px-2 pb-3">
@@ -367,6 +354,7 @@ export default function SettingsPanel() {
           onChange={(e) => {
             changeQuery(e.target.value);
           }}
+          onKeyDown={stepThroughResults}
           placeholder="Search settings…"
           className="pl-8 pr-9"
         />
@@ -378,7 +366,7 @@ export default function SettingsPanel() {
               icon={X}
               aria-label="Clear search"
               onClick={() => {
-                setQuery('');
+                changeQuery('');
               }}
             />
           </span>
@@ -396,43 +384,54 @@ export default function SettingsPanel() {
         SECTION_GAP,
       )}
     >
-      {phone && q && hits.length > 0 && (
-        <SettingsSearchResults hits={hits} activeTab={null} onOpen={openHit} />
+      {isSearching && (
+        <SettingsSearchResults
+          groups={groups}
+          query={q}
+          icons={TAB_ICONS}
+          picked={picked}
+          onPick={open}
+        />
       )}
-      {NAV.map(({ group, items }) => {
-        const filtered = items.filter((it) => showsTab(it.label) && tabMatchesQuery(it.label, q));
-        if (filtered.length === 0) return null;
-        return (
-          <div key={group}>
-            <SidebarHeading>{group}</SidebarHeading>
-            <div className="flex flex-col">
-              {filtered.map(({ label, icon: Icon }) => (
-                <Row
-                  key={label}
-                  icon={<Icon className="size-icon-md" />}
-                  label={label}
-                  active={selectedTab === label}
-                  aria-current={selectedTab === label ? 'page' : undefined}
-                  onClick={() => {
-                    setActive(label);
-                  }}
-                  trailing={
-                    phone ? (
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="size-icon-sm shrink-0 text-muted"
-                      />
-                    ) : undefined
-                  }
-                />
-              ))}
+      {isSearching && (
+        <p role="status" className={groups.length > 0 ? 'sr-only' : 'px-3 text-body text-muted'}>
+          {groups.length > 0
+            ? `Found on ${String(groups.length)} ${groups.length === 1 ? 'page' : 'pages'}`
+            : 'No setting matches.'}
+        </p>
+      )}
+      {!isSearching &&
+        NAV.map(({ group, items }) => {
+          const filtered = items.filter((it) => showsTab(it.label));
+          if (filtered.length === 0) return null;
+          return (
+            <div key={group}>
+              <SidebarHeading>{group}</SidebarHeading>
+              <div className="flex flex-col">
+                {filtered.map(({ label, icon: Icon }) => (
+                  <Row
+                    key={label}
+                    icon={<Icon className="size-icon-md" />}
+                    label={label}
+                    active={selectedTab === label}
+                    aria-current={selectedTab === label ? 'page' : undefined}
+                    onClick={() => {
+                      open({ tab: label });
+                    }}
+                    trailing={
+                      phone ? (
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-icon-sm shrink-0 text-muted"
+                        />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-        );
-      })}
-      {q && hits.length === 0 && (
-        <div className="px-3 py-4 text-body text-muted">No matching settings.</div>
-      )}
+          );
+        })}
     </nav>
   );
 
@@ -476,7 +475,7 @@ export default function SettingsPanel() {
               }}
             />
             <Page measure="reading" className="pb-safe">
-              {content}
+              {page}
             </Page>
           </motion.div>
         )}
@@ -497,11 +496,8 @@ export default function SettingsPanel() {
         {nav}
       </aside>
 
-      <Page measure="reading">
-        {q && hits.length > 0 && (
-          <SettingsSearchResults hits={hits} activeTab={selectedTab} onOpen={openHit} />
-        )}
-        {content}
+      <Page key={shownTab} measure="reading">
+        {page}
       </Page>
     </>
   );

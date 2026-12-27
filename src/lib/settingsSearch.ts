@@ -1,6 +1,6 @@
-// Searchable catalog of settings: tab titles plus the labels/keywords users
-// actually type ("play sound", "theme", "autonomy"). Used by the settings shell
-// to filter the nav, jump to the right screen, and list matching controls.
+// Searchable catalog of settings: the names on the pages plus the words people
+// actually type ("play sound", "theme", "autonomy"). The settings shell lists what
+// matches under its page and opens the page at that setting.
 
 import {
   FINISH_NOTIFICATION_TEST_ACTION,
@@ -30,7 +30,10 @@ export type SettingsTab =
 interface SettingsSearchEntry {
   /** Settings nav tab to open. */
   tab: SettingsTab;
-  /** Human label shown in search hits (usually the control name). */
+  /**
+   * The title of the row or section on that page, word for word, so the page can
+   * scroll to it. The page's own name stands for the whole page.
+   */
   label: string;
   /** Extra tokens matched case-insensitively. */
   keywords?: string[];
@@ -40,12 +43,21 @@ function e(tab: SettingsTab, label: string, keywords: string[] = []): SettingsSe
   return { tab, label, keywords };
 }
 
-const SHORTCUT_KEYWORDS = ['hotkeys', 'keymap', 'bindings', 'shortcuts', 'cmd'];
-
-/** Indexed settings content for every tab, plus each tab's name and common aliases. */
 const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
-  e('Personalisation', 'Personalisation & memory', [
-    'personalisation',
+  // ── Pages with no more words of their own ────────────────────────────────
+  ...(
+    [
+      'General',
+      'Setup & updates',
+      'Appearance',
+      'Notifications',
+      'Suggestions',
+      'Configuration',
+      'Privacy & diagnostics',
+    ] as const
+  ).map((tab) => e(tab, tab)),
+
+  e('Personalisation', 'Personalisation', [
     'personalization',
     'preferred name',
     'address',
@@ -59,7 +71,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'library',
   ]),
   e('Personalisation', 'Memory upkeep', ['learn', 'finished chats', 'tidy', 'small model']),
-  e('Remote', 'Remote access', [
+  e('Remote', 'Remote', [
+    'remote access',
     'phone',
     'pair',
     'authenticator',
@@ -111,7 +124,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'custom image',
     'saved backgrounds',
   ]),
-  e('Appearance', 'Themes', [
+  e('Appearance', 'Theme', [
+    'themes',
     'preset theme',
     'palette',
     'preset',
@@ -119,8 +133,11 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'new theme',
     'import theme',
     'export theme',
+    'save as theme',
+    'save colors',
+    'make your own',
+    'custom colors',
   ]),
-  e('Appearance', 'Save as theme', ['save colors', 'make your own', 'custom colors']),
   e('Appearance', 'Accent', ['color', 'colour', 'accent color']),
   e('Appearance', 'App background', ['background color', 'bg']),
   e('Appearance', 'Text color', ['foreground', 'font color']),
@@ -187,19 +204,24 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'cli update',
     'silent update',
   ]),
-  e('Setup & updates', 'Sign-in', [
-    'login',
-    'auth',
-    'account',
-    'factory',
-    'signed in',
+  e('Setup & updates', 'Sign-in', ['login', 'auth', 'account', 'factory', 'signed in']),
+  e('Setup & updates', 'Agent CLIs', [
     'connect devin',
     'devin auth login',
     'connect opencode',
     'opencode auth login',
+    'claude code',
+    'codex',
   ]),
-  e('Setup & updates', 'Current version', ['app version', 'installed version']),
-  e('Setup & updates', 'Check for updates', ['check for updates', 'update check']),
+  // Its row is called "New version" while an update waits, so this names the section.
+  e('Setup & updates', 'DROIDEX app', [
+    'current version',
+    'new version',
+    'app version',
+    'installed version',
+    'check for updates',
+    'update check',
+  ]),
   e('Setup & updates', 'Keep DROIDEX up to date', [
     'app update',
     'auto update',
@@ -209,14 +231,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   e('Setup & updates', 'Run setup again', ['onboarding', 'first run', 'setup tour', 'wizard']),
 
   // ── Configuration ────────────────────────────────────────────────────────
-  e('Configuration', 'Model selector', [
-    'model picker',
-    'effort slider',
-    'classic list',
-    'composer model',
-    'selector style',
-  ]),
   e('Configuration', 'Default models', [
+    'model',
     'default model',
     'reasoning effort',
     'harness',
@@ -227,7 +243,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'opencode',
     'new chat model',
   ]),
-  e('Configuration', 'Tool activity', [
+  e('Configuration', 'Transcript', [
+    'tool activity',
     'compact',
     'balanced',
     'detailed',
@@ -235,7 +252,6 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'fold',
     'tool calls',
     'step by step',
-    'transcript',
   ]),
   e('Configuration', 'Inline code diffs', ['inline diffs', 'diffs', 'code diff', 'file edits']),
   e('Configuration', 'Default autonomy', [
@@ -264,28 +280,24 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'git worktree',
     'linked checkout',
     'remove worktree',
+    'delete worktree',
+    'clean worktree',
     'branch worktree',
+    'refresh worktrees',
+    'scan worktrees',
   ]),
   e('Worktrees', 'Automatic cleanup', [
     'auto clean worktrees',
     'temporary worktree cleanup',
     'delete finished worktrees',
   ]),
-  e('Worktrees', 'Refresh', ['scan worktrees', 'reload worktrees']),
-  e('Worktrees', 'Remove worktree', ['delete worktree', 'clean worktree']),
 
   // ── Privacy & diagnostics ────────────────────────────────────────────────
-  e('Privacy & diagnostics', 'Crash reports and Release Health', [
-    'sentry',
-    'diagnostics',
-    'privacy',
-    'telemetry',
-    'crash',
-    'release health',
-    'automatic diagnostics',
-  ]),
   e('Privacy & diagnostics', 'Automatic diagnostics', [
+    'sentry',
+    'telemetry',
     'crash reports',
+    'release health',
     'minidump',
     'profile id',
     'ops data',
@@ -300,11 +312,10 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   ]),
 
   // ── Keyboard shortcuts ───────────────────────────────────────────────────
-  ...SHORTCUT_DEFINITIONS.map((definition) =>
-    e('Keyboard shortcuts', definition.label, SHORTCUT_KEYWORDS),
-  ),
+  e('Keyboard shortcuts', 'Keyboard shortcuts', ['hotkeys', 'keymap', 'key bindings', 'cmd']),
+  ...SHORTCUT_DEFINITIONS.map((definition) => e('Keyboard shortcuts', definition.label)),
 
-  // ── Tab names and common aliases ─────────────────────────────────────────
+  // ── Integrations and archive ─────────────────────────────────────────────
   e('Computer use', 'Computer use', [
     'macos permissions',
     'accessibility',
@@ -312,7 +323,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'full disk access',
     'control my mac',
   ]),
-  e('MCP servers', 'MCP servers', ['mcp', 'tools server', 'model context protocol']),
+  e('MCP servers', 'MCP servers', ['tools server', 'model context protocol']),
   e('MCP servers', 'Connectors', ['connect', 'notion', 'linear', 'gmail', 'email', 'oauth']),
   e('Skills', 'Skills', [
     'skill',
@@ -344,103 +355,112 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'brave',
     'browser sign in',
   ]),
-  e('DroidProxy', 'DroidProxy', ['droidproxy', 'proxy', 'localhost:8317']),
-  e('DroidProxy', 'Subscriptions', [
+  e('DroidProxy', 'DroidProxy', [
     'oauth',
-    'subscription',
+    'subscriptions',
     'connect claude',
     'connect codex',
     'connect gemini',
     'kimi',
     'sign in',
   ]),
+  e('DroidProxy', 'Local proxy', ['localhost', '8317', 'port']),
   e('DroidProxy', 'Proxy models in Droid', [
     'apply models',
     'custom models',
     'factory settings',
     'droidproxy models',
   ]),
-  e('Archived chats', 'Archived chats', ['archive', 'archived', 'hidden chats']),
+  e('Archived chats', 'Archived chats', ['hidden chats', 'restore chat', 'delete chat']),
 ];
 
-export interface SettingsSearchHit {
+/** Where a result leads: a page, or one setting on it. */
+export interface SettingsTarget {
   tab: SettingsTab;
-  label: string;
-  score: number;
+  label?: string;
 }
 
-function normalizeQuery(query: string): string {
-  return query.trim().toLowerCase().replace(/\s+/g, ' ');
+export const isSameSetting = (a: SettingsTarget, b: SettingsTarget) =>
+  a.tab === b.tab && a.label === b.label;
+
+interface SettingsMatch {
+  /** The word that was found, when it is not in the name. */
+  via?: string;
 }
 
-function entryHaystack(entry: SettingsSearchEntry): string {
-  return [entry.tab, entry.label, ...(entry.keywords ?? [])].join(' ').toLowerCase();
+export interface SettingsSearchGroup extends SettingsMatch {
+  tab: SettingsTab;
+  settings: (SettingsMatch & { label: string })[];
+  /** What the search opens first when this is the best page. */
+  best: SettingsTarget;
 }
 
-/** True if this tab should stay visible for the current query. */
-export function tabMatchesQuery(tab: SettingsTab, query: string): boolean {
-  const q = normalizeQuery(query);
-  if (!q) return true;
-  if (tab.toLowerCase().includes(q)) return true;
-  return SETTINGS_SEARCH_ENTRIES.some(
-    (entry) => entry.tab === tab && entryHaystack(entry).includes(q),
-  );
-}
+const normalize = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 
-function scoreEntry(entry: SettingsSearchEntry, q: string): number {
-  const label = entry.label.toLowerCase();
-  const tab = entry.tab.toLowerCase();
-  const keywords = entry.keywords ?? [];
-  if (label === q || tab === q) return 100;
-  if (label.startsWith(q) || tab.startsWith(q)) return 80;
-  if (keywords.some((k) => k.toLowerCase() === q)) return 70;
-  if (label.includes(q)) return 60;
-  if (keywords.some((k) => k.toLowerCase().includes(q))) return 50;
-  if (tab.includes(q)) return 40;
-  if (entryHaystack(entry).includes(q)) return 30;
-  return 0;
+/** Every word of the query starts a word of the text. */
+const hasWords = (text: string, words: readonly string[]) =>
+  words.every((word) => ` ${normalize(text)}`.includes(` ${word}`));
+
+function matchEntry(
+  { tab, label, keywords = [] }: SettingsSearchEntry,
+  words: readonly string[],
+): (SettingsMatch & { score: number }) | null {
+  const query = words.join(' ');
+  const name = normalize(label);
+  if (name === query) return { score: 100 };
+  if (name.startsWith(query)) return { score: 80 };
+  const keyword = keywords.find((word) => normalize(word) === query);
+  const isNamed = hasWords(label, words);
+  if (keyword) return isNamed ? { score: 70 } : { score: 70, via: keyword };
+  if (isNamed) return { score: 60 };
+  const near = keywords.find((word) => hasWords(word, words));
+  if (near) return { score: 50, via: near };
+  // Words from both the page and the setting, as in "appearance font".
+  const isAcross = !hasWords(tab, words) && hasWords([tab, label, ...keywords].join(' '), words);
+  return isAcross ? { score: 30 } : null;
 }
 
 export const NO_HIDDEN_TABS: ReadonlySet<SettingsTab> = new Set();
 
-/**
- * Ranked setting hits for the query, leaving out `hiddenTabs`. Empty query → no
- * hits (caller shows normal browsing). Scores prefer label prefix/containment
- * over keyword-only matches.
- */
+/** The pages with something that matches, best first, leaving out `hiddenTabs`. */
 export function searchSettings(
   query: string,
   hiddenTabs: ReadonlySet<SettingsTab> = NO_HIDDEN_TABS,
-  limit = 16,
-): SettingsSearchHit[] {
-  const q = normalizeQuery(query);
-  if (!q) return [];
+): SettingsSearchGroup[] {
+  const words = normalize(query).split(' ').filter(Boolean);
+  if (words.length === 0) return [];
 
-  const hits: SettingsSearchHit[] = [];
+  const pages = new Map<SettingsTab, { group: SettingsSearchGroup; score: number }>();
   for (const entry of SETTINGS_SEARCH_ENTRIES) {
-    if (hiddenTabs.has(entry.tab)) continue;
-    const score = scoreEntry(entry, q);
-    if (score > 0) hits.push({ tab: entry.tab, label: entry.label, score });
+    const { tab, label } = entry;
+    const match = hiddenTabs.has(tab) ? null : matchEntry(entry, words);
+    if (!match) continue;
+    const isPage = label === tab;
+    // Between equals a whole page comes first.
+    const score = match.score + (isPage ? 1 : 0);
+    const page = pages.get(tab) ?? { group: { tab, settings: [], best: { tab } }, score: 0 };
+    pages.set(tab, page);
+    if (isPage) page.group.via = match.via;
+    else page.group.settings.push({ label, via: match.via });
+    if (score > page.score) {
+      page.score = score;
+      page.group.best = isPage ? { tab } : { tab, label };
+    }
   }
-
-  hits.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
-  const seen = new Set<string>();
-  const unique: SettingsSearchHit[] = [];
-  for (const hit of hits) {
-    const key = `${hit.tab}::${hit.label}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(hit);
-    if (unique.length >= limit) break;
-  }
-  return unique;
+  return [...pages.values()].sort((a, b) => b.score - a.score).map(({ group }) => group);
 }
 
-/** Best tab to open for a query, or null when no visible tab matches. */
-export function bestTabForQuery(
-  query: string,
-  hiddenTabs: ReadonlySet<SettingsTab> = NO_HIDDEN_TABS,
-): SettingsTab | null {
-  const hits = searchSettings(query, hiddenTabs, 1);
-  return hits[0]?.tab ?? null;
+/** The text in pieces, with the parts the query found marked. */
+export function splitMatches(text: string, query: string): { text: string; isMatch: boolean }[] {
+  const words = normalize(query).split(' ').filter(Boolean);
+  if (words.length === 0) return [{ text, isMatch: false }];
+  const found = new RegExp(`(?<![\\p{L}\\p{N}])(${words.join('|')})`, 'giu');
+  return text
+    .split(found)
+    .map((piece, index) => ({ text: piece, isMatch: index % 2 === 1 }))
+    .filter((piece) => piece.text);
 }
