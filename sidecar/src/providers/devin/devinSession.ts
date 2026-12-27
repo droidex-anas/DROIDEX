@@ -1,13 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type {
   InitializeResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
+import { z } from 'zod';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
-import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { errMsg } from '../../errors.js';
-import { PROJECT_GUIDES } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
 import { asksFirst, type ProviderChildSession, type ProviderProcess } from '../session.js';
 import { SessionAutonomy } from '../sessionAutonomy.js';
@@ -21,6 +21,7 @@ import {
   type AcpSessionConfig,
   type AcpSessionInput,
 } from '../acp/acpSession.js';
+import { devinMcpOff } from './devinMcpOff.js';
 import { authenticateDevin } from './devinCredentials.js';
 import { devinPermission } from './devinPermissions.js';
 import { devinChildId, DevinSubagents } from './devinSubagents.js';
@@ -58,6 +59,8 @@ const DEVIN_SESSION_CONFIG: AcpSessionConfig = {
   },
 };
 
+const devinCompactionSchema = z.object({ sessionId: z.string(), status: z.string() });
+
 export function createDevinClient(
   executable: string,
   cwd: string,
@@ -65,12 +68,14 @@ export function createDevinClient(
   handlers: Pick<AcpClientHandlers, 'update' | 'permission'>,
   extraEnv?: Readonly<Record<string, string>>,
 ): AcpClient {
+  const env = childEnv();
+  const mcpOff = devinMcpOff(env);
   return new AcpClient({
     label: 'Devin',
     cwd,
     command: executable,
-    args: ['acp'],
-    env: extraEnv ? { ...childEnv(), ...extraEnv } : childEnv(),
+    args: [...mcpOff.args, 'acp'],
+    env: { ...env, ...extraEnv, ...mcpOff.env },
     clientCapabilities: {
       terminal: true,
       _meta: { 'cognition.ai/messageGrouping': true, 'cognition.ai/subagentSupport': true },
@@ -79,6 +84,18 @@ export function createDevinClient(
     permission: handlers.permission,
     configureApp: (app) => {
       app
+        // Devin reports a compaction its own way, often after the turn has ended.
+        .onNotification(
+          '_cognition.ai/compaction',
+          (params) => devinCompactionSchema.parse(params),
+          ({ params: { sessionId, status } }) => {
+            if (status !== 'completed') return;
+            handlers.update({
+              sessionId,
+              update: { sessionUpdate: 'compaction_update', compactionId: randomUUID(), status },
+            });
+          },
+        )
         .onRequest('terminal/create', ({ params }) => terminals.create(params))
         .onRequest('terminal/output', ({ params }) => terminals.output(params))
         .onRequest('terminal/wait_for_exit', ({ params }) => terminals.waitForExit(params))
@@ -96,18 +113,8 @@ export class DevinSession extends AcpSession {
 
   constructor(executable: string, input: AcpSessionInput, persistOnCreate = false) {
     const { cwd } = input;
-    // Devin tells its model a server's name, but not what the server is for.
-    const described = (input.ownedMcpServerNames ?? []).flatMap((name) => {
-      const description = MCP_SERVER_DESCRIPTIONS.get(name);
-      return description ? [{ name, description }] : [];
-    });
-    const guidance =
-      [input.systemPromptAppend?.trim(), described.length ? toolGuidance(described) : '']
-        .filter(Boolean)
-        .join('\n\n') || undefined;
     let terminals: DevinTerminals | undefined;
-    const projectGuidance = input.projectRole && PROJECT_GUIDES[input.projectRole];
-    super({ ...DEVIN_SESSION_CONFIG, guidance, projectGuidance }, input, (handlers) => {
+    super(DEVIN_SESSION_CONFIG, input, (handlers) => {
       terminals = new DevinTerminals(
         cwd,
         handlers.isActiveSession,

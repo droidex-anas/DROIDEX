@@ -23,6 +23,7 @@ Lines are rare. These are the only places one belongs:
 - Agent-to-agent reports and instruction messages in project chats keep their hairline: it marks who is speaking.
 - A completed turn's "Worked for" fold sits on a `divider` hairline, which marks where the agent's work ends and its answer begins. A running turn's fold has none.
 - A transcript marker sits between two `divider` hairlines: where the context was compacted, where a fork's inherited history ends, and `New` in `caption` and `text-muted` above the first reply that arrived since the chat was last read. `New` shows when a chat with unread replies opens, stays put while it is open, and goes once the reader leaves the chat or writes in it.
+- In the bot's panel a hairline joins the steps of a job or a suggestion, and runs from a job's mark to the picture of what it made.
 - A dashed drop-target outline is an interaction cue, only while dragging.
 - A colour swatch keeps a hairline edge, because an arbitrary user colour must read on any surface.
 - Diff lines, gutter markers and the split between a diff's old and new sides encode data.

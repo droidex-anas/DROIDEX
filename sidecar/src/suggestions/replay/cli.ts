@@ -84,8 +84,8 @@ async function openProvider(kind: AnsweringProvider): Promise<Required<Pick<Prov
 }
 
 function printGuesses(guesses: readonly BotReplyGuess[]): void {
-  for (const { name, guess, isRight } of guesses)
-    console.log(`${isRight ? 'right' : 'WRONG'}  ${name}: ${guess ?? 'no guess'}`);
+  for (const { name, guesses: found, isRight } of guesses)
+    console.log(`${isRight ? 'right' : 'WRONG'}  ${name}: ${found.join(' | ') || 'no guess'}`);
   const right = (among: readonly BotReplyGuess[]) =>
     of(among.filter(({ isRight }) => isRight).length, among.length);
   const tokens = guesses.reduce((total, guess) => total + guess.tokens, 0);

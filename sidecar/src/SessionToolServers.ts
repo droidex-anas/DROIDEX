@@ -2,8 +2,6 @@ import type { McpServerConfig } from '@factory/droid-sdk';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import {
   BOT_AGENT_ID,
-  OUTSIDE_CHATS_SERVER,
-  OUTSIDE_SECRETS_SERVER,
   type BotToolRole,
   type ProviderKind,
   type ServerEvent,
@@ -25,6 +23,7 @@ import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import type { ComputerUse } from './computerUse/ComputerUse.js';
 import type { LibraryService } from './library/LibraryService.js';
+import { isChatServer } from './McpOverview.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import type {
   ProjectMcpServerResource,
@@ -87,9 +86,6 @@ export interface SessionToolServersDependencies {
   summary: (id: string) => SessionSummary | undefined;
 }
 
-const OUTSIDE_SERVER_NAMES = new Set(
-  [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName),
-);
 const ignoreError = (): undefined => undefined;
 
 /** Which of DROIDEX's own tools, and of the user's, each session is started with. */
@@ -373,7 +369,7 @@ export class SessionToolServers {
       .loadConfiguredMcpServers(
         workspace !== undefined && workspace.length > 0 ? workspace : undefined,
       )
-      .filter((server) => !OUTSIDE_SERVER_NAMES.has(normalizeMcpServerName(server.name)));
+      .filter(isChatServer);
   }
 
   private async startListeners(

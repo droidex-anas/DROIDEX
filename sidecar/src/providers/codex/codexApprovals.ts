@@ -294,10 +294,10 @@ export function answerWhileWorking(answers: QuestionAnswer[]): string {
     .join('\n\n');
 }
 
-// One session's prompt channel: the approval and question requests Codex sends,
-// and the cards they are waiting on. A turn that ends first has to take its own
-// off the screen, since settling only Codex's side would leave the prompt and
-// its waiter behind, under the next turn.
+// One session's prompt channel: the approval, question and tool requests Codex
+// sends, and the cards they are waiting on. A turn that ends first has to take
+// its own off the screen, since settling only Codex's side would leave the
+// prompt and its waiter behind, under the next turn.
 export class OpenPrompts {
   private readonly pending = new Map<
     JsonRpcId,
@@ -389,7 +389,9 @@ export class OpenPrompts {
   }
 
   cancel(): void {
-    if (this.pending.size) this.interactions.cancelPending();
+    if (!this.pending.size) return;
+    this.interactions.cancelPending();
+    for (const { controller } of [...this.pending.values()]) controller.abort();
   }
 
   // An agent works on its own thread and can outlive the turn that started it,

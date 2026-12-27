@@ -248,8 +248,8 @@ export interface AppState {
   /** The best of every repository, for Bot's panel. */
   botTasks: readonly BotSuggestedTask[];
   hiddenTasks: HiddenTask[];
-  // The next prompt guessed for a chat, by app session id.
-  promptPredictions: Partial<Record<string, string>>;
+  /** The next prompt guessed for a chat, by app session id. In Bot's chat several, best first. */
+  promptPredictions: Partial<Record<string, readonly string[]>>;
   pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
@@ -1482,7 +1482,10 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
       return {
         ...state,
         promptPredictions: action.prediction
-          ? { ...state.promptPredictions, [action.appSessionId]: action.prediction }
+          ? {
+              ...state.promptPredictions,
+              [action.appSessionId]: [action.prediction, ...(action.others ?? [])],
+            }
           : withoutKey(state.promptPredictions, action.appSessionId),
       };
 

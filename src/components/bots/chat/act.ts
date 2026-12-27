@@ -1,7 +1,7 @@
 // Running what you pressed. A command can be refused, or never be answered;
 // either way the reason comes back as words to show.
 
-import type { BotDecisionChoice, BotDecisionView } from '@droidex/protocol';
+import type { BotDecisionChoice, BotDecisionView, BotSuggestedTask } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
 import {
   BotClientError,
@@ -95,4 +95,9 @@ export async function settle(
     else dropSettled(id);
   }
   return done !== null;
+}
+
+/** Gives Bot a task it was suggested, and says whether it went. Bot reads the brief too, so the chat shows only what you asked. */
+export async function handOver({ workspace, key, title }: BotSuggestedTask): Promise<boolean> {
+  return (await attempt(bot.sendHomeMessage(`Do this: ${title}`, { workspace, key }))) !== null;
 }

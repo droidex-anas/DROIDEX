@@ -23,7 +23,7 @@ export const AUTONOMY_DESCRIPTIONS: Record<Autonomy, string> = {
   low: 'Auto-approve edits, ask before other actions.',
   medium: 'Supported providers approve routine actions; others still ask.',
   high: 'Allow commands and edits without prompts.',
-  bypass: 'Skip all permission checks and safety prompts.',
+  bypass: 'Skip what the harness allows; some actions still ask.',
 };
 
 // What the chosen mode means on the chat's own harness, where the harness
@@ -52,7 +52,7 @@ const AUTONOMY_CONSEQUENCES: Partial<Record<ProviderKind, Partial<Record<Autonom
   },
   droid: {
     high: "Droid's safety checks can still ask.",
-    bypass: "Skips Droid's permission and safety checks; plans and missions still ask.",
+    bypass: "Skips Droid's permission and safety checks; plans still ask.",
   },
 };
 

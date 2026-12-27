@@ -17,7 +17,7 @@ export function MadeFile({ made }: { made: Extract<BotFileRef, { kind: 'library'
       className="block w-56 max-w-full overflow-hidden rounded-lg bg-surface text-left shadow-sm transition-shadow duration-quick ease-out hover:shadow-md"
     >
       <span className="block truncate px-3 pt-2.5 text-label text-primary">{artifact.title}</span>
-      <span className="block h-20">
+      <span className="relative block h-20">
         <ArtifactThumbnailStage
           artifact={artifact}
           objectUrl={objectUrl(artifact.id, { version: made.version })}

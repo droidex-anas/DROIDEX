@@ -1,5 +1,6 @@
 import type { FactorySession } from './DroidRuntime.js';
 import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
+import { connectorInteractions } from './connectors/chatConnectors.js';
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import type { PersistedChildSession } from './history.js';
 import type { ServerEvent } from '@droidex/protocol';
@@ -274,7 +275,10 @@ export async function installChildRuntime(input: {
     if (!isCurrentAttempt()) return;
     const ref = { id: identity.parentAppSessionId };
     const load = host.d.runtime.loadSession(providerSessionId, {
-      ...droidInteractionHandlers(ref, host.d.interactions.interactionsFor(ref)),
+      ...droidInteractionHandlers(
+        ref,
+        connectorInteractions(host.d.interactions.interactionsFor(ref), parent.lease.connectors),
+      ),
       cwd: parent.lease.summary.cwd,
       extraEnv: parent.lease.extraEnv,
       ...(parent.lease.summary.droidProfile

@@ -1,33 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  bestTabForQuery,
-  searchSettings,
-  tabMatchesQuery,
-  type SettingsTab,
-} from './settingsSearch';
+import { searchSettings, splitMatches, type SettingsTab } from './settingsSearch';
 
-test('tabMatchesQuery keeps tabs whose content keywords match', () => {
-  assert.equal(tabMatchesQuery('Notifications', ''), true);
-  assert.equal(tabMatchesQuery('Notifications', 'play sound'), true);
-  assert.equal(tabMatchesQuery('Notifications', 'banner'), true);
-  assert.equal(tabMatchesQuery('Appearance', 'play sound'), false);
-  assert.equal(tabMatchesQuery('Appearance', 'theme'), true);
-  assert.equal(tabMatchesQuery('General', 'general'), true);
-  assert.equal(tabMatchesQuery('General', 'compaction'), true);
-  assert.equal(tabMatchesQuery('Setup & updates', 'onboarding'), true);
-  assert.equal(tabMatchesQuery('Configuration', 'autonomy'), true);
-  assert.equal(tabMatchesQuery('Worktrees', 'git worktree'), true);
-  assert.equal(tabMatchesQuery('Privacy & diagnostics', 'sentry'), true);
-  assert.equal(tabMatchesQuery('Keyboard shortcuts', 'hotkeys'), true);
-  assert.equal(tabMatchesQuery('MCP servers', 'mcp'), true);
-});
+const bestTabForQuery = (query: string, hidden?: ReadonlySet<SettingsTab>) =>
+  searchSettings(query, hidden)[0]?.tab ?? null;
 
 test('settings search ranks controls under their shipped tabs and jumps to the right screen', () => {
-  const hits = searchSettings('play sound');
-  assert.ok(hits.length > 0);
-  assert.equal(hits[0].tab, 'Notifications');
-  assert.match(hits[0].label.toLowerCase(), /sound/);
+  assert.deepEqual(searchSettings('play sound')[0]?.best, {
+    tab: 'Notifications',
+    label: 'Play notification sound',
+  });
+  assert.deepEqual(searchSettings('mcp')[0]?.best, { tab: 'MCP servers' });
   assert.equal(searchSettings('translucent')[0]?.tab, 'Appearance');
   assert.equal(searchSettings('image paste')[0]?.tab, 'General');
   assert.equal(searchSettings('cli status')[0]?.tab, 'Setup & updates');
@@ -45,6 +28,9 @@ test('settings search ranks controls under their shipped tabs and jumps to the r
   assert.equal(bestTabForQuery('mcp'), 'MCP servers');
   assert.equal(bestTabForQuery('connect devin'), 'Setup & updates');
   assert.equal(bestTabForQuery('connect opencode'), 'Setup & updates');
+  assert.equal(bestTabForQuery('general'), 'General');
+  assert.equal(bestTabForQuery('banner'), 'Notifications');
+  assert.equal(bestTabForQuery('git worktree'), 'Worktrees');
   assert.equal(bestTabForQuery('zzzz-no-match'), null);
   assert.equal(bestTabForQuery(''), null);
 });
@@ -56,7 +42,7 @@ test('settings search ranks only the tabs that are shown', () => {
 
   assert.equal(bestTabForQuery('tokens'), 'Passwords & keys');
   assert.deepEqual(
-    searchSettings('tokens', remoteHidden).map((hit) => hit.tab),
+    searchSettings('tokens', remoteHidden).map(({ tab }) => tab),
     ['General'],
   );
   assert.equal(bestTabForQuery('tokens', remoteHidden), 'General');
@@ -64,4 +50,17 @@ test('settings search ranks only the tabs that are shown', () => {
   assert.equal(bestTabForQuery('keychain'), 'Passwords & keys');
   assert.deepEqual(searchSettings('keychain', remoteHidden), []);
   assert.equal(bestTabForQuery('keychain', remoteHidden), null);
+});
+
+test('a result says which word was found when its name does not have it', () => {
+  assert.deepEqual(searchSettings('notion')[0], {
+    tab: 'MCP servers',
+    settings: [{ label: 'Connectors', via: 'notion' }],
+    best: { tab: 'MCP servers', label: 'Connectors' },
+  });
+  assert.deepEqual(splitMatches('Passwords & keys', 'key'), [
+    { text: 'Passwords & ', isMatch: false },
+    { text: 'key', isMatch: true },
+    { text: 's', isMatch: false },
+  ]);
 });

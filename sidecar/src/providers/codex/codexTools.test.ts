@@ -163,6 +163,10 @@ test('a new Codex thread declares its tools and a resumed thread keeps its store
         name: 'droidex-sessions',
         tools: [tool('session_list', 'List chats.', {}, () => '[]')],
       }),
+      createSdkMcpServer({
+        name: 'droidex-project',
+        tools: [tool('list_agents', 'List workers.', {}, () => 'No workers.')],
+      }),
       createCanvasMcpServer(
         () => Promise.reject(new Error('Canvas storage unavailable')),
         new CanvasTurns(new CanvasScopes(), () => null),
@@ -186,14 +190,14 @@ test('a new Codex thread declares its tools and a resumed thread keeps its store
     })),
     [
       { name: 'droidex_sessions', deferred: true },
+      { name: 'droidex_project', deferred: false },
       { name: 'droidex_canvas', deferred: true },
     ],
   );
   assert.equal(fresh.canvasTools, 'v2');
-  // The folder's own developer instructions stay, ahead of the note naming the tools.
+  // The folder's own developer instructions stay, ahead of what DROIDEX adds.
   const instructions = (start?.params as { developerInstructions: string }).developerInstructions;
   assert.ok(instructions.startsWith('Workspace guidance.\n\n'));
-  assert.match(instructions, /droidex_sessions/);
   const resumed = new CodexSession(input);
   await resumed.open('thread-one');
   const resume = sent.find((entry) => entry.method === 'thread/resume');
@@ -278,6 +282,50 @@ test('turn settlement cancels a dynamic-tool approval and refuses a late allow',
   assert.equal(cancellations, 1);
   assert.equal(calls(), 0);
   assert.equal((await bridge.call(14, send)).success, false);
+});
+
+test('a tool that is running hears that its turn was stopped', async () => {
+  const interactions = {
+    requestApproval: async (): Promise<PermissionOutcome> => 'proceed_once',
+    requestQuestion: async () => ({ cancelled: true, answers: [] }),
+    isActive: () => true,
+    cancelPending: () => {},
+  };
+  const prompts = new OpenPrompts('chat-one', interactions);
+  let started: () => void = () => undefined;
+  const running = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const server = createSdkMcpServer({ name: 'droidex-my-pages', tools: [] });
+  server.tools.push({
+    name: 'list_pages',
+    description: '',
+    inputSchema: {},
+    handler: (_: unknown, signal?: AbortSignal) =>
+      new Promise<string>((resolve) => {
+        signal?.addEventListener('abort', () => {
+          resolve('stopped');
+        });
+        started();
+      }),
+  });
+  const bridge = new CodexToolBridge([server], {
+    appSessionId: 'chat-one',
+    interactions,
+    threadId: () => 'thread-one',
+    turnId: () => 'turn-one',
+    isLive: () => true,
+    prompts,
+  });
+  const call = bridge.call(1, {
+    ...send,
+    namespace: 'droidex_my_pages',
+    tool: 'list_pages',
+    arguments: {},
+  });
+  await running;
+  prompts.cancelThread('thread-one');
+  assert.deepEqual((await call).contentItems, [{ type: 'inputText', text: 'stopped' }]);
 });
 
 test('a tool is refused after a pending approval when the chat closes, and before approval after', async () => {

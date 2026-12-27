@@ -435,6 +435,7 @@ async function openSuggestions(home: string, index: string, chats: SessionSummar
     isOwnChat: () => true,
     pullRequests: () => [],
     liveSessionFile: () => undefined,
+    changed: () => undefined,
   });
   return {
     tasks,

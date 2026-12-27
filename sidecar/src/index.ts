@@ -16,7 +16,7 @@ import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
 import { createProjectCommandHandler } from './projects/bridge.js';
 import type { ProjectRuntime } from './projects/ProjectRuntime.js';
 import type { ProjectService } from './projects/ProjectService.js';
-import { configureAutomationSessionLookup } from './automations/automationSessionLookup.js';
+import { configureAutomationLookup } from './automations/automationSessionLookup.js';
 import type { AutomationManager } from './automations/AutomationManager.js';
 import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
@@ -618,11 +618,16 @@ function loadAutomationManager(): Promise<AutomationManager> {
   return automationReady;
 }
 
-configureAutomationSessionLookup(async (appSessionId) => {
+async function loadedAutomations(): Promise<AutomationManager | null> {
   const running = automationManager ?? (automationReady ? await automationReady : null);
-  if (!running) return false;
-  await running.waitUntilReady();
-  return running.isRunSession(appSessionId);
+  await running?.waitUntilReady();
+  return running;
+}
+
+configureAutomationLookup({
+  isRunSession: async (appSessionId) =>
+    (await loadedAutomations())?.isRunSession(appSessionId) ?? false,
+  all: async () => (await (await loadedAutomations())?.snapshot())?.automations ?? [],
 });
 if (existsSync(join(droidexUserDataDir(), 'automations.json'))) {
   void loadAutomationManager().catch(() => undefined);
