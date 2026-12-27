@@ -215,7 +215,8 @@ Each delta is EdDSA-signed with the same Sparkle key as the ZIP, and Sparkle
 checks the before and after bundle hashes when it applies one. A user further
 behind, or whose installed bundle was modified, falls back to the full ZIP.
 `generate_appcast` drops a delta that is not meaningfully smaller than the ZIP,
-so a release can have fewer than three. The deltas need no extra secret or
+so a release can have fewer than three. A release that changes Electron has none:
+comparing two builds of its framework takes too long. The deltas need no extra secret or
 hosting: they sit in the same release as the ZIP they replace.
 
 Do not upload blockmaps, `latest-mac.yml`, app directories, source maps,

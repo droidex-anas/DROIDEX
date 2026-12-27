@@ -235,7 +235,7 @@ export function createLibraryMcpServer(
   const artifactReadTool = {
     name: 'artifact_read',
     description:
-      'Read an artifact from the DROIDEX Library. Returns text (optionally sliced by line numbers) for text/doc/table artifacts, or the local file path for images and binaries.',
+      'Read an artifact from the DROIDEX Library. Returns text (optionally sliced by line numbers) for text/doc/table artifacts, or the local file path for images and binaries. For a design, objectPath is the folder of its saved source files, to read and never to edit there.',
     inputSchema: artifactReadShape,
     handler: (raw: unknown) => {
       const args = artifactReadSchema.parse(raw);

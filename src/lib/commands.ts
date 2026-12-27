@@ -17,6 +17,8 @@ import type {
   ProviderKind,
   ProviderMention,
   ResponseFormat,
+  ServerEvent,
+  SessionSummary,
   ChatOrganizationChange,
   ComputerUseApp,
   ComputerUseLevel,
@@ -280,48 +282,87 @@ export const renameSession = (appSessionId: string, title: string) => {
   bridge.send({ type: 'session.rename', appSessionId, title });
 };
 
-// Full chat transcript rendered as Markdown by the sidecar, which reads the
-// stored session file from disk — so the export is complete even for a chat
-// that was never opened in this app run.
-export const exportSessionMarkdown = (appSessionId: string, title: string): Promise<string> => {
-  const requestId = newClientRef();
+/** Sends a command and resolves with the event that answers this very request. */
+function ask<Reply extends ServerEvent['type']>(
+  command: Extract<ClientCommand, { requestId: string }>,
+  reply: Reply,
+  failure: { timedOut: string; offline: string },
+): Promise<Extract<ServerEvent, { type: Reply }>> {
+  type Answer = Extract<ServerEvent, { type: Reply }>;
+  const isAnswer = (event: ServerEvent): event is Answer =>
+    event.type === reply && 'requestId' in event && event.requestId === command.requestId;
   return new Promise((resolve, reject) => {
-    const timeout = globalThis.setTimeout(() => {
+    const settle = (act: () => void) => {
+      globalThis.clearTimeout(timeout);
       unsubscribe();
-      reject(new Error('Timed out while exporting the chat.'));
+      act();
+    };
+    const timeout = globalThis.setTimeout(() => {
+      settle(() => {
+        reject(new Error(failure.timedOut));
+      });
     }, 10_000);
     const unsubscribe = bridge.subscribe((event) => {
       // A sidecar older than this renderer answers unknown commands with
-      // bridge.unsupported_command instead of the awaited reply; fail the
-      // export immediately rather than waiting out the timeout. Only the
-      // event echoing this request's id is ours — a foreign unsupported
-      // command failing concurrently must not reject this export.
+      // bridge.unsupported_command instead of the awaited reply; fail
+      // immediately rather than waiting out the timeout. Only the event
+      // echoing this request's id is ours.
       if (
         event.type === 'error' &&
         event.code === 'bridge.unsupported_command' &&
-        event.requestId === requestId
+        event.requestId === command.requestId
       ) {
-        globalThis.clearTimeout(timeout);
-        unsubscribe();
-        // The code rides along so the caller can skip its own toast: the
-        // global bridge subscriber already surfaced the skew error.
-        reject(Object.assign(new Error(event.message), { code: event.code }));
-        return;
+        settle(() => {
+          // The code rides along so the caller can skip its own toast: the
+          // global bridge subscriber already surfaced the skew error.
+          reject(Object.assign(new Error(event.message), { code: event.code }));
+        });
+      } else if (isAnswer(event)) {
+        settle(() => {
+          resolve(event);
+        });
       }
-      if (event.type !== 'session.markdownExported' || event.requestId !== requestId) return;
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      if (event.ok) resolve(event.markdown);
-      else reject(new Error(event.message));
     });
-    if (
-      !bridge.sendIfConnected({ type: 'session.exportMarkdown', appSessionId, requestId, title })
-    ) {
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      reject(new Error('Reconnect to DROIDEX before exporting a chat.'));
+    if (!bridge.sendIfConnected(command)) {
+      settle(() => {
+        reject(new Error(failure.offline));
+      });
     }
   });
+}
+
+// Full chat transcript rendered as Markdown by the sidecar, which reads the
+// stored session file from disk — so the export is complete even for a chat
+// that was never opened in this app run.
+export const exportSessionMarkdown = async (
+  appSessionId: string,
+  title: string,
+): Promise<string> => {
+  const answer = await ask(
+    { type: 'session.exportMarkdown', appSessionId, requestId: newClientRef(), title },
+    'session.markdownExported',
+    {
+      timedOut: 'Timed out while exporting the chat.',
+      offline: 'Reconnect to DROIDEX before exporting a chat.',
+    },
+  );
+  if (!answer.ok) throw new Error(answer.message);
+  return answer.markdown;
+};
+
+/** The latest of these chats, even one whose folder is not open here; null when none is left. */
+export const findSession = async (
+  appSessionIds: readonly string[],
+): Promise<SessionSummary | null> => {
+  const { session } = await ask(
+    { type: 'session.find', requestId: newClientRef(), appSessionIds: [...appSessionIds] },
+    'session.found',
+    {
+      timedOut: 'Timed out while looking for the chat.',
+      offline: 'Reconnect to DROIDEX to open this chat.',
+    },
+  );
+  return session;
 };
 
 export const listSessions = (options?: CommandInput<'sessions.list'>) => {
