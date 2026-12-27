@@ -35,7 +35,7 @@ export function nothingToThinkWithLine(statuses: AgentStatuses): string {
     : 'I can think with Codex, Claude Code or Droid. Sign in to one when you can.';
 }
 
-const COUNT = ['Three', 'Four', 'Five'];
+const COUNT = ['Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
 
 /** What the bot says once they are all standing there. */
 export function teamLine(team: ProviderKind[], statuses: AgentStatuses): string {

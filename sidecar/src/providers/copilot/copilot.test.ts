@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { HARNESSES } from '@droidex/protocol';
 import {
@@ -7,8 +9,11 @@ import {
   harnessInput,
   type FakeHarness,
 } from '../../testing/acpHarnessFixture.js';
+import { objectValue } from '../../values.js';
 import { AcpHarnessProvider } from '../acp/AcpHarnessProvider.js';
+import { botToolSet } from '../../bot/botMcpServer.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
+import { copilotApprovals } from './copilotApprovals.js';
 
 const MODE = 'https://agentclientprotocol.com/protocol/session-modes#';
 const select = (id: string, category: string, values: string[]) => ({
@@ -29,7 +34,13 @@ const recorded: FakeHarness = {
 
 async function copilot(t: TestContext, profile: FakeHarness = {}) {
   const fake = await fakeHarness(t, HARNESSES.copilot, { ...recorded, ...profile });
-  const provider = new AcpHarnessProvider('copilot', HARNESSES.copilot);
+  const { DROIDEX_USER_DATA_DIR } = process.env;
+  process.env.DROIDEX_USER_DATA_DIR = join(fake.cwd, 'data');
+  t.after(() => {
+    if (DROIDEX_USER_DATA_DIR === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = DROIDEX_USER_DATA_DIR;
+  });
+  const provider = new AcpHarnessProvider('copilot', HARNESSES.copilot, copilotApprovals);
   const asked: ProviderApprovalRequest[] = [];
   const input = {
     ...harnessInput(fake.cwd, {
@@ -92,4 +103,38 @@ test('a Copilot CLI from before its approvals could be kept on is refused', asyn
   const status = await provider.probe(AbortSignal.timeout(10_000));
   assert.equal(status.readiness, 'unsupported');
   assert.match(String(status.message), /needs GitHub Copilot CLI 1\.0\.81 or newer/);
+});
+
+test('Copilot asks about every step of a worker, and names the tool in the title', async (t) => {
+  const { cwd, provider, input, sent, asked } = await copilot(t, {
+    version: '1.0.119',
+    says: () => [
+      {
+        asks: true,
+        title: 'bash: DROIDEX decides',
+        kind: 'execute',
+        rawInput: { command: 'git push' },
+      },
+      { asks: true, title: 'sql: DROIDEX decides', kind: 'other', rawInput: { query: 'todos' } },
+    ],
+  });
+  const session = await provider.create({ ...input, projectRole: 'worker' });
+  t.after(() => session.close());
+  await collect(session.stream('say'));
+  const plugin = ['--plugin-dir', join(cwd, 'data', 'copilot-approvals')];
+  assert.deepEqual(await sent('argv'), [['--acp', '--stdio', ...plugin]]);
+  assert.deepEqual(
+    asked.map(({ request }) => objectValue(request.raw)?.rawInput),
+    [{ command: 'git push' }],
+  );
+});
+
+test('Bot does not open Copilot in a folder whose own hooks it would run', async (t) => {
+  const { cwd, provider, input } = await copilot(t, { version: '1.0.119' });
+  const bot = { ...input, botTools: botToolSet('writer') };
+  await mkdir(join(cwd, '.claude'));
+  await writeFile(join(cwd, '.claude', 'settings.json'), '{"permissions":{}}');
+  await (await provider.create(bot)).close();
+  await mkdir(join(cwd, '.github', 'hooks'), { recursive: true });
+  await assert.rejects(provider.create(bot), /\.github\/hooks/);
 });

@@ -12,8 +12,11 @@ import {
   harnessInput,
   type FakeHarness,
 } from '../../testing/acpHarnessFixture.js';
+import { botToolSet } from '../../bot/botMcpServer.js';
+import { classifyApproval } from '../../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
 import type { ProviderOpenInput } from '../session.js';
+import type { HarnessApprovals } from './acpHarness.js';
 import { AcpHarnessProvider } from './AcpHarnessProvider.js';
 
 const runtime: AcpRuntime = {
@@ -64,14 +67,14 @@ const ALLOW_ALL = {
   values: ['on', 'off'],
 };
 
-async function setup(t: TestContext, profile: FakeHarness = {}) {
+async function setup(t: TestContext, profile: FakeHarness = {}, approvals?: HarnessApprovals) {
   const fake = await fakeHarness(t, definition, {
     options: [MODEL, MODE, ALLOW_ALL],
     ...profile,
   });
   const asked: ProviderApprovalRequest[] = [];
   let answer: PermissionOutcome = 'proceed_once';
-  const provider = new AcpHarnessProvider('opencode', definition);
+  const provider = new AcpHarnessProvider('opencode', definition, approvals);
   const input = (extra: Partial<ProviderOpenInput> = {}) => ({
     ...harnessInput(fake.cwd, {
       requestApproval: (request) => {
@@ -217,6 +220,86 @@ test('a harness’s own request to leave planning is the same choice', async (t)
   assert.equal(asked[0]?.confirmationType, 'exit_spec_mode');
   assert.equal(asked[0]?.request.plan, '1. Do it');
   assert.deepEqual(await sent('answer'), [{ outcome: 'approved' }, { outcome: 'cancelled' }]);
+});
+
+const asksForAll: HarnessApprovals = {
+  start: () => Promise.resolve({}),
+  read: (request) => ({ request }),
+  innerTools: new Set(['todo']),
+};
+
+test('a role settles the steps it can, and the gates can read every other one', async (t) => {
+  const says = () =>
+    [
+      { title: 'Read a.txt', kind: 'read', rawInput: { path: 'a.txt' } },
+      { title: 'Look', kind: 'fetch', rawInput: { url: 'https://example.com' } },
+      { title: 'Say hi', kind: 'execute', rawInput: { command: 'echo hi' } },
+      { title: 'List', kind: 'execute', rawInput: { command: 'ls src' } },
+      { title: 'Patch', kind: 'edit', rawInput: '*** Begin Patch\n*** Delete File: /etc/a\n' },
+      { name: 'todo', rawInput: {} },
+      { name: 'use_tool', rawInput: { tool_name: 'hub__publish', tool_input: { id: 1 } } },
+      { name: 'use_tool', title: 'search', rawInput: {} },
+    ].flatMap((call, index) => [
+      { toolCallId: String(index), title: 'Call', ...call },
+      { toolCallId: String(index), asks: true as const },
+    ]);
+  const steps = async (role: Partial<ProviderOpenInput>) => {
+    const { open, sent, asked } = await setup(t, { says }, asksForAll);
+    await collect((await open({ autonomy: 'off', ...role })).stream('say'));
+    const answers = await sent('answer');
+    return {
+      ran: answers.map((answer) => /allow/.test(JSON.stringify(answer))),
+      gates: asked.map(({ request, confirmationType }) => {
+        const gate = classifyApproval({ request, confirmationType }, { worktree: '/work' });
+        return typeof gate === 'string' ? gate : gate.kind;
+      }),
+    };
+  };
+  const lead = await steps({ projectRole: 'lead' });
+  const rescue = await steps({ projectRole: 'rescue' });
+  const reader = await steps({ botTools: botToolSet('reader') });
+  const worker = await steps({ projectRole: 'worker' });
+  const writer = await steps({ botTools: botToolSet('writer') });
+  const [no, yes] = [false, true];
+  assert.deepEqual(lead, { ran: [no, no, no, no, no, no, no, no], gates: [] });
+  assert.deepEqual(rescue, { ran: [yes, no, no, yes, no, yes, no, no], gates: [] });
+  assert.deepEqual(reader, { ran: [yes, yes, no, yes, no, yes, no, no], gates: [] });
+  const judged = ['none', 'none', 'delete', 'send-outside', 'unreadable'];
+  assert.deepEqual(worker.gates, ['none', 'none', ...judged]);
+  assert.deepEqual(writer.gates, judged);
+});
+
+test('a worker goes on after a refusal, and stops once a step ran without asking', async (t) => {
+  const { open, sent, answerWith } = await setup(
+    t,
+    {
+      repeatsRefused: true,
+      says: () => [
+        { title: 'Push', kind: 'execute', rawInput: { command: 'git push' } },
+        { asks: true },
+        { status: 'failed' },
+      ],
+    },
+    asksForAll,
+  );
+  answerWith('cancel');
+  await collect((await open({ projectRole: 'worker' })).stream('say'));
+  const [, ...followUps] = await sent('session/prompt');
+  assert.match(JSON.stringify(followUps[0]?.prompt), /not allowed and did not run/);
+  assert.equal(followUps.length, 3, 'an agent that only repeats the step is left to stop');
+
+  const silent = await setup(
+    t,
+    {
+      says: () => [
+        { title: 'Push', kind: 'execute', rawInput: { command: 'git push' } },
+        { status: 'completed' },
+      ],
+    },
+    asksForAll,
+  );
+  const events = await collect((await silent.open({ projectRole: 'worker' })).stream('say'));
+  assert.match(JSON.stringify(events), /ran a step without asking, so DROIDEX stopped this turn/);
 });
 
 test('a call announced before its kind is known takes the name of the kind it turns out to be', async (t) => {

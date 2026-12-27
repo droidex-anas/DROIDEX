@@ -20,7 +20,9 @@ icon, its skills and MCP servers, and a test. Nothing else changes.
    missing one is a type error, and each field says what it means.
 3. **Say no where the harness cannot do something.** `null` or `false` hides it
    everywhere. Start with `bot`, `projects`, `library` and `sessionImport` as
-   `null`, and turn each on once you have seen it work with the real CLI.
+   `null`, and turn each on once you have seen it work with the real CLI. `bot` also
+   needs a place in the welcome, in
+   [`crewSpots.ts`](../src/components/bots/welcome/crewSpots.ts).
 4. **Add the icon.** `mark` is a key of `MARK_PATHS` in
    [`ModelIcon.tsx`](../src/components/ModelIcon.tsx). A mark that is not there
    is a type error.
@@ -60,9 +62,15 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 
 Every approval goes through DROIDEX, so never pass a flag that approves by
 itself. DROIDEX also never answers "always allow": it remembers that choice
-itself, and the CLI keeps asking. A CLI that takes approvals from another app's
-settings needs a `HarnessApprovals`, as in
-[`grokApprovals.ts`](../sidecar/src/providers/grok/grokApprovals.ts).
+itself, and the CLI keeps asking.
+
+Bot and Project work need a `HarnessApprovals`, named in `APPROVALS` in
+[`harnessProviders.ts`](../sidecar/src/providers/harnessProviders.ts). Its `start`
+makes the CLI ask before every step that acts, whatever the user or the folder allows,
+most often with a hook in a folder of DROIDEX's own. Try it with the CLI's own allow
+rules on, in a subagent, after a resume, and in a repository with hooks of its own.
+[`copilotApprovals.ts`](../sidecar/src/providers/copilot/copilotApprovals.ts) is the
+shortest example.
 
 ## A harness that does not speak ACP
 

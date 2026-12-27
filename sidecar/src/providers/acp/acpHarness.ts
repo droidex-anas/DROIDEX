@@ -9,9 +9,12 @@ import {
 } from '@agentclientprotocol/sdk/unstable';
 import { z } from 'zod';
 import type { AcpRuntime, HarnessDefinition, ReasoningEffort } from '@droidex/protocol';
+import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { childEnv } from '../../childEnv.js';
 import { streamingInvocation } from '../../CliInstaller.js';
 import { trimmedString } from '../../values.js';
+import type { CheckoutFiles } from '../inertCheckout.js';
+import type { ProviderOpenInput } from '../session.js';
 import { AcpClient } from './acpClient.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
 import type { AcpClientHandlers } from './acpSession.js';
@@ -26,12 +29,37 @@ export type PlanRequest = z.infer<typeof planRequestSchema>;
 
 const VERSION = /\d+\.\d+\.\d+(?:[-+][\w.-]+)?/;
 
-/** For a harness that can take its approvals from another app's settings. */
+export type HarnessRole = Pick<ProviderOpenInput, 'projectRole' | 'botTools'>;
+
+/** Whether a chat has a role in a Project or Bot, so that every step of it is DROIDEX's to decide. */
+export const isGated = ({ projectRole, botTools }: HarnessRole): boolean =>
+  projectRole !== undefined || botTools !== undefined;
+
+/** Whether a chat only reads, whatever it is asked to do. */
+export const isReadOnlyRole = ({ projectRole, botTools }: HarnessRole): boolean =>
+  projectRole === 'rescue' || isReadOnlyBot(botTools);
+
+/** What a chat's process and session start with, over what the definition says. */
+export interface HarnessStart {
+  launchArgs?: readonly string[];
+  env?: Readonly<Record<string, string>>;
+  /** Joins the definition's `_meta`. */
+  sessionMeta?: Readonly<Record<string, unknown>>;
+  minimumVersion?: string;
+}
+
+/** How a harness is made to ask DROIDEX, where its own settings or a role need more than its modes. */
 export interface HarnessApprovals {
-  /** What a session opens with, besides the definition's `_meta`, so that it asks anyway. */
-  sessionMeta(): Promise<Record<string, unknown>>;
-  /** The request as the harness alone would put it, when that is why it asks. */
-  raised(request: RequestPermissionRequest): RequestPermissionRequest | undefined;
+  /** With a role, the harness must ask before every step that acts. */
+  start(role: HarnessRole): Promise<HarnessStart>;
+  /** The request in the words the gates read, and whether DROIDEX's hook is why it came. */
+  read(request: RequestPermissionRequest): { request: RequestPermissionRequest; raised?: boolean };
+  /** Its own tools that keep a plan or run a helper, whose steps are asked about in turn. */
+  innerTools: ReadonlySet<string>;
+  /** Where it writes down the tools it is given, for one that has the agent read up on them. */
+  toolGuides?: string;
+  /** What in a checkout it would run by itself, for a harness that cannot leave that out. */
+  actsByItself?: CheckoutFiles;
 }
 
 /** A harness the shared ACP provider runs, and the CLI it runs it with. */
@@ -40,6 +68,7 @@ export interface AcpHarness {
   definition: HarnessDefinition;
   runtime: AcpRuntime;
   executable: string;
+  env?: Readonly<Record<string, string>> | undefined;
   approvals?: HarnessApprovals | undefined;
 }
 
@@ -78,7 +107,7 @@ export interface HarnessLaunch {
 }
 
 export function createHarnessClient(
-  { definition, runtime, executable }: AcpHarness,
+  { definition, runtime, executable, env: ownEnv }: AcpHarness,
   { cwd, effort, env }: HarnessLaunch,
   handlers: Pick<AcpClientHandlers, 'update' | 'permission'> & {
     leavePlan: (request: PlanRequest) => Promise<{ outcome: string }>;
@@ -107,6 +136,7 @@ export function createHarnessClient(
     env: {
       ...Object.fromEntries(Object.entries(childEnv()).filter(([name]) => !cleared.has(name))),
       ...env,
+      ...ownEnv,
     },
     ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     filterJsonRpcStdout: true,

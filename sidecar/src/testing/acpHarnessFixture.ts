@@ -37,6 +37,8 @@ export interface FakeHarness {
   repeatsCall?: boolean;
   /** The hook every permission names as why it asks. */
   hookAsk?: string;
+  /** Whether it does a 'say' turn again when told that a step was refused. */
+  repeatsRefused?: boolean;
   /** What a 'say' turn sends of its calls, word for word. One with `asks` is a permission. */
   says?: (alias: string) => ({ asks?: true } & Record<string, unknown>)[];
 }
@@ -73,7 +75,7 @@ async function turn(id,{sessionId,prompt}){
   const outcome=await permission({toolCallId:call,title:'Print a word',kind:'execute',status:'pending',rawInput:{command:'echo hi'}});
   update({sessionUpdate:'tool_call_update',toolCallId:call,status:allowed(outcome)?'completed':'failed',rawOutput:allowed(outcome)?'hi':{message:'The user rejected this tool call.',code:'rejected'}});
  }
- if(word==='say')for(const {asks,...said} of says(mcpServers[0]?.name)){
+ if(word==='say'||profile.repeatsRefused&&word==='need.')for(const {asks,...said} of says(mcpServers[0]?.name)){
   const message={toolCallId:call,...said};
   if(asks)await permission(message);
   else update({sessionUpdate:message.title?'tool_call':'tool_call_update',...message});

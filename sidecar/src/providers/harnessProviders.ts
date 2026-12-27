@@ -6,6 +6,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 
+import type { HarnessApprovals } from './acp/acpHarness.js';
 import { LazyProvider } from './lazyProvider.js';
 import type { ProbedProvider, ReportedMeter } from './session.js';
 
@@ -40,6 +41,14 @@ const OWN_PROVIDERS: Record<OwnRuntimeHarness, (pushed: UsagePushed) => Promise<
   },
 };
 
+/** What a harness on the shared provider needs to run Bot and Project work. */
+const APPROVALS: Partial<Record<HarnessCliProvider, () => Promise<HarnessApprovals>>> = {
+  copilot: async () => (await import('./copilot/copilotApprovals.js')).copilotApprovals,
+  grok: async () => (await import('./grok/grokApprovals.js')).grokApprovals,
+  antigravity: async () =>
+    (await import('./antigravity/antigravityApprovals.js')).antigravityApprovals,
+};
+
 function hasOwnProvider(provider: HarnessCliProvider): provider is OwnRuntimeHarness {
   return provider in OWN_PROVIDERS;
 }
@@ -50,8 +59,7 @@ export function harnessProviders(pushed: UsagePushed): Record<HarnessCliProvider
     new LazyProvider(provider, async () => {
       if (hasOwnProvider(provider)) return OWN_PROVIDERS[provider](pushed);
       const { AcpHarnessProvider } = await import('./acp/AcpHarnessProvider.js');
-      const approvals =
-        provider === 'grok' ? (await import('./grok/grokApprovals.js')).grokApprovals : undefined;
+      const approvals = await APPROVALS[provider]?.();
       return new AcpHarnessProvider(provider, harnessDefinition(provider), approvals);
     });
   return Object.fromEntries(

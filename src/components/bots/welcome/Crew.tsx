@@ -274,7 +274,7 @@ function Joining({
   };
   return (
     <>
-      <span className="mt-2.5 text-body-strong text-primary">{name}</span>
+      <span className="mt-2.5 text-body-strong text-primary">{HARNESSES[agent].shortName}</span>
       <span className="text-body text-muted">{word}</span>
       <span className="mt-2 flex h-control-sm items-center">
         {canJoin && <Switch label={name} checked={on} onChange={onToggle} />}

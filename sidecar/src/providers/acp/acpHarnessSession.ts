@@ -8,6 +8,7 @@ import type {
   SessionModeState,
   SessionNotification,
   ToolCallUpdate,
+  ToolKind,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, ReasoningEffort, SessionInteractionMode } from '@droidex/protocol';
 import type { NormalizedEvent } from '../../normalize.js';
@@ -20,15 +21,19 @@ import {
   harnessError,
   harnessVersion,
   HarnessUnsupportedError,
+  isGated,
   type AcpHarness,
   type PlanRequest,
 } from './acpHarness.js';
-import { allowOnce, harnessPermission } from './acpHarnessPermissions.js';
+import { allowOnce, harnessPermission, roleDecision } from './acpHarnessPermissions.js';
 import { callInput, harnessCall, harnessToolName, type HarnessCall } from './acpHarnessTools.js';
 import type { StartedAcpMcp } from './acpMcp.js';
-import { ACP_CANCELLED_PERMISSION } from './acpPermissions.js';
+import { ACP_CANCELLED_PERMISSION, rejectAcpPermission } from './acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from './acpSession.js';
 
+const ACTING = new Set<ToolKind>(['edit', 'delete', 'move', 'execute']);
+/** An agent that only repeats what was refused ends its turn after this many tries. */
+const MAX_FOLLOW_UPS = 3;
 const CATEGORIES = { model: 'model', effort: 'thought_level' } as const;
 
 /** Puts the harness's own request to leave planning the way every other harness asks it. */
@@ -53,6 +58,11 @@ export class AcpHarnessSession extends AcpSession {
   private modes?: SessionModeState | null | undefined;
   private readonly calls = new Map<string, HarnessCall>();
   private lostControl = false;
+  private readonly asked = new Set<string>();
+  /** A step was refused, and the agent has neither spoken nor used DROIDEX's tools since. */
+  private wasRefused = false;
+  /** Since a step last completed. */
+  private followUps = 0;
   /** What the harness called itself in its answer to `initialize`. */
   agentVersion?: string | undefined;
 
@@ -61,8 +71,6 @@ export class AcpHarnessSession extends AcpSession {
     input: AcpSessionInput,
   ) {
     const { provider, definition, runtime } = harness;
-    if (input.botTools || input.projectRole)
-      throw new Error(`${definition.name} cannot run Bot or Project work yet.`);
     super(
       {
         provider,
@@ -114,6 +122,17 @@ export class AcpHarnessSession extends AcpSession {
       beforePrompt: async () => {
         await this.assertControls();
         return undefined;
+      },
+      onTurnStart: () => {
+        this.asked.clear();
+        this.wasRefused = false;
+        this.followUps = 0;
+      },
+      carryOn: ({ aborted }) => {
+        if (aborted || !this.wasRefused || this.followUps === MAX_FOLLOW_UPS) return undefined;
+        this.wasRefused = false;
+        this.followUps += 1;
+        return 'One step was not allowed and did not run. What ran before it still counts. Go on with the work without that step, or say what you need.';
       },
       transformNotification: (notification) => this.readNotification(notification),
     };
@@ -198,20 +217,26 @@ export class AcpHarnessSession extends AcpSession {
     return harnessError(this.harness.definition, await this.client.diagnostic(error));
   }
 
-  protected override handlePermission(
+  protected override async handlePermission(
     asked: RequestPermissionRequest,
   ): Promise<RequestPermissionResponse> {
     const signal = this.promptSignal;
-    const raised = this.harness.approvals?.raised(asked);
-    const request = raised ?? asked;
-    if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId || !signal)
-      return Promise.resolve(ACP_CANCELLED_PERMISSION);
+    const { approvals } = this.harness;
+    const { request, raised } = approvals?.read(asked) ?? { request: asked };
+    const isStale = request.sessionId !== this.sessionId || !signal || signal.aborted;
+    if (this.isClosed || this.lostControl || isStale) return ACP_CANCELLED_PERMISSION;
     const call = this.callOf(request.toolCall);
+    this.asked.add(request.toolCall.toolCallId);
     // Writing over a file reads it first, and the harness alone would not ask about that.
-    if (raised && call.kind === 'read') return Promise.resolve(allowOnce(request));
+    const decision =
+      !isGated(this.input) && raised && call.kind === 'read'
+        ? 'run'
+        : roleDecision(this.input, call, approvals);
+    if (decision === 'run') return allowOnce(request);
+    if (decision === 'refuse') return this.refuse(request);
     // The feed learns what a dispatcher calls from the request, when that says it first.
     if (call.target) this.calls.set(request.toolCall.toolCallId, call);
-    return harnessPermission(request, {
+    const answer = await harnessPermission(request, {
       provider: this.provider,
       appSessionId: this.input.appSessionId ?? this.providerSessionId,
       autonomy: this.currentAutonomy,
@@ -220,6 +245,17 @@ export class AcpHarnessSession extends AcpSession {
       interactions: this.input.interactions,
       signal,
     });
+    const { outcome } = answer;
+    const refused = request.options.some(
+      ({ kind, optionId }) =>
+        kind === 'reject_once' && outcome.outcome === 'selected' && outcome.optionId === optionId,
+    );
+    return refused ? this.refuse(request) : answer;
+  }
+
+  private refuse({ options }: RequestPermissionRequest): RequestPermissionResponse {
+    this.wasRefused = isGated(this.input);
+    return rejectAcpPermission(options);
   }
 
   private optionFor(option: 'model' | 'effort'): SessionConfigOption | undefined {
@@ -300,9 +336,15 @@ export class AcpHarnessSession extends AcpSession {
       this.stopIfControlWasLost();
     if (update.sessionUpdate === 'session_info_update' && update.title)
       return { ...notification, update: { ...update, title: this.titleOf(update.title) } };
+    if (update.sessionUpdate === 'agent_message_chunk') this.wasRefused = false;
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
       return notification;
     const call = this.callOf(update);
+    if (update.status === 'completed') {
+      this.followUps = 0;
+      if (call.owned) this.wasRefused = false;
+      this.stopIfItDidNotAsk(update.toolCallId, call);
+    }
     if (update.status === 'completed' || update.status === 'failed')
       this.calls.delete(update.toolCallId);
     else this.calls.set(update.toolCallId, call);
@@ -330,13 +372,25 @@ export class AcpHarnessSession extends AcpSession {
     const mode = this.modeOption()?.currentValue ?? this.modes?.currentModeId;
     const isKnownMode = mode === undefined || mode === modes.auto || mode === modes.spec;
     if (!unpinned && isKnownMode) return;
+    this.stopTurn(
+      `${this.config.label} turned its approvals off, so DROIDEX stopped this turn. The next one turns them on again.`,
+    );
+  }
+
+  /** A folder's or the user's settings can still turn DROIDEX's hook off, which shows only here. */
+  private stopIfItDidNotAsk(toolCallId: string, { kind, name, target, owned }: HarnessCall): void {
+    const acts = target !== undefined || (kind && ACTING.has(kind));
+    if (!isGated(this.input) || !acts || owned || this.asked.has(toolCallId)) return;
+    if (!this.queue || this.queue.isEnded || this.lostControl) return;
+    if (name && this.harness.approvals?.innerTools.has(name)) return;
+    this.stopTurn(
+      `${this.config.label} ran a step without asking, so DROIDEX stopped this turn. Its own settings or this folder’s may turn hooks off.`,
+    );
+  }
+
+  private stopTurn(why: string): void {
     this.lostControl = true;
-    if (this.mapper)
-      this.queue.push(
-        this.mapper.status(
-          `${this.config.label} turned its approvals off, so DROIDEX stopped this turn. The next one turns them on again.`,
-        ),
-      );
+    if (this.mapper) this.queue?.push(this.mapper.status(why));
     void this.interrupt().catch(() => this.close());
   }
 }

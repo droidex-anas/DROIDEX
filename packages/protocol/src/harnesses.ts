@@ -178,6 +178,8 @@ export interface HarnessDefinition {
 const GATED_WRITER =
   'Its own worktree, or the folder itself outside Git, every step decided by DROIDEX before it runs, no sandbox';
 const GATED_HOME = 'Its own folder, every step decided by DROIDEX before it runs, no sandbox';
+// For the shared ACP provider, which holds every role to its tools itself.
+const GATED_READER = 'Reads, searches and the web, every other step refused (droidex-bot reader)';
 const SANDBOXED =
   'Workspace-write sandbox in its own folder, every step out of it decided by DROIDEX';
 
@@ -548,8 +550,17 @@ export const HARNESSES = {
     restartsUsage: true,
     library: null,
     sessionImport: null,
-    bot: null,
-    projects: null,
+    bot: {
+      routeOrder: 6,
+      aliases: ['github copilot', 'copilot cli'],
+      welcome: 'Copilot’s in. Room for one more?',
+      home: null,
+      readerScope: GATED_READER,
+      writerScope: GATED_WRITER,
+      readerUsesAgentTools: true,
+      sandbox: false,
+    },
+    projects: { rescue: true, runsInWorktree: true },
     runtime: {
       kind: 'acp',
       // Before it, turning allow_all off was reported but not applied to every approval.
@@ -635,8 +646,17 @@ export const HARNESSES = {
     restartsUsage: true,
     library: null,
     sessionImport: null,
-    bot: null,
-    projects: null,
+    bot: {
+      routeOrder: 7,
+      aliases: [],
+      welcome: 'Grok’s in. Hello there.',
+      home: null,
+      readerScope: GATED_READER,
+      writerScope: GATED_WRITER,
+      readerUsesAgentTools: true,
+      sandbox: false,
+    },
+    projects: { rescue: true, runsInWorktree: true },
     runtime: {
       kind: 'acp',
       minimumVersion: null,
@@ -647,7 +667,12 @@ export const HARNESSES = {
       launchEffort: null,
       storedLogins: ['cached_token', 'xai.api_key'],
       commandMcpServers: true,
-      clearedEnv: ['GROK_SANDBOX_AUTO_ALLOW_BASH', 'GROK_DEFAULT_PERMISSION_MODE'],
+      clearedEnv: [
+        'GROK_SANDBOX_AUTO_ALLOW_BASH',
+        'GROK_DEFAULT_PERMISSION_MODE',
+        // Set to 0, it runs what a folder sets up without asking whether to trust it.
+        'GROK_FOLDER_TRUST',
+      ],
       toolNameMeta: ['x.ai/tool', 'name'],
       modelAccessMeta: null,
       mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
@@ -707,8 +732,17 @@ export const HARNESSES = {
     restartsUsage: true,
     library: null,
     sessionImport: null,
-    bot: null,
-    projects: null,
+    bot: {
+      routeOrder: 8,
+      aliases: ['agy'],
+      welcome: 'Antigravity’s in. Things are looking up.',
+      home: null,
+      readerScope: GATED_READER,
+      writerScope: GATED_WRITER,
+      readerUsesAgentTools: true,
+      sandbox: false,
+    },
+    projects: { rescue: true, runsInWorktree: true },
     // Google's terms allow another UI over the unmodified CLI's own ACP server, and
     // forbid using its login anywhere else. So DROIDEX only starts `agy`, and never
     // reads its credentials or calls its models itself.

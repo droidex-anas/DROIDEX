@@ -1,6 +1,7 @@
 import type {
   InitializeResponse,
   NewSessionResponse,
+  PromptResponse,
   RequestPermissionRequest,
   ResumeSessionResponse,
   RequestPermissionResponse,
@@ -81,6 +82,8 @@ interface AcpSessionHooks {
     canSend?: CanSend,
   ) => Promise<boolean | undefined>;
   afterPrompt?: (completed: boolean) => Promise<void>;
+  /** What to send, in the same turn, to an agent that stopped before it was done. */
+  carryOn?: (signal: AbortSignal) => string | undefined;
   takeInitialBackgroundEvents?: () => NormalizedEvent[];
   onInterruptStart?: () => Promise<void>;
   onClosingSync?: () => void;
@@ -561,12 +564,21 @@ export abstract class AcpSession implements ProviderSession {
       }
       this.hooks?.onTurnStart?.();
       this.queue = queue;
-      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(() =>
-        this.hooks?.onTurnEnd?.(),
-      );
-      if (!this.config.eventsConfig.cumulativeUsageMeta) {
-        for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
+      const report = ({ usage }: PromptResponse) => {
+        if (this.config.eventsConfig.cumulativeUsageMeta) return;
+        for (const event of this.mapper?.usage(usage) ?? []) queue.push(event);
+      };
+      let response: PromptResponse;
+      try {
+        response = await this.dispatchPrompt(prompt, mentions, attachments, queue);
+        for (let next; (next = this.hooks?.carryOn?.(signal)); ) {
+          report(response);
+          response = await this.dispatchPrompt(next, undefined, undefined, queue);
+        }
+      } finally {
+        this.hooks?.onTurnEnd?.();
       }
+      report(response);
       if (response.stopReason === 'refusal')
         throw new Error(`${this.config.label} refused this request.`);
       if (response.stopReason === 'cancelled')
