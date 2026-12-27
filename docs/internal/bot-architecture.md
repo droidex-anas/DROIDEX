@@ -755,18 +755,19 @@ effort.
 
 **Same harness, model or effort.** `bot.home.updateSettings` with
 `expectedGeneration` and `expectedRevision` becomes `session.updateSettings`
-on the active segment. Each field settles from its own acknowledgement; a
-model change resets effort to the new model's default unless the same
-request sets an effort that model advertises; dependent sends hold until
-every field settles. A new model adds a divider to the conversation, so the
-chat always names the model Home runs on.
+on the active segment. A new model waits for the running Home turn to end,
+so what the old one wrote stays above the divider. Each field settles from
+its own acknowledgement; a model change resets effort to the new model's
+default unless the same request sets an effort that model advertises;
+dependent sends hold until every field settles. A new model adds a divider to
+the conversation, so the chat always names the model Home runs on.
 
 **Other harness or account.** Serialized, one at a time. Nothing is
 cancelled before the point of no return:
 
 1. **Prepare.** Validate the target with the catalog, the harnesses Home runs on and
    `HarnessLimits`. Another account of the same harness keeps Home's model
-   when it offers it; any other target starts at the login's default. An Alt
+   and effort where it offers them; any other target starts at the login's default. An Alt
    account is asked for its own list (4.3), since its saved default can name a
    model it does not have. Never call the outgoing model. Hold background delivery;
    user messages keep queueing.

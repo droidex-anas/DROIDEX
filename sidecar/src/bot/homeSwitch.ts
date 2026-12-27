@@ -125,7 +125,7 @@ export async function homeModelPool(
 
 /**
  * The settings the changes ask for. Another account of the same harness keeps
- * Home's model and effort when it offers that model. Otherwise a new model or
+ * Home's model and effort where it offers them. Otherwise a new model or
  * account starts at its default effort unless the request names one the model
  * offers; an effort it does not offer is refused alone.
  */
@@ -149,7 +149,11 @@ function resolveTarget(
     );
   }
   const asked = changes.reasoningEffort;
-  const keepsEffort = model.id === before?.modelId && asked !== null;
+  // Another account may offer the same model at fewer levels.
+  const keepsEffort =
+    asked !== null &&
+    model.id === before?.modelId &&
+    (stays || !before.reasoningEffort || supportsEffort(model, before.reasoningEffort));
   const unchanged = keepsEffort ? before.reasoningEffort : model.defaultReasoningEffort;
   const refused = asked && !supportsEffort(model, asked);
   const reasoningEffort = asked && !refused ? asked : unchanged;
@@ -440,11 +444,16 @@ export class BotHomeSwitch {
     settings: BotHomeSettings,
   ): Promise<void> {
     await this.turns.handedOver();
+    const running = this.activeSegment();
+    if (interrupt && running !== undefined) await this.interruptTurn(running);
+    // What the old model is still writing belongs above the line that names the new one.
+    if (this.service.peek(({ home }) => home.settings?.modelId) !== settings.modelId)
+      await this.turns.ended();
+    if (this.turns.isStopped()) throw new Error('Bot is shutting down.');
     await this.renewIfUnopenable();
     const segment = this.activeSegment();
     // A segment with no session yet opens on the settings confirmed here.
     if (segment !== undefined && this.host.exists(segment)) {
-      if (interrupt) await this.interruptTurn(segment);
       // The change is acknowledged by the running harness, never only remembered for it.
       if (!this.host.isLive(segment)) await this.host.resume(segment);
       if (!this.host.isLive(segment)) throw new Error('It could not open to change its settings.');

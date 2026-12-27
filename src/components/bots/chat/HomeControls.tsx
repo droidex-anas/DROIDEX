@@ -68,7 +68,13 @@ interface ModelChoicesProps {
 function ModelChoices({ onClose, home, models, onPick }: ModelChoicesProps) {
   const [query, setQuery] = useState('');
   const shown = useMemo(() => searchModels(models, query), [models, query]);
-  const start = query ? 0 : shown.findIndex((model) => model === home.model);
+  // The welcome offers only the models beside the current one, so it may not be here.
+  const start = query
+    ? 0
+    : Math.max(
+        0,
+        shown.findIndex((model) => model === home.model),
+      );
   const picker = usePicker(shown.length, start);
   return (
     <Picker state={picker}>

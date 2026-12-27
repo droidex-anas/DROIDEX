@@ -254,10 +254,14 @@ test('a chat another chat started cannot start chats of its own', async () => {
   await assert.rejects(chats.start(sessionId, task), /can't start chats of its own/);
 });
 
-test("a named model resolves to the asking chat's own model, not its hosted twin", async () => {
+test("a named model resolves to the asking chat's own model, not its hosted twin, unless named by its custom id", async () => {
   const { chats, launched } = startedChats({ modelId: 'custom:glm-5.3-flash' });
   await chats.start('owner', { ...task, model: 'glm-5.3-flash' });
   assert.equal(launched[0]?.modelId, 'custom:glm-5.3-flash');
+
+  const hosted = startedChats({ modelId: 'glm-5.3-flash' });
+  await hosted.chats.start('owner', { ...task, model: 'custom:glm-5.3-flash' });
+  assert.equal(hosted.launched[0]?.modelId, 'custom:glm-5.3-flash');
 });
 
 test('session_start rejects autonomy and oversize inputs without launching', async () => {

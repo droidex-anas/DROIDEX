@@ -111,6 +111,8 @@ function resolveModelId(
   const wanted = modelId.trim();
   const named = models.filter((model) => modelAnswersTo(model, wanted));
   const match =
+    // Only the custom model itself is called by its custom id.
+    named.find((model) => model.isCustom && model.id === wanted) ??
     named.find((model) => model.id === inherited) ??
     catalogModel(models, wanted) ??
     (named.length === 1 ? named[0] : undefined);

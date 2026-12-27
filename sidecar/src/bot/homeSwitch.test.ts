@@ -43,6 +43,30 @@ function failSave(t: TestContext, matches: (bot: BotRecord) => boolean): void {
   });
 }
 
+test('a model change, unlike a new effort, waits for the running turn, whose reply stays above the line naming the new model', async (t) => {
+  const { service, runtime, turns, settings, update, settled } = await home(t);
+  await runtime.send('Status?');
+  await until(() => turns.length === 1 && wasHeard(service));
+  await update({ reasoningEffort: 'medium' });
+  await settled();
+  assert.deepEqual(settings.splice(0), [{ modelId: 'opus', reasoningEffort: 'medium' }]);
+  await update({ modelId: 'haiku' });
+  // The change has had its chance to be applied by the time a second commit lands.
+  await service.updateProfile(0, { name: 'Scout' });
+  assert.deepEqual(settings, []);
+  await service.recordHomeReply(OLD_HOME, 'Green.');
+  turns[0]?.end();
+  await settled();
+  assert.deepEqual(settings, [{ modelId: 'haiku', reasoningEffort: 'medium' }]);
+  assert.deepEqual(
+    service.readRecord().conversation.map(({ kind }) => kind),
+    ['divider', 'user', 'bot', 'divider'],
+  );
+  const line = service.readRecord().conversation.at(-1);
+  assert.ok(line?.kind === 'divider');
+  assert.deepEqual([line.previous?.modelId, line.settings.modelId], ['opus', 'haiku']);
+});
+
 test('a message sent during an in-place change waits for it, and a refused change keeps the old settings', async (t) => {
   const { service, runtime, host, turns, update, settled } = await home(t);
   let answer: (applied: boolean) => void = () => undefined;
@@ -462,6 +486,12 @@ test('an Alt account runs a model Droid lists for it, whatever default its setti
       from: { ...main, modelId: 'shared' },
       changes: alt,
       settings: { ...alt, modelId: 'shared', reasoningEffort: 'low' },
+    },
+    // Not at a level only Main offers it at.
+    {
+      from: { ...main, modelId: 'shared', reasoningEffort: 'xhigh' } as const,
+      changes: alt,
+      settings: { ...alt, modelId: 'shared', reasoningEffort: 'medium' },
     },
     { from: { ...main, modelId: 'main-only' }, changes: alt, settings: altDefault },
     {
