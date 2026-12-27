@@ -13,6 +13,8 @@ export type PanelTab = 'activity' | 'files' | 'customize';
 export type PanelPage =
   | { kind: 'about' }
   | { kind: 'job'; id: string }
+  /** A task the bot could take on. */
+  | { kind: 'suggestion'; workspace: string; key: string }
   /** An agent's own chat, for the job it works on. */
   | { kind: 'agent'; id: string; chat: string }
   | { kind: 'browser'; chat: string };
@@ -28,6 +30,8 @@ export interface Reading {
 
 export interface BotUi {
   panel: { open: boolean; tab: PanelTab; page: PanelPage };
+  /** The parts of the bot's activity you folded, by title. */
+  folded: readonly string[];
   dialog: 'character' | 'instructions' | null;
   /** The chat whose page you took, while it is open in a window of its own. */
   pageWindow: string | null;
@@ -50,6 +54,7 @@ export interface BotUi {
 
 let ui: BotUi = {
   panel: { open: false, tab: 'activity', page: { kind: 'about' } },
+  folded: [],
   dialog: null,
   pageWindow: null,
   browsing: null,

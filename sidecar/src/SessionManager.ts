@@ -117,7 +117,10 @@ import {
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
-import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
+import {
+  isUnattendedAutomationSession,
+  knownAutomations,
+} from './automations/automationSessionLookup.js';
 import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
@@ -494,6 +497,7 @@ export class SessionManager {
       );
     },
     isAutomationRun: isUnattendedAutomationSession,
+    automations: knownAutomations,
     isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
     transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit, true),
     ask: async (provider, question, signal) => {

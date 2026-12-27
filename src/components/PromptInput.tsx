@@ -98,7 +98,7 @@ import { useComposerCatalog } from './composer/useComposerCatalog';
 import { useDraftSelections } from './composer/useDraftSelections';
 import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
-import { usePromptPrediction } from './composer/usePromptPrediction';
+import { usePromptPredictions } from './composer/usePromptPredictions';
 import { useComponentMentions } from './composer/useComponentMentions';
 import { useConnectorTags } from '../features/mcp-servers/connectors/useConnectorTags';
 import { useFrameMentions } from './composer/useFrameMentions';
@@ -1707,7 +1707,7 @@ export default function PromptInput({
     imageAttachments.images.length > 0 ||
     libraryArtifacts.length > 0 ||
     sideChatReplies.length > 0;
-  const prediction = usePromptPrediction(appSessionId, {
+  const [prediction] = usePromptPredictions(appSessionId, {
     drafting: input !== '' || chipCount > 0 || composerSelections.length > 0 || hasContent,
     free: !isLive && !menuOpen && !addMenuOpen,
   });

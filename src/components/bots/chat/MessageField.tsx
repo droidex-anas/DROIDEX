@@ -10,7 +10,6 @@ import { Button } from '../../ui/Button';
 import { AddToMessage } from './AddToMessage';
 import {
   addPaste,
-  appendToDraft,
   editDraft,
   isBlank,
   restoreDraft,
@@ -32,8 +31,6 @@ export function MessageField({
   draftId,
   label,
   placeholder,
-  prediction,
-  onDismissPrediction,
   wordsAlone = false,
   above,
   field,
@@ -44,9 +41,6 @@ export function MessageField({
   draftId: string;
   label: string;
   placeholder: string;
-  /** What you might send next, in grey while the field is empty. Tab takes it, Escape drops it. */
-  prediction?: string;
-  onDismissPrediction?: () => void;
   /** Nothing goes along, so what you added waits for your next message. */
   wordsAlone?: boolean;
   /** What this goes with, over the words. */
@@ -92,19 +86,7 @@ export function MessageField({
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const { key, shiftKey, metaKey, altKey, ctrlKey, isComposing } = event;
-    const modified = shiftKey || metaKey || altKey || ctrlKey || isComposing;
-    if (prediction && key === 'Tab' && !modified) {
-      event.preventDefault();
-      event.stopPropagation();
-      appendToDraft(draftId, prediction);
-      return;
-    }
-    if (prediction && key === 'Escape' && !modified) {
-      onDismissPrediction?.();
-      return;
-    }
-    if (key !== 'Enter' || shiftKey || isComposing) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void send();
   };
@@ -141,7 +123,6 @@ export function MessageField({
               value={draft.text}
               ariaLabel={label}
               placeholder={placeholder}
-              prediction={prediction}
               onChange={(text) => {
                 editDraft(draftId, { text });
               }}
