@@ -1,10 +1,17 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { botAnswerDeliveryId } from '../bot/answeredBy.js';
 import { reconcileDeliveryFromJsonl } from '../sessionAutomationDelivery.js';
 import { createSessionTimelineHarness } from '../testing/sessionTimelineHarness.js';
@@ -120,3 +127,143 @@ test("Bot's in-place answer is shown and stored only once handed over", async (t
   assert.equal(reconcileDeliveryFromJsonl(stored, landed), 'delivered');
   assert.equal(reconcileDeliveryFromJsonl(stored, missed), 'not-delivered');
 });
+
+/** What each provider writes for a turn: a prompt, a tool call with its result, an answer. */
+const NATIVE_SESSIONS = {
+  claude: {
+    path: (home: string) => join(home, 'projects', '-repo', 'chat.jsonl'),
+    turn: (name: string, ts: string) =>
+      [
+        ['user', name],
+        ['assistant', [{ type: 'tool_use', id: `call-${name}`, name: 'Bash', input: {} }]],
+        ['user', [{ type: 'tool_result', tool_use_id: `call-${name}`, content: `ran ${name}` }]],
+        ['assistant', [{ type: 'text', text: `did ${name}` }]],
+      ].map(([role, content], index) => ({
+        type: role,
+        uuid: `${name}-${String(index)}`,
+        timestamp: ts,
+        message: { role, content },
+      })),
+  },
+  codex: {
+    path: (home: string) => join(home, 'sessions', 'rollout-native.jsonl'),
+    turn: (name: string, ts: string) =>
+      [
+        { type: 'message', role: 'user', content: [{ type: 'input_text', text: name }] },
+        { type: 'function_call', call_id: `call-${name}`, name: 'Bash', arguments: '{}' },
+        { type: 'function_call_output', call_id: `call-${name}`, output: `ran ${name}` },
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: `did ${name}` }],
+        },
+      ].map((payload) => ({ type: 'response_item', timestamp: ts, payload })),
+  },
+};
+
+for (const provider of ['claude', 'codex'] as const) {
+  const { path: nativePath, turn } = NATIVE_SESSIONS[provider];
+
+  function chat(t: TestContext) {
+    const { userData } = transcriptFile(t);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    process.env.CLAUDE_CONFIG_DIR = userData;
+    process.env.CODEX_HOME = userData;
+    t.after(() => {
+      delete process.env.CLAUDE_CONFIG_DIR;
+      delete process.env.CODEX_HOME;
+    });
+    const native = nativePath(userData);
+    mkdirSync(dirname(native), { recursive: true });
+    const summary = {
+      provider,
+      appSessionId: 'chat',
+      resumeId: provider === 'codex' ? 'native' : undefined,
+    };
+    const file = new ProviderTranscriptFile('chat', () => summary as SessionSummary);
+    const write = (rows: object[]) => {
+      appendFileSync(native, rows.map((row) => `${JSON.stringify(row)}\n`).join(''));
+    };
+    return {
+      file,
+      native,
+      outside: (name: string) => {
+        t.mock.timers.tick(1000);
+        write(turn(name, new Date().toISOString()));
+        t.mock.timers.tick(1000);
+      },
+      // DROIDEX hears the answer before the provider has saved it.
+      inside: async (name: string) => {
+        const [prompt, ...rest] = turn(name, new Date().toISOString());
+        await file.appendPrompt(name);
+        write([prompt]);
+        void file.append(reply(name, `did ${name}`));
+        await file.flush();
+        write(rest);
+      },
+      sync: () => file.appendOutsideTurns(() => true),
+    };
+  }
+
+  const whole = (name: string) => [name, undefined, `ran ${name}`, `did ${name}`];
+
+  test(`${provider} turns taken outside DROIDEX are added once, in order`, async (t) => {
+    const { file, inside, outside, sync } = chat(t);
+    await inside('one');
+    assert.equal(await sync(), false, 'its own turn is not new');
+    outside('two');
+    outside('three');
+    assert.equal(await sync(), true);
+    assert.equal(await sync(), false);
+    await inside('four');
+    outside('five');
+    assert.equal(await sync(), true);
+    assert.equal(await sync(), false);
+    // A Stop right behind a prompt, which the provider saves later, and a crash before it could.
+    await file.appendPrompt('six');
+    await file.flush();
+    outside('six');
+    outside('seven');
+    assert.equal(await sync(), true);
+    await file.appendPrompt('eight');
+    outside('nine');
+    assert.equal(await sync(), true);
+    assert.equal(await sync(), false);
+
+    assert.deepEqual(await savedTexts(file), [
+      'one',
+      'did one',
+      ...whole('two'),
+      ...whole('three'),
+      'four',
+      'did four',
+      ...whole('five'),
+      ...whole('six'),
+      ...whole('seven'),
+      'eight',
+      ...whole('nine'),
+    ]);
+  });
+
+  test(`a ${provider} chat from before positions were kept takes only turns begun later`, async (t) => {
+    const { file, inside, outside, sync } = chat(t);
+    await inside('one');
+    const lines = readFileSync(file.path, 'utf8').split('\n');
+    writeFileSync(file.path, lines.filter((line) => !line.includes('native_position')).join('\n'));
+    outside('two');
+    assert.equal(await sync(), true);
+    assert.equal(await sync(), false);
+    assert.deepEqual(await savedTexts(file), ['one', 'did one', ...whole('two')]);
+  });
+
+  test(`a rewritten ${provider} session file adds nothing, and is followed from there`, async (t) => {
+    const { file, native, inside, outside, sync } = chat(t);
+    await inside('one');
+    writeFileSync(native, '');
+    outside('rewritten');
+    assert.equal(await sync(), false);
+    outside('two');
+    assert.equal(await sync(), true);
+    assert.deepEqual(await savedTexts(file), ['one', 'did one', ...whole('two')]);
+  });
+}

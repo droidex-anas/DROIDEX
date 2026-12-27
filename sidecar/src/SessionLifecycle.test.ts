@@ -2432,6 +2432,35 @@ function harnessResumeProvider(
   };
 }
 
+for (const how of ['typed', 'scheduled'])
+  test(`a ${how} prompt after turns taken outside runs on a restarted agent`, async () => {
+    const stored: SessionSummary[] = [];
+    const h: Harness = createHarness(stored, undefined, {
+      syncOutsideTurns: (id) => {
+        const live = h.registry.getLive(id);
+        if (live) live.restartBeforeNextTurn = true;
+        return Promise.resolve();
+      },
+    });
+    const stale = queueCreate(h, 'outside');
+    await h.lifecycle.create(createCommand());
+    await stale.waitForPrompts(1);
+    const live = requireLive(h, 'outside');
+    live.summary.provider = 'claude';
+    await live.turn.turnPromise;
+    stored.push({ ...live.summary });
+    const restarted = new FakeFactorySession('outside', {}, h.calls);
+    h.setProvider(harnessResumeProvider(h, restarted, 'claude'));
+
+    if (how === 'typed') await h.lifecycle.send('outside', 'next');
+    else await h.lifecycle.deliverScheduled('outside', 'next', () => true);
+
+    await restarted.waitForPrompts(1);
+    assert.deepEqual(stale.prompts, ['first']);
+    assert.deepEqual(restarted.prompts, ['next']);
+    await h.lifecycle.closeAll();
+  });
+
 test('a context switch waits for the turn and resumes the same chat before queued work', async () => {
   const stored: SessionSummary[] = [];
   const userMessages: string[] = [];

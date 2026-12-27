@@ -347,6 +347,8 @@ export interface SessionLifecycleDependencies {
   recordLineage: (appSessionId: string, lineage: SessionLineage) => void;
   applyPendingSessionSettings: (appSessionId: string) => Promise<boolean>;
   waitForSettingsMutations?: (appSessionId: string) => Promise<void>;
+  /** Brings in the turns a chat's session took outside DROIDEX. Never rejects. */
+  syncOutsideTurns?: (appSessionId: string) => Promise<void>;
   runPrimaryTurn: (liveSession: LiveSession, request: PrimaryTurnRequest) => Promise<void>;
   canvasTurns: Pick<CanvasTurns, 'beginTurn' | 'endSession' | 'activeScope'>;
   projectExports: Pick<ProjectExports, 'endSession' | 'endAll'>;
@@ -1499,6 +1501,7 @@ export class SessionLifecycle {
           canResume: () => !automatic || this.canStartAutomaticRuntime(),
           makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
           resume: (id) => this.resume(id, automatic),
+          release: (id) => this.close(id, 'preserve-pending'),
           prepare,
           stopCount: (id) => this.stopCount(id),
           start: (id, text, delivery, idForDelivery) =>
@@ -2745,6 +2748,7 @@ export class SessionLifecycle {
 
   private async prepareRuntime(appSessionId: string): Promise<LiveSession | undefined> {
     if (this.refuseTurn(appSessionId)) return undefined;
+    await this.dependencies.syncOutsideTurns?.(appSessionId);
     const liveSession = await this.resolveLiveSessionForTurn(appSessionId);
     if (!liveSession) return undefined;
     const admission = liveSession.createAdmission;
@@ -3266,7 +3270,7 @@ export class SessionLifecycle {
       const lost = waiting.length > 0 ? `, so ${unsent(waiting.length)} not sent` : '';
       d.emitError({
         appSessionId,
-        message: `The chat could not restart with its new settings${reason}${lost}.`,
+        message: `The chat could not restart${reason}${lost}.`,
       });
       return;
     }

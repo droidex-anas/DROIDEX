@@ -45,6 +45,8 @@ export interface SessionHistoryQueriesDependencies {
     id: string,
     patch: SessionSummaryPatch,
   ) => Promise<SessionSummary | undefined>;
+  /** Brings in the turns a chat's session took outside DROIDEX. */
+  syncOutsideTurns?: (appSessionId: string) => Promise<void>;
   nativeSessionSources?: Partial<NativeSessionSources>;
   emit: Emit;
 }
@@ -160,6 +162,7 @@ export class SessionHistoryQueries {
       const existing = this.resolveExistingNativeSession(cmd);
       if (existing) {
         this.refuseBot(existing.appSessionId);
+        await this.d.syncOutsideTurns?.(existing.appSessionId);
         this.d.emit({
           type: 'sessions.nativeImported',
           requestId: cmd.requestId,
