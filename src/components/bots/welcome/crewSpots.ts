@@ -4,17 +4,21 @@ import type { StageLayout } from './welcomeLayout';
 
 /** On both sides: the nearest a step in front of the bot, the furthest a step behind. */
 const AROUND = [
-  { x: -404, y: -58 },
-  { x: -256, y: -6 },
-  { x: -112, y: 22 },
-  { x: 144, y: 14 },
-  { x: 312, y: -26 },
+  { x: -516, y: -76 },
+  { x: -368, y: -34 },
+  { x: -222, y: 0 },
+  { x: -76, y: 22 },
+  { x: 76, y: 18 },
+  { x: 222, y: -4 },
+  { x: 368, y: -38 },
+  { x: 512, y: -80 },
 ];
-const FURTHEST = -AROUND[0].x;
+/** How far out the furthest agent stands. */
+export const FURTHEST = -AROUND[0].x;
 /** The three that can run the bot line up to its left, the last one touching it. */
 const IN_LINE = [-404, -284, -156];
 /** The rest stand back on the other side. */
-const STANDING_BACK = [236, 322];
+const STANDING_BACK = [200, 278, 356, 434, 512];
 
 export interface Spot {
   x: number;

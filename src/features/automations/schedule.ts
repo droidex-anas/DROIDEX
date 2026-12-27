@@ -77,10 +77,11 @@ export function defaultAutomationDraft(
 }
 
 export function resolveAutomationModelDefaults(
-  models: ModelInfo[],
+  catalog: ModelInfo[],
   preferredModelId: string | null | undefined,
   preferredReasoning: ReasoningEffort | null | undefined,
 ): { modelId: string | null; reasoningEffort: ReasoningEffort | null } {
+  const models = catalog.filter((candidate) => !candidate.unavailableReason);
   const model =
     models.find((candidate) => candidate.id === preferredModelId) ??
     models.find((candidate) => candidate.isDefault) ??

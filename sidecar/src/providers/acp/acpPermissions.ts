@@ -54,7 +54,7 @@ export function rejectAcpPermission(
     : ACP_CANCELLED_PERMISSION;
 }
 
-function selectAcpPermissionOption(
+export function selectAcpPermissionOption(
   options: RequestPermissionRequest['options'],
   outcome: PermissionOutcome,
 ): RequestPermissionResponse {
@@ -83,6 +83,8 @@ interface AcpPermissionApprovalOptions {
   signature?: string;
   mcpTools?: ProviderApprovalRequest['mcpTools'];
   autoApprove?: boolean;
+  /** Never answers "always", so the harness keeps asking and only DROIDEX remembers. */
+  asksEveryTime?: boolean;
   interactions: ProviderInteractions;
   signal: AbortSignal;
 }
@@ -93,7 +95,9 @@ export async function resolveAcpPermissionApproval(
   const isCancelled = () => params.signal.aborted || !params.interactions.isActive();
   if (isCancelled()) return ACP_CANCELLED_PERMISSION;
   const canAlwaysAllow =
-    Boolean(params.signature) && params.options.some((option) => option.kind === 'allow_always');
+    Boolean(params.signature) &&
+    (params.asksEveryTime === true ||
+      params.options.some((option) => option.kind === 'allow_always'));
   const outcome = params.autoApprove
     ? 'proceed_once'
     : await params.interactions.requestApproval({
@@ -115,6 +119,8 @@ export async function resolveAcpPermissionApproval(
   if (isCancelled() || outcome === 'cancel') return ACP_CANCELLED_PERMISSION;
   return selectAcpPermissionOption(
     params.options,
-    outcome === 'proceed_always' && !canAlwaysAllow ? 'proceed_once' : outcome,
+    outcome === 'proceed_always' && (params.asksEveryTime === true || !canAlwaysAllow)
+      ? 'proceed_once'
+      : outcome,
   );
 }

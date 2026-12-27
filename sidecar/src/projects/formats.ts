@@ -1,5 +1,5 @@
 import {
-  PROVIDER_KINDS,
+  PROJECT_HARNESSES,
   type ProjectPlan,
   type ProjectPlanTask,
   type ProjectTaskState,
@@ -93,7 +93,7 @@ function list(value: string): string[] | undefined {
 }
 
 function harness(value: string | undefined): ProviderKind | undefined {
-  return PROVIDER_KINDS.find((kind) => kind === value);
+  return PROJECT_HARNESSES.find((kind) => kind === value);
 }
 
 function result<T>(problems: string[], value: T): Parsed<T> {
@@ -158,7 +158,7 @@ export function parsePlan(text: string): Parsed<ProjectPlan> {
     if (!owner) problems.push(`${id} needs an "owner:" line naming its role, such as builder.`);
     if (!taskHarness)
       problems.push(
-        `${id} needs a "harness:" line naming one of ${PROVIDER_KINDS.join(', ')}; it has "${values.get('harness') ?? ''}".`,
+        `${id} needs a "harness:" line naming one of ${PROJECT_HARNESSES.join(', ')}; it has "${values.get('harness') ?? ''}".`,
       );
     if (!order || !/^[1-9]\d*$/.test(order) || !Number.isSafeInteger(Number(order)))
       problems.push(`${id} needs an "order:" line with a whole number from 1.`);
@@ -278,7 +278,7 @@ export function parseTeam(text: string): Parsed<Team> {
     const route = teamRoute(entry);
     if (!route)
       problems.push(
-        `TEAM.md routing "${entry}" reads "- <kind of task>: <harness>, <harness>", with harnesses from ${PROVIDER_KINDS.join(', ')}, each once.`,
+        `TEAM.md routing "${entry}" reads "- <kind of task>: <harness>, <harness>", with harnesses from ${PROJECT_HARNESSES.join(', ')}, each once.`,
       );
     else routing.push(route);
   }

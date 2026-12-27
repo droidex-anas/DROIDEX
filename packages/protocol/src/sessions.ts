@@ -1,7 +1,8 @@
 import type { z } from 'zod/v3';
 import type { BotStarter, BotToolSet } from './bot.js';
 import type { ProjectToolSet } from './projects.js';
-import type { DroidProfile, ProviderKind } from './providers.js';
+import type { ProviderKind } from './harnesses.js';
+import type { DroidProfile } from './providers.js';
 import type { bridgeFeatureSchema, sessionLineageSchema } from './wire/bridge.js';
 import type {
   providerUsageSchema,

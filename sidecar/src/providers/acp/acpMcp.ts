@@ -20,6 +20,8 @@ interface StartAcpMcpOptions {
   configs: McpServerConfig[];
   servers: SdkMcpServer[];
   checkCapabilities?: boolean;
+  /** The harness connects to servers by URL and starts none from a command. */
+  urlOnly?: boolean;
   capabilities?: AgentCapabilities['mcpCapabilities'];
   ownedServerNames?: readonly string[];
   aliasOwned?: boolean;
@@ -86,6 +88,8 @@ function unsupportedTransport(
   options: StartAcpMcpOptions,
   config: McpServerConfig,
 ): string | undefined {
+  if (options.urlOnly && 'command' in config)
+    return `${options.label} does not start MCP servers from a command: ${config.name}`;
   if (!options.checkCapabilities || 'command' in config) return undefined;
   if (config.type === 'http' && options.capabilities?.http !== true)
     return `${options.label} does not support HTTP MCP server: ${config.name}`;

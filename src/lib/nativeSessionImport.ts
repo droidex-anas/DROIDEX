@@ -1,11 +1,12 @@
-import type {
-  DroidProfile,
-  NativeImportProvider,
-  NativeSessionCandidate,
-  NativeSessionExactLookup,
-  SessionSummary,
+import {
+  HARNESSES,
+  NATIVE_IMPORT_PROVIDERS,
+  type DroidProfile,
+  type NativeImportProvider,
+  type NativeSessionCandidate,
+  type NativeSessionExactLookup,
+  type SessionSummary,
 } from '@droidex/protocol';
-import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { bridge } from './bridge';
 
 export interface NativeSessionListResponse {
@@ -13,22 +14,23 @@ export interface NativeSessionListResponse {
   exactLookup?: NativeSessionExactLookup;
 }
 
-const DISPLAY_PROVIDER_ORDER: readonly NativeImportProvider[] = [
-  'claude',
-  'codex',
-  'opencode',
-  'droid',
-];
+const importOrder = (provider: NativeImportProvider): number =>
+  HARNESSES[provider].sessionImport.order;
+
+/** The harnesses in the order the import names them. */
+export const IMPORT_HARNESSES = [...NATIVE_IMPORT_PROVIDERS].sort(
+  (left, right) => importOrder(left) - importOrder(right),
+);
 
 /** What a native session's app is called. */
 export const nativeSourceLabel = (provider: NativeImportProvider): string =>
-  provider === 'droid' ? 'Droid CLI' : PROVIDER_LABELS[provider];
+  HARNESSES[provider].sessionImport.label;
 
 export const nativeSessionKey = (candidate: NativeSessionCandidate): string =>
   `${candidate.provider}:${candidate.droidProfile ?? 'main'}:${candidate.nativeSessionId}`;
 
 export function formatCheckedHarnesses(providers: readonly NativeImportProvider[]): string {
-  const ordered = DISPLAY_PROVIDER_ORDER.filter((provider) => providers.includes(provider));
+  const ordered = IMPORT_HARNESSES.filter((provider) => providers.includes(provider));
   const list = ordered.length > 0 ? ordered : [...providers];
   const labels = list.map(nativeSourceLabel);
   const [first, second] = labels;

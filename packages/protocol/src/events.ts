@@ -26,7 +26,6 @@ import type {
   DroidProxyStatus,
   EnvironmentReport,
   FactoryDefaultSettings,
-  HarnessCliProvider,
   HarnessCliState,
   NativeSessionCandidate,
   NativeSessionExactLookup,
@@ -34,6 +33,7 @@ import type {
   SessionHistoryEntry,
   SessionSearchResult,
 } from './environment.js';
+import type { HarnessCliProvider } from './harnessLists.js';
 import type { ProviderMention } from './catalog.js';
 import type {
   AgentProcess,

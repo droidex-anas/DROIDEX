@@ -1,7 +1,7 @@
 # Agent setup notes
 
 DROIDEX runs each agent through its own CLI and sign-in. Most need nothing more
-than that. These two have more to know.
+than that. These have more to know.
 
 ## Devin
 
@@ -14,6 +14,32 @@ views. Copies start idle with bounded transcript context, including copies from
 a selected answer; that context is sent once with the first prompt. Steering waits
 until the current turn finishes. Account usage meters are not supported. Devin accepts edits in both
 Supervised and Auto-accept edits: it has no mode that asks before edits.
+
+## Copilot CLI, Grok Build and Antigravity
+
+All three use the MCP servers set up in their own CLI. DROIDEX does not pass them the
+servers in Droid's settings, because each would open a browser sign-in for the
+ones that need it.
+
+Grok also reads Claude Code's settings. On its own, it takes
+`"defaultMode": "bypassPermissions"` there as leave to edit files and run tools
+without asking. DROIDEX overrides that for its own chats with a Grok hook, so the
+mode you pick in DROIDEX decides. With that setting on, the modes that ask before
+commands ask before every one, including those Grok knows only read. Narrower allow
+rules in your Grok or Claude Code settings still apply. The hook does not run on a
+computer whose administrator allows only managed hooks.
+
+All three can lead a Project, work in one, and be chosen by Bot for a chat of its own.
+Bot itself does not think with them. In that work DROIDEX decides every step that acts,
+whatever you allowed in the CLI's own settings. A setting that turns hooks off, yours or
+an administrator's, also stops a CLI from asking. DROIDEX sees that only once a step has
+run that way, then stops the turn and says so. This needs Copilot CLI 1.0.119 or
+Antigravity 1.6.4, or newer.
+
+Bot does not open Copilot or Grok in a repository whose own files would start hooks,
+plugins or MCP servers. Bot is told why, and can give that work to another account. On
+Antigravity those files are left out, and with them the skills and rules you added to
+it.
 
 ## Use subscriptions with Droid
 

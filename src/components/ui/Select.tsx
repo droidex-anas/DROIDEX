@@ -11,6 +11,8 @@ export interface SelectOption<T extends string> {
   label: string;
   /** A swatch or logo before the label, in the field as well as the menu. */
   icon?: ReactNode;
+  /** Why it cannot be chosen. It stays in the menu, dimmed. */
+  disabledReason?: string | undefined;
 }
 
 // engineering.md: a menu is 200–320px wide, and a select's matches its field within that.
@@ -100,6 +102,8 @@ export function Select<T extends string>({
             <Menu.Item
               key={option.value}
               checked={checked}
+              disabled={option.disabledReason !== undefined}
+              title={option.disabledReason}
               onSelect={() => {
                 if (!checked) onChange(option.value);
               }}

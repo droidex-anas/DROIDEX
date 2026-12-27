@@ -2,6 +2,8 @@ import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { HARNESSES } from '@droidex/protocol';
+
 import { isRunnableFile, resolveCliExecutable } from '../../Environment.js';
 
 // Absolute path to the Claude Code CLI, or undefined when nothing is installed.
@@ -9,9 +11,10 @@ import { isRunnableFile, resolveCliExecutable } from '../../Environment.js';
 // Windows would additionally have to follow the npm `claude.cmd` shim to its
 // real entry point; this build supports macOS and Linux.
 export function resolveClaudePath(): string | undefined {
+  const { command, pathEnv, homeBins } = HARNESSES.claude.cli;
   return (
-    resolveCliExecutable('claude', 'CLAUDE_PATH', {
-      afterLocalBin: [join(homedir(), '.claude', 'local', 'claude')],
+    resolveCliExecutable(command, pathEnv, {
+      afterLocalBin: homeBins.map((folder) => join(homedir(), folder, command)),
       requireFile: true,
     }) ?? newestNativeVersion()
   );

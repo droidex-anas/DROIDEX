@@ -1,5 +1,6 @@
 import type { ProviderKind } from '@droidex/protocol';
 
+import { harnessNames as names } from '../providers/harnessNames.js';
 import { usageLimitDetails } from '../providers/usageLimit.js';
 
 type HarnessFailureKind = 'usage-limit' | 'auth-error' | 'expired-plan' | 'crash' | 'unknown';
@@ -24,14 +25,6 @@ export interface HarnessFailure {
   resetsAt?: number;
   wakeAt?: number;
 }
-
-const names: Record<ProviderKind, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  droid: 'Droid',
-  opencode: 'OpenCode',
-  devin: 'Devin',
-};
 
 function classifyText(message: string, cleanExit: boolean): HarnessFailureKind {
   const text = message.replace(/[_-]+/g, ' ');

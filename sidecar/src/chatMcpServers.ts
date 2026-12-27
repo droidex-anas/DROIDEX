@@ -6,6 +6,7 @@ import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
 import { sharedServersOff } from './providers/droid/droidOff.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
+import { mcpHarnesses } from './providers/mcpHarnesses.js';
 import { requireProviderKind } from './providers/providerKind.js';
 import type {
   LiveSession,
@@ -15,9 +16,10 @@ import type {
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 
 /**
- * A chat's servers without the ones switched off for its harness. A Bot session
- * keeps its whole set and a Project its own tools, because neither can do its
- * job without them, and a Canvas chat keeps Canvas.
+ * A chat's servers without the ones switched off for its harness, and without
+ * Droid's where the harness does not take them. A Bot session keeps its whole
+ * set and a Project its own tools, because neither can do its job without them,
+ * and a Canvas chat keeps Canvas.
  */
 export async function withoutSwitchedOff(
   mcp: StartedLocalMcpResources,
@@ -33,6 +35,7 @@ export async function withoutSwitchedOff(
     return !mcpSwitches.isOff({ owner: 'droidex', harness: kind, name });
   };
   const names = mcp.ownedMcpServerNames ?? [];
+  const { takesShared } = (await mcpHarnesses())[kind];
   const sharedOff = sharedServersOff(kind, cwd);
   const isServerOn = (_: unknown, index: number) =>
     index >= names.length || isOn({ name: names[index] });
@@ -45,7 +48,7 @@ export async function withoutSwitchedOff(
     ...mcp,
     servers: mcp.servers.filter(isServerOn),
     configs: mcp.configs.filter((config) =>
-      names.includes(config.name) ? isOn(config) : !sharedOff.has(config.name),
+      names.includes(config.name) ? isOn(config) : takesShared && !sharedOff.has(config.name),
     ),
     ...(mcp.inAppServers ? { inAppServers: mcp.inAppServers.filter(isOn) } : {}),
     ...(mcp.ownedMcpServerNames

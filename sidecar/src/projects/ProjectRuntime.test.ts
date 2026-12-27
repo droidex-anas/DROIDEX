@@ -223,7 +223,7 @@ test('route keeps a sealed Main login eligible when its usage probe cannot sign 
 test('route distinguishes loading, missing and signed-out harnesses and prices the default', async (t) => {
   const first = { id: 'first', displayName: 'First', isCustom: false };
   const preferred = { ...first, id: 'preferred', isDefault: true };
-  let catalog: ProviderStatus[] = [
+  const catalog: ProviderStatus[] = [
     { provider: 'claude', readiness: 'unauthenticated', models: [] },
     { provider: 'opencode', readiness: 'missing', models: [] },
     { provider: 'codex', readiness: 'ready', defaultModelId: 'gone', models: [first, preferred] },
@@ -252,10 +252,10 @@ test('route distinguishes loading, missing and signed-out harnesses and prices t
   assert.deepEqual(result.skipped, [
     { harness: 'claude', reason: 'Claude Code (not signed in)' },
     { harness: 'opencode', reason: 'OpenCode (not installed)' },
+    { harness: 'copilot', reason: 'GitHub Copilot CLI (status still loading)' },
+    { harness: 'grok', reason: 'Grok Build (status still loading)' },
+    { harness: 'antigravity', reason: 'Antigravity (status still loading)' },
   ]);
-  catalog = catalog.filter(({ provider }) => provider !== 'claude');
-  const pending: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
-  assert.equal(pending.skipped[0]?.reason, 'Claude Code (status still loading)');
 });
 
 test("a closed lead's tools stop working, even once the chat reopens", async (t) => {

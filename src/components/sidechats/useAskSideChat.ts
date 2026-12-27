@@ -72,7 +72,7 @@ export function useAskSideChat(): (sourceAppSessionId: string, prompt: string) =
         showCurrent();
         return true;
       }
-      const settings = sideChatSettings(source, panel.harness, state.harnessModels);
+      const settings = sideChatSettings(source, panel.harness, state);
       const clientRef = newClientRef();
       try {
         forkSession({

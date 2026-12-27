@@ -16,7 +16,7 @@ import { errMsg } from '../errors.js';
 import { canonicalPath } from '../filesystemPaths.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
-import { harnessNames } from '../providers/providerKind.js';
+import { harnessNames } from '../providers/harnessNames.js';
 import { bindingWindowOf, evaluateLoginQuota, labelForLogin, supportsEffort } from './botRouter.js';
 import { harnessRoles, isLoginEnabled, sameLogin } from './botRoles.js';
 import type { BotHomeHost } from './BotRuntime.js';
