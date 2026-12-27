@@ -10,7 +10,7 @@ function sha(text) {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
-test('a Remote browser cannot sweep known laptop draft attachments', async (t) => {
+test('draft attachments outlive a Remote browser that sweeps or reconnects', async (t) => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-filesipc-test-'));
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
   const electron = createElectronStub({
@@ -70,4 +70,13 @@ test('a Remote browser cannot sweep known laptop draft attachments', async (t) =
 
   await desktopIpc.invoke('reconcile-draft-attachments', { retainedPaths: [] }, { id: 'window' });
   assert.ok(!fs.existsSync(draft), 'the laptop window still reconciles its stale drafts');
+
+  const photo = 'data:image/png;base64,' + Buffer.from('phone-photo').toString('base64');
+  const attached = await remote.call('peer', 'saveImage', [photo]);
+  remote.close('peer');
+  remote.open('peer-again');
+  // Runs after whatever closing the first connection left to do in the store.
+  await remote.call('peer-again', 'reconcileDraftAttachments', [[attached]]);
+  await remote.call('peer-again', 'commitAttachments', [[attached]]);
+  assert.ok(fs.existsSync(attached), 'a phone that reconnects can still send what it attached');
 });

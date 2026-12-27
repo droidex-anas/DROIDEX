@@ -141,14 +141,15 @@ export async function canonicalPath(path: string): Promise<string> {
   }
 }
 
-export async function pickFiles(): Promise<string[]> {
-  const api = desktopApi();
-  if (!api) return [];
-  try {
-    return await api.pickFiles();
-  } catch {
-    return [];
-  }
+export async function pickFiles(): Promise<{ paths: string[]; files: File[] }> {
+  const picked =
+    (await desktopApi()
+      ?.pickFiles()
+      .catch(() => [])) ?? [];
+  return {
+    paths: picked.filter((item) => typeof item === 'string'),
+    files: picked.filter((item) => typeof item !== 'string'),
+  };
 }
 
 // Persists an image data URL into the temp attachments dir; the returned path

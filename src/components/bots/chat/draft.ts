@@ -9,7 +9,7 @@ import { useStoreSelector } from '../../../hooks/useStore';
 import { discardAttachment, pathForFile, saveAttachment, saveImage } from '../../../lib/desktop';
 import { isDurableAttachmentPath } from '../../../lib/fileKind';
 import { blobToDataUrl, processImage } from '../../../lib/imageFiles';
-import type { ImagePasteQuality } from '../../../lib/images';
+import { isDrawableImage, type ImagePasteQuality } from '../../../lib/images';
 import { toast } from '../../../lib/toast';
 
 export interface LibraryItem {
@@ -131,7 +131,7 @@ export function removeFromLibrary(id: string, artifactId: string): void {
 
 /** A picture is copied, as a screenshot's own file may not last; another file stays where it is. */
 async function keep(file: File, quality: ImagePasteQuality): Promise<string> {
-  if (file.type.startsWith('image/'))
+  if (isDrawableImage(file))
     return saveImage(await processImage(await blobToDataUrl(file), quality));
   return pathForFile(file) || saveAttachment(file.name, await blobToDataUrl(file));
 }
