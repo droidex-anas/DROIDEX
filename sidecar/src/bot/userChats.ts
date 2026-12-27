@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { Autonomy, BotLogin, ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import type { CanvasWorkspace } from '../canvas/CanvasWorkspace.js';
 import { canonicalPath } from '../filesystemPaths.js';
+import { repositoryRoot } from '../gitWorktrees.js';
+import { createThreadWorkspace } from '../projects/threadWorkspace.js';
 import type { SessionManager } from '../SessionManager.js';
 import { chatSettings } from '../sidebar/chatSettings.js';
-import { startedPrompt } from '../sidebar/spawnedChats.js';
+import { discardWorktree, startedPrompt } from '../sidebar/spawnedChats.js';
 import { botName } from './botStore.js';
+import { branchBase } from './childBase.js';
 import type { HomeToolContext } from './botTools.js';
 import { enterFolder, requireLogin } from './projectTools.js';
 
@@ -20,6 +23,8 @@ export interface SessionInput {
   effort?: ReasoningEffort;
   autonomy?: Autonomy;
   folder?: string;
+  /** Has it work in a checkout of its own, on this new branch. */
+  worktree?: { branch: string; from?: string };
 }
 
 interface UserChat extends SessionInput {
@@ -38,12 +43,18 @@ export interface DesignInput {
   folder?: string;
 }
 
+interface StartedChat {
+  sessionId: string;
+  /** Its own checkout. */
+  worktree?: { folder: string; branch: string; startsAt: string };
+}
+
 /** Opens it for `starter`. */
 export type StartUserChat = (
   chat: UserChat,
   starter: string,
   requireCurrent: () => void,
-) => Promise<{ sessionId: string }>;
+) => Promise<StartedChat>;
 
 export function userChatStarter(
   manager: Pick<
@@ -55,7 +66,7 @@ export function userChatStarter(
   const isOpen = (folder: string) =>
     manager.chatOrganization.workspaces().some((path) => canonicalPath(path) === folder);
   return async (chat, starter, requireCurrent) => {
-    const { title, prompt, login, model, effort, autonomy, folder, canvas } = chat;
+    const { title, prompt, login, model, effort, autonomy, folder, worktree, canvas } = chat;
     if (folder !== undefined && !isOpen(folder))
       throw new Error(
         `${folder} is not open in the user’s sidebar, so they would not see the session there. Leave folder out, or ask them to open it.`,
@@ -64,30 +75,50 @@ export function userChatStarter(
     const { provider: harness, droidProfile: profile } = login;
     const settings = await chatSettings(
       { autonomy, folder: '' },
-      { title, prompt, harness, profile, model, effort, folder },
+      { title, prompt, harness, profile, model, effort, folder, worktree: worktree?.branch },
       {
         catalog: () => manager.chatProviderCatalog(),
         altCatalog: (droidProfile) => manager.readAltCatalog(droidProfile),
       },
     );
     requireCurrent();
-    const session = await manager.chatLaunches.create(
-      {
-        ...settings,
-        prompt: startedPrompt(starter, prompt),
-        ...(canvas && { canvas: { canvasId, name: title, mutationId: randomUUID() } }),
-      },
-      () => {
-        requireCurrent();
-        return Promise.resolve();
-      },
-    );
-    if (session === undefined) throw new Error('The session was closed before it started.');
-    if (!session)
-      throw new Error(
-        'DROIDEX could not open another session now. Try again once one of the open ones finishes.',
+    const open = async (cwd: string) => {
+      const session = await manager.chatLaunches.create(
+        {
+          ...settings,
+          cwd,
+          prompt: startedPrompt(starter, prompt),
+          ...(canvas && { canvas: { canvasId, name: title, mutationId: randomUUID() } }),
+        },
+        () => {
+          requireCurrent();
+          return Promise.resolve();
+        },
       );
-    return { sessionId: session.appSessionId };
+      if (session === undefined) throw new Error('The session was closed before it started.');
+      if (!session)
+        throw new Error(
+          'DROIDEX could not open another session now. Try again once one of the open ones finishes.',
+        );
+      return { sessionId: session.appSessionId };
+    };
+    const { cwd } = settings;
+    if (!worktree) return open(cwd);
+
+    if (!(await repositoryRoot(cwd)))
+      throw new Error(`${cwd} is not in a Git repository. Leave worktree out.`);
+    const { commit, name: startsAt } = await branchBase(cwd, worktree.from, []);
+    requireCurrent();
+    const { branch } = worktree;
+    const base = { base: commit, withoutHooks: true } as const;
+    const checkout = await createThreadWorkspace({ cwd, title, branch, ...base });
+    try {
+      const { sessionId } = await open(checkout.cwd);
+      return { sessionId, worktree: { folder: checkout.cwd, branch: checkout.branch, startsAt } };
+    } catch (error) {
+      await discardWorktree(cwd, checkout);
+      throw error;
+    }
   };
 }
 
@@ -106,20 +137,16 @@ async function startUserChat(
   chat: UserChat,
   kind: string,
   requireTurn: () => void,
-): Promise<string> {
+): Promise<StartedChat> {
   requireTurn();
   const { host, news, service } = context;
   if (!host || !news) throw new Error(`A ${kind} cannot be started here.`);
   requireLogin(context, chat.login);
   const folder =
     chat.folder === undefined ? undefined : await enterFolder(context, chat.folder, requireTurn);
-  const { sessionId } = await host.startUserChat(
-    { ...chat, folder },
-    service.peek(botName),
-    requireTurn,
-  );
-  await news.follow(sessionId, `You started this ${kind}: ${chat.title}`);
-  return sessionId;
+  const started = await host.startUserChat({ ...chat, folder }, service.peek(botName), requireTurn);
+  await news.follow(started.sessionId, `You started this ${kind}: ${chat.title}`);
+  return started;
 }
 
 const FOLLOWED =
@@ -131,13 +158,13 @@ export async function startSession(
   { autonomy = 'medium', ...session }: SessionInput,
   requireTurn: () => void,
 ) {
-  const sessionId = await startUserChat(
+  const started = await startUserChat(
     context,
     { ...session, autonomy },
     'chat of theirs',
     requireTurn,
   );
-  return { sessionId, next: `It is in the user’s sidebar. ${FOLLOWED}` };
+  return { ...started, next: `It is in the user’s sidebar. ${FOLLOWED}` };
 }
 
 export async function startDesign(
@@ -145,7 +172,7 @@ export async function startDesign(
   { brief, harness, canvas, ...design }: DesignInput,
   requireTurn: () => void,
 ) {
-  const sessionId = await startUserChat(
+  const { sessionId } = await startUserChat(
     context,
     {
       ...design,

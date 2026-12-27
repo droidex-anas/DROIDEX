@@ -432,6 +432,21 @@ const HOME_TOOLS = [
         .describe(
           'The full path of the folder it works in, open in their sidebar. Leave it out for a chat without a folder.',
         ),
+      worktree: z
+        .object({
+          branch: text(80).describe(
+            'A short name for its new branch, such as fix-login. DROIDEX puts thread/ before it.',
+          ),
+          from: text(500)
+            .optional()
+            .describe(
+              'The branch it starts from, or origin/<branch> for origin’s copy of it. Without it, the newest commit of the branch the folder is on.',
+            ),
+        })
+        .optional()
+        .describe(
+          'Pass it whenever the chat will change files in a Git repository: DROIDEX makes it a checkout and branch of its own in folder’s repository before it starts, so never have the prompt ask for a worktree or a branch.',
+        ),
       autonomy: autonomySchema
         .exclude(['high', 'bypass'])
         .optional()

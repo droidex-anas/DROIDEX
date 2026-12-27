@@ -68,7 +68,10 @@ Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
 `session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
 and `check_limits`, for every sidebar chat whatever that chat's autonomy, and the
 secret tools, and no call asks. Its `session_start` is on its own server, with
-the accounts and folders the user gave it; its agents start with `chat_start`. Its secret cards show where those of agents outside
+the accounts and folders the user gave it; its agents start with `chat_start`.
+There `worktree` takes a `branch` name and an optional `from`, the branch to
+start at, fetched from origin first. The repository's hooks do not run while the
+checkout is made, as for the agents of its jobs. Its secret cards show where those of agents outside
 DROIDEX do, under Bot's name, since no window lists Bot's own chat, and end
 with its turn when the user stops it; each `secret_run` names its folder. Bot
 can read, message, stop and mark the user's Design sessions too, which other
@@ -186,7 +189,9 @@ eight are loaded. The tool never waits for the turn and reports `started`,
 `steered`, `answered` or `already-answered`. The chat reads the message as from
 another chat, never the user, and once taken in the window shows it as a notice
 led by "Message from" and that chat's name. A message from the user's Bot says
-so in its first line, and the window shows it as a text from the Bot.
+so in its first line, and the window shows it as a text from the Bot. So does
+the first message of a chat the Bot started, where its name stands without a
+chat id, and what the Bot writes to the agents of its jobs.
 
 `images` are PNG, JPEG, GIF or WebP files of at most 40 MB. The chat opens each
 where it is, so one moved or deleted later no longer shows. An agent outside
