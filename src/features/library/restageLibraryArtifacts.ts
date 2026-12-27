@@ -12,7 +12,7 @@ export async function restageLibraryArtifacts(
     refs.map(async (ref): Promise<StagedLibraryArtifact> => {
       const version = sentArtifactVersion(ref);
       const { artifact } = await readLibraryArtifact(ref.id, version);
-      return { artifact, version };
+      return { artifact, version, canvasName: ref.canvasName };
     }),
   );
   stageLibraryArtifacts(

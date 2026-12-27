@@ -690,6 +690,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       status: z.enum(['removed', 'removedWithoutReanchor', 'skipped', 'failed']),
     }),
   }),
+  'session.found': z.object({ requestId: z.string(), session: sessionSummarySchema.nullable() }),
   'session.markdownExported': z.discriminatedUnion('ok', [
     z.object({ requestId: z.string(), ok: z.literal(true), markdown: z.string() }),
     z.object({ requestId: z.string(), ok: z.literal(false), message: z.string() }),

@@ -454,6 +454,21 @@ export class CanvasFiles {
   }
 }
 
+/** The folder of one revision's source, for whoever reads it as plain files. */
+export function revisionSourceDirectory(
+  root: string,
+  canvasId: string,
+  revisionId: string,
+): string {
+  return join(
+    root,
+    identifierSegment(canvasId),
+    REVISIONS_DIRECTORY,
+    identifierSegment(revisionId),
+    SOURCE_DIRECTORY,
+  );
+}
+
 function identifierSegment(id: string): string {
   const parsed = canvasIdentifierSchema.safeParse(id);
   if (!parsed.success) throw canvasError('invalid_input', 'That Canvas identifier is not usable.');

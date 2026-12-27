@@ -289,7 +289,7 @@ function OtherCanvases({ canvases, canvasId }: { canvases: Canvases; canvasId: s
           key={summary.canvasId}
           icon={DesignCanvas}
           onSelect={() => {
-            openCanvas(summary);
+            void openCanvas(summary);
           }}
         >
           <span className="min-w-0 flex-1 truncate">{summary.name}</span>
