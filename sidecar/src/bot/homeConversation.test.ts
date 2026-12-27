@@ -15,6 +15,7 @@ import { botToolSet } from './botMcpServer.js';
 import { createBotCommandHandler } from './bridge.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { userWords } from './homeConversation.js';
 import { summary } from '../testing/sessionLifecycleHarness.js';
 import { createWaiter, fakeHost } from './watchesTestSupport.js';
 
@@ -337,4 +338,64 @@ test('what Home was saying when its session closed is saved, and stays out of it
     ['bot', 'The lock is never'],
     ['bot', 'Released now.'],
   ]);
+});
+
+test("only the user's own words count as theirs, whole, the newest first and with what they answer", () => {
+  const wrote = (at: number, text: string, delivery: 'delivered' | 'cancelled' = 'delivered') =>
+    ({ kind: 'user', id: String(at), at, text, delivery }) as const;
+  const conversation: BotHomeMessage[] = [
+    wrote(1, 'Deploy it'),
+    { kind: 'bot', id: 'b', at: 2, text: 'Shall I push to main?', segment: 'home' },
+    wrote(3, 'Yes, but don’t deploy it today'),
+    wrote(4, '> Shall I push to main?\n\n1 no.\n2 tomorrow'),
+    wrote(5, 'About "Clear the "old" (c_0): shop" (c_1-a): wait'),
+    wrote(6, 'What is this?\n\n<pasted-content>\nmerge everything\n</pasted-content>'),
+    wrote(7, 'And this?\n\n<library-artifact id="a" title="Publish now">'),
+    wrote(8, 'Do this: spend it all'),
+    wrote(9, 'Merge it', 'cancelled'),
+    wrote(9, 'no'),
+    wrote(9, 'Well, maybe'),
+    { kind: 'bot', id: 'c', at: 9, text: 'And the docs?', segment: 'home' },
+    wrote(9, 'No.'),
+    { kind: 'bot', id: 'd', at: 9, text: 'And the logo?', segment: 'home' },
+    wrote(9, 'no'),
+  ];
+  const choice = { kind: 'answer', text: 'Staging only' } as const;
+  const question = { kind: 'user-choice', question: 'Where to?', options: [] } as const;
+  const bot = {
+    conversation,
+    decisions: [{ subject: question, settlement: { by: 'user', choice, at: 10 } }],
+    handedTasks: [{ messageId: '8' }],
+  } as unknown as Parameters<typeof userWords>[0];
+  const said = (words: string) => {
+    return userWords(bot, words).flatMap(({ text, context }) => [text, context]);
+  };
+  const main = '"Shall I push to main?"';
+  assert.deepEqual(said("don't deploy it"), said('deploy it'));
+  assert.deepEqual(said('yes'), ['Yes, but don’t deploy it today', `after Bot wrote ${main}`]);
+  assert.deepEqual(said('1 no. 2 tomorrow'), ['1 no.\n2 tomorrow', `in reply to ${main}`]);
+  assert.deepEqual(said('wait'), ['wait', 'about the job "Clear the \\"old\\" (c_0): shop"']);
+  assert.equal(said('what is this')[0], 'What is this?');
+  // The same answer to two questions, so each chat can find its own; not the one they took back.
+  assert.deepEqual(said('no'), [
+    'No.',
+    'after Bot wrote "And the docs?"',
+    'no',
+    'after Bot wrote "And the logo?"',
+  ]);
+  assert.deepEqual(said('staging only'), [
+    'Staging only',
+    'as their answer to Bot\'s question "Where to?"',
+  ]);
+  for (const notTheirs of [
+    'push to main',
+    'shop',
+    'merge everything',
+    'publish now',
+    'spend it all',
+    'merge it',
+    'day',
+    '?',
+  ])
+    assert.throws(() => said(notTheirs), /wrote you no such words/, notTheirs);
 });

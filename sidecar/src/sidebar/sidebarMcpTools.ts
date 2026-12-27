@@ -1,6 +1,7 @@
 import { MAX_CHAT_TITLE_LENGTH } from '@droidex/protocol';
 import { z } from 'zod';
 import { sessionTool } from '../mcpToolUtils.js';
+import type { UserWords } from './botMessage.js';
 import type { SessionCaller } from './sessionCaller.js';
 import type { SidebarSessions } from './SidebarSessions.js';
 
@@ -64,6 +65,19 @@ const sendInput = z.object({
     ),
 });
 
+/** The user's words Bot passes on, which BotSends.said checks. */
+export const userSaidInput = z
+  .string()
+  .max(2_000)
+  .trim()
+  .min(1)
+  .optional()
+  .describe(
+    'Pass it whenever this passes on what the user told you, such as their answer or their order: words copied exactly from what they wrote to you or chose on your card, and never ones they have since taken back. DROIDEX finds that message and shows the chat all of it as the user’s own.',
+  );
+
+const botSendInput = sendInput.extend({ userSaid: userSaidInput });
+
 const targetInput = z.object({ sessionId });
 
 const markInput = z.object({
@@ -92,12 +106,32 @@ const historyInput = z.object({
 
 const searchInput = z.object({ query: z.string().max(200).trim().min(2) });
 
+/** What sending means for the user's Bot, beyond what it does for any chat. */
+export interface BotSends {
+  /** The user's message to Bot that holds these words. Throws when there is none. */
+  said(words: string): UserWords[];
+  /** Told of each chat it messaged, so that it hears what comes of it. */
+  sent(sessionId: string): Promise<unknown>;
+}
+
 export function sidebarTools(
   caller: () => SessionCaller,
   sidebar: SidebarSessions,
-  /** Told of each chat that was sent a message, for a caller that hears what comes of it. */
-  sent?: (sessionId: string) => Promise<unknown>,
+  bot?: BotSends,
 ) {
+  const send = async (input: z.infer<typeof botSendInput>) => {
+    const delivery = await sidebar.send(
+      caller(),
+      input.sessionId,
+      input.text,
+      input.answers,
+      input.questionId,
+      input.images,
+      input.userSaid === undefined ? undefined : bot?.said(input.userSaid),
+    );
+    await bot?.sent(input.sessionId);
+    return { ok: true, ...delivery };
+  };
   return [
     sessionTool(
       'session_list',
@@ -120,19 +154,8 @@ export function sidebarTools(
     sessionTool(
       'session_send',
       'Message another sidebar chat. Starts a turn or steers a running one. Answer a question with its questionId and answers in order. Approvals, and questions from chats another chat started, stay with the user.',
-      sendInput,
-      async (input) => {
-        const delivery = await sidebar.send(
-          caller(),
-          input.sessionId,
-          input.text,
-          input.answers,
-          input.questionId,
-          input.images,
-        );
-        await sent?.(input.sessionId);
-        return { ok: true, ...delivery };
-      },
+      bot ? botSendInput : sendInput,
+      send,
     ),
     sessionTool(
       'session_stop',

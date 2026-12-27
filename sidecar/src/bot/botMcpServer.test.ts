@@ -16,7 +16,9 @@ test('a Bot chat is served its own tools, then the browser and computer use, and
     serveBot: () => (_ref: unknown, role: BotToolRole) => ({
       guidance: '',
       handlers: {},
-      ...(role === 'home' && { home: { name: () => 'Bot', sent: () => Promise.resolve() } }),
+      ...(role === 'home' && {
+        home: { name: () => 'Bot', said: () => assert.fail(), sent: () => Promise.resolve() },
+      }),
     }),
   } as unknown as SessionToolServersDependencies);
   const served = async (kind: ProviderKind, role: BotToolRole) => {

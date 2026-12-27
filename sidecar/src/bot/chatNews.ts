@@ -287,11 +287,17 @@ export function chatNewsHost(
       const state = hasAgents ? 'Its turn ended, its own agents go on' : 'Its turn ended';
       return { ...newsLine(subject, state, await chats.chatSaid(id)), hasAgents };
     }
+    // An approval comes first: the chat takes no answer until that is settled.
+    if (question && !permission) {
+      const asks = question.questions.map((item) => item.question).join(' / ');
+      return newsLine(
+        subject,
+        'It asks the user, who may not see it there. Ask them yourself',
+        asks,
+      );
+    }
     // What it asks to run may hold a secret: Bot reads that in the chat, where it decides to.
-    const asks = permission
-      ? permission.title
-      : question?.questions.map((item) => item.question).join(' / ');
-    return newsLine(subject, label, asks ?? (await chats.chatSaid(id)));
+    return newsLine(subject, label, permission?.title ?? (await chats.chatSaid(id)));
   };
   const newsId = (chat: string) => {
     if (manager.isBotSession(chat)) return undefined;
