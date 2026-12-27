@@ -31,6 +31,8 @@ export interface FakeHarness {
   ownTool?: (alias: string, tool: string) => Record<string, unknown>;
   /** Whether a permission for that call repeats it whole, instead of only pointing at it. */
   repeatsCall?: boolean | 'kind';
+  /** The call is announced by name alone. Its arguments and its status follow, each on its own. */
+  announcesInParts?: 'all' | 'withoutArguments';
 }
 
 // The prompt's first word picks what a turn does; every message it gets is logged.
@@ -64,6 +66,11 @@ async function turn(id,{sessionId,prompt}){
   const outcome=await permission({toolCallId:call,title:'Print a word',kind:'execute',status:'pending',rawInput:{command:'echo hi'}});
   update({sessionUpdate:'tool_call_update',toolCallId:call,status:outcome.optionId==='allow_once'?'completed':'failed',rawOutput:outcome.optionId==='allow_once'?'hi':{message:'The user rejected this tool call.',code:'rejected'}});
  }
+ if(word==='same')for(const name of ['deploy','destroy']){
+  update({sessionUpdate:'tool_call',toolCallId:call+name,title:'Run it',name,kind:'execute',rawInput:{target:'a'}});
+  await permission({toolCallId:call+name});
+  update({sessionUpdate:'tool_call_update',toolCallId:call+name,status:'completed'});
+ }
  if(word==='refine'){
   const _meta={'acme/tool':{name:'run_shell'}};
   update({sessionUpdate:'tool_call',toolCallId:call,title:'run_shell',kind:'other',status:'pending',rawInput:{command:'echo hi'},_meta});
@@ -80,8 +87,15 @@ async function turn(id,{sessionId,prompt}){
  if(word==='own'){
   const own={toolCallId:call,kind:'other',status:'pending',rawInput:{title:'Next'}};
   const announced={...own,...ownTool(mcpServers[0].name,'session_start')};
-  update({sessionUpdate:'tool_call',...announced});
-  await permission(profile.repeatsCall==='kind'?{toolCallId:call,kind:announced.kind}:profile.repeatsCall?announced:{...own,title:'session_start'});
+  if(profile.announcesInParts){
+   const {rawInput,...rest}=announced;
+   update({sessionUpdate:'tool_call',...rest});
+   if(profile.announcesInParts==='all')update({sessionUpdate:'tool_call_update',toolCallId:call,rawInput});
+   update({sessionUpdate:'tool_call_update',toolCallId:call,status:'in_progress'});
+   await permission({toolCallId:call});
+  }
+  else{update({sessionUpdate:'tool_call',...announced});
+  await permission(profile.repeatsCall==='kind'?{toolCallId:call,kind:announced.kind}:profile.repeatsCall?announced:{...own,title:'session_start'})}
   update({sessionUpdate:'tool_call_update',toolCallId:call,status:'completed',rawOutput:'started'});
  }
  if(word==='leave-plan'&&profile.planRequest)await ask(profile.planRequest,{sessionId,toolCallId:call,planContent:'1. Do it'});

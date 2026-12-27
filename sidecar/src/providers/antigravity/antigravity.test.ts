@@ -89,13 +89,21 @@ test('an MCP call Antigravity reports as a command is asked about as the tool it
   );
 });
 
-test('it is still that tool when the request repeats only its kind, with every prompt bypassed', async (t) => {
-  const { provider, input, asked } = await antigravity(t, { ...published, repeatsCall: 'kind' });
-  const session = await provider.create({ ...input, autonomy: 'bypass' });
-  t.after(() => session.close());
-  await collect(session.stream('own'));
+test('it is still that tool when its parts arrive one by one, with every prompt bypassed', async (t) => {
   // DROIDEX's own policy decides, since it still asks about some of its tools.
-  assert.deepEqual(asked[0]?.mcpTools, [
-    { serverName: 'droidex-sessions', toolName: 'session_start' },
-  ]);
+  const tool = [{ serverName: 'droidex-sessions', toolName: 'session_start' }];
+  for (const [profile, mcpTools, canAlwaysAllow] of [
+    [{ repeatsCall: 'kind' }, tool, true],
+    [{ announcesInParts: 'all' }, tool, true],
+    // A call that does not say what it is for is never waved through or remembered.
+    [{ announcesInParts: 'withoutArguments' }, undefined, false],
+  ] as const) {
+    const { provider, input, asked } = await antigravity(t, { ...published, ...profile });
+    const session = await provider.create({ ...input, autonomy: 'bypass' });
+    t.after(() => session.close());
+    await collect(session.stream('own'));
+    assert.equal(asked.length, 1);
+    assert.deepEqual(asked[0]?.mcpTools, mcpTools);
+    assert.equal(asked[0]?.request.canAlwaysAllow, canAlwaysAllow);
+  }
 });

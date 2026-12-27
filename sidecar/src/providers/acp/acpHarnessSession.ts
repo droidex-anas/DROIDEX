@@ -12,7 +12,6 @@ import type {
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import type { NormalizedEvent } from '../../normalize.js';
 import { mcpElicitation } from '../mcpElicitation.js';
-import type { ProviderModelSettings } from '../session.js';
 import {
   acceptHarness,
   createHarnessClient,
@@ -25,11 +24,11 @@ import {
 } from './acpHarness.js';
 import { harnessPermission } from './acpHarnessPermissions.js';
 import {
-  dispatchedTool,
   editedFile,
+  harnessCall,
   harnessToolName,
-  ownedTool,
-  type OwnedTool,
+  withoutDispatcher,
+  type HarnessCall,
 } from './acpHarnessTools.js';
 import type { StartedAcpMcp } from './acpMcp.js';
 import { ACP_CANCELLED_PERMISSION } from './acpPermissions.js';
@@ -57,8 +56,7 @@ async function leavePlan(
 export class AcpHarnessSession extends AcpSession {
   private currentAutonomy: Autonomy;
   private modes?: SessionModeState | null | undefined;
-  private readonly ownedCalls = new Map<string, OwnedTool>();
-  private readonly dispatchedCalls = new Set<string>();
+  private readonly calls = new Map<string, HarnessCall>();
   private lostControl = false;
   /** What the harness called itself in its answer to `initialize`. */
   agentVersion?: string | undefined;
@@ -102,10 +100,11 @@ export class AcpHarnessSession extends AcpSession {
             ...handlers,
             leavePlan: (request) => leavePlan(request, handlers),
             elicitation: (request, requestSignal) => {
-              const signal = AbortSignal.any([requestSignal, handlers.turnSignal()]);
-              return handlers.isClosed() || signal.aborted
-                ? Promise.resolve({ action: 'cancel' })
-                : mcpElicitation(request, input.interactions, signal);
+              const turnSignal = handlers.turnSignal();
+              if (handlers.isClosed() || !turnSignal || turnSignal.aborted)
+                return Promise.resolve({ action: 'cancel' });
+              const signal = AbortSignal.any([requestSignal, turnSignal]);
+              return mcpElicitation(request, input.interactions, signal);
             },
           },
         ),
@@ -146,10 +145,8 @@ export class AcpHarnessSession extends AcpSession {
     });
   }
 
-  override setModel(settings: ProviderModelSettings): Promise<void> {
-    return super.setModel(
-      this.effortNeedsRestart ? { ...settings, reasoningEffort: undefined } : settings,
-    );
+  protected override canSetEffort(): boolean {
+    return !this.effortNeedsRestart;
   }
 
   override async *stream(
@@ -205,9 +202,11 @@ export class AcpHarnessSession extends AcpSession {
   protected override handlePermission(
     request: RequestPermissionRequest,
   ): Promise<RequestPermissionResponse> {
-    if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId)
+    const signal = this.promptSignal;
+    if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId || !signal)
       return Promise.resolve(ACP_CANCELLED_PERMISSION);
-    const toolCall = this.unwrapped(request.toolCall);
+    const call = this.callOf(request.toolCall);
+    const toolCall = withoutDispatcher(request.toolCall, call);
     return harnessPermission(
       { ...request, toolCall },
       {
@@ -216,9 +215,9 @@ export class AcpHarnessSession extends AcpSession {
         autonomy: this.currentAutonomy,
         interactionMode: this.interactionMode,
         announced: this.mapper?.toolCall(toolCall.toolCallId),
-        owned: this.ownedCalls.get(toolCall.toolCallId) ?? this.ownedTool(toolCall),
+        call,
         interactions: this.input.interactions,
-        signal: this.permissionAbort.signal,
+        signal,
       },
     );
   }
@@ -268,27 +267,23 @@ export class AcpHarnessSession extends AcpSession {
     this.modes = { availableModes: this.modes?.availableModes ?? [], currentModeId: selected };
   }
 
-  private ownedTool(tool: RequestPermissionRequest['toolCall']): OwnedTool | undefined {
-    return ownedTool(tool, this.ownedServerAliases, this.harness.runtime.toolNameMeta);
-  }
-
-  private unwrapped<Tool extends ToolCallUpdate>(tool: Tool): Tool {
-    const call = dispatchedTool(tool, this.harness.runtime);
-    if (call !== tool) this.dispatchedCalls.add(tool.toolCallId);
-    else if (this.dispatchedCalls.has(tool.toolCallId))
-      // A later message can repeat the dispatcher's own kind without the arguments.
-      return { ...tool, kind: undefined, name: undefined, rawInput: undefined };
-    return call;
+  private callOf(tool: ToolCallUpdate): HarnessCall {
+    const before = this.calls.get(tool.toolCallId);
+    return harnessCall(tool, before, this.harness.runtime, this.ownedServerAliases);
   }
 
   /** Copilot first names a chat after all the text it was sent, DROIDEX's guidance included. */
   private titleOf(title: string): string {
-    const [opening] = this.wholeGuidance.split('\n');
-    return opening ? title.split(opening)[0].trim() : title;
+    let own = title;
+    for (const guidance of [this.sentGuidance, this.wholeGuidance]) {
+      const opening = guidance?.split('\n')[0];
+      if (opening) own = own.split(opening)[0];
+    }
+    return own.trim();
   }
 
   private readNotification(notification: SessionNotification): SessionNotification {
-    let { update } = notification;
+    const { update } = notification;
     if (update.sessionUpdate === 'current_mode_update')
       this.modes = {
         availableModes: this.modes?.availableModes ?? [],
@@ -303,23 +298,17 @@ export class AcpHarnessSession extends AcpSession {
       return { ...notification, update: { ...update, title: this.titleOf(update.title) } };
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
       return notification;
-    update = this.unwrapped(update);
-    const announced = this.mapper?.toolCall(update.toolCallId);
-    // Some harnesses announce a call before they know its kind, then say it.
-    const isRefined = !announced || (update.kind ?? announced.kind) !== announced.kind;
-    const owned = isRefined ? this.ownedTool(update) : undefined;
-    if (owned) this.ownedCalls.set(update.toolCallId, owned);
-    const name =
-      (isRefined ? harnessToolName(update, owned, this.harness.runtime.toolNameMeta) : undefined) ??
-      announced?.name;
+    const call = this.callOf(update);
+    if (update.status === 'completed' || update.status === 'failed')
+      this.calls.delete(update.toolCallId);
+    else this.calls.set(update.toolCallId, call);
+    const name = harnessToolName(call);
     const edited =
-      (update.kind ?? announced?.kind) === 'edit' && typeof announced?.rawInput !== 'string'
-        ? editedFile(update)
-        : undefined;
+      call.kind === 'edit' && typeof call.input !== 'string' ? editedFile(update) : undefined;
     return {
       ...notification,
       update: {
-        ...update,
+        ...withoutDispatcher(update, call),
         ...(name ? { name } : {}),
         ...(edited ? { rawInput: edited } : {}),
       },

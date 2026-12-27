@@ -118,6 +118,14 @@ test('an approval goes to DROIDEX, and "always" never reaches the harness', asyn
   assert.equal(result(denied)?.isError, true);
 });
 
+test('"always" for one tool does not cover another the feed draws alike', async (t) => {
+  const { open, asked } = await setup(t);
+  await collect((await open()).stream('same'));
+  const [deploy, destroy] = asked.map(({ signature }) => signature);
+  assert.ok(deploy && destroy);
+  assert.notEqual(deploy, destroy);
+});
+
 test('autonomy approves edits but still asks before one deletes a file', async (t) => {
   const { open, asked } = await setup(t);
   const session = await open({ autonomy: 'low' });

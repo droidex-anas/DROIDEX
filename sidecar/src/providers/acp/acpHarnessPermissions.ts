@@ -10,7 +10,7 @@ import { objectValue, trimmedString } from '../../values.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { acpToolName } from './acpEvents.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
-import { deletesFiles, type OwnedTool } from './acpHarnessTools.js';
+import { deletesFiles, type HarnessCall } from './acpHarnessTools.js';
 import {
   ACP_CANCELLED_PERMISSION,
   acpAutonomyAllows,
@@ -27,7 +27,8 @@ interface HarnessPermissionContext {
   interactionMode: SessionInteractionMode;
   /** The call the request is about, as the harness announced it. */
   announced: ToolCallUpdate | undefined;
-  owned: OwnedTool | undefined;
+  /** The same call in the harness's own words. */
+  call: HarnessCall;
   interactions: ProviderInteractions;
   signal: AbortSignal;
 }
@@ -36,13 +37,13 @@ export async function harnessPermission(
   request: RequestPermissionRequest,
   context: HarnessPermissionContext,
 ): Promise<RequestPermissionResponse> {
-  const { provider, autonomy, interactionMode, announced, interactions, signal } = context;
+  const { provider, autonomy, interactionMode, announced, call, interactions, signal } = context;
   if (signal.aborted || !interactions.isActive()) return ACP_CANCELLED_PERMISSION;
   const toolCall = withAnnounced(request.toolCall, announced);
   const kind = acpPermissionKind(toolCall.kind);
   if (interactionMode === 'spec' && (kind === 'edit' || kind === 'exec'))
     return rejectAcpPermission(request.options);
-  const owned = kind === 'other' ? context.owned : undefined;
+  const owned = kind === 'other' ? call.owned : undefined;
   const input = toolCall.rawInput;
   const args = objectValue(input);
   const display =
@@ -51,8 +52,11 @@ export async function harnessPermission(
       : undefined;
   const plan = kind === 'spec' ? planText(toolCall) : undefined;
   // DROIDEX's own tools stay with the app's policy, which still asks about some.
+  // Nor does a call go ahead unasked before the harness has said which tool it is for.
+  const isKnown = !call.dispatch || call.dispatch.target !== undefined;
   const allowed =
     !owned &&
+    isKnown &&
     acpAutonomyAllows(kind, autonomy) &&
     (autonomy === 'high' || autonomy === 'bypass' || !deletesFiles(toolCall));
   const answer = await resolveAcpPermissionApproval({
@@ -64,11 +68,15 @@ export async function harnessPermission(
     title: display?.title ?? acpToolName(toolCall),
     detail: plan ?? display?.detail ?? JSON.stringify(input ?? toolCall.title ?? ''),
     ...(plan ? { plan } : {}),
-    signature: acpPermissionSignature(
-      provider,
-      owned ? `${owned.serverName}__${owned.toolName}` : (announced?.name ?? acpToolName(toolCall)),
-      toolCall,
-    ),
+    // Its own words tell apart tools the feed draws alike, and an MCP server from its tool.
+    signature: owned
+      ? acpPermissionSignature(provider, `${owned.serverName}__${owned.toolName}`, toolCall)
+      : acpPermissionSignature(
+          provider,
+          call.name ?? acpToolName(toolCall),
+          toolCall,
+          input == null ? undefined : [call.input, input],
+        ),
     ...(owned ? { mcpTools: [permissionTarget(owned, input)] } : {}),
     autoApprove: allowed && !interactions.requiresApprovalReview?.(kind, toolCall),
     asksEveryTime: true,

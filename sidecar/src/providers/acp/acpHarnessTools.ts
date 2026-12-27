@@ -25,59 +25,101 @@ function metaToolName(tool: ToolCallUpdate, path: AcpRuntime['toolNameMeta']): s
   return typeof value === 'string' && value ? value : undefined;
 }
 
-/**
- * The MCP tool and arguments behind a call to the harness's dispatcher. Its kind
- * describes the dispatcher, and Antigravity calls that running a command.
- */
-export function dispatchedTool<Tool extends ToolCallUpdate>(
-  tool: Tool,
-  { mcpDispatcher, toolNameMeta }: AcpRuntime,
-): Tool {
-  if (!mcpDispatcher) return tool;
-  if (![tool.name, metaToolName(tool, toolNameMeta)].includes(mcpDispatcher.name)) return tool;
-  const call = objectValue(tool.rawInput);
-  const { server, tool: toolField, input } = mcpDispatcher;
-  const parts = (server === null ? [toolField] : [server, toolField]).map((key) => call?.[key]);
-  if (!parts.every((part) => typeof part === 'string')) return tool;
-  return { ...tool, name: parts.join('__'), kind: 'other', rawInput: call?.[input] ?? {} };
+/** A call as the harness has described it so far. It can take several messages, each with a part. */
+export interface HarnessCall {
+  /** The harness's own name for its tool and what it gave it, never a name DROIDEX chose. */
+  name: string | undefined;
+  input: unknown;
+  kind: ToolCallUpdate['kind'];
+  /**
+   * Set when that tool is the harness's dispatcher: the MCP tool it calls, or
+   * nothing in `target` until the harness has said which.
+   */
+  dispatch: { target: { name: string; input: unknown } | undefined } | undefined;
+  /** DROIDEX's own tool behind the call. */
+  owned: OwnedTool | undefined;
 }
 
-/**
- * DROIDEX's own tool behind a call, or nothing. Its servers join under a name
- * with a random end, which no other server can carry.
- */
-export function ownedTool(
+/** Adds what this message says of a call to what earlier ones did. */
+export function harnessCall(
   tool: ToolCallUpdate,
+  before: HarnessCall | undefined,
+  { mcpDispatcher, toolNameMeta }: AcpRuntime,
   aliases: ReadonlyMap<string, string>,
-  nameMeta: AcpRuntime['toolNameMeta'],
-): OwnedTool | undefined {
-  if (tool.kind && tool.kind !== 'other') return undefined;
-  const ownName = tool.name ?? metaToolName(tool, nameMeta);
-  // The model can write a title, so it only counts when the harness gives no name.
-  for (const name of [ownName ?? tool.title]) {
-    if (!name) continue;
-    for (const [alias, serverName] of aliases) {
-      const toolName = name.startsWith(alias)
-        ? /^(?:__|[-_])([\w-]+)$/.exec(name.slice(alias.length))?.[1]
-        : undefined;
-      if (toolName) return { serverName, toolName };
+): HarnessCall {
+  const name = tool.name ?? metaToolName(tool, toolNameMeta) ?? before?.name;
+  let input = tool.rawInput ?? before?.input;
+  let dispatch: HarnessCall['dispatch'];
+  if (mcpDispatcher && name === mcpDispatcher.name) {
+    const known = before?.dispatch?.target;
+    let target = tool.rawInput == null && known ? known : dispatchTarget(input, mcpDispatcher);
+    if (!target && known) {
+      // A later message can carry the MCP tool's own arguments, without naming it again.
+      target = { name: known.name, input };
+      input = before.input;
     }
+    dispatch = { target };
+  }
+  // Its kind describes the dispatcher, and Antigravity calls that running a command.
+  const kind = dispatch ? 'other' : (tool.kind ?? before?.kind);
+  const calledName = dispatch?.target?.name ?? name;
+  let owned: OwnedTool | undefined;
+  if (!kind || kind === 'other') {
+    // The model can write a title, so it only counts when the harness gives no name.
+    owned = ownedTool(calledName ?? tool.title, aliases);
+    if (!calledName) owned ??= before?.owned;
+  }
+  return { name, input, kind, dispatch, owned };
+}
+
+function dispatchTarget(
+  value: unknown,
+  { server, tool, input }: NonNullable<AcpRuntime['mcpDispatcher']>,
+): { name: string; input: unknown } | undefined {
+  const call = objectValue(value);
+  const parts = (server === null ? [tool] : [server, tool]).map((key) => call?.[key]);
+  if (!parts.every((part) => typeof part === 'string' && part)) return undefined;
+  return { name: parts.join('__'), input: call?.[input] ?? {} };
+}
+
+/** DROIDEX's servers join under a name with a random end, which no other server can carry. */
+function ownedTool(
+  name: string | null | undefined,
+  aliases: ReadonlyMap<string, string>,
+): OwnedTool | undefined {
+  if (!name) return undefined;
+  for (const [alias, serverName] of aliases) {
+    const toolName = name.startsWith(alias)
+      ? /^(?:__|[-_])([\w-]+)$/.exec(name.slice(alias.length))?.[1]
+      : undefined;
+    if (toolName) return { serverName, toolName };
   }
   return undefined;
 }
 
 /** The name the feed draws a call by, or nothing to keep its title. */
-export function harnessToolName(
-  tool: ToolCallUpdate,
-  owned: OwnedTool | undefined,
-  nameMeta: AcpRuntime['toolNameMeta'],
-): string | undefined {
-  if (owned) return `mcp__${owned.serverName}__${owned.toolName}`;
-  const name = tool.name ?? metaToolName(tool, nameMeta);
+export function harnessToolName(call: HarnessCall): string | undefined {
+  if (call.owned) return `mcp__${call.owned.serverName}__${call.owned.toolName}`;
+  const name = call.dispatch?.target?.name ?? call.name;
   // A name in two parts is an MCP tool, whatever kind its server gave it.
   if (name?.includes('__')) return name;
-  if (tool.kind === 'edit') return typeof tool.rawInput === 'string' ? 'apply_patch' : 'edit';
-  return (tool.kind ? KIND_NAMES[tool.kind] : undefined) ?? name;
+  if (call.kind === 'edit') return typeof call.input === 'string' ? 'apply_patch' : 'edit';
+  return (call.kind ? KIND_NAMES[call.kind] : undefined) ?? name;
+}
+
+/** The message with a dispatcher's call put as the MCP call it makes. */
+export function withoutDispatcher<Tool extends ToolCallUpdate>(
+  tool: Tool,
+  call: HarnessCall,
+): Tool {
+  if (!call.dispatch) return tool;
+  const { target } = call.dispatch;
+  return {
+    ...tool,
+    name: target?.name,
+    kind: 'other',
+    rawInput: target ? target.input : call.input,
+  };
 }
 
 /** The one change a finished edit reports, as the arguments the feed draws a diff from. */

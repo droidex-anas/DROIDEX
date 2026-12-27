@@ -45,8 +45,8 @@ export interface AcpClientHandlers {
   update: (notification: SessionNotification) => void;
   permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
   isClosed: () => boolean;
-  /** Aborted once the turn is stopped, so nothing it asked for reaches the user after that. */
-  turnSignal: () => AbortSignal;
+  /** The prompt being answered, aborted once it is stopped. Nothing is asked outside one. */
+  turnSignal: () => AbortSignal | undefined;
   isActiveSession: (sessionId: string) => boolean;
 }
 
@@ -107,12 +107,14 @@ export abstract class AcpSession implements ProviderSession {
   // What the chat is told once, and again when its conversation has lost it.
   private guidance: string;
   private pendingGuidance?: string;
+  protected sentGuidance?: string;
   protected mapper?: AcpEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   protected capabilities?: InitializeResponse['agentCapabilities'];
   protected queue?: MessageQueue<NormalizedEvent>;
   private runningTurn = false;
   protected permissionAbort = new AbortController();
+  protected promptSignal?: AbortSignal;
   private closing = false;
   private closePromise?: Promise<void>;
   private mcpRelease?: Promise<void>;
@@ -150,7 +152,7 @@ export abstract class AcpSession implements ProviderSession {
       },
       permission: (request) => this.handlePermission(request),
       isClosed: () => this.isClosed,
-      turnSignal: () => this.permissionAbort.signal,
+      turnSignal: () => this.promptSignal,
       isActiveSession: (sessionId) =>
         !this.isClosed && sessionId === this.sessionId && input.interactions.isActive(),
     });
@@ -402,6 +404,10 @@ export abstract class AcpSession implements ProviderSession {
     return option === 'model' ? 'model' : this.config.effortConfigId;
   }
 
+  protected canSetEffort(): boolean {
+    return true;
+  }
+
   protected change<T>(apply: () => Promise<T>): Promise<T> {
     const changed = this.changes.then(apply);
     this.changes = changed.then(
@@ -555,8 +561,12 @@ export abstract class AcpSession implements ProviderSession {
       }
       this.hooks?.onTurnStart?.();
       this.queue = queue;
-      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(() =>
-        this.hooks?.onTurnEnd?.(),
+      this.promptSignal = signal;
+      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(
+        () => {
+          this.promptSignal = undefined;
+          return this.hooks?.onTurnEnd?.();
+        },
       );
       if (!this.config.eventsConfig.cumulativeUsageMeta) {
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
@@ -605,8 +615,10 @@ export abstract class AcpSession implements ProviderSession {
     if (queue && this.mapper) {
       for (const notice of attachmentNotices) queue.push(this.mapper.status(notice));
     }
-    if (guidance !== undefined && isLast)
+    if (guidance !== undefined && isLast) {
       content.push({ type: 'text', text: guidance, annotations: { audience: ['assistant'] } });
+      this.sentGuidance = guidance;
+    }
     const consumeSeed = () => {
       if (this.pendingSeed === undefined) return;
       consumeAcpForkSeed(this.provider, this.providerSessionId);
@@ -654,6 +666,7 @@ export abstract class AcpSession implements ProviderSession {
       // Another model can offer its effort under another option.
       const effortId = this.optionId('effort');
       if (settings.reasoningEffort) {
+        if (!this.canSetEffort()) return;
         await this.configure(effortId, settings.reasoningEffort);
         this.selectedReasoningEffort = settings.reasoningEffort;
         return;
