@@ -32,12 +32,7 @@ interface Inbox {
 }
 
 function blocked(session: SessionSummary) {
-  return (
-    session.streaming === true ||
-    (session.queuedSends ?? 0) > 0 ||
-    session.phase === 'awaiting_plan_approval' ||
-    session.phase === 'awaiting_run_start'
-  );
+  return session.streaming === true || (session.queuedSends ?? 0) > 0;
 }
 
 export class ReportBack {
@@ -315,10 +310,7 @@ export class ReportBack {
         return;
       }
       inbox.missingRows = false;
-      if (
-        ['working', 'approval', 'input', 'plan'].includes(target.status) ||
-        this.host.isBlocked(id)
-      ) {
+      if (['working', 'approval', 'input'].includes(target.status) || this.host.isBlocked(id)) {
         inbox.due = Date.now() + SETTLE_MS;
         return;
       }

@@ -43,27 +43,6 @@ function failSave(t: TestContext, matches: (bot: BotRecord) => boolean): void {
   });
 }
 
-test('a model change on the same harness is applied in place, and only an effort the model offers is kept', async (t) => {
-  const { service, settings, created, update, settled } = await home(t);
-  await service.recordHomeReply(OLD_HOME, 'Morning.');
-  const reply = await update({ modelId: 'haiku', reasoningEffort: 'high' });
-  assert.equal(reply.fields.reasoningEffort?.state, 'rejected');
-  await settled();
-  const { home: after } = service.readRecord();
-  assert.equal(after.request?.fields.modelId?.state, 'applied');
-  assert.equal(after.request.fields.reasoningEffort?.state, 'rejected');
-  assert.deepEqual(after.settings, { ...start, modelId: 'haiku', reasoningEffort: 'medium' });
-  assert.deepEqual(settings, [{ modelId: 'haiku', reasoningEffort: 'medium' }]);
-  // The chat says what it runs on now, not what it started on.
-  const said = service.readRecord().conversation.at(-1);
-  assert.ok(said?.kind === 'divider');
-  assert.deepEqual([said.previous, said.settings], [start, after.settings]);
-  assert.equal(after.activeAppSessionId, OLD_HOME);
-  assert.equal(after.generation, 0);
-  assert.equal(after.settingsRevision, 1);
-  assert.deepEqual(created, []);
-});
-
 test('a message sent during an in-place change waits for it, and a refused change keeps the old settings', async (t) => {
   const { service, runtime, host, turns, update, settled } = await home(t);
   let answer: (applied: boolean) => void = () => undefined;

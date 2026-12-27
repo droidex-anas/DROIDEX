@@ -7,7 +7,6 @@ import type { SessionRegistry } from './SessionRegistry.js';
 import type { HarnessModelSwitch } from './normalize.js';
 import type {
   ClientCommand,
-  ConfigurableSessionRole,
   FactoryDefaultSettings,
   ModelInfo,
   ModelSwitch,
@@ -23,7 +22,6 @@ import { DEFAULT_PROVIDER } from './providers/providerKind.js';
 import { writeProviderSessionSettings } from './providers/providerSessionSettings.js';
 import type { ProviderModelSettings } from './providers/session.js';
 
-type AgentSettings = Partial<Record<ConfigurableSessionRole, ProviderModelSettings>>;
 type SettingsError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 interface Dependencies {
@@ -52,7 +50,7 @@ interface MutationQueue {
 
 // Both bridge commands, and replay before send, share one ordered settings owner.
 export class SessionModelSettings {
-  private readonly pending = new Map<string, AgentSettings>();
+  private readonly pending = new Map<string, ProviderModelSettings>();
   private readonly queues = new Map<string, MutationQueue>();
 
   constructor(private readonly d: Dependencies) {}
@@ -86,19 +84,14 @@ export class SessionModelSettings {
   }
 
   project(summary: SessionSummary): SessionSummary {
-    for (const [agent, settings] of Object.entries(this.pending.get(summary.appSessionId) ?? {})) {
-      Object.assign(
-        summary,
-        this.summaryPatch(agent as ConfigurableSessionRole, settings, summary.provider),
-      );
-    }
-    return summary;
+    const pending = this.pending.get(summary.appSessionId);
+    return pending ? Object.assign(summary, this.summaryPatch(pending, summary.provider)) : summary;
   }
 
   async updateAgent(cmd: Extract<ClientCommand, { type: 'settings.agent.update' }>): Promise<void> {
     if (!cmd.appSessionId) return;
     try {
-      await this.update(cmd.appSessionId, cmd.agent, cmd);
+      await this.update(cmd.appSessionId, cmd);
     } catch (error) {
       this.d.emitError({
         appSessionId: cmd.appSessionId,
@@ -108,11 +101,7 @@ export class SessionModelSettings {
   }
 
   /** Resolves false when the change was dropped because its session closed or was replaced. */
-  update(
-    requestedId: string,
-    agent: ConfigurableSessionRole,
-    settings: ProviderModelSettings,
-  ): Promise<boolean> {
+  update(requestedId: string, settings: ProviderModelSettings): Promise<boolean> {
     if (
       settings.modelId === undefined &&
       settings.reasoningEffort === undefined &&
@@ -124,45 +113,32 @@ export class SessionModelSettings {
     return this.serialize(
       requestedId,
       async (appSessionId, live, isCurrent) => {
-        if (agent === 'primary' && live?.summary.provider === 'claude') {
+        if (live?.summary.provider === 'claude') {
           await live.turn.turnPromise?.catch(() => undefined);
           await live.turn.delegatedTurnSettled;
         }
         if (!isCurrent()) return false;
         const summary = this.d.registry.getCanonicalSummary(appSessionId);
-        if (agent !== 'primary' && summary && summary.sessionPurpose !== 'mission-control') {
-          this.d.emitError({
-            code: 'agent.settings_unsupported',
-            appSessionId,
-            message: 'Worker and validator model settings only apply to Mission Control sessions.',
-          });
-          return true;
-        }
         if (!summary) {
-          this.remember(appSessionId, agent, settings);
+          this.remember(appSessionId, settings);
           return true;
         }
         if (
           settings.fastMode !== undefined &&
-          (agent !== 'primary' || (summary.provider !== 'claude' && summary.provider !== 'codex'))
+          summary.provider !== 'claude' &&
+          summary.provider !== 'codex'
         )
           throw new Error(
             'Fast mode is supported only for top-level Claude Code and Codex sessions.',
           );
-        if (
-          settings.ultracode !== undefined &&
-          (summary.provider !== 'claude' || agent !== 'primary')
-        )
+        if (settings.ultracode !== undefined && summary.provider !== 'claude')
           throw new Error('Ultracode is only supported for Claude Code chats.');
-        if (
-          settings.contextWindowTokens !== undefined &&
-          (summary.provider !== 'claude' || agent !== 'primary')
-        )
+        if (settings.contextWindowTokens !== undefined && summary.provider !== 'claude')
           throw new Error('Context window selection is only supported for Claude Code chats.');
         const changes = this.acceptedChanges(summary, settings);
         if (Object.keys(changes).length === 0) return true;
-        const selected = mergeSettings(this.pending.get(appSessionId)?.[agent], changes);
-        const runtimeSettings = await this.runtimeSettings(summary, agent, selected);
+        const selected = mergeSettings(this.pending.get(appSessionId), changes);
+        const runtimeSettings = await this.runtimeSettings(summary, selected);
         if (!isCurrent()) return false;
         await this.d.validateModelSettings?.(summary, {
           modelId: summary.modelId,
@@ -176,22 +152,21 @@ export class SessionModelSettings {
         const restart =
           live !== undefined && (windowChanged || live.restartBeforeNextTurn === true);
         const selection = summary.provider === DEFAULT_PROVIDER ? runtimeSettings : selected;
-        const next = { ...summary, ...this.summaryPatch(agent, selection, summary.provider) };
+        const next = { ...summary, ...this.summaryPatch(selection, summary.provider) };
         // From the model the chat runs now: the harness may have moved it
         // while this change was being prepared.
         const current = this.d.registry.getCanonicalSummary(appSessionId) ?? summary;
-        const change = await this.primaryModelChange(current, next, agent, changes);
+        const change = await this.primaryModelChange(current, next, changes);
         if (!isCurrent()) return false;
-        if (!restart) await this.applyProvider(summary, live, agent, runtimeSettings, isCurrent);
+        if (!restart) await this.applyProvider(summary, live, runtimeSettings, isCurrent);
         // A scheduled prompt runs on this runtime before any restart, so it takes the
         // new model now. An id at 200K runs there whatever window it was launched with.
         else if (selected.modelId !== undefined && next.contextWindowTokens === 200_000)
           await live.session.setModel({ ...runtimeSettings, contextWindowTokens: 200_000 });
         if (!isCurrent()) return false;
-        await this.persistAccepted(summary, live, agent, selection);
+        await this.persistAccepted(summary, live, selection);
         if (!isCurrent()) return false;
         if (restart) live.restartBeforeNextTurn = true;
-        if (agent !== 'primary') return true;
         // Only a model change earns a row; a new effort shows on the chip.
         if (change) await this.d.onPrimaryModelChanged(next, change);
         if (!isCurrent()) return false;
@@ -224,7 +199,7 @@ export class SessionModelSettings {
     });
     // The runtime still holds the window the new model cannot run.
     if (settings.contextWindowTokens !== undefined) live.restartBeforeNextTurn = true;
-    this.d.registry.updateSummary(appSessionId, this.summaryPatch('primary', settings, provider));
+    this.d.registry.updateSummary(appSessionId, this.summaryPatch(settings, provider));
     // The divider is recorded and the context limit re-armed for the new model
     // before the settings file is written, which can throw.
     void Promise.all([
@@ -246,18 +221,16 @@ export class SessionModelSettings {
         const pending = this.pending.get(appSessionId);
         if (!live || !pending) return true;
         try {
-          const patch: Partial<SessionSummary> = {};
-          for (const [agent, settings] of Object.entries(pending)) {
-            const role = agent as ConfigurableSessionRole;
-            const resolved = await this.runtimeSettings(live.summary, role, settings);
-            if (!isCurrent()) return false;
-            if (!live.restartBeforeNextTurn) await this.applyLive(live, role, resolved);
-            if (!isCurrent()) return false;
-            const selection = live.summary.provider === DEFAULT_PROVIDER ? resolved : settings;
-            Object.assign(patch, this.summaryPatch(role, selection, live.summary.provider));
-          }
-          if (live.summary.provider !== DEFAULT_PROVIDER && pending.primary)
-            writeProviderSessionSettings(appSessionId, pending.primary);
+          const resolved = await this.runtimeSettings(live.summary, pending);
+          if (!isCurrent()) return false;
+          if (!live.restartBeforeNextTurn) await live.session.setModel(resolved);
+          if (!isCurrent()) return false;
+          const { provider } = live.summary;
+          const patch = this.summaryPatch(
+            provider === DEFAULT_PROVIDER ? resolved : pending,
+            provider,
+          );
+          if (provider !== DEFAULT_PROVIDER) writeProviderSessionSettings(appSessionId, pending);
           this.pending.delete(appSessionId);
           try {
             this.d.registry.updateSummary(appSessionId, patch);
@@ -265,7 +238,7 @@ export class SessionModelSettings {
             this.pending.set(appSessionId, pending);
             throw error;
           }
-          if (pending.primary?.modelId !== undefined) await this.d.refreshPrimary(live, true);
+          if (pending.modelId !== undefined) await this.d.refreshPrimary(live, true);
           return isCurrent();
         } catch (error) {
           if (isCurrent())
@@ -283,12 +256,11 @@ export class SessionModelSettings {
   private async applyProvider(
     summary: SessionSummary,
     live: LiveSession | undefined,
-    agent: ConfigurableSessionRole,
     settings: ProviderModelSettings,
     isCurrent: () => boolean,
   ): Promise<void> {
     if (live) {
-      await this.applyLive(live, agent, settings);
+      await live.session.setModel(settings);
       return;
     }
     if (summary.provider !== DEFAULT_PROVIDER) return;
@@ -300,7 +272,7 @@ export class SessionModelSettings {
       if (!isCurrent()) return;
       if (summary.droidProfile && settings.modelId)
         requireAltDroidModel(session, settings.modelId, summary.droidProfile);
-      await session.updateSettings(createSessionSettingsForAgent(agent, settings));
+      await session.updateSettings(droidSessionSettings(settings));
     } finally {
       await session.close();
     }
@@ -309,10 +281,9 @@ export class SessionModelSettings {
   private async primaryModelChange(
     previous: SessionSummary,
     next: SessionSummary,
-    agent: ConfigurableSessionRole,
     settings: ProviderModelSettings,
   ): Promise<{ from: string; to: string } | undefined> {
-    if (agent !== 'primary' || settings.modelId === undefined) return;
+    if (settings.modelId === undefined) return;
     const [from, to] = await Promise.all([
       this.effectiveModelId(previous),
       this.effectiveModelId(next),
@@ -323,24 +294,17 @@ export class SessionModelSettings {
   private async persistAccepted(
     summary: SessionSummary,
     live: LiveSession | undefined,
-    agent: ConfigurableSessionRole,
     settings: ProviderModelSettings,
   ): Promise<void> {
     const appSessionId = summary.appSessionId;
     // Droid's daemon owns its adjacent settings. Other providers need our
     // file as well as the registry row, so a file-only rebuild keeps the choice.
-    if (agent === 'primary' && summary.provider !== DEFAULT_PROVIDER)
-      writeProviderSessionSettings(appSessionId, settings);
+    if (summary.provider !== DEFAULT_PROVIDER) writeProviderSessionSettings(appSessionId, settings);
     const previousPending = this.pending.get(appSessionId);
-    if (live) {
-      const remaining = Object.fromEntries(
-        Object.entries(previousPending ?? {}).filter(([role]) => role !== agent),
-      );
-      if (Object.keys(remaining).length > 0) this.pending.set(appSessionId, remaining);
-      else this.pending.delete(appSessionId);
-    } else this.remember(appSessionId, agent, settings);
+    if (live) this.pending.delete(appSessionId);
+    else this.remember(appSessionId, settings);
     try {
-      const patch = this.summaryPatch(agent, settings, summary.provider);
+      const patch = this.summaryPatch(settings, summary.provider);
       if (live) this.d.registry.updateSummary(appSessionId, patch);
       else await this.d.registry.updateStoredSummary(appSessionId, patch);
     } catch (error) {
@@ -415,19 +379,12 @@ export class SessionModelSettings {
     );
   }
 
-  private remember(
-    appSessionId: string,
-    agent: ConfigurableSessionRole,
-    settings: ProviderModelSettings,
-  ): void {
-    const agents = { ...this.pending.get(appSessionId) };
-    agents[agent] = mergeSettings(agents[agent], settings);
-    this.pending.set(appSessionId, agents);
+  private remember(appSessionId: string, settings: ProviderModelSettings): void {
+    this.pending.set(appSessionId, mergeSettings(this.pending.get(appSessionId), settings));
   }
 
   private async runtimeSettings(
     summary: SessionSummary,
-    agent: ConfigurableSessionRole,
     settings: ProviderModelSettings,
   ): Promise<ProviderModelSettings> {
     if (settings.modelId !== null) return settings;
@@ -437,10 +394,7 @@ export class SessionModelSettings {
     const defaults = summary.droidProfile
       ? readFactoryDefaults(droidHome(summary.droidProfile))
       : await this.d.getFactoryDefaults();
-    let modelId: string | undefined;
-    if (agent === 'worker') modelId = defaults.workerModelId;
-    else if (agent === 'validator') modelId = defaults.validatorModelId;
-    else modelId = modelDefaultForMode(defaultsModeForSummary(summary), defaults);
+    const modelId = modelDefaultForMode(defaultsModeForSummary(summary), defaults);
     if (!modelId)
       throw new Error('The Droid default model is unavailable. Choose a model explicitly.');
     return { ...settings, modelId };
@@ -457,76 +411,41 @@ export class SessionModelSettings {
     return modelDefaultForMode(defaultsModeForSummary(summary), defaults);
   }
 
-  private async applyLive(
-    live: LiveSession,
-    agent: ConfigurableSessionRole,
-    settings: ProviderModelSettings,
-  ): Promise<void> {
-    if (agent === 'primary') {
-      await live.session.setModel(settings);
-      return;
-    }
-    if (live.droid) await live.droid.updateSettings(createSessionSettingsForAgent(agent, settings));
-  }
-
   private summaryPatch(
-    agent: ConfigurableSessionRole,
     settings: ProviderModelSettings,
     provider: ProviderKind,
   ): Partial<SessionSummary> {
     const patch: Partial<SessionSummary> = {};
+    if (settings.modelId !== undefined) {
+      patch.modelId = settings.modelId ?? undefined;
+      patch.maxContextTokens =
+        provider === 'droid'
+          ? this.d.maxContextTokensForModel(settings.modelId ?? undefined)
+          : undefined;
+    }
     // A cleared effort is stored as none.
-    const effort = settings.reasoningEffort ?? undefined;
-    if (agent === 'primary') {
-      if (settings.modelId !== undefined) {
-        patch.modelId = settings.modelId ?? undefined;
-        patch.maxContextTokens =
-          provider === 'droid'
-            ? this.d.maxContextTokensForModel(settings.modelId ?? undefined)
-            : undefined;
-      }
-      if (settings.reasoningEffort !== undefined) patch.reasoningEffort = effort;
-      if (settings.ultracode !== undefined) patch.ultracode = settings.ultracode;
-      if (settings.fastMode !== undefined) patch.fastMode = settings.fastMode;
-      if (settings.contextWindowTokens !== undefined) {
-        patch.contextWindowTokens = settings.contextWindowTokens;
-        patch.maxContextTokens = undefined;
-      }
-    } else if (agent === 'worker') {
-      if (settings.modelId !== undefined) patch.workerModelId = settings.modelId ?? undefined;
-      if (settings.reasoningEffort !== undefined) patch.workerReasoningEffort = effort;
-    } else {
-      if (settings.modelId !== undefined) patch.validatorModelId = settings.modelId ?? undefined;
-      if (settings.reasoningEffort !== undefined) patch.validatorReasoningEffort = effort;
+    if (settings.reasoningEffort !== undefined)
+      patch.reasoningEffort = settings.reasoningEffort ?? undefined;
+    if (settings.ultracode !== undefined) patch.ultracode = settings.ultracode;
+    if (settings.fastMode !== undefined) patch.fastMode = settings.fastMode;
+    if (settings.contextWindowTokens !== undefined) {
+      patch.contextWindowTokens = settings.contextWindowTokens;
+      patch.maxContextTokens = undefined;
     }
     return patch;
   }
 }
 
-export function createSessionSettingsForAgent(
-  agent: ConfigurableSessionRole,
-  settings: ProviderModelSettings,
-): Record<string, unknown> {
+export function droidSessionSettings(settings: ProviderModelSettings): Record<string, unknown> {
   // Every Droid model publishes its levels, so a cleared effort never reaches
   // here in practice; Droid keeps its own when it does.
   const effort = settings.reasoningEffort
     ? factoryReasoningEffort(settings.reasoningEffort)
     : undefined;
-  if (agent === 'primary') {
-    return {
-      ...(settings.modelId ? { modelId: settings.modelId, specModeModelId: settings.modelId } : {}),
-      ...(effort !== undefined ? { reasoningEffort: effort, specModeReasoningEffort: effort } : {}),
-    };
-  }
-  const missionSettings: Record<string, unknown> = {};
-  if (agent === 'worker') {
-    if (settings.modelId) missionSettings.workerModel = settings.modelId;
-    if (effort !== undefined) missionSettings.workerReasoningEffort = effort;
-  } else {
-    if (settings.modelId) missionSettings.validationWorkerModel = settings.modelId;
-    if (effort !== undefined) missionSettings.validationWorkerReasoningEffort = effort;
-  }
-  return Object.keys(missionSettings).length > 0 ? { missionSettings } : {};
+  return {
+    ...(settings.modelId ? { modelId: settings.modelId, specModeModelId: settings.modelId } : {}),
+    ...(effort !== undefined ? { reasoningEffort: effort, specModeReasoningEffort: effort } : {}),
+  };
 }
 
 // The harness's own effort when it reported one. Otherwise the saved effort

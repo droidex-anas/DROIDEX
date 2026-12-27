@@ -19,6 +19,7 @@ import type {
 import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
 import type { TypedMessagesReply, TypedPromptsOf } from './suggestions/tasks/typedMessages.js';
 import type { HistorySearchReply } from '@droidex/protocol';
+import { asError } from './errors.js';
 
 const DEFAULT_TRANSPORT_TIMEOUT_MS = 10_000;
 const SEARCH_TRANSPORT_TIMEOUT_MS = 60_000;
@@ -351,8 +352,4 @@ function defaultWorkerUrl(): URL {
     source ? './historyPersistenceWorkerLoader.mjs' : './historyPersistenceWorker.mjs',
     import.meta.url,
   );
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

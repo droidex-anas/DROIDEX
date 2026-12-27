@@ -3,7 +3,7 @@ import { GitCommit, GitPullRequest, GitPullRequestDraft, type IconComponent } fr
 
 import type { PrComment, PrCommit, PullRequest } from '../../../types/vcs';
 import { displayLogin } from '../lib/prIdentity';
-import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
+import { prAbsoluteTime, prTimeAgo } from '../lib/prTime';
 import { buildPrTimeline, openedEvent, shortSha } from '../lib/prTimeline';
 import { GithubAvatar } from './GithubAvatar';
 import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
@@ -31,7 +31,7 @@ function IconMarker({ icon }: { icon: IconComponent }) {
 function EventRow({ pr }: { pr: PullRequest }) {
   const event = openedEvent(pr);
   if (!event) return null;
-  const time = prRelativeTime(event.createdAt);
+  const time = prTimeAgo(event.createdAt);
   return (
     <TimelineRow
       marker={<IconMarker icon={event.isDraft ? GitPullRequestDraft : GitPullRequest} />}
@@ -42,7 +42,7 @@ function EventRow({ pr }: { pr: PullRequest }) {
         {time ? (
           <span title={prAbsoluteTime(event.createdAt)} className="tabular-nums text-muted">
             {' · '}
-            {time} ago
+            {time}
           </span>
         ) : null}
       </p>
@@ -51,7 +51,7 @@ function EventRow({ pr }: { pr: PullRequest }) {
 }
 
 function CommitRow({ commit }: { commit: PrCommit }) {
-  const time = prRelativeTime(commit.committedDate);
+  const time = prTimeAgo(commit.committedDate);
   return (
     <div className="flex min-w-0 items-center gap-2 py-1">
       <GithubAvatar login={commit.author} size={16} />
@@ -64,7 +64,7 @@ function CommitRow({ commit }: { commit: PrCommit }) {
           title={prAbsoluteTime(commit.committedDate)}
           className="shrink-0 text-caption tabular-nums text-muted"
         >
-          {time} ago
+          {time}
         </span>
       ) : null}
     </div>
@@ -76,7 +76,7 @@ function CommitRow({ commit }: { commit: PrCommit }) {
 function CommitsEntry({ commits }: { commits: PrCommit[] }) {
   const [open, setOpen] = useState(commits.length === 1);
   const latest = commits.at(-1);
-  const time = prRelativeTime(latest?.committedDate ?? null);
+  const time = prTimeAgo(latest?.committedDate ?? null);
   return (
     <TimelineRow marker={<IconMarker icon={GitCommit} />}>
       <div className="pt-1">
@@ -94,9 +94,7 @@ function CommitsEntry({ commits }: { commits: PrCommit[] }) {
             </span>
             <FoldChevron open={open} />
             {time ? (
-              <span className="ml-auto shrink-0 text-caption tabular-nums text-muted">
-                {time} ago
-              </span>
+              <span className="ml-auto shrink-0 text-caption tabular-nums text-muted">{time}</span>
             ) : null}
           </button>
         </div>

@@ -6,18 +6,13 @@
 import { Plus } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 
-/** What a section's add row offers. */
-export interface AddOffers {
-  note: boolean;
-  group: boolean;
-}
-
 export function AddRow({
-  offers,
+  group,
   between = false,
   onAdd,
 }: {
-  offers: AddOffers;
+  /** Whether the section holds token groups. */
+  group: boolean;
   /** In the gap between two blocks: hidden until hovered or focused within. */
   between?: boolean;
   onAdd: (kind: 'note' | 'group') => void;
@@ -35,7 +30,7 @@ export function AddRow({
       >
         Note
       </Button>
-      {offers.group && (
+      {group && (
         <Button
           variant="ghost"
           size="sm"

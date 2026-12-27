@@ -205,6 +205,22 @@ test('what the page logs while the user has it is never the agent’s', async ()
   );
 });
 
+test('what Electron says about a page is not in its console', async () => {
+  const { manager, mountGuest } = createBrowser();
+  const guest = mountGuest('tab');
+  await manager.open('tab', 'https://app.test/');
+  const sourceId = 'https://app.test/';
+  for (const message of ['Electron Security Warning (Insecure Resources) …', 'from the page'])
+    guest.emit('console-message', { level: 'warning', message, sourceId });
+
+  const read = { action: 'console', browserSessionId: 'tab', startBy: Infinity };
+  const { consoleEvents } = await manager.runAgentAction(read);
+  assert.deepEqual(
+    consoleEvents.map(({ message }) => message),
+    ['from the page'],
+  );
+});
+
 test('a request the user made is not the agent’s when it is answered after the page is given back', async () => {
   const { manager, mountGuest, sessions } = createBrowser();
   mountGuest('tab').id = 7;

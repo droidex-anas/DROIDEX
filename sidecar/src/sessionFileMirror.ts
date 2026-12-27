@@ -20,10 +20,6 @@ export class SessionFileMirror {
     return this.files.size;
   }
 
-  get revision(): number {
-    return this.revisionValue;
-  }
-
   summaries(): SessionSummary[] {
     const summaries: SessionSummary[] = [];
     for (const entry of this.files.values()) {
@@ -49,6 +45,16 @@ export class SessionFileMirror {
       if (entry.nativeBinding) bindings.set(entry.providerSessionId, { ...entry.nativeBinding });
     }
     return bindings;
+  }
+
+  /** How many chats these files change. A subagent's transcript is indexed too, but is no chat. */
+  changedChats({ upserts, removedProviderSessionIds }: SessionFileReconciliation): number {
+    const isChat = (entry?: SessionFileCacheEntry) =>
+      Boolean(entry?.summary ?? entry?.nativeBinding);
+    return (
+      upserts.filter((entry) => isChat(entry) || isChat(this.files.get(entry.providerSessionId)))
+        .length + removedProviderSessionIds.filter((id) => isChat(this.files.get(id))).length
+    );
   }
 
   applyReconciliation(result: SessionFileReconciliation): boolean {

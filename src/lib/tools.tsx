@@ -4,7 +4,7 @@ import { isChildSessionTool } from './childSessionEvents';
 import { describeComputerUse, isComputerUseTool } from './computerUseTool';
 import { splitToolName } from './toolNames';
 import { pathFileName } from './pathDisplay';
-export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
+export { isChildSessionTool } from './childSessionEvents';
 
 export type ToolCat =
   | 'read'
@@ -17,7 +17,7 @@ export type ToolCat =
   | 'task'
   | 'other';
 
-export const CAT_LABEL: Record<ToolCat, string> = {
+const CAT_LABEL: Record<ToolCat, string> = {
   read: 'Read',
   create: 'Create',
   edit: 'Edit',

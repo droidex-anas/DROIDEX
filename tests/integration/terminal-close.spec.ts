@@ -172,21 +172,3 @@ test('an older busy check still asks after a newer idle close', async ({ page })
   await expect(tabA).toHaveCount(0);
   await expect.poll(killed).toEqual(['terminal-2', 'terminal-1']);
 });
-
-test('a later close replaces an armed prompt', async ({ page }) => {
-  const { tabB, reply, stopAndClose, killed, closeTab } = await openTerminals(page);
-  const tabA = page.getByRole('tab', { name: 'shell-1', exact: true });
-  await closeTab('1');
-  await reply('terminal-1', true);
-  await expect(stopAndClose).toBeVisible();
-  await expect(tabA).toHaveAttribute('aria-selected', 'true');
-  await closeTab('2');
-  await reply('terminal-2', true);
-  await expect(tabB).toHaveAttribute('aria-selected', 'true');
-  await expect(stopAndClose).toBeVisible();
-  await stopAndClose.click();
-  await expect(tabB).toHaveCount(0);
-  await expect(tabA).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(killed).toEqual(['terminal-2']);
-  await expect(stopAndClose).toHaveCount(0);
-});

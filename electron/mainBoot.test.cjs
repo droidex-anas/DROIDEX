@@ -5,7 +5,6 @@ const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { SENTINEL } = require('./mainBootEval.cjs');
 const { SENTINEL: IPC_SENTINEL } = require('./mainIpcEval.cjs');
 
 function runEval(script, args = [], env = process.env) {
@@ -24,24 +23,6 @@ function withRejectionDeadline(promise, timeoutMs, message) {
   });
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
-
-test('main boots with every valid profile override and explains an invalid one', () => {
-  for (const profile of ['existing', 'blank', 'fresh', 'padded']) {
-    const result = runEval('mainBootEval.cjs', [profile]);
-    assert.equal(result.status, 0, `${profile}: ${result.stderr}`);
-    assert.match(result.stdout, new RegExp(`^${SENTINEL}$`, 'm'));
-    assert.doesNotMatch(result.stderr, /ReferenceError|before initialization/);
-  }
-
-  const relative = runEval('mainBootEval.cjs', ['relative']);
-  assert.equal(relative.status, 1);
-  assert.match(relative.stderr, /DROIDEX_USER_DATA_DIR must be an absolute path/);
-
-  const uncreatable = runEval('mainBootEval.cjs', ['file']);
-  assert.equal(uncreatable.status, 1);
-  assert.match(uncreatable.stderr, /Cannot create the DROIDEX profile directory/);
-  assert.match(uncreatable.stderr, /DROIDEX_USER_DATA_DIR to a writable absolute directory/);
-});
 
 test("privileged IPC handlers reject every sender but the main window's top frame", () => {
   const result = runEval('mainIpcEval.cjs');

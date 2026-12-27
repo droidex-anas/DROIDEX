@@ -26,9 +26,13 @@ import { RemoteBridgeSocket, RemoteTerminalChannel } from './remoteChannels';
 const DEFAULT_RELAY_URL = 'wss://droidex-relay.mdanas7869292.workers.dev';
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 const HEARTBEAT_MS = 30_000;
-const SILENCE_LIMIT_MS = 65_000;
+const MAX_UNANSWERED_PINGS = 2;
+// How often a phone in use checks that its line to the relay is alive, and how
+// long an answer may take behind a large frame on a slow network.
+const LINE_CHECK_MS = 10_000;
+const LINE_PATIENCE_MS = 8_000;
 // How long a socket that slept with its phone gets to show it is still alive.
-const PROBE_MS = 1_000;
+const WAKE_PATIENCE_MS = 1_000;
 const RECONNECT_CAP_MS = 15_000;
 // The laptop's reply to a request that reads a large file can take a while.
 const CALL_TIMEOUT_MS = 120_000;
@@ -37,7 +41,7 @@ const MAX_LAPTOP_PACKET_CHARS = 64 * 1024 * 1024;
 export type ConnectionStatus =
   | { kind: 'connecting' }
   | { kind: 'offline' }
-  | { kind: 'code'; feedback: string }
+  | { kind: 'code'; feedback: string; wasTrusted: boolean }
   | { kind: 'pairing' }
   | { kind: 'ready'; pushPublicKey: string | null }
   | { kind: 'denied' }
@@ -71,14 +75,19 @@ export class RemoteConnection {
   private disposed = false;
   private nextId = 1;
   private lastReceivedAt = 0;
+  /** Pings to the laptop since its last frame. The relay's own answers say nothing about it. */
+  private unansweredPings = 0;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private lineCheck: ReturnType<typeof setInterval> | undefined;
+  private lineTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly calls = new Map<number, PendingCall>();
   private readonly bridges = new Map<number, RemoteBridgeSocket>();
   /** Bridge sockets asked for while the link was down, opened the moment it is back. */
   private readonly waitingBridges = new Map<number, string>();
   private code: string | undefined;
   private codeSent = false;
+  private wasTrusted = false;
   private readonly terminals = new Map<string, RemoteTerminalChannel>();
   private readonly listeners = new Map<
     RemoteDesktopEvent | RemoteHostEvent,
@@ -211,6 +220,10 @@ export class RemoteConnection {
   }
 
   private readonly resume = () => {
+    this.checkLine(WAKE_PATIENCE_MS);
+  };
+
+  private checkLine(patienceMs: number): void {
     if (document.visibilityState !== 'visible' || this.disposed) return;
     if (this.waitsForUser()) return;
     const link = this.link;
@@ -218,14 +231,16 @@ export class RemoteConnection {
       this.retry();
       return;
     }
-    // A phone hands back a socket that died in its sleep as if it were open.
-    // The relay answers this ping itself, so silence means it is gone.
+    // A socket that died in the phone's sleep or a change of network still looks
+    // open. The relay answers this ping itself, so silence means it is gone.
     const heardAt = this.lastReceivedAt;
     link.socket.send('ping');
-    this.later(() => {
+    clearTimeout(this.lineTimer);
+    this.lineTimer = setTimeout(() => {
+      this.lineTimer = undefined;
       if (this.link === link && this.lastReceivedAt === heardAt) this.retry();
-    }, PROBE_MS);
-  };
+    }, patienceMs);
+  }
 
   private request(build: (id: number) => RemoteRequest): Promise<unknown> {
     if (this.status.kind !== 'ready' || !this.link?.tunnel)
@@ -271,6 +286,13 @@ export class RemoteConnection {
         this.setStatus({ kind: 'offline' });
         if (socket.readyState === WebSocket.CONNECTING) socket.close();
       }, HANDSHAKE_TIMEOUT_MS);
+      socket.onopen = () => {
+        if (this.link !== link) return;
+        this.lineCheck = setInterval(() => {
+          // A check already running may be the quicker one made on waking.
+          if (this.lineTimer === undefined) this.checkLine(LINE_PATIENCE_MS);
+        }, LINE_CHECK_MS);
+      };
       let incoming = Promise.resolve();
       socket.onmessage = (event: MessageEvent<unknown>) => {
         const data = event.data;
@@ -328,17 +350,22 @@ export class RemoteConnection {
       return;
     }
     if (message.type !== 'forward') throw new Error('Invalid relay response.');
+    this.unansweredPings = 0;
     if (typeof message.deliveryId === 'number')
       link.socket.send(JSON.stringify({ type: 'received', deliveryId: message.deliveryId }));
     if (!link.channel) {
-      await this.acceptLaptop(link, message.payload);
+      await this.acceptLaptop(link, message.payload, typeof message.deliveryId === 'number');
       return;
     }
     const frame = await link.channel.decrypt(message.payload);
     if (this.link === link) await link.tunnel?.receive(frame);
   }
 
-  private async acceptLaptop(link: Link, hello: unknown): Promise<void> {
+  private async acceptLaptop(
+    link: Link,
+    hello: unknown,
+    relayCountsFrames: boolean,
+  ): Promise<void> {
     const accepted = await acceptHostHello(this.handle, this.pin, hello);
     if (this.link !== link) return;
     const channel = accepted.channel;
@@ -357,6 +384,7 @@ export class RemoteConnection {
         link.socket.close();
       },
       budget: link.budget,
+      relayCountsFrames,
       maxReceiveChars: MAX_LAPTOP_PACKET_CHARS,
     });
     await this.introduce(link);
@@ -434,8 +462,12 @@ export class RemoteConnection {
     }
     clearInterval(this.heartbeat);
     this.heartbeat = setInterval(() => {
-      if (Date.now() - this.lastReceivedAt > SILENCE_LIMIT_MS) this.link?.socket.close();
-      else this.send({ type: 'ping' });
+      if (this.unansweredPings === MAX_UNANSWERED_PINGS) {
+        this.link?.socket.close();
+        return;
+      }
+      this.unansweredPings++;
+      this.send({ type: 'ping' });
     }, HEARTBEAT_MS);
     this.setStatus({ kind: 'ready', pushPublicKey: message.pushPublicKey });
     for (const [socketId, params] of this.waitingBridges)
@@ -445,17 +477,20 @@ export class RemoteConnection {
 
   private async locked(): Promise<void> {
     if (!this.device) return;
+    if (this.device.expiresAt > 0) this.wasTrusted = true;
     this.disconnectChannels('Unlock this browser to continue.');
     this.device = { ...this.device, expiresAt: 0 };
     await writeDevice(this.device);
     this.setStatus({
       kind: 'code',
       feedback: this.codeSent ? 'That code didn’t work. Wait for the next one and try again.' : '',
+      wasTrusted: this.wasTrusted,
     });
   }
 
   /** The laptop forgot this browser, so its stored trust must not unlock it again. */
   private async removed(): Promise<void> {
+    this.wasTrusted = false;
     this.disconnectChannels('This browser was removed.');
     this.setStatus({ kind: 'removed' });
     if (!this.device) return;
@@ -490,6 +525,10 @@ export class RemoteConnection {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers = [];
     clearInterval(this.heartbeat);
+    clearInterval(this.lineCheck);
+    clearTimeout(this.lineTimer);
+    this.lineTimer = undefined;
+    this.unansweredPings = 0;
     const link = this.link;
     this.link = null;
     link?.tunnel?.close();

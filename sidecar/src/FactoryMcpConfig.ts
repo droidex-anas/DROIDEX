@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { McpServerConfigSchema, type McpServerConfig } from '@factory/droid-sdk';
 import { z } from 'zod';
+import { errMsg } from './errors.js';
 
 const CommonConfigSchema = z.object({
   disabled: z.boolean().optional().default(false),
@@ -70,13 +71,13 @@ function readConfig(configPath: string): Record<string, FactoryServerConfig> {
     contents = readFileSync(configPath, 'utf8');
   } catch (error) {
     if (isMissingFile(error)) return {};
-    throw new Error(`Could not read Droid MCP config ${configPath}: ${errorMessage(error)}`);
+    throw new Error(`Could not read Droid MCP config ${configPath}: ${errMsg(error)}`);
   }
 
   try {
     return FactoryConfigSchema.parse(JSON.parse(contents)).mcpServers;
   } catch (error) {
-    throw new Error(`Invalid Droid MCP config ${configPath}: ${errorMessage(error)}`);
+    throw new Error(`Invalid Droid MCP config ${configPath}: ${errMsg(error)}`);
   }
 }
 
@@ -111,8 +112,4 @@ function hasConnection(config: FactoryServerConfig): boolean {
 
 function isMissingFile(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

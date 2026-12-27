@@ -1,13 +1,10 @@
-// Require-time boot of main.cjs and its owners under a Node `electron` stub.
-// Does not ready the app, create windows, dispatch IPC, or spawn the sidecar.
+// A Node `electron` stub for requiring main.cjs and its owners. By default it does
+// not ready the app, create windows, dispatch IPC, or spawn the sidecar.
 const Module = require('node:module');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const assert = require('node:assert/strict');
-
-const SENTINEL = 'MAIN_BOOT_EVAL_OK';
 
 function unused(name) {
   const throwOnUse = () => {
@@ -132,58 +129,4 @@ function installElectronStub(electron, resourcesPath) {
   };
 }
 
-function evaluateMain() {
-  const appRoot = path.resolve(__dirname, '..');
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-boot-eval-'));
-  const profileCase = process.argv[2] ?? 'existing';
-  const requestedProfile = path.join(
-    userData,
-    'fresh',
-    profileCase === 'padded' ? 'profile  ' : 'profile',
-  );
-  if (profileCase === 'file') {
-    fs.mkdirSync(path.dirname(requestedProfile), { recursive: true });
-    fs.writeFileSync(requestedProfile, 'occupied');
-  }
-  process.env.DROIDEX_USER_DATA_DIR =
-    profileCase === 'relative'
-      ? 'relative-profile'
-      : profileCase === 'blank'
-        ? '   '
-        : ['fresh', 'file', 'padded'].includes(profileCase)
-          ? requestedProfile
-          : userData;
-  const expectedProfile =
-    profileCase === 'blank'
-      ? path.join(userData, 'appData', 'DROIDEX')
-      : profileCase === 'existing'
-        ? userData
-        : requestedProfile;
-  process.on('exit', () => fs.rmSync(userData, { recursive: true, force: true }));
-  delete process.env.SENTRY_DSN;
-  delete process.env.ELECTRON_START_URL;
-  delete process.env.SIDECAR_ENTRY;
-
-  const packageJson = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
-  const electron = createElectronStub({
-    appRoot,
-    userData,
-    version: packageJson.version,
-  });
-  installElectronStub(electron, path.join(userData, 'resources'));
-  require(path.join(__dirname, 'main.cjs'));
-  assert.equal(electron.app.getPath('userData'), expectedProfile);
-  assert.equal(fs.statSync(expectedProfile).isDirectory(), true);
-  process.stdout.write(`${SENTINEL}\n`);
-}
-
-module.exports = { SENTINEL, createElectronStub, installElectronStub };
-
-if (require.main === module) {
-  try {
-    evaluateMain();
-  } catch (error) {
-    console.error(error);
-    process.exitCode = 1;
-  }
-}
+module.exports = { createElectronStub, installElectronStub };

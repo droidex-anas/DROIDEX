@@ -1,5 +1,3 @@
-import { DecompSessionType } from '@factory/droid-sdk';
-
 import { factoryReasoningEffort, type CreateRuntimeSessionOptions } from '../../DroidRuntime.js';
 import type {
   FactoryDefaultSettings,
@@ -15,11 +13,6 @@ export type DroidLaunchSettings = Pick<
   CreateRuntimeSessionOptions,
   | 'specModeModelId'
   | 'specModeReasoningEffort'
-  | 'decompSessionType'
-  | 'workerModelId'
-  | 'workerReasoningEffort'
-  | 'validatorModelId'
-  | 'validatorReasoningEffort'
   | 'compactionModel'
   | 'compactionTokenLimit'
   | 'compactionThresholdCheckEnabled'
@@ -31,19 +24,10 @@ export type DroidLaunchSettings = Pick<
 // up front instead of failing deep inside session creation.
 export function requireDroidReasoningSupported(
   provider: ProviderKind,
-  command: {
-    reasoningEffort?: ReasoningEffort;
-    workerReasoning?: ReasoningEffort;
-    validatorReasoning?: ReasoningEffort;
-  },
+  command: { reasoningEffort?: ReasoningEffort },
 ): void {
   if (provider !== DEFAULT_PROVIDER) return;
-  for (const effort of [
-    command.reasoningEffort,
-    command.workerReasoning,
-    command.validatorReasoning,
-  ])
-    if (effort !== undefined) factoryReasoningEffort(effort);
+  if (command.reasoningEffort !== undefined) factoryReasoningEffort(command.reasoningEffort);
 }
 
 export function droidLaunchSettings(input: {
@@ -54,10 +38,6 @@ export function droidLaunchSettings(input: {
   };
   interactionMode: SessionInteractionMode;
   primary: { modelId?: string; reasoningEffort?: ReasoningEffort };
-  agents: Pick<
-    SessionSummary,
-    'workerModelId' | 'workerReasoningEffort' | 'validatorModelId' | 'validatorReasoningEffort'
-  >;
   defaults: FactoryDefaultSettings;
   compactionModel: string;
   compactionTokenLimit: number;
@@ -73,10 +53,6 @@ export function droidLaunchSettings(input: {
   return {
     ...(specModeModelId !== undefined ? { specModeModelId } : {}),
     ...(specModeReasoningEffort !== undefined ? { specModeReasoningEffort } : {}),
-    ...(input.command.sessionPurpose === 'mission-control'
-      ? { decompSessionType: DecompSessionType.Orchestrator }
-      : {}),
-    ...input.agents,
     compactionModel: input.compactionModel,
     compactionTokenLimit: input.compactionTokenLimit,
     compactionThresholdCheckEnabled: true,

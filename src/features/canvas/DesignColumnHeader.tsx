@@ -17,14 +17,11 @@ import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { chatDisplayTitle } from '../../lib/chatMetadata';
 import { opensInNewTab } from '../../lib/shortcuts';
-import { toast } from '../../lib/toast';
 import { TAG_KEY_LABEL } from './boardKeys';
 import { useBoardOnScreen } from './boardOnScreen';
-import { searchCanvases } from './canvasChats';
-import { canvasClient } from './canvasClient';
-import { canvasMessage } from './client';
+import { chatTitles, searchCanvases } from './canvasChats';
+import { setDesignRule } from './canvasClient';
 import { DeleteCanvasDialog } from './DeleteCanvasDialog';
 import { DESIGN_SYSTEM_RULES } from './designSystemRule';
 import { tagFramesLabel, toggleFramePins, useFramePins } from './framePins';
@@ -164,14 +161,7 @@ function ChatsOnCanvas({
   const { showCanvasInChat } = useOpenCanvas();
   const inNewTab = useRef(false);
   const chatIds = attached.includes(appSessionId) ? attached : [appSessionId, ...attached];
-  const titles = useStoreSelector((current) => {
-    const named: Record<string, string> = {};
-    for (const id of chatIds) {
-      if (id in current.sessions)
-        named[id] = chatDisplayTitle(current.sessions[id], current.chatMetadata[id]);
-    }
-    return named;
-  }, shallowEqual);
+  const titles = useStoreSelector((current) => chatTitles(current, chatIds), shallowEqual);
 
   return (
     <>
@@ -267,12 +257,7 @@ function DesignSystemRuleItems({
             disabled={!canChange}
             title={canChange ? undefined : 'Open a chat on this canvas to change this'}
             onSelect={() => {
-              if (checked) return;
-              canvasClient
-                .setDesignSystemAdherence(appSessionId, canvas.canvasId, rule)
-                .catch((error: unknown) => {
-                  toast.error(canvasMessage(error));
-                });
+              setDesignRule(appSessionId, canvas, rule);
             }}
           >
             {/* The icon column the chat rows above hold, so every label starts on one edge. */}

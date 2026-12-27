@@ -23,6 +23,7 @@ import { acceptReplayWireMessage, messageText, type ReplayWireCursor } from './r
 import { NO_PROVIDER_PROBES } from '../providers/providerProbes.js';
 import {
   BRIDGE_PROTOCOL_VERSION,
+  type ServerEvent,
   type ServerWireMessage,
   type TranscriptEvent,
 } from '@droidex/protocol';
@@ -96,39 +97,9 @@ export async function runReplay(options: ReplayRunOptions): Promise<ReplayReport
   // begin so the boundary histogram measures live orchestration behavior.
   const history = new HistoryPersistence();
   await history.flush();
-  const dependencies: SessionManagerDependencies = {
-    runtime,
-    history,
-    browsers,
-    createLocalMcpResource: () => stubMcpResource(),
-    mcpConfiguration: {
-      add: () => Promise.resolve(),
-      remove: () => Promise.resolve(),
-    },
-    loadConfiguredMcpServers: () => [],
-    nextChildSessionId: (() => {
-      let sequence = 0;
-      return () => `perf-child-${String(++sequence)}`;
-    })(),
-    streamingCoalesceMs: spec.coalesceMs,
-  };
-  manager = new SessionManager(
-    (event) => {
-      server.broadcast(event);
-    },
-    {
-      dependencies,
-      providerProbes: NO_PROVIDER_PROBES,
-      initialModels: [
-        {
-          id: 'model-default',
-          displayName: 'Default',
-          isCustom: false,
-          maxContextTokens: 1_000_000,
-        },
-      ],
-    },
-  );
+  manager = createPerfManager(runtime, history, browsers, spec.coalesceMs, (event) => {
+    server.broadcast(event);
+  });
   const liveManager = manager;
   hotPathMetrics.reset();
   hotPathMetrics.enable();
@@ -388,8 +359,6 @@ export async function runReplay(options: ReplayRunOptions): Promise<ReplayReport
   }
 }
 
-export { acceptReplayWireMessage } from './replayWire.js';
-
 function sendCommand(client: WebSocket, command: Parameters<SessionManager['handle']>[0]): void {
   client.send(JSON.stringify(command));
 }
@@ -444,6 +413,42 @@ async function withTimeout<T>(work: Promise<T>, timeoutMs: number, message: stri
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
+  });
+}
+
+/** A manager on the replay runtime, with every other outside service stubbed. */
+export function createPerfManager(
+  runtime: ReplayFactoryRuntime,
+  history: HistoryPersistence,
+  browsers: BrowserSessionManager,
+  streamingCoalesceMs: number,
+  emit: (event: ServerEvent) => void,
+): SessionManager {
+  let childSequence = 0;
+  const dependencies: SessionManagerDependencies = {
+    runtime,
+    history,
+    browsers,
+    createLocalMcpResource: () => stubMcpResource(),
+    mcpConfiguration: {
+      add: () => Promise.resolve(),
+      remove: () => Promise.resolve(),
+    },
+    loadConfiguredMcpServers: () => [],
+    nextChildSessionId: () => `perf-child-${String(++childSequence)}`,
+    streamingCoalesceMs,
+  };
+  return new SessionManager(emit, {
+    dependencies,
+    providerProbes: NO_PROVIDER_PROBES,
+    initialModels: [
+      {
+        id: 'model-default',
+        displayName: 'Default',
+        isCustom: false,
+        maxContextTokens: 1_000_000,
+      },
+    ],
   });
 }
 

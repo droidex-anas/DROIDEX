@@ -151,7 +151,7 @@ export function verifyCanvasRuntime(runtimePath, arch) {
   verifyBrowserGraph(root, proveLoadable(root, manifest.binary));
 }
 
-function isNotice(path) {
+export function isNotice(path) {
   return /^(?:LICEN[CS]E|NOTICE)(?:$|[.-])/i.test(path.slice(path.lastIndexOf('/') + 1));
 }
 

@@ -467,88 +467,72 @@ export const Freehand = createIcon('freehand', <path d="M3 16c4-9 10-16 8-7s-4 1
 export const AlignEdgeLeft = createIcon(
   'align-edge-left',
   <>
-    <>
-      {guide('M4 3V21')}
-      {bar(5, 6, 12, 4)}
-      {bar(5, 14, 7, 4)}
-    </>
+    {guide('M4 3V21')}
+    {bar(5, 6, 12, 4)}
+    {bar(5, 14, 7, 4)}
   </>,
 );
 
 export const AlignMiddleX = createIcon(
   'align-middle-x',
   <>
-    <>
-      {guide('M12 3V21')}
-      {bar(6, 6, 12, 4)}
-      {bar(8.5, 14, 7, 4)}
-    </>
+    {guide('M12 3V21')}
+    {bar(6, 6, 12, 4)}
+    {bar(8.5, 14, 7, 4)}
   </>,
 );
 
 export const AlignEdgeRight = createIcon(
   'align-edge-right',
   <>
-    <>
-      {guide('M20 3V21')}
-      {bar(7, 6, 12, 4)}
-      {bar(12, 14, 7, 4)}
-    </>
+    {guide('M20 3V21')}
+    {bar(7, 6, 12, 4)}
+    {bar(12, 14, 7, 4)}
   </>,
 );
 
 export const AlignEdgeTop = createIcon(
   'align-edge-top',
   <>
-    <>
-      {guide('M3 4H21')}
-      {bar(6, 5, 4, 12)}
-      {bar(14, 5, 4, 7)}
-    </>
+    {guide('M3 4H21')}
+    {bar(6, 5, 4, 12)}
+    {bar(14, 5, 4, 7)}
   </>,
 );
 
 export const AlignMiddleY = createIcon(
   'align-middle-y',
   <>
-    <>
-      {guide('M3 12H21')}
-      {bar(6, 6, 4, 12)}
-      {bar(14, 8.5, 4, 7)}
-    </>
+    {guide('M3 12H21')}
+    {bar(6, 6, 4, 12)}
+    {bar(14, 8.5, 4, 7)}
   </>,
 );
 
 export const AlignEdgeBottom = createIcon(
   'align-edge-bottom',
   <>
-    <>
-      {guide('M3 20H21')}
-      {bar(6, 7, 4, 12)}
-      {bar(14, 12, 4, 7)}
-    </>
+    {guide('M3 20H21')}
+    {bar(6, 7, 4, 12)}
+    {bar(14, 12, 4, 7)}
   </>,
 );
 
 export const DistributeHorizontal = createIcon(
   'distribute-horizontal',
   <>
-    <>
-      {bar(4, 5, 3, 14)}
-      {bar(10.5, 5, 3, 14)}
-      {bar(17, 5, 3, 14)}
-    </>
+    {bar(4, 5, 3, 14)}
+    {bar(10.5, 5, 3, 14)}
+    {bar(17, 5, 3, 14)}
   </>,
 );
 
 export const DistributeVertical = createIcon(
   'distribute-vertical',
   <>
-    <>
-      {bar(5, 4, 14, 3)}
-      {bar(5, 10.5, 14, 3)}
-      {bar(5, 17, 14, 3)}
-    </>
+    {bar(5, 4, 14, 3)}
+    {bar(5, 10.5, 14, 3)}
+    {bar(5, 17, 14, 3)}
   </>,
 );
 

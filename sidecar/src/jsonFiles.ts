@@ -4,10 +4,6 @@ export function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-export function readJsonLines<T>(path: string): T[] {
-  return parseJsonLines(readFileSync(path, 'utf8'));
-}
-
 export function parseJsonLines<T>(raw: string): T[] {
   const rows: T[] = [];
   raw.split(/\r?\n/).forEach((line) => {

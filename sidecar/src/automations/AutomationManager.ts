@@ -2,6 +2,7 @@ import { AutomationAttachments } from './automationAttachments.js';
 import { AutomationDeliveries, type DeliverAutomationMessage } from './automationDeliveries.js';
 import { automationCommandSchema } from '@droidex/protocol/wire';
 import { join } from 'node:path';
+import { errMsg } from '../errors.js';
 import type {
   ServerEvent,
   Automation,
@@ -318,7 +319,7 @@ export class AutomationManager {
         type: 'automations.result',
         requestId: command.requestId,
         ok: false,
-        error: errorMessage(error),
+        error: errMsg(error),
       });
     }
     return true;
@@ -423,20 +424,28 @@ export class AutomationManager {
   }
 
   /** Roll back the complete store, including schedule advances, if persistence fails. */
+  private async withRollback<T>(work: () => Promise<T>): Promise<T> {
+    const previous = structuredClone(this.store);
+    try {
+      return await work();
+    } catch (error) {
+      restoreAutomationStore(this.store, previous);
+      this.emit({ type: 'automations.snapshot', snapshot: this.snapshotNow() });
+      throw error;
+    }
+  }
+
   private async commit<T>(apply: () => T | Promise<T>): Promise<T> {
     try {
       const result = await this.runExclusive(async () => {
-        const previous = structuredClone(this.store);
         try {
-          const applied = await apply();
-          this.scheduler.processDue();
-          trimAutomationStore(this.store);
-          await this.persistAndPublish();
-          return applied;
-        } catch (error) {
-          restoreAutomationStore(this.store, previous);
-          this.emit({ type: 'automations.snapshot', snapshot: this.snapshotNow() });
-          throw error;
+          return await this.withRollback(async () => {
+            const applied = await apply();
+            this.scheduler.processDue();
+            trimAutomationStore(this.store);
+            await this.persistAndPublish();
+            return applied;
+          });
         } finally {
           await this.attachments.collect(this.store).catch((error: unknown) => {
             console.error('Could not clean automation attachments', error);
@@ -452,33 +461,23 @@ export class AutomationManager {
   }
 
   private persistMutation(apply: () => void): Promise<void> {
-    return this.runExclusive(async () => {
-      const previous = structuredClone(this.store);
-      try {
+    return this.runExclusive(() =>
+      this.withRollback(async () => {
         apply();
         await this.persistAndPublish();
-      } catch (error) {
-        restoreAutomationStore(this.store, previous);
-        this.emit({ type: 'automations.snapshot', snapshot: this.snapshotNow() });
-        throw error;
-      }
-    });
+      }),
+    );
   }
 
   private async flushDue(): Promise<void> {
     const queued = await this.runExclusive(async () => {
       if (this.closed) return false;
-      const previous = structuredClone(this.store);
-      try {
+      return this.withRollback(async () => {
         if (!this.scheduler.processDue()) return false;
         trimAutomationStore(this.store);
         await this.persistAndPublish();
         return true;
-      } catch (error) {
-        restoreAutomationStore(this.store, previous);
-        this.emit({ type: 'automations.snapshot', snapshot: this.snapshotNow() });
-        throw error;
-      }
+      });
     });
     if (queued) {
       this.runs.startQueued();
@@ -505,8 +504,4 @@ export class AutomationManager {
       activeRunId: this.runs.activeRunId(),
     });
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

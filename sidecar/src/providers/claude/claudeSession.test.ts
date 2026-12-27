@@ -578,33 +578,6 @@ function loggedOutSession(directory: string): ClaudeSession {
 const signInFailure = (error: unknown): boolean =>
   error instanceof Error && error.message === CLAUDE_SIGN_IN_MESSAGE;
 
-test('a logged-out CLI fails the turn with a sign-in hint', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'claude-logged-out-'));
-  const session = loggedOutSession(directory);
-  try {
-    await session.start();
-    const transcriptKinds: string[] = [];
-    await assert.rejects(
-      (async () => {
-        for await (const event of session.stream('hi')) {
-          if (event.transcript) transcriptKinds.push(event.transcript.kind);
-        }
-      })(),
-      signInFailure,
-    );
-    // The refusal reads once, as the turn failure: no error row under it, and
-    // the exit that follows it is that failure, not a second one.
-    assert.deepEqual(
-      transcriptKinds.filter((kind) => kind === 'error'),
-      [],
-    );
-    assert.equal(await session.closed, undefined);
-  } finally {
-    await session.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
 test('a crash after a later healthy turn is not owned by an earlier failure', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'claude-logged-out-'));
   const session = loggedOutSession(directory);

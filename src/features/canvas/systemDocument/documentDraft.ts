@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from 'react';
 import {
-  MAX_ASSETS,
+  DOCUMENT_LIMITS,
   type DocumentAsset,
   type DocumentNote,
   type DocumentPreview,
@@ -21,11 +21,10 @@ import {
   tokensByName,
   withItems,
   type DocumentItem,
-  type SectionKind,
 } from './documentSections';
 
 export const MAX_ASSET_NAME_LENGTH = 120;
-export const FULL_KIT_MESSAGE = `A design system holds at most ${String(MAX_ASSETS)} images.`;
+export const FULL_KIT_MESSAGE = `A design system holds at most ${String(DOCUMENT_LIMITS.maxAssets)} images.`;
 
 export interface DocumentDraft {
   base: DesignSystemDocumentView;
@@ -50,37 +49,6 @@ export type DraftChange =
   | { kind: 'move'; key: string; by: -1 | 1 }
   | { kind: 'remove'; key: string }
   | { kind: 'restore'; key: string };
-
-/** The canonical order of spec §2, which a new section is inserted by. */
-const SECTION_ORDER: readonly SectionKind[] = [
-  'notes',
-  'colors',
-  'typography',
-  'spacing',
-  'radius',
-  'shadows',
-  'size',
-  'z-index',
-  'motion',
-  'tokens',
-  'components',
-  'assets',
-];
-
-const SECTION_TITLES: Record<SectionKind, string> = {
-  notes: 'Notes',
-  colors: 'Colors',
-  typography: 'Typography',
-  spacing: 'Spacing',
-  radius: 'Corner radius',
-  shadows: 'Shadows',
-  size: 'Size',
-  'z-index': 'Z index',
-  motion: 'Motion',
-  tokens: 'Other tokens',
-  components: 'Components',
-  assets: 'Assets',
-};
 
 export function draftOf(view: DesignSystemDocumentView): DocumentDraft {
   return { base: view, name: view.name, cover: view.cover, sections: view.sections };
@@ -193,7 +161,7 @@ export function freshAsset(
   assetId: string,
   name: string,
 ): DocumentAsset | null {
-  if (assetsIn(draft.sections).length >= MAX_ASSETS) return null;
+  if (assetsIn(draft.sections).length >= DOCUMENT_LIMITS.maxAssets) return null;
   const { ids, assetNames } = takenKeys(draft);
   const id = freshId(idStem(name) || 'image', ids);
   return { kind: 'asset', id, name: uniqueAssetName(name, assetNames), assetId };
@@ -203,14 +171,14 @@ export function freshAsset(
 export function isRestoreOverCap(draft: DocumentDraft, key: string): boolean {
   const asset = assetsIn(draft.base.sections).some((item) => item.id === key);
   return (
-    asset && !itemsById(draft.sections).has(key) && assetsIn(draft.sections).length >= MAX_ASSETS
+    asset &&
+    !itemsById(draft.sections).has(key) &&
+    assetsIn(draft.sections).length >= DOCUMENT_LIMITS.maxAssets
   );
 }
 
-export function freshSection(draft: DocumentDraft, kind: SectionKind): DocumentSection {
-  const id = freshId(kind, takenKeys(draft).ids);
-  // An empty section of any kind is valid; TypeScript cannot pair `kind` with its item type.
-  return { kind, id, title: SECTION_TITLES[kind], items: [] };
+export function freshNotesSection(draft: DocumentDraft, title: string): DocumentSection {
+  return { kind: 'notes', id: freshId('notes', takenKeys(draft).ids), title, items: [] };
 }
 
 const drafts = new Map<string, DocumentDraft>();
@@ -259,9 +227,9 @@ function mapGroups(sections: DocumentSection[], map: (group: TokenGroup) => Toke
   return mapItems(sections, (item) => (item.kind === 'group' ? map(item) : item));
 }
 
+/** A new section holds notes, which come before every other kind. */
 function insertSection(sections: DocumentSection[], section: DocumentSection): DocumentSection[] {
-  const rank = SECTION_ORDER.indexOf(section.kind);
-  const at = sections.findIndex((existing) => SECTION_ORDER.indexOf(existing.kind) > rank);
+  const at = sections.findIndex((existing) => existing.kind !== 'notes');
   if (at === -1) return [...sections, section];
   return [...sections.slice(0, at), section, ...sections.slice(at)];
 }

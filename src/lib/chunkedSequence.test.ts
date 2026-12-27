@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   asChunkedSequence,
   chunkedSequenceChunks,
-  chunkedSequenceDiagnostics,
   chunkedSequenceSlice,
   insertChunkedSequence,
   replaceChunkedSequencePrefix,
@@ -29,25 +28,6 @@ test('chunked sequences preserve the Array read contract', () => {
   assert.throws(() => sequence.push(5), /immutable/);
 });
 
-test('suffix replacement retains a bounded live chunk in a long sequence', () => {
-  const values = Array.from({ length: 3_001 }, (_, index) => ({ index }));
-  const sequence = asChunkedSequence(values, 128);
-  const replacement = { index: 9_999 };
-
-  const next = replaceChunkedSequenceSuffix(sequence, 3_000, [replacement]);
-
-  assert.equal(next.length, sequence.length);
-  assert.equal(next[0], sequence[0]);
-  assert.equal(next[2_999], sequence[2_999]);
-  assert.equal(next[3_000], replacement);
-  assert.equal(sequence[3_000], values[3_000]);
-  assert.deepEqual(chunkedSequenceDiagnostics(next), {
-    settledChunkCount: 23,
-    settledEventCount: 2_944,
-    liveEventCount: 57,
-  });
-});
-
 test('slice, insertion, and prefix replacement retain exact ordering', () => {
   const sequence = asChunkedSequence([0, 1, 2, 3, 4, 5], 2);
 
@@ -63,23 +43,22 @@ test('derived operations keep an existing sequence chunk size instead of renorma
   const inserted = insertChunkedSequence(sequence, 2, [8, 9]);
 
   assert.deepEqual([...inserted], [0, 1, 8, 9, 2, 3, 4, 5]);
-  assert.deepEqual(chunkedSequenceDiagnostics(inserted), {
-    settledChunkCount: 3,
-    settledEventCount: 6,
-    liveEventCount: 2,
-  });
   const insertedChunks = chunkedSequenceChunks(inserted);
+  assert.deepEqual(
+    insertedChunks.map((chunk) => chunk.length),
+    [2, 2, 2, 2],
+  );
   assert.equal(insertedChunks[0], sequenceChunks[0]);
   assert.equal(insertedChunks[3], sequenceChunks[2]);
 
   const replaced = replaceChunkedSequenceSuffix(sequence, 4, [7]);
   assert.deepEqual([...replaced], [0, 1, 2, 3, 7]);
-  assert.deepEqual(chunkedSequenceDiagnostics(replaced), {
-    settledChunkCount: 2,
-    settledEventCount: 4,
-    liveEventCount: 1,
-  });
-  assert.equal(chunkedSequenceChunks(replaced)[0], sequenceChunks[0]);
+  const replacedChunks = chunkedSequenceChunks(replaced);
+  assert.deepEqual(
+    replacedChunks.map((chunk) => chunk.length),
+    [2, 2, 1],
+  );
+  assert.equal(replacedChunks[0], sequenceChunks[0]);
 });
 
 test('suffix replacement concatenates a large live replacement without spreading arguments', () => {

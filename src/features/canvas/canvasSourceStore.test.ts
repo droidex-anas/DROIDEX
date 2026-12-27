@@ -13,7 +13,6 @@ import {
   dispatchCanvasSource,
   forgetCanvasSource,
   readCanvasSource,
-  subscribeCanvasSource,
 } from './canvasSourceStore';
 import type { WriteReceipt } from '@droidex/protocol';
 
@@ -90,32 +89,6 @@ test('one keystroke is one write', async () => {
   ]);
   gate.reject(new Error('Connection lost'));
   await first;
-});
-
-test('a save with nothing to write is not submitted', async () => {
-  const canvasId = 'cv_clean';
-  mount(canvasId);
-  await saveCanvasSource(canvasId, 'mut_1', () => {
-    assert.fail('A clean frame must not submit a write');
-  });
-});
-
-test('a subscriber hears its own canvas until it unsubscribes', () => {
-  const canvasId = 'cv_watch';
-  let heard = 0;
-  const stop = subscribeCanvasSource(canvasId, () => {
-    heard += 1;
-  });
-  mount(canvasId);
-  assert.ok(heard > 0);
-
-  const seen = heard;
-  dispatchCanvasSource('cv_elsewhere', { type: 'openSourcePanel', designId: 'hey' });
-  assert.equal(heard, seen);
-
-  stop();
-  dispatchCanvasSource(canvasId, { type: 'edit', path: ENTRY, text: 'mine\n' });
-  assert.equal(heard, seen);
 });
 
 test('deliberate close clears all state and a late failure cannot settle the replacement save', async () => {

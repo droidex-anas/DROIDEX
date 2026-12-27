@@ -66,7 +66,6 @@ import { droidHome } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
-import { loadMissionControlSessions } from './historyMissions.js';
 import { HistoryPersistence } from './HistoryPersistence.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
@@ -147,7 +146,6 @@ import { runtimeLimits } from './sessionRuntimeLimits.js';
 import { SessionRuntimeRetirement } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
 import { Suggestions } from './suggestions/Suggestions.js';
-import { MissionControlPolicy } from './MissionControlPolicy.js';
 import {
   startupFactoryDefaults,
   validateFactoryDefaults,
@@ -198,7 +196,6 @@ type SessionHistoryBase = Pick<
   HistoryIndex,
   | 'summaryPatchesAndHidden'
   | 'listHistoricalSessions'
-  | 'sessionFileCacheSize'
   | 'appSessionIds'
   | 'sessionLaunchSettings'
   | 'childSessions'
@@ -336,7 +333,6 @@ export class SessionManager {
   private readonly compaction: SessionCompaction;
   readonly childSessions: ChildSessions;
   readonly childHistoryWatch: ChildHistoryWatch;
-  private readonly missionControlPolicy: MissionControlPolicy;
   readonly lifecycle: SessionLifecycle;
   private readonly removalIntentsBaseDir = droidexUserDataDir();
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
@@ -847,7 +843,6 @@ export class SessionManager {
     this.registry = new SessionRegistry({
       history: this.history,
       loadOrdinarySessions: (listOptions) => this.history.listHistoricalSessions(listOptions),
-      loadMissionControlSessions,
       projectSummary: (summary) =>
         this.lineage.project(
           this.modelSettings.project({
@@ -965,7 +960,6 @@ export class SessionManager {
       context: this.context,
       timeline: this.timeline,
       runtime: this.runtime,
-      agentProcesses: this.agentProcesses,
       canvasTurns: this.canvasTurns,
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       emitError,
@@ -1047,8 +1041,8 @@ export class SessionManager {
       onParentAttached: (parentAppSessionId) => {
         this.childHistoryWatch.parentAttached(parentAppSessionId);
       },
-      resolveDefaultSettings: (summary, initResult, role) =>
-        this.resolveChildDefaultSettings(summary, initResult, role),
+      resolveDefaultSettings: (summary, initResult) =>
+        this.resolveChildDefaultSettings(summary, initResult),
       isShutdownStarted,
       emit: (event) => {
         emit(event);
@@ -1114,12 +1108,6 @@ export class SessionManager {
           ...(pruned > 0 ? { outsideDroidSessionsPruned: pruned } : {}),
         });
       },
-    });
-    this.missionControlPolicy = new MissionControlPolicy({
-      registry: this.registry,
-      childSessions: this.childSessions,
-      resolveCatalogDefaultSettings: () => this.resolveCatalogDefaultSettings(),
-      emit,
     });
     this.modelSettings = new SessionModelSettings({
       validateModelSettings: async (summary, settings) => {
@@ -1271,9 +1259,6 @@ export class SessionManager {
         this.openProviderTranscript(summary);
       },
       forgetProviderTranscript: (appSessionId) => this.timeline.releaseTranscript(appSessionId),
-      forgetMissionControl: (appSessionId) => {
-        this.missionControlPolicy.forget(appSessionId);
-      },
       forgetPendingSettings: (appSessionId) => {
         this.modelSettings.forget(appSessionId);
       },
@@ -1400,8 +1385,7 @@ export class SessionManager {
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
       readTranscript: (appSessionId) =>
         this.timeline.readTranscript(appSessionId) ?? readProviderTranscript(appSessionId),
-      updateModel: (appSessionId, settings) =>
-        this.modelSettings.update(appSessionId, 'primary', settings),
+      updateModel: (appSessionId, settings) => this.modelSettings.update(appSessionId, settings),
       admitForkOpen: (cwd) => this.lifecycle.admitForkOpen(cwd),
       beginForkOpen: (appSessionId) => {
         this.lifecycle.beginForkOpen(appSessionId);
@@ -2826,21 +2810,13 @@ export class SessionManager {
   private resolveChildDefaultSettings(
     summary: SessionSummary,
     initResult: SessionInitResult,
-    role: 'worker' | 'validator',
   ): ChildSettings {
-    if (summary.sessionPurpose === 'mission-control')
-      return this.missionControlPolicy.resolveDefaultSettings(summary.appSessionId, role);
-    const roleModelId = role === 'validator' ? summary.validatorModelId : summary.workerModelId;
-    const roleReasoningEffort =
-      role === 'validator' ? summary.validatorReasoningEffort : summary.workerReasoningEffort;
     const catalogDefault = this.resolveCatalogDefaultSettings();
     return {
-      modelId:
-        summary.modelId ?? initResult.settings?.modelId ?? roleModelId ?? catalogDefault.modelId,
+      modelId: summary.modelId ?? initResult.settings?.modelId ?? catalogDefault.modelId,
       reasoningEffort:
         summary.reasoningEffort ??
         reasoningValue(initResult.settings?.reasoningEffort) ??
-        roleReasoningEffort ??
         catalogDefault.reasoningEffort,
     };
   }
@@ -2858,7 +2834,6 @@ export class SessionManager {
   }
 
   private applyEventSideEffects(appSessionId: string, n: NormalizedSideEffects): void {
-    this.missionControlPolicy.apply(appSessionId, n);
     if (n.harnessModelSwitch)
       this.modelSettings.adoptHarnessModel(appSessionId, n.harnessModelSwitch);
     // A name is not activity: it must not lift the chat in the sidebar.
@@ -2987,7 +2962,7 @@ export class SessionManager {
     appSessionId: string,
     settings: { modelId: string; reasoningEffort?: ReasoningEffort | null },
   ): Promise<boolean> {
-    return this.modelSettings.update(appSessionId, 'primary', settings);
+    return this.modelSettings.update(appSessionId, settings);
   }
 
   // The renderer shows a model change before it is confirmed and holds it until
@@ -2998,7 +2973,7 @@ export class SessionManager {
     const { appSessionId, requestId } = cmd;
     let message: string;
     try {
-      if (await this.modelSettings.update(appSessionId, 'primary', cmd)) {
+      if (await this.modelSettings.update(appSessionId, cmd)) {
         if (requestId) this.emit({ type: 'session.model_update_applied', appSessionId, requestId });
         return;
       }
@@ -3320,9 +3295,6 @@ export class SessionManager {
     // After closeAll: every session's close is what kills its processes.
     await run(() => {
       this.agentProcesses.dispose();
-    });
-    await run(() => {
-      this.missionControlPolicy.clear();
     });
     await run(() => {
       this.context.clearAll();

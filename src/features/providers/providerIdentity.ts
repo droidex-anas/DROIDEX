@@ -51,8 +51,7 @@ export const PROVIDER_MARKS: Record<ProviderKind, keyof typeof MARK_PATHS> = {
 };
 
 // A provider whose sessions can plan before they act, so the composer offers
-// the Spec toggle for a chat on it. Mission Control and compaction remain
-// Droid's own subsystems.
+// the Spec toggle for a chat on it.
 const PLANNING_PROVIDERS = new Set<ProviderKind>(['droid', 'claude', 'devin', 'opencode']);
 
 export function supportsSpecMode(provider: ProviderKind): boolean {

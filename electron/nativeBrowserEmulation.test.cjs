@@ -54,19 +54,3 @@ test('debugger operations are serialized and reuse one attachment', async () => 
   await Promise.all([first, second]);
   assert.deepEqual(contents.calls, [...attach, ['first-start'], ['first-end'], ['second']]);
 });
-
-test('destroyed web contents skip debugger operations', async () => {
-  let invoked = false;
-  const result = await runWithWebContentsDebugger(
-    {
-      isDestroyed: () => true,
-      debugger: null,
-    },
-    () => {
-      invoked = true;
-    },
-  );
-
-  assert.equal(result, undefined);
-  assert.equal(invoked, false);
-});

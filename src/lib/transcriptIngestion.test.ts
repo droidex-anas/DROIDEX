@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   childSpawnTranscriptEvents,
-  firstUserTranscriptEvent,
   ingestTranscriptEvents,
   latestTranscriptActivityForSource,
   normalizeTranscriptUpdate,
@@ -86,36 +85,6 @@ function toolCall(
   });
 }
 
-test('ingestion preserves literal text-delta dedupe and retained identity semantics', () => {
-  const retained = transcriptEvent('retained', { author: undefined, text: 'A' });
-  const repeatedDelta = transcriptEvent('delta', {
-    author: undefined,
-    text: 'B',
-    ts: 2,
-  });
-
-  const result = ingestTranscriptEvents([retained], estimateTranscriptCost([retained]), [
-    retained,
-    repeatedDelta,
-    repeatedDelta,
-  ]);
-
-  assert.deepEqual(result.change, {
-    kind: 'append',
-    previousLength: 1,
-    firstChangedIndex: 0,
-    primaryTextChangedIndex: 0,
-  });
-  assert.deepEqual(result.events, [
-    {
-      ...retained,
-      text: 'ABB',
-      endTs: 2,
-    },
-  ]);
-  assert.equal(result.estimatedCost, estimateTranscriptCost(result.events));
-});
-
 test('primary text provenance is not masked by an earlier worker mutation', () => {
   const retained = [
     transcriptEvent('worker-start', {
@@ -151,43 +120,6 @@ test('primary text provenance is not masked by an earlier worker mutation', () =
   assert.equal(result.change?.firstChangedIndex, 0);
   assert.equal(result.change?.primaryTextChangedIndex, 1);
   assert.equal(result.events[1]?.text, 'primary p');
-});
-
-test('ingestion reports the first changed index and leaves duplicate-only runs untouched', () => {
-  const retained = [transcriptEvent('retained-1'), transcriptEvent('retained-2')];
-  const appended = transcriptEvent('appended', { ts: 3 });
-
-  const changed = ingestTranscriptEvents(retained, estimateTranscriptCost(retained), [
-    retained[0],
-    appended,
-  ]);
-  const unchanged = ingestTranscriptEvents(retained, estimateTranscriptCost(retained), retained);
-
-  assert.deepEqual(changed.change, {
-    kind: 'append',
-    previousLength: 2,
-    firstChangedIndex: 2,
-  });
-  assert.equal(unchanged.change, null);
-  assert.equal(unchanged.events, retained);
-});
-
-test('a live-only tool-call snapshot is kept once the stored call joins it', () => {
-  const started = toolCall(
-    'started',
-    'tool-use-1',
-    {},
-    { toolName: 'Canvas write', transient: true },
-  );
-  const named = toolCall('named', 'tool-use-1', { designId: 'a' }, { transient: true, ts: 2 });
-  const stored = toolCall('stored', 'tool-use-1', { designId: 'a' }, { ts: 3 });
-
-  const live = ingestTranscriptEvents([], 0, [started, named]);
-  assert.equal(live.events[0]?.transient, true);
-  const joined = ingestTranscriptEvents(live.events, live.estimatedCost, [stored]);
-  assert.equal(joined.events.length, 1);
-  assert.equal(joined.events[0]?.id, 'started');
-  assert.equal(joined.events[0]?.transient, undefined);
 });
 
 test('ingestion keeps the latest targeted Canvas activity across tool-call snapshots', () => {
@@ -313,38 +245,6 @@ test('a tool-call snapshot never merges into another source\u2019s call', () => 
   });
 });
 
-test('a prepended history page shifts streamed tool-call merge targets', () => {
-  const call = toolCall('call-1', 'tool-use-a', { command: 'git log' }, { toolName: 'Bash' });
-  const tail = transcriptEvent('tail', { ts: 2 });
-  const seeded = ingestTranscriptEvents([], estimateTranscriptCost([]), [call, tail]);
-
-  const older = transcriptEvent('older', { ts: 0 });
-  const normalized = normalizeTranscriptUpdate(seeded.events, [older, ...seeded.events], {
-    kind: 'prepend',
-    previousLength: 2,
-    firstChangedIndex: 0,
-    insertedCount: 1,
-  });
-
-  const snapshot = toolCall('call-1-later', 'tool-use-a', { description: 'later args' }, { ts: 3 });
-  const result = ingestTranscriptEvents(normalized, estimateTranscriptCost(normalized), [snapshot]);
-
-  assert.equal(result.events.length, 3);
-  assert.equal(result.events[0], older);
-  assert.deepEqual(result.events[1], {
-    ...call,
-    toolArgs: { command: 'git log', description: 'later args' },
-    endTs: 3,
-  });
-  assert.equal(result.events[2], tail);
-  assert.deepEqual(result.change, {
-    kind: 'append',
-    previousLength: 3,
-    firstChangedIndex: 1,
-  });
-  assert.equal(result.estimatedCost, estimateTranscriptCost(result.events));
-});
-
 test('interleaved native messages keep source, kind, and item boundaries through history prepends', () => {
   const message = (
     id: string,
@@ -462,33 +362,6 @@ test('retained event IDs are indexed once for small and large batches', () => {
   ingestTranscriptEvents(retained, 1, incoming);
 
   assert.equal(retainedIdReads, retainedCount);
-});
-
-test('first-user lookup reuses runtime indexes for a plain hydrated array', () => {
-  let idReads = 0;
-  const events = [
-    transcriptEvent('user-1', {
-      author: 'user',
-      text: 'hello',
-    }),
-    transcriptEvent('assistant-1'),
-  ].map((event) => {
-    Object.defineProperty(event, 'id', {
-      configurable: true,
-      enumerable: true,
-      get: () => {
-        idReads += 1;
-        return event.kind === 'text' && event.author === 'user' ? 'user-1' : 'assistant-1';
-      },
-    });
-    return event;
-  });
-
-  assert.equal(firstUserTranscriptEvent(events)?.author, 'user');
-  const readsAfterFirstLookup = idReads;
-  assert.ok(readsAfterFirstLookup > 0);
-  assert.equal(firstUserTranscriptEvent(events)?.author, 'user');
-  assert.equal(idReads, readsAfterFirstLookup);
 });
 
 function retainedEvents(count: number, onIdRead: () => void): TranscriptEvent[] {

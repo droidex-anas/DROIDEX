@@ -45,7 +45,6 @@ type IdentityField =
   | 'appSessionId'
   | 'providerSessionId'
   | 'compactedFromProviderSessionIds'
-  | 'missionId'
   | 'provider'
   | 'droidProfile';
 
@@ -65,7 +64,6 @@ type SummaryLoader = (options?: SessionListFilterOptions) => HistoricalSession[]
 export interface SessionRegistryDependencies {
   history: RegistryHistory;
   loadOrdinarySessions: SummaryLoader;
-  loadMissionControlSessions: SummaryLoader;
   projectSummary: (summary: Readonly<SessionSummary>) => SessionSummary;
   onSummaryUpdated: (summary: SessionSummary) => void;
   onLiveProviderReplaced?: (providerSessionId: string) => void;
@@ -88,7 +86,6 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   private readonly providerAliases = new Map<string, string>();
   private readonly historicalAliases = new Map<string, string>();
   private historicalSummaries = new Map<string, SessionSummary>();
-  private ordinaryHistoricalSummaries = new Map<string, SessionSummary>();
   private historicalPatches = new Map<string, Partial<SessionSummary>>();
   private historicalNativeBindings: ReadonlyMap<string, SessionFileNativeBinding> = new Map();
   private historicalBotAliases = new Set<string>();
@@ -111,7 +108,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   async register(liveSession: TLive, assertCurrent?: () => void): Promise<void> {
     // Runtime boundary guard: live session data can carry a child role even
     // though the type forbids it, so the narrow type alone is not sufficient.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Runtime validation despite the narrow declared type.
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Runtime validation despite the narrow declared type.
     if (liveSession.summary.role !== 'primary' && liveSession.summary.role !== 'user') {
       throw new Error('SessionRegistry accepts top-level sessions only.');
     }
@@ -378,14 +375,14 @@ export class SessionRegistry<TLive extends RegisteredSession> {
 
     // A provider swap is compaction bookkeeping, not user-visible activity:
     // updatedAt (sidebar order, unread marker) stays where the turn left it.
-    const updated = {
-      ...this.withPatch(current, patch, false),
+    const rebase = (summary: SessionSummary) => ({
+      ...this.withPatch(summary, patch, false),
       providerSessionId,
       compactedFromProviderSessionIds: uniqueStrings([
-        ...(current.compactedFromProviderSessionIds ?? []),
-        current.providerSessionId,
+        ...(summary.compactedFromProviderSessionIds ?? []),
+        summary.providerSessionId,
       ]),
-    };
+    });
 
     if (!liveSession) {
       return this.serializeStoredSummaryMutation(async () => {
@@ -394,14 +391,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
         const stored = this.resolveCanonicalSummary(id);
         if (!stored) return undefined;
         if (stored.providerSessionId === providerSessionId) return stored;
-        const rebased = {
-          ...this.withPatch(stored, patch, false),
-          providerSessionId,
-          compactedFromProviderSessionIds: uniqueStrings([
-            ...(stored.compactedFromProviderSessionIds ?? []),
-            stored.providerSessionId,
-          ]),
-        };
+        const rebased = rebase(stored);
         await this.persistStrict(rebased);
         if (this.sessions.has(stored.appSessionId)) return undefined;
         this.cacheHistoricalSummary(rebased);
@@ -416,6 +406,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     // lands meanwhile patches the new binding rather than storing the old one
     // over it. If the write then fails the binding stays, held for the next
     // boundary to publish, because the runtime cannot go back either.
+    const updated = rebase(current);
     this.dependencies.history.syncSummaries([updated]);
     this.removeAliases(current);
     liveSession.summary = updated;
@@ -507,18 +498,10 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       this.dependencies.history.summaryPatchesAndHidden();
     this.unownedProjectThreads.clear();
     const canonicalCwds = new Map<string, string>();
-    const ordinarySummaries = new Map<string, SessionSummary>();
-    this.mergeHistoricalSummaries(
-      ordinarySummaries,
-      this.dependencies.loadOrdinarySessions(),
-      patches,
-      hiddenProviderSessionIds,
-      canonicalCwds,
-    );
-    const summaries = new Map(ordinarySummaries);
+    const summaries = new Map<string, SessionSummary>();
     this.mergeHistoricalSummaries(
       summaries,
-      this.dependencies.loadMissionControlSessions(),
+      this.dependencies.loadOrdinarySessions(),
       patches,
       hiddenProviderSessionIds,
       canonicalCwds,
@@ -533,7 +516,6 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       nativeBindings,
     );
     this.hiddenHistoricalProviderSessionIds = hiddenProviderSessionIds;
-    this.ordinaryHistoricalSummaries = ordinarySummaries;
     this.historicalSummaries = summaries;
     this.rebuildHistoricalAliases(summaries.values());
     this.historicalRevision = revision;
@@ -641,9 +623,6 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     const cached = copySummary(summary);
     this.unownedProjectThreads.delete(cached.appSessionId);
     this.historicalSummaries.set(cached.appSessionId, cached);
-    if (cached.sessionPurpose !== 'mission-control') {
-      this.ordinaryHistoricalSummaries.set(cached.appSessionId, cached);
-    }
     this.historicalPatches.set(cached.appSessionId, cached);
     for (const providerSessionId of providerIds(cached)) {
       this.historicalPatches.set(providerSessionId, cached);
@@ -705,7 +684,6 @@ function withoutIdentityFields(patch: Partial<SessionSummary>): SessionSummaryPa
   delete safePatch.appSessionId;
   delete safePatch.providerSessionId;
   delete safePatch.compactedFromProviderSessionIds;
-  delete safePatch.missionId;
   delete safePatch.provider;
   delete safePatch.droidProfile;
   return safePatch;

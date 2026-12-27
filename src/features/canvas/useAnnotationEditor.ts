@@ -124,10 +124,8 @@ export function useAnnotationEditor({
   const { order: markOrder, tabStopId } = markFocusOrder(marks, selectedId);
 
   const latest = useRef({
-    marks,
     annotationsVersion,
     unanswered,
-    tool,
     color,
     mode,
     selected,
@@ -135,10 +133,8 @@ export function useAnnotationEditor({
   });
   useLayoutEffect(() => {
     latest.current = {
-      marks,
       annotationsVersion,
       unanswered,
-      tool,
       color,
       mode,
       selected,

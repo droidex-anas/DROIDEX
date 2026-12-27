@@ -20,7 +20,7 @@ import { KIT_CSS } from '../canvas/presets/styles.js';
 
 // The pricing card reads only the shared primitives' tokens, so it builds
 // strictly under any kit made from them.
-export const PRICING_TSX = `import { useState } from 'react';
+const PRICING_TSX = `import { useState } from 'react';
 import { Check } from 'lucide-react';
 import { Badge, Button, Card, Tabs } from '@droidex/design-system';
 

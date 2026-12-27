@@ -62,7 +62,6 @@ export default function AutonomySelector({
   value,
   provider,
   pending = false,
-  disabled = false,
   onSelect,
   placement,
   compact = false,
@@ -72,7 +71,6 @@ export default function AutonomySelector({
   /** The chat's harness, so the chosen mode can say what it means there. */
   provider?: ProviderKind;
   pending?: boolean;
-  disabled?: boolean;
   onSelect: (level: Autonomy) => void;
   placement?: Placement;
   /** The phone composer's chip: a one-word label, dropped to the glyph alone
@@ -80,19 +78,18 @@ export default function AutonomySelector({
    * hit area. */
   compact?: boolean;
 }) {
-  const inactive = disabled || pending;
   const [open, setOpen] = useState(false);
   const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
-  const [prevInactive, setPrevInactive] = useState(inactive);
+  const [prevPending, setPrevPending] = useState(pending);
   const [prevValue, setPrevValue] = useState(value);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const consequenceId = useId();
 
-  // Clear stale menu/dialog state whenever the control turns inactive or another
+  // Clear stale menu/dialog state whenever a change is pending or another
   // surface already moved the session into bypass.
-  if (inactive !== prevInactive) {
-    setPrevInactive(inactive);
-    if (inactive) {
+  if (pending !== prevPending) {
+    setPrevPending(pending);
+    if (pending) {
       setOpen(false);
       setConfirmBypassOpen(false);
     }
@@ -104,7 +101,7 @@ export default function AutonomySelector({
 
   const choose = (level: Autonomy) => {
     setOpen(false);
-    if (inactive) return;
+    if (pending) return;
     if (level === 'bypass' && value !== 'bypass') {
       setConfirmBypassOpen(true);
       return;
@@ -118,12 +115,12 @@ export default function AutonomySelector({
 
   const confirmBypass = () => {
     setConfirmBypassOpen(false);
-    if (!inactive) onSelect('bypass');
+    if (!pending) onSelect('bypass');
   };
 
   // Each level's number picks it; Menu owns the arrows and type-ahead.
   const pickByNumber = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (inactive || e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
+    if (pending || e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
     const level = AUTONOMY_LEVELS.at(Number(e.key) - 1);
     if (!level) return;
     e.preventDefault();
@@ -143,7 +140,7 @@ export default function AutonomySelector({
         onClick={() => {
           setOpen((v) => !v);
         }}
-        disabled={inactive}
+        disabled={pending}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-busy={pending}
@@ -155,20 +152,20 @@ export default function AutonomySelector({
           <span
             className={cn(
               'truncate [@container(max-width:329px)]:hidden',
-              !inactive && levelTone(value),
+              !pending && levelTone(value),
             )}
           >
             {SHORT_LABELS[value]}
           </span>
         ) : (
-          <span className={cn('truncate', !inactive && levelTone(value))}>
+          <span className={cn('truncate', !pending && levelTone(value))}>
             {AUTONOMY_LABELS[value]}
           </span>
         )}
       </Chip>
 
       <Menu
-        open={open && !inactive}
+        open={open && !pending}
         onClose={() => {
           setOpen(false);
         }}
@@ -203,7 +200,7 @@ export default function AutonomySelector({
         {consequence && <Menu.Note id={consequenceId}>{consequence}</Menu.Note>}
       </Menu>
 
-      {confirmBypassOpen && !inactive && (
+      {confirmBypassOpen && !pending && (
         <BypassConfirmDialog scope={scope} onCancel={cancelBypass} onConfirm={confirmBypass} />
       )}
     </>

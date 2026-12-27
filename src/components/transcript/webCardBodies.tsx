@@ -1,4 +1,3 @@
-import { ImageStrip } from '../media/ImageStrip';
 import { Markdown } from '../Markdown';
 import { describeLink } from '../../lib/linkPresentation';
 import { looksLikeHtml, webSourceName, type WebSearchResult } from '../../lib/webToolResults';
@@ -52,44 +51,33 @@ function WebSourceRow({
 export function WebSearchBody({
   results,
   raw,
-  images,
   error,
 }: {
   results: WebSearchResult[];
   raw: string;
-  images: string[];
   error: boolean;
 }) {
-  if (error)
+  if (error) return <FailureMessage text={raw} />;
+  if (results.length > 0)
     return (
-      <>
-        <FailureMessage text={raw} />
-        <ImageStrip images={images} className="mt-2 first:mt-0" />
-      </>
+      <div className="space-y-1">
+        {results.map((r, i) => (
+          <WebSourceRow
+            key={`${r.url}-${String(i)}`}
+            title={r.title}
+            snippet={r.snippet}
+            url={r.url}
+            emphasize={i === 0}
+          />
+        ))}
+      </div>
     );
   return (
-    <>
-      {results.length > 0 ? (
-        <div className="space-y-1">
-          {results.map((r, i) => (
-            <WebSourceRow
-              key={`${r.url}-${String(i)}`}
-              title={r.title}
-              snippet={r.snippet}
-              url={r.url}
-              emphasize={i === 0}
-            />
-          ))}
-        </div>
-      ) : (
-        raw && (
-          <ToolPanel tone="recessed">
-            <ToolOutput tone="faint">{linkify(raw)}</ToolOutput>
-          </ToolPanel>
-        )
-      )}
-      <ImageStrip images={images} className="mt-2 first:mt-0" />
-    </>
+    raw && (
+      <ToolPanel tone="recessed">
+        <ToolOutput tone="faint">{linkify(raw)}</ToolOutput>
+      </ToolPanel>
+    )
   );
 }
 
@@ -107,25 +95,15 @@ export function WebFetchBody({
   body,
   url,
   title,
-  images = [],
 }: {
   error: boolean;
   body: string;
   url: string;
   title: string;
-  images?: string[];
 }) {
   const hasBody = body.length > 0;
-  if (error) {
-    return (
-      <>
-        <FailureMessage text={hasBody ? body : "The page didn't load."} />
-        <ImageStrip images={images} className="mt-2 first:mt-0" />
-      </>
-    );
-  }
-  if (!hasBody && url.length === 0)
-    return <ImageStrip images={images} className="mt-2 first:mt-0" />;
+  if (error) return <FailureMessage text={hasBody ? body : "The page didn't load."} />;
+  if (!hasBody && url.length === 0) return null;
   const snippet = fetchSnippet(body);
   const showBody = body.length > 280;
   // A short body renders only as the snippet (no FetchBodyContent below), so
@@ -139,13 +117,10 @@ export function WebFetchBody({
       <div className="line-clamp-2 px-3.5 text-body text-muted">{linkify(snippet)}</div>
     ) : null;
   return (
-    <>
-      <div className="space-y-1">
-        <WebSourceRow title={title} snippet={rowSnippet} url={url} emphasize />
-        {showBody ? <FetchBodyContent body={body} /> : snippetNode}
-      </div>
-      <ImageStrip images={images} className="mt-2 first:mt-0" />
-    </>
+    <div className="space-y-1">
+      <WebSourceRow title={title} snippet={rowSnippet} url={url} emphasize />
+      {showBody ? <FetchBodyContent body={body} /> : snippetNode}
+    </div>
   );
 }
 

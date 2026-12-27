@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const defaultProtocolSourcePath = fileURLToPath(
+const sourcePath = fileURLToPath(
   new URL('../packages/protocol/src/events.ts', import.meta.url),
 );
 const bridgeProtocolDeclaration =
   /^export\s+const\s+BRIDGE_PROTOCOL_VERSION\s*=\s*(\d+)\s+as\s+const\s*;/gm;
 
-export function readBridgeProtocolVersion(sourcePath = defaultProtocolSourcePath) {
+export function readBridgeProtocolVersion() {
   let sourceText;
   try {
     sourceText = readFileSync(sourcePath, 'utf8');

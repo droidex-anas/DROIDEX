@@ -97,10 +97,7 @@ function galleryRows(
       hidden: items.length - limit,
       expanded: open,
     });
-    for (let at = 0; at < shown.length; at += columns) {
-      const slice = shown.slice(at, at + columns);
-      rows.push({ kind: 'items', key: slice[0].id, items: slice });
-    }
+    rows.push(...flatRows(shown, columns));
   }
   return rows;
 }

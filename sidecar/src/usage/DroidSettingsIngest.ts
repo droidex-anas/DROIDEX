@@ -1,16 +1,16 @@
-import { createHash } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { isPathInside } from './isPathInside.js';
 
+import { readDroidSettingsDirectoryPage, safeDirectory } from './DroidSettingsDirectory.js';
 import {
-  readDroidSettingsDirectoryPage,
-  safeDroidSettingsDirectory,
-} from './DroidSettingsDirectory.js';
-import {
+  boundedText,
+  hash,
   ingestDroidSettingsFile,
+  isUnavailable,
+  parseObject,
   type DroidSettingsFileResult,
   type DroidSettingsStore,
 } from './DroidSettingsFile.js';
@@ -31,7 +31,6 @@ const RETRY_MAX_DELAY_MS = 60_000;
 export interface DroidSettingsIngestOptions {
   store: DroidSettingsStore;
   roots?: readonly string[];
-  homeDir?: string;
   maxFilesPerReconcile?: number;
   maxFileBytes?: number;
   onDirty?: () => void;
@@ -87,7 +86,7 @@ export class DroidSettingsIngest {
   ) {
     this.ingestFile = dependencies.ingestFile ?? ingestDroidSettingsFile;
     this.now = dependencies.now ?? Date.now;
-    this.roots = normalizeRoots(options.roots ?? droidSettingsRoots(options.homeDir ?? homedir()));
+    this.roots = normalizeRoots(options.roots ?? droidSettingsRoots());
     this.maxFiles = boundedInteger(
       options.maxFilesPerReconcile ?? DEFAULT_MAX_FILES,
       'files',
@@ -257,7 +256,7 @@ export class DroidSettingsIngest {
   private async ensureWatcher(root: string, relativeDirectory: string): Promise<void> {
     let directory: string | null;
     try {
-      directory = await safeDroidSettingsDirectory(root, relativeDirectory);
+      directory = await safeDirectory(root, relativeDirectory);
     } catch (error) {
       if (isUnavailable(error)) return;
       throw error;
@@ -424,35 +423,8 @@ function normalizeRoots(roots: readonly string[]): string[] {
   return [...new Set(roots.map((root) => resolve(root)))].sort();
 }
 
-function object(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function parseObject(value: string): Record<string, unknown> | null {
-  try {
-    return object(JSON.parse(value));
-  } catch {
-    return null;
-  }
-}
-
-function boundedText(value: unknown, max: number): string | null {
-  return typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= max &&
-    !value.includes('\0')
-    ? value
-    : null;
-}
-
 function nullableBoundedText(value: unknown, max: number): string | null | undefined {
   return value === null ? null : (boundedText(value, max) ?? undefined);
-}
-
-function hash(value: string | Uint8Array): string {
-  return createHash('sha256').update(value).digest('hex');
 }
 
 function cursorError(root: string): Error {
@@ -466,14 +438,6 @@ function boundedInteger(value: number, name: string, maximum: number): number {
     throw new Error(`Droid settings ${name} must be between 1 and ${String(maximum)}.`);
   }
   return value;
-}
-
-function isUnavailable(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(String(error.code))
-  );
 }
 
 function emptyResult(): DroidSettingsReconcileResult {

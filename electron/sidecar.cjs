@@ -3,20 +3,20 @@ const { createTerminalAdmissionChannel } = require('./terminalAdmission.cjs');
 const { forkUtilitySidecar } = require('./utilitySidecar.cjs');
 
 const READY_PATTERN = /(?:^|\n)SIDECAR_READY (\d+)(?:\n|$)/;
-const DEFAULT_READY_TIMEOUT_MS = 15_000;
+const READY_TIMEOUT_MS = 15_000;
 // A committed worktree removal settles within git's six-second SIGKILL
 // deadline, and the sidecar awaits it first in shutdown. Killing the sidecar
 // earlier would orphan the removal with neither its kill timer nor its
 // admission fence.
-const DEFAULT_SHUTDOWN_TIMEOUT_MS = 9_000;
-const DEFAULT_HEARTBEAT_INTERVAL_MS = 10_000;
-const DEFAULT_HIDDEN_HEARTBEAT_INTERVAL_MS = 30_000;
-const DEFAULT_DEGRADED_HEARTBEAT_INTERVAL_MS = 2_000;
-const DEFAULT_HEARTBEAT_TIMEOUT_MS = 1_500;
-const DEFAULT_MAX_RESTARTS = 5;
-const DEFAULT_RESTART_WINDOW_MS = 60_000;
-const DEFAULT_RESTART_BACKOFF_MS = 250;
-const DEFAULT_MAX_RESTART_BACKOFF_MS = 5_000;
+const SHUTDOWN_TIMEOUT_MS = 9_000;
+const HEARTBEAT_INTERVAL_MS = 10_000;
+const HIDDEN_HEARTBEAT_INTERVAL_MS = 30_000;
+const DEGRADED_HEARTBEAT_INTERVAL_MS = 2_000;
+const HEARTBEAT_TIMEOUT_MS = 1_500;
+const MAX_RESTARTS = 5;
+const RESTART_WINDOW_MS = 60_000;
+const RESTART_BACKOFF_MS = 250;
+const MAX_RESTART_BACKOFF_MS = 5_000;
 const FACTORY_API_KEY_REQUEST = 'factoryApiKey.request';
 const FACTORY_API_KEY_RESPONSE = 'factoryApiKey.response';
 const FACTORY_API_KEY_READ_WARNING =
@@ -27,14 +27,6 @@ function createSidecarSupervisor(options) {
   const spawnProcess = options.spawnProcess || forkUtilitySidecar;
   const output = options.stdout || process.stdout;
   const errorOutput = options.stderr || process.stderr;
-  const readyTimeoutMs = options.readyTimeoutMs || DEFAULT_READY_TIMEOUT_MS;
-  const shutdownTimeoutMs = options.shutdownTimeoutMs || DEFAULT_SHUTDOWN_TIMEOUT_MS;
-  const fixedHeartbeatIntervalMs = options.heartbeatIntervalMs || null;
-  const heartbeatTimeoutMs = options.heartbeatTimeoutMs || DEFAULT_HEARTBEAT_TIMEOUT_MS;
-  const maxRestarts = options.maxRestarts || DEFAULT_MAX_RESTARTS;
-  const restartWindowMs = options.restartWindowMs || DEFAULT_RESTART_WINDOW_MS;
-  const restartBackoffMs = options.restartBackoffMs || DEFAULT_RESTART_BACKOFF_MS;
-  const maxRestartBackoffMs = options.maxRestartBackoffMs || DEFAULT_MAX_RESTART_BACKOFF_MS;
   const now = options.now || Date.now;
   const random = options.random || Math.random;
   const requestHealth = options.requestHealth || defaultRequestHealth;
@@ -81,11 +73,10 @@ function createSidecarSupervisor(options) {
   }
 
   function nextHeartbeatIntervalMs() {
-    if (fixedHeartbeatIntervalMs) return fixedHeartbeatIntervalMs;
-    if (lifecycle !== 'healthy') return DEFAULT_DEGRADED_HEARTBEAT_INTERVAL_MS;
+    if (lifecycle !== 'healthy') return DEGRADED_HEARTBEAT_INTERVAL_MS;
     return currentPowerTier === 'interactive'
-      ? DEFAULT_HEARTBEAT_INTERVAL_MS
-      : DEFAULT_HIDDEN_HEARTBEAT_INTERVAL_MS;
+      ? HEARTBEAT_INTERVAL_MS
+      : HIDDEN_HEARTBEAT_INTERVAL_MS;
   }
 
   function setPowerTier(tier) {
@@ -111,7 +102,7 @@ function createSidecarSupervisor(options) {
   }
 
   function restartsInWindow() {
-    const cutoff = now() - restartWindowMs;
+    const cutoff = now() - RESTART_WINDOW_MS;
     restartAt = restartAt.filter((at) => at > cutoff);
     return restartAt;
   }
@@ -139,7 +130,7 @@ function createSidecarSupervisor(options) {
     const health = await requestHealth({
       port: info.port,
       token: info.token,
-      timeoutMs: heartbeatTimeoutMs,
+      timeoutMs: HEARTBEAT_TIMEOUT_MS,
     });
     if (activeRun !== run) throw new Error('The sidecar stopped before reporting its work.');
     const { workingSessions: working, reportWakesDue: wakesDue, reminders } = health ?? {};
@@ -253,9 +244,9 @@ function createSidecarSupervisor(options) {
       let stdoutBuffer = '';
       let settled = false;
       const timeout = setTimeout(() => {
-        fail(new Error(`Sidecar did not become ready within ${readyTimeoutMs}ms.`));
+        fail(new Error(`Sidecar did not become ready within ${READY_TIMEOUT_MS}ms.`));
         nextChild.kill();
-      }, readyTimeoutMs);
+      }, READY_TIMEOUT_MS);
       timeout.unref?.();
 
       function fail(error) {
@@ -375,7 +366,7 @@ function createSidecarSupervisor(options) {
 
   function scheduleRestart(reason) {
     const attempts = restartsInWindow();
-    if (attempts.length >= maxRestarts) {
+    if (attempts.length >= MAX_RESTARTS) {
       setLifecycle('recovery-required', reason);
       rejectWaiters(new Error('Sidecar recovery is required.'));
       return;
@@ -399,8 +390,8 @@ function createSidecarSupervisor(options) {
   }
 
   function restartDelayMs(attempt) {
-    const exponential = Math.min(restartBackoffMs * 2 ** attempt, maxRestartBackoffMs);
-    return exponential + random() * restartBackoffMs;
+    const exponential = Math.min(RESTART_BACKOFF_MS * 2 ** attempt, MAX_RESTART_BACKOFF_MS);
+    return exponential + random() * RESTART_BACKOFF_MS;
   }
 
   function pollHeartbeat() {
@@ -411,7 +402,7 @@ function createSidecarSupervisor(options) {
     void requestHealth({
       port: info.port,
       token: info.token,
-      timeoutMs: heartbeatTimeoutMs,
+      timeoutMs: HEARTBEAT_TIMEOUT_MS,
     }).then(
       () => {
         if (activeRun !== run) return;
@@ -492,7 +483,7 @@ function createSidecarSupervisor(options) {
       timeout = setTimeout(() => {
         if (current.exitCode === null && current.signalCode === null) current.kill('SIGKILL');
         resolve();
-      }, shutdownTimeoutMs);
+      }, SHUTDOWN_TIMEOUT_MS);
       timeout.unref?.();
     });
     const exited = Promise.race([run?.exitPromise ?? Promise.resolve(), forcedExit]).finally(() => {

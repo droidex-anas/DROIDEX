@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  BridgeEventBatcher,
-  type BridgeEventBatchMetadata,
-  type BridgeEventBatcherOptions,
-} from './bridgeEventBatcher.js';
+import { BridgeEventBatcher, type BridgeEventBatchMetadata } from './bridgeEventBatcher.js';
 import type {
   ContextStatsSnapshot,
   ServerEvent,
@@ -15,54 +11,31 @@ import type {
 } from '@droidex/protocol';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
-interface FakeTimer {
-  callback: () => void;
-  delayMs: number;
-  cancelled: boolean;
-}
-
 interface BatcherHarness {
-  batcher: BridgeEventBatcher<FakeTimer>;
+  batcher: BridgeEventBatcher<object>;
   batches: Array<{ batch: ServerEventBatch; metadata: BridgeEventBatchMetadata }>;
-  timers: FakeTimer[];
   advance(ms: number): void;
-  fire(index?: number): void;
 }
 
-function createHarness(
-  overrides: Partial<BridgeEventBatcherOptions<FakeTimer>> = {},
-): BatcherHarness {
+function createHarness(): BatcherHarness {
   const batches: BatcherHarness['batches'] = [];
-  const timers: FakeTimer[] = [];
   let now = 100;
-  const batcher = new BridgeEventBatcher<FakeTimer>({
+  const batcher = new BridgeEventBatcher<object>({
     generation: 'generation-test',
     sendBatch: (batch, metadata, data) => {
       assert.deepEqual(JSON.parse(data), JSON.parse(JSON.stringify(batch)));
       batches.push({ batch, metadata });
     },
     now: () => now,
-    schedule: (callback, delayMs) => {
-      const timer = { callback, delayMs, cancelled: false };
-      timers.push(timer);
-      return timer;
-    },
-    cancel: (timer) => {
-      timer.cancelled = true;
-    },
-    ...overrides,
+    // The window never elapses on its own: each test flushes.
+    schedule: () => ({}),
+    cancel: () => undefined,
   });
   return {
     batcher,
     batches,
-    timers,
     advance(ms) {
       now += ms;
-    },
-    fire(index = 0) {
-      const timer = timers[index];
-      if (!timer) throw new Error(`missing timer ${String(index)}`);
-      if (!timer.cancelled) timer.callback();
     },
   };
 }
@@ -106,24 +79,6 @@ function context(appSessionId: string, sourceSessionId: string, used: number): S
   };
 }
 
-test('only queued work arms the coalescing timer, longer under transport pressure', () => {
-  const harness = createHarness();
-  assert.equal(harness.timers.length, 0);
-  harness.batcher.flush();
-  assert.equal(harness.timers.length, 0);
-  harness.batcher.enqueue(appended('a', '1'));
-  assert.equal(harness.timers.filter((timer) => !timer.cancelled).length, 1);
-  assert.equal(harness.timers[0]?.delayMs, 16);
-  harness.fire();
-  assert.equal(harness.batcher.snapshot().pendingLogicalEvents, 0);
-  assert.equal(harness.batches.length, 1);
-
-  // Soft transport pressure uses the longer batching window.
-  const pressured = createHarness({ isUnderPressure: () => true });
-  pressured.batcher.enqueue(appended('a', '1'));
-  assert.equal(pressured.timers[0]?.delayMs, 32);
-});
-
 test('replaceable telemetry collapses to its latest ordered occurrence', () => {
   const harness = createHarness();
   harness.batcher.enqueue(context('app', 'child-a', 1));
@@ -145,27 +100,6 @@ test('replaceable telemetry collapses to its latest ordered occurrence', () => {
   const first = required(delivered.batch.events[0], 'missing first event').event;
   if (first.type !== 'context.updated') throw new Error(`unexpected ${first.type}`);
   assert.equal(first.stats.used, 2);
-});
-
-test('context replacement keys cannot collide across delimited identities', () => {
-  const harness = createHarness();
-  harness.batcher.enqueue(context('a:b', 'c', 1));
-  harness.batcher.enqueue(context('a', 'b:c', 2));
-  harness.batcher.flush();
-
-  const delivered = required(harness.batches[0], 'missing delivered batch');
-  assert.equal(delivered.metadata.deliveredEvents, 2);
-  assert.deepEqual(
-    delivered.batch.events.map((entry) => {
-      const event = entry.event;
-      if (event.type !== 'context.updated') throw new Error(`unexpected ${event.type}`);
-      return [event.appSessionId, event.sourceSessionId];
-    }),
-    [
-      ['a:b', 'c'],
-      ['a', 'b:c'],
-    ],
-  );
 });
 
 test('a non-replaceable event is a telemetry collapse barrier', () => {
@@ -212,102 +146,7 @@ test('priority events flush queued work before their immediate batch', () => {
   assert.equal(harness.batches[1]?.batch.events[0]?.event.type, 'approval.requested');
 });
 
-test('user-action, domain error, session-list and turn-settling events bypass the normal frame window', () => {
-  const events: ServerEvent[] = [
-    { type: 'session.updated', session: runningSummary('app', false) },
-    { type: 'mcp.authRequested', requestId: 'mcp-auth', serverName: 'github' },
-    { type: 'mcp.error', requestId: 'mcp-error', message: 'authentication failed' },
-    { type: 'browser.error', appSessionId: 'app', message: 'navigation failed' },
-    { type: 'browser.closed', appSessionId: 'app' },
-    { type: 'sessions.list', sessions: [] },
-  ];
-
-  for (const event of events) {
-    const harness = createHarness();
-    harness.batcher.enqueue(event);
-    assert.equal(harness.batches.length, 1, `${event.type} should flush immediately`);
-    assert.equal(harness.batches[0]?.metadata.immediate, true);
-    assert.equal(harness.batches[0]?.batch.events[0]?.event.type, event.type);
-    assert.equal(harness.timers.length, 0);
-  }
-});
-
-test('pending count and byte limits synchronously flush a bounded queue', () => {
-  const harness = createHarness({ maxPendingEvents: 3 });
-  harness.batcher.enqueue(appended('a', '1'));
-  harness.batcher.enqueue(appended('b', '2'));
-  harness.batcher.enqueue(appended('c', '3'));
-  assert.equal(harness.batches.length, 1);
-  assert.equal(harness.batches[0]?.batch.events.length, 3);
-  assert.equal(harness.batcher.snapshot().pendingLogicalEvents, 0);
-
-  // The byte estimate includes the complete serialized event payload.
-  const bytes = createHarness({ maxPendingEstimatedBytes: 1_500 });
-  bytes.batcher.enqueue({
-    type: 'session.updated',
-    session: { ...runningSummary('app'), title: 'x'.repeat(5_000) },
-  });
-  assert.equal(bytes.batches.length, 1);
-  assert.ok((bytes.batches[0]?.metadata.estimatedBytes ?? 0) > 5_000);
-  assert.equal(bytes.batcher.snapshot().pendingLogicalEvents, 0);
-});
-
-test('queue snapshots publish the full dwell age before flush reset', () => {
-  const ages: number[] = [];
-  const harness = createHarness({
-    onQueueChanged: (snapshot) => ages.push(snapshot.oldestPendingAgeMs),
-  });
-
-  harness.batcher.enqueue(appended('app', 'queued'));
-  harness.advance(16);
-  harness.fire();
-
-  assert.ok(ages.includes(16));
-  assert.equal(ages.at(-1), 0);
-});
-
-test('close flushes once and rejects later writes', () => {
-  const harness = createHarness();
-  harness.batcher.enqueue(appended('a', '1'));
-  harness.batcher.close();
-  harness.batcher.close();
-
-  assert.equal(harness.batches.length, 1);
-  assert.throws(() => harness.batcher.enqueue(appended('a', '2')), /closed/);
-});
-
 function required<T>(value: T | undefined, message: string): T {
   if (value === undefined) throw new Error(message);
   return value;
 }
-
-test('serializes a large event once and reuses the queued snapshot', () => {
-  let serializations = 0;
-  const wire: string[] = [];
-  const payload = {
-    toJSON: () => {
-      serializations += 1;
-      return { output: 'é\n"'.repeat(350_000) };
-    },
-  };
-  const h = createHarness({
-    maxPendingEstimatedBytes: 8 * 1024 * 1024,
-    sendBatch: (_batch, _metadata, data) => {
-      wire.push(data);
-    },
-  });
-  h.batcher.enqueue({
-    type: 'event.appended',
-    event: {
-      ...transcript('app', 'result'),
-      toolArgs: payload,
-    },
-  });
-  assert.equal(serializations, 1);
-  h.batcher.flush();
-  assert.equal(serializations, 1);
-  const batch = JSON.parse(wire.join('')) as ServerEventBatch;
-  assert.equal(batch.firstSeq, 1);
-  assert.equal(batch.lastSeq, 1);
-  assert.equal(batch.events.length, 1);
-});

@@ -31,7 +31,7 @@ function spoken(frame: CanvasFrame): Spoken | null {
  * frame still showing an earlier design builds quietly: an agent's streaming
  * checkpoints would otherwise say "building" on every write.
  */
-export function buildAnnouncement(
+function buildAnnouncement(
   previous: readonly CanvasFrame[],
   next: readonly CanvasFrame[],
   shown: ShownRevisions,
@@ -53,7 +53,7 @@ export function buildAnnouncement(
 }
 
 /** Frames that left the board, by name for one or two and counted beyond. */
-export function removalAnnouncement(
+function removalAnnouncement(
   previous: readonly CanvasFrame[],
   next: readonly CanvasFrame[],
 ): string | null {
@@ -66,7 +66,7 @@ export function removalAnnouncement(
 }
 
 /** Frames hidden from the board or shown again, by name for one or two and counted beyond. */
-export function visibilityAnnouncement(
+function visibilityAnnouncement(
   previous: readonly CanvasFrame[],
   next: readonly CanvasFrame[],
 ): string | null {
@@ -89,7 +89,7 @@ export function visibilityAnnouncement(
  * The selection news. A single frame chosen from its focused label is already
  * spoken by that label, so only other changes are said.
  */
-export function selectionAnnouncement(
+function selectionAnnouncement(
   previous: readonly string[],
   next: readonly string[],
   nameOf: (designId: string) => string,
@@ -102,7 +102,7 @@ export function selectionAnnouncement(
   return next[0] === focusedId ? null : `${nameOf(next[0])} selected`;
 }
 
-export function zoomAnnouncement(scale: number): string {
+function zoomAnnouncement(scale: number): string {
   return `Zoom ${String(Math.round(scale * 100))}%`;
 }
 

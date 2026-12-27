@@ -17,7 +17,6 @@ import type {
   CreateFramesInput,
   CreateFramesResult,
   DesignSystemAdherence,
-  OwnedAsset,
   PreviewArtifact,
   RemoveFramesInput,
   RenameFrameInput,
@@ -109,12 +108,6 @@ export class CanvasClient {
     );
   }
 
-  listAssets(canvasId: string): Promise<OwnedAsset[]> {
-    return this.request({ type: 'canvas.listAssets', requestId: requestId(), canvasId }).then(
-      (event) => reply(event, 'assets').assets,
-    );
-  }
-
   /** This chat's canvas or null (spec §6), and one an earlier DROIDEX made that cannot open. */
   attachment(appSessionId: string): Promise<CanvasAttachment> {
     return this.request({ type: 'canvas.attachment', requestId: requestId(), appSessionId }).then(
@@ -144,15 +137,6 @@ export class CanvasClient {
       requestId: requestId(),
       appSessionId,
       canvasId,
-    });
-    reply(event, 'attachment');
-  }
-
-  async detachCanvas(appSessionId: string): Promise<void> {
-    const event = await this.request({
-      type: 'canvas.detach',
-      requestId: requestId(),
-      appSessionId,
     });
     reply(event, 'attachment');
   }

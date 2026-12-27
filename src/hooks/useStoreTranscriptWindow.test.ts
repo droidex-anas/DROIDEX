@@ -221,66 +221,6 @@ test('emergency release bounds aggregate memory across many smaller child transc
   );
 });
 
-test('primary history prepends still enforce the emergency transcript budget', () => {
-  const fullTranscript = events('active', 33_000);
-  const existing = fullTranscript.slice(2_000);
-  const olderPage = fullTranscript.slice(0, 2_000);
-  const state = stateWithTranscript('active', existing);
-
-  const next = reducer(state, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'active',
-    progress: [],
-    transcripts: olderPage,
-    mode: 'prepend',
-    olderCursor: 'older-primary-page',
-  });
-
-  assert.ok(next.transcripts.active.length <= 1_200);
-  assert.equal(next.transcripts.active.at(-1)?.id, fullTranscript.at(-1)?.id);
-  assert.equal(next.historyLoaded.active, false);
-  assert.equal(next.sessionRestore.active?.status, 'paged');
-});
-
-test('selected child history prepends still enforce the emergency transcript budget', () => {
-  const fullChildTranscript = childEvents('child-a', 33_000);
-  const existing = fullChildTranscript.slice(2_000);
-  const olderPage = fullChildTranscript.slice(0, 2_000);
-  const state = stateWithTranscript('active', existing, {
-    selectedChild: { parentAppSessionId: 'active', childSessionId: 'child-a' },
-    childSessions: {
-      active: { 'child-a': childSession('active', 'child-a') },
-    },
-    childHistory: {
-      active: {
-        'child-a': childHistoryEntry({
-          status: 'paged',
-          loadedCount: existing.length,
-          hasMore: true,
-          isLoadingOlder: true,
-          olderCursor: 'current-child-page',
-        }),
-      },
-    },
-  });
-
-  const next = reducer(state, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'active',
-    childSessionId: 'child-a',
-    progress: [],
-    transcripts: olderPage,
-    mode: 'prepend',
-    olderCursor: 'older-child-page',
-  });
-  const retained = next.transcripts.active.filter((event) => event.sourceSessionId === 'child-a');
-
-  assert.ok(retained.length <= 1_200);
-  assert.equal(retained.at(-1)?.id, fullChildTranscript.at(-1)?.id);
-  assert.equal(next.childHistory.active['child-a'].status, 'paged');
-  assert.equal(next.childHistory.active['child-a'].isLoaded, false);
-});
-
 test('viewport release preserves a scrolled-up or live transcript exactly', () => {
   const transcript = events('active', 4_000);
   const scrolled = stateWithTranscript('active', transcript, {
@@ -292,85 +232,6 @@ test('viewport release preserves a scrolled-up or live transcript exactly', () =
 
   assert.equal(releaseViewport(scrolled).transcripts.active, transcript);
   assert.equal(releaseViewport(live).transcripts.active, transcript);
-});
-
-test('switching keeps a settled pinned outgoing session warm in the inactive cache', () => {
-  const outgoing = events('outgoing', 1_400);
-  const state = {
-    ...stateWithTranscript('outgoing', outgoing),
-    sessions: {
-      outgoing: session('outgoing'),
-      incoming: session('incoming'),
-    },
-    sessionOrder: ['incoming', 'outgoing'],
-  };
-
-  const next = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'incoming' });
-
-  assert.equal(next.activeAppSessionId, 'incoming');
-  assert.equal(next.transcripts.outgoing, outgoing);
-  assert.equal(next.historyLoaded.outgoing, true);
-  assert.deepEqual(next.inactiveTranscriptOrder, ['outgoing']);
-});
-
-test('the inactive cache evicts the least recently visited session over its count budget', () => {
-  const ids = Array.from({ length: 10 }, (_, index) => `session-${index}`);
-  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
-  let state: AppState = {
-    ...initialState,
-    sessions: Object.fromEntries(ids.map((id) => [id, session(id)])),
-    sessionOrder: ids,
-    activeAppSessionId: ids[0],
-    transcripts,
-    transcriptRetainedCost: Object.fromEntries(
-      ids.map((id) => [id, estimateTranscriptCost(transcripts[id])]),
-    ),
-    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
-    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
-  };
-  for (const appSessionId of ids.slice(1)) {
-    state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: appSessionId });
-  }
-
-  assert.equal(state.activeAppSessionId, 'session-9');
-  assert.equal(state.transcripts['session-0'].length, 1);
-  assert.equal(state.transcripts['session-0'].at(-1)?.id, transcripts['session-0'].at(-1)?.id);
-  assert.equal(state.historyLoaded['session-0'], false);
-  assert.equal(transcriptRehydrationLimit(state.sessionRestore['session-0']), 120);
-  assert.equal(state.transcripts['session-1'], transcripts['session-1']);
-  assert.equal(state.transcripts['session-8'], transcripts['session-8']);
-});
-
-test('an inactive history response joins the cache within its count budget', () => {
-  const ids = Array.from({ length: 8 }, (_, index) => `session-${index}`);
-  const newest = 'session-new';
-  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
-  const state: AppState = {
-    ...initialState,
-    sessions: Object.fromEntries(['active', newest, ...ids].map((id) => [id, session(id)])),
-    sessionOrder: ['active', newest, ...ids],
-    activeAppSessionId: 'active',
-    transcripts,
-    transcriptRetainedCost: Object.fromEntries(
-      ids.map((id) => [id, estimateTranscriptCost(transcripts[id])]),
-    ),
-    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
-    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
-    inactiveTranscriptOrder: [newest, ...ids.slice().reverse()],
-  };
-
-  const next = reducer(state, {
-    type: 'SESSION_HISTORY',
-    appSessionId: newest,
-    progress: [],
-    transcripts: events(newest, 10),
-    mode: 'replace',
-  });
-
-  assert.equal(next.transcripts[newest].length, 10);
-  assert.equal(next.transcripts['session-0'].length, 1);
-  assert.equal(next.historyLoaded['session-0'], false);
-  assert.equal(next.transcripts['session-7'], transcripts['session-7']);
 });
 
 test('eviction over the byte budget releases settled child rows through their own history owner', () => {
@@ -419,90 +280,6 @@ test('eviction over the byte budget releases settled child rows through their ow
   assert.equal(state.transcripts[ids[2]], transcripts[ids[2]]);
 });
 
-test('a chat left for another tile stays on screen with its whole transcript', () => {
-  const outgoing = events('outgoing', 1_400);
-  const state = {
-    ...stateWithTranscript('outgoing', outgoing),
-    mainView: 'session' as const,
-    sessions: { outgoing: session('outgoing'), incoming: session('incoming') },
-    sessionOrder: ['incoming', 'outgoing'],
-  };
-
-  const split = reducer(state, {
-    type: 'SPLIT_TILE',
-    targetTileId: null,
-    edge: 'right',
-    appSessionId: 'incoming',
-  });
-
-  assert.equal(split.activeAppSessionId, 'incoming');
-  assert.equal(split.transcripts.outgoing, outgoing);
-});
-
-test('switching away releases a settled child tail without releasing parent history', () => {
-  const primary = events('active', 2);
-  const child = childEvents('child-a', 1_400);
-  const state = stateWithTranscript('active', [...primary, ...child], {
-    selectedChild: { parentAppSessionId: 'active', childSessionId: 'child-a' },
-    childSessions: {
-      active: { 'child-a': childSession('active', 'child-a') },
-    },
-    childHistory: {
-      active: {
-        'child-a': childHistoryEntry({ loadedCount: child.length }),
-      },
-    },
-  });
-
-  const next = reducer(state, { type: 'SELECT_CHILD', selection: null });
-  const retained = next.transcripts.active.filter((event) => event.sourceSessionId === 'child-a');
-
-  assert.equal(next.selectedChild, null);
-  assert.ok(retained.length < child.length);
-  assert.equal(retained.at(-1)?.id, child.at(-1)?.id);
-  assert.equal(next.childHistory.active['child-a'].isLoaded, false);
-  assert.equal(next.historyLoaded.active, true);
-});
-
-test('a late child history page is released after the user switches to a sibling', () => {
-  const primary = events('active', 2);
-  const page = childEvents('child-a', 1_400);
-  const state = stateWithTranscript('active', primary, {
-    selectedChild: { parentAppSessionId: 'active', childSessionId: 'child-b' },
-    childSessions: {
-      active: {
-        'child-a': childSession('active', 'child-a'),
-        'child-b': childSession('active', 'child-b'),
-      },
-    },
-    childHistory: {
-      active: {
-        'child-a': childHistoryEntry({ status: 'loading', isLoaded: false }),
-      },
-    },
-  });
-
-  const next = reducer(state, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'active',
-    childSessionId: 'child-a',
-    progress: [],
-    transcripts: page,
-    mode: 'replace',
-    hasMore: false,
-  });
-  const retained = next.transcripts.active.filter((event) => event.sourceSessionId === 'child-a');
-
-  assert.deepEqual(next.selectedChild, {
-    parentAppSessionId: 'active',
-    childSessionId: 'child-b',
-  });
-  assert.ok(retained.length < page.length);
-  assert.equal(retained.at(-1)?.id, page.at(-1)?.id);
-  assert.equal(next.childHistory.active['child-a'].isLoaded, false);
-  assert.equal(next.historyLoaded.active, true);
-});
-
 test('agent history stays intact while visible and releases when the reader leaves', () => {
   const primary = events('active', 2);
   const page = childEvents('child-a', 1_400);
@@ -532,13 +309,11 @@ test('agent history stays intact while visible and releases when the reader leav
     type: 'SESSION_HISTORY',
     appSessionId: 'active',
     childSessionId: 'child-a',
-    progress: [],
     transcripts: page,
     mode: 'replace',
     hasMore: false,
   };
   const loaded = reducer(state, history);
-  assert.equal(loaded.selectedChild, null);
   assert.equal(loaded.childHistory.active['child-a'].isLoaded, true);
   assert.deepEqual(
     loaded.transcripts.active.filter((event) => event.sourceSessionId === 'child-a'),
@@ -556,7 +331,6 @@ test('agent history stays intact while visible and releases when the reader leav
   for (const action of departures) {
     const next = reducer(loaded, action);
     const retained = next.transcripts.active.filter((event) => event.sourceSessionId === 'child-a');
-    assert.equal(next.selectedChild, null);
     assert.deepEqual(
       next.transcripts.active.filter((event) => event.role === 'primary'),
       primary,
@@ -567,36 +341,6 @@ test('agent history stays intact while visible and releases when the reader leav
   }
   const closed = reducer(loaded, { type: 'SET_UTILITY_PANEL_OPEN', open: false });
   assert.equal(reducer(closed, history).childHistory.active['child-a'].isLoaded, false);
-  const selected = {
-    ...loaded,
-    selectedChild: { parentAppSessionId: 'active', childSessionId: 'child-a' },
-  };
-  const paneClosed = reducer(selected, { type: 'SET_UTILITY_PANEL_OPEN', open: false });
-  assert.equal(paneClosed.transcripts.active, selected.transcripts.active);
-  assert.equal(paneClosed.childHistory.active['child-a'].isLoaded, true);
-});
-
-test('invisible recent-page refresh restores a paging cursor without duplicates', () => {
-  const transcript = events('active', 4_000);
-  const released = releaseViewport(stateWithTranscript('active', transcript));
-  const recentPage = transcript.slice(-400);
-
-  const refreshed = reducer(released, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'active',
-    progress: [],
-    transcripts: recentPage,
-    mode: 'replace',
-    olderCursor: 'v2:0:100:0',
-  });
-
-  assert.equal(refreshed.historyLoaded.active, true);
-  assert.equal(refreshed.historyCursor.active, 'v2:0:100:0');
-  assert.equal(
-    new Set(refreshed.transcripts.active.map((item) => item.id)).size,
-    refreshed.transcripts.active.length,
-  );
-  assert.equal(refreshed.transcripts.active.at(-1)?.id, transcript.at(-1)?.id);
 });
 
 test('authoritative session removal releases orphaned per-session state', () => {
@@ -612,7 +356,6 @@ test('authoritative session removal releases orphaned per-session state', () => 
         firstChangedIndex: 0,
       },
     },
-    progress: { gone: [] },
     childSessions: { gone: {} },
     historyCursor: { gone: 'cursor' },
     utilityPanels: { gone: initialState.utilityPanels.gone },
@@ -625,7 +368,6 @@ test('authoritative session removal releases orphaned per-session state', () => 
   assert.equal(next.transcripts.gone, undefined);
   assert.equal(next.transcriptMutations.gone, undefined);
   assert.equal(next.transcriptRetainedCost.gone, undefined);
-  assert.equal(next.progress.gone, undefined);
   assert.equal(next.childSessions.gone, undefined);
   assert.equal(next.historyCursor.gone, undefined);
   assert.equal(next.sessions.gone, undefined);

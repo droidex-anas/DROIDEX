@@ -1,3 +1,4 @@
+import { asError } from './errors.js';
 import type { PersistedChildSession } from './history.js';
 import { HistoryPersistencePending } from './HistoryPersistencePending.js';
 import {
@@ -422,8 +423,4 @@ export class HistoryPersistenceQueue {
   private assertOpen(): void {
     if (this.closed) throw new Error('History persistence queue is closed.');
   }
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

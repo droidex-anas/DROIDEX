@@ -59,11 +59,6 @@ function createHarness(): Harness {
     },
     runtime,
     canvasTurns: new CanvasTurns(new CanvasScopes(), () => null),
-    agentProcesses: {
-      track: () => undefined,
-      untrack: () => undefined,
-      adoptDescendantsAsRoots: () => Promise.resolve(true),
-    },
     interactionsFor: () => ({
       requestApproval: () => new Promise<PermissionOutcome>(() => undefined),
       requestQuestion: () => new Promise<ProviderQuestionAnswers>(() => undefined),
@@ -73,7 +68,7 @@ function createHarness(): Harness {
     emitError: () => undefined,
     isShutdownStarted: () => false,
     getFactoryDefaults: () => readDefaults(),
-    maxContextTokensForModel: (modelId) => (modelId === 'unbounded' ? undefined : 1_000),
+    maxContextTokensForModel: () => 1_000,
     resolveAutomaticTarget: () => undefined,
     settleAutomatic: () => undefined,
     onPrimaryNotification: () => undefined,
@@ -173,22 +168,6 @@ function deferredDefaults(): {
   });
   return { promise, resolve };
 }
-
-test('limit resolution merges UI overrides and applies the provider window through SessionCompaction', async () => {
-  const h = createHarness();
-  await h.compaction.updateLimits(
-    { compactionTokenLimit: 120_000, compactionTokenLimitPerModel: { unbounded: 90_000 } },
-    [],
-  );
-  assert.equal(
-    await h.compaction.resolveLimit({
-      modelId: 'unbounded',
-      uiOverride: { compactionTokenLimitPerModel: { unbounded: 80_000 } },
-    }),
-    80_000,
-  );
-  assert.equal(await h.compaction.resolveLimit({ modelId: 'model-a' }), 800);
-});
 
 test('arm writes only while its exact target remains current, up to the provider write', async () => {
   const h = createHarness();

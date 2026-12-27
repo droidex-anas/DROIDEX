@@ -1,6 +1,8 @@
 // Explicit pane creation and attachment for existing chats retain their mutation
 // ID and target across retries. New chats commit through session.create instead.
 
+import type { AppState } from '../../hooks/useStore';
+import { chatDisplayTitle } from '../../lib/chatMetadata';
 import { canvasMessage, type CanvasClient } from './client';
 import type { CanvasSummary } from '@droidex/protocol';
 
@@ -146,4 +148,18 @@ export function searchCanvases(summaries: CanvasSummary[], query: string): Canva
   return summaries
     .filter((summary) => !needle || summary.name.toLowerCase().includes(needle))
     .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * The chats this window can name and switch to. A chat the session list does
+ * not hold is another window's, so it stays listed but unreachable rather than
+ * silently missing from a canvas that counts it.
+ */
+export function chatTitles(state: AppState, appSessionIds: string[]): Record<string, string> {
+  const titles: Record<string, string> = {};
+  for (const id of appSessionIds) {
+    if (id in state.sessions)
+      titles[id] = chatDisplayTitle(state.sessions[id], state.chatMetadata[id]);
+  }
+  return titles;
 }

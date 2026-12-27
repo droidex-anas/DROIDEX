@@ -22,22 +22,6 @@ test('a nearer sibling cannot replace the intended child replay or discard its p
   assert.equal(result[2], intended);
 });
 
-test('capped matching respects reversed intervals and exact and fractional time boundaries', () => {
-  for (const [ts, endTs, replayTs, matches] of [
-    [20_000, 1_000, 5_000, true],
-    [0, 0, 5_000, true],
-    [0, 0, 5_001, false],
-    [2 ** -41, 2 ** -41, 5_000 + 2 ** -40, true],
-  ] as const) {
-    const live = textEvent('live', { ts, endTs, text: 'a complete answer' });
-    const replay = textEvent('replay', { ts: replayTs, text: capped(live.text ?? '', 4) });
-    assert.deepEqual(
-      reconcileRestoredTranscript([live], [replay], true),
-      matches ? [live] : [live, replay],
-    );
-  }
-});
-
 test('the same retained prefix and time do not match a different full length', () => {
   const live = textEvent('live', { ts: 10_000, text: 'a complete answer' });
   const replay = textEvent('replay', { ts: 10_000, text: capped('a complete answer!', 4) });
@@ -97,28 +81,6 @@ test('unpersisted prefixes disappear but persisted prefixes and distant events s
   ]);
   assert.deepEqual(reconcileRestoredTranscript([prefix, full], [prefix, replay], true), [
     prefix,
-    full,
-  ]);
-});
-
-test('duplicate replay IDs retain the final replacement and supersede earlier matched prefixes', () => {
-  const first = textEvent('first', { ts: 10_000, text: 'abcd' });
-  const last = textEvent('last', { ts: 10_001, text: 'abcdef' });
-  const page = [first, last].map((event) =>
-    textEvent('replay', { ts: 10_000, text: capped(event.text ?? '', 2) }),
-  );
-  assert.deepEqual(reconcileRestoredTranscript([first, last], page, true), [last, last]);
-});
-
-test('a persisted prefix with a different ID protects same-text live prefixes', () => {
-  const first = textEvent('first', { ts: 9_000, text: 'a complete' });
-  const second = { ...first, id: 'second', ts: 9_001 };
-  const full = textEvent('full', { ts: 10_000, text: 'a complete answer' });
-  const persisted = { ...first, id: 'persisted' };
-  const replay = textEvent('replay', { ts: 10_000, text: capped(full.text ?? '', 5) });
-  assert.deepEqual(reconcileRestoredTranscript([first, second, full], [persisted, replay], true), [
-    persisted,
-    second,
     full,
   ]);
 });

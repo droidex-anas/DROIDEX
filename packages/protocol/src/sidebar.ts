@@ -56,7 +56,6 @@ export const SESSION_ACTIVITY_STATUSES = [
   'working',
   'approval',
   'input',
-  'plan',
   'reports',
   'failed',
   'interrupted',

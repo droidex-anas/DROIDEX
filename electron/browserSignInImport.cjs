@@ -111,8 +111,8 @@ function createBrowserSignInImport({
       console.error('[sign-ins] could not read %s cookies: %s', name, error.message);
       throw new SecretsRefusal(`${name}'s sign-ins could not be read. Quit ${name} and try again.`);
     } finally {
-      await fs.rm(folder, { recursive: true, force: true });
       database?.close();
+      await fs.rm(folder, { recursive: true, force: true });
     }
   }
 
@@ -151,10 +151,11 @@ function createBrowserSignInImport({
         .all();
       const meta = database.prepare("SELECT value FROM meta WHERE key = 'version'").get();
       const siteOf = siteFinder(all);
+      const wanted = new Set(chosen);
       return {
         version: Number(meta?.value),
         siteOf,
-        rows: all.filter((row) => chosen.includes(siteOf(row.domain))),
+        rows: all.filter((row) => wanted.has(siteOf(row.domain))),
       };
     });
     const key = rows.some((row) => row.encrypted_value.length > 0)

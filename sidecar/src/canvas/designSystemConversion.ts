@@ -6,7 +6,7 @@
 
 import { z } from 'zod/v3';
 import { buildDocument } from './buildDocument.js';
-import { tokenNameSchema, tokenValueSchema } from './designSystemDocument.js';
+import { tokenNameSchema, tokenValueSchema } from '@droidex/protocol/wire';
 import type { DesignSystem } from './designSystems.js';
 import { canvasIdentifierSchema, sourceFilesSchema } from './schema.js';
 

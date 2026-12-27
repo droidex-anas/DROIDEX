@@ -72,7 +72,7 @@ function validBackdrop(value: unknown, saved: readonly SavedBackground[]): Backd
   return image ? image.id : DEFAULT_LOOK.backdrop;
 }
 
-export function loadNewChatLook(): NewChatLook {
+function loadNewChatLook(): NewChatLook {
   const storage = getLocalStorage();
   if (!storage) return DEFAULT_LOOK;
   try {

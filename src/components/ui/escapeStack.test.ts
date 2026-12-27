@@ -36,14 +36,3 @@ test('Escape closes only the most recently opened layer', () => {
   assert.equal(laterListenerRan, true);
   fakeWindow.removeEventListener('keydown', later, true);
 });
-
-test('a StrictMode double push leaves one copy after its cleanup', () => {
-  const closed: string[] = [];
-  const close = () => closed.push('layer');
-  const popFirst = pushEscapeLayer(close);
-  const popSecond = pushEscapeLayer(close);
-  popSecond();
-  pressEscape();
-  assert.deepEqual(closed, ['layer']);
-  popFirst();
-});

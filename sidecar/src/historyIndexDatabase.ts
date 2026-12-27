@@ -180,9 +180,7 @@ export class HistoryIndexDatabase {
     if (this.searchUnavailable) throw this.searchUnavailable;
     this.ensurePlannedAll();
     this.pauseActiveBackfill();
-    const results = isStale?.()
-      ? []
-      : this.requireSearchIndex().search(query, isStale, minTs, hidden);
+    const results = this.requireSearchIndex().search(query, isStale, minTs, hidden);
     this.scheduleNext();
     return results;
   }
@@ -393,24 +391,22 @@ export class HistoryIndexDatabase {
       return;
     }
     const now = this.now();
-    let queue: Map<string, SearchableSessionFileEntry> | null = this.hasEligibleEntry(
-      this.recentQueue,
-      now,
-    )
-      ? this.recentQueue
-      : null;
-    if (!queue && this.isIdle && this.hasEligibleEntry(this.backfillQueue, now)) {
-      queue = this.backfillQueue;
+    const recent = this.firstEligibleEntry(this.recentQueue, now);
+    if (recent) {
+      await this.runSlice(this.recentQueue, recent);
+      return;
     }
-    if (!queue) return;
-    const next = this.firstEligibleEntry(queue, now);
-    if (next) await this.runSlice(queue, next[1]);
+    const older = this.isIdle ? this.firstEligibleEntry(this.backfillQueue, now) : undefined;
+    if (older) await this.runSlice(this.backfillQueue, older);
   }
 
   private canCatchUp(entry: SearchableSessionFileEntry, mostBytes: number): boolean {
     const id = entry.providerSessionId;
+    const active = this.activeQueueEntry;
+    // The slice in flight has left the queue, but its transcript is not read to the end yet.
+    const isBeingRead = active?.providerSessionId === id && !active.isBackfill;
     return (
-      this.recentQueue.has(id) &&
+      (isBeingRead || this.recentQueue.has(id)) &&
       (this.retryNotBefore.get(id) ?? 0) <= this.now() &&
       this.requireSearchIndex().unindexedBytes(entry) <= mostBytes
     );
@@ -420,7 +416,8 @@ export class HistoryIndexDatabase {
   private async catchUp(entry: SearchableSessionFileEntry): Promise<void> {
     try {
       await this.activeSlice;
-      await this.runSlice(this.recentQueue, entry);
+      if (this.recentQueue.has(entry.providerSessionId))
+        await this.runSlice(this.recentQueue, entry);
     } catch (error) {
       console.error('History search indexing slice failed:', error);
     }
@@ -511,16 +508,12 @@ export class HistoryIndexDatabase {
     return earliestRetry;
   }
 
-  private hasEligibleEntry(queue: Map<string, SearchableSessionFileEntry>, now: number): boolean {
-    return this.firstEligibleEntry(queue, now) !== undefined;
-  }
-
   private firstEligibleEntry(
     queue: Map<string, SearchableSessionFileEntry>,
     now: number,
-  ): [string, SearchableSessionFileEntry] | undefined {
-    for (const entry of queue) {
-      if ((this.retryNotBefore.get(entry[0]) ?? 0) <= now) return entry;
+  ): SearchableSessionFileEntry | undefined {
+    for (const [providerSessionId, entry] of queue) {
+      if ((this.retryNotBefore.get(providerSessionId) ?? 0) <= now) return entry;
     }
     return undefined;
   }
@@ -562,9 +555,6 @@ function minimumDefined(left: number | undefined, right: number | undefined): nu
   if (right === undefined) return left;
   return Math.min(left, right);
 }
-
-const SALVAGED_COLUMNS =
-  'provider_session_id, path, birthtime_ms, mtime_ms, size_bytes, settings_mtime_ms, summary_json, launch_settings_json';
 
 function openDerivedStorage(path: string, canonicalDb: DatabaseSync) {
   try {
@@ -647,32 +637,30 @@ function salvageSessionFileCache(path: string, damagedPath: string): void {
       .get()?.permission_semantics_revision;
     if (revision !== PERMISSION_SEMANTICS_REVISION) return;
     const insert = db.prepare(
-      `INSERT OR IGNORE INTO session_file_cache (${SALVAGED_COLUMNS})
-       VALUES (${SALVAGED_COLUMNS.split(', ')
-         .map(() => '?')
-         .join(', ')})`,
+      `INSERT OR IGNORE INTO session_file_cache (
+         provider_session_id, path, birthtime_ms, mtime_ms, size_bytes, settings_mtime_ms,
+         summary_json, launch_settings_json, native_binding_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    const rows = db
-      .prepare(`SELECT ${SALVAGED_COLUMNS} FROM damaged.session_file_cache`)
-      .iterate() as Iterable<Record<string, SQLInputValue>>;
+    const rows = db.prepare('SELECT * FROM damaged.session_file_cache').iterate() as Iterable<
+      Record<string, SQLInputValue>
+    >;
     // Rows read before a damaged page are kept; migrate older summary versions so
     // retained missing-transcript chats survive while on-disk files refresh on boot.
     for (const row of rows) {
       const migrated = migrateCachedSessionSummary(row.summary_json);
-      if (migrated) {
-        insert.run(
-          row.provider_session_id,
-          row.path,
-          row.birthtime_ms,
-          -1,
-          -1,
-          row.settings_mtime_ms,
-          serializeCachedSessionSummary(migrated),
-          row.launch_settings_json,
-        );
-      } else {
-        insert.run(...Object.values(row));
-      }
+      insert.run(
+        row.provider_session_id,
+        row.path,
+        row.birthtime_ms,
+        migrated ? -1 : row.mtime_ms,
+        migrated ? -1 : row.size_bytes,
+        row.settings_mtime_ms,
+        migrated ? serializeCachedSessionSummary(migrated) : row.summary_json,
+        row.launch_settings_json,
+        // Tables from before this column existed have no value for it.
+        row.native_binding_json ?? null,
+      );
     }
   } catch {
     // Whatever could not be read is gone from the rebuild, not from the copy.

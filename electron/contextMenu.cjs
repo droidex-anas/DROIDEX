@@ -49,7 +49,12 @@ function linkItems(params, options) {
   if (!params.linkURL) return [];
   return [
     { label: 'Open Link', click: () => options.openExternal(params.linkURL) },
-    { label: 'Copy Link Address', click: () => options.copyText(params.linkURL) },
+    {
+      label: 'Copy Link Address',
+      click: () => {
+        options.copyText(params.linkURL).catch((error) => options.logError(error.message));
+      },
+    },
     { type: 'separator' },
   ];
 }
@@ -79,7 +84,7 @@ function trimSeparators(template) {
       item.type !== 'separator' || (index > 0 && template[index - 1].type !== 'separator'),
   );
   while (items.length > 0 && items[items.length - 1].type === 'separator') items.pop();
-  return items[0]?.type === 'separator' ? items.slice(1) : items;
+  return items;
 }
 
 function createContextMenuTemplate(params, options) {
@@ -99,11 +104,12 @@ function installContextMenu(options) {
       addToDictionary: (word) => webContents.session.addWordToSpellCheckerDictionary(word),
       copyText: (text) => options.clipboard.writeText(text),
       copyImage: (url) => {
-        const { nativeImage } = require('electron');
+        const { ClipboardItem, nativeImage } = require('electron');
         const imageClipboard = require('./imageClipboard.cjs');
         return imageClipboard.copyImageToClipboard(url, {
           nativeImage,
           clipboard: options.clipboard,
+          ClipboardItem,
           sessionFetch: (target, init) => webContents.session.fetch(target, init),
         });
       },

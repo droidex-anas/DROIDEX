@@ -26,6 +26,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: './tests/integration',
   globalSetup: './tools/test-lock.mjs',
+  // Every test opens its own page, so one long file need not hold up a shard.
+  fullyParallel: true,
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
     baseURL,

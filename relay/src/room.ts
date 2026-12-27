@@ -12,6 +12,7 @@ import {
   profileShareProof,
   publicKey,
   randomNonce,
+  readBoundedJson,
   verifyIdentity,
   type SendLimits,
 } from '../../packages/remote/src/index';
@@ -81,31 +82,9 @@ function isPeerAttachment(value: unknown): value is Peer {
 }
 
 async function smallBody(request: Request, maxBytes = 4096): Promise<unknown> {
-  const declaredLength = Number(request.headers.get('Content-Length'));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw new Error('Request too large');
-  }
-  const reader = request.body?.getReader();
-  if (!reader) throw new Error('Missing request');
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    length += next.value.byteLength;
-    if (length > maxBytes) {
-      await reader.cancel();
-      throw new Error('Request too large');
-    }
-    chunks.push(next.value);
-  }
-  const result = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result));
+  const result = await readBoundedJson(request, maxBytes);
+  if (!result.ok) throw new Error(result.reason);
+  return result.value;
 }
 
 export class RelayRoom {

@@ -241,14 +241,29 @@ export function RemoteManagement({
               }}
             />
           </SettingRow>
-          <ResetPairing busy={busy} reset={() => run(() => api.resetRemotePairing())} />
+          <ResetPairing
+            busy={busy}
+            error={error}
+            setError={setError}
+            reset={() => run(() => api.resetRemotePairing())}
+          />
         </Card>
       </section>
     </>
   );
 }
 
-function ResetPairing({ busy, reset }: { busy: boolean; reset: () => Promise<boolean> }) {
+function ResetPairing({
+  busy,
+  error,
+  setError,
+  reset,
+}: {
+  busy: boolean;
+  error: string;
+  setError: (message: string) => void;
+  reset: () => Promise<boolean>;
+}) {
   const [confirming, setConfirming] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -263,6 +278,7 @@ function ResetPairing({ busy, reset }: { busy: boolean; reset: () => Promise<boo
         <Button
           variant="danger"
           onClick={() => {
+            setError('');
             setConfirming(true);
           }}
         >
@@ -282,6 +298,11 @@ function ResetPairing({ busy, reset }: { busy: boolean; reset: () => Promise<boo
             Remote turns off, every device is revoked and you link a new authenticator. Your
             username and shared profile links keep working.
           </p>
+          {error && (
+            <p role="alert" className="mt-3 text-label text-danger">
+              {error}
+            </p>
+          )}
           <DialogActions>
             <Button ref={cancelRef} variant="ghost" disabled={busy} onClick={close}>
               Cancel

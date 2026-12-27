@@ -1,3 +1,5 @@
+import { isRecord } from '@droidex/protocol';
+
 const AUTOMATION_TOOLS: readonly string[] = [
   'automation_propose',
   'automation_create',
@@ -73,8 +75,4 @@ function toolResult(value: unknown, depth: number): Record<string, unknown> | nu
     return toolResult(record.text, depth + 1) ?? { error: record.text };
   }
   return Array.isArray(record.content) ? toolResult(record.content, depth + 1) : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

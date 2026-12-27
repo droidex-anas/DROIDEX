@@ -99,9 +99,11 @@ function sanitizedOuterHtml(el) {
   for (const node of nodes) {
     for (const attr of Array.from(node.attributes || [])) {
       const name = attr.name.toLowerCase();
-      if (isSensitiveAttribute(name, node)) {
-        node.setAttribute(attr.name, '[redacted]');
-      } else if (redactedUrlAttributes.has(name) || isMetaRefreshContent(name, node)) {
+      if (
+        isSensitiveAttribute(name, node) ||
+        redactedUrlAttributes.has(name) ||
+        isMetaRefreshContent(name, node)
+      ) {
         node.setAttribute(attr.name, '[redacted]');
       } else if (urlAttributes.has(name)) {
         node.setAttribute(attr.name, sanitizeUrl(attr.value));
@@ -223,7 +225,6 @@ function verifySelector(el, selector) {
 
 function attrsFor(el) {
   const out = {};
-  const secret = isSensitiveField(el);
   for (const name of [
     'id',
     'class',
@@ -241,7 +242,7 @@ function attrsFor(el) {
   ]) {
     const value = el.getAttribute && el.getAttribute(name);
     if (!value) continue;
-    if (isSensitiveAttribute(name, el) || (name === 'value' && secret)) {
+    if (isSensitiveAttribute(name, el)) {
       out[name] = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
       continue;
     }
@@ -278,16 +279,6 @@ function isMetaRefreshContent(name, el) {
     el.tagName === 'META' &&
     String(el.getAttribute('http-equiv') || '').toLowerCase() === 'refresh'
   );
-}
-
-// Password and one-time-code fields must never reach the agent transcript, so
-// their live values are redacted from every snapshot/detail payload.
-function isSensitiveField(el) {
-  if (!el || el.tagName !== 'INPUT') return false;
-  const type = (el.getAttribute('type') || '').toLowerCase();
-  if (type === 'password') return true;
-  const auto = (el.getAttribute('autocomplete') || '').toLowerCase();
-  return auto.includes('password') || auto === 'one-time-code';
 }
 
 function stylesFor(el) {

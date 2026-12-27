@@ -5,7 +5,7 @@
 import ts from 'typescript';
 import type { ComponentUses } from './componentUses.js';
 import type { ElementEdit, OutlineNode, SourceFiles } from '@droidex/protocol';
-import { SourceElementError } from './sourceElementError.js';
+import { SourceElementError, staleReference } from './sourceElementError.js';
 import { sourceLayers, type ElementNode } from './sourceElements.js';
 import { hiddenClassEdit } from './sourceHiddenClass.js';
 import { enclosingFunction, readsLaterBinding } from './sourceLaterBindings.js';
@@ -467,13 +467,6 @@ function rowStartingAt(files: SourceFiles, file: string, position: number): stri
     if (at.getStart() === position || anchorOf(at)?.node.getStart() === position) return nodeId;
   }
   return null;
-}
-
-function staleReference(): SourceElementError {
-  return new SourceElementError(
-    'stale_reference',
-    'This selection belongs to different source. Reselect the element in the current revision.',
-  );
 }
 
 function invalid(message: string): SourceElementError {

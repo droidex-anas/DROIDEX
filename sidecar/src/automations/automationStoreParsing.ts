@@ -1,4 +1,5 @@
 import { PERMISSION_SEMANTICS_REVISION } from '../permissionSemantics.js';
+import { numberValue, objectValue } from '../values.js';
 import {
   automationFilesSchema,
   automationScheduleInputSchema as automationScheduleSchema,
@@ -34,7 +35,7 @@ export function automationStoreVersion(
 }
 
 export function parseAutomationStore(value: unknown, now: number): AutomationStore {
-  const raw = recordValue(value);
+  const raw = objectValue(value);
   if (!raw) throw new Error('The automations store is not an object.');
   if (raw.version !== STORE_VERSION && raw.version !== BYPASS_STORE_VERSION) {
     throw new Error(
@@ -80,7 +81,7 @@ export function parseAutomationStore(value: unknown, now: number): AutomationSto
 }
 
 function parseAutomation(value: unknown, now: number): Automation | null {
-  const raw = recordValue(value);
+  const raw = objectValue(value);
   if (!raw || typeof raw.id !== 'string') return null;
   const input = parseStoredAutomationInput(raw);
   if (!input) {
@@ -89,7 +90,7 @@ function parseAutomation(value: unknown, now: number): Automation | null {
   }
   try {
     const normalized = normalizeAutomationInput(input);
-    const storedNextRunAt = finiteNumberOrNull(raw.nextRunAt);
+    const storedNextRunAt = numberValue(raw.nextRunAt) ?? null;
     return {
       id: raw.id,
       ...normalized,
@@ -97,14 +98,14 @@ function parseAutomation(value: unknown, now: number): Automation | null {
         normalized.enabled && storedNextRunAt === null
           ? nextAutomationRun(normalized.schedule, normalized.timezone, now)
           : storedNextRunAt,
-      lastRunAt: finiteNumberOrNull(raw.lastRunAt),
+      lastRunAt: numberValue(raw.lastRunAt) ?? null,
       lastRunStatus: parseRunStatus(raw.lastRunStatus),
       lastRunError: stringOrNull(raw.lastRunError),
-      lastRunDurationMs: finiteNumberOrNull(raw.lastRunDurationMs),
+      lastRunDurationMs: numberValue(raw.lastRunDurationMs) ?? null,
       lastAppSessionId: stringOrNull(raw.lastAppSessionId),
-      completedAt: finiteNumberOrNull(raw.completedAt),
-      createdAt: finiteNumber(raw.createdAt, now),
-      updatedAt: finiteNumber(raw.updatedAt, now),
+      completedAt: numberValue(raw.completedAt) ?? null,
+      createdAt: numberValue(raw.createdAt) ?? now,
+      updatedAt: numberValue(raw.updatedAt) ?? now,
     };
   } catch (error) {
     console.error('Dropped an invalid automation record', error);
@@ -113,7 +114,7 @@ function parseAutomation(value: unknown, now: number): Automation | null {
 }
 
 function parseRun(value: unknown, now: number): AutomationRun | null {
-  const raw = recordValue(value);
+  const raw = objectValue(value);
   if (!raw || typeof raw.id !== 'string' || typeof raw.automationId !== 'string') return null;
   const snapshot = parseRunAutomationSnapshot(raw.automation);
   if (!snapshot) return null;
@@ -121,12 +122,12 @@ function parseRun(value: unknown, now: number): AutomationRun | null {
     id: raw.id,
     automationId: raw.automationId,
     automation: snapshot,
-    scheduledAt: finiteNumber(raw.scheduledAt, now),
-    requestedAt: finiteNumber(raw.requestedAt, now),
+    scheduledAt: numberValue(raw.scheduledAt) ?? now,
+    requestedAt: numberValue(raw.requestedAt) ?? now,
     trigger: raw.trigger === 'manual' ? 'manual' : 'schedule',
     status: parseRunStatus(raw.status) ?? 'failed',
-    startedAt: finiteNumberOrNull(raw.startedAt),
-    finishedAt: finiteNumberOrNull(raw.finishedAt),
+    startedAt: numberValue(raw.startedAt) ?? null,
+    finishedAt: numberValue(raw.finishedAt) ?? null,
     clientRef: stringOrNull(raw.clientRef),
     appSessionId: stringOrNull(raw.appSessionId),
     resolvedCwd: stringOrNull(raw.resolvedCwd),
@@ -144,8 +145,8 @@ function parseProposal(
   automationIds: ReadonlySet<string>,
   now: number,
 ): AutomationProposal | null {
-  const raw = recordValue(value);
-  const draftRaw = raw ? recordValue(raw.draft) : null;
+  const raw = objectValue(value);
+  const draftRaw = objectValue(raw?.draft);
   if (
     !raw ||
     !draftRaw ||
@@ -173,9 +174,9 @@ function parseProposal(
       status,
       missingFields: status === 'confirmed' ? [] : missingProposalFields(draft),
       automationId: storedAutomationId,
-      createdAt: finiteNumber(raw.createdAt, now),
-      updatedAt: finiteNumber(raw.updatedAt, now),
-      confirmedAt: finiteNumberOrNull(raw.confirmedAt),
+      createdAt: numberValue(raw.createdAt) ?? now,
+      updatedAt: numberValue(raw.updatedAt) ?? now,
+      confirmedAt: numberValue(raw.confirmedAt) ?? null,
     };
   } catch (error) {
     console.error('Dropped an invalid automation proposal', error);
@@ -187,7 +188,7 @@ function parseStoredAutomationInput(raw: Record<string, unknown>): AutomationInp
   if (
     typeof raw.title !== 'string' ||
     typeof raw.prompt !== 'string' ||
-    !recordValue(raw.schedule)
+    !objectValue(raw.schedule)
   ) {
     return null;
   }
@@ -214,7 +215,7 @@ function parseStoredAutomationInput(raw: Record<string, unknown>): AutomationInp
 }
 
 function parseRunAutomationSnapshot(value: unknown): AutomationRun['automation'] | null {
-  const raw = recordValue(value);
+  const raw = objectValue(value);
   if (
     !raw ||
     typeof raw.id !== 'string' ||
@@ -243,10 +244,10 @@ function parseRunAutomationSnapshot(value: unknown): AutomationRun['automation']
 }
 
 function parseSessionOrigins(value: unknown): AutomationStore['sessionOrigins'] {
-  const origins = recordValue(value) ?? {};
+  const origins = objectValue(value) ?? {};
   const sessionOrigins: AutomationStore['sessionOrigins'] = {};
   for (const [appSessionId, candidate] of Object.entries(origins)) {
-    const origin = recordValue(candidate);
+    const origin = objectValue(candidate);
     if (
       !origin ||
       typeof origin.automationId !== 'string' ||
@@ -279,22 +280,6 @@ function parseRunStatus(value: unknown): AutomationRunStatus | null {
     : null;
 }
 
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return isRecord(value) ? value : null;
-}
-
-function finiteNumber(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-function finiteNumberOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
 function stringOrNull(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

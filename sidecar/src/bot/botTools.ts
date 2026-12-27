@@ -11,7 +11,7 @@ import {
   type ChatHandover,
   type ChatWatchReason,
 } from './BotService.js';
-import type { BotChildLaunch, BotCommitment } from './botStore.js';
+import { isOpenCommitment, type BotChildLaunch, type BotCommitment } from './botStore.js';
 import type { ChatNews } from './chatNews.js';
 import { FolderGrantError } from './childFolder.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
@@ -97,7 +97,6 @@ interface ItemListInput {
 
 type Criterion = BotCommitment['criteria'][number];
 
-const CLOSED = new Set<BotCommitment['status']>(['verified', 'failed', 'cancelled']);
 const APPROVE_REPLACEMENT = 'Approve proposed change';
 
 export function homeToolHandlers(context: HomeToolContext): Record<string, BotToolHandler> {
@@ -296,15 +295,15 @@ async function sendToChild(context: HomeToolContext, input: ChildMessageInput) {
   );
 }
 
-/** Opens one decision per question; the user's answers come back to Home as inbox items. */
 function requireOpen(service: BotService, commitmentId: string): void {
   const commitment = service.peek(({ commitments }) =>
     commitments.find((item) => item.commitmentId === commitmentId),
   );
-  if (!commitment || CLOSED.has(commitment.status))
+  if (!commitment || !isOpenCommitment(commitment))
     throw new Error(`Ask about an open commitment from item_list; ${commitmentId} is not one.`);
 }
 
+/** Opens one decision per question; the user's answers come back to Home as inbox items. */
 async function askUser(context: HomeToolContext, input: AskUserInput) {
   const { service, requireCurrent } = context;
   requireCurrent();
@@ -563,7 +562,9 @@ async function saveItem(
   }
 
   const id = input.id;
-  const current = service.readRecord().commitments.find((item) => item.commitmentId === id);
+  const current = service.peek(({ commitments }) =>
+    commitments.find((item) => item.commitmentId === id),
+  );
   if (!current)
     throw new Error(
       `There is no commitment ${id}. Leave out id to make a new one, and take the id of one you have from item_list.`,
@@ -571,7 +572,7 @@ async function saveItem(
   if (input.expectedRevision === undefined) {
     throw new Error(`Pass expectedRevision ${String(current.revision)} to revise ${id}.`);
   }
-  if (CLOSED.has(current.status)) {
+  if (!isOpenCommitment(current)) {
     throw new Error(`${id} is ${current.status}; save a new commitment for new work.`);
   }
   if (current.revision !== input.expectedRevision)

@@ -45,24 +45,33 @@ function createRemoteAccess(options) {
   }
 
   function host() {
-    hostPromise ??= import(pathToFileURL(options.hostModule).href).then((module) =>
-      module.createRemoteHost({
-        load,
-        save,
-        keepAwake,
-        bridgeInfo: options.bridgeInfo,
-        desktop: options.desktop,
-        changed: (state) => {
-          enabled = state.enabled;
-          options.changed(state);
-        },
-        defaults: {
-          relayUrl:
-            process.env.DROIDEX_REMOTE_RELAY_URL || 'wss://droidex-relay.mdanas7869292.workers.dev',
-          clientUrl: process.env.DROIDEX_REMOTE_CLIENT_URL || 'https://droidex.vercel.app',
-        },
-      }),
-    );
+    if (!hostPromise) {
+      const pending = import(pathToFileURL(options.hostModule).href)
+        .then((module) =>
+          module.createRemoteHost({
+            load,
+            save,
+            keepAwake,
+            bridgeInfo: options.bridgeInfo,
+            desktop: options.desktop,
+            changed: (state) => {
+              enabled = state.enabled;
+              options.changed(state);
+            },
+            defaults: {
+              relayUrl:
+                process.env.DROIDEX_REMOTE_RELAY_URL ||
+                'wss://droidex-relay.mdanas7869292.workers.dev',
+              clientUrl: process.env.DROIDEX_REMOTE_CLIENT_URL || 'https://droidex.vercel.app',
+            },
+          }),
+        )
+        .catch((error) => {
+          if (hostPromise === pending) hostPromise = null;
+          throw error;
+        });
+      hostPromise = pending;
+    }
     return hostPromise;
   }
 
@@ -103,7 +112,11 @@ function createRemoteAccess(options) {
       (await host()).resume();
     },
     async close() {
-      if (hostPromise) await (await hostPromise).close();
+      const current = hostPromise;
+      if (current) {
+        const remoteHost = await current.catch(() => null);
+        if (remoteHost) await remoteHost.close();
+      }
       keepAwake(false);
       await writes;
     },

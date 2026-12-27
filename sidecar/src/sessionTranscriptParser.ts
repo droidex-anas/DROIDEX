@@ -77,7 +77,6 @@ export interface StoredSessionStart {
   // Droid only loads a session from the Factory organization it was created in.
   organizationId?: string;
   decompSessionType?: string;
-  decompMissionId?: string;
   // Present when this session was spawned by another session's tool call
   // (Factory Task tool children). Such sessions are not standalone conversations.
   callingSessionId?: string;
@@ -475,9 +474,5 @@ function withoutSkillBody(text: string): string {
 
 function isSystemText(text: string): boolean {
   const trimmed = text.trimStart();
-  return (
-    trimmed.startsWith('<system-reminder>') ||
-    trimmed.startsWith('<system-notification>') ||
-    trimmed.startsWith('IMPORTANT:')
-  );
+  return trimmed.startsWith('<system-reminder>') || trimmed.startsWith('<system-notification>');
 }

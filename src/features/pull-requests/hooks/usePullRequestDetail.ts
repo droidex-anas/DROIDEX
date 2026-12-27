@@ -27,8 +27,8 @@ import {
 
 const POLL_MS = 12000;
 
-export function prActionError(message: string | undefined, fallback: string): string {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty bridge message gets the fallback too
+function prActionError(message: string | undefined, fallback: string): string {
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty bridge message gets the fallback too
   return message || fallback;
 }
 
@@ -64,7 +64,7 @@ export function prevForSettledMeta(
   return live.cwd === cwd && live.number === number ? live : initialPrDetailState;
 }
 
-export function resolveMeta(
+function resolveMeta(
   generation: number,
   results: {
     view: PullRequestViewResult;
@@ -240,19 +240,14 @@ export function usePullRequestDetail(
         return { ok: false, reason: 'error', message: 'Could not post comment' };
       }
       const generation = generationRef.current;
-      try {
-        const result = await postPrComment(cwd, number, body);
-        if (!result.ok) {
-          toast.error(prActionError(result.message, 'Could not post comment'));
-          return result;
-        }
-        toast.success(successMessage);
-        if (generation === generationRef.current) loadMeta(false);
+      const result = await postPrComment(cwd, number, body);
+      if (!result.ok) {
+        toast.error(prActionError(result.message, 'Could not post comment'));
         return result;
-      } catch {
-        toast.error('Could not post comment');
-        return { ok: false, reason: 'error', message: 'Could not post comment' };
       }
+      toast.success(successMessage);
+      if (generation === generationRef.current) loadMeta(false);
+      return result;
     },
     [cwd, loadMeta, number],
   );

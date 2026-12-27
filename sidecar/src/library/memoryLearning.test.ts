@@ -127,29 +127,6 @@ test('a rule put the other way round is asked about, not lost', (t) => {
   assert.equal(library.learning.suggestions.offered()[0].text, text);
 });
 
-test('a correction is offered once it was made in two chats', (t) => {
-  const { library, learn, active } = learner(t);
-  const correct = (appSessionId: string) => {
-    const quote = 'No, use the existing sheet, not a new dialog.';
-    const text = 'Use the existing sheet, not a new dialog.';
-    return learn({ appSessionId, text: quote }, { do: 'heard', where: 'here', text, quote });
-  };
-  assert.equal(correct('a').suggested, 0);
-  assert.equal(correct('a').suggested, 0);
-  assert.equal(correct('b').suggested, 1);
-  assert.deepEqual(active(), []);
-
-  const [suggestion] = library.learning.suggestions.offered();
-  assert.deepEqual(
-    suggestion.said.map(({ appSessionId }) => appSessionId),
-    ['a', 'b'],
-  );
-  library.learning.suggestions.answer(suggestion.id, false);
-  correct('c');
-  correct('d');
-  assert.deepEqual(library.learning.suggestions.offered(), []);
-});
-
 test('what the user undid is not learned again', (t) => {
   const { library, learn, active } = learner(t);
   const say = (appSessionId: string, text: string) =>

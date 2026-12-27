@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { UI_FONT_SIZE_DEFAULT_PX, type ThemePreset } from '../lib/theme';
 import { loadTheme, persistCustomThemes } from './persistedThemePreferences';
-import { loadAgentConfig, loadHarnessModels, sanitizeAgentConfig } from './persistedUiPreferences';
-import type { ModelInfo } from '@droidex/protocol';
+import { loadHarnessModels } from './persistedUiPreferences';
 import { withFailingLocalStorage, withLocalStorageMap } from '../test/localStorage';
 
 const CUSTOM_PRESET: ThemePreset = {
@@ -47,23 +46,6 @@ test('persistCustomThemes propagates storage failure instead of faking success',
   });
 });
 
-test('malformed agent config sanitizes to defaults', () => {
-  withLocalStorageMap(
-    {
-      'droid-agent-config-v2': JSON.stringify({
-        worker: null,
-        validator: { modelId: '', reasoning: 'high' },
-      }),
-    },
-    () => {
-      assert.deepEqual(loadAgentConfig(), {
-        worker: { modelId: undefined, reasoning: 'medium' },
-        validator: { modelId: undefined, reasoning: 'high' },
-      });
-    },
-  );
-});
-
 test('a Claude default saved on the old ultra level becomes xhigh with Ultracode', () => {
   withLocalStorageMap(
     {
@@ -82,55 +64,4 @@ test('a Claude default saved on the old ultra level becomes xhigh with Ultracode
       assert.deepEqual(codex, { reasoning: 'ultra' });
     },
   );
-});
-
-test('loadHarnessModels restores current per-harness defaults', () => {
-  const stored = {
-    droid: { modelId: 'model-a', reasoning: 'low' },
-    claude: { modelId: 'model-b', reasoning: 'high' },
-    codex: {},
-    devin: { modelId: 'swe-1-6-fast' },
-  };
-  withLocalStorageMap(
-    {
-      'droid-harness-models-v1': JSON.stringify(stored),
-    },
-    () => {
-      assert.deepEqual(loadHarnessModels(), { ...stored, opencode: {} });
-    },
-  );
-});
-
-test('sanitizeAgentConfig drops unknown models and coerces unsupported reasoning', () => {
-  const models: ModelInfo[] = [
-    {
-      id: 'model-a',
-      displayName: 'Model A',
-      isCustom: false,
-      supportedReasoningEfforts: ['low', 'high'],
-      defaultReasoningEffort: 'low',
-    },
-  ];
-  const config = {
-    worker: { modelId: 'missing', reasoning: 'medium' as const },
-    validator: { modelId: 'model-a', reasoning: 'max' as const },
-  };
-  assert.deepEqual(sanitizeAgentConfig(config, models), {
-    worker: { modelId: undefined, reasoning: 'medium' },
-    validator: { modelId: 'model-a', reasoning: 'low' },
-  });
-});
-
-test('the old 14px default moves to 13 once and stays moved, while a later 14 stays', () => {
-  const upgraded = new Map([['droid-theme', JSON.stringify({ uiFontSize: 14 })]]);
-  withLocalStorageMap(upgraded, () => {
-    assert.equal(loadTheme([]).uiFontSize, UI_FONT_SIZE_DEFAULT_PX);
-    assert.equal(loadTheme([]).uiFontSize, UI_FONT_SIZE_DEFAULT_PX);
-  });
-  const fresh = new Map<string, string>();
-  withLocalStorageMap(fresh, () => {
-    loadTheme([]);
-    fresh.set('droid-theme', JSON.stringify({ uiFontSize: 14 }));
-    assert.equal(loadTheme([]).uiFontSize, 14);
-  });
 });

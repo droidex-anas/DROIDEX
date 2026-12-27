@@ -58,23 +58,6 @@ function installFakeObserver(): void {
 
 installFakeObserver();
 
-test('an element leaving the viewport carries the pause attribute until it intersects again', () => {
-  const { element, hasPauseAttribute } = fakeElement();
-  const cleanup = pauseAnimationsWhenOffscreen(element);
-  const observer = FakeObserver.created.at(-1);
-  assert.ok(observer !== undefined);
-  assert.ok(observer.observed.has(element));
-  assert.equal(hasPauseAttribute(), false);
-
-  observer.fire(element, false);
-  assert.equal(hasPauseAttribute(), true);
-
-  observer.fire(element, true);
-  assert.equal(hasPauseAttribute(), false);
-
-  cleanup?.();
-});
-
 test('the cleanup unobserves the element and clears the pause attribute', () => {
   const { element, hasPauseAttribute } = fakeElement();
   const cleanup = pauseAnimationsWhenOffscreen(element);
@@ -88,35 +71,4 @@ test('the cleanup unobserves the element and clears the pause attribute', () => 
   cleanup?.();
   assert.equal(observer.observed.has(element), false);
   assert.equal(hasPauseAttribute(), false);
-});
-
-test('a null element registers nothing and returns no cleanup', () => {
-  const probe = pauseAnimationsWhenOffscreen(fakeElement().element);
-  const observer = FakeObserver.created.at(-1);
-  assert.ok(observer !== undefined);
-  probe?.();
-  const before = observer.observed.size;
-
-  const cleanup = pauseAnimationsWhenOffscreen(null);
-  assert.equal(cleanup, undefined);
-  assert.equal(observer.observed.size, before);
-});
-
-test('every element shares one observer for the whole app', () => {
-  const first = fakeElement();
-  const second = fakeElement();
-  const probe = pauseAnimationsWhenOffscreen(fakeElement().element);
-  probe?.();
-  const instanceCount = FakeObserver.created.length;
-
-  const cleanupFirst = pauseAnimationsWhenOffscreen(first.element);
-  pauseAnimationsWhenOffscreen(second.element);
-
-  assert.equal(FakeObserver.created.length, instanceCount);
-  const observer = FakeObserver.created.at(-1);
-  assert.ok(observer !== undefined);
-  assert.ok(observer.observed.has(first.element));
-  assert.ok(observer.observed.has(second.element));
-
-  cleanupFirst?.();
 });

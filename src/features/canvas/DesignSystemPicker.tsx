@@ -51,6 +51,8 @@ export function CanvasDesignSystem({
     kind: DesignSystemSource['kind'];
     mode: PreviewMode;
   } | null>(null);
+  const openDialog = useRef(composing);
+  openDialog.current = composing;
   const chipRef = useRef<HTMLDivElement>(null);
   // Either the name or the chevron opened the picker; that one takes focus back.
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -83,9 +85,11 @@ export function CanvasDesignSystem({
   const create = async (mutationId: string, name: string, source: DesignSystemSource) => {
     if (!composing) return;
     const saved = await canvasClient.designSystems.import(mutationId, name, source);
+    reread();
+    // Closed while it was created: the kit is saved, but no longer asked for here.
+    if (openDialog.current !== composing) return;
     chooseDesignSystem(canvasKey, { ref: { ...saved.ref, mode: composing.mode }, name });
     setComposing(null);
-    reread();
     openDocument?.(saved.ref.id);
   };
 

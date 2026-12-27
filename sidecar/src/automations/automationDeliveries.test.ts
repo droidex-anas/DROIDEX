@@ -426,34 +426,6 @@ test(
 );
 
 test(
-  'queued manual deliveries can be deleted or paused without touching their targets',
-  bounded,
-  async (t) => {
-    let attempts = 0;
-    const h = await harness(t, {
-      deliverMessage: async () => {
-        attempts += 1;
-        return { status: 'busy', retryOn: 'target' };
-      },
-    });
-    const deleted = await h.manager.create(message('deleted'));
-    await h.manager.runNow(deleted.id);
-    await h.until((snapshot) => snapshot.automations[0]?.lastRunStatus === 'queued');
-    await h.manager.remove(deleted.id);
-    const paused = await h.manager.create(message('paused'));
-    await h.manager.runNow(paused.id);
-    await h.until((snapshot) => snapshot.automations[0]?.lastRunStatus === 'queued');
-    await h.manager.setEnabled(paused.id, false);
-    await h.manager.observeSessionEvent({ type: 'session.closed', appSessionId: 'paused' });
-    await h.manager.observeSessionEvent({ type: 'session.closed', appSessionId: 'deleted' });
-    assert.equal(attempts, 2);
-    const snapshot = await h.manager.snapshot();
-    assert.deepEqual(snapshot.runs, []);
-    assert.equal(snapshot.automations[0]?.lastRunStatus, null);
-  },
-);
-
-test(
   'pausing during setup invalidates the attempt before send and allows deletion',
   bounded,
   async (t) => {

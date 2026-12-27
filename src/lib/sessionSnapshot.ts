@@ -11,14 +11,14 @@
 // payload degrades to no snapshot instead of breaking the store. The key is
 // versioned; bump it when the stored shape changes.
 
-import type { BridgeFeature, SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { getLocalStorage } from './localStorage';
 
 const SESSION_SNAPSHOT_STORAGE_KEY = 'droid-session-snapshot-v2';
 // Nothing reads it; a v2 write clears what earlier builds left behind.
 const OBSOLETE_SESSION_SNAPSHOT_STORAGE_KEY = 'droid-session-snapshot-v1';
-export const MAX_SNAPSHOT_SESSIONS = 200;
-export const MAX_SNAPSHOT_SUMMARY_BYTES = 512 * 1024;
+const MAX_SNAPSHOT_SESSIONS = 200;
+const MAX_SNAPSHOT_SUMMARY_BYTES = 512 * 1024;
 export const MAX_SNAPSHOT_TRANSCRIPT_EVENTS = 40;
 export const MAX_SNAPSHOT_TRANSCRIPT_BYTES = 256 * 1024;
 
@@ -49,35 +49,6 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
-const FEATURE_STATUSES = new Set<string>(['pending', 'in_progress', 'completed', 'cancelled']);
-
-// A BridgeFeature carries the mission contract the sidebar and feature panel
-// render from; require the identity and contract fields and drop anything that
-// does not match the exact shape so a corrupt or injected entry cannot survive
-// hydration and render as a half-formed feature.
-function sanitizeFeature(value: unknown): BridgeFeature | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const feature = value as Partial<BridgeFeature>;
-  if (typeof feature.id !== 'string' || feature.id.length === 0) return null;
-  if (typeof feature.description !== 'string') return null;
-  if (typeof feature.status !== 'string' || !FEATURE_STATUSES.has(feature.status)) return null;
-  if (typeof feature.skillName !== 'string') return null;
-  if (!isStringArray(feature.preconditions)) return null;
-  if (!isStringArray(feature.expectedBehavior)) return null;
-  if (!isStringArray(feature.verificationSteps)) return null;
-  return {
-    id: feature.id,
-    description: feature.description,
-    status: feature.status,
-    skillName: feature.skillName,
-    preconditions: feature.preconditions,
-    expectedBehavior: feature.expectedBehavior,
-    verificationSteps: feature.verificationSteps,
-    fulfills: isStringArray(feature.fulfills) ? feature.fulfills : undefined,
-    milestone: typeof feature.milestone === 'string' ? feature.milestone : undefined,
-  };
-}
-
 // The sidebar rows and unread markers render from these fields; require the
 // identity/display ones and pass the rest through once they check out.
 function sanitizeSummary(value: unknown): SessionSummary | null {
@@ -91,11 +62,7 @@ function sanitizeSummary(value: unknown): SessionSummary | null {
   if (!isFiniteNumber(summary.createdAt) || !isFiniteNumber(summary.updatedAt)) return null;
   return {
     ...summary,
-    features: Array.isArray(summary.features)
-      ? summary.features
-          .map(sanitizeFeature)
-          .filter((feature): feature is BridgeFeature => feature !== null)
-      : [],
+    features: [],
     tokensIn: isFiniteNumber(summary.tokensIn) ? summary.tokensIn : 0,
     tokensOut: isFiniteNumber(summary.tokensOut) ? summary.tokensOut : 0,
     contextTokens: isFiniteNumber(summary.contextTokens) ? summary.contextTokens : 0,

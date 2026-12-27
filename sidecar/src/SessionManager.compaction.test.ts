@@ -10,7 +10,8 @@ import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
 import type { HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { FakeFactorySession, type RecordedCall } from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
-import { canvasRoot, deferred, quietBuilds } from './testing/canvasStorageSupport.js';
+import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
+import { deferred } from './testing/deferred.js';
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
@@ -587,7 +588,7 @@ test('Stop reaches the parent and child providers while the daemon compacts them
   const h = createSessionManagerTestContext();
   const interrupts = (id: string) => callCount(h.calls, 'provider', 'interrupt', id);
   try {
-    await createChat(h, { sessionPurpose: 'mission-control', interactionMode: 'agi' });
+    await createChat(h);
     h.history.seedChildSessions([
       {
         parentAppSessionId: 'provider-1',

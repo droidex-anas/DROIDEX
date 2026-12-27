@@ -463,8 +463,6 @@ export class ClaudeEventMapper {
   }
 }
 
-// Claude Code moves a chat off a model the account needs usage credits for,
-// for the rest of the session. The SDK does not type this frame.
 // A failed request that carries exactly one Canvas call is that call's failure.
 function failedCanvasToolUseId(
   message: Extract<SDKMessage, { type: 'assistant' }>,
@@ -479,7 +477,8 @@ function failedCanvasToolUseId(
 
 // A fallback that moves the session's own model: the one the user consented to
 // on the usage limit, or the retry after a refusal on the main thread. A
-// subagent's refusal fallback leaves the session model alone.
+// subagent's refusal fallback leaves the session model alone. The SDK does not
+// type this frame.
 function sessionModelFallback(message: Record<string, unknown>): Required<ModelSwitch> | undefined {
   let cause: Required<ModelSwitch>['cause'];
   if (message.subtype === 'model_consent_fallback') cause = 'usage_limit';

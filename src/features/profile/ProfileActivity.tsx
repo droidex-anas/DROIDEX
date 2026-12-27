@@ -1,14 +1,7 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { useWidth } from '../../hooks/useWidth';
 import {
   activityCalendar,
   dateFromDayKey,
@@ -56,18 +49,7 @@ function shortDate(date: Date): string {
 /** The weeks that fit, newest last, spread edge to edge: the year on a page, half of it on a phone. */
 function useWeekColumns() {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(YEAR_WEEKS * MIN_PITCH_PX);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => {
-      setWidth(element.clientWidth);
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
+  const width = useWidth(ref) || YEAR_WEEKS * MIN_PITCH_PX;
   const fit = Math.floor((width - CELL_PX) / MIN_PITCH_PX) + 1;
   const weeks = Math.min(YEAR_WEEKS, Math.max(2, fit));
   return { ref, weeks, pitch: (width - CELL_PX) / (weeks - 1) };
@@ -129,14 +111,22 @@ export function ProfileActivity({
     () => weeksOf(activityCalendar(activity?.days ?? [], dateFromDayKey(today), YEAR_WEEKS)),
     [activity?.days, today],
   );
-  const shown = year.slice(-weeks);
-  const days = shown.flatMap((week) => week.days);
-  const lastDay = days.findLastIndex((day) => !day.future);
-  const recorded = new Set(activity?.days.map((day) => day.date));
-  const peakDay = Math.max(...days.map((day) => day.tokens));
+  const recorded = useMemo(() => new Set(activity?.days.map((day) => day.date)), [activity?.days]);
+  const { shown, days, lastDay, peakDay, peakWeekly, peakCumulative } = useMemo(() => {
+    const visibleWeeks = year.slice(-weeks);
+    const visibleDays = visibleWeeks.flatMap((week) => week.days);
+    return {
+      shown: visibleWeeks,
+      days: visibleDays,
+      lastDay: visibleDays.findLastIndex((day) => !day.future),
+      peakDay: Math.max(...visibleDays.map((day) => day.tokens)),
+      peakWeekly: Math.max(...visibleWeeks.map((week) => week.tokens)),
+      peakCumulative: Math.max(...visibleWeeks.map((week) => week.cumulative)),
+    };
+  }, [year, weeks]);
   const total = year[year.length - 1].cumulative;
   const columnValue = (week: Week) => (period === 'Weekly' ? week.tokens : week.cumulative);
-  const peakColumn = Math.max(...shown.map(columnValue));
+  const peakColumn = period === 'Weekly' ? peakWeekly : peakCumulative;
 
   const describeDay = (day: CalendarDay) => {
     if (reported) return `${formatTokens(day.tokens)} tokens on ${shortDate(day.date)}`;
@@ -213,10 +203,11 @@ export function ProfileActivity({
           }}
           onPointerMove={(event) => {
             const box = event.currentTarget.getBoundingClientRect();
+            const y = event.clientY - box.top;
             const column = Math.floor((event.clientX - box.left) / pitch);
-            const row = Math.floor((event.clientY - box.top) / pitch);
+            const row = Math.floor(y / pitch);
             const index = column * 7 + Math.min(6, Math.max(0, row));
-            setPointed(event.clientY - box.top <= mapHeight && index <= lastDay ? index : null);
+            setPointed(y >= 0 && y <= mapHeight && column >= 0 && index <= lastDay ? index : null);
           }}
           onPointerLeave={(event) => {
             // A finger's tap leaves its day read out.

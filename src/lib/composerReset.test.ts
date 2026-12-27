@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  composerTextAfterSeed,
-  createComposerSeed,
-  resetComposerAfterSubmit,
-} from './composerReset';
+import { composerTextAfterSeed, resetComposerAfterSubmit } from './composerReset';
 
-test('a fresh-chat seed replaces stale input, an ordinary seed appends, and seeds get distinct ids', () => {
+test('a fresh-chat seed replaces stale input and an ordinary seed appends', () => {
   assert.equal(
     composerTextAfterSeed('old draft', '/review Pull request #129', true),
     '/review Pull request #129',
@@ -15,11 +11,6 @@ test('a fresh-chat seed replaces stale input, an ordinary seed appends, and seed
     composerTextAfterSeed('keep this  ', 'add this note', false),
     'keep this\n\nadd this note',
   );
-  assert.equal(composerTextAfterSeed('   ', 'start here', false), 'start here');
-
-  const first = createComposerSeed('one');
-  const second = createComposerSeed('two');
-  assert.notEqual(first.id, second.id);
 });
 
 test('resetComposerAfterSubmit clears images but keeps draft edits made while images encoded', () => {

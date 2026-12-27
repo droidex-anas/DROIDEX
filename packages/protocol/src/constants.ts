@@ -35,7 +35,6 @@ export const CANVAS_LIMITS = {
   maxPinnedImages: 8,
   maxInstancePathLength: 512,
   maxRevisionPageSize: 50,
-  maxRevisionDiffBytes: 262_144,
   maxStylesPerEdit: 64,
   buildSlots: 2,
   buildDeadlineMs: 15_000,
@@ -132,10 +131,6 @@ export const KEPT_SKIP_REASONS: ReadonlySet<string> = /* @__PURE__ */ new Set([
 export const HOST_PATH = /^(?:[\\/]|[a-z]:[\\/]|file:)/i;
 
 export const MAX_KIT_NAME_LENGTH = 120;
-export const MAX_ASSETS = 48;
-export const MAX_REVISION_PAGE_SIZE = 50;
-export const MAX_FRAME_NAME_LENGTH = 120;
-export const MAX_SOURCE_FILE_BYTES = 262_144;
 export const MAX_BUILD_DIAGNOSTICS = 64;
 export const MAX_TILE_BASE64_LENGTH = 699_052;
 export const MAX_KIT_CAPTURE_BASE64_LENGTH = 2_796_204;

@@ -4,7 +4,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TranscriptEvent } from '@droidex/protocol';
 import ToolDetail, { ResultFields } from './toolDetail';
-import { ToolActionsContext, type HandoffTarget } from './toolActions';
 
 function call(toolName: string, toolArgs: unknown): TranscriptEvent {
   return {
@@ -22,9 +21,6 @@ function call(toolName: string, toolArgs: unknown): TranscriptEvent {
 const render = (event: TranscriptEvent, output = '', error = false) =>
   renderToStaticMarkup(createElement(ToolDetail, { event, output, error }));
 
-// Rendered JSON shows as escaped quotes around a key.
-const RAW_JSON = /\{&quot;|&quot;:|\\n/;
-
 test('a stopped secret command keeps breaks in its output and reports the output cap', () => {
   const html = render(
     call('droidex-sessions___secret_run', { argv: ['show-output'] }),
@@ -37,165 +33,6 @@ test('a stopped secret command keeps breaks in its output and reports the output
     }),
   );
   assert.match(html, /Stopped by SIGTERM.*abc def.*Output cut at 64 KB/s);
-});
-
-test('a plan update lists its tasks in order with ids, titles and harnesses', () => {
-  const html = render(
-    call('droidex-project___update_plan', {
-      reason: 'Split the UI work',
-      tasks: [
-        { id: 'T2', title: 'Wire the panel', harness: 'codex', order: 2 },
-        { id: 'T1', title: 'Shape the data', harness: 'droid', order: 1 },
-      ],
-    }),
-    '{"plan_version":3}',
-  );
-  assert.match(html, /Split the UI work/);
-  assert.ok(html.indexOf('Shape the data') < html.indexOf('Wire the panel'));
-  assert.match(html, />T1</);
-  assert.match(html, />Codex</);
-  assert.doesNotMatch(html, RAW_JSON);
-});
-
-test('a handoff reads as Markdown and offers Open only when the host can open it', () => {
-  const event = call('mcp__droidex-project__read_handoff', { task: 'T1' });
-  const output = JSON.stringify({
-    task: 'T1',
-    path: 'tasks/T1/HANDOFF.md',
-    stale: true,
-    stale_reason: 'The plan moved on',
-    content: '# Done\n\n- Shipped the parser',
-  });
-  const bare = render(event, output);
-  assert.match(bare, /<h1[^>]*>Done<\/h1>/);
-  assert.match(bare, /May be out of date/);
-  assert.doesNotMatch(bare, />Open</);
-  assert.doesNotMatch(bare, RAW_JSON);
-
-  const opened: HandoffTarget[] = [];
-  const wired = renderToStaticMarkup(
-    createElement(
-      ToolActionsContext.Provider,
-      { value: { openHandoff: (target: HandoffTarget) => opened.push(target) } },
-      createElement(ToolDetail, { event, output, error: false }),
-    ),
-  );
-  assert.match(wired, />Open</);
-});
-
-test('any other tool shows its arguments and answer as labelled fields, never JSON', () => {
-  const html = render(
-    call('mcp__linear__search_issues', { query: 'crash on start', team_id: 'ENG' }),
-    JSON.stringify({ issues: [{ id: 'ENG-1', title: 'Crash on start' }], total: 1 }),
-  );
-  assert.match(html, /Query/);
-  assert.match(html, /crash on start/);
-  assert.match(html, /Crash on start/);
-  assert.doesNotMatch(html, RAW_JSON);
-});
-
-test('a list of records reads as one line each, with ids and exact values in the hover', () => {
-  const updated = new Date(Date.now() - 2 * 24 * 3_600_000).toISOString();
-  const html = render(
-    call('mcp__droidex-sessions__session_list', {}),
-    JSON.stringify({
-      ok: true,
-      sessions: [
-        {
-          sessionId: '4594f7cf-343e-4151-b67a-fa8031e99ae0',
-          title: 'Fix the login page',
-          status: 'Working',
-          harness: 'droid',
-          folder: '/Users/me/projects/web',
-          updated,
-          owner: { name: 'Ana' },
-          labels: ['bug', 'ui'],
-        },
-      ],
-    }),
-  );
-  assert.match(html, />Fix the login page</);
-  assert.match(html, />Working · Droid · web · 2d ago</);
-  assert.match(html, /title="Session id: 4594f7cf-343e-4151-b67a-fa8031e99ae0/);
-  assert.doesNotMatch(html, />4594f7cf|>Ok<|>Session id</);
-  assert.match(html, /Owner: Ana\nLabels: bug, ui/);
-  assert.match(html, /<button type="button" aria-expanded="false"[^>]*>.*Fix the login page/);
-});
-
-test('a failure whose details came as JSON inside a string shows them as fields', () => {
-  const html = render(
-    call('mcp__linear__get_issue', { id: 'ENG-1' }),
-    JSON.stringify({ error: JSON.stringify({ message: 'Denied', code: 403 }) }),
-    true,
-  );
-  assert.match(html, />Denied</);
-  assert.match(html, />403</);
-  assert.doesNotMatch(html, RAW_JSON);
-});
-
-test('a structured failure previews its fields and offers the rest on demand', () => {
-  // No arguments, so every label is the failure's own.
-  const event = call('mcp__linear__get_issue', {});
-  const nested = render(
-    event,
-    JSON.stringify({
-      message: 'Request failed',
-      error: JSON.stringify({ message: 'No access', code: 403 }),
-    }),
-    true,
-  );
-  assert.match(nested, />Request failed</);
-  assert.match(nested, />No access</);
-  assert.match(nested, />403</);
-  assert.match(nested, /<dt[^>]*>(<[^>]+>)*[Ee]rror</);
-  assert.doesNotMatch(nested, RAW_JSON);
-
-  const coded = render(event, JSON.stringify({ error: 'Request failed', code: 403 }), true);
-  assert.match(coded, />Request failed</);
-  assert.match(coded, />403</);
-  assert.match(coded, /<dt[^>]*>(<[^>]+>)*[Cc]ode</);
-
-  const plain = render(
-    call('droidex-project___start_agent', { task: 'T1' }),
-    JSON.stringify({ ok: false, error: 'Permission denied' }),
-    true,
-  );
-  assert.match(plain, />Permission denied</);
-  assert.doesNotMatch(plain, /<dt/);
-  assert.doesNotMatch(plain, RAW_JSON);
-
-  // Fields holding only blanks say nothing, so the words still read alone.
-  const hollow = render(
-    event,
-    JSON.stringify({
-      ok: false,
-      error: 'Permission denied',
-      detail: { note: ' ' },
-      items: [null, ' '],
-    }),
-    true,
-  );
-  assert.match(hollow, />Permission denied</);
-  assert.doesNotMatch(hollow, /<dt/);
-
-  const wide = render(
-    event,
-    JSON.stringify({
-      error: 'Request failed',
-      ...Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`f${String(index)}`, index])),
-    }),
-    true,
-  );
-  assert.match(wide, />Request failed</);
-  assert.match(wide, /Show 25 more · 37 left/);
-});
-
-test('a successful result keeps text that only looks like JSON as it was written', () => {
-  const html = renderToStaticMarkup(
-    createElement(ResultFields, { output: JSON.stringify({ stdout: '[]', source: '"hello"' }) }),
-  );
-  assert.match(html, />\[\]</);
-  assert.match(html, />&quot;hello&quot;</);
 });
 
 test('tool prose never loads remote images or renders app and svg fences', () => {

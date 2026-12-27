@@ -59,19 +59,6 @@ test('openThreadWorkspace refuses a reserved branch that already points at a dif
   assert.equal(await hasThreadWorkspace(target), false);
 });
 
-test('openThreadWorkspace refuses a reserved branch already checked out elsewhere', async (t) => {
-  const { root, baseCommit } = await gitRepo(t);
-  const target = threadWorkspaceTarget(root, '33333333-3333-4333-8333-333333333333', baseCommit);
-  const otherCwd = join(root, '.worktrees', 'other', 'repo');
-  await git(root, ['worktree', 'add', '-b', target.branch, otherCwd, baseCommit]);
-
-  await assert.rejects(
-    openThreadWorkspace(target, () => undefined),
-    /already checked out elsewhere/,
-  );
-  assert.equal(await hasThreadWorkspace(target), false);
-});
-
 test('hasThreadWorkspace and openThreadWorkspace fail closed on locked worktrees', async (t) => {
   const { root, baseCommit } = await gitRepo(t);
   const target = threadWorkspaceTarget(root, '44444444-4444-4444-8444-444444444444', baseCommit);

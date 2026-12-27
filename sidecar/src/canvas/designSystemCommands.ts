@@ -30,30 +30,7 @@ import { editTokens } from './styleEdits.js';
 import { readKitFonts } from './kitFonts.js';
 import type { KitPreviews } from './kitPreviews.js';
 
-export type DesignSystemCommand = Extract<
-  CanvasCommand,
-  {
-    type: `canvas.${
-      | 'listDesignSystems'
-      | 'readDesignSystem'
-      | 'readDesignSystemVersionContent'
-      | 'readEditTokens'
-      | 'saveDesignSystem'
-      | 'listDesignSystemVersions'
-      | 'restoreDesignSystemVersion'
-      | 'setDesignSystemDeleted'
-      | 'acceptDesignSystemProposal'
-      | 'discardDesignSystemProposal'
-      | 'copyDesignSystem'
-      | 'importDesignSystem'
-      | 'readKitPreview'
-      | 'saveKitCapture'
-      | 'readKitCapture'
-      | 'readKitFonts'}`;
-  }
->;
-
-const COMMAND_TYPES = new Set<CanvasCommand['type']>([
+const COMMAND_TYPES = [
   'canvas.listDesignSystems',
   'canvas.readDesignSystem',
   'canvas.readDesignSystemVersionContent',
@@ -70,12 +47,16 @@ const COMMAND_TYPES = new Set<CanvasCommand['type']>([
   'canvas.saveKitCapture',
   'canvas.readKitCapture',
   'canvas.readKitFonts',
-]);
+] as const satisfies CanvasCommand['type'][];
+
+export type DesignSystemCommand = Extract<CanvasCommand, { type: (typeof COMMAND_TYPES)[number] }>;
+
+const commandTypes = new Set<CanvasCommand['type']>(COMMAND_TYPES);
 
 const BY_USER: SavedBy = { actor: 'user' };
 
 export function isDesignSystemCommand(command: CanvasCommand): command is DesignSystemCommand {
-  return COMMAND_TYPES.has(command.type);
+  return commandTypes.has(command.type);
 }
 
 export async function answerDesignSystemCommand(

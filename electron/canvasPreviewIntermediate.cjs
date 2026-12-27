@@ -43,9 +43,7 @@ const MAX_PREVIEW_STYLE_PROPERTIES = 64;
 /** Draft token values one `setTokens` may carry, and how long each may be: a kit's caps. */
 const MAX_PREVIEW_TOKENS = 128;
 const MAX_PREVIEW_TOKEN_VALUE_LENGTH = 160;
-/** How long a hover waits for the design to answer before it answers nothing. */
-const PREVIEW_HOVER_DEADLINE_MS = 250;
-/** How long a probe or a locate waits for the design to answer before it answers nothing. */
+/** How long a hover, a probe or a locate waits for the design to answer before it answers nothing. */
 const PREVIEW_ANSWER_DEADLINE_MS = 250;
 /** A vector answer walks every element of the design, so it gets longer than a probe. */
 const PREVIEW_VECTOR_DEADLINE_MS = 2_000;
@@ -161,10 +159,6 @@ ${SVG_INTERMEDIATE}
       room: { above: gap(room.above), below: gap(room.below) },
     };
   };
-  // The one hover waiting for the frame's answer; a newer one answers it with nothing.
-  let hovering = null;
-  let hoverSequence = 0;
-
   const normalizeProbe = (element) => {
     if (!element || typeof element !== 'object') return null;
     const rect = rectOf(element.rect);
@@ -179,7 +173,7 @@ ${SVG_INTERMEDIATE}
       text: spannedRect ? { excerpt: text(spanned.excerpt), rect: spannedRect } : null,
     };
   };
-  // Each probe or locate waiting for the frame's answer, by the sequence number it echoes.
+  // Each question waiting for the frame's answer, by the sequence number it echoes.
   const waiting = new Map();
   let answerSequence = 0;
   // Sends the frame a command it answers directly, outside the queue, and
@@ -256,7 +250,6 @@ ${SVG_INTERMEDIATE}
       return { event: 'diagnostics', diagnostics };
     }
     if (data.event === 'selection') return normalizeSelection(data);
-    if (data.event === 'interaction') return { event: 'interaction', kind: text(data.kind) };
     return null;
   };
 
@@ -309,11 +302,7 @@ ${SVG_INTERMEDIATE}
       dropped += 1;
       return;
     }
-    if (data.event === 'hover') {
-      if (hovering && data.sequence === hovering.sequence) hovering.settle(normalizeHover(data.element));
-      return;
-    }
-    if (['probe', 'locate', 'vector', 'shape', 'tree'].includes(data.event)) {
+    if (['hover', 'probe', 'locate', 'vector', 'shape', 'tree'].includes(data.event)) {
       const question = waiting.get(data.sequence);
       if (question?.event === data.event) question.settle(data);
       return;
@@ -420,23 +409,10 @@ ${SVG_INTERMEDIATE}
       if (!request || typeof request !== 'object') return 'invalid_request';
       const asked = request.instancePath === undefined ? pointOf(request) : nodeOf(request);
       if (!asked) return 'invalid_request';
-      if (hovering) hovering.settle(null);
-      hoverSequence += 1;
-      const sequence = hoverSequence;
-      return new Promise((resolve) => {
-        let deadline = null;
-        const settle = (element) => {
-          clearTimeout(deadline);
-          if (hovering && hovering.sequence === sequence) hovering = null;
-          resolve(JSON.stringify(element));
-        };
-        hovering = { sequence, settle };
-        deadline = setTimeout(() => settle(null), ${String(PREVIEW_HOVER_DEADLINE_MS)});
-        frame.contentWindow.postMessage(
-          Object.assign({ canvasPreviewCommand: instance.nonce, command: 'hover', sequence }, asked),
-          '*',
-        );
-      });
+      // A newer hover answers the one still waiting with nothing.
+      for (const question of waiting.values())
+        if (question.event === 'hover') question.settle({ element: null });
+      return askFrame(Object.assign({ command: 'hover' }, asked), (data) => normalizeHover(data.element));
     },
     probe(request) {
       if (!instance) throw new Error('This Canvas preview guest was never started.');

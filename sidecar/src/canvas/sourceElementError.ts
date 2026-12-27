@@ -20,3 +20,10 @@ export class SourceElementError extends Error {
     this.name = 'SourceElementError';
   }
 }
+
+export function staleReference(): SourceElementError {
+  return new SourceElementError(
+    'stale_reference',
+    'This selection belongs to different source. Reselect the element in the current revision.',
+  );
+}

@@ -27,7 +27,7 @@ import { instrumentSource } from '../canvas/sourceElements.js';
 import { storage } from './canvasBuildSupport.js';
 
 /** No renderer page answers a screenshot here, so capture is always refused. */
-export const noRenderer: CanvasCapture = () =>
+const noRenderer: CanvasCapture = () =>
   Promise.reject(canvasError('capture_unavailable', 'No renderer page answers in this suite.'));
 
 export interface Reply {

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { asError } from '../errors.js';
 
 export interface ProcessRecord {
   pid: number;
@@ -15,10 +16,6 @@ export function sameProcess(
   observed: Pick<ProcessRecord, 'startedAt'> | undefined,
 ): boolean {
   return observed !== undefined && Math.abs(expected.startedAt - observed.startedAt) < 2000;
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }
 
 export function defaultCommandRunner(
@@ -39,13 +36,22 @@ export function defaultCommandRunner(
   });
 }
 
+// `lsof` can hang on a network mount that went away. It gives up on one by itself after 15 seconds.
+const TOLERANT_TIMEOUT_MS = 30_000;
+
 // `lsof` exits 1 both when nothing is listening and when it prints a warning
 // alongside perfectly good output, so stdout is authoritative whenever it is
 // non-empty. Exit 1 without diagnostics is the normal no-listeners result.
 export function tolerantCommandRunner(file: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (stdout) resolve(stdout);
+    const options = {
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: TOLERANT_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+    } as const;
+    execFile(file, args, options, (error, stdout, stderr) => {
+      if (error?.killed) reject(asError(error));
+      else if (stdout) resolve(stdout);
       else if (error?.code === 1 && !stderr.trim()) resolve('');
       else if (error) reject(asError(error));
       else resolve('');

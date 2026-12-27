@@ -422,13 +422,11 @@ test('a message is refused to a chat waiting on the user, above this chat, or pa
     sessions: [
       summary('caller'),
       summary('approval'),
-      summary('plan', { phase: 'awaiting_plan_approval' }),
       summary('high', { autonomy: 'high' }),
       summary('target'),
     ],
   });
   await assert.rejects(sidebar.send('caller', 'approval', 'Go'), /waiting on the user/);
-  await assert.rejects(sidebar.send('caller', 'plan', 'Go'), /waiting on the user/);
   await assert.rejects(
     sidebar.send('caller', 'high', 'Go'),
     /runs at high autonomy, above this chat's medium/,

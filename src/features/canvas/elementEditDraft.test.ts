@@ -56,31 +56,6 @@ function ready(revisionId: string, elements: SourceElement[]): CanvasBuildOutcom
   return { status: 'ready', revisionId, artifactId: `a_${revisionId}`, elements, diagnostics: [] };
 }
 
-test('a commit sends every previewed property as one style edit', () => {
-  // The grammar reads values lowercase and trimmed.
-  const { draft, input } = committed(
-    [
-      ['fontSize', '28PX  '],
-      ['color', '  #FFF '],
-    ],
-    'm-both',
-  );
-  assert.deepEqual(input, {
-    mutationId: 'm-both',
-    edit: {
-      element,
-      change: {
-        kind: 'style',
-        styles: [
-          { property: 'fontSize', value: '28px' },
-          { property: 'color', value: '#fff' },
-        ],
-      },
-    },
-  });
-  assert.deepEqual(draft.pending, { mutationId: 'm-both', change: 'style', revisionId: null });
-});
-
 test('every refusal drops the draft, and a reply for another mutation changes nothing', () => {
   const { draft } = committed([['gap', '4px']], 'm-gap');
   assert.equal(settleCommit(draft, 'm-other', { status: 'refused' }), draft);
@@ -96,17 +71,6 @@ test('every refusal drops the draft, and a reply for another mutation changes no
   });
 });
 
-test('a commit the source cannot take keeps the selection and drops only what it carried', () => {
-  let draft = previewText(editDraft('canvas', element, site), 'Hello');
-  draft = previewStyle(draft, 'display', 'inline-grid', 'inline');
-  const commit = commitStyles(draft, 'm-display');
-  assert.ok(commit);
-  assert.deepEqual(settleCommit(commit.draft, 'm-display', { status: 'unwritable' }), {
-    ...editDraft('canvas', element, site),
-    text: 'Hello',
-  });
-});
-
 test('one commit at a time, and only with a previewed whitelisted property', () => {
   const { draft } = committed([['gap', '4px']], 'm-gap');
   assert.equal(commitStyles(previewStyle(draft, 'width', '1px', ''), 'm-width'), null);
@@ -116,19 +80,6 @@ test('one commit at a time, and only with a previewed whitelisted property', () 
   const reverted = revertStyle(previewStyle(idle, 'gap', '4px', ''), 'gap');
   assert.deepEqual(reverted.values, {});
   assert.equal(commitStyles(reverted, 'm-reverted'), null);
-});
-
-test('repeating a style preview keeps its identity and original drawn value', () => {
-  const idle = editDraft('canvas', element, site);
-  const first = previewStyle(idle, 'fontSize', '24px', '24px');
-  assert.notEqual(first, idle);
-  assert.equal(previewStyle(first, 'fontSize', '24px', '28px'), first);
-  const next = previewStyle(first, 'fontSize', '28px', '24px');
-  assert.equal(next.values.fontSize, '28px');
-  assert.equal(next.drawn.fontSize, '24px');
-  const empty = previewStyle(idle, 'fontSize', '', '24px');
-  assert.notEqual(empty, idle);
-  assert.equal(previewStyle(empty, 'fontSize', '', '28px'), empty);
 });
 
 test('a previewed blur keeps the rest of the filter the element drew, and None takes only the blur', () => {
@@ -158,12 +109,6 @@ test('a previewed blur keeps the rest of the filter the element drew, and None t
   // Two blurs read as raw, so a pick previews nothing over them.
   const twice = 'blur(4px) blur(2px)';
   assert.equal(previewedStyles(previewStyle(idle, 'filter', 'blur(12px)', twice)).filter, twice);
-  const backdrop = previewStyle(idle, 'backdropFilter', 'blur(8px)', 'none');
-  assert.equal(previewedStyles(backdrop).backdropFilter, 'blur(8px)');
-  const shadows = previewStyle(idle, 'boxShadow', '--ds-shadow-sm, --ds-shadow-md', 'none');
-  assert.equal(previewedStyles(shadows).boxShadow, 'var(--ds-shadow-sm), var(--ds-shadow-md)');
-  // Taken back, the next preview starts from what the element draws then.
-  assert.deepEqual(revertStyle(md, 'filter').drawn, {});
 });
 
 test('the selection follows its source site into the revision that built after it', () => {

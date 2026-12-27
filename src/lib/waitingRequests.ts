@@ -27,7 +27,6 @@ const APPROVAL: Record<PermissionKind, string> = {
   mcp: 'Needs your approval to use a tool.',
   other: 'Needs your approval.',
   spec: 'The plan is ready for you to review.',
-  mission_plan: 'The plan is ready for you to review.',
 };
 
 function secretBody(card: PendingSecret): string {
@@ -48,8 +47,7 @@ export function waitingRequests(state: WaitingSource): WaitingRequest[] {
     list.map(({ appSessionId, requestId, kind }) => ({
       appSessionId,
       requestId,
-      status:
-        kind === 'spec' || kind === 'mission_plan' ? ('plan' as const) : ('approval' as const),
+      status: kind === 'spec' ? ('plan' as const) : ('approval' as const),
       body: APPROVAL[kind],
     })),
   );

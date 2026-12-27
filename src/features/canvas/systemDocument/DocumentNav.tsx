@@ -107,8 +107,7 @@ function DocumentNav({
         aria-label="Search this design system"
         placeholder="Search"
         value={query}
-        leading={<Search className="size-icon-sm" />}
-        className="gap-1.5"
+        leading={<Search className="mr-1.5 size-icon-sm" />}
         onChange={(event) => {
           onQueryChange(event.target.value);
         }}

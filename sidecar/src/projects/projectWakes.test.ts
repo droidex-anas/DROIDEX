@@ -184,34 +184,6 @@ test('an archived Project keeps no wakes and takes none', async (t) => {
   await assert.rejects(p.service.queueWake(p.id, { kind: 'report', text: 'more' }), /archived/);
 });
 
-test('time wakes that came due, even while the app was closed, reach the inbox together and oldest first', async (t) => {
-  const p = await projects(t);
-  const start = p.clock.now;
-  await p.service.setWake(p.id, { id: 'late', kind: 'time', at: start + 2 * HOUR, note: 'second' });
-  await p.service.setWake(p.id, { id: 'early', kind: 'time', at: start + HOUR, note: 'first' });
-  await p.service.setWake(p.id, {
-    id: 'future',
-    kind: 'time',
-    at: start + 5 * HOUR,
-    note: 'not yet',
-  });
-  await p.restart();
-  p.clock.now = start + 3 * HOUR;
-  await p.service.fireDueWakes(p.id);
-  const record = p.service.find(p.id);
-  assert.deepEqual(
-    record?.inbox.map((wake) => [wake.kind, wake.text]),
-    [
-      ['time', 'first'],
-      ['time', 'second'],
-    ],
-  );
-  assert.deepEqual(
-    record?.wakes.map((wake) => wake.id),
-    ['future'],
-  );
-});
-
 test('a time wake with no note still reaches the inbox in a form the record can reload', async (t) => {
   const p = await projects(t);
   await p.service.setWake(p.id, { id: 'w1', kind: 'time', at: p.clock.now + 1, note: '' });

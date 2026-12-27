@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
 
@@ -21,7 +20,6 @@ export default function VoiceTakeoverPopover({
   runningOn: string;
   onTakeOver: () => void;
 }) {
-  const confirm = useRef<HTMLButtonElement>(null);
   return (
     <Popover
       open={open}
@@ -40,7 +38,6 @@ export default function VoiceTakeoverPopover({
             Cancel
           </Button>
           <Button
-            ref={confirm}
             variant="danger"
             size="sm"
             onClick={() => {

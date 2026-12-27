@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { MissionState, type DroidStreamEvent } from '@factory/droid-sdk';
+import type { DroidStreamEvent } from '@factory/droid-sdk';
 
 import {
   SessionEventFlow,
@@ -52,10 +52,6 @@ function createHarness(
 
 function sideEffectKind(sideEffects: NormalizedSideEffects): string {
   if (sideEffects.childSession) return 'child';
-  if (sideEffects.features) return 'features';
-  if (sideEffects.progress) return 'progress';
-  if (sideEffects.missionState) return 'missionState';
-  if (sideEffects.missionChild) return 'missionChild';
   return 'unknown';
 }
 
@@ -75,15 +71,6 @@ function failedTaskResult(toolUseId: string): DroidStreamEvent {
     toolUseId,
     content: 'worker failed',
     isError: true,
-  };
-}
-
-function assistantNotification(text: string): Record<string, unknown> {
-  return {
-    type: 'assistant_text_delta',
-    messageId: `message-${text}`,
-    blockIndex: 0,
-    textDelta: text,
   };
 }
 
@@ -131,37 +118,6 @@ test('a spawn-tagged row lands on its admitted agent, is dropped before admissio
       expected,
     );
   }
-});
-
-test('notification ingress converges on the same transcript gating and side-effect path', () => {
-  const harness = createHarness();
-
-  harness.eventFlow.applyNotification(
-    'app-1',
-    'worker-1',
-    'worker',
-    assistantNotification('before terminal'),
-  );
-  harness.eventFlow.applyStreamEvent(
-    'app-1',
-    'worker-1',
-    'worker',
-    successfulResultEvent('worker-1'),
-  );
-  harness.eventFlow.applyNotification(
-    'app-1',
-    'worker-1',
-    'worker',
-    assistantNotification('late tail'),
-  );
-  harness.eventFlow.applyNotification('app-1', 'worker-1', 'worker', childNotification('worker-2'));
-
-  assert.deepEqual(
-    harness.transcripts.map((event) => event.text),
-    ['before terminal'],
-  );
-  assert.equal(harness.sideEffects.length, 1);
-  assert.equal(harness.sideEffects[0]?.value.childSession?.providerSessionId, 'worker-2');
 });
 
 test('a generated title names the chat, never from an agent working in it', () => {
@@ -269,10 +225,6 @@ test('post-terminal errors plus child, Mission, and token side effects still flo
 
   harness.eventFlow.applyStreamEvent('app-1', 'worker-1', 'worker', failedTaskResult('task-1'));
   harness.eventFlow.applyStreamEvent('app-1', 'worker-1', 'worker', {
-    type: 'mission_state_changed',
-    state: MissionState.Running,
-  });
-  harness.eventFlow.applyStreamEvent('app-1', 'worker-1', 'worker', {
     type: 'token_usage_update',
     inputTokens: 5,
     outputTokens: 2,
@@ -285,14 +237,11 @@ test('post-terminal errors plus child, Mission, and token side effects still flo
     'append:tool_result',
     'flush:app-1:worker-1',
     'side:child',
-    'flush:app-1:worker-1',
-    'side:missionState',
     'usage:tokens',
   ]);
   assert.equal(harness.transcripts[0]?.isError, true);
   assert.equal(harness.transcripts[0]?.text, 'worker failed');
   assert.equal(harness.sideEffects[0]?.value.childSession?.status, 'failed');
-  assert.equal(harness.sideEffects[1]?.value.missionState, MissionState.Running);
   assert.equal(harness.usage[0]?.appSessionId, 'app-1');
   assert.equal(harness.usage[0]?.sourceProviderSessionId, 'worker-1');
 });
@@ -312,19 +261,6 @@ test('notification persistence failures do not escape the SDK callback', () => {
 
   assert.deepEqual(harness.trace, ['flush:app-1:child-1']);
   assert.deepEqual(harness.sideEffects, []);
-});
-
-test('primary notifications flush the stable app transcript after provider replacement', () => {
-  const harness = createHarness();
-
-  harness.eventFlow.applyNotification(
-    'app-1',
-    'replacement-provider-1',
-    'primary',
-    childNotification('worker-2'),
-  );
-
-  assert.deepEqual(harness.trace, ['flush:app-1:app-1', 'side:child']);
 });
 
 test('terminal gates are per app and source, and reopen only for the source that begins or the app that is forgotten', () => {

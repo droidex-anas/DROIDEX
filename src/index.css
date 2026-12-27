@@ -795,7 +795,6 @@
     .agent-cursor-press::before,
     .agent-cursor-press::after,
     .agent-cursor-outline {
-      transition: none;
       animation: none;
     }
   }
@@ -989,12 +988,6 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .toast-stack {
-      transition: none;
-    }
-  }
-
   /* One-shot entrance motion for newly appended chat rows. Keeping this in CSS
      avoids a Framer Motion component and animation state for every old row. */
   @keyframes feed-row-enter {
@@ -1150,15 +1143,10 @@
     .text-swap-enter,
     .prompt-enter,
     .cue-enter,
+    .droid-rise,
     .md-typing .md-shell::after,
     .md-typing .md-shell *::after {
       animation: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .droid-rise {
-      animation: none !important;
     }
   }
 
@@ -1699,11 +1687,6 @@
   @media (max-width: 639px), (hover: none) and (max-height: 500px) {
     .expand-rows {
       transition: opacity 240ms var(--ease-smooth-out);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .expand-rows {
-      transition: none;
     }
   }
 

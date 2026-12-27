@@ -5,7 +5,7 @@ DROIDEX's in-app session tools. On Droid, Claude Code, Devin and OpenCode,
 `droidex-sessions` carries them on one listener per session, beside the secret
 tools. Codex receives the same tools as deferred dynamic tools in the
 `droidex_sessions` namespace, with no local MCP listener. Unattended automation
-runs, missions and design sessions never get it, since none of them may call
+runs and design sessions never get it, since none of them may call
 its tools, and nothing in it runs until a tool is called.
 
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
@@ -61,8 +61,8 @@ chat it is still starting.
 
 ## What the session tools read
 
-Only an ordinary chat and Bot itself can call them. A mission or a design
-session is refused, and so is an agent Bot started.
+Only an ordinary chat and Bot itself can call them. A design session
+is refused, and so is an agent Bot started.
 
 Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
 `session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`

@@ -27,6 +27,7 @@ import process from 'node:process';
 import {
   CANVAS_RUNTIME_MANIFEST,
   README_LICENSES,
+  isNotice,
   verifyCanvasRuntime,
 } from './verifyCanvasRuntime.mjs';
 
@@ -130,24 +131,14 @@ function runtimeClosure() {
   return [...packages].map(([dir, name]) => ({ dir, name }));
 }
 
-/** A package's own files, excluding the dependencies nested inside it. */
-function packageFiles(dir) {
-  const files = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (entry.name !== 'node_modules') files.push(...packageFiles(join(dir, entry.name)));
-    } else if (entry.isFile()) files.push(join(dir, entry.name));
-  }
-  return files;
-}
-
-/** Everything under a staged tree, nested dependencies included. */
-function stagedFiles(dir) {
+/** Every file under `dir`; `skipNested` leaves out the dependencies inside a package. */
+function filesUnder(dir, { skipNested = false } = {}) {
   const files = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...stagedFiles(path));
-    else if (entry.isFile()) files.push(path);
+    if (entry.isDirectory()) {
+      if (!skipNested || entry.name !== 'node_modules') files.push(...filesUnder(path, { skipNested }));
+    } else if (entry.isFile()) files.push(path);
   }
   return files;
 }
@@ -159,11 +150,6 @@ function isSkipped(packagePath) {
     SKIPPED_SUFFIXES.some((suffix) => name.endsWith(suffix)) ||
     packagePath.split('/').slice(0, -1).some((part) => SKIPPED_DIRECTORIES.has(part))
   );
-}
-
-function isNotice(path) {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  return /^(?:LICEN[CS]E|NOTICE)(?:$|[.-])/i.test(name);
 }
 
 /** A sidecar file's path inside the staged runtime, with forward slashes. */
@@ -179,7 +165,7 @@ function copyFile(file, archDir) {
 
 function copyPackage({ dir, name }, archDir) {
   const prune = PRUNED[name];
-  for (const file of packageFiles(dir)) {
+  for (const file of filesUnder(dir, { skipNested: true })) {
     const packagePath = relative(dir, file).split(sep).join('/');
     if (isSkipped(packagePath) && !README_LICENSES.has(stagedPath(file))) continue;
     if (prune?.(packagePath)) continue;
@@ -228,7 +214,7 @@ function browserModuleFiles() {
   // Every manifest, not only those above a bundled file: a subpath such as
   // `react-remove-scroll-bar/constants` resolves through its own package.json.
   for (const [dir, files] of packages) {
-    for (const file of packageFiles(dir)) {
+    for (const file of filesUnder(dir, { skipNested: true })) {
       const packagePath = relative(dir, file).split(sep).join('/');
       const isManifest = basename(file) === 'package.json' && !isSkipped(packagePath);
       if (isManifest || isNotice(file) || README_LICENSES.has(stagedPath(file))) files.add(file);
@@ -311,7 +297,7 @@ async function stagePlatformBinary(arch, version, archDir) {
   const name = `@esbuild/${PLATFORM}-${arch}`;
   const installed = join(sidecarDir, 'node_modules', name);
   const source = existsSync(installed) ? installed : await fetchPlatformPackage(name, version);
-  for (const file of packageFiles(source)) {
+  for (const file of filesUnder(source, { skipNested: true })) {
     if (isSkipped(relative(source, file))) continue;
     const destination = join(archDir, 'node_modules', name, relative(source, file));
     mkdirSync(dirname(destination), { recursive: true });
@@ -334,7 +320,7 @@ async function stagePlatformBinary(arch, version, archDir) {
 function writeManifest(archDir, binaryPath) {
   const files = {};
   let bytes = 0;
-  for (const file of stagedFiles(archDir)) {
+  for (const file of filesUnder(archDir)) {
     const path = relative(archDir, file).split(sep).join('/');
     const size = statSync(file).size;
     bytes += size;
