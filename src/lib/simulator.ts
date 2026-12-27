@@ -129,7 +129,7 @@ export function leaveSimulatorOut(appSessionId: string): void {
 export function takeSimulatorLeftOut(appSessionId: string): boolean {
   const isLeftOut = leftOut.delete(appSessionId);
   if (isLeftOut) sharingChanged();
-  return isLeftOut || !simulatorApi();
+  return isLeftOut || isRemoteClient();
 }
 
 /** Whether the chat's pane is showing its simulator live. */
