@@ -3,13 +3,13 @@ import { isAbsolute } from 'node:path';
 import {
   catalogModel,
   type Autonomy,
+  type DroidProfile,
   type ModelInfo,
   type ProviderKind,
   type ProviderStatus,
   type SessionSummary,
 } from '@droidex/protocol';
-import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
-import { readFactoryDefaults } from '../history.js';
+import { enabledDroidProfiles } from '../droidProfiles.js';
 import { harnessNames } from '../providers/providerKind.js';
 import type { ChatStartInput } from './sessionStartTool.js';
 
@@ -35,6 +35,14 @@ export interface StarterDefaults {
   >;
 }
 
+type LoginModels = Pick<ProviderStatus, 'models' | 'defaultModelId'>;
+
+export interface ChatCatalogs {
+  catalog(): Promise<readonly ProviderStatus[]>;
+  /** What Droid lists for an Alt account, or a rejection saying why it cannot be read. */
+  altCatalog(profile: DroidProfile): Promise<LoginModels>;
+}
+
 async function chatFolder(starter: StarterDefaults, requested: ChatStartInput) {
   const cwd = requested.folder ?? starter.folder;
   if (
@@ -54,7 +62,7 @@ async function chatFolder(starter: StarterDefaults, requested: ChatStartInput) {
 export async function chatSettings(
   starter: StarterDefaults,
   requested: ChatStartInput,
-  catalog: () => Promise<readonly ProviderStatus[]>,
+  catalogs: ChatCatalogs,
 ) {
   const own = starter.harness;
   const provider = requested.harness ?? own?.provider;
@@ -63,19 +71,19 @@ export async function chatSettings(
   const profile = requested.profile ?? (sameHarness ? own.droidProfile : undefined);
   const droidProfile = profile ? resolveProfile(provider, profile) : undefined;
   const cwd = await chatFolder(starter, requested);
-  const status = (await catalog()).find((item) => item.provider === provider);
+  const status = (await catalogs.catalog()).find((item) => item.provider === provider);
   if (status?.readiness !== 'ready' && !(droidProfile && status?.readiness === 'unauthenticated'))
     throw new Error(`${harnessNames[provider]} is not installed or not signed in here.`);
-  // Alt accounts validate exact ids against their own catalog when Droid opens.
-  const inherited = sameHarness ? own.modelId : undefined;
-  let modelId = requested.model ?? inherited;
-  if (requested.model && !droidProfile)
-    modelId = resolveModelId(status, inherited, requested.model);
-  modelId ??= droidProfile
-    ? readFactoryDefaults(droidHome(droidProfile)).modelId
-    : status.defaultModelId;
-  const reasoningEffort = requested.effort ?? (sameHarness ? own.reasoningEffort : undefined);
-  if (requested.ultracode && !catalogModel(status.models, modelId)?.supportsUltracode)
+  const login = droidProfile ? await catalogs.altCatalog(droidProfile) : status;
+  // Another account of the same harness may not offer the starter's model. Its effort stays with it.
+  const inherits =
+    sameHarness && (own.droidProfile === droidProfile || !!catalogModel(login.models, own.modelId));
+  const inherited = inherits ? own.modelId : undefined;
+  const modelId = requested.model
+    ? resolveModelId(provider, login.models, inherited, requested.model)
+    : (inherited ?? login.defaultModelId);
+  const reasoningEffort = requested.effort ?? (inherits ? own.reasoningEffort : undefined);
+  if (requested.ultracode && !catalogModel(login.models, modelId)?.supportsUltracode)
     throw new Error(`${modelId ?? harnessNames[provider]} cannot run Ultracode here.`);
   // A chat started at a level of its own does not take on the starter's Ultracode.
   const inheritsUltracode = sameHarness && requested.effort === undefined;
@@ -95,14 +103,16 @@ export async function chatSettings(
 // A hosted model and the user's custom model can share a display name. Prefer
 // the caller's own binding rather than silently changing the account billed.
 function resolveModelId(
-  status: ProviderStatus,
+  provider: ProviderKind,
+  models: readonly ModelInfo[],
   inherited: string | undefined,
   modelId: string,
 ): string {
   const wanted = modelId.trim();
-  const { models, provider } = status;
   const named = models.filter((model) => modelAnswersTo(model, wanted));
   const match =
+    // Only the custom model itself is called by its custom id.
+    named.find((model) => model.isCustom && model.id === wanted) ??
     named.find((model) => model.id === inherited) ??
     catalogModel(models, wanted) ??
     (named.length === 1 ? named[0] : undefined);

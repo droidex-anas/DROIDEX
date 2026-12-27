@@ -102,6 +102,7 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
         devin: available,
         opencode: available,
       }),
+    limit: () => Promise.resolve({ overLimit: false }),
     harness: () =>
       Promise.resolve({
         available: true,
