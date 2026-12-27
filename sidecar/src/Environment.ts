@@ -3,7 +3,13 @@ import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { EnvironmentReport, InstallChannel, PackageManagers } from '@droidex/protocol';
+import {
+  HARNESSES,
+  type EnvironmentReport,
+  type InstallChannel,
+  type PackageManagers,
+  type HarnessDefinition,
+} from '@droidex/protocol';
 import { childEnv } from './childEnv.js';
 
 const DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS = '.COM;.EXE;.BAT;.CMD';
@@ -49,13 +55,28 @@ export function resolveCliExecutable(
   return standard.find(check) ?? findPath() ?? options.after?.find(check);
 }
 
+/** Where a harness's CLI is, for one its definition describes in full. */
+export function resolveHarnessCli({
+  command,
+  pathEnv,
+  homeBins,
+}: HarnessDefinition['cli']): string | undefined {
+  return resolveCliExecutable(command, pathEnv, {
+    pathFirst: true,
+    requireFile: true,
+    afterLocalBin: homeBins.map((folder) => join(homedir(), folder, command)),
+  });
+}
+
 // Synchronous, runtime-facing resolver. Returns the literal `droid` (resolved
 // via PATH at spawn time) when no known location holds an executable.
 export function resolveDroidPath(): string {
+  // Read here, not at the top level, so the history worker's bundle drops the definitions.
+  const { command, pathEnv, homeBins } = HARNESSES.droid.cli;
   return (
-    resolveCliExecutable('droid', 'DROID_PATH', {
-      before: [join(homedir(), '.factory', 'bin', 'droid')],
-    }) ?? 'droid'
+    resolveCliExecutable(command, pathEnv, {
+      before: homeBins.map((folder) => join(homedir(), folder, command)),
+    }) ?? command
   );
 }
 

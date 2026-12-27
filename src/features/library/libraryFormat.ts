@@ -10,7 +10,6 @@ import {
 import type {
   ArtifactKind,
   ArtifactRecord,
-  LibraryHarnessKey,
   MemoryImportCategory,
   MemoryScope,
 } from '@droidex/protocol';
@@ -52,34 +51,6 @@ export const MEMORY_SCOPE_META: Record<MemoryScope, { label: string; description
     description: 'Personal context about you — gated unless needed.',
   },
 };
-
-export const HARNESS_SWITCH_INFO: {
-  key: LibraryHarnessKey;
-  label: string;
-  description: string;
-}[] = [
-  {
-    key: 'claude',
-    label: 'Claude Code',
-    description:
-      'Disables Claude auto-memory in DROIDEX chats (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1).',
-  },
-  {
-    key: 'codex',
-    label: 'Codex',
-    description: 'Turns off Codex built-in thread memory in DROIDEX chats.',
-  },
-  {
-    key: 'droid',
-    label: 'Droid',
-    description: 'Routes new notes and facts through DROIDEX Library tools.',
-  },
-  {
-    key: 'opencode',
-    label: 'OpenCode',
-    description: 'Keeps OpenCode sessions aligned with DROIDEX Library.',
-  },
-];
 
 export const IMPORT_CATEGORY_LABELS: Record<MemoryImportCategory, string> = {
   'claude-memory': 'Claude memory',

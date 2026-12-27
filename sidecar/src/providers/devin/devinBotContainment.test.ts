@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { requireInertCheckout } from './devinBotContainment.js';
+import { requireInertDevinCheckout } from './devinBotContainment.js';
 
 test('Bot opens Devin only in a checkout that sets nothing up to run by itself', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'droidex-bot-devin-'));
@@ -14,14 +14,14 @@ test('Bot opens Devin only in a checkout that sets nothing up to run by itself',
   const opensWith = async (file: string, content: string) => {
     await mkdir(dirname(join(dir, file)), { recursive: true });
     await writeFile(join(dir, file), content);
-    const opened = await requireInertCheckout(dir).then(
+    const opened = await requireInertDevinCheckout(dir).then(
       () => true,
       () => false,
     );
     await rm(join(dir, file));
     return opened;
   };
-  await requireInertCheckout(dir);
+  await requireInertDevinCheckout(dir);
   assert.equal(await opensWith('.claude/settings.json', '{"permissions":{"allow":[]}}'), true);
   assert.equal(await opensWith('.claude/settings.json', '{"h\\u006foks":{}}'), false);
   assert.equal(await opensWith('.devin/config.json', '{} // a comment'), false);

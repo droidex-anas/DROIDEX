@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CirclePause, Globe } from '@droidex/icons';
-import type { BotSnapshot } from '@droidex/protocol';
+import { BOT_HOME_HARNESSES, type BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
 import { SPRING, TRANSITION } from '../../../lib/motion';
 import { resetsWhen } from '../../../lib/usageLimit';
@@ -9,7 +9,6 @@ import { Button } from '../../ui/Button';
 import { Popover } from '../../ui/Popover';
 import { accountName, shareReached, signedIn } from '../accounts';
 import { nameOf } from '../botView';
-import { HOME_AGENTS } from '../kit/botAgents';
 import { attempt } from './act';
 import { setPanel } from './botUi';
 import { handBackPage } from './pageControl';
@@ -17,7 +16,8 @@ import { ShareControl } from './DelegationSettings';
 
 /** No agent it can run on is signed in. */
 const isAlone = ({ customize }: BotSnapshot) =>
-  customize.length > 0 && !HOME_AGENTS.some((agent) => signedIn(customize, agent).length > 0);
+  customize.length > 0 &&
+  !BOT_HOME_HARNESSES.some((agent) => signedIn(customize, agent).length > 0);
 
 /** Whether something keeps the bot from its work. */
 export const isHeld = (snapshot: BotSnapshot) =>

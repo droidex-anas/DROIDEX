@@ -1,5 +1,15 @@
 import type { HarnessModels, SideChatDefaultPlacement } from '../hooks/persistedUiPreferences';
-import type { ProviderKind, ReasoningEffort, SessionSummary } from '@droidex/protocol';
+import type {
+  ModelInfo,
+  ProviderKind,
+  ProviderStatus,
+  ReasoningEffort,
+  SessionSummary,
+} from '@droidex/protocol';
+import {
+  providerModelCatalog,
+  providerModelSelection,
+} from '../features/providers/providerIdentity';
 import { isChatHidden, type ChatMetadataMap } from './chatMetadata';
 
 // The side chat of a session: a short conversation branched from it that never
@@ -72,6 +82,12 @@ export function settleSideChatStart(
   return panels;
 }
 
+interface SideChatModels {
+  harnessModels: HarnessModels;
+  models: ModelInfo[];
+  providerStatuses: ProviderStatus[];
+}
+
 // What a new side chat runs on. A model picked for it wins; otherwise the
 // source's own harness keeps the source's model, and another harness starts on
 // the model its new chats start on. Ultracode is no part of a pick, so it always
@@ -79,16 +95,18 @@ export function settleSideChatStart(
 export function sideChatSettings(
   source: SessionSummary,
   harness: SideChatHarness | undefined,
-  harnessModels: HarnessModels,
+  { harnessModels, models, providerStatuses }: SideChatModels,
 ): SideChatHarness {
   const provider = harness?.provider ?? source.provider;
+  const saved = harnessModels[provider];
+  const catalog = providerModelCatalog(provider, models, providerStatuses);
   const start =
     provider === source.provider
       ? source
       : {
-          modelId: harnessModels[provider].modelId,
-          reasoningEffort: harnessModels[provider].reasoning,
-          ultracode: harnessModels[provider].ultracode,
+          modelId: providerModelSelection(provider, saved.modelId, catalog, providerStatuses),
+          reasoningEffort: saved.reasoning,
+          ultracode: saved.ultracode,
         };
   const { modelId, reasoningEffort } = harness?.modelId ? harness : start;
   return {

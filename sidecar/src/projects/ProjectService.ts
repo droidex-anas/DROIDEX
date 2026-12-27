@@ -41,6 +41,7 @@ import type {
   WakeRequest,
   WorkerRequest,
 } from './types.js';
+import { harnessNames } from '../providers/harnessNames.js';
 
 /** How the first wake of a lead chat that takes over starts, which the chat reads as that (projectTranscript.tsx). */
 export const NEW_LEAD = "You are the Project's lead now";
@@ -98,14 +99,6 @@ interface WorkerLaunch {
   moved?: boolean;
   checkCurrent: () => void;
 }
-
-export const projectHarnessNames: Record<ProviderKind, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  droid: 'Droid',
-  opencode: 'OpenCode',
-  devin: 'Devin',
-};
 
 interface WorkerEdit {
   worker: ProjectWorker;
@@ -1525,7 +1518,7 @@ export class ProjectService {
       if (report) {
         const questionId = worker.pendingQuestion?.requestId;
         if (terminal && questionId) next.inbox = record.inbox.filter(({ id }) => id !== questionId);
-        const wake = `${edit.taskId} (${worker.id}, ${worker.label}, ${projectHarnessNames[worker.harness]}) reported ${edit.status}: ${report}`;
+        const wake = `${edit.taskId} (${worker.id}, ${worker.label}, ${harnessNames[worker.harness]}) reported ${edit.status}: ${report}`;
         next.inbox = this.appendWake(next, this.leadWake('report', wake));
         worker.lastReport = report
           .trim()
@@ -1692,7 +1685,7 @@ export class ProjectService {
       };
       delete rescued.rescue;
       const next = { ...record, tasks: record.tasks.map((t) => (t === task ? rescued : t)) };
-      const wake = `${taskId}: the rescue agent (${projectHarnessNames[rescuer.harness]}) rewrote ${worker.id}'s HANDOFF.md from its transcript. ${message}`;
+      const wake = `${taskId}: the rescue agent (${harnessNames[rescuer.harness]}) rewrote ${worker.id}'s HANDOFF.md from its transcript. ${message}`;
       next.inbox = this.appendWake(next, this.leadWake('report', wake));
       await this.writeLeadAfter(await this.saveHandoff(next, worker, edit));
       return rescue;
@@ -2432,7 +2425,7 @@ function checkPlanEdits(
     const state = task.state;
     if (old && next.harness !== old.harness && task.id !== moving)
       throw new Error(
-        `${task.id} has run on ${projectHarnessNames[old.harness]}. Changing its harness needs the user's tap: use move_task.`,
+        `${task.id} has run on ${harnessNames[old.harness]}. Changing its harness needs the user's tap: use move_task.`,
       );
     if (old && state === 'done' && next.doneWhen !== old.doneWhen)
       throw new Error(`${task.id} is done; its done-when stays as it was.`);

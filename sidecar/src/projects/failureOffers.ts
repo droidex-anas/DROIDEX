@@ -1,13 +1,10 @@
 import type { ProjectPlan, ProviderKind } from '@droidex/protocol';
 
-import {
-  MAX_WAKE_MINUTES,
-  projectHarnessNames as names,
-  reviewConflict,
-} from './ProjectService.js';
+import { MAX_WAKE_MINUTES, reviewConflict } from './ProjectService.js';
 import { localTime } from './projectTools.js';
 import type { rankHarnesses } from './routing.js';
 import type { FailureChoice, ProjectTask } from './types.js';
+import { harnessNames as names } from '../providers/harnessNames.js';
 
 type Ranked = ReturnType<typeof rankHarnesses>['options'][number];
 

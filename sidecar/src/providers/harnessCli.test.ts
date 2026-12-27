@@ -4,50 +4,43 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ServerEvent } from '@droidex/protocol';
-import { buildHarnessInstallCommand, HarnessCliInstaller, locateInstall } from './harnessCli.js';
+import { buildInstallCommand } from '../CliInstaller.js';
+import { HarnessCliInstaller, locateInstall } from './harnessCli.js';
 
 test('each harness installs through its documented installers', () => {
-  const script = buildHarnessInstallCommand('claude', 'script');
+  const script = buildInstallCommand('claude', 'script');
   assert.equal(script.command, 'sh');
   // A failed download must stop before the installer runs.
   assert.match(
     script.args[1] ?? '',
     /curl -fsSL https:\/\/claude\.ai\/install\.sh[^&]*&&[^&]*bash/,
   );
-  assert.deepEqual(buildHarnessInstallCommand('claude', 'brew').args, [
+  assert.deepEqual(buildInstallCommand('claude', 'brew').args, [
     'install',
     '--cask',
     'claude-code',
   ]);
-  assert.deepEqual(buildHarnessInstallCommand('codex', 'npm').args, [
-    'install',
-    '-g',
-    '@openai/codex',
-  ]);
-  assert.throws(() => buildHarnessInstallCommand('codex', 'script'), /no script installer/);
-  const devin = buildHarnessInstallCommand('devin', 'script');
+  assert.deepEqual(buildInstallCommand('codex', 'npm').args, ['install', '-g', '@openai/codex']);
+  assert.throws(() => buildInstallCommand('codex', 'script'), /no script installer/);
+  const devin = buildInstallCommand('devin', 'script');
   assert.equal(devin.command, 'sh');
   assert.match(
     devin.args[1] ?? '',
     /curl -fsSL https:\/\/cli\.devin\.ai\/install\.sh -o "\$f" && bash "\$f"/,
   );
-  assert.deepEqual(buildHarnessInstallCommand('devin', 'brew'), {
+  assert.deepEqual(buildInstallCommand('devin', 'brew'), {
     command: 'brew',
     args: ['install', '--cask', 'devin-cli'],
   });
-  assert.throws(() => buildHarnessInstallCommand('devin', 'npm'), /no npm installer/);
-  const opencode = buildHarnessInstallCommand('opencode', 'script');
+  assert.throws(() => buildInstallCommand('devin', 'npm'), /no npm installer/);
+  const opencode = buildInstallCommand('opencode', 'script');
   assert.equal(opencode.command, 'sh');
   assert.match(
     opencode.args[1] ?? '',
     /curl -fsSL https:\/\/opencode\.ai\/v2\/install -o "\$f" && bash "\$f"/,
   );
-  assert.deepEqual(buildHarnessInstallCommand('opencode', 'npm').args, [
-    'install',
-    '-g',
-    '@opencode/cli',
-  ]);
-  assert.deepEqual(buildHarnessInstallCommand('opencode', 'brew').args, [
+  assert.deepEqual(buildInstallCommand('opencode', 'npm').args, ['install', '-g', '@opencode/cli']);
+  assert.deepEqual(buildInstallCommand('opencode', 'brew').args, [
     'install',
     'anomalyco/tap/opencode-v2',
   ]);
@@ -55,6 +48,7 @@ test('each harness installs through its documented installers', () => {
 
 test('locateInstall picks the updater that owns the resolved binary', () => {
   const cask = locateInstall(
+    'codex',
     '/opt/homebrew/bin/codex',
     '/opt/homebrew/Caskroom/codex/0.156.1/bin/codex',
   );
@@ -65,6 +59,7 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   });
 
   const formula = locateInstall(
+    'claude',
     '/usr/local/bin/claude',
     '/usr/local/Cellar/claude-code/2.1.0/bin/claude',
   );
@@ -74,6 +69,7 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   });
 
   const npm = locateInstall(
+    'claude',
     '/Users/me/.nvm/versions/node/v22.0.0/bin/claude',
     '/Users/me/.nvm/versions/node/v22.0.0/lib/node_modules/@anthropic-ai/claude-code/cli.js',
   );
@@ -82,6 +78,7 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   assert.ok(npm.update?.env?.PATH?.startsWith('/Users/me/.nvm/versions/node/v22.0.0/bin'));
 
   const native = locateInstall(
+    'claude',
     '/Users/me/.local/bin/claude',
     '/Users/me/.local/share/claude/versions/2.1.280',
   );
@@ -89,6 +86,7 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   assert.deepEqual(native.update, { command: '/Users/me/.local/bin/claude', args: ['update'] });
 
   const opencodeNative = locateInstall(
+    'opencode',
     '/Users/me/.opencode/bin/opencode',
     '/Users/me/.opencode/bin/opencode',
   );
@@ -99,6 +97,7 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   });
 
   const bundled = locateInstall(
+    'codex',
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
   );

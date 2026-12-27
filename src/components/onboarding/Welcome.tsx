@@ -2,6 +2,7 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/provid
 import { BrandMark } from '../BrandMark';
 import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
 import { AGENTS } from './agents';
 import { SetupTitle } from './SetupTitle';
 
@@ -48,15 +49,13 @@ export function Welcome({
         style={{ animationDelay: '240ms' }}
       >
         <span className="whitespace-nowrap text-quiet">Works with</span>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
+        <div className="flex items-center gap-4 text-muted">
           {AGENTS.map((agent) => (
-            <span
-              key={agent}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
-            >
-              <ModelIcon provider={PROVIDER_MARKS[agent]} size={14} />
-              {PROVIDER_LABELS[agent]}
-            </span>
+            <Tooltip key={agent} label={PROVIDER_LABELS[agent]}>
+              <span role="img" aria-label={PROVIDER_LABELS[agent]} className="flex shrink-0">
+                <ModelIcon provider={PROVIDER_MARKS[agent]} size={20} />
+              </span>
+            </Tooltip>
           ))}
         </div>
       </div>

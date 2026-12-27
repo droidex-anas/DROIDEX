@@ -1,4 +1,4 @@
-import type { NativeImportProvider } from './environment.js';
+import { NATIVE_IMPORT_PROVIDERS, type NativeImportProvider } from './harnessLists.js';
 
 export interface ParsedNativeSessionLookup {
   nativeSessionId: string;
@@ -247,7 +247,7 @@ const PROVIDER_RESUME_EXTRACTORS: Record<
 };
 
 function isNativeImportProvider(exe: string): exe is NativeImportProvider {
-  return exe === 'claude' || exe === 'codex' || exe === 'droid' || exe === 'opencode';
+  return NATIVE_IMPORT_PROVIDERS.some((provider) => provider === exe);
 }
 
 function extractProviderResumeId(

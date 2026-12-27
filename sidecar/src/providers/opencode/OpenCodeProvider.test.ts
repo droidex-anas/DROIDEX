@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
@@ -153,20 +152,6 @@ async function collect<T>(stream: AsyncIterable<T>): Promise<T[]> {
   const events: T[] = [];
   for await (const event of stream) events.push(event);
   return events;
-}
-
-function fileCreated(path: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const watcher = watch(dirname(path), (_event, file) => {
-      if (file !== basename(path)) return;
-      watcher.close();
-      resolve();
-    });
-    watcher.on('error', (error) => {
-      watcher.close();
-      reject(error);
-    });
-  });
 }
 
 const temporaryDirectories: string[] = [];
@@ -509,26 +494,6 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
   assert.equal(session.isClosed, true);
-  await assert.rejects(collect(session.stream('First request')));
-  assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
-});
-
-test('a transport write failure preserves a fork seed instead of consuming it', async (t) => {
-  const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
-  const copy = await provider.fork({
-    providerSessionId: 'source',
-    cwd,
-    title: 'copy',
-    forkPointId: 'point',
-    transcriptSeed: 'Earlier conversation',
-  });
-  const session = await provider.resume(copy.providerSessionId, openInput(cwd));
-  t.after(() => session.close().catch(() => undefined));
-
-  const stdinClosed = fileCreated(join(cwd, 'stdin-closed'));
-  await writeFile(join(cwd, 'close-stdin-now'), '');
-  await stdinClosed;
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
 });

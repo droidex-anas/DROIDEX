@@ -5,7 +5,12 @@ import {
 } from 'node:child_process';
 import { childEnv } from './childEnv.js';
 import { windowsCmdInvocation } from './windowsCmd.js';
-import type { InstallChannel } from '@droidex/protocol';
+import {
+  HARNESSES,
+  harnessDefinition,
+  type InstallChannel,
+  type ProviderKind,
+} from '@droidex/protocol';
 
 type StreamingSpawn = (
   command: string,
@@ -20,24 +25,20 @@ export interface ShellCommand {
   windowsVerbatimArguments?: boolean;
 }
 
-export function buildInstallCommand(channel: InstallChannel): ShellCommand {
-  switch (channel) {
-    case 'script':
-      // Download to a temp file first so a failed curl aborts before `sh`
-      // runs; a piped `curl | sh` would swallow download errors and could
-      // report a successful install with nothing installed.
-      return {
-        command: 'sh',
-        args: [
-          '-c',
-          'f="$(mktemp)" && curl -fsSL https://app.factory.ai/cli -o "$f" && sh "$f"; r=$?; rm -f "$f"; exit $r',
-        ],
-      };
-    case 'brew':
-      return { command: 'brew', args: ['install', '--cask', 'droid'] };
-    case 'npm':
-      return { command: 'npm', args: ['install', '-g', '@factory/cli'] };
+/** One of a harness's documented installers, ready to run. */
+export function buildInstallCommand(provider: ProviderKind, channel: InstallChannel): ShellCommand {
+  const { installers } = harnessDefinition(provider).cli;
+  const installer = installers.find((entry) => entry.channel === channel);
+  if (!installer) throw new Error(`${provider} has no ${channel} installer.`);
+  if (installer.channel === 'script') {
+    // Download to a temp file first so a failed curl aborts before the shell
+    // runs; a piped `curl | sh` would swallow download errors and could
+    // report a successful install with nothing installed.
+    const script = `f="$(mktemp)" && curl -fsSL ${installer.url} -o "$f" && ${installer.shell} "$f"; r=$?; rm -f "$f"; exit $r`;
+    return { command: 'sh', args: ['-c', script] };
   }
+  const [command, ...args] = installer.command.split(' ');
+  return { command, args };
 }
 
 // `droid update` self-detects the install method. When the CLI is missing we
@@ -47,8 +48,8 @@ export function buildUpdateCommand(
   droidPath: string,
   cliPresent: boolean,
 ): ShellCommand {
-  if (cliPresent) return { command: droidPath, args: ['update'] };
-  return buildInstallCommand(channel ?? 'script');
+  if (cliPresent) return { command: droidPath, args: [...HARNESSES.droid.cli.updateArgs] };
+  return buildInstallCommand('droid', channel ?? 'script');
 }
 
 export interface ProgressLine {
