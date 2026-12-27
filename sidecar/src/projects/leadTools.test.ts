@@ -467,7 +467,7 @@ test('a PR wake can refresh at five; timed wakes enforce both bounds and reset o
   await call('set_wake', { ...wake, in_minutes: 5 });
   await call('set_wake', { ...wake, in_minutes: 1440 });
   const resetAt = Date.now() + 600_000;
-  port.harness = async () => ({ available: false, overLimit: true, resetAt });
+  port.limit = async () => ({ overLimit: true, resetAt });
   await call('set_wake', { kind: 'limit-reset', harness: 'claude', note: 'check' });
   const reset = service.leadRecord(id).wakes.at(-1);
   assert.ok(reset?.kind === 'time');
@@ -545,7 +545,7 @@ test('ordinary wakes must still be future at commit, unlike an imminent reset', 
   assert.deepEqual((await open()).leadRecord(id).wakes, []);
 
   const at = now + 1;
-  port.harness = async () => ({ available: false, overLimit: true, resetAt: at - 60_000 });
+  port.limit = async () => ({ overLimit: true, resetAt: at - 60_000 });
   advanceWhileStaging(2);
   await call('set_wake', { kind: 'limit-reset', harness: 'codex', note: 'CI' });
   const [wake] = (await open()).leadRecord(id).wakes;
@@ -716,8 +716,7 @@ test('limit-reset wakes use the selected Droid login and reject misplaced or dis
   await call('set_wake', watch, /profile:/);
   const main = Date.now() + 600_000;
   const alt = main + 600_000;
-  port.harness = async (_, profile) => ({
-    available: false,
+  port.limit = async (_, profile) => ({
     overLimit: true,
     resetAt: profile === 'alt' ? alt : main,
   });
@@ -736,7 +735,7 @@ test('a reset wake can be imminent but not elapsed or beyond 24 hours', async (t
   const { port, call, service, id } = await project(t);
   const input = { kind: 'limit-reset', harness: 'claude', note: 'CI' };
   let resetAt = Date.now() + 120_000;
-  port.harness = async () => ({ available: false, overLimit: true, resetAt });
+  port.limit = async () => ({ overLimit: true, resetAt });
   await call('set_wake', input);
   const wake = service.leadRecord(id).wakes[0];
   assert.ok(wake.kind === 'time');

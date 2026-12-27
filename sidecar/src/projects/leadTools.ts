@@ -80,6 +80,11 @@ interface Assignment {
 
 type Answer = { option: string } | { text: string };
 
+interface HarnessLimit {
+  resetAt?: number;
+  overLimit: boolean;
+}
+
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
   prWatch?: PrWatchPort;
@@ -90,17 +95,16 @@ export interface LeadToolPort {
   userMessages(): readonly { id: string; text: string }[];
   limits: HarnessLimits['read'];
   availability(): Promise<Parameters<typeof routeTask>[0]['availability']>;
+  limit(provider: ProviderKind, profile?: DroidProfile): Promise<HarnessLimit>;
   harness(
     provider: ProviderKind,
     profile?: DroidProfile,
   ): Promise<
-    {
-      resetAt?: number;
-      overLimit: boolean;
-    } & (
-      | { available: false; reason?: string }
-      | { available: true; models: readonly ModelInfo[]; defaultModel: string }
-    )
+    HarnessLimit &
+      (
+        | { available: false; reason?: string }
+        | { available: true; models: readonly ModelInfo[]; defaultModel: string }
+      )
   >;
   worker(workerId: string, appSessionId?: string): Worker | undefined;
   workerChanges(worktree: string): Promise<WorktreeChanges | undefined>;
@@ -549,7 +553,7 @@ export function leadTools(
         );
       const profile = launchProfile(harness, input.profile);
       const name = profile ? `Droid ${droidProfileLabel(profile)}` : names[harness];
-      const { resetAt } = await port.harness(harness, profile);
+      const { resetAt } = await port.limit(harness, profile);
       current();
       if (resetAt === undefined)
         throw new Error(`${name} reports no reset time. Set a time wake instead.`);

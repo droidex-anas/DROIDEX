@@ -1518,6 +1518,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       limits: (provider) => this.manager.harnessLimits.read(provider),
       availability: () => this.availability(),
       harness: (provider, profile) => this.harness(provider, profile),
+      limit: (provider, profile) => this.limit(provider, profile),
       worker: (workerId, appSessionId) => this.worker(projectId, workerId, appSessionId),
       workerChanges: readWorktreeChanges,
       startWorker: (input, bind) => this.startWorker(projectId, input, bind, isCurrent),
@@ -1550,7 +1551,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
-  private async availability(cheapest = false) {
+  private async availability(cheapest = false, profiles = enabledDroidProfiles()) {
     const catalog = await this.sessions.catalog();
     function availabilityFor(provider: ProviderKind) {
       const status = catalog.find((entry) => entry.provider === provider);
@@ -1564,7 +1565,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (hasDroidLogin(droidHome())) renewableLogins.add('main');
     const droid = availabilityFor('droid');
     await Promise.all(
-      (droid.readiness === 'ready' ? enabledDroidProfiles() : []).map(async (profile) => {
+      (droid.readiness === 'ready' ? profiles : []).map(async (profile) => {
         try {
           if (hasDroidLogin(droidHome(profile))) renewableLogins.add(profile);
           const alt = await this.manager.readAltCatalog(profile);
@@ -1584,15 +1585,19 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
-  private async harness(provider: ProviderKind, profile?: DroidProfile) {
-    const [catalog, { harnesses }] = await Promise.all([
-      this.sessions.catalog(),
-      this.manager.harnessLimits.read(provider),
-    ]);
-    const status = catalog.find((entry) => entry.provider === provider);
+  private async limit(provider: ProviderKind, profile?: DroidProfile) {
+    const { harnesses } = await this.manager.harnessLimits.read(provider);
     const login = provider === 'droid' ? (profile ?? 'main') : null;
     const row = harnesses.find((entry) => entry.profile === login);
-    const limit = { overLimit: row?.state === 'over', resetAt: row && limitReset(row) };
+    return { overLimit: row?.state === 'over', resetAt: row && limitReset(row) };
+  }
+
+  private async harness(provider: ProviderKind, profile?: DroidProfile) {
+    const [catalog, limit] = await Promise.all([
+      this.sessions.catalog(),
+      this.limit(provider, profile),
+    ]);
+    const status = catalog.find((entry) => entry.provider === provider);
     // A CLI login can renew an expired token on launch even when usage is unreadable.
     if (status?.readiness !== 'ready' || (profile && !enabledDroidProfiles().includes(profile)))
       return { available: false as const, ...limit };
@@ -2195,12 +2200,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       );
       return;
     }
+    // The lead has no Droid profile of its own, so only main logins can take it.
     const [{ harnesses }, availability] = await Promise.all([
       this.manager.harnessLimits.read(),
-      this.availability(),
+      this.availability(false, []),
     ]);
     if (!held()) return;
-    // The lead has no Droid profile of its own, so only main logins can take it.
     const leads = rankHarnesses({ limits: harnesses, availability })
       .options.filter(({ profile }) => !profile || profile === 'main')
       .map(({ harness, model, reason }) => ({
