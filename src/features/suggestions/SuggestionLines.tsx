@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import type { SuggestedTask } from '@droidex/protocol';
 import { Undo, X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
@@ -46,15 +46,7 @@ export function SuggestionLines({ cwd }: { cwd: string | null }) {
       <ul aria-label="Suggested" className="[container-type:inline-size]" {...still}>
         {cwd &&
           tasks.map((task) => (
-            <TaskLine
-              key={task.key}
-              cwd={cwd}
-              task={task}
-              icon={<SuggestionMark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
-              why={whyOpen(task)}
-              isStuck={isStuck(task)}
-              onPick={pick(taskPrompt(task))}
-            />
+            <TaskLine key={task.key} cwd={cwd} task={task} onPick={pick(taskPrompt(task))} />
           ))}
         {prompts.slice(0, LINES - tasks.length).map((prompt) => (
           <li key={prompt} className="group animate-fade-in">
@@ -87,25 +79,18 @@ const SHOWN_IN_USE =
   'opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100';
 
 /** One suggested task, and the way to hide it. */
-export function TaskLine({
+function TaskLine({
   cwd,
   task,
-  icon,
-  why,
-  isStuck = false,
-  isStacked = false,
   onPick,
 }: {
   cwd: string;
   /** Another object under the same key is the task suggested anew. */
-  task: Pick<SuggestedTask, 'key' | 'title'>;
-  icon?: ReactNode;
-  why: string;
-  isStuck?: boolean;
-  /** In a narrow list, so the reason goes below the title. */
-  isStacked?: boolean;
+  task: SuggestedTask;
   onPick: (event: MouseEvent) => void;
 }) {
+  const why = whyOpen(task);
+  const stuck = isStuck(task);
   // A hidden line keeps its place, so the next one never slides under the pointer.
   // It holds for this list only: one that brings the task back shows it again.
   const [hidden, setHidden] = useState<typeof task | null>(null);
@@ -125,7 +110,7 @@ export function TaskLine({
     return (
       <li className="relative">
         <Row
-          icon={icon && null}
+          icon={null}
           label={<span className="text-muted">Won’t be suggested again</span>}
           role="status"
         />
@@ -146,32 +131,19 @@ export function TaskLine({
   return (
     <li className="group relative animate-fade-in">
       <Row
-        icon={icon}
+        icon={<SuggestionMark tone={stuck ? 'bg-warning' : 'bg-link'} />}
         autoFocus={takesFocus}
         // A narrow list has no room for the reason beside the title.
         title={`${task.title}. ${why}`}
-        label={
-          isStacked ? (
-            <>
-              <span className="block truncate">
-                <LineText>{task.title}</LineText>
-              </span>
-              <span className="block truncate text-caption text-muted">{why}</span>
-            </>
-          ) : (
-            <LineText>{task.title}</LineText>
-          )
-        }
+        label={<LineText>{task.title}</LineText>}
         // The title keeps its room before the note does.
-        labelClassName={isStacked ? 'py-1.5' : 'grow-0 basis-auto'}
+        labelClassName="grow-0 basis-auto"
         trailing={
-          !isStacked && (
-            <span
-              className={`min-w-0 flex-1 truncate text-right text-caption ${isStuck ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
-            >
-              {why}
-            </span>
-          )
+          <span
+            className={`min-w-0 flex-1 truncate text-right text-caption ${stuck ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
+          >
+            {why}
+          </span>
         }
         // The cross at the end stands clear of both.
         className="pr-9 group-hover:before:bg-raised-hover"
