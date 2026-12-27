@@ -685,8 +685,8 @@ export const HARNESSES = {
       command: 'agy login',
       account: 'your Google account',
       reportsAccount: false,
-      // It can also be ready on a Gemini API key.
-      readyAccount: null,
+      // Without either, it opens no session.
+      readyAccount: 'Google account or API key',
     },
     usage: { url: 'https://antigravity.google/docs/plans/', planLimits: false },
     models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
