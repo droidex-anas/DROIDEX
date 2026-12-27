@@ -1,6 +1,6 @@
 # Suggestions
 
-In beta. DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. It does both for [Bot](#bot) too. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
+In beta. DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. For [Bot](#bot) it does the first, and finds work of another kind. A suggestion only fills the composer, except in Bot's chat, where a press sends it. Nothing is sent until the user does that, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
 
 The user's choices live in Settings > Suggestions and are kept by the sidecar in `suggestions.json` in the user data folder, because turning one off stops its work and not only its display. A file that cannot be read turns suggestions off.
 
@@ -85,27 +85,48 @@ Made-up habits are stronger than real ones, so expect less in use. Lines cost ab
 
 Bot's chat and its panel use the same service, with the same model, limits and records.
 
-### The next message to Bot
+### Replies to Bot
 
-Guesses in Bot's chat have a switch of their own, `botPredictions`, off until the user turns it on. The model is the one picked for predictions, and Automatic goes by the harness that runs Bot. The composer works as in any chat, and the window knows Bot's chat by Home's active session.
+Over the field in Bot's chat stand up to three answers to what Bot said last, and a press sends one. Guesses there have a switch of their own, `botPredictions`, on until the user turns it off. The model is the one picked for predictions, and Automatic goes by the harness that runs Bot. One question brings all the answers, of at most 48 characters each, best first. `suggestions.prediction` has the first as `prediction` and the rest as `others`. The window knows Bot's chat by Home's active session.
+
+Without a guess, the field offers what fits how things stand, such as "How's it going?" while a job runs, and nothing when Bot asked something. An urgent task joins the answers, and the two best stand there when there is nothing else to say (`src/components/bots/chat/suggestions.ts`).
 
 What differs is where a guess comes from. Bot moves between sessions, and a transcript of one also holds what DROIDEX told it. So `sidecar/src/bot/homeSuggestions.ts` reads the conversation Bot keeps, with only what the user and Bot wrote, and adds a line for each of its latest eight jobs that is open or was finished within a day: the title, where it stands, and the question it waits on or the last thing that happened. The question runs outside any repository.
 
 - A guess is about what Bot said last. That includes what it writes by itself, such as that a job is done, since a question may come with it.
 - It is asked for once Bot is at rest. Bot often works again without a word, and such a turn neither drops the guess nor asks for another.
-- It goes for good when the user dismisses it, sends something or restarts Bot, and when Bot moves to another session or one of its turns fails.
+- It goes for good when the user sends something or restarts Bot, and when Bot moves to another session or one of its turns fails.
 - There is none when the words sent along may be about a skipped repository: one of an open job, or of a job that changed since a day before the oldest message sent. What Bot says of a chat of the user's that it follows there cannot be told apart.
 - What is typed to Bot teaches no habits, but the user's habits go along.
 
-`predictionPrompt.ts` has the wording for Bot beside the rest: the same instruction, and `WORK_RULE` for the jobs. On the made-up conversations of 26 December 2026, Claude Haiku named the next step in 16 of 16 and stayed quiet in 14 of 14, at 1,634 tokens and 2.3 seconds a guess; MiniMax M3 on Droid got 7 of 8 and 7 of 7. `npm run suggestions:replay -- --bot claude` sends the made-up conversations of `replay/botReplies.ts` to a model, prints each guess and counts how often it named the next step and how often it stayed quiet. `--model` picks one, which Droid and OpenCode need, and `--times` asks all of them more than once. It uses the account that harness is signed in to. When Bot's guesses go wrong in use, add a made-up case like it, then keep the wording that does best on all of them.
+`predictionPrompt.ts` has the wording for Bot beside the rest: `REPLIES_INSTRUCTIONS` for two or three answers that differ, and `WORK_RULE` for the jobs. On the made-up conversations of 27 December 2026, Claude Haiku named the next step in 8 of 8 and stayed quiet in 7 of 7, at 1,571 tokens and 2.9 seconds a guess. `npm run suggestions:replay -- --bot claude` sends the made-up conversations of `replay/botReplies.ts` to a model, prints each guess and counts how often it named the next step and how often it stayed quiet. `--model` picks one, which Droid and OpenCode need, and `--times` asks all of them more than once. It uses the account that harness is signed in to. When Bot's guesses go wrong in use, add a made-up case like it, then keep the wording that does best on all of them.
 
-### Tasks in Bot's panel
+### Bot's tasks
 
-Bot's panel shows the five best tasks of all repositories, by the same ranking, at most one of each chat before any second one. There is no switch beside the one for suggested tasks. What was found last shows at once, and the three repositories the user was in last are read again. Hiding and restoring work as on the new chat screen, with the task's repository.
+What a chat left open belongs to its repository and shows on its new chat screen. Bot's panel has something else: what an agent that works by itself could take on. `sidecar/src/suggestions/botTasks/` finds it without a model, in five repositories: those with a failed automation, then the ones the user was in last.
 
-Bot leaves tasks too. Its `task_suggest` and `task_withdraw` name the folder, and the brief shows in Bot's panel and on that repository's new chat screen, with Bot's name as its source. None of the agents that work for Bot has these tools: they report to Bot, which decides.
+| Task | When | Urgent |
+| --- | --- | --- |
+| Get the default branch green again | Its newest commit with finished checks failed. The brief names the commit that broke it | Yes |
+| Unblock pull requests | The user's own have failed checks, conflicts or an unanswered review | Yes |
+| Fix security alerts | GitHub has a critical or high one open, and the user can push | When critical |
+| Look into failed automations | Its last run failed | Yes |
+| Review pull requests | The user was asked to | No |
+| Get pull requests merged | The user's own passed everything and nobody touched them for an hour | No |
+| Do what Bot wrote down | Bot left it with `task_suggest` | No |
+| Keep an eye on the default branch | It passes, but at least 3 of its last 50 commits failed | No |
+| Sort out old pull requests | The user's own were untouched for 30 days | No |
+| Clear away worktrees | At least 3 have a merged branch and no chat of the last 3 days | No |
 
-Starting a task from the panel gives it to Bot. `bot.home.send` names the task beside the user's words, and Bot reads the brief with that message, marked as coming from DROIDEX. The conversation shows only what the user wrote. The task is hidden then, and comes back if the user takes the message back before Bot has read it. Settings can restore it too. Bot keeps the brief with the message until a job came of it, so moving to another session loses nothing.
+- Like things in a repository are one task: three stuck pull requests are one line. The panel shows the five that weigh most.
+- It looks while Bot's chat is in view, when that opens and every five minutes, and never in the background. A look is one `gh` request for each repository, and one more for its alerts. Without `gh`, or offline, what was found last stays, and automations still show.
+- Pull requests that Auto-fix or Bot already follows are left out. A pull request of a chat whose checks fail still shows on its repository's new chat screen.
+- Hiding a task hides what it was about, such as those pull requests. Another one with the same trouble shows again, and so does the same one once it was put right and broke anew.
+- There is no switch beside the one for suggested tasks, and a skipped repository is not looked at.
+
+Bot leaves tasks too, for work it saw but was not asked to do. Its `task_suggest` and `task_withdraw` name the folder, and the brief shows in Bot's panel only. None of the agents that work for Bot has these tools: they report to Bot, which decides.
+
+Pressing a task gives it to Bot. `bot.home.send` names the task beside the user's words, and Bot reads the brief with that message, marked as coming from DROIDEX. The brief says what is known, what the goal is and what needs the user's yes first, such as merging or closing. It quotes titles from GitHub as other people's words. The conversation shows only what the user wrote. The task is hidden then, and comes back if the user takes the message back before Bot has read it. Settings can restore it too. Bot keeps the brief with the message until a job came of it, so moving to another session loses nothing.
 
 ## Suggested tasks
 

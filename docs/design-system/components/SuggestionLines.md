@@ -25,7 +25,7 @@ A `size-1.5` dot in the row's icon column says what a line is before it is read.
 
 ## In Bot's panel
 
-`TaskLine inPanel` is one task in a narrow list from every repository. The repository and the reason go on a second line below the title, in `text-muted`. A press sends the task to Bot instead of filling the composer, and the line then reads "Handed over".
+`TaskLine isStacked` is one of Bot's tasks in a narrow list from every repository. It has no icon or dot, so the title starts at the heading's edge. The repository and the reason go on a second line below the title, in `text-muted`. A press sends the task to Bot instead of filling the composer, and the line then reads "Handed over".
 
 ## Behaviour
 
