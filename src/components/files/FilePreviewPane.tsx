@@ -4,7 +4,8 @@ import { Highlight } from 'prism-react-renderer';
 import { readFilePreview } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
 import { resolveFilePresentation } from '../../lib/filePresentation';
-import { parseDelimitedText, previewErrorMessage } from '../../lib/filePreview';
+import { parseDelimitedText } from '../../lib/filePreview';
+import { ipcErrorMessage } from '../../lib/ipcError';
 import { formatFileSize } from '../../lib/fileSize';
 import { pathFileName } from '../../lib/pathDisplay';
 import { DocumentViewer } from '../documents/DocumentViewer';
@@ -27,8 +28,9 @@ interface FilePreviewPaneProps {
   accessToken: string;
   relative: string;
   refreshGeneration?: number | string;
-  onOpenExternal: () => void;
-  onReveal: () => void;
+  /** Absent where the file lives on another machine (a Remote client): nothing to open it with. */
+  onOpenExternal?: () => void;
+  onReveal?: () => void;
 }
 
 type PreviewState =
@@ -40,15 +42,7 @@ type PreviewState =
       payload: FilePreviewPayload;
     };
 
-export function normalizePreviewBytes(data: unknown): Uint8Array {
-  if (data instanceof Uint8Array) return data;
-  if (Array.isArray(data)) return new Uint8Array(data);
-  if (data && typeof data === 'object') {
-    const obj = data as { data?: unknown };
-    if (Array.isArray(obj.data)) return new Uint8Array(obj.data as number[]);
-  }
-  return new Uint8Array(0);
-}
+const EMPTY_BYTES = new Uint8Array();
 
 function extensionOf(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
@@ -98,7 +92,7 @@ export function FilePreviewPane({
             accessToken,
             relative,
             kind: 'error',
-            message: previewErrorMessage(err),
+            message: ipcErrorMessage(err),
           });
         }
       });
@@ -136,9 +130,11 @@ export function FilePreviewPane({
           title={`Couldn't preview ${pathFileName(relative)}`}
           detail={current.message}
         >
-          <Button size="sm" icon={ExternalLink} className="mt-2" onClick={onOpenExternal}>
-            Open externally
-          </Button>
+          {onOpenExternal && (
+            <Button size="sm" icon={ExternalLink} className="mt-2" onClick={onOpenExternal}>
+              Open externally
+            </Button>
+          )}
         </PreviewProblem>
       </PreviewFrame>
     );
@@ -201,8 +197,7 @@ export function FilePreviewBody({
   onReveal?: () => void;
 }) {
   const canPreview = payload.previewable && !payload.oversize;
-  const data = canPreview ? payload.data : undefined;
-  const bytes = useMemo(() => normalizePreviewBytes(data), [data]);
+  const bytes = (canPreview ? payload.data : undefined) ?? EMPTY_BYTES;
 
   if (!canPreview) {
     return (
@@ -446,7 +441,7 @@ function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string
   );
 }
 
-export function imageMimeType(fileName: string): string {
+function imageMimeType(fileName: string): string {
   switch (extensionOf(fileName)) {
     case 'svg':
       return 'image/svg+xml';

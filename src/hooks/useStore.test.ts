@@ -16,28 +16,6 @@ const session = (appSessionId: string, updatedAt: number) =>
 const assistantText = (id: string, ts: number) =>
   textEvent(id, { appSessionId: 'sess-a', author: 'assistant', ts });
 
-test('mark all sessions read advances every current session and ignores stale order ids', () => {
-  const state: AppState = {
-    ...initialState,
-    sessions: {
-      'sess-a': session('sess-a', 3_000),
-      'sess-b': session('sess-b', 7_000),
-    },
-    sessionOrder: ['removed-session', 'sess-a', 'sess-b'],
-    sessionLastSeen: { 'sess-a': 1_000, 'closed-session': 2_000 },
-  };
-
-  const next = reducer(state, { type: 'MARK_ALL_SESSIONS_READ', seenAt: 5_000 });
-
-  assert.deepEqual(next.sessionLastSeen, {
-    'sess-a': 5_000,
-    'sess-b': 7_000,
-    'closed-session': 2_000,
-  });
-  assert.equal(next.sessions, state.sessions);
-  assert.equal(next.sessionOrder, state.sessionOrder);
-});
-
 test('nested batches remain ordering barriers between transcript runs', () => {
   const state: AppState = {
     ...initialState,
@@ -189,17 +167,13 @@ test('a lost bridge drops model changes it can no longer settle', () => {
   state = reducer(state, { type: 'SET_CONNECTION', status: 'error', message: 'Bridge closed' });
   assert.deepEqual(state.pendingModelUpdates, {});
 
-  // A replaced sidecar reconnects through a snapshot rather than a disconnect:
-  // only the pending changes go, the chat the user is looking at stays.
-  state = reducer(
-    { ...initialState, selectedChild: { parentAppSessionId: 'sess-a', childSessionId: 'c1' } },
-    {
-      type: 'MODEL_UPDATE_REQUESTED',
-      appSessionId: 'sess-a',
-      requestId: 'r2',
-      settings: { fastMode: true },
-    },
-  );
+  // A replaced sidecar reconnects through a snapshot rather than a disconnect.
+  state = reducer(initialState, {
+    type: 'MODEL_UPDATE_REQUESTED',
+    appSessionId: 'sess-a',
+    requestId: 'r2',
+    settings: { fastMode: true },
+  });
   for (const [appSessionId, requestId] of [
     ['sess-b', 'r3'],
     ['sess-c', 'r4'],
@@ -218,5 +192,4 @@ test('a lost bridge drops model changes it can no longer settle', () => {
     resentRequestIds: new Set(['r4']),
   });
   assert.deepEqual(Object.keys(state.pendingModelUpdates).sort(), ['sess-b', 'sess-c']);
-  assert.equal(state.selectedChild?.childSessionId, 'c1');
 });

@@ -2,7 +2,6 @@
 // the window, and what a new chat shows. A colour edited by hand becomes an
 // unsaved custom look until it is saved as a theme.
 
-import { Monitor, Moon, Sun } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import type { ThemeConfig } from '../hooks/persistedThemePreferences';
 import {
@@ -63,7 +62,7 @@ function SliderRow({
   return (
     <SettingRow label={label} description={description}>
       {/* As wide as a select, so every control on the page starts on one line. */}
-      <div className="flex w-52 shrink-0 items-center gap-2">
+      <div className="flex w-52 shrink-0 items-center gap-2 phone:w-full">
         <input
           type="range"
           min={min}
@@ -86,7 +85,7 @@ function SliderRow({
 }
 
 /* ── appearance content ── */
-export function AppearanceSection({ found }: { found: readonly string[] }) {
+export function AppearanceSection() {
   const dispatch = useStoreDispatch();
   const { theme, customThemes } = useStoreSelector(
     (state) => ({ theme: state.theme, customThemes: state.customThemes }),
@@ -111,9 +110,9 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
   };
 
   const schemes = [
-    { mode: 'system' as const, label: 'System', icon: Monitor },
-    { mode: 'light' as const, label: 'Light', icon: Sun },
-    { mode: 'dark' as const, label: 'Dark', icon: Moon },
+    { mode: 'system' as const, label: 'System' },
+    { mode: 'light' as const, label: 'Light' },
+    { mode: 'dark' as const, label: 'Dark' },
   ];
 
   return (
@@ -140,7 +139,7 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
       </div>
 
       <SectionHeader title="Theme" />
-      <ThemePresetCard resolvedScheme={resolvedScheme} found={found} />
+      <ThemePresetCard resolvedScheme={resolvedScheme} />
 
       <SectionHeader title="Text" />
       <Card className="mb-8">

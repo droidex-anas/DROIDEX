@@ -1,6 +1,6 @@
 # Toast
 
-A quiet, raised card for results, errors and updates. Colour lives only in its 16px status icon: no dots, no coloured side bars, no tinted backgrounds.
+A quiet, raised card for results, errors and updates. Colour lives only in its 16px status icon: no dots (but for a chat that waits on you, below), no coloured side bars, no tinted backgrounds.
 
 **Anatomy**
 - `raised` fill, `radius-lg`, `shadow-lg` (which carries the edge, so no border), 356px wide.
@@ -33,7 +33,7 @@ A quiet, raised card for results, errors and updates. Colour lives only in its 1
 
 **Other chats**
 - While DROIDEX is in front, a chat off screen that finishes, fails or needs you shows a card at the top right, 12px under the window bar: a mark, the title and up to two lines. In the background it is a desktop banner instead. Settings turns either off.
-- A finished chat carries its harness mark and the start of its reply, and leaves after 7s. One that failed or waits on you carries its status mark, says why, and stays until you open it, close it or answer it elsewhere.
+- A finished chat carries its harness mark and the start of its reply, and leaves after 7s. One that failed carries its status icon and one that waits on you the sidebar's yellow dot; both say why and stay until you open them, close them or answer elsewhere.
 - `raised` at 80% over a 12px blur, so the page stays in sight behind it. It slides in 24px from the right on the panel spring (400 / 40), and older cards move down for it.
 - The Bot's card is the same, with its face at 40px in place of a mark, and up to three lines of what it said. Its banner shows its face too.
 - The whole card opens the chat. A chat has one card, which changes where it is when there is more to say, and at most three show; a finished chat's card is the first to make room.

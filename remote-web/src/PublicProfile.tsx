@@ -1,10 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshCw, ShieldCheck } from '@droidex/icons';
 import { HANDLE_PATTERN } from '../../packages/remote/src/profile';
-import { Button } from '../../src/components/ui/Button';
-import type { RemoteArtScene } from '../../src/features/remote/RemoteArt';
-import { GateLayout, GateScreen } from './GateLayout';
-import { GetDroidexButton, PublicProfilePage } from './PublicProfilePage';
+import { GateButton, GateLayout, GateScreen } from './GateLayout';
+import { getDroidex, PublicProfilePage } from './PublicProfilePage';
 import { loadPublishedProfile, type ProfileLoadResult } from './profileVerification';
 
 const LOAD_TIMEOUT_MS = 8_000;
@@ -18,12 +16,10 @@ function usePageMeta(title: string, description: string) {
 }
 
 function ProfileState({
-  scene,
   title,
   line,
   children,
 }: {
-  scene: RemoteArtScene;
   title: string;
   line: string;
   children?: ReactNode;
@@ -31,7 +27,6 @@ function ProfileState({
   return (
     <GateLayout
       label="Profile"
-      scene={scene}
       footer={
         <>
           <ShieldCheck className="size-icon-sm" aria-hidden="true" />
@@ -89,22 +84,24 @@ export function PublicProfile({ username }: { username: string }) {
   const retry = () => {
     setAttempt((value) => value + 1);
   };
-  const getDroidex = <GetDroidexButton variant="primary" size="lg" className="w-full" />;
+  const getApp = (
+    <GateButton variant="primary" onClick={getDroidex}>
+      Get DROIDEX
+    </GateButton>
+  );
 
   if (!validUsername)
     return (
       <ProfileState
-        scene="handle"
         title="This profile link isn’t valid"
         line="Check the username in the link, or ask its owner to share it again."
       >
-        {getDroidex}
+        {getApp}
       </ProfileState>
     );
   if (result.status === 'loading')
     return (
       <ProfileState
-        scene="waiting"
         title={`Loading @${username}`}
         line="Fetching the profile and checking its signature."
       />
@@ -112,43 +109,40 @@ export function PublicProfile({ username }: { username: string }) {
   if (result.status === 'not-published')
     return (
       <ProfileState
-        scene="intro"
         title={`@${username} hasn’t shared a profile yet`}
         line="When they publish one, their activity, streaks and favourite tools show up here."
       >
         <div className="flex flex-col gap-2">
-          {getDroidex}
-          <Button size="lg" className="w-full" icon={RefreshCw} onClick={retry}>
+          {getApp}
+          <GateButton icon={RefreshCw} onClick={retry}>
             Check again
-          </Button>
+          </GateButton>
         </div>
         <p className="text-caption text-muted">
-          Is this you? Publish it from DROIDEX → Settings → Profile → Share.
+          Is this you? Publish it from DROIDEX → Profile → Share.
         </p>
       </ProfileState>
     );
   if (result.status === 'unavailable')
     return (
       <ProfileState
-        scene="offline"
         title="Couldn’t load this profile"
         line="The profile service didn’t answer, or asked to slow down. Wait a moment and try again."
       >
-        <Button variant="primary" size="lg" className="w-full" icon={RefreshCw} onClick={retry}>
+        <GateButton variant="primary" icon={RefreshCw} onClick={retry}>
           Try again
-        </Button>
+        </GateButton>
       </ProfileState>
     );
   if (result.status === 'unverified')
     return (
       <ProfileState
-        scene="denied"
         title="This profile couldn’t be verified"
         line={`The published data doesn’t match @${username}’s signature, so it isn’t shown. Ask its owner to publish it again.`}
       >
-        <Button size="lg" className="w-full" icon={RefreshCw} onClick={retry}>
+        <GateButton icon={RefreshCw} onClick={retry}>
           Try again
-        </Button>
+        </GateButton>
       </ProfileState>
     );
   return <PublicProfilePage profile={result.profile} />;

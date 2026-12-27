@@ -39,7 +39,6 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
   const handleOpenSession = useCallback(
     (sessionId: string) => {
       dispatch({ type: 'SET_ACTIVE_SESSION', id: sessionId });
-      dispatch({ type: 'SELECT_CHILD', selection: null });
     },
     [dispatch],
   );

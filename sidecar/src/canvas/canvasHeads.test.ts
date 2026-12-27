@@ -55,32 +55,6 @@ test('a head whose storage cannot be cleaned is unserved but keeps its chat', as
   assert.equal(heads.attachedCanvasId('app-1'), 'cv_01');
 });
 
-test('a canvas an earlier DROIDEX made is not opened, but its chats are told its name', async (t) => {
-  t.mock.method(console, 'error', () => undefined);
-  const root = await saved(t);
-  const files = new CanvasFiles(root);
-  // An older format: the same manifest under version 1, before annotations.
-  const earlier: Record<string, unknown> = { ...manifest('cv_02', 'app-2'), version: 1 };
-  delete earlier.annotationsVersion;
-  delete earlier.annotations;
-  await files.writeManifest(manifest('cv_02', 'app-2'), keepGoing);
-  await files.writeManifest(manifest('cv_03', 'app-3'), keepGoing);
-  await writeFile(join(root, 'cv_02', 'manifest.json'), JSON.stringify(earlier));
-  await writeFile(join(root, 'cv_03', 'manifest.json'), '{ not json');
-
-  const heads = await reopen(root);
-  assert.deepEqual(
-    heads.all().map((head) => head.canvasId),
-    ['cv_01'],
-  );
-  assert.equal(heads.attachedCanvasId('app-2'), null);
-  assert.deepEqual(heads.outdatedCanvas('app-2'), { canvasId: 'cv_02', name: 'Components' });
-  // A manifest that broke is damaged, as before, and says nothing about a name.
-  assert.deepEqual(heads.damagedIds(), ['cv_03']);
-  assert.equal(heads.outdatedCanvas('app-3'), null);
-  assert.equal(heads.outdatedCanvas('app-1'), null);
-});
-
 const EDIT_RECORD = {
   kind: 'edit',
   mutationId: 'm-edit',
@@ -104,18 +78,6 @@ test('edit records open across a reopen, with or without the resolution earlier 
   const heads = await reopen(root);
   assert.deepEqual(heads.damagedIds(), []);
   assert.deepEqual(heads.find('cv_02')?.mutations, [earlier, EDIT_RECORD]);
-});
-
-test('a readable head is served with exactly the attachments it records', async (t) => {
-  const root = await saved(t);
-  const heads = await reopen(root);
-  assert.deepEqual(heads.damagedIds(), []);
-  assert.equal(heads.attachedCanvasId('app-1'), 'cv_01');
-  assert.equal(heads.attachedCanvasId('app-2'), null);
-
-  // Installing a head that no longer lists the chat releases the reservation.
-  await heads.install(emptyCanvasManifest('cv_01', 'Components', 1_767_225_600_001), keepGoing);
-  assert.equal(heads.attachedCanvasId('app-1'), null);
 });
 
 test('a save that failed after its rename is reconciled, not treated as absent', async (t) => {
@@ -153,7 +115,6 @@ test('a head recovered after a failed flush is not served until it is durable', 
   };
   fault.arm();
   await assert.rejects(workspace.write(scope, input), { code: 'storage_failed' });
-  assert.deepEqual(workspace.damagedCanvasIds(), [canvasId]);
   assert.throws(() => workspace.snapshot(canvasId), { code: 'storage_failed' });
   await assert.rejects(workspace.write(scope, input), { code: 'storage_failed' });
 });
@@ -176,7 +137,6 @@ test('a canvas whose head cannot be reread is held damaged until reopen', async 
   };
   unreadable = true;
   await assert.rejects(workspace.write(scope, input), { code: 'storage_failed' });
-  assert.deepEqual(workspace.damagedCanvasIds(), [canvasId]);
   assert.deepEqual(workspace.listCanvases(), []);
   assert.throws(() => workspace.snapshot(canvasId), { code: 'storage_failed' });
   await assert.rejects(workspace.write(scope, { ...input, mutationId: 'later', files: {} }), {
@@ -186,6 +146,6 @@ test('a canvas whose head cannot be reread is held damaged until reopen', async 
   await workspace.close();
   const reopened = await CanvasWorkspace.open(root, quietBuilds(), { ...deps, fs: undefined });
   t.after(() => reopened.close());
-  assert.deepEqual(reopened.damagedCanvasIds(), [canvasId]);
+  assert.throws(() => reopened.snapshot(canvasId), { code: 'storage_failed' });
   assert.deepEqual(reopened.listCanvases(), []);
 });

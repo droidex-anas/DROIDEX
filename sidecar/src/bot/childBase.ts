@@ -1,4 +1,4 @@
-import { git, resolveCommit } from '../gitWorktrees.js';
+import { git, HOOKS_OFF, resolveCommit } from '../gitWorktrees.js';
 import type { BotChildKind } from '@droidex/protocol';
 import { defaultBranches } from '../projects/gateNet.js';
 import type { PrSnapshot } from '../pullRequests/prSnapshot.js';
@@ -62,33 +62,35 @@ export async function prBase(root: string, readPr: ReadPr): Promise<ChildBase> {
 
 /**
  * A branch, or without one what the user's checkout is on. Origin's copy is used
- * when it only adds to the local one. The user's checkout is never moved.
+ * when it only adds to the local one, and always for a branch named `origin/…`.
+ * The user's checkout is never moved.
  */
 export async function branchBase(
   root: string,
   from: string | undefined,
   children: readonly BotChildLaunch[],
 ): Promise<ChildBase> {
-  const branch = from ?? (await git(root, ['branch', '--show-current']));
+  const ofOrigin = /^origin\/(.+)$/.exec(from ?? '')?.[1];
+  const named = ofOrigin ?? from;
+  const branch = named ?? (await git(root, ['branch', '--show-current']));
   const start = async (commit: string, name: string) => ({
     commit,
     name: `${name} at ${short(commit)}`,
-    branch: from,
+    branch: named,
     since: from === undefined ? commit : await workBegan(root, commit, branch, children),
   });
   if (branch) {
-    if (!(await isBranchName(root, branch)))
-      throw new Error('Pass a branch name or the full URL of a pull request in from.');
+    if (!(await isBranchName(root, branch))) throw new Error(`${branch} is not a branch name.`);
     // Offline, or before the branch is pushed, the local copy is all there is.
     await fetchRefs(root, [remoteRefspec(branch)]).catch(() => undefined);
     const [local, remote] = await Promise.all([
-      resolveCommit(root, `refs/heads/${branch}`),
+      ofOrigin ? undefined : resolveCommit(root, `refs/heads/${branch}`),
       resolveCommit(root, remoteRef(branch)),
     ]);
     if (remote && remote !== local && (!local || (await isAncestor(root, local, remote))))
       return start(remote, `origin’s ${branch}`);
     if (local) return start(local, branch);
-    if (from !== undefined) throw new Error(`This repository has no branch ${branch}.`);
+    if (from !== undefined) throw new Error(`This repository has no branch ${from}.`);
   }
   const head = await resolveCommit(root);
   if (!head) throw new Error('The granted checkout has no commit to start from.');
@@ -201,9 +203,6 @@ export async function readChanges(child: BotChildLaunch, path?: string): Promise
     ...(files.length > MAX_FILES && { notListed: files.length - MAX_FILES }),
   };
 }
-
-/** What keeps Git from running the repository's own hooks. */
-const HOOKS_OFF = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 
 function fetchRefs(root: string, refspecs: string[]): Promise<string> {
   return git(

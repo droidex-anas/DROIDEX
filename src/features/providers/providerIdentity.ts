@@ -24,8 +24,7 @@ export const PROVIDER_MARKS = mapHarnesses<keyof typeof MARK_PATHS>(
 );
 
 // A provider whose sessions can plan before they act, so the composer offers
-// the Spec toggle for a chat on it. Mission Control and compaction remain
-// Droid's own subsystems.
+// the Spec toggle for a chat on it.
 export function supportsSpecMode(provider: ProviderKind): boolean {
   return HARNESSES[provider].autonomy.specMode;
 }

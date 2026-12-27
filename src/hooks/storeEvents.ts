@@ -35,6 +35,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
     case 'suggestions.settings':
     case 'suggestions.prediction':
     case 'suggestions.tasks':
+    case 'suggestions.botTasks':
     case 'suggestions.hidden':
     case 'suggestions.lastGuess':
     case 'suggestions.habits':
@@ -69,10 +70,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return { type: 'SESSION_PROCESSES', appSessionId: ev.appSessionId, processes: ev.processes };
     case 'sessions.processes':
       return { type: 'SESSIONS_PROCESSES', processes: ev.processes };
-    case 'mission.features':
-      return { type: 'SESSION_FEATURES', appSessionId: ev.appSessionId, features: ev.features };
-    case 'mission.progress':
-      return { type: 'SESSION_PROGRESS', appSessionId: ev.appSessionId, entries: ev.entries };
     case 'session.child':
       return {
         type: 'SESSION_CHILD',
@@ -80,29 +77,11 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         runtimeAvailable: ev.runtimeAvailable,
         runtimeGeneration: ev.runtimeGeneration,
       };
-    case 'child.updated':
-      return ev.access === 'ready'
-        ? {
-            type: 'CHILD_UPDATED',
-            parentAppSessionId: ev.parentAppSessionId,
-            childSessionId: ev.childSessionId,
-            requestId: ev.requestId,
-            access: 'ready',
-            runtimeGeneration: ev.runtimeGeneration,
-          }
-        : {
-            type: 'CHILD_UPDATED',
-            parentAppSessionId: ev.parentAppSessionId,
-            childSessionId: ev.childSessionId,
-            requestId: ev.requestId,
-            access: 'history',
-          };
     case 'child.error':
       return {
         type: 'CHILD_ERROR',
         parentAppSessionId: ev.parentAppSessionId,
         childSessionId: ev.childSessionId,
-        requestId: ev.requestId,
         operation: ev.operation,
         message: ev.message,
       };
@@ -116,6 +95,10 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return { type: 'SESSION_SECRET', secret: { ...ev.request, kind: 'request' } };
     case 'secret.run_requested':
       return { type: 'SESSION_SECRET', secret: { ...ev.run, kind: 'run' } };
+    case 'secret.connection_requested':
+      return { type: 'SESSION_SECRET', secret: { ...ev.connection, kind: 'connection' } };
+    case 'secret.sign_in_requested':
+      return { type: 'SESSION_SECRET', secret: { ...ev.signIn, kind: 'sign-in' } };
     case 'secret.outside_opened':
       return { type: 'OUTSIDE_SECRET_OPENED', card: ev.card };
     case 'secret.outside_closed':
@@ -174,7 +157,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         type: 'SESSION_HISTORY',
         appSessionId: ev.appSessionId,
         childSessionId: ev.childSessionId,
-        progress: ev.progress,
         transcripts: ev.transcripts,
         childSessions: ev.childSessions,
         pullRequestUpdates: ev.pullRequestUpdates,

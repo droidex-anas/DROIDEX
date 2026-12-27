@@ -214,7 +214,10 @@ export const HARNESSES = {
     autonomy: {
       asksBeforeEdits: true,
       specMode: true,
-      notes: { high: "Droid's safety checks can still ask." },
+      notes: {
+        high: "Droid's safety checks can still ask.",
+        bypass: "Skips Droid's permission and safety checks; plans still ask.",
+      },
     },
     answersQuestions: true,
     voice: false,
@@ -336,6 +339,7 @@ export const HARNESSES = {
         low: 'Approvals update now; native sandbox changes on the next turn.',
         medium: 'Approvals update now; native sandbox changes on the next turn.',
         high: 'Approvals update now; native sandbox changes on the next turn.',
+        bypass: 'Approvals update now; native sandbox changes on the next turn.',
       },
     },
     answersQuestions: true,
@@ -471,6 +475,8 @@ export const HARNESSES = {
         low: 'OpenCode auto-approves file edits; commands and other actions still ask.',
         medium: 'OpenCode auto-approves file edits; commands and other actions still ask.',
         high: 'OpenCode auto-approves file edits and commands; mode switches still ask.',
+        bypass:
+          'OpenCode auto-approves file edits, commands, and other tool calls; mode switches still ask.',
       },
     },
     answersQuestions: true,
@@ -605,7 +611,16 @@ export const HARNESSES = {
     },
     usage: { url: 'https://console.x.ai/', planLimits: false },
     models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
-    autonomy: { asksBeforeEdits: true, specMode: true, notes: {} },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: true,
+      notes: {
+        off: 'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+        low: 'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+        medium:
+          'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+      },
+    },
     answersQuestions: false,
     voice: false,
     defersTools: false,
@@ -668,7 +683,15 @@ export const HARNESSES = {
     },
     usage: { url: 'https://antigravity.google/docs/plans/', planLimits: false },
     models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
-    autonomy: { asksBeforeEdits: true, specMode: true, notes: {} },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: true,
+      notes: {
+        off: 'Antigravity also runs what your own Antigravity settings allow, without asking.',
+        low: 'Antigravity also runs what your own Antigravity settings allow, without asking.',
+        medium: 'Antigravity also runs what your own Antigravity settings allow, without asking.',
+      },
+    },
     answersQuestions: false,
     voice: false,
     defersTools: true,

@@ -2,9 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HANDLE_PATTERN, isRecord } from '../../packages/remote/src/index';
 import { LAST_HANDLE_KEY, readDevice } from './deviceStore';
+import { PIN_PATTERN } from './pairingLink';
 import { RemoteApp } from './RemoteApp';
 import { RemoteConnection } from './remoteConnection';
 import { createRemoteBrowserControls, createRemoteDesktopApi } from './remoteDesktopApi';
+import { trackVisibleViewport } from '../../src/lib/visibleViewport';
 import { applySystemTheme } from './systemTheme';
 import { Welcome } from './Welcome';
 import '@fontsource/jetbrains-mono/latin-400.css';
@@ -12,10 +14,9 @@ import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-600.css';
 import '../../src/index.css';
 
-const PIN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-
 export async function startRemote(container: HTMLElement, requested: string): Promise<void> {
   applySystemTheme();
+  trackVisibleViewport();
   const root = createRoot(container);
   let handle = HANDLE_PATTERN.test(requested) ? requested : '';
   let pin: string | null = null;
@@ -42,6 +43,7 @@ export async function startRemote(container: HTMLElement, requested: string): Pr
   }
 
   const connection = new RemoteConnection(handle, pin);
+  preloadApp();
   const controls = createRemoteBrowserControls(connection);
   window.droidex = createRemoteDesktopApi(connection, controls);
   serveLocalImages(connection);
@@ -50,6 +52,19 @@ export async function startRemote(container: HTMLElement, requested: string): Pr
       <RemoteApp connection={connection} controls={controls} />
     </StrictMode>,
   );
+}
+
+// Filled in by the build (vite.config.ts); the dev server loads modules one by one.
+const APP_FILES: unknown = '__DROIDEX_APP_FILES__';
+
+function preloadApp(): void {
+  if (!Array.isArray(APP_FILES)) return;
+  for (const href of APP_FILES) {
+    const link = document.createElement('link');
+    link.rel = 'modulepreload';
+    link.href = String(href);
+    document.head.append(link);
+  }
 }
 
 // The service worker answers the renderer's local-image URLs with bytes it asks this page for.

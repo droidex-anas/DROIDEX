@@ -51,7 +51,8 @@ export async function harnessPermission(
       : undefined;
   const plan = kind === 'spec' ? planText(toolCall) : undefined;
   const allowed =
-    acpAutonomyAllows(kind, autonomy) && (autonomy === 'high' || !deletesFiles(toolCall));
+    acpAutonomyAllows(kind, autonomy) &&
+    (autonomy === 'high' || autonomy === 'bypass' || !deletesFiles(toolCall));
   const answer = await resolveAcpPermissionApproval({
     appSessionId: context.appSessionId,
     toolCall,

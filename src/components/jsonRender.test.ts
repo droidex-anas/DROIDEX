@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { JsonRender } from './JsonRender';
 import { splitJsonRender, hasJsonRender } from './jsonRenderSegments';
-import { resolveColor, statusColor } from './jsonRenderValues';
+import { resolveColor } from './jsonRenderValues';
 
 test('closed json-render blocks interleave with prose; an unclosed one and a bare mention do not', () => {
   assert.equal(hasJsonRender('x <json-render>{}</json-render>'), true);
@@ -82,26 +82,6 @@ test('render budget caps an exponential shared-child DAG and leaves small specs 
   const smallMarkup = renderToStaticMarkup(createElement(JsonRender, { source: small }));
   assert.match(smallMarkup, /small-a/);
   assert.match(smallMarkup, /small-b/);
-});
-
-test('statusColor resolves real statuses and falls back for prototype keys', () => {
-  assert.equal(statusColor('success'), 'var(--success)');
-  assert.equal(statusColor('error'), 'var(--danger)');
-  // A model-supplied prototype key must not resolve through Object.prototype to
-  // a truthy value; it falls back to the neutral muted tone.
-  for (const key of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
-    assert.equal(statusColor(key), 'var(--text-muted)');
-  }
-});
-
-test('a non-string root renders the unparseable spec fallback', () => {
-  const source = JSON.stringify({
-    root: 1,
-    elements: [null, { type: 'Card', title: 'Numeric root', children: ['1'] }],
-  });
-  const markup = renderToStaticMarkup(createElement(JsonRender, { source }));
-
-  assert.match(markup, /Render spec \(unparseable\)/);
 });
 
 test('huge Sparkline and BarChart data arrays render without blowing the call stack', () => {

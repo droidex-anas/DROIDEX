@@ -6,11 +6,7 @@ import {
 } from '../lib/transcriptMutation';
 import { isWorkingAgent } from '../lib/childSessions';
 import { withoutKey } from '../lib/records';
-import {
-  isChildSelected,
-  releaseInactiveChildTranscript,
-  type ChildSessionStore,
-} from './storeChildSession';
+import { releaseInactiveChildTranscript, type ChildSessionStore } from './storeChildSession';
 import { lookupChild, lookupRecord } from './storeLookup';
 
 interface ChildUpdate {
@@ -68,11 +64,11 @@ function reconcileChildRuntimeUpdate<S extends ChildSessionStore>(
     previousRuntime?.runtimeGeneration !== runtimeGeneration ||
     previousRuntime.available !== runtimeAvailable
   ) {
-    syncChildRuntimeAndAccess(original, next, update);
+    syncChildRuntime(original, next, update);
   }
 }
 
-function syncChildRuntimeAndAccess<S extends ChildSessionStore>(
+function syncChildRuntime<S extends ChildSessionStore>(
   original: S,
   next: S,
   update: ChildUpdate,
@@ -81,34 +77,15 @@ function syncChildRuntimeAndAccess<S extends ChildSessionStore>(
   const { parentAppSessionId: parentId, childSessionId: childId } = child;
   next.childRuntime = writableParent(original.childRuntime, next.childRuntime, parentId);
   next.childRuntime[parentId][childId] = { available: runtimeAvailable, runtimeGeneration };
-  const access = lookupChild(next.childAccess, parentId, childId);
-  // Queued is waiting for a slot, not a finished open.
-  if (
-    !runtimeAvailable &&
-    !child.queued &&
-    (access?.state === 'opening' || access?.state === 'ready')
-  ) {
-    next.childAccess = writableParent(original.childAccess, next.childAccess, parentId);
-    next.childAccess[parentId][childId] = { state: 'closed', requestId: null };
-  } else if (runtimeAvailable && access?.state === 'ready') {
-    next.childAccess = writableParent(original.childAccess, next.childAccess, parentId);
-    next.childAccess[parentId][childId] = { ...access, runtimeGeneration };
-  }
 }
 
-function isSettledWhileInactive(
-  state: ChildSessionStore,
+function hasJustSettled(
   update: ChildUpdate,
   previousStatus: ChildSessionSummary['status'] | undefined,
   previousAvailable: boolean,
 ): boolean {
-  const { child, runtimeAvailable } = update;
   if (previousStatus !== 'running' || !previousAvailable) return false;
-  if (child.status === 'running' && runtimeAvailable) return false;
-  return (
-    state.activeAppSessionId !== child.parentAppSessionId ||
-    !isChildSelected(state, child.parentAppSessionId, child.childSessionId)
-  );
+  return update.child.status !== 'running' || !update.runtimeAvailable;
 }
 
 function applySingleChildUpdate<S extends ChildSessionStore>(
@@ -122,8 +99,7 @@ function applySingleChildUpdate<S extends ChildSessionStore>(
   const previousRuntime = lookupChild(current.childRuntime, parentId, childId);
   if (previousRuntime && runtimeGeneration < previousRuntime.runtimeGeneration) return current;
 
-  const settledWhileInactive = isSettledWhileInactive(
-    current,
+  const justSettled = hasJustSettled(
     update,
     previousChild?.status,
     previousRuntime?.available === true,
@@ -135,7 +111,7 @@ function applySingleChildUpdate<S extends ChildSessionStore>(
 
   reconcileChildRuntimeUpdate(ctx.original, next, update, previousRuntime);
 
-  if (settledWhileInactive) {
+  if (justSettled) {
     const released = releaseInactiveChildTranscript(next, parentId, childId);
     observeTranscriptMutationChanges(
       ctx.mutations,

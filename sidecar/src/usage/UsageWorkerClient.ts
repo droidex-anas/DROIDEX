@@ -3,18 +3,17 @@ import { MessageChannel, Worker, type MessagePort, type WorkerOptions } from 'no
 import {
   type UsageWorkerData,
   type UsageWorkerEnvelope,
-  type UsageWorkerReconcileResult,
   type UsageWorkerRequest,
   type UsageWorkerResponse,
   type UsageWorkerSnapshot,
   type UsageWorkerValue,
   usageWorkerError,
 } from './UsageWorkerProtocol.js';
+import { asError } from '../errors.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface UsageWorkerClientOptions {
-  workerFactory?: () => Worker;
   workerData?: UsageWorkerData;
   workerUrl?: URL;
   timeoutMs?: number;
@@ -38,17 +37,11 @@ export class UsageWorkerClient {
       throw new Error('Usage worker timeout must be a positive integer.');
     }
     const workerOptions: WorkerOptions = { workerData: options.workerData, execArgv: [] };
-    this.createWorker =
-      options.workerFactory ??
-      (() => new Worker(options.workerUrl ?? defaultWorkerUrl(), workerOptions));
+    this.createWorker = () => new Worker(options.workerUrl ?? defaultWorkerUrl(), workerOptions);
   }
 
   async snapshot(): Promise<UsageWorkerSnapshot> {
     return await this.call<UsageWorkerSnapshot>({ type: 'snapshot' });
-  }
-
-  async reconcile(): Promise<UsageWorkerReconcileResult> {
-    return await this.call<UsageWorkerReconcileResult>({ type: 'reconcile' });
   }
 
   async recordDroidexSessions(ids: readonly string[]): Promise<{ insertedSessions: number }> {
@@ -56,6 +49,20 @@ export class UsageWorkerClient {
       type: 'record-droidex-sessions',
       ids: [...ids],
     });
+  }
+
+  /** Boots the worker so its watchers ingest live, without waiting for a request. */
+  start(): void {
+    if (this.worker || this.closed || this.closing || this.failure) return;
+    try {
+      this.ensureWorker();
+    } catch (error) {
+      this.fail(asError(error));
+    }
+  }
+
+  get started(): boolean {
+    return this.worker !== null;
   }
 
   get hasFailed(): boolean {
@@ -197,8 +204,4 @@ function defaultWorkerUrl(): URL {
     import.meta.url.endsWith('.ts') ? './usageWorkerLoader.mjs' : './usageWorker.mjs',
     import.meta.url,
   );
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

@@ -138,7 +138,7 @@ function cleanSkill(value: unknown): SkillInfo | null {
   return skill;
 }
 
-function cleanDraft(key: string, value: unknown): ComposerDraft | null {
+function cleanDraft(value: unknown): ComposerDraft | null {
   if (!isRecord(value) || typeof value.text !== 'string') return null;
   // Drafts written before pasted texts were kept apart have no list of them.
   const pastedTexts = cleanArray(value.pastedTexts ?? [], cleanPastedText);
@@ -168,14 +168,14 @@ function cleanDraft(key: string, value: unknown): ComposerDraft | null {
     nextSequence,
   };
   if (composerDraftTextChars(draft) > MAX_PERSISTED_DRAFT_TEXT_CHARS) return null;
-  return composerDraftIsEmpty(draft) || key.length <= 5 ? null : draft;
+  return composerDraftIsEmpty(draft) ? null : draft;
 }
 
 function validKey(key: string): boolean {
   return /^(?:chat|draft|side):./.test(key) && key.length < 512;
 }
 
-function readComposerDrafts(): ComposerDrafts {
+export function loadComposerDrafts(): ComposerDrafts {
   try {
     const raw = getLocalStorage()?.getItem(STORAGE_KEY);
     if (!raw || raw.length > MAX_STORED_CHARS * 2) return {};
@@ -184,15 +184,11 @@ function readComposerDrafts(): ComposerDrafts {
     const drafts: ComposerDrafts = {};
     for (const [key, value] of Object.entries(parsed.drafts)) {
       if (!validKey(key)) continue;
-      const draft = cleanDraft(key, value);
+      const draft = cleanDraft(value);
       if (draft) drafts[key] = draft;
     }
     return drafts;
   } catch {
     return {};
   }
-}
-
-export function loadComposerDrafts(): ComposerDrafts {
-  return readComposerDrafts();
 }

@@ -55,14 +55,17 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
   const launched: ChatLaunch[] = [];
   const state = {
     generation: {},
-    altModels: [] as string[],
     catalogGate: undefined as Promise<void> | undefined,
     failAfterBind: false,
     full: false,
   };
   const port: ConstructorParameters<typeof SpawnedChats>[0] = {
     generation: () => state.generation,
-    altModels: () => state.altModels,
+    altCatalog: () =>
+      Promise.resolve({
+        models: ['shared', 'alt-only'].map((id) => ({ id, displayName: id, isCustom: false })),
+        defaultModelId: 'alt-only',
+      }),
     live: () => [...sessions.values()],
     failed: (_id, message) => assert.fail(message),
     get: (id) => sessions.get(id),
@@ -230,7 +233,7 @@ test('an outside start reads the access the user gives it when it launches, and 
   gate.resolve();
   await assert.rejects(revoked, {
     message:
-      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
   });
   assert.deepEqual(launched, []);
 
@@ -251,10 +254,14 @@ test('a chat another chat started cannot start chats of its own', async () => {
   await assert.rejects(chats.start(sessionId, task), /can't start chats of its own/);
 });
 
-test("a named model resolves to the asking chat's own model, not its hosted twin", async () => {
+test("a named model resolves to the asking chat's own model, not its hosted twin, unless named by its custom id", async () => {
   const { chats, launched } = startedChats({ modelId: 'custom:glm-5.3-flash' });
   await chats.start('owner', { ...task, model: 'glm-5.3-flash' });
   assert.equal(launched[0]?.modelId, 'custom:glm-5.3-flash');
+
+  const hosted = startedChats({ modelId: 'glm-5.3-flash' });
+  await hosted.chats.start('owner', { ...task, model: 'custom:glm-5.3-flash' });
+  assert.equal(hosted.launched[0]?.modelId, 'custom:glm-5.3-flash');
 });
 
 test('session_start rejects autonomy and oversize inputs without launching', async () => {
@@ -306,7 +313,7 @@ test('a replacement starter cannot inherit a launch waiting for capacity', async
   assert.equal(sessions.has(waiting.sessionId), false);
 });
 
-test('a waiting start checks explicit Alt models only against a known Alt catalog', async (t) => {
+test('a chat on an Alt account runs a model that account offers', async (t) => {
   const previous = process.env.DROIDEX_ALT_HOME;
   const home = await mkdtemp(join(tmpdir(), 'chat-alt-'));
   t.after(async () => {
@@ -316,16 +323,30 @@ test('a waiting start checks explicit Alt models only against a known Alt catalo
   });
   mkdirSync(join(home, '.factory'));
   writeFileSync(join(home, '.factory', 'auth.v2.key'), 'test-login-marker');
+  // The saved default is one only Main has.
+  const settings = { sessionDefaultSettings: { model: 'custom:glm-5.3-flash' } };
+  writeFileSync(join(home, '.factory', 'settings.json'), JSON.stringify(settings));
   process.env.DROIDEX_ALT_HOME = home;
-  const { chats, state } = startedChats();
-  state.full = true;
-  const request = { ...task, profile: 'alt', model: 'droid-core' };
-  assert.equal((await chats.start('owner', request)).delivery, 'waiting');
-  state.altModels = ['alt-only'];
-  await assert.rejects(chats.start('owner', request), {
+  const request = { ...task, profile: 'alt' };
+  const runs = async (owner: Partial<SessionSummary>, model?: string) => {
+    const { chats, launched } = startedChats(owner);
+    await chats.start('owner', { ...request, harness: 'droid', model });
+    return [launched[0]?.modelId, launched[0]?.reasoningEffort];
+  };
+  assert.deepEqual(await runs({ provider: 'codex', modelId: 'gpt-default' }), [
+    'alt-only',
+    undefined,
+  ]);
+  const effort = { reasoningEffort: 'low' } as const;
+  assert.deepEqual(await runs({ modelId: 'custom:glm-5.3-flash', ...effort }), [
+    'alt-only',
+    undefined,
+  ]);
+  assert.deepEqual(await runs({ modelId: 'shared', ...effort }), ['shared', 'low']);
+  assert.deepEqual(await runs({ modelId: 'shared' }, 'alt-only'), ['alt-only', undefined]);
+  await assert.rejects(runs({}, 'droid-core'), {
     message: 'droid-core is not a Droid model here.',
   });
-  assert.equal((await chats.start('owner', { ...request, model: 'alt-only' })).delivery, 'waiting');
 });
 
 test('a start waiting for capacity keeps its session id and occupies a slot until launch', async () => {
@@ -392,7 +413,7 @@ test('an outside start whose access is taken away while its worktree is cut remo
     chats.start(outside, { ...task, harness: 'codex', folder: repository, worktree: 'listing' }),
     {
       message:
-        "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+        "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
     },
   );
   assert.deepEqual(launched, []);

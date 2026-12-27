@@ -4,6 +4,7 @@ import { PlainCode } from './codeLines';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 import { Tooltip } from './ui/Tooltip';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 const LANGUAGE_LABELS: Record<string, string> = {
   sh: 'Bash',
@@ -31,7 +32,7 @@ function languageLabel(className?: string): string {
   return LANGUAGE_LABELS[language] ?? language.charAt(0).toUpperCase() + language.slice(1);
 }
 
-export async function copyMarkdownCode(
+async function copyMarkdownCode(
   clipboard: Pick<Clipboard, 'writeText'> | undefined,
   text: string,
 ): Promise<boolean> {
@@ -70,6 +71,7 @@ export function CodeCopyButton({ text }: { text: string }) {
         size="sm"
         icon={copied ? CircleCheckFilled : Copy}
         aria-label="Copy"
+        className="touch-target"
         onClick={() => {
           void copyMarkdownCode(navigator.clipboard, text).then((didCopy) => {
             if (!didCopy) return;
@@ -90,7 +92,7 @@ export function CodeCopyButton({ text }: { text: string }) {
 
 /* ── Token highlighting ──
    Per-token spans are fine for a snippet and a long task for a dumped payload. */
-export const HIGHLIGHT_MAX_CHARS = 8_192;
+const HIGHLIGHT_MAX_CHARS = 8_192;
 
 // Prism and its grammars stay out of the startup bundle. The plain text holds
 // the same glyphs as the tokens, so highlighting lands without a layout shift.
@@ -208,7 +210,13 @@ function CodeCardControls({
   return (
     <>
       {collapsible && (
-        <Button variant="ghost" size="sm" onClick={onToggleCollapse} aria-expanded={!collapsed}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onToggleCollapse}
+          aria-expanded={!collapsed}
+          className="touch-target"
+        >
           {collapsed ? 'Show all' : 'Collapse'}
         </Button>
       )}
@@ -220,6 +228,7 @@ function CodeCardControls({
           onClick={onToggleWrap}
           aria-label="Wrap long lines"
           aria-pressed={wrapped}
+          className="touch-target"
         />
       </Tooltip>
       <CodeCopyButton text={code} />
@@ -238,7 +247,9 @@ export function CodeCard({
   specMode?: boolean;
   highlighted?: ReactNode;
 }) {
-  const [wrapped, setWrapped] = useState(false);
+  // A phone column is too narrow to scroll code sideways, so it starts wrapped.
+  const { phone } = useViewportLayout();
+  const [wrapped, setWrapped] = useState(phone);
   const lines = useMemo(() => code.split('\n'), [code]);
   const collapsible = lines.length > COLLAPSE_LINE_THRESHOLD;
   // Decided at mount only: a fence that streams past the threshold keeps the
@@ -296,6 +307,7 @@ export function CodeCard({
                 setCollapsed(false);
               }}
               aria-expanded={false}
+              className="touch-target"
               labelClassName="tabular-nums"
             >
               Show all {String(lines.length)} lines

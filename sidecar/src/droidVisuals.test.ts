@@ -23,7 +23,7 @@ function streamed(text: string, size: number): string {
           text: piece,
         } as NormalizedEvent['transcript'],
       },
-      { missionState: 'running' },
+      {},
     );
   }
   events.push({ done: true });

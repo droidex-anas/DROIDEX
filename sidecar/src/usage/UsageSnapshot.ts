@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import { nullableRowNumber, rowNumber, rowString } from './UsageRows.js';
 import { SUM_COLUMNS } from './UsageSchema.js';
 import type {
   RemoteUsageSnapshot,
   UsageBreakdown,
   UsageDay,
+  UsageRangeSummary,
 } from '../../../packages/remote/src/usage.js';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -29,29 +31,32 @@ export function createUsageSnapshot(
   const totalsRow = db.prepare('SELECT * FROM usage_totals').get();
   if (!totalsRow) throw new Error('Usage totals are unavailable.');
   const events = rowNumber(totalsRow, 'events');
-  const inputTokens = nullableNumber(totalsRow, 'input_tokens');
-  const outputTokens = nullableNumber(totalsRow, 'output_tokens');
+  const inputTokens = nullableRowNumber(totalsRow, 'input_tokens');
+  const outputTokens = nullableRowNumber(totalsRow, 'output_tokens');
   const totals = {
     events,
     inputTokens,
     outputTokens,
-    cacheWriteTokens: nullableNumber(totalsRow, 'cache_write_tokens'),
-    cacheReadTokens: nullableNumber(totalsRow, 'cache_read_tokens'),
-    reasoningTokens: nullableNumber(totalsRow, 'reasoning_tokens'),
-    providerCostMicrousd: nullableNumber(totalsRow, 'provider_cost_microusd'),
-    estimatedCostMicrousd: nullableNumber(totalsRow, 'estimated_cost_microusd'),
+    cacheWriteTokens: nullableRowNumber(totalsRow, 'cache_write_tokens'),
+    cacheReadTokens: nullableRowNumber(totalsRow, 'cache_read_tokens'),
+    reasoningTokens: nullableRowNumber(totalsRow, 'reasoning_tokens'),
+    providerCostMicrousd: nullableRowNumber(totalsRow, 'provider_cost_microusd'),
+    estimatedCostMicrousd: nullableRowNumber(totalsRow, 'estimated_cost_microusd'),
     tokensComplete:
       rowNumber(totalsRow, 'input_tokens_known') === events &&
       rowNumber(totalsRow, 'output_tokens_known') === events,
   };
   const { harnesses, models, days } = usageBreakdowns(db);
+  const today = dayKey(now, timeZone);
   const streaks = calculateStreaks(
     days.map((day) => day.date),
-    dayKey(now, timeZone),
+    today,
   );
   const trackingSince =
-    nullableNumber(db.prepare('SELECT first_event_at AS value FROM rollup_state').get(), 'value') ??
-    now;
+    nullableRowNumber(
+      db.prepare('SELECT first_event_at AS value FROM rollup_state').get(),
+      'value',
+    ) ?? now;
   return {
     mostUsedHarness: harnesses[0]?.id ?? null,
     lifetimeTokens: (inputTokens ?? 0) + (outputTokens ?? 0),
@@ -63,6 +68,11 @@ export function createUsageSnapshot(
     days: days.slice(-366),
     harnesses,
     models,
+    ranges: {
+      '7d': usageRange(db, daysBefore(today, 6)),
+      '30d': usageRange(db, daysBefore(today, 29)),
+      all: usageRange(db, ''),
+    },
     totals,
     coverage: Object.fromEntries(
       SUM_COLUMNS.map((column) => [
@@ -115,12 +125,12 @@ export function dayKey(timestamp: number, timeZone: string): string {
   return `${year}-${month}-${day}`;
 }
 
-const TOTALS_SQL = `SUM(event_count) AS events,
-  SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) AS tokens,
-  SUM(input_tokens_known_events) = SUM(event_count) AND
-    SUM(output_tokens_known_events) = SUM(event_count) AS tokens_complete,
+const TOTALS_SQL = `COALESCE(SUM(event_count), 0) AS events,
+  COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0) AS tokens,
+  COALESCE(SUM(input_tokens_known_events) = SUM(event_count) AND
+    SUM(output_tokens_known_events) = SUM(event_count), 1) AS tokens_complete,
   SUM(cost_microusd) AS cost,
-  SUM(cost_microusd_known_events) = SUM(event_count) AS cost_complete,
+  COALESCE(SUM(cost_microusd_known_events) = SUM(event_count), 1) AS cost_complete,
   CASE WHEN SUM(CASE WHEN harness_id = 'droid' THEN event_count ELSE 0 END) > 0
     THEN NULL ELSE SUM(event_count) END AS turns`;
 
@@ -158,27 +168,65 @@ function usageBreakdowns(db: DatabaseSync): Pick<UsageSnapshot, 'harnesses' | 'm
     .map(
       (row): UsageDay => ({
         date: rowString(row, 'day'),
-        events: rowNumber(row, 'events'),
-        tokens: rowNumber(row, 'tokens'),
-        tokensComplete: row.tokens_complete === 1,
-        costMicrousd: nullableNumber(row, 'cost'),
-        costComplete: row.cost_complete === 1,
+        ...usageCounts(row),
       }),
     );
   return { harnesses, models, days };
 }
 
 function breakdown(row: Record<string, unknown>): UsageBreakdown {
+  return { ...rangeBreakdown(row), sessions: rowNumber(row, 'sessions') };
+}
+
+function rangeBreakdown(row: Record<string, unknown>): UsageBreakdown<null> {
   return {
     id: rowString(row, 'id'),
     name: rowString(row, 'name'),
-    sessions: rowNumber(row, 'sessions'),
-    turns: nullableNumber(row, 'turns'),
+    sessions: null,
+    turns: nullableRowNumber(row, 'turns'),
+    ...usageCounts(row),
+  };
+}
+
+function usageCounts(row: Record<string, unknown>): Omit<UsageDay, 'date'> {
+  return {
     events: rowNumber(row, 'events'),
     tokens: rowNumber(row, 'tokens'),
     tokensComplete: row.tokens_complete === 1,
-    costMicrousd: nullableNumber(row, 'cost'),
+    costMicrousd: nullableRowNumber(row, 'cost'),
     costComplete: row.cost_complete === 1,
+  };
+}
+
+function usageRange(db: DatabaseSync, firstDay: string): UsageRangeSummary {
+  const totals = db
+    .prepare(
+      `SELECT COUNT(DISTINCT day) AS active_days, ${TOTALS_SQL}
+      FROM usage_daily WHERE day >= ?`,
+    )
+    .get(firstDay);
+  if (!totals) throw new Error('Usage range totals are unavailable.');
+  const harnesses = db
+    .prepare(
+      `SELECT harness_id AS id, harness.display_name AS name, ${TOTALS_SQL}
+      FROM usage_daily JOIN harness ON harness.id = usage_daily.harness_id
+      WHERE day >= ? GROUP BY harness_id ORDER BY tokens DESC, id LIMIT 32`,
+    )
+    .all(firstDay)
+    .map(rangeBreakdown);
+  const models = db
+    .prepare(
+      `SELECT model AS id, model AS name, ${TOTALS_SQL}
+      FROM usage_daily WHERE day >= ? AND model IS NOT NULL
+      GROUP BY model ORDER BY tokens DESC, id LIMIT 256`,
+    )
+    .all(firstDay)
+    .map(rangeBreakdown);
+  return {
+    ...usageCounts(totals),
+    activeDays: rowNumber(totals, 'active_days'),
+    harnesses,
+    models,
   };
 }
 
@@ -187,39 +235,19 @@ function calculateStreaks(days: string[], today: string): { current: number; lon
   let longest = 0;
   let previous = '';
   for (const day of days) {
-    run = previous && previousDay(day) === previous ? run + 1 : 1;
+    run = previous && daysBefore(day, 1) === previous ? run + 1 : 1;
     longest = Math.max(longest, run);
     previous = day;
   }
   const last = days.at(-1);
-  const current = last === today || (last !== undefined && last === previousDay(today)) ? run : 0;
+  const current = last === today || (last !== undefined && last === daysBefore(today, 1)) ? run : 0;
   return { current, longest };
 }
 
-function previousDay(day: string): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+function daysBefore(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
 }
 
 function scalar(db: DatabaseSync, sql: string): number {
   return rowNumber(db.prepare(sql).get(), 'value');
-}
-
-function rowNumber(row: Record<string, unknown> | undefined, key: string): number {
-  const value = row?.[key];
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    throw new Error(`Usage aggregate ${key} is corrupt.`);
-  }
-  return value;
-}
-
-function nullableNumber(row: Record<string, unknown> | undefined, key: string): number | null {
-  const value = row?.[key];
-  if (value === null) return null;
-  return rowNumber(row, key);
-}
-
-function rowString(row: Record<string, unknown>, key: string): string {
-  const value = row[key];
-  if (typeof value !== 'string') throw new Error(`Usage aggregate ${key} is corrupt.`);
-  return value;
 }

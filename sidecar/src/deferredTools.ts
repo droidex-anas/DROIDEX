@@ -18,7 +18,7 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   ],
   [
     SESSIONS_MCP_SERVER_NAME,
-    'DROIDEX app tools: start, list, read, message or stop ordinary sidebar chats, suggest a task to the user for later, request reports and check harness usage limits.',
+    'DROIDEX app tools: start, list, read, message or stop ordinary sidebar chats, suggest a task to the user for later, request reports, check harness usage limits, and use the API keys, tokens and passwords the user saved in DROIDEX.',
   ],
   [
     CANVAS_MCP_SERVER_NAME,
@@ -42,14 +42,6 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   ],
   [BOT_MCP_SERVER_NAME, BOT_MCP_DESCRIPTION],
 ]);
-
-/** Tells the model about the tools on a harness that shows it no server's description. */
-export function toolGuidance(servers: readonly { name: string; description: string }[]): string {
-  return [
-    "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations, or wants a web page or an app on their Mac used:",
-    ...servers.map(({ name, description }) => `- ${name}: ${description}`),
-  ].join('\n');
-}
 
 /** The one tool a server lists on a harness that cannot defer tools itself. */
 export const LOAD_TOOLS = 'load_tools';

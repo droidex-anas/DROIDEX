@@ -15,11 +15,7 @@ import {
   transcriptFindScopeNotice,
   type TranscriptSearchIndex,
 } from './transcriptFind';
-import {
-  orderedRangeKeys,
-  transcriptReachReducer,
-  INITIAL_TRANSCRIPT_REACH_STATE,
-} from './transcriptReachState';
+import { transcriptReachReducer, INITIAL_TRANSCRIPT_REACH_STATE } from './transcriptReachState';
 
 export interface UseTranscriptReachOptions {
   items: readonly FeedItem[];
@@ -34,8 +30,6 @@ export interface UseTranscriptReachOptions {
   enabled: boolean;
   // Beside other tiles, only the focused one answers the find keys.
   takesShortcuts: boolean;
-  specOutlineOpen?: boolean;
-  writeText?: (text: string) => Promise<void>;
 }
 
 export function useTranscriptReach({
@@ -46,31 +40,30 @@ export function useTranscriptReach({
   hasOlderHistory,
   isLoadingOlder,
   olderHistoryError = false,
-  onLoadOlder,
   onScrollToRow,
   enabled,
   takesShortcuts,
-  specOutlineOpen = false,
-  writeText,
 }: UseTranscriptReachOptions) {
   const [state, dispatch] = useReducer(transcriptReachReducer, INITIAL_TRANSCRIPT_REACH_STATE);
   const indexRef = useRef<TranscriptSearchIndex | null>(null);
 
   useEffect(() => {
-    dispatch({ type: 'resetConversation' });
+    dispatch({ type: 'close' });
   }, [conversationKey]);
 
   const identity = conversationKey ?? 'none';
   const index = useMemo(
     () =>
-      projectTranscriptSearchIndex(
-        indexRef.current,
-        identity,
-        items,
-        updateKind,
-        rebuiltFromItemIndex,
-      ),
-    [identity, items, rebuiltFromItemIndex, updateKind],
+      state.open
+        ? projectTranscriptSearchIndex(
+            indexRef.current,
+            identity,
+            items,
+            updateKind,
+            rebuiltFromItemIndex,
+          )
+        : null,
+    [identity, items, rebuiltFromItemIndex, state.open, updateKind],
   );
   indexRef.current = index;
 
@@ -79,7 +72,7 @@ export function useTranscriptReach({
   }, [enabled, state.open]);
 
   useEffect(() => {
-    if (!state.open) return;
+    if (!index) return;
     const trimmed = state.query.trim();
     if (!trimmed) {
       dispatch({ type: 'setMatches', query: '', matches: [] });
@@ -95,14 +88,14 @@ export function useTranscriptReach({
     return () => {
       globalThis.clearTimeout(timer);
     };
-  }, [index, state.open, state.query]);
+  }, [index, state.query]);
 
   const activeMatch = state.matches.at(state.activeIndex);
   const activeRowId = activeMatch?.rowId ?? null;
   useEffect(() => {
     if (!state.open || !activeRowId) return;
     onScrollToRow(activeRowId);
-  }, [activeRowId, onScrollToRow, state.activeIndex, state.open]);
+  }, [activeRowId, onScrollToRow, state.jumps, state.open]);
 
   useEffect(() => {
     if (!takesShortcuts) return;
@@ -111,7 +104,7 @@ export function useTranscriptReach({
         shouldOpenTranscriptFind(
           event,
           event.target,
-          specOutlineOpen || Boolean(document.querySelector('[data-spec-outline]')),
+          Boolean(document.querySelector('[data-spec-outline]')),
         )
       ) {
         if (!enabled) return;
@@ -140,20 +133,15 @@ export function useTranscriptReach({
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, [enabled, specOutlineOpen, state.open, takesShortcuts]);
+  }, [enabled, state.open, takesShortcuts]);
 
   const copyRange = useCallback(async () => {
-    const keys = orderedRangeKeys(state.rangeStartKey, state.rangeEndKey);
-    if (!keys) return false;
-    const text = copyTextForFeedItemRange(items, keys.fromKey, keys.toKey);
+    if (!state.rangeStartKey || !state.rangeEndKey) return false;
+    const text = copyTextForFeedItemRange(items, state.rangeStartKey, state.rangeEndKey);
     if (!text) return false;
-    if (writeText) {
-      await writeText(text);
-      return true;
-    }
     await navigator.clipboard.writeText(text);
     return true;
-  }, [items, state.rangeEndKey, state.rangeStartKey, writeText]);
+  }, [items, state.rangeEndKey, state.rangeStartKey]);
 
   const matchRowIds = useMemo(
     () => new Set(state.matches.map((match) => match.rowId)),
@@ -177,7 +165,6 @@ export function useTranscriptReach({
       isLoadingOlder,
       olderHistoryError,
     }),
-    onLoadOlder,
     copyRange,
   };
 }

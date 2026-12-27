@@ -34,10 +34,10 @@ function inWindow(): string {
 }
 
 /** Brings the last frame's bot to where the first step has it. */
-function onFace({ size, top }: WelcomeLayout['face']): string {
+function onFace({ size, top, across }: WelcomeLayout['face']): string {
   const scale = size / LAST_FACE.size;
   return moveTo(
-    window.innerWidth / 2 - LAST_FACE.x * scale,
+    window.innerWidth * across - LAST_FACE.x * scale,
     top + size / 2 - LAST_FACE.y * scale,
     scale,
   );

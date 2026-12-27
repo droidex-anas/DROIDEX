@@ -1,5 +1,5 @@
 import { BotChats } from './BotChats.js';
-import { botRefusal, commandTarget, isPageControl, MANAGED_BY_BOT } from './ownedSession.js';
+import { botRefusal, commandTarget, isUserControl, MANAGED_BY_BOT } from './ownedSession.js';
 import type { ServeBotSession } from './bot/botMcpServer.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { TemporaryWorktreeCleanup, type RemovableWorktree } from './TemporaryWorktreeCleanup.js';
@@ -49,6 +49,7 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 import { isAbsolute, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { assertAutomationSelectionSupported, reasoningValue } from './modelCatalog.js';
@@ -65,7 +66,6 @@ import { droidHome } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
-import { loadMissionControlSessions } from './historyMissions.js';
 import { HistoryPersistence } from './HistoryPersistence.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
@@ -117,7 +117,10 @@ import {
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
-import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
+import {
+  isUnattendedAutomationSession,
+  knownAutomations,
+} from './automations/automationSessionLookup.js';
 import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
@@ -146,7 +149,6 @@ import { runtimeLimits } from './sessionRuntimeLimits.js';
 import { SessionRuntimeRetirement } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
 import { Suggestions } from './suggestions/Suggestions.js';
-import { MissionControlPolicy } from './MissionControlPolicy.js';
 import {
   startupFactoryDefaults,
   validateFactoryDefaults,
@@ -154,6 +156,7 @@ import {
 } from './factoryDefaults.js';
 import type { HotPathResourceCounts } from './telemetry/hotPathMetrics.js';
 import { DroidMcpConfiguration, type McpConfiguration } from './DroidMcpConfiguration.js';
+import { openChats } from './chatMcpServers.js';
 import { McpSettings } from './McpSettings.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
@@ -197,7 +200,6 @@ type SessionHistoryBase = Pick<
   HistoryIndex,
   | 'summaryPatchesAndHidden'
   | 'listHistoricalSessions'
-  | 'sessionFileCacheSize'
   | 'appSessionIds'
   | 'sessionLaunchSettings'
   | 'childSessions'
@@ -287,6 +289,8 @@ export interface SessionManagerOptions extends CanvasHostOptions {
 const MAX_SESSION_TITLE_LENGTH = 200;
 const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
+/** How long an Alt login may take to list its models, well within the app's wait for an answer. */
+const ALT_READ_MS = 10_000;
 
 const nextChildSessionId = () => `child-${randomUUID()}`;
 
@@ -333,7 +337,6 @@ export class SessionManager {
   private readonly compaction: SessionCompaction;
   readonly childSessions: ChildSessions;
   readonly childHistoryWatch: ChildHistoryWatch;
-  private readonly missionControlPolicy: MissionControlPolicy;
   readonly lifecycle: SessionLifecycle;
   private readonly removalIntentsBaseDir = droidexUserDataDir();
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
@@ -394,11 +397,16 @@ export class SessionManager {
   }
 
   private seenChats(): string[] {
-    const isShown = this.windowOpen?.() ?? true;
-    return isShown && this.context.backgroundTier() === 'interactive'
-      ? [...(this.context.onScreenSessions() ?? [])]
-      : [];
+    return this.isWindowSeen() ? [...(this.context.onScreenSessions() ?? [])] : [];
   }
+
+  private isWindowSeen(): boolean {
+    return (this.windowOpen?.() ?? true) && this.context.backgroundTier() === 'interactive';
+  }
+
+  // Apart from the others on screen: Bot opens and closes its chats itself, so
+  // that the user looks at one must neither warm it up nor keep it open.
+  private botChatsOnScreen: ReadonlySet<string> = new Set();
 
   chatsSeen?: (appSessionIds: readonly string[]) => void;
   serveBot?: ServeBotSession; // Set once Bot runs; without it no Bot chat opens.
@@ -418,18 +426,19 @@ export class SessionManager {
     return this.isProjectSession(id) || this.isBotSession(id);
   }
 
-  altCatalog(profile: DroidProfile) {
-    const home = droidHome(profile);
-    return {
-      models: this.altModels(profile),
-      defaultModelId: readFactoryDefaults(home).modelId,
-      renewableLogin: hasDroidLogin(home),
-    };
-  }
-
-  /** The same as Droid lists it for the account now, which needs no open chat but may take seconds. */
+  /**
+   * What Droid lists for the account now, without an open chat. It takes seconds
+   * the first time, and rejects when it takes too long. The account's own
+   * settings file is no substitute: its default can name a custom model that
+   * only another account defines.
+   */
   async readAltCatalog(profile: DroidProfile) {
-    const { models, ...defaults } = await this.runtime.readLoginModels(profile);
+    const read = await Promise.race([
+      this.runtime.readLoginModels(profile),
+      delay(ALT_READ_MS, undefined, { ref: false }),
+    ]);
+    if (!read) throw new Error('Droid is still starting on this account. Try again in a moment.');
+    const { models, ...defaults } = read;
     return { ...defaults, models: mergeModelCatalog([...models]) };
   }
 
@@ -446,7 +455,7 @@ export class SessionManager {
   private readonly spawnedChats = new SpawnedChats({
     get: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
-    altModels: (profile) => this.altModels(profile).map((model) => model.id),
+    altCatalog: (profile) => this.readAltCatalog(profile),
     generation: (id) => this.chatGeneration(id),
     catalog: () => this.chatProviderCatalog(),
     create: (input, checkOwner, id) => this.chatLaunches.create(input, undefined, id, checkOwner),
@@ -454,18 +463,16 @@ export class SessionManager {
       this.emitError({ appSessionId, message });
     },
   });
-  private readonly suggestions = new Suggestions({
+  readonly suggestions = new Suggestions({
     emit: (event) => {
       this.emit(event);
     },
     // Whether or not its runtime was released meanwhile. A voice conversation
     // covers the composer.
     inFront: () =>
-      this.context.backgroundTier() === 'interactive'
-        ? [...(this.context.onScreenSessions() ?? [])].filter(
-            (id) => this.isOnScreen(id) && !this.sessionVoice.isLive(id),
-          )
-        : [],
+      [...this.seenChats(), ...(this.isWindowSeen() ? this.botChatsOnScreen : [])].filter(
+        (id) => !this.sessionVoice.isLive(id),
+      ),
     history: () => this.history,
     whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
     chats: () => this.registry.listSummaries().sessions.filter((chat) => !this.botChats.owns(chat)),
@@ -480,7 +487,17 @@ export class SessionManager {
     liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
     learning: () => (this.library?.closed ? undefined : this.library?.learning),
     isAgentWorking: () => this.hasActiveTurns(),
+    isChatWorking: (id) => {
+      const live = this.registry.getLive(id);
+      return (
+        !!live &&
+        (live.turn.streaming ||
+          live.summary.streaming === true ||
+          this.childSessions.hasUnsettledChildren(id))
+      );
+    },
     isAutomationRun: isUnattendedAutomationSession,
+    automations: knownAutomations,
     isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
     transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit, true),
     ask: async (provider, question, signal) => {
@@ -707,6 +724,12 @@ export class SessionManager {
         case 'secret.run_requested':
           this.sidebarSessions.changed(event.run.appSessionId);
           break;
+        case 'secret.connection_requested':
+          this.sidebarSessions.changed(event.connection.appSessionId);
+          break;
+        case 'secret.sign_in_requested':
+          this.sidebarSessions.changed(event.signIn.appSessionId);
+          break;
       }
     };
     const emit = this.emit;
@@ -796,6 +819,10 @@ export class SessionManager {
       (cwd) => this.loadConfiguredMcpServers(cwd),
       this.mcpConfiguration,
       emit,
+      openChats(
+        () => this.registry.liveSessionsSnapshot(),
+        (ref, kind, cwd) => this.toolServers.start(ref, kind, cwd),
+      ),
     );
     this.history.onDurable = () => {
       if (this.shutdownStarted) return;
@@ -805,7 +832,6 @@ export class SessionManager {
     this.registry = new SessionRegistry({
       history: this.history,
       loadOrdinarySessions: (listOptions) => this.history.listHistoricalSessions(listOptions),
-      loadMissionControlSessions,
       projectSummary: (summary) =>
         this.lineage.project(
           this.modelSettings.project({
@@ -923,7 +949,6 @@ export class SessionManager {
       context: this.context,
       timeline: this.timeline,
       runtime: this.runtime,
-      agentProcesses: this.agentProcesses,
       canvasTurns: this.canvasTurns,
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       emitError,
@@ -945,9 +970,13 @@ export class SessionManager {
         this.childSessions.settleAutomatic(settlement);
       },
       onPrimaryNotification: (target, notification) => {
+        // The stable source id, like the stream path's: after a compaction or
+        // fork replaces the provider session, target.providerSessionId no
+        // longer matches the session the totals belong to and the usage would
+        // drop at SessionContext's stable-id check.
         this.eventFlow.applyNotification(
           target.appSessionId,
-          target.providerSessionId,
+          target.sourceSessionId,
           'primary',
           notification,
         );
@@ -1001,8 +1030,8 @@ export class SessionManager {
       onParentAttached: (parentAppSessionId) => {
         this.childHistoryWatch.parentAttached(parentAppSessionId);
       },
-      resolveDefaultSettings: (summary, initResult, role) =>
-        this.resolveChildDefaultSettings(summary, initResult, role),
+      resolveDefaultSettings: (summary, initResult) =>
+        this.resolveChildDefaultSettings(summary, initResult),
       isShutdownStarted,
       emit: (event) => {
         emit(event);
@@ -1068,12 +1097,6 @@ export class SessionManager {
           ...(pruned > 0 ? { outsideDroidSessionsPruned: pruned } : {}),
         });
       },
-    });
-    this.missionControlPolicy = new MissionControlPolicy({
-      registry: this.registry,
-      childSessions: this.childSessions,
-      resolveCatalogDefaultSettings: () => this.resolveCatalogDefaultSettings(),
-      emit,
     });
     this.modelSettings = new SessionModelSettings({
       validateModelSettings: async (summary, settings) => {
@@ -1199,6 +1222,7 @@ export class SessionManager {
         this.timeline.settleStreaming(appSessionId, sourceSessionId),
       releaseRuntimeForCapacity: (excludedAppSessionId) =>
         this.runtimeRetirement.releaseOldestForCapacity(excludedAppSessionId),
+      holdRuntime: (id, deliver) => this.runtimeRetirement.holding(id, deliver),
       hasPendingInteractions: (appSessionId) => this.interactions.hasPending(appSessionId),
       hasActiveSettingsChanges: (appSessionId) =>
         this.modelSettings.hasActiveMutations(appSessionId) ||
@@ -1224,9 +1248,6 @@ export class SessionManager {
         this.openProviderTranscript(summary);
       },
       forgetProviderTranscript: (appSessionId) => this.timeline.releaseTranscript(appSessionId),
-      forgetMissionControl: (appSessionId) => {
-        this.missionControlPolicy.forget(appSessionId);
-      },
       forgetPendingSettings: (appSessionId) => {
         this.modelSettings.forget(appSessionId);
       },
@@ -1353,8 +1374,7 @@ export class SessionManager {
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
       readTranscript: (appSessionId) =>
         this.timeline.readTranscript(appSessionId) ?? readProviderTranscript(appSessionId),
-      updateModel: (appSessionId, settings) =>
-        this.modelSettings.update(appSessionId, 'primary', settings),
+      updateModel: (appSessionId, settings) => this.modelSettings.update(appSessionId, settings),
       admitForkOpen: (cwd) => this.lifecycle.admitForkOpen(cwd),
       beginForkOpen: (appSessionId) => {
         this.lifecycle.beginForkOpen(appSessionId);
@@ -1432,6 +1452,7 @@ export class SessionManager {
       loadConfiguredMcpServers: (cwd) => this.loadConfiguredMcpServers(cwd),
       projectsKnown: () => this.projectsKnown(),
       taskSuggester: (cwd) => this.suggestions.taskSuggester(cwd),
+      suggestedTasks: this.suggestions.tasks,
       worktrees: {
         managedFolders: () => {
           const owned = this.registry
@@ -1720,12 +1741,12 @@ export class SessionManager {
 
   /**
    * Throws when a command from a window or ordinary tool names a Bot chat: the
-   * Bot reaches its chats itself, and the user only their pages. Synchronous
+   * Bot reaches its chats itself, and the user has only a few controls. Synchronous
    * for a known chat, so the command's own effect starts in the same tick.
    */
   refuseBotTarget(cmd: ClientCommand): Promise<void> | undefined {
     const target = commandTarget(cmd);
-    if (target === undefined || isPageControl(cmd)) return;
+    if (target === undefined || isUserControl(cmd)) return;
     const refuse = () => {
       if (this.isBotSession(target)) throw new Error(botRefusal(cmd));
     };
@@ -2057,6 +2078,7 @@ export class SessionManager {
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
       'suggestions.dismissPrediction': (cmd) => this.suggestions.handle(cmd),
       'suggestions.showTasks': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.showBotTasks': (cmd) => this.suggestions.handle(cmd),
       'suggestions.hideTask': (cmd) => this.suggestions.handle(cmd),
       'suggestions.restoreTask': (cmd) => this.suggestions.handle(cmd),
       'suggestions.listHidden': (cmd) => this.suggestions.handle(cmd),
@@ -2116,15 +2138,19 @@ export class SessionManager {
     const previouslyOnScreen = this.context.onScreenSessions();
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
     const seenUntilNow = this.seenChats();
-    this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
+    const botChats = new Set(cmd.visibleAppSessionIds.filter((id) => this.isBotSession(id)));
+    const focused = botChats.has(cmd.focusedAppSessionId ?? '') ? null : cmd.focusedAppSessionId;
+    const visible = cmd.visibleAppSessionIds.filter((id) => !botChats.has(id));
+    this.botChatsOnScreen = botChats;
+    this.context.setBackgroundWork(cmd.tier, focused, visible);
     this.chatsSeen?.([...seenUntilNow, ...this.seenChats()]);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
     this.suggestions.inFrontChanged();
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
-    } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
-      this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
+    } else if (focused !== previouslyFocused || !previouslyInteractive) {
+      this.runtimeWarmUp.selected(focused);
     }
   }
 
@@ -2774,21 +2800,13 @@ export class SessionManager {
   private resolveChildDefaultSettings(
     summary: SessionSummary,
     initResult: SessionInitResult,
-    role: 'worker' | 'validator',
   ): ChildSettings {
-    if (summary.sessionPurpose === 'mission-control')
-      return this.missionControlPolicy.resolveDefaultSettings(summary.appSessionId, role);
-    const roleModelId = role === 'validator' ? summary.validatorModelId : summary.workerModelId;
-    const roleReasoningEffort =
-      role === 'validator' ? summary.validatorReasoningEffort : summary.workerReasoningEffort;
     const catalogDefault = this.resolveCatalogDefaultSettings();
     return {
-      modelId:
-        summary.modelId ?? initResult.settings?.modelId ?? roleModelId ?? catalogDefault.modelId,
+      modelId: summary.modelId ?? initResult.settings?.modelId ?? catalogDefault.modelId,
       reasoningEffort:
         summary.reasoningEffort ??
         reasoningValue(initResult.settings?.reasoningEffort) ??
-        roleReasoningEffort ??
         catalogDefault.reasoningEffort,
     };
   }
@@ -2806,7 +2824,6 @@ export class SessionManager {
   }
 
   private applyEventSideEffects(appSessionId: string, n: NormalizedSideEffects): void {
-    this.missionControlPolicy.apply(appSessionId, n);
     if (n.harnessModelSwitch)
       this.modelSettings.adoptHarnessModel(appSessionId, n.harnessModelSwitch);
     // A name is not activity: it must not lift the chat in the sidebar.
@@ -2935,7 +2952,7 @@ export class SessionManager {
     appSessionId: string,
     settings: { modelId: string; reasoningEffort?: ReasoningEffort | null },
   ): Promise<boolean> {
-    return this.modelSettings.update(appSessionId, 'primary', settings);
+    return this.modelSettings.update(appSessionId, settings);
   }
 
   // The renderer shows a model change before it is confirmed and holds it until
@@ -2946,7 +2963,7 @@ export class SessionManager {
     const { appSessionId, requestId } = cmd;
     let message: string;
     try {
-      if (await this.modelSettings.update(appSessionId, 'primary', cmd)) {
+      if (await this.modelSettings.update(appSessionId, cmd)) {
         if (requestId) this.emit({ type: 'session.model_update_applied', appSessionId, requestId });
         return;
       }
@@ -3268,9 +3285,6 @@ export class SessionManager {
     // After closeAll: every session's close is what kills its processes.
     await run(() => {
       this.agentProcesses.dispose();
-    });
-    await run(() => {
-      this.missionControlPolicy.clear();
     });
     await run(() => {
       this.context.clearAll();

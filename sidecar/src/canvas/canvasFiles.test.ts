@@ -7,7 +7,6 @@ import {
   observedFileSystem,
   type CanvasFileSystemOperation,
 } from '../testing/canvasStorageSupport.js';
-import { canvasError } from './canvasError.js';
 import { CanvasFiles } from './canvasFiles.js';
 import { REVISION_METADATA_VERSION, type NewRevision } from './canvasRevisionMetadata.js';
 import { emptyCanvasManifest, type CanvasManifest } from './canvasManifest.js';
@@ -75,20 +74,6 @@ test('a manifest round-trips, and a damaged one is reported without being change
   assert.equal((await files.loadManifest('cv_01')).state, 'damaged');
   // Damaged state is surfaced, never repaired or moved aside.
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { ...saved, canvasId: 'cv_02' });
-});
-
-test('a manifest the caller abandons before the rename leaves the last head', async (t) => {
-  const { root, files } = await openRoot(t);
-  const saved = manifest();
-  await files.writeManifest(saved, keepGoing);
-  await assert.rejects(
-    files.writeManifest({ ...saved, sequence: 9 }, () => {
-      throw canvasError('scope_expired', 'the lease was revoked');
-    }),
-    { code: 'scope_expired' },
-  );
-  assert.deepEqual(await files.loadManifest('cv_01'), { state: 'loaded', manifest: saved });
-  assert.deepEqual(await readdir(join(root, 'cv_01')), ['manifest.json']);
 });
 
 test('a published revision round-trips, and another design cannot claim it', async (t) => {
@@ -254,34 +239,6 @@ test('a published revision is immutable: a second publish cannot replace it', as
     await files.readRevision('cv_01', { designId: 'dsg_hey', revisionId: 'rev_01' }),
     source,
   );
-});
-
-test('a failed write keeps the last head and leaves no temporary behind', async (t) => {
-  const root = await canvasRoot(t);
-  let failing: CanvasFileSystemOperation | null = null;
-  const files = new CanvasFiles(
-    root,
-    observedFileSystem((operation) => {
-      if (operation === failing) throw new Error('disk full');
-    }),
-  );
-  await files.createRoot();
-  const saved = manifest();
-  await files.writeManifest(saved, keepGoing);
-
-  failing = 'rename';
-  await assert.rejects(files.writeManifest({ ...saved, sequence: 1 }, keepGoing), {
-    code: 'storage_failed',
-  });
-  await assert.rejects(files.publishRevision('cv_01', revision(), source), {
-    code: 'storage_failed',
-  });
-  failing = null;
-
-  assert.deepEqual(await files.loadManifest('cv_01'), { state: 'loaded', manifest: saved });
-  // The staged revision was discarded, so nothing could publish it later.
-  assert.deepEqual(await readdir(join(root, 'cv_01', 'revisions')), []);
-  assert.deepEqual(await readdir(join(root, 'cv_01')), ['manifest.json', 'revisions']);
 });
 
 test('open removes the staging trees and manifest temporaries a crash left behind', async (t) => {

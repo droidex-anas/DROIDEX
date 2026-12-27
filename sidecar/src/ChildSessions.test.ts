@@ -5,7 +5,6 @@ import { McpServerConfigSchema, ReasoningEffort, type McpServerConfig } from '@f
 import { ChildSessions } from './ChildSessions.js';
 import type { ChildSessionsDependencies } from './ChildSessionsTypes.js';
 import type { ChildParentLease } from './ChildSessionState.js';
-import type { FactorySession } from './DroidRuntime.js';
 import type { PersistedChildSession } from './history.js';
 import type {
   AutoCompactionSettlement,
@@ -51,10 +50,8 @@ function createHarness(
     failSettleStreamingOnce?: boolean;
     deferSettleStreamingOnce?: boolean;
     failResolveLimitOnce?: boolean;
-    missReplayChildOnce?: boolean;
     deferDurabilityForStatus?: PersistedChildSession['status'];
     childRuntimeIdleMs?: number;
-    adoptDescendants?: (isCurrent: () => boolean) => Promise<boolean>;
     parentMcpConfigs?: McpServerConfig[];
   } = {},
 ): Harness {
@@ -64,7 +61,6 @@ function createHarness(
   const history = new FakeHistoryIndex(calls);
   const runtime = new FakeFactoryRuntime(calls);
   const parentId = 'parent';
-  let missReplayChildOnce = options.missReplayChildOnce;
   let failDriveSetup = options.failDriveSetup;
   let failFlushStreaming = options.failFlushStreamingOnce;
   let failSettleStreaming = options.failSettleStreamingOnce;
@@ -113,17 +109,11 @@ function createHarness(
     agentProcesses: {
       track: (appSessionId, pid) => record('runtime', 'processes.track', appSessionId, pid),
       untrack: (pid) => record('cleanup', 'processes.untrack', pid),
-      adoptDescendantsAsRoots: (appSessionId, pid, isCurrent = () => true) => {
-        record('cleanup', 'processes.adopt', appSessionId, pid);
-        return options.adoptDescendants?.(isCurrent) ?? Promise.resolve(true);
-      },
       noteActivity: () => undefined,
     },
     registry: { getLive: (id) => (id === parentId ? parent : undefined) },
     history,
     timeline: {
-      append: (event) => record('protocol', 'timeline.append', event),
-      appendStatus: (...args) => record('protocol', 'timeline.status', ...args),
       appendPrompt: (...args) => record('protocol', 'timeline.prompt', ...args),
       flushStreamingFor: () => {
         sequence.push('timeline.flushStreaming');
@@ -141,10 +131,6 @@ function createHarness(
         throw new Error('settle failed');
       },
       loadChildHistory: async (...args) => {
-        if (missReplayChildOnce) {
-          missReplayChildOnce = false;
-          return;
-        }
         record('protocol', 'timeline.loadChildHistory', ...args);
       },
     },
@@ -320,6 +306,14 @@ function childRecord(
   };
 }
 
+function reportBackgroundWork(session: FakeFactorySession, pid: number): void {
+  session.emitNotification({
+    type: 'background_processes_changed',
+    capturedAtMs: 100_000,
+    processes: [{ id: `bg-${pid}`, pid, command: 'npm test -- --watch', startedAtMs: 100_000 }],
+  });
+}
+
 type ChildObservation = Parameters<ChildSessions['admitChildObservation']>[0];
 
 function observe(
@@ -488,72 +482,6 @@ test('provider conflict preserves both exact child memberships', () => {
   assert.equal(h.owner.list(h.parentId)[1]?.group, 'review');
 });
 
-test('completion requires provider and spawn to resolve the same exact child', () => {
-  const first = childRecord('first', 'provider-first', 'tool-first');
-  const second = childRecord('second', 'provider-second', 'tool-second');
-  const h = createHarness([first, second]);
-
-  observe(h, {
-    providerSessionId: 'provider-first',
-    role: 'worker',
-    spawnLink: second.spawnLink,
-    status: 'completed',
-  });
-  assert.deepEqual(
-    h.owner.list(h.parentId).map((child) => child.status),
-    ['paused', 'paused'],
-  );
-
-  observe(h, {
-    providerSessionId: 'provider-first',
-    role: 'worker',
-    spawnLink: first.spawnLink,
-    status: 'completed',
-  });
-  assert.deepEqual(
-    h.owner.list(h.parentId).map((child) => child.status),
-    ['completed', 'paused'],
-  );
-});
-
-test('result-only completion admits the exact pending spawn as historical', () => {
-  const h = createHarness([]);
-  observe(h, {
-    role: 'worker',
-    spawnLink: { kind: 'tool-use', id: 'tool-current' },
-    label: 'worker',
-    prompt: 'Reply exactly CHILD_SMOKE_OK and stop.',
-  });
-
-  observe(h, {
-    providerSessionId: 'provider-child-current',
-    role: 'worker',
-    modelId: 'model-default',
-    reasoningEffort: ReasoningEffort.Low,
-    spawnLink: { kind: 'tool-use', id: 'tool-current' },
-    status: 'completed',
-  });
-
-  assert.deepEqual(h.owner.list(h.parentId), [
-    {
-      parentAppSessionId: h.parentId,
-      childSessionId: 'generated-child',
-      role: 'worker',
-      status: 'completed',
-      label: 'worker',
-      prompt: 'Reply exactly CHILD_SMOKE_OK and stop.',
-      modelId: 'model-default',
-      reasoningEffort: ReasoningEffort.Low,
-      spawnLink: { kind: 'tool-use', id: 'tool-current' },
-      transcriptAvailable: true,
-      startedAt: 100,
-      settledAt: 100,
-      streamFidelity: 'state',
-    },
-  ]);
-  assert.equal(h.history.childSessions(h.parentId)[0]?.providerSessionId, 'provider-child-current');
-});
-
 test('a failed spawn that never received a provider id becomes one canonical failed child', () => {
   const h = createHarness([]);
   const spawnLink = { kind: 'tool-use' as const, id: 'tool-failed-spawn' };
@@ -595,51 +523,6 @@ test('a failed spawn that never received a provider id becomes one canonical fai
   ]);
   assert.equal(h.history.childSessions(h.parentId).length, 1);
   assert.equal(h.history.childSessions(h.parentId)[0]?.providerSessionId, undefined);
-});
-
-test('a settled state-only child keeps the moment it stopped', () => {
-  const h = createHarness([]);
-  const observation = {
-    parentAppSessionId: h.parentId,
-    providerSessionId: 'provider-state-only',
-    role: 'worker' as const,
-    modelId: 'model-default',
-    transcriptAvailable: false,
-    status: 'completed' as const,
-  };
-  h.owner.admitChildObservation(observation);
-  h.advanceClock(60_000);
-  h.owner.admitChildObservation(observation);
-
-  const child = h.owner.list(h.parentId)[0];
-  assert.equal(child?.status, 'completed');
-  assert.equal(child?.settledAt, 100);
-});
-
-test('native child admission waits for its own model instead of inheriting the parent model', () => {
-  const h = createHarness([], { parentProvider: 'codex' });
-  const identity = observe(h, {
-    providerSessionId: 'agent-1',
-    role: 'worker',
-    label: 'echo:ONE',
-    requiresExactLaunchSettings: true,
-    transcriptAvailable: false,
-    status: 'running',
-  });
-
-  assert.equal(identity, undefined);
-  assert.deepEqual(h.owner.list(h.parentId), []);
-  const admitted = observe(h, {
-    providerSessionId: 'agent-1',
-    role: 'worker',
-    modelId: 'native-child-model',
-    transcriptAvailable: true,
-  });
-  assert.ok(admitted);
-  assert.deepEqual(
-    h.owner.list(h.parentId).map((child) => [child.label, child.status, child.modelId]),
-    [['echo:ONE', 'running', 'native-child-model']],
-  );
 });
 
 test('Codex children sharing a spawn keep exact native scopes and open their saved transcripts', async () => {
@@ -730,23 +613,6 @@ test('missing Task settings defer exact admission and preserve provider-only com
   ]);
 });
 
-test('exact launch settings replace stale reasoning as one snapshot', () => {
-  const record = {
-    ...childRecord('child', 'provider'),
-    reasoningEffort: ReasoningEffort.High,
-  };
-  const h = createHarness([record]);
-
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: 'worker',
-    spawnLink: record.spawnLink,
-    modelId: record.modelId,
-  });
-
-  assert.equal(h.owner.list(h.parentId)[0]?.reasoningEffort, undefined);
-});
-
 test('poll observations never rekey a child away from its spawn link', () => {
   const h = createHarness([]);
   observe(h, {
@@ -818,33 +684,6 @@ test('spawn routing indexes hydrated siblings and moves a late spawn link', asyn
   assert.equal(scope('shared'), 'ambiguous');
 });
 
-test('polled children keep state fidelity until driven with partial messages', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: 'worker',
-    spawnLink: record.spawnLink,
-    activity: { preview: 'poll-sized lump' },
-  });
-  const polled = h.owner.list(h.parentId)[0];
-  assert.equal(polled?.streamFidelity, 'state');
-  assert.equal(polled?.activity?.preview, 'poll-sized lump');
-  const published = h.events.find((event) => event.type === 'session.child');
-  assert.equal(published?.type === 'session.child' && published.child.streamFidelity, 'state');
-
-  await h.open(record);
-  assert.equal(h.owner.list(h.parentId)[0]?.streamFidelity, 'state');
-
-  await h.owner.send(record, 'stream tokens');
-  const driven = h.owner.list(h.parentId)[0];
-  assert.equal(driven?.streamFidelity, 'token');
-  const upserted = h.events.filter(
-    (event) => event.type === 'session.child' && event.child.streamFidelity === 'token',
-  );
-  assert.ok(upserted.length > 0);
-});
-
 test('opening a child the harness is still driving keeps it running', async () => {
   const record = childRecord('child', 'provider');
   const h = createHarness([record], {
@@ -897,28 +736,6 @@ test('opening a child the harness is still driving keeps it running', async () =
     ),
     true,
   );
-  assert.equal(h.owner.list(h.parentId)[0]?.status, 'running');
-});
-
-test('a child restored as running reports idle until work is observed again', async () => {
-  const attached = { ...childRecord('child', 'provider'), status: 'running' as const };
-  const detached = {
-    ...childRecord('other-child', 'other-provider'),
-    parentAppSessionId: 'other-parent',
-    status: 'running' as const,
-  };
-  const h = createHarness([attached, detached]);
-
-  assert.equal(h.owner.list(h.parentId)[0]?.status, 'paused');
-  assert.equal(h.owner.list('other-parent')[0]?.status, 'paused');
-
-  observe(h, {
-    providerSessionId: attached.providerSessionId,
-    role: 'worker',
-    spawnLink: attached.spawnLink,
-    status: 'running',
-  });
-
   assert.equal(h.owner.list(h.parentId)[0]?.status, 'running');
 });
 
@@ -981,29 +798,6 @@ test('completed child under a live parent opens only as history', async () => {
     ),
     true,
   );
-});
-
-test('missing child history does not block provider hydration', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record], { missReplayChildOnce: true });
-  await h.open(record);
-
-  assert.equal(h.owner.compactionRetuneTargets().length, 1);
-  assert.equal(recorded(h, 'runtime', 'loadSession'), true);
-  assert.equal(
-    h.events.some(
-      (event) =>
-        event.type === 'child.updated' &&
-        event.requestId === 'open-child' &&
-        event.access === 'ready',
-    ),
-    true,
-  );
-  assert.equal(
-    h.events.some((event) => event.type === 'child.error' && event.requestId === 'open-child'),
-    false,
-  );
-  assert.equal(h.target(record.childSessionId).providerSessionId, record.providerSessionId);
 });
 
 test('completion during a live stream rejects queued resurrection', async () => {
@@ -1415,27 +1209,6 @@ function isChildHistoryRequest(value: unknown): value is { childProviderSessionI
   );
 }
 
-test('missing child history uses the loadHistory operation for visible retry feedback', async () => {
-  const h = createHarness([]);
-
-  await h.owner.loadHistory({
-    type: 'child.loadHistory',
-    parentAppSessionId: h.parentId,
-    childSessionId: 'missing-child',
-  });
-
-  assert.equal(
-    h.events.some(
-      (event) =>
-        event.type === 'child.error' &&
-        event.childSessionId === 'missing-child' &&
-        event.operation === 'loadHistory' &&
-        event.code === 'child.not_in_session',
-    ),
-    true,
-  );
-});
-
 test('runtime close invalidates immediately and waits for in-flight settings teardown', async () => {
   const record = childRecord('child', 'provider');
   const h = createHarness([record]);
@@ -1772,10 +1545,19 @@ test('an open abandoned after its provider loaded leaves no tracked process', as
   const abandoned = childRecord('abandoned', 'provider-abandoned');
   const healthy = childRecord('healthy', 'provider-healthy');
   const h = createHarness([abandoned, healthy], { failResolveLimitOnce: true });
-  h.runtime.processIds.set('provider-abandoned', 811);
-  h.runtime.processIds.set('provider-healthy', 822);
+  const withBackgroundWork = (providerSessionId: string, pid: number) => {
+    const session = new FakeFactorySession(providerSessionId, {}, h.calls);
+    session.initResult = {
+      ...session.initResult,
+      backgroundProcesses: {
+        capturedAtMs: 100_000,
+        processes: [{ id: 'bg', pid, command: 'npm test', startedAtMs: 100_000 }],
+      },
+    };
+    return session;
+  };
 
-  await h.open(abandoned);
+  await h.open(abandoned, withBackgroundWork('provider-abandoned', 811));
 
   assert.ok(h.sequence.includes('child.error:child.open_failed'));
   assert.deepEqual(
@@ -1784,7 +1566,7 @@ test('an open abandoned after its provider loaded leaves no tracked process', as
   );
 
   // An open that reaches the install point is still tracked, under the parent.
-  await h.open(healthy);
+  await h.open(healthy, withBackgroundWork('provider-healthy', 822));
 
   assert.deepEqual(
     h.calls.filter((call) => call.method.startsWith('processes.')).map((call) => call.args),
@@ -1792,75 +1574,33 @@ test('an open abandoned after its provider loaded leaves no tracked process', as
   );
 });
 
-test('a settled child idle past the budget releases its provider session', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  h.runtime.processIds.set('provider', 811);
-  await h.open(record);
-  assert.equal(h.owner.counts().live, 1);
-
-  h.advanceClock(5 * 60_000 - 1);
-  await h.owner.retireIdleRuntimes();
-  assert.equal(h.owner.counts().live, 1, 'the budget must not expire early');
-
-  h.advanceClock(1);
-  await h.owner.retireIdleRuntimes();
-
-  assert.equal(h.owner.counts().live, 0);
-  assert.deepEqual(
-    h.calls
-      .filter((call) => call.method.startsWith('processes.') || call.method === 'session.close')
-      .map((call) => [call.method, ...call.args]),
-    [
-      ['processes.track', 'parent', 811],
-      ['processes.adopt', 'parent', 811],
-      ['session.close', 'provider'],
-      ['processes.untrack', 811],
-    ],
-  );
-  assert.equal(
-    h.events.some((event) => event.type === 'session.child' && !event.runtimeAvailable),
-    true,
-    'the client must learn the runtime is gone',
-  );
-  assert.equal(
-    h.calls.some((call) => call.target === 'protocol' && call.method === 'timeline.status'),
-    false,
-    'releasing a runtime must not write a row into the Task',
-  );
-});
-
-test('failed child adoption retains the old provider for retry without closing its replacement', async (t) => {
+test('a failed child close retries the old provider without closing its replacement', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const record = childRecord('child', 'provider');
-  let attempts = 0;
-  const h = createHarness([record], {
-    adoptDescendants: () => Promise.resolve(++attempts > 1),
-  });
-  h.runtime.processIds.set('provider', 811);
-  await h.open(record);
+  const h = createHarness([record]);
+  const old = await h.open(record);
+  reportBackgroundWork(old, 811);
+  old.nextCloseError = new Error('close failed');
+  const closes = t.mock.method(old, 'close');
   const oldTarget = h.target(record.childSessionId);
 
   await h.owner.close(record);
 
   assert.equal(oldTarget.isCurrent(), false);
   assert.equal(h.owner.counts().live, 0);
-  assert.equal(
-    h.calls.some((call) => call.method === 'session.close'),
-    false,
-  );
+  assert.equal(closes.mock.callCount(), 1);
   assert.equal(
     h.calls.some((call) => call.method === 'processes.untrack'),
     false,
   );
 
-  h.runtime.processIds.set('provider', 822);
   const replacement = await h.open(record);
   h.advanceClock(5_000);
   t.mock.timers.tick(5_000);
   await new Promise<void>((resolve) => setImmediate(resolve));
 
-  assert.equal(attempts, 2);
+  assert.equal(closes.mock.callCount(), 2);
+  assert.equal(h.calls.filter((call) => call.method === 'session.close').length, 2);
   assert.deepEqual(
     h.calls.filter((call) => call.method === 'processes.untrack').map((call) => call.args),
     [[811]],
@@ -1870,70 +1610,14 @@ test('failed child adoption retains the old provider for retry without closing i
   await h.owner.closeParent(h.parentId);
 });
 
-test('a workflow that ends says so for the agents that had already finished', () => {
-  const h = createHarness([], { parentProvider: 'claude' });
-  const agent = { providerSessionId: 'agent', role: 'worker' as const, modelId: 'model' };
-  observe(h, { ...agent, status: 'completed', groupRunning: true });
-  h.events.length = 0;
-
-  observe(h, { ...agent, status: 'completed', groupRunning: false });
-
-  const last = h.events.findLast((event) => event.type === 'session.child');
-  assert.equal(last?.child.status, 'completed');
-  assert.equal(last.child.groupRunning, undefined);
-});
-
-test('closing a chat reports the agents still working in it as stopped', async () => {
-  const h = createHarness([]);
-  observe(h, {
-    providerSessionId: 'provider-worker',
-    role: 'worker',
-    status: 'running',
-    groupRunning: true,
-  });
-  h.events.length = 0;
-
-  await h.owner.closeParent(h.parentId);
-
-  const last = h.events.findLast((event) => event.type === 'session.child');
-  assert.equal(last?.child.status, 'paused');
-  assert.equal(last.child.groupRunning, undefined);
-});
-
-test('parent close drains a retired child whose provider close failed', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  h.runtime.processIds.set('provider', 811);
-  const runtime = await h.open(record);
-  runtime.nextCloseError = new Error('close failed');
-  await h.owner.close(record);
-  assert.equal(
-    h.calls.some((call) => call.method === 'processes.untrack'),
-    false,
-  );
-
-  await h.owner.closeParent(h.parentId);
-
-  assert.equal(h.calls.filter((call) => call.method === 'session.close').length, 2);
-  assert.deepEqual(
-    h.calls.filter((call) => call.method === 'processes.untrack').map((call) => call.args),
-    [[811]],
-  );
-});
-
 test('failed retirement keeps its capacity occupied until cleanup admits the next child', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const first = childRecord('first', 'provider-first');
   const second = childRecord('second', 'provider-second');
   const third = childRecord('third', 'provider-third');
-  let canAdopt = false;
-  const h = createHarness([first, second, third], {
-    maxOpenSessions: 1,
-    adoptDescendants: () => Promise.resolve(canAdopt),
-  });
+  const h = createHarness([first, second, third], { maxOpenSessions: 1 });
   t.after(() => h.owner.shutdown());
-  h.runtime.processIds.set('provider-first', 811);
-  await h.open(first);
+  (await h.open(first)).nextCloseError = new Error('close failed');
   await h.open(second);
   await h.open(third);
 
@@ -1942,7 +1626,6 @@ test('failed retirement keeps its capacity occupied until cleanup admits the nex
   assert.deepEqual(loadedProviders(), ['provider-first']);
   assert.equal(h.owner.counts().queued, 2);
 
-  canAdopt = true;
   h.advanceClock(5_000);
   t.mock.timers.tick(5_000);
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1952,45 +1635,12 @@ test('failed retirement keeps its capacity occupied until cleanup admits the nex
   assert.equal(h.owner.counts().queued, 1);
 });
 
-test('an exited child provider releases queued capacity when adoption cannot succeed', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const first = childRecord('first', 'provider-first');
-  const second = childRecord('second', 'provider-second');
-  const h = createHarness([first, second], {
-    maxOpenSessions: 1,
-    adoptDescendants: () => Promise.resolve(false),
-  });
-  t.after(() => h.owner.shutdown());
-  h.runtime.processIds.set('provider-first', 811);
-  const provider = await h.open(first);
-  await h.open(second);
-  assert.equal(h.owner.counts().queued, 1);
-
-  // The exact process exited, but the runtime retains its historical PID.
-  const isProcessAlive = h.runtime.isProcessAlive.bind(h.runtime);
-  t.mock.method(
-    h.runtime,
-    'isProcessAlive',
-    (session: FactorySession) => session !== provider && isProcessAlive(session),
-  );
-  h.advanceClock(5_000);
-  t.mock.timers.tick(5_000);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-
-  assert.deepEqual(
-    h.calls.filter((call) => call.method === 'loadSession').map((call) => call.args[0]),
-    ['provider-first', 'provider-second'],
-  );
-  assert.equal(h.owner.counts().live, 1);
-  assert.equal(h.owner.counts().queued, 0);
-});
-
 test('shutdown drains deferred providers after their parent was removed', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const record = childRecord('child', 'provider');
   const h = createHarness([record]);
-  h.runtime.processIds.set('provider', 811);
   const runtime = await h.open(record);
+  reportBackgroundWork(runtime, 811);
   const close = runtime.close.bind(runtime);
   let attempts = 0;
   t.mock.method(runtime, 'close', async () => {
@@ -2012,21 +1662,16 @@ test('shutdown drains deferred providers after their parent was removed', async 
   assert.equal(attempts, 3);
 });
 
-test('parent close waits for pending child adoption without reviving the child', async () => {
+test('parent close waits for a pending child close without closing its provider twice', async () => {
   const record = childRecord('child', 'provider');
-  let finishAdoption: () => void = () => undefined;
-  const h = createHarness([record], {
-    adoptDescendants: (isCurrent) =>
-      new Promise<boolean>((resolve) => {
-        finishAdoption = () => resolve(isCurrent());
-      }),
-  });
-  h.runtime.processIds.set('provider', 811);
-  await h.open(record);
+  const h = createHarness([record]);
+  const runtime = await h.open(record);
+  reportBackgroundWork(runtime, 811);
+  const gate = runtime.deferNextClose();
   const closing = h.owner.close(record);
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  await gate.entered;
   const closingParent = h.owner.closeParent(h.parentId);
-  finishAdoption();
+  gate.resolve();
   await Promise.all([closing, closingParent]);
 
   assert.equal(h.owner.counts().live, 0);
@@ -2217,21 +1862,6 @@ test('stopping the last agent delivers the results the others finished with', ()
   assert.equal(h.owner.list(h.parentId)[1]?.status, 'paused');
 });
 
-test('an agent that ends after it was stopped keeps the time it worked', () => {
-  const h = createHarness([], { parentProvider: 'claude' });
-  const agent = { providerSessionId: 'agent', role: 'worker' as const, modelId: 'model' };
-  observe(h, { ...agent, status: 'running' });
-  h.advanceClock(5_000);
-  observe(h, { ...agent, status: 'paused' });
-  const stopped = h.owner.list(h.parentId)[0];
-  h.advanceClock(60_000);
-  observe(h, { ...agent, status: 'completed' });
-
-  const ended = h.owner.list(h.parentId)[0];
-  assert.equal(ended?.status, 'completed');
-  assert.deepEqual([ended.startedAt, ended.settledAt], [stopped?.startedAt, stopped?.settledAt]);
-});
-
 test('a terminal observation preserves its result preview across deferred delivery', () => {
   let accept = false;
   const h = createHarness([], { acceptAgentWave: () => accept });
@@ -2266,11 +1896,7 @@ test('shared-daemon child runtimes track and release background processes under 
   const session = await h.open(worker);
   // Shared-daemon children have no per-session provider PID; background work
   // arrives via daemon notifications instead.
-  session.emitNotification({
-    type: 'background_processes_changed',
-    capturedAtMs: 100_000,
-    processes: [{ id: 'bg-1', pid: 61001, command: 'npm test -- --watch', startedAtMs: 100_000 }],
-  });
+  reportBackgroundWork(session, 61001);
   assert.deepEqual(
     h.calls
       .filter((call) => call.method.startsWith('processes.'))

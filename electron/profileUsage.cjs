@@ -2,21 +2,10 @@ const MAX_RESPONSE_BYTES = 256 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 function createProfileUsage(options) {
-  const request = options.fetch ?? globalThis.fetch;
-  if (typeof request !== 'function') throw new Error('Profile usage requires fetch support.');
+  const request = options.fetch ?? fetch;
 
   async function snapshot() {
     const bridge = await options.bridgeInfo();
-    if (
-      !bridge ||
-      !Number.isInteger(bridge.port) ||
-      bridge.port < 1 ||
-      bridge.port > 65_535 ||
-      typeof bridge.token !== 'string' ||
-      bridge.token.length === 0
-    ) {
-      throw new Error('Profile usage could not connect to the local DROIDEX service.');
-    }
     const response = await request(`http://127.0.0.1:${String(bridge.port)}/profile/usage`, {
       method: 'GET',
       headers: { authorization: `Bearer ${bridge.token}` },

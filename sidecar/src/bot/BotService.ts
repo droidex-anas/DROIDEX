@@ -19,9 +19,11 @@ import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import { objectValue } from '../values.js';
 import {
+  ALLOW_ANY_FOLDER,
   ALLOW_FOLDER,
   cancelCommitment,
   endCommitmentWatches,
+  outOfLine,
   pauseCommitment,
   queueForHome,
   recordOutput,
@@ -32,14 +34,22 @@ import {
 } from './commitments.js';
 import {
   answerReachesHome,
+  askUserInstead,
   asksKey,
   awaitsUser,
   closeQuestion,
+  decisionsOf,
+  endHomeSteps,
+  expireGrants,
+  holdsHome,
   decisionView,
   endRequest,
   expireDecision,
   finishSettlement,
+  putOff,
+  type PutOffBy,
   recoverDecisions,
+  isHeldByUser,
   refreshBlockers,
   spendGrant,
   stalePolicyDecisions,
@@ -73,6 +83,7 @@ import {
   rhythmNote,
 } from './reminders.js';
 import {
+  childQuiet,
   childStopped,
   noteStandstills,
   tellStandstills,
@@ -95,10 +106,12 @@ import {
   type BotCommitment,
   type BotChildLaunch,
   type BotDecision,
+  type BotHandedTask,
   type BotHomeDelivery,
   type BotHomeSegment,
   type BotInboxItem,
   type BotIntent,
+  type BotLinedUpChild,
   type BotOutput,
   type BotPrWatch,
   type BotRecord,
@@ -107,9 +120,11 @@ import {
   COALESCE_MS,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
+import { isDone } from './childDeliveries.js';
 import { isLoginEnabled } from './botRoles.js';
 import { hasCurrentTools } from './childScope.js';
 import { holdHome, releaseHome, shownHold } from './homeHolds.js';
+import { comesAfter, requireInLine, takesChildren } from './lineup.js';
 
 export const DROID_CORE_POOL = 'Droid Core';
 export const SAMPLE_MAX_AGE_MS = 60_000;
@@ -510,7 +525,7 @@ function commitEvents(
   return events.length ? events : [{ kind: 'changed', changes: {} }];
 }
 
-function findCommitment(bot: BotRecord, id: string): BotCommitment {
+function findCommitment(bot: Readonly<BotRecord>, id: string): BotCommitment {
   const item = bot.commitments.find(({ commitmentId }) => commitmentId === id);
   if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
   return item;
@@ -582,10 +597,12 @@ function allowFolder(draft: BotRecord, folder: string): void {
 
 /** Takes back the question about each folder Bot may work in by now. */
 function closeFolderCards(draft: BotRecord): void {
+  const { workspaces, anyFolder } = draft.delegation;
   for (const decision of draft.decisions)
     if (
       decision.folder !== undefined &&
-      draft.delegation.workspaces.includes(decision.folder) &&
+      (workspaces.includes(decision.folder) ||
+        (anyFolder && !draft.removedWorkspaces.includes(decision.folder))) &&
       awaitsUser(decision, draft.policyRevision)
     )
       expireDecision(draft, decision);
@@ -599,29 +616,60 @@ function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
   return intent;
 }
 
-/** Refuses a writer whose files another one still changes: on its branch, or outside Git in its folder. */
-function requireOwnFiles(draft: BotRecord, child: BotChildLaunch): void {
+/** The writer that has the files `child` would change: on its branch, or outside Git in its folder. */
+export function writerOnFilesOf(
+  bot: Readonly<BotRecord>,
+  child: Pick<BotChildLaunch, 'kind' | 'workspace' | 'continues'>,
+): BotChildLaunch | undefined {
+  if (child.kind !== 'implement') return undefined;
   const branch = pushBranch(child);
   const { root } = child.workspace;
-  const writers = draft.intents.flatMap((intent) =>
+  const writers = bot.intents.flatMap((intent) =>
     intent.child?.kind === 'implement' && isActiveChildIntent(intent) ? [intent.child] : [],
   );
-  const other = writers.find((writer) => {
+  return writers.find((writer) => {
     const theirs = writer.workspace.root;
     if (pushBranch(writer) !== branch) return false;
     if (branch !== undefined) return theirs === root;
     // A folder has no branch to leave behind, so it is free again once its writer's commitment ends.
     return (
       (pathWithin(root, theirs) || pathWithin(theirs, root)) &&
-      isOpenCommitment(findCommitment(draft, writer.commitmentId))
+      isOpenCommitment(findCommitment(bot, writer.commitmentId))
     );
   });
+}
+
+/** The writer whose files `child` takes over, since it comes after it in the line and that one is done. */
+function writerBefore(bot: Readonly<BotRecord>, child: BotChildLaunch): BotIntent | undefined {
+  const chat = writerOnFilesOf(bot, child)?.appSessionId;
+  if (chat === undefined || !isDone(bot.intents, chat)) return undefined;
+  if (!comesAfter(bot, child.after ?? [], chat)) return undefined;
+  return bot.intents.find((intent) => intent.child?.appSessionId === chat);
+}
+
+/** Ends the writer another one goes on from. A step it put off goes with it, since the files it was for change now. */
+function takeOver(draft: BotRecord, previous: BotIntent, now: number): void {
+  if (!previous.child) return;
+  const { appSessionId: chat, commitmentId, title } = previous.child;
+  const steps = decisionsOf(draft, chat).flatMap(({ putOff, command }) =>
+    putOff && command !== undefined ? [command] : [],
+  );
+  stopChild(draft, previous, now);
+  if (steps.length === 0) return;
+  const text = `Another child went on in the files of ${chat} (${title}), so what still waited for the user there was withdrawn: ${steps.join('; ')}. Have the child that is now last there ask for it at the end, if it is still wanted.`;
+  tellHome(draft, chat, text, now, commitmentId);
+}
+
+/** Two writers on the same files would overwrite each other's work. */
+function requireOwnFiles(bot: Readonly<BotRecord>, child: BotChildLaunch): void {
+  const other = writerOnFilesOf(bot, child);
   if (!other) return;
+  const branch = pushBranch(child);
   throw new BotMutationError(
     'refused',
     branch === undefined
-      ? `Writer child ${other.appSessionId} already works in ${other.workspace.root}, and two would overwrite each other's files. Wait until its commitment is finished, or stop it with chat_stop first.`
-      : `Writer child ${other.appSessionId} already owns branch ${branch}. Stop it with chat_stop before starting another writer on that branch.`,
+      ? `Writer child ${other.appSessionId} already works in ${other.workspace.root}, and two would overwrite each other's files. Name it in after to go on once it is done, or stop it with chat_stop first.`
+      : `Writer child ${other.appSessionId} already owns branch ${branch}. Name it in after to go on once it is done, or stop it with chat_stop first.`,
   );
 }
 
@@ -656,10 +704,9 @@ function settlementState(
   if (choice.kind === 'approve' || choice.kind === 'always') {
     if (decision.policyRevision !== draft.policyRevision)
       throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
-    // The user still talks to Home while Bot is paused, and a step of Home's own belongs to that.
-    const isHomeStep =
-      decision.subject.kind === 'native-permission' && decision.commitmentId === undefined;
-    if (!isHomeStep && isPaused(draft, decision.commitmentId))
+    // The user still talks to Home while Bot is paused, and the step its turn waits on belongs to
+    // that. Of a yes to one it put off, Home would only hear once Bot is resumed.
+    if (!holdsHome(decision) && isPaused(draft, decision.commitmentId))
       throw new BotMutationError('refused', 'This work is paused. Resume it, then approve.');
   }
   return choice.kind === 'later' ? 'deferred' : 'settling';
@@ -681,23 +728,30 @@ function requestKey(
 }
 
 /** Stores the user's message for Home. The user is present, so nothing held waits for it. */
-function queueUserMessage(draft: BotRecord, key: EffectKey, text: string, at: number): string {
-  const messageId = randomUUID();
+function queueUserMessage(
+  draft: BotRecord,
+  key: EffectKey,
+  { messageId, text, at }: BotRecord['home']['queued'][number],
+): void {
   draft.intents.push({ ...key, state: 'delivered', result: messageId });
   draft.home.queued.push({ messageId, text, at });
   addHomeMessage(draft, { kind: 'user', id: messageId, at, text, delivery: 'queued' });
   releaseHome(draft, 'all');
-  return messageId;
 }
 
-/** Makes `segment` Home. Until a turn reaches it, it holds none of the conversation. */
-function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
+/** Makes `segment` Home, after one that ran on `previous`. Until a turn reaches it, it holds none of the conversation. */
+function activateHomeSegment(
+  draft: BotRecord,
+  segment: BotHomeSegment,
+  previous = draft.home.settings,
+): void {
   const { home } = draft;
+  endHomeSteps(draft, Date.now());
   draft.segments.push(segment);
   draft.handoffTo = segment.appSessionId;
   home.activeAppSessionId = segment.appSessionId;
   home.generation += 1;
-  addDivider(draft, segment.appSessionId);
+  addDivider(draft, segment.appSessionId, previous);
 }
 
 /** Follows the files that moved from `old` to `folder`: grants, the user's refusals, children and what they made. */
@@ -991,7 +1045,12 @@ export class BotService {
       draft.removedWorkspaces = [
         ...new Set([...draft.removedWorkspaces, ...draft.delegation.workspaces]),
       ].filter((folder) => !input.workspaces.includes(folder));
-      draft.delegation = { ...input, revision: expectedRevision + 1 };
+      const { anyFolder } = draft.delegation;
+      draft.delegation = {
+        ...(anyFolder !== undefined && { anyFolder }),
+        ...input,
+        revision: expectedRevision + 1,
+      };
       closeFolderCards(draft);
       // A quota hold was about the old line and grants.
       releaseHome(draft, 'updates');
@@ -1118,30 +1177,17 @@ export class BotService {
       : undefined;
     const { value } = await this.mutate((draft) => {
       requireCurrent();
-      const existing = draft.intents.find(
-        (intent) =>
-          isActiveChildIntent(intent) &&
-          intent.child?.commitmentId === child.commitmentId &&
-          intent.child.workspaceGrant === child.workspaceGrant &&
-          intent.child.kind === child.kind,
-      );
-      if (existing?.child) {
-        if (existing.fingerprint === key.fingerprint) return existing;
-        throw new BotMutationError(
-          'refused',
-          `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, depth or route. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
-        );
-      }
-      const byAction = findIntent(draft, key);
-      if (byAction) return byAction;
-      if (child.kind === 'implement') requireOwnFiles(draft, child);
+      const existing = findIntent(draft, key);
+      if (existing) return existing;
+      const previous = writerBefore(draft, child);
+      if (!previous) requireOwnFiles(draft, child);
       const userStopped = unreleasedUserStop(draft, child);
       if (userStopped) throw new UserStopError(userStopped);
       const commitment = draft.commitments.find((item) => item.commitmentId === child.commitmentId);
       if (
         !commitment ||
         draft.paused ||
-        !['ready', 'running', 'needs-user'].includes(commitment.status) ||
+        !takesChildren(commitment.status) ||
         child.policyRevision !== draft.policyRevision
       ) {
         throw new BotMutationError(
@@ -1153,8 +1199,11 @@ export class BotService {
         const outcome = consumeAdmission(draft, loginKey(login), reading);
         if (outcome !== 'admitted') return outcome;
       }
+      if (previous) takeOver(draft, previous, Date.now());
       const intent: BotIntent = { ...key, state: 'queued', child: structuredClone(child) };
       draft.intents.push(intent);
+      // It has started, so it is in the line no more.
+      draft.lineup = draft.lineup.filter(({ chat }) => chat !== child.appSessionId);
       commitment.criteriaFrozenAt ??= commitment.revision;
       if (commitment.status === 'ready') {
         commitment.status = 'running';
@@ -1167,6 +1216,39 @@ export class BotService {
     return value;
   }
 
+  /** Keeps a child for when those it comes after are done. The user answered for its folder already. */
+  async lineUpChild(entry: BotLinedUpChild, requireCurrent: () => void): Promise<void> {
+    await this.mutate((draft) => {
+      requireCurrent();
+      const { commitmentId } = entry.input;
+      requireInLine(draft, commitmentId, entry.after);
+      if (!takesChildren(findCommitment(draft, commitmentId).status))
+        throw new BotMutationError('stale', 'Line up a child for a ready or running commitment.');
+      draft.lineup.push(structuredClone(entry));
+    });
+  }
+
+  /** The turn of a lined-up child came and it could not start, so it is Home's again. */
+  async lineBroke(chat: string, reason: string): Promise<void> {
+    await this.mutate((draft) => {
+      const entry = draft.lineup.find((item) => item.chat === chat);
+      const intent = draft.intents.find(({ child }) => child?.appSessionId === chat);
+      const child = entry?.input ?? intent?.child;
+      // Whoever stopped it meanwhile knows.
+      if (!child || (intent?.state === 'cancelled' && intent.child?.epoch !== 0)) return;
+      const now = Date.now();
+      const { commitmentId, title } = child;
+      const why = `Child ${chat} (${title}) was next in line and could not start. ${reason}`;
+      if (intent && isActiveChildIntent(intent)) {
+        tellHome(draft, chat, why, now, commitmentId);
+        return;
+      }
+      outOfLine(draft, chat, why, now);
+      const text = `${why} It is out of the line. Start it again with chat_start once that is settled.`;
+      tellHome(draft, chat, text, now, commitmentId);
+    });
+  }
+
   /** Changes what Bot keeps of a child's settings. A stopped child keeps what it had. */
   async updateChildSettings(
     chat: string,
@@ -1175,7 +1257,9 @@ export class BotService {
   ): Promise<void> {
     await this.mutate((draft) => {
       const child = activeChild(draft, chat);
-      if (child) change(child);
+      if (!child) return;
+      change(child);
+      if (isHeldByUser(child)) askUserInstead(draft, chat, Date.now());
     }, requireSaved);
   }
 
@@ -1185,11 +1269,16 @@ export class BotService {
   ): Promise<{ chat: string; delivery: BotIntent['state']; stopped: boolean }> {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
+      const now = Date.now();
+      if (draft.lineup.some(({ chat }) => chat === appSessionId)) {
+        outOfLine(draft, appSessionId, `You took ${appSessionId} out of the line.`, now);
+        return { chat: appSessionId, delivery: 'cancelled' as const, stopped: true };
+      }
       const intent = draft.intents.find(({ child }) => child?.appSessionId === appSessionId);
       if (!intent?.child) {
         throw new BotMutationError('not-found', 'Choose an owned child from chat_list.');
       }
-      stopChild(draft, intent, Date.now());
+      stopChild(draft, intent, now);
       return {
         chat: appSessionId,
         delivery: intent.state,
@@ -1219,7 +1308,7 @@ export class BotService {
         stopChild(draft, intent, now);
         const changed =
           'branch' in workspace
-            ? `What it pushed is on ${continues ?? workspace.branch}, which another child can continue. What it did not push is on ${workspace.branch} in ${workspace.cwd}.`
+            ? `Its work is on ${continues ?? workspace.branch}, which another child can continue, and what it did not push is in ${workspace.cwd}.`
             : `What it changed is in ${workspace.cwd}.`;
         const left = kind === 'implement' ? ` ${changed}` : '';
         const text = `DROIDEX was updated, so child ${chat} (${title}) was closed before it finished.${left}`;
@@ -1246,9 +1335,6 @@ export class BotService {
       intent.child.stoppedByUser = true;
       const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one; chat_start then has them allow it.`;
       tellHome(draft, chat, text, now, commitmentId);
-      const item = findCommitment(draft, commitmentId);
-      item.preview = 'You stopped a child.';
-      item.changedAt = now;
     });
     return seq;
   }
@@ -1297,7 +1383,8 @@ export class BotService {
       if (findIntent(draft, key)) return;
       const { title } = findControllable(draft, id, revision);
       const at = Date.now();
-      queueUserMessage(draft, key, `About "${title}" (${id}): ${text}`, at);
+      const said = `About "${title}" (${id}): ${text}`;
+      queueUserMessage(draft, key, { messageId: requestId, text: said, at });
       showEvent(draft, { commitmentId: id, at, kind: 'message', text }, 'You sent a message.');
     });
     return seq;
@@ -1335,11 +1422,16 @@ export class BotService {
     return seq;
   }
 
-  /** Puts a message or fix last as its turn starts, since one recorded earlier can reach the child later. */
-  async startHandover(actionId: string): Promise<void> {
+  /**
+   * Puts a message or fix last as it is handed over, since one recorded earlier can reach the child
+   * later, and notes whether a turn of its own takes it or the running one, which no transcript shows.
+   */
+  async startHandover(actionId: string, to: 'turn' | 'steer'): Promise<void> {
     await this.mutate((draft) => {
       const intent = draft.intents.find((item) => item.actionId === actionId);
-      if (intent) draft.intents = [...draft.intents.filter((item) => item !== intent), intent];
+      if (!intent) return;
+      intent.destination = Object.assign({}, intent.destination, { steered: to === 'steer' });
+      draft.intents = [...draft.intents.filter((item) => item !== intent), intent];
     });
   }
 
@@ -1501,6 +1593,7 @@ export class BotService {
       | 'criteriaChange'
       | 'replaces'
       | 'folder'
+      | 'forHome'
     > & { policyRevision?: number },
     requireCurrent?: () => void,
     /** What Home hears of it. It goes with the decision, should that end before Home has read this. */
@@ -1517,6 +1610,7 @@ export class BotService {
       criteriaChange,
       replaces,
       folder,
+      forHome,
     } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
@@ -1558,11 +1652,22 @@ export class BotService {
         ...(criteriaChange && { criteriaChange }),
         ...(replaces !== undefined && { replaces }),
         ...(folder !== undefined && { folder }),
+        ...(forHome && { forHome }),
         revision: 0,
         state: 'open',
         createdAt: Date.now(),
         policyRevision: draft.policyRevision,
       };
+      // Asked again, the same step has one card, also when the child asked for it in words first.
+      if (command !== undefined && 'chat' in subject)
+        for (const older of decisionsOf(draft, subject.chat)) {
+          const asked = older.subject.kind === 'gate-request' && older.subject.command;
+          if (
+            (older.putOff && older.command === command) ||
+            (asked && `${command} `.includes(`${asked} `))
+          )
+            expireDecision(draft, older);
+        }
       draft.decisions.push(decision);
       if (notice) {
         const item: BotInboxItem = {
@@ -1627,9 +1732,11 @@ export class BotService {
         }
       }
       decision.state = state;
-      const allows = { kind: 'option', option: ALLOW_FOLDER };
-      if (decision.folder && isDeepStrictEqual(selected, allows))
+      const chosen = selected.kind === 'option' ? selected.option : undefined;
+      if (decision.folder && (chosen === ALLOW_FOLDER || chosen === ALLOW_ANY_FOLDER)) {
+        if (chosen === ALLOW_ANY_FOLDER) draft.delegation.anyFolder = true;
         allowFolder(draft, decision.folder);
+      }
       answerReachesHome(draft, decision, decision.settlement.at);
       refreshBlockers(draft, decision.settlement.at);
       return { decision, started: true };
@@ -1672,6 +1779,17 @@ export class BotService {
       const decision = draft.decisions.find(({ id }) => id === decisionId);
       if (decision?.state !== 'open' && decision?.state !== 'deferred') return false;
       expireDecision(draft, decision);
+      refreshBlockers(draft, Date.now());
+      return true;
+    });
+    return value;
+  }
+
+  /** Lets a chat go on without the user's answer to its step (decisions.ts putOff). */
+  async putOff(decisionId: string, by: PutOffBy): Promise<boolean> {
+    const { value } = await this.mutate((draft) => {
+      const decision = draft.decisions.find(({ id }) => id === decisionId);
+      if (!decision || !putOff(draft, decision, by, Date.now())) return false;
       refreshBlockers(draft, Date.now());
       return true;
     });
@@ -1749,9 +1867,12 @@ export class BotService {
   async confirmHomeSettings(requestId: string, settings: BotHomeSettings): Promise<void> {
     await this.mutate((draft) => {
       const { home } = draft;
+      const previous = home.settings;
       settleHomeFields(home, requestId, { state: 'applied' });
       home.settings = structuredClone(settings);
       home.settingsRevision += 1;
+      if (previous?.modelId !== settings.modelId && home.activeAppSessionId)
+        addDivider(draft, home.activeAppSessionId, previous);
       // A quota hold was about the old model's pool.
       releaseHome(draft, 'updates');
     });
@@ -1795,10 +1916,11 @@ export class BotService {
       if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
         throw new BotMutationError('stale', 'Home changed while the new one was opening.');
       }
+      const previous = home.settings;
       settleHomeFields(home, requestId, { state: 'applied' });
       home.settings = settings;
       home.settingsRevision += 1;
-      activateHomeSegment(draft, segment);
+      activateHomeSegment(draft, segment, previous);
       // The old Home's holds were about its own runtime and quota.
       releaseHome(draft, 'all');
       releaseHome(draft, 'updates');
@@ -1815,13 +1937,14 @@ export class BotService {
   async restartHome(
     requestId: string,
     segmentOn: (login: BotLogin) => BotHomeSegment,
+    canRestart: () => boolean,
     arrived?: { deliveryId: string; outcome: HomeDeliveryOutcome },
   ): Promise<string | undefined> {
     const key = requestKey(requestId, 'restart');
     const { value } = await this.mutate((draft) => {
       if (findIntent(draft, key)) return undefined;
       const { home, delivery } = draft;
-      if (homeChanging(home))
+      if (!canRestart())
         throw new BotMutationError('refused', 'It is moving to other settings. Try again after.');
       draft.intents.push({ ...key, state: 'delivered' });
       if (delivery) {
@@ -1829,7 +1952,8 @@ export class BotService {
         settleDelivery(draft, delivery, isKnown ? arrived.outcome : 'unknown');
       }
       const { busy, settings, activeAppSessionId: replaced } = home;
-      endTurn(home);
+      // Not `endTurn`: the turn that carries on still owes its answer.
+      home.busy = false;
       releaseHome(draft, 'all');
       releaseHome(draft, 'updates');
       if (!settings || replaced === undefined) return undefined;
@@ -1872,17 +1996,27 @@ export class BotService {
     });
   }
 
-  /** Stores a message of the user's once per request. A repeat names the first one and is not new. */
+  /**
+   * Stores a message of the user's once per request, under the request's id, by
+   * which the window that sent it knows it. A repeat names the first and is not new.
+   */
   async queueHomeMessage(
     text: string,
-    requestId: string = randomUUID(),
+    messageId: string = randomUUID(),
+    task?: Omit<BotHandedTask, 'messageId' | 'brief'> & { brief: string | undefined },
   ): Promise<{ messageId: string; isNew: boolean }> {
-    const key = requestKey(requestId, 'send', text);
+    const key = requestKey(messageId, 'send', text);
     const { value } = await this.mutate((draft) => {
       const sent = findIntent(draft, key)?.result;
-      return typeof sent === 'string'
-        ? { messageId: sent, isNew: false }
-        : { messageId: queueUserMessage(draft, key, text, Date.now()), isNew: true };
+      if (typeof sent === 'string') return { messageId: sent, isNew: false };
+      queueUserMessage(draft, key, { messageId, text, at: Date.now() });
+      if (task) {
+        const { brief } = task;
+        if (brief === undefined)
+          throw new BotMutationError('not-found', 'That task is no longer suggested.');
+        draft.handedTasks.push({ ...task, brief, messageId });
+      }
+      return { messageId, isNew: true };
     });
     return value;
   }
@@ -1896,18 +2030,21 @@ export class BotService {
   }
 
   /** Takes back a message Home has not been given. A repeat changes nothing. */
-  async withdrawHomeMessage(messageId: string): Promise<number> {
-    const { seq } = await this.mutate((draft) => {
+  async withdrawHomeMessage(messageId: string): Promise<{ seq: number; task?: BotHandedTask }> {
+    const { seq, value: task } = await this.mutate((draft) => {
       const message = draft.conversation.find(({ id }) => id === messageId);
       if (message?.kind !== 'user')
         throw new BotMutationError('not-found', 'That is not a message you sent Bot.');
-      if (message.delivery === 'cancelled') return;
+      if (message.delivery === 'cancelled') return undefined;
       if (message.delivery !== 'queued' || isHandedOver(draft, messageId))
         throw new BotMutationError('refused', 'It is too late to take that message back.');
       draft.home.queued = draft.home.queued.filter((item) => item.messageId !== messageId);
       message.delivery = 'cancelled';
+      const handed = draft.handedTasks.find((task) => task.messageId === messageId);
+      draft.handedTasks = draft.handedTasks.filter((task) => task !== handed);
+      return handed;
     });
-    return seq;
+    return { seq, task };
   }
 
   /**
@@ -2034,6 +2171,8 @@ export class BotService {
       const stopped = findIntent(draft, key);
       if (stopped) return stopped.result;
       draft.intents.push({ ...key, state: 'delivered', ...(turn && { result: turn }) });
+      const { activeAppSessionId: home } = draft.home;
+      if (home !== undefined) expireGrants(draft, Date.now(), home);
       return turn;
     });
     return typeof value === 'string' ? value : undefined;
@@ -2284,6 +2423,13 @@ export class BotService {
     return value;
   }
 
+  /** Nothing came from a child at work for this long. */
+  async childQuiet(chat: string, minutes: number): Promise<void> {
+    await this.mutate((draft) => {
+      childQuiet(draft, chat, minutes, Date.now());
+    });
+  }
+
   /** A child stopped before it answered this delivery, which Home hears once. */
   async childStopped(chat: string, deliveryActionId: string, ending: ChildEnding): Promise<void> {
     await this.mutate((draft) => {
@@ -2293,11 +2439,12 @@ export class BotService {
 
   /**
    * Tells Home of each time watch that is due, once, of each PR watch that ran
-   * out, and of each commitment that nothing has moved for a while.
+   * out, and of each commitment that nothing has moved for a while. `isWorking` says whether a
+   * chat runs a turn now.
    */
-  async fireDue(now: number): Promise<void> {
+  async fireDue(now: number, isWorking: (chat: string) => boolean): Promise<void> {
     await this.mutate((draft) => {
-      tellStandstills(draft, now);
+      tellStandstills(draft, now, isWorking);
       for (const watch of draft.watches) {
         if (watch.state !== 'active') continue;
         if (watch.kind === 'pr') {

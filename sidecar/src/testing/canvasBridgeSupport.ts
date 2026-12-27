@@ -20,19 +20,14 @@ import { CanvasWorkspace } from '../canvas/CanvasWorkspace.js';
 import { KitPreviews } from '../canvas/kitPreviews.js';
 import type { CanvasScope } from '../canvas/canvasScopes.js';
 import { CompilerFleet, fakeDeadlines } from './canvasBuildSupport.js';
-import {
-  canvasRoot,
-  quietBuilds,
-  deferred,
-  observedFileSystem,
-  writeInput,
-} from './canvasStorageSupport.js';
+import { canvasRoot, quietBuilds, observedFileSystem, writeInput } from './canvasStorageSupport.js';
+import { deferred } from './deferred.js';
 
 // Auto is authored in code, so a frame's kit does not change when DROIDEX is exported again.
 export const designSystem = { id: 'auto', version: 1, mode: 'light' } as const;
 export const APP = 'app-1';
 export const PAGE = 'page-1';
-export const EDITABLE =
+const EDITABLE =
   'export default function Hey(){return <h1 style={{color:"var(--ds-fg)"}}>Hey</h1>}';
 export const HEY = 'export default function Hey(){return <h1>Hey</h1>}';
 /** The chats these suites act as; any other identity reads as a closed chat. */
@@ -232,13 +227,7 @@ export async function writeFrame(
     requestId,
     appSessionId,
     canvasId,
-    input: {
-      mutationId: `write-${designId}`,
-      designId,
-      expectedRevisionId: null,
-      files: { 'main.tsx': HEY },
-      deletedPaths: [],
-    },
+    input: writeInput(`write-${designId}`, designId, null, { 'main.tsx': HEY }),
   });
   assert.equal(okReply(canvas, requestId).kind, 'written');
 }
@@ -370,13 +359,7 @@ export async function pendingWorkspaceHandler(t: TestContext) {
     requestId: 'req-write-source',
     appSessionId: APP,
     canvasId,
-    input: {
-      mutationId: 'm-write-source',
-      designId,
-      expectedRevisionId: null,
-      files: { 'main.tsx': HEY },
-      deletedPaths: [],
-    },
+    input: writeInput('m-write-source', designId, null, { 'main.tsx': HEY }),
   });
   // Cancelled leaves saved source with nothing built for it, which is what a
   // subscription's rebuild sweep picks up.
@@ -415,13 +398,10 @@ export async function activeTurnBuilds(t: TestContext) {
   const ids = created.frames.map((frame) => frame.designId);
   await canvas.handle({ type: 'canvas.subscribe', requestId: 'req-watch', canvasId });
   for (const designId of ids) {
-    await canvas.workspace.write(scope, {
-      mutationId: `turn-write-${designId}`,
-      designId,
-      expectedRevisionId: null,
-      files: { 'main.tsx': HEY },
-      deletedPaths: [],
-    });
+    await canvas.workspace.write(
+      scope,
+      writeInput(`turn-write-${designId}`, designId, null, { 'main.tsx': HEY }),
+    );
   }
   return { canvas, canvasId, scope, ids };
 }

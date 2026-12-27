@@ -4,7 +4,7 @@ import { SIDEBAR_VISIBLE_SESSION_LIMIT } from '../lib/workspaces';
 import type { SessionSummary } from '@droidex/protocol';
 import { TRANSITION } from '../lib/motion';
 
-export interface SidebarSessionListProps {
+interface SidebarSessionListProps {
   sessions: SessionSummary[];
   /** Rows to show before "Show more"; owned by the section, not this list. */
   visibleCount: number;

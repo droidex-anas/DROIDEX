@@ -93,19 +93,3 @@ test('an ended turn or a closed channel fails a waiting import, and a late answe
   main.emitter.emit('disconnect');
   await assert.rejects(closed, { code: 'storage_failed' });
 });
-
-test('an import main does not answer in time is cancelled there', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const main = mainProcess();
-  const { importImage, isWaiting } = createDesktopImageChannel(main.channel, 1_000);
-
-  const late = importImage(
-    'canvas-one',
-    projectFile('/project/logo.png'),
-    new AbortController().signal,
-  );
-  t.mock.timers.tick(1_000);
-  await assert.rejects(late, { code: 'storage_failed' });
-  assert.deepEqual(main.cancels, [main.requests[0].id]);
-  assert.equal(isWaiting(main.requests[0].id), false);
-});

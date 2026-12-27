@@ -13,7 +13,7 @@
 // partials collapse onto one event per toolUseId. Keep both sides synchronized
 // in the same change, or live rendering and replay drift apart.
 
-import type { TranscriptEvent } from '@droidex/protocol';
+import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
 export interface StreamingDeltaCoalescerOptions {
@@ -206,12 +206,8 @@ function sameDeltaRun(previous: TranscriptEvent, next: TranscriptEvent): boolean
 }
 
 function mergeToolArgs(previous: unknown, next: unknown): unknown {
-  if (isPlainRecord(previous) && isPlainRecord(next)) return { ...previous, ...next };
+  if (isRecord(previous) && isRecord(next)) return { ...previous, ...next };
   return next ?? previous;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function mergeStreamingDelta(

@@ -7,6 +7,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { createElectronStub, installElectronStub } = require('./mainBootEval.cjs');
 const { preferenceFilePath } = require('./hardwareAcceleration.cjs');
 const { LOCAL_IMAGE_SCHEME } = require('./localImages.cjs');
@@ -28,7 +29,11 @@ const PR_WORKSPACE_OPERATIONS = {
 
 // Browser pane pages send these through nativeBrowserPreload.cjs, so they
 // cannot require the main window.
-const BROWSER_PANE_CHANNELS = ['native-browser-design-event', 'native-browser-credential-capture'];
+const BROWSER_PANE_CHANNELS = [
+  'native-browser-design-event',
+  'native-browser-passkey-refused',
+  'native-browser-credential-capture',
+];
 
 function createBrowserWindowStub() {
   const created = Promise.withResolvers();
@@ -458,16 +463,23 @@ async function checkMainWindow({
 
   // The window closes last: afterwards mainWindow.cjs has no main window to address.
   const teardowns = {
-    'renderer navigation': () => contents.emit('will-frame-navigate', {}, 'x', false, true),
+    'renderer navigation': () => {
+      contents.emit('did-start-navigation', {}, 'https://x.test/', false, true);
+      assert.deepEqual(calls, [], 'a navigation the guard blocks tore the renderer down');
+      const entry = pathToFileURL(path.join(electron.app.getAppPath(), 'dist/index.html')).href;
+      contents.emit('did-start-navigation', {}, entry, false, true);
+    },
     'renderer crash': () => contents.emit('render-process-gone', {}, { reason: 'crashed' }),
-    // The stub sidecar is still starting, so the app quits again once it has exited.
+    // The app quits again once a starting sidecar has exited, or at once when the
+    // login shell is so slow that none has started.
     'app quit': () =>
       new Promise((resolve) => {
         electron.app.quit = () => {
-          electron.app.emit('before-quit', { preventDefault() {} });
-          resolve();
+          let isPrevented = false;
+          electron.app.emit('before-quit', { preventDefault: () => (isPrevented = true) });
+          if (!isPrevented) resolve();
         };
-        electron.app.emit('before-quit', { preventDefault() {} });
+        electron.app.quit();
       }),
     'window close': () => mainWindow.emit('closed'),
   };

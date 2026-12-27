@@ -1,14 +1,20 @@
 import type {
   PermissionRequest,
+  SecretConnection,
   SecretRequest,
   SecretRun,
   SessionQuestion,
   SessionSummary,
+  SignInRequest,
 } from '@droidex/protocol';
 import type { Action, AppState } from './useStore';
 
-/** A secret request or secret run waiting on the user, in the order they arrived. */
-export type PendingSecret = (SecretRequest & { kind: 'request' }) | (SecretRun & { kind: 'run' });
+/** A secret card waiting on the user, in the order they arrived. */
+export type PendingSecret =
+  | (SecretRequest & { kind: 'request' })
+  | (SecretRun & { kind: 'run' })
+  | (SecretConnection & { kind: 'connection' })
+  | (SignInRequest & { kind: 'sign-in' });
 
 export type SessionInteractionsAction =
   | { type: 'SPEC_SET'; appSessionId: string; path?: string; title: string; content: string }
@@ -45,13 +51,12 @@ function withoutPendingRequest<T extends { requestId: string }>(
 // for that plan (SPEC_SET) is kept while its content is unchanged.
 function withShownPlan(state: AppState, appSessionId: string): AppState {
   const shown = state.pendingPermissions[appSessionId]?.[0];
-  if (!shown?.plan || (shown.kind !== 'spec' && shown.kind !== 'mission_plan')) return state;
+  if (!shown?.plan || shown.kind !== 'spec') return state;
   const specs: Partial<AppState['sessionSpecs']> = state.sessionSpecs;
   const existingSpec = specs[appSessionId];
   return {
     ...state,
-    specPlans:
-      shown.kind === 'spec' ? { ...state.specPlans, [appSessionId]: shown.plan } : state.specPlans,
+    specPlans: { ...state.specPlans, [appSessionId]: shown.plan },
     sessionSpecs:
       existingSpec?.content === shown.plan
         ? state.sessionSpecs

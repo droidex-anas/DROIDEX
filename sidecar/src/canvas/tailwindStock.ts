@@ -1,6 +1,5 @@
 // The stock Tailwind 3 values designs compile against: the value each key of
 // a utility's scale sets, and the class each keyword property's value has.
-// tailwindStyles.test.ts compiles every class written from them.
 
 export type Scale = Readonly<Record<string, string>>;
 

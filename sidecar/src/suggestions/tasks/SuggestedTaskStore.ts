@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { HiddenTask } from '@droidex/protocol';
+import type { BotTaskOutline, HiddenTask } from '@droidex/protocol';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
 import { sameTask, wordsOf } from './taskWords.js';
@@ -54,6 +54,20 @@ const MIGRATIONS = [
   ALTER TABLE chats_opened_with_brief ADD COLUMN title TEXT;
   ALTER TABLE chats_opened_with_brief ADD COLUMN prompt TEXT;
   `,
+  // Of the troubles found for Bot, the user passes on what is in them, not on the kind.
+  `
+  CREATE TABLE passed_on (
+    workspace TEXT NOT NULL,
+    key TEXT NOT NULL,
+    item TEXT NOT NULL,
+    title TEXT NOT NULL,
+    passed_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace, key, item)
+  );
+  `,
+  `
+  ALTER TABLE written_tasks ADD COLUMN outline TEXT;
+  `,
 ];
 
 type Brief = Pick<WrittenTask, 'title' | 'prompt'>;
@@ -84,6 +98,14 @@ export class SuggestedTaskStore {
     }
   }
 
+  /** Every one that something was found or written in. */
+  workspaces(): string[] {
+    return this.db
+      .prepare('SELECT workspace FROM open_tasks UNION SELECT workspace FROM written_tasks')
+      .all()
+      .map(({ workspace }) => String(workspace));
+  }
+
   openTasks(workspace: string): OpenTask[] {
     const row = this.db.prepare('SELECT tasks FROM open_tasks WHERE workspace = ?').get(workspace);
     return row ? (JSON.parse(String(row.tasks)) as OpenTask[]) : [];
@@ -103,22 +125,36 @@ export class SuggestedTaskStore {
   writtenTasks(workspace: string): WrittenTask[] {
     return this.db
       .prepare(
-        `SELECT key, title, prompt, chat, ts, said, said_at AS saidAt
+        `SELECT key, title, prompt, outline, chat, ts, said, said_at AS saidAt
          FROM written_tasks WHERE workspace = ? ORDER BY ts DESC`,
       )
-      .all(workspace) as unknown as WrittenTask[];
+      .all(workspace)
+      .map((row) => ({
+        ...(row as unknown as WrittenTask),
+        outline: row.outline ? (JSON.parse(String(row.outline)) as BotTaskOutline) : null,
+      }));
   }
 
   /** In place of a brief of the same name. */
   write(workspace: string, task: Omit<WrittenTask, 'key'>): void {
-    const { title, prompt, chat, ts, said, saidAt } = task;
+    const { title, prompt, outline, chat, ts, said, saidAt } = task;
     this.withdraw(workspace, title);
     this.db
       .prepare(
-        `INSERT INTO written_tasks (workspace, key, title, prompt, chat, ts, said, said_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO written_tasks (workspace, key, title, prompt, outline, chat, ts, said, said_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(workspace, briefKey(title), title, prompt, chat, ts, said, saidAt);
+      .run(
+        workspace,
+        briefKey(title),
+        title,
+        prompt,
+        outline && JSON.stringify(outline),
+        chat,
+        ts,
+        said,
+        saidAt,
+      );
   }
 
   /** These ideas were on show when the user started something else. After `mostDays` such days they go. */
@@ -218,8 +254,15 @@ export class SuggestedTaskStore {
       .run(workspace, key, JSON.stringify(terms), title, Date.now());
   }
 
+  /** Of what was found for Bot, only what the user passed on last. */
   restore(workspace: string, key: string): void {
     this.db.prepare('DELETE FROM hidden_tasks WHERE workspace = ? AND key = ?').run(workspace, key);
+    this.db
+      .prepare(
+        `DELETE FROM passed_on WHERE workspace = ?1 AND key = ?2 AND passed_at =
+         (SELECT max(passed_at) FROM passed_on WHERE workspace = ?1 AND key = ?2)`,
+      )
+      .run(workspace, key);
   }
 
   /** Whether the user hid this, in these words or close to them. */
@@ -232,9 +275,39 @@ export class SuggestedTaskStore {
       hidden.some(({ key, terms }) => key === task.key || sameTask(terms, task.terms));
   }
 
+  /** What the user passed on of one of the troubles found for Bot, such as each pull request. */
+  passedOn(workspace: string, key: string): Set<string> {
+    const rows = this.db
+      .prepare('SELECT item FROM passed_on WHERE workspace = ? AND key = ?')
+      .all(workspace, key);
+    return new Set(rows.map(({ item }) => String(item)));
+  }
+
+  passOn(workspace: string, { key, title }: Pick<HiddenTask, 'key' | 'title'>, items: string[]) {
+    const insert = this.db.prepare(
+      'INSERT OR REPLACE INTO passed_on (workspace, key, item, title, passed_at) VALUES (?, ?, ?, ?, ?)',
+    );
+    const now = Date.now();
+    for (const item of items) insert.run(workspace, key, item, title, now);
+  }
+
+  /** Forgets that the user passed on what is no longer in this trouble, so it may come up again. */
+  dropSettled(workspace: string, key: string, standing: readonly string[]): void {
+    const drop = this.db.prepare(
+      'DELETE FROM passed_on WHERE workspace = ? AND key = ? AND item = ?',
+    );
+    for (const item of this.passedOn(workspace, key))
+      if (!standing.includes(item)) drop.run(workspace, key, item);
+  }
+
   hiddenTasks(): HiddenTask[] {
     return this.db
-      .prepare('SELECT workspace, key, title FROM hidden_tasks ORDER BY hidden_at DESC')
+      .prepare(
+        `SELECT workspace, key, title, hidden_at FROM hidden_tasks
+         UNION ALL
+         SELECT workspace, key, title, max(passed_at) FROM passed_on GROUP BY workspace, key
+         ORDER BY hidden_at DESC`,
+      )
       .all()
       .map((row) => ({
         workspace: String(row.workspace),
@@ -244,7 +317,7 @@ export class SuggestedTaskStore {
   }
 
   forgetHidden(): void {
-    this.db.exec('DELETE FROM hidden_tasks');
+    this.db.exec('DELETE FROM hidden_tasks; DELETE FROM passed_on;');
   }
 
   close(): void {

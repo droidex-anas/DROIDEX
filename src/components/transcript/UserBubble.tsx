@@ -1,7 +1,7 @@
 import { lazy, useMemo, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
-import { APP_TOOL_ICONS } from '../composer/CatalogRowIcon';
+import { CatalogRowIcon } from '../composer/CatalogRowIcon';
 import { FileCard } from '../composer/FileCard';
 import { QuoteProse } from '../QuoteProse';
 import { PastedTextChip } from '../composer/PastedTextChip';
@@ -58,11 +58,13 @@ function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptRefer
 
 function PromptChip({
   icon: Icon,
+  mark,
   label,
   title,
   className = '',
 }: {
   icon?: ComponentType<{ className?: string }>;
+  mark?: ReactNode;
   label: string;
   title?: string;
   className?: string;
@@ -72,7 +74,7 @@ function PromptChip({
       title={title ?? label}
       className={`inline-flex items-center gap-2 font-medium text-skill ${className}`}
     >
-      {Icon && <Icon className="size-icon-md shrink-0" />}
+      {Icon ? <Icon className="size-icon-md shrink-0" /> : mark}
       {label}
     </span>
   );
@@ -192,8 +194,12 @@ export function UserBubble({
         />
       ))}
       {display.visualize && <PromptChip icon={VisualizeIcon} label="Visualize" />}
-      {display.tools.map(({ name }) => (
-        <PromptChip key={name} icon={APP_TOOL_ICONS[name]} label={name} />
+      {display.tools.map((tool) => (
+        <PromptChip
+          key={tool.filePath}
+          mark={<CatalogRowIcon item={tool} className="size-icon-md shrink-0" />}
+          label={tool.name}
+        />
       ))}
       {display.skills.map((skill) => (
         <PromptChip key={skill} label={skillLabel(skill)} title={`Skill: ${skill}`} />

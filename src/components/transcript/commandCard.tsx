@@ -112,7 +112,6 @@ export function CommandCard({
   output,
   images,
   error = false,
-  exitCode,
   interrupted = false,
   running = false,
 }: {
@@ -120,7 +119,6 @@ export function CommandCard({
   output?: string;
   images?: string[];
   error?: boolean;
-  exitCode?: number | null;
   interrupted?: boolean;
   running?: boolean;
 }) {
@@ -132,7 +130,6 @@ export function CommandCard({
       output={output}
       images={images}
       error={error}
-      exitCode={exitCode}
       interrupted={interrupted}
       running={running || alive}
     />
@@ -149,7 +146,6 @@ export function CommandLine({
   error = false,
   interrupted = false,
   running = false,
-  forceOpen = false,
 }: {
   command: string;
   output?: string;
@@ -157,11 +153,9 @@ export function CommandLine({
   error?: boolean;
   interrupted?: boolean;
   running?: boolean;
-  forceOpen?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const alive = useCommandStillRunning(command);
-  const expanded = open || forceOpen;
   const live = running || alive;
   const failed = error && !live;
   const label = (
@@ -180,16 +174,16 @@ export function CommandLine({
   return (
     <div>
       <RowToggle
-        open={expanded}
+        open={open}
         onToggle={() => {
           setOpen((o) => !o);
         }}
       >
         {label}
-        <Caret open={expanded} />
+        <Caret open={open} />
         {interrupted && <InterruptedTag />}
       </RowToggle>
-      <RowBody open={expanded} scroll>
+      <RowBody open={open} scroll>
         <CommandCard
           command={command}
           output={output}

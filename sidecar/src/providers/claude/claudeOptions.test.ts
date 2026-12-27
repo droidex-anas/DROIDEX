@@ -18,7 +18,12 @@ const BOT_CHAT_SERVERS = {
 };
 
 function options(
-  input: { botTools?: BotToolSet; resumeId?: string; autonomy?: Autonomy } = {},
+  input: {
+    botTools?: BotToolSet;
+    projectRole?: 'lead' | 'worker';
+    resumeId?: string;
+    autonomy?: Autonomy;
+  } = {},
   mcpServers: Record<string, typeof BOT_SERVER | typeof USER_SERVER> = {
     'droidex-bot': BOT_SERVER,
     'droidex-browser': BROWSER_SERVER,
@@ -34,6 +39,7 @@ function options(
       autonomy: input.autonomy ?? 'high',
       interactionMode: 'auto',
       ...(input.botTools ? { botTools: input.botTools } : {}),
+      ...(input.projectRole ? { projectRole: input.projectRole } : {}),
       ...(input.resumeId ? { resumeId: input.resumeId } : {}),
       models: [],
       mcpServers,
@@ -84,6 +90,18 @@ test("Bot Home and a writer build with DROIDEX's servers alone and no settings f
     assert.deepEqual(scoped.mcpServers, BOT_CHAT_SERVERS);
     assert.equal(scoped.strictMcpConfig, true);
   }
+});
+
+test('a Project chat always has its Project tools in view, since a lead has no tool search', () => {
+  for (const projectRole of ['lead', 'worker'] as const)
+    assert.deepEqual(
+      options({ projectRole }, { 'droidex-project': BOT_SERVER, 'droidex-browser': BROWSER_SERVER })
+        .mcpServers,
+      {
+        'droidex-project': { ...BOT_SERVER, alwaysLoad: true },
+        'droidex-browser': BROWSER_SERVER,
+      },
+    );
 });
 
 test('Claude Code refuses a Bot chat opened without its Bot server, on start and resume', () => {

@@ -3,6 +3,8 @@ import { Automation as AutomationMark, Chat, Plus, Search } from '@droidex/icons
 import { Spinner } from '../../components/ui/Spinner';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
+import { useDocumentVisible } from '../../hooks/useDocumentVisible';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { toast } from '../../lib/toast';
 import { promptAsDraft } from '../composer-drafts/composerDrafts';
 import { Badge } from '../../components/ui/Badge';
@@ -87,6 +89,8 @@ export function AutomationsView({
   const [now, setNow] = useState(() => Date.now());
   const reduceMotion = useReducedMotion();
   const pageScrollRef = useRef<HTMLDivElement>(null);
+  const { phone } = useViewportLayout();
+  const documentVisible = useDocumentVisible();
 
   useEffect(() => {
     requestAutomationSnapshot();
@@ -96,6 +100,7 @@ export function AutomationsView({
   // a minute, so the idle tick stays cheap instead of re-rendering the list twice
   // a minute for nothing.
   useEffect(() => {
+    if (!documentVisible) return;
     setNow(Date.now());
     const active = snapshot.activeRunCount > 0;
     const timer = window.setInterval(
@@ -107,7 +112,7 @@ export function AutomationsView({
     return () => {
       window.clearInterval(timer);
     };
-  }, [snapshot.activeRunCount]);
+  }, [documentVisible, snapshot.activeRunCount]);
 
   useEffect(() => {
     if (!pendingDeleteId) return;
@@ -265,6 +270,12 @@ export function AutomationsView({
               Schedule tasks and automations to run through DROIDEX on the model, workspace, and
               timezone you choose.
               <div className="mt-2 flex items-center gap-2 text-caption text-muted">
+                {/* The title, and the badge beside it, hide on a phone; the summary stays here. */}
+                {statusSummary && (
+                  <span className="hidden tabular-nums text-secondary phone:inline">
+                    {statusSummary} ·
+                  </span>
+                )}
                 <span
                   className={`size-1.5 shrink-0 rounded-full ${
                     snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
@@ -342,7 +353,15 @@ export function AutomationsView({
               />
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-1" aria-label="Filter automations">
+            {/* One scrolling row on a phone rather than a lone chip on a second line. */}
+            <div
+              className={`flex items-center gap-1 ${
+                phone
+                  ? 'scroll-fade-x -mx-4 mt-4 overflow-x-auto overscroll-x-contain px-4 py-1'
+                  : 'mt-5 flex-wrap'
+              }`}
+              aria-label="Filter automations"
+            >
               {FILTERS.map(({ value, label }) => (
                 <button
                   key={value}
@@ -351,7 +370,7 @@ export function AutomationsView({
                   onClick={() => {
                     setFilter(value);
                   }}
-                  className={`rounded-md px-3 py-1.5 text-label transition-colors ${
+                  className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-label transition-colors ${
                     filter === value
                       ? 'bg-elevated text-primary'
                       : 'text-muted hover:bg-elevated/50 hover:text-primary'

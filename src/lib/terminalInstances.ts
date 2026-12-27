@@ -169,7 +169,7 @@ function createInstance(
       cols: terminal.cols,
       rows: terminal.rows,
     });
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur while the PTY is being created.
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Disposal can occur while the PTY is being created.
     if (disposed) {
       if (info.id !== existingId) await deps.closeTerminal(tabId, info.id);
       return;
@@ -230,7 +230,7 @@ function createInstance(
     if (disposed) return;
     if (!terminal) {
       const { Terminal: xtermCtor, FitAddon: fitAddonCtor } = await deps.loadXterm();
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur during the module import.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Disposal can occur during the module import.
       if (disposed) return;
       terminal = new xtermCtor({
         ...XTERM_OPTIONS,

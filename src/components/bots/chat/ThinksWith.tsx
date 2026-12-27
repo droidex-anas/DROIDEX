@@ -118,7 +118,7 @@ export function ThinksWith({ snapshot }: { snapshot: BotSnapshot }) {
             label={modelName}
             trailing={<RowCaret open={menuOpen} />}
             aria-label={`Model: ${modelName}`}
-            aria-haspopup="menu"
+            aria-haspopup="dialog"
             aria-expanded={menuOpen}
             disabled={moving}
             onClick={() => {

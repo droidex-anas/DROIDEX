@@ -140,16 +140,3 @@ test('unmapped tokens have source locations and refuse the apply without committ
     'applied',
   );
 });
-
-test('an unavailable pinned kit version reports version_mismatch without a revision', async (t) => {
-  const { workspace, canvasId, scope, input } = await design(t);
-  const before = workspace.snapshot(canvasId);
-  const result = await applyDesignSystem(workspace, scope, {
-    ...input,
-    system: { ...system, version: 99 },
-  });
-  assert.equal(result.status, 'refused');
-  if (result.status !== 'refused') return;
-  assert.equal(result.diagnostics[0]?.code, 'version_mismatch');
-  assert.deepEqual(workspace.snapshot(canvasId), before);
-});

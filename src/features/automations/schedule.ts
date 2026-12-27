@@ -26,7 +26,30 @@ export const AUTOMATION_AUTONOMY_OPTIONS = AUTONOMY_LEVELS.map((level) => ({
   value: level,
   label: AUTONOMY_LABELS[level],
   detail: AUTONOMY_DESCRIPTIONS[level],
+  danger: level === 'bypass',
 }));
+
+export const REPEAT_OPTIONS = [
+  { value: 'once', label: 'Once' },
+  { value: 'hourly', label: 'Hourly' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekdays', label: 'Weekdays' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'cron', label: 'Custom schedule' },
+] as const;
+
+export const CHECKOUT_OPTIONS = [
+  {
+    value: 'local',
+    label: 'Current workspace',
+    detail: 'Runs in the selected checkout',
+  },
+  {
+    value: 'worktree',
+    label: 'Isolated worktree',
+    detail: 'Creates a clean detached checkout for the run',
+  },
+] as const;
 
 export const AUTOMATION_SETUP_PROMPT = `Let's set up a DROIDEX automation together. Ask me what task should run, which workspace it should use, whether code-changing work needs an isolated worktree, the timezone, and exactly when it should run. The current chat's model, reasoning, and autonomy should be inherited unless I explicitly choose different ones.
 
@@ -263,15 +286,25 @@ export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
-export function supportedTimeZones(): string[] {
-  const zones = Intl.supportedValuesOf('timeZone');
-  const current = deviceTimeZone();
-  return [...new Set(['UTC', current, ...zones])];
+let cachedTimeZoneOptions: { value: string; label: string; keywords: string }[] | null = null;
+
+export function timeZoneOptions() {
+  cachedTimeZoneOptions ??= [
+    ...new Set(['UTC', deviceTimeZone(), ...Intl.supportedValuesOf('timeZone')]),
+  ].map((timezone) => ({
+    value: timezone,
+    label: timezone
+      .split('/')
+      .map((part) => part.replaceAll('_', ' '))
+      .join(' / '),
+    keywords: timezone,
+  }));
+  return cachedTimeZoneOptions;
 }
 
 export function zonedInputParts(epochMs: number, timezone: string) {
   const parts = new Map(
-    zonedPartsFormatter(timezone)
+    zonedPartsFormatters(timezone)
       .formatToParts(epochMs)
       .map((part) => [part.type, part.value]),
   );
@@ -346,25 +379,25 @@ export function changeOnceTimezone(
 // zone (or today's date) would shift the displayed hour across a DST boundary.
 function formatTime(value: string): string {
   const [hourText = '0', minuteText = '0'] = value.split(':');
-  return timeFormatter().format(Date.UTC(1970, 0, 1, Number(hourText), Number(minuteText)));
+  return timeFormatter.format(Date.UTC(1970, 0, 1, Number(hourText), Number(minuteText)));
 }
 
 function formatDateTime(value: number, timezone?: string): string {
-  return dateTimeFormatter(timezone).format(value);
+  return dateTimeFormatters(timezone ?? '').format(value);
 }
+
+const timeFormatter = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+  // Wall-clock strings must not be shifted, so they are formatted in UTC.
+  timeZone: 'UTC',
+});
 
 // Automation lists re-render on a timer and the schedule math formats several
 // instants per call, while building an Intl formatter is the expensive part of
 // formatting. Each cache keeps one formatter per timezone, bounded because a
 // user-supplied timezone list must not be able to grow it without limit.
 const MAX_CACHED_FORMATTERS = 8;
-
-const timeFormatters = boundedFormatterCache(() => ({
-  hour: 'numeric',
-  minute: '2-digit',
-  // Wall-clock strings must not be shifted, so they are formatted in UTC.
-  timeZone: 'UTC',
-}));
 
 const dateTimeFormatters = boundedFormatterCache((timezone) => ({
   ...(timezone ? { timeZone: timezone } : {}),
@@ -374,33 +407,25 @@ const dateTimeFormatters = boundedFormatterCache((timezone) => ({
   minute: '2-digit',
 }));
 
-const zonedPartsFormatters = boundedFormatterCache((timezone) => ({
-  timeZone: timezone,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-}));
-
-function timeFormatter(): Intl.DateTimeFormat {
-  return timeFormatters('');
-}
-
-function dateTimeFormatter(timezone?: string): Intl.DateTimeFormat {
-  return dateTimeFormatters(timezone ?? '');
-}
-
-function zonedPartsFormatter(timezone: string): Intl.DateTimeFormat {
-  return zonedPartsFormatters(timezone, 'en-US-u-ca-gregory-nu-latn');
-}
+const zonedPartsFormatters = boundedFormatterCache(
+  (timezone) => ({
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }),
+  'en-US-u-ca-gregory-nu-latn',
+);
 
 function boundedFormatterCache(
   options: (timezone: string) => Intl.DateTimeFormatOptions,
-): (timezone: string, locale?: string) => Intl.DateTimeFormat {
+  locale?: string,
+): (timezone: string) => Intl.DateTimeFormat {
   const cache = new Map<string, Intl.DateTimeFormat>();
-  return (timezone, locale) => {
+  return (timezone) => {
     const cached = cache.get(timezone);
     if (cached) return cached;
     const formatter = new Intl.DateTimeFormat(locale, options(timezone));

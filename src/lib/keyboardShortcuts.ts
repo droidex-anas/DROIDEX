@@ -27,7 +27,7 @@ export function isTerminalInputTarget(target: EventTarget | null): boolean {
   return typeof closest === 'function' && Boolean(closest.call(target, '[data-terminal-input]'));
 }
 
-export function isSpecOutlineFindTarget(target: EventTarget | null): boolean {
+function isSpecOutlineFindTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') return false;
   const closest = (target as { closest?: (selector: string) => unknown }).closest;
   return typeof closest === 'function' && Boolean(closest.call(target, '[data-spec-outline]'));

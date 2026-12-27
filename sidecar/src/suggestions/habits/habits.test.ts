@@ -51,7 +51,6 @@ test('habits come only from what the user typed where it may be read', async (t)
       mayRead: (cwd) => cwd !== '/skipped',
       changed: () => undefined,
       asks: () => ({ provider: 'claude' }),
-      isAgentWorking: () => false,
       whenHistoryKnown: () => Promise.resolve(),
       chats: () => chats,
       organization: () => undefined,

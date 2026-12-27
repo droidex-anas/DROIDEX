@@ -13,16 +13,25 @@ import {
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import { pathWithin } from '../filesystemPaths.js';
+import { isBotSummary } from '../ownedSession.js';
 import { classifyHarnessFailure } from '../projects/harnessFailures.js';
 import type { ProviderSession } from '../providers/session.js';
 import type { TypedTurn } from '../PrimaryTurnState.js';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
-import { EVENTS_READ, exchangesIn, lastExchangeIn } from './exchanges.js';
+import {
+  EVENTS_READ,
+  exchangesIn,
+  lastExchangeIn,
+  withoutSecrets,
+  type Conversation,
+  type Exchange,
+} from './exchanges.js';
 import { HabitLearner } from './habits/HabitLearner.js';
 import { HABIT_INSTRUCTIONS } from './habits/habitQuestion.js';
-import { PREDICTION_WORDING, predictionIn, predictionQuestion } from './predictionPrompt.js';
+import { PREDICTION_WORDING, predictionQuestion, predictionsIn } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
+import { BotTasks, type BotTasksHost } from './botTasks/BotTasks.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { IdeaReader, type AskedModel, type IdeaReaderHost } from './tasks/IdeaReader.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
@@ -37,12 +46,33 @@ interface OpenChat {
 
 type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
 
+/**
+ * What Bot said last, with nothing after it. Bot keeps its own conversation: a
+ * transcript holds only one of the sessions it ran in, and what DROIDEX told it there.
+ */
+export interface BotReply {
+  messageId: string;
+  at: number;
+  /** The session Bot runs in now, which the window knows its chat by. */
+  appSessionId: string;
+  provider: ProviderKind;
+  /** It is at work, or has a message of the user's to answer. */
+  isBusy: boolean;
+  read: () => {
+    exchanges: Exchange[];
+    work: string[];
+    /** Where that work is done. */
+    folders: ReadonlySet<string>;
+  };
+}
+
 // Someone looking through old chats is not about to go on with them.
 const READ_BACK_MS = 3 * 24 * 60 * 60 * 1_000;
 
-export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
+export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants' | 'changed'> &
+  Pick<BotTasksHost, 'automations'> &
   Omit<LearningPassHost, 'mayRead'> &
-  Pick<IdeaReaderHost, 'isAutomationRun'> & {
+  Pick<IdeaReaderHost, 'isChatWorking' | 'isAutomationRun'> & {
     /** The harness is installed and signed in. */
     isReady: (provider: AnsweringProvider) => boolean;
     /** The newest events of a chat's transcript, oldest first. */
@@ -59,8 +89,8 @@ export class Suggestions {
   private readonly predictions = new PromptPredictions({
     inFront: () => this.host.inFront().filter((appSessionId) => !this.drafting.has(appSessionId)),
     readBack: (appSessionId) => this.readBack(appSessionId),
-    publish: (appSessionId, prediction) => {
-      this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
+    publish: (appSessionId, [prediction = null, ...others]) => {
+      this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction, others });
     },
     ended: (guess) => {
       // Two chats' guesses may end in the other order.
@@ -70,15 +100,24 @@ export class Suggestions {
     },
   });
   private lastGuess?: LastGuess;
+  private botReply?: BotReply;
 
-  private readonly tasks: SuggestedTasks;
+  readonly tasks: SuggestedTasks;
+  readonly botTasks: BotTasks;
   private readonly learning: LearningPass;
   private readonly reader: IdeaReader;
   private readonly habits: HabitLearner;
 
   constructor(private readonly host: SuggestionsHost) {
     const wants = (workspace: string) => this.settings.current.tasks && !this.isLeftOut(workspace);
-    this.tasks = new SuggestedTasks({ ...host, wants });
+    this.tasks = new SuggestedTasks({
+      ...host,
+      wants,
+      changed: () => {
+        this.botTasks.publish();
+      },
+    });
+    this.botTasks = new BotTasks({ ...host, wants }, this.tasks);
     this.reader = new IdeaReader(
       {
         ...host,
@@ -94,7 +133,10 @@ export class Suggestions {
       {
         ...host,
         mayRead,
-        isOn: () => this.settings.current.predictions && this.settings.current.learnHabits,
+        isOn: () => {
+          const { predictions, botPredictions, learnHabits } = this.settings.current;
+          return (predictions || botPredictions) && learnHabits;
+        },
         asks: (chat) => this.modelFor(this.settings.current.predictionModel, chat?.provider),
         changed: (habits) => {
           host.emit({ type: 'suggestions.habits', habits });
@@ -149,11 +191,15 @@ export class Suggestions {
       case 'suggestions.showTasks':
         this.tasks.show(command.cwd);
         return;
+      case 'suggestions.showBotTasks':
+        void this.botTasks.show();
+        return;
       case 'suggestions.hideTask':
-        this.tasks.hide(command.cwd, command.key);
+        if (!this.botTasks.hide(command.cwd, command.key))
+          this.tasks.hide(command.cwd, command.key);
         return;
       case 'suggestions.restoreTask':
-        this.tasks.restore(command.workspace, command.key);
+        this.botTasks.restore(command.workspace, command.key);
         return;
       case 'suggestions.listHidden':
         this.tasks.listHidden();
@@ -182,6 +228,7 @@ export class Suggestions {
     const saved = this.settings.change({ ...change, tasksForgottenAt: Date.now() });
     this.reader.stop();
     this.tasks.forget();
+    this.botTasks.forget();
     this.announce();
     await saved;
   }
@@ -203,15 +250,18 @@ export class Suggestions {
     this.host.emit({ type: 'suggestions.settings', settings: this.settings.current });
   }
 
-  /** Any turn, whoever started it, makes the last one's prediction stale. */
+  /** Any turn, whoever started it, makes the last one's prediction stale. Not so with Bot, which often works without a word. */
   observe(event: ServerEvent): void {
     if (event.type === 'session.updated') {
       if (event.session.streaming) {
-        this.predictions.drop(event.session.appSessionId);
+        if (!isBotSummary(event.session)) this.predictions.drop(event.session.appSessionId);
         this.learning.interrupt();
       } else this.learning.chatSettled();
     }
-    if (event.type === 'pr_watch.updated') this.tasks.pullRequestsChanged();
+    if (event.type === 'pr_watch.updated') {
+      this.tasks.pullRequestsChanged();
+      this.botTasks.publish();
+    }
     // Automatic had no harness to ask before this.
     if (event.type === 'provider.status') this.inFrontChanged();
   }
@@ -239,6 +289,14 @@ export class Suggestions {
     if (isAnswered)
       void this.predictions.turnAnswered(summary.appSessionId, this.guessFor(summary, turn));
     this.tasks.turnEnded(summary, session.providerSessionId);
+  }
+
+  /** After every change to what Bot keeps. A guess stands for as long as nothing follows the message it is about. */
+  botChanged(reply: BotReply | undefined): void {
+    const last = this.botReply;
+    this.botReply = reply;
+    if (last && last.messageId !== reply?.messageId) this.predictions.forget(last.appSessionId);
+    if (reply) this.predictions.lookAt(reply.appSessionId);
   }
 
   /** For the agents of chats in this folder, unless the user wants no suggested tasks there. */
@@ -272,11 +330,28 @@ export class Suggestions {
     return provider && { provider };
   }
 
-  /** A reply from before the app started, or before a setting changed. */
+  /** A reply from before the app started, or before a setting changed, and any of Bot's. */
   private readBack(appSessionId: string): Guess | undefined {
+    if (this.botReply?.appSessionId === appSessionId) return this.guessAfterBot(this.botReply);
     const chat = this.host.chat(appSessionId);
     if (!chat || chat.streaming || chat.phase === 'failed') return undefined;
     return Date.now() - chat.updatedAt < READ_BACK_MS ? this.guessFor(chat) : undefined;
+  }
+
+  private guessAfterBot({ at, provider, isBusy, read }: BotReply): Guess | undefined {
+    if (!this.settings.current.botPredictions || isBusy) return undefined;
+    if (Date.now() - at >= READ_BACK_MS) return undefined;
+    const { exchanges, work, folders } = read();
+    const last = exchanges.at(-1);
+    // What Bot says may be about any of its work.
+    if (!last || [...folders].some((folder) => this.isLeftOut(workspaceOf(folder))))
+      return undefined;
+    const conversation = {
+      last,
+      earlier: withoutSecrets(exchanges.slice(0, -1)),
+      work: work.filter((line) => !mayHoldSecret(line)),
+    };
+    return this.guess(provider, tmpdir(), () => Promise.resolve(conversation));
   }
 
   /** Without a turn the user typed, the chat itself says what they asked for last. */
@@ -284,36 +359,42 @@ export class Suggestions {
     // A Project works through its own chats.
     if (!this.settings.current.predictions || chat.projectTools) return undefined;
     if (!turn?.prompt && !this.host.isOwnChat(chat)) return undefined;
-    const model = this.modelFor(this.settings.current.predictionModel, chat.provider);
     // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
     const workspace = workspaceOf(chat.cwd);
-    if (!model || this.isLeftOut(workspace)) return undefined;
+    if (this.isLeftOut(workspace)) return undefined;
+    return this.guess(chat.provider, workspace, async () => {
+      if (!turn?.prompt && (await this.host.isAutomationRun(chat.appSessionId))) return undefined;
+      // A typed turn can do without what came earlier when the transcript cannot be read.
+      const events = await this.host.transcriptTail(chat.appSessionId, EVENTS_READ).catch(() => []);
+      const last = turn?.prompt
+        ? { prompt: userPromptDisplay(turn.prompt).text, reply: turn.reportReply }
+        : lastExchangeIn(events);
+      return last && { last, earlier: exchangesIn(events).slice(0, -1) };
+    });
+  }
+
+  /** Asks the model about a chat of the harness `own`, which has its settings in `cwd`. */
+  private guess(
+    own: ProviderKind,
+    cwd: string,
+    read: () => Promise<Conversation | undefined>,
+  ): Guess | undefined {
+    const model = this.modelFor(this.settings.current.predictionModel, own);
+    if (!model) return undefined;
     const { provider, modelId, effort } = model;
     return async (signal) => {
       try {
-        // A typed turn can do without what came earlier when the transcript cannot be read.
-        const events = await this.host
-          .transcriptTail(chat.appSessionId, EVENTS_READ)
-          .catch(() => []);
-        const last = turn?.prompt
-          ? { prompt: userPromptDisplay(turn.prompt).text, reply: turn.reportReply }
-          : lastExchangeIn(events);
+        const chat = await read();
         // The model may belong to another company than the chat's own.
-        if (!last?.reply || mayHoldSecret(last.prompt) || mayHoldSecret(last.reply))
+        if (!chat?.last.reply || mayHoldSecret(chat.last.prompt) || mayHoldSecret(chat.last.reply))
           return undefined;
-        if (!turn?.prompt && (await this.host.isAutomationRun(chat.appSessionId))) return undefined;
         const question = {
-          cwd: provider === chat.provider ? workspace : tmpdir(),
+          cwd: provider === own ? cwd : tmpdir(),
           modelId,
           effort,
-          ...predictionQuestion(
-            provider,
-            last,
-            exchangesIn(events).slice(0, -1),
-            this.habits.habits,
-          ),
+          ...predictionQuestion(provider, chat, this.habits.habits),
         };
-        return predictionIn((await this.host.ask(provider, question, signal)).text);
+        return predictionsIn((await this.host.ask(provider, question, signal)).text, chat);
       } catch (error) {
         if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
         // The harness's own words stay in the log: Settings must not show any of the chat.

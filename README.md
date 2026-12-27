@@ -119,7 +119,7 @@ Droid.
 
 1. Download the latest DMG from the
    [releases page](https://github.com/droidex-anas/droidex-releases/releases/latest).
-   There are builds for both Apple silicon and Intel Macs.
+   There are builds for both Apple silicon and Intel Macs, on macOS 13 or later.
 2. Drag DROIDEX into Applications.
 3. Follow the first-launch steps on the releases page.
 
@@ -152,7 +152,7 @@ Found a security problem? Please do not open a public issue. Follow
 
 ## Build from source
 
-You need macOS, Node.js 22, and npm.
+You need macOS 13 or later, Node.js 22, and npm.
 
 ```bash
 npm install
@@ -168,9 +168,8 @@ for local overrides.
 | `npm run dev` | Start the frontend dev server |
 | `npm run electron` | Build the sidecar and launch DROIDEX |
 | `npm run build` | Create a production build |
-| `npm run test:changed` | Run the tests your changes reach |
-| `npm run test` | Run app and Electron tests |
-| `npm --prefix sidecar run test` | Run sidecar tests |
+| `npm test` | Run the tests your changes reach |
+| `npm run test:all` | Run every unit test |
 | `npm run typecheck` | Check app TypeScript |
 
 The full list lives in the

@@ -1,5 +1,13 @@
 import { ChevronDown } from '@droidex/icons';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useStoreSelector } from '../../hooks/useStore';
 import { uiSizePx } from '../../lib/theme';
 import { Menu } from '../../components/ui/Menu';
@@ -12,6 +20,7 @@ export interface SelectOption<Value extends string = string> {
   label: string;
   detail?: string;
   keywords?: string;
+  danger?: boolean;
 }
 
 export function SelectMenu<Value extends string>({
@@ -71,7 +80,9 @@ export function SelectMenu<Value extends string>({
             : 'text-secondary hover:bg-elevated/70 hover:text-primary'
         }`}
       >
-        <span className="truncate">{selected?.label ?? placeholder}</span>
+        <span className={`truncate ${selected?.danger ? 'text-danger' : ''}`}>
+          {selected?.label ?? placeholder}
+        </span>
         <ChevronDown
           className={`size-icon-sm shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
         />
@@ -161,29 +172,33 @@ function OptionPicker<Value extends string>({
     ? virtualOptionWindow(visible.length, scrollTop, rowHeight)
     : { start: 0, end: visible.length, offset: 0, totalHeight: undefined };
   const rows = visible.slice(optionWindow.start, optionWindow.end).map((option, localIndex) => (
-    <Picker.Option
-      key={option.value}
-      index={optionWindow.start + localIndex}
-      checked={option.value === value}
-      onSelect={() => {
-        onChoose(option);
-      }}
-      // The height the virtual window counts in, whatever the text size.
-      className={virtualized ? 'h-control-md' : undefined}
-    >
-      {virtualized ? (
-        <Menu.Text description={option.detail !== option.label && option.detail}>
-          {option.label}
-        </Menu.Text>
-      ) : (
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{option.label}</span>
-          {option.detail && option.detail !== option.label && (
-            <Menu.Description className="truncate">{option.detail}</Menu.Description>
-          )}
-        </span>
-      )}
-    </Picker.Option>
+    <Fragment key={option.value}>
+      {!virtualized && option.danger && <Menu.Divider />}
+      <Picker.Option
+        index={optionWindow.start + localIndex}
+        checked={option.value === value}
+        onSelect={() => {
+          onChoose(option);
+        }}
+        // The height the virtual window counts in, whatever the text size.
+        className={virtualized ? 'h-control-md' : undefined}
+      >
+        {virtualized ? (
+          <Menu.Text description={option.detail !== option.label && option.detail}>
+            {option.label}
+          </Menu.Text>
+        ) : (
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate ${option.danger ? 'text-danger' : ''}`}>
+              {option.label}
+            </span>
+            {option.detail && option.detail !== option.label && (
+              <Menu.Description className="truncate">{option.detail}</Menu.Description>
+            )}
+          </span>
+        )}
+      </Picker.Option>
+    </Fragment>
   ));
 
   return (

@@ -58,7 +58,6 @@ export function AutomationsRoute({
       }}
       onOpenSession={(appSessionId) => {
         dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-        dispatch({ type: 'SELECT_CHILD', selection: null });
       }}
       editorRequest={state.automationEditorRequest}
       onEditorRequestHandled={(requestId) => {

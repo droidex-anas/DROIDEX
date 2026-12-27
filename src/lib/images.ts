@@ -1,5 +1,5 @@
 // Pure image-attachment geometry and fidelity policy. Canvas/DOM work lives in
-// imageFiles.ts; everything here is plain math so it can be unit-tested in Node.
+// imageFiles.ts; everything here is plain math.
 
 export type ImagePasteQuality = 'original' | 'high' | 'compact';
 
@@ -24,6 +24,18 @@ export const IMAGE_QUALITY_TIERS: Record<ImagePasteQuality, ImageQualityTier> = 
 // list would be rejected at save time. Module-private: the public check is
 // isPersistableMime below.
 const PERSISTABLE_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+// What Chromium can draw. Any other picture, such as an iPhone's HEIC, is attached as a plain file.
+const DRAWABLE_IMAGE_MIMES = [
+  ...PERSISTABLE_IMAGE_MIMES,
+  'image/avif',
+  'image/bmp',
+  'image/svg+xml',
+];
+
+export function isDrawableImage(file: Blob): boolean {
+  return DRAWABLE_IMAGE_MIMES.includes(file.type);
+}
 
 /** Reads the MIME type of a data URL, or undefined when it is not one. */
 export function dataUrlMime(dataUrl: string): string | undefined {

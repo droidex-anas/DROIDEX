@@ -13,10 +13,11 @@ export function failingPullRequestTasks(
 ): OpenTask[] {
   return watches.flatMap((watch) => {
     const { checks, autoFix, prNumber, prUrl } = watch;
-    const chats = watch.chats.filter(isHere);
     const isLookedAfter = autoFix !== undefined && autoFix.status !== 'paused';
-    if (watch.prState !== 'OPEN' || !checks?.failed || isLookedAfter || chats.length === 0)
-      return [];
+    if (watch.prState !== 'OPEN' || !checks?.failed || isLookedAfter) return [];
+    // Last, since it looks for the repository of each chat on disk.
+    const chats = watch.chats.filter(isHere);
+    if (chats.length === 0) return [];
     const updatedAt = watch.newsAt ?? watch.lastCheckedAt ?? now;
     const name = watch.title ? `“${shortTitle(watch.title)}”` : `#${String(prNumber)}`;
     return {

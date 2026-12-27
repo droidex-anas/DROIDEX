@@ -24,7 +24,7 @@ import {
   HARNESS_CLI_PROVIDERS,
   NATIVE_IMPORT_PROVIDERS,
 } from '../harnessLists.js';
-import { GUESS_OUTCOMES, TASK_SEARCHES } from '../suggestions.js';
+import { BOT_TASK_KINDS, GUESS_OUTCOMES, TASK_SEARCHES } from '../suggestions.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -76,7 +76,6 @@ const processSchema = z.object({
 
 const processListSchema = z.array(processSchema);
 const processSnapshotSchema = z.record(z.string(), processListSchema);
-const progressArrSchema = z.array(z.object({ type: z.string(), timestamp: z.string() }));
 const recordArrSchema = z.array(plainRecord);
 
 const runtimeStatusSchema = z.object({
@@ -99,12 +98,6 @@ const interruptedRecordSchema = z.object({
   childSessionId: z.string().optional(),
 });
 
-export const sessionLineageSchema = z.object({
-  kind: z.enum(['fork', 'side']),
-  sourceAppSessionId: z.string(),
-  forkedAt: finiteNum,
-});
-
 export const bridgeFeatureSchema = z.object({
   id: z.string(),
   description: z.string(),
@@ -115,6 +108,12 @@ export const bridgeFeatureSchema = z.object({
   verificationSteps: z.array(z.string()),
   fulfills: z.array(z.string()).optional(),
   milestone: z.string().optional(),
+});
+
+export const sessionLineageSchema = z.object({
+  kind: z.enum(['fork', 'side']),
+  sourceAppSessionId: z.string(),
+  forkedAt: finiteNum,
 });
 
 const sessionSummarySchema = z
@@ -192,7 +191,7 @@ const permissionRequestSchema = z
   .object({
     appSessionId: z.string(),
     requestId: z.string(),
-    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
+    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'other']),
     title: z.string(),
     detail: z.string(),
     canAlwaysAllow: z.boolean(),
@@ -227,6 +226,7 @@ const savedSecretSchema = z.object({
   label: z.string(),
   service: secretServiceSchema,
   status: secretStatusSchema,
+  usedWith: z.array(z.string()),
 });
 
 const secretRequestBase = {
@@ -236,6 +236,7 @@ const secretRequestBase = {
   service: secretServiceSchema,
   reason: z.string(),
   saved: z.array(savedSecretSchema),
+  pastedEnding: z.string().optional(),
 };
 
 const secretRequestSchema = z.object({
@@ -258,9 +259,33 @@ const secretRunSchema = z.object({
   ...secretRunBase,
 });
 
+const secretConnectionBase = {
+  requestId: z.string(),
+  name: z.string(),
+  host: z.string(),
+  warnings: z.array(z.string()),
+};
+
+const secretConnectionSchema = z.object({
+  appSessionId: z.string(),
+  ...secretConnectionBase,
+});
+
+const signInRequestSchema = z.object({
+  appSessionId: z.string(),
+  requestId: z.string(),
+  origin: z.string(),
+  saved: z.boolean(),
+});
+
 const secretCardEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('secret.requested'), request: secretRequestSchema }),
   z.object({ type: z.literal('secret.run_requested'), run: secretRunSchema }),
+  z.object({
+    type: z.literal('secret.connection_requested'),
+    connection: secretConnectionSchema,
+  }),
+  z.object({ type: z.literal('secret.sign_in_requested'), signIn: signInRequestSchema }),
 ]);
 
 const runtimeSnapshotSchema = z.object({
@@ -418,6 +443,11 @@ const outsideAgentSchema = z.object({ id: z.string(), name: z.string() });
 const outsideSecretCardSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('request'), agent: outsideAgentSchema, ...secretRequestBase }),
   z.object({ kind: z.literal('run'), agent: outsideAgentSchema, ...secretRunBase }),
+  z.object({
+    kind: z.literal('connection'),
+    agent: outsideAgentSchema,
+    ...secretConnectionBase,
+  }),
 ]);
 
 const contextStatsSchema = z.object({
@@ -527,6 +557,26 @@ const chatOrganizationSchema = z.object({
   pinnedAt: finiteNum.optional(),
   archivedAt: finiteNum.optional(),
   deletedAt: finiteNum.optional(),
+});
+
+const suggestedTaskSchema = z.object({
+  key: z.string(),
+  kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
+  title: z.string(),
+  quote: z.string(),
+  prompt: z.string().optional(),
+  saidBy: z.enum(['user', 'agent']).optional(),
+  done: z.array(z.string()),
+  left: z.array(z.string()),
+  sources: z.array(
+    z.object({
+      appSessionId: z.string(),
+      title: z.string(),
+      turnId: z.string().optional(),
+      ts: finiteNum,
+    }),
+  ),
+  updatedAt: finiteNum,
 });
 
 const appSessionIdOnly = z.object({ appSessionId: z.string() });
@@ -675,6 +725,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'question.requested': z.object({ question: sessionQuestionSchema }),
   'secret.requested': z.object({ request: secretRequestSchema }),
   'secret.run_requested': z.object({ run: secretRunSchema }),
+  'secret.connection_requested': z.object({ connection: secretConnectionSchema }),
+  'secret.sign_in_requested': z.object({ signIn: signInRequestSchema }),
   'secret.outside_opened': z.object({ card: outsideSecretCardSchema }),
   'secret.outside_closed': z.object({ requestId: z.string() }),
   'interaction.cancelled': appAndRequestId.extend({ answeredByUser: z.literal(true).optional() }),
@@ -693,11 +745,6 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'settings.defaults': z.object({ defaults: plainRecord }),
   error: messageOnly,
   'browser.error': messageOnly,
-  'mission.features': z.object({
-    appSessionId: z.string(),
-    features: z.array(bridgeFeatureSchema),
-  }),
-  'mission.progress': z.object({ appSessionId: z.string(), entries: progressArrSchema }),
   'session.child': z.object({
     event: z.literal('upserted'),
     child: childSessionSummarySchema,
@@ -717,7 +764,6 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       turnRange: transcriptTurnRangeSchema.optional(),
       turnOutline: z.array(transcriptTurnOutlineSchema).optional(),
       pullRequestUpdates: z.array(timedPullRequestUpdateSchema).optional(),
-      progress: progressArrSchema,
       transcripts: z.array(transcriptEventSchema),
     })
     .refine(
@@ -794,6 +840,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.settings': z.object({
     settings: z.object({
       predictions: z.boolean(),
+      // An older laptop sends none, which is off.
+      botPredictions: z.boolean().optional(),
       predictionModel: z
         .object({
           provider: z.enum(ANSWERING_PROVIDERS),
@@ -818,6 +866,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
     prediction: z.string().nullable(),
+    others: z.array(z.string()).optional(),
   }),
   'suggestions.lastGuess': z.object({
     lastGuess: z.object({
@@ -827,27 +876,24 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     }),
   }),
   'suggestions.habits': z.object({ habits: z.array(z.string()) }),
-  'suggestions.tasks': z.object({
-    cwd: z.string(),
+  'suggestions.tasks': z.object({ cwd: z.string(), tasks: z.array(suggestedTaskSchema) }),
+  'suggestions.botTasks': z.object({
     tasks: z.array(
       z.object({
+        workspace: z.string(),
         key: z.string(),
-        kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
+        kind: z.enum(BOT_TASK_KINDS),
         title: z.string(),
-        quote: z.string(),
-        prompt: z.string().optional(),
-        saidBy: z.enum(['user', 'agent']).optional(),
-        done: z.array(z.string()),
-        left: z.array(z.string()),
+        why: z.string(),
+        isUrgent: z.boolean(),
+        outline: z.object({ summary: z.string(), steps: z.array(z.string()) }).optional(),
         sources: z.array(
-          z.object({
-            appSessionId: z.string(),
-            title: z.string(),
-            turnId: z.string().optional(),
-            ts: finiteNum,
-          }),
+          z.union([
+            z.object({ label: z.string(), url: z.string() }),
+            z.object({ label: z.string(), chat: z.string() }),
+          ]),
         ),
-        updatedAt: finiteNum,
+        notedAt: z.number().optional(),
       }),
     ),
   }),

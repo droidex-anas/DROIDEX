@@ -1,13 +1,26 @@
-export interface UsageBreakdown {
+import { isRecord } from './crypto';
+
+export interface UsageBreakdown<Sessions extends number | null = number> {
   id: string;
   name: string;
-  sessions: number;
+  sessions: Sessions;
   turns: number | null;
   events: number;
   tokens: number;
   tokensComplete: boolean;
   costMicrousd: number | null;
   costComplete: boolean;
+}
+
+export interface UsageRangeSummary {
+  tokens: number;
+  tokensComplete: boolean;
+  costMicrousd: number | null;
+  costComplete: boolean;
+  activeDays: number;
+  events: number;
+  harnesses: UsageBreakdown<number | null>[];
+  models: UsageBreakdown<number | null>[];
 }
 
 export interface UsageDay {
@@ -41,6 +54,7 @@ export interface RemoteUsageSnapshot {
   days: UsageDay[];
   harnesses: UsageBreakdown[];
   models: UsageBreakdown[];
+  ranges: Record<'7d' | '30d' | 'all', UsageRangeSummary>;
   mostUsedHarness: string | null;
   totals: {
     events: number;
@@ -68,7 +82,7 @@ export function hasReportedTokens(usage: Pick<RemoteUsageSnapshot, 'totals'>): b
 
 /** Copies only fields that may leave the laptop as an aggregate usage snapshot. */
 export function remoteUsageSnapshot(value: unknown): RemoteUsageSnapshot {
-  if (!record(value)) throw new Error('Invalid usage snapshot');
+  if (!isRecord(value)) throw new Error('Invalid usage snapshot');
   const sync = usageSync(value.sync);
   const mostUsedHarness =
     value.mostUsedHarness === null ? null : boundedText(value.mostUsedHarness, 160);
@@ -79,8 +93,9 @@ export function remoteUsageSnapshot(value: unknown): RemoteUsageSnapshot {
   const longestStreak = integer(value.longestStreak);
   const trackingSince = integer(value.trackingSince);
   const days = activityDays(value.days);
-  const harnesses = breakdowns(value.harnesses, 32);
-  const models = breakdowns(value.models, 256);
+  const harnesses = breakdowns(value.harnesses, 32, requiredInteger);
+  const models = breakdowns(value.models, 256, requiredInteger);
+  const ranges = usageRanges(value.ranges);
   const totals = usageTotals(value.totals);
   const coverage = usageCoverage(value.coverage);
   const timeZone = boundedText(value.timeZone, 80);
@@ -96,6 +111,7 @@ export function remoteUsageSnapshot(value: unknown): RemoteUsageSnapshot {
     !days ||
     !harnesses ||
     !models ||
+    !ranges ||
     !totals ||
     !coverage ||
     !timeZone
@@ -117,6 +133,7 @@ export function remoteUsageSnapshot(value: unknown): RemoteUsageSnapshot {
     days,
     harnesses,
     models,
+    ranges,
     totals,
     coverage,
     timeZone,
@@ -128,7 +145,7 @@ function activityDays(value: unknown): UsageDay[] | null {
   const days: UsageDay[] = [];
   let previous = '';
   for (const day of value) {
-    if (!record(day) || !calendarDay(day.date) || day.date <= previous) return null;
+    if (!isRecord(day) || !calendarDay(day.date) || day.date <= previous) return null;
     const events = integer(day.events);
     const tokens = integer(day.tokens);
     const costMicrousd = nullableInteger(day.costMicrousd);
@@ -153,14 +170,58 @@ function activityDays(value: unknown): UsageDay[] | null {
   return days;
 }
 
-function breakdowns(value: unknown, limit: number): UsageBreakdown[] | null {
+function usageRanges(value: unknown): RemoteUsageSnapshot['ranges'] | null {
+  if (!isRecord(value)) return null;
+  const week = usageRange(value['7d']);
+  const month = usageRange(value['30d']);
+  const all = usageRange(value.all);
+  return week && month && all ? { '7d': week, '30d': month, all } : null;
+}
+
+function usageRange(value: unknown): UsageRangeSummary | null {
+  if (!isRecord(value)) return null;
+  const tokens = integer(value.tokens);
+  const costMicrousd = nullableInteger(value.costMicrousd);
+  const activeDays = integer(value.activeDays);
+  const events = integer(value.events);
+  const harnesses = breakdowns(value.harnesses, 32, nullableInteger);
+  const models = breakdowns(value.models, 256, nullableInteger);
+  if (
+    tokens === null ||
+    costMicrousd === undefined ||
+    activeDays === null ||
+    events === null ||
+    activeDays > events ||
+    typeof value.tokensComplete !== 'boolean' ||
+    typeof value.costComplete !== 'boolean' ||
+    !harnesses ||
+    !models
+  )
+    return null;
+  return {
+    tokens,
+    tokensComplete: value.tokensComplete,
+    costMicrousd,
+    costComplete: value.costComplete,
+    activeDays,
+    events,
+    harnesses,
+    models,
+  };
+}
+
+function breakdowns<Sessions extends number | null>(
+  value: unknown,
+  limit: number,
+  readSessions: (value: unknown) => Sessions | undefined,
+): UsageBreakdown<Sessions>[] | null {
   if (!Array.isArray(value) || value.length > limit) return null;
-  const result: UsageBreakdown[] = [];
+  const result: UsageBreakdown<Sessions>[] = [];
   for (const row of value) {
-    if (!record(row)) return null;
+    if (!isRecord(row)) return null;
     const id = boundedText(row.id, 160);
     const name = boundedText(row.name, 160);
-    const sessions = integer(row.sessions);
+    const sessions = readSessions(row.sessions);
     const turns = nullableInteger(row.turns);
     const events = integer(row.events);
     const tokens = integer(row.tokens);
@@ -168,7 +229,7 @@ function breakdowns(value: unknown, limit: number): UsageBreakdown[] | null {
     if (
       !id ||
       !name ||
-      sessions === null ||
+      sessions === undefined ||
       turns === undefined ||
       events === null ||
       tokens === null ||
@@ -193,7 +254,7 @@ function breakdowns(value: unknown, limit: number): UsageBreakdown[] | null {
 }
 
 function usageSync(value: unknown): RemoteUsageSync | null {
-  if (!record(value) || !syncState(value.status) || !record(value.sources)) return null;
+  if (!isRecord(value) || !syncState(value.status) || !isRecord(value.sources)) return null;
   const jsonl = value.sources.jsonl;
   const openCode = value.sources.openCode;
   const droid = value.sources.droid;
@@ -209,14 +270,14 @@ function syncState(value: unknown): value is UsageSyncState {
   return value === 'indexing' || value === 'ready' || value === 'error';
 }
 
-function calendarDay(value: unknown): value is string {
+export function calendarDay(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function usageTotals(value: unknown): RemoteUsageSnapshot['totals'] | null {
-  if (!record(value) || typeof value.tokensComplete !== 'boolean') return null;
+  if (!isRecord(value) || typeof value.tokensComplete !== 'boolean') return null;
   const events = integer(value.events);
   const inputTokens = nullableInteger(value.inputTokens);
   const outputTokens = nullableInteger(value.outputTokens);
@@ -251,10 +312,10 @@ function usageTotals(value: unknown): RemoteUsageSnapshot['totals'] | null {
 }
 
 function usageCoverage(value: unknown): RemoteUsageSnapshot['coverage'] | null {
-  if (!record(value) || Object.keys(value).length > 16) return null;
+  if (!isRecord(value) || Object.keys(value).length > 16) return null;
   const result: RemoteUsageSnapshot['coverage'] = {};
   for (const [name, raw] of Object.entries(value)) {
-    if (!/^[a-z][A-Za-z]{0,39}$/.test(name) || !record(raw)) return null;
+    if (!/^[a-z][A-Za-z]{0,39}$/.test(name) || !isRecord(raw)) return null;
     const known = integer(raw.known);
     const events = integer(raw.events);
     if (known === null || events === null || known > events) return null;
@@ -263,18 +324,18 @@ function usageCoverage(value: unknown): RemoteUsageSnapshot['coverage'] | null {
   return result;
 }
 
-function integer(value: unknown): number | null {
+export function integer(value: unknown): number | null {
   return Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
 }
 
 function nullableInteger(value: unknown): number | null | undefined {
-  return value === null ? null : (integer(value) ?? undefined);
+  return value === null ? null : requiredInteger(value);
+}
+
+function requiredInteger(value: unknown): number | undefined {
+  return integer(value) ?? undefined;
 }
 
 function boundedText(value: unknown, limit: number): string | null {
   return typeof value === 'string' && value.length > 0 && value.length <= limit ? value : null;
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -115,7 +115,9 @@ export function canvasMcpFrameTools(context: CanvasToolContext): DroidTool[] {
           if (recorded) return { change: recorded };
           const frames = place ? await placed(context, scope, asked, place) : asked;
           const arrange = arrangeFramesInputSchema.parse({ mutationId, frames });
-          return { change: await owner.arrange(scope, arrange, place ? intent : arrange) };
+          return {
+            change: await owner.frameEdits.arrange(scope, arrange, place ? intent : arrange),
+          };
         }),
     ),
     tool(
@@ -125,7 +127,7 @@ export function canvasMcpFrameTools(context: CanvasToolContext): DroidTool[] {
       (raw) =>
         context.run(raw, 'mutation', async (scope) => {
           const { mutationId, designIds } = removeSchema.parse(raw);
-          await (await context.workspace()).removeFrames(scope, mutationId, designIds);
+          await (await context.workspace()).frameEdits.removeFrames(scope, mutationId, designIds);
           return { removedDesignIds: designIds };
         }),
     ),

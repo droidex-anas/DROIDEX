@@ -5,6 +5,7 @@ import { CheckStatusIcon, PrStateIcon } from '../../../components/environment/Gi
 import { prKind } from '../../../lib/github';
 import { openExternal } from '../../../lib/onboarding';
 import type { PrChecksRollup } from '../../../types/vcs';
+import { prRowKey } from '../lib/prBoard';
 import type { InboxPullRequest } from '../lib/prInbox';
 import { displayLogin } from '../lib/prIdentity';
 import { hasMergeConflicts } from '../lib/prMeta';
@@ -54,7 +55,7 @@ function RowQuickActions({
   onToggleBacklog: (pr: InboxPullRequest) => void;
 }) {
   return (
-    <div className="pointer-events-none absolute right-2 flex items-center gap-1 opacity-0 transition-opacity duration-quick group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+    <div className="absolute right-2 flex items-center gap-1 transition-opacity can-hover:pointer-events-none can-hover:opacity-0 duration-quick group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
       {pr.url ? (
         <button
           type="button"
@@ -117,7 +118,7 @@ export function PrInboxRow({
     <motion.div
       layout={reduceMotion ? false : 'position'}
       transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 40 }}
-      data-pr-row={`${pr.cwd}#${String(pr.number)}`}
+      data-pr-row={prRowKey(pr)}
       className={`group flex items-center ${rowFill(selected || focused)}`}
     >
       <button

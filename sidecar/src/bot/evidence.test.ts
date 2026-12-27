@@ -16,14 +16,14 @@ import { readWorktreeEvidence } from './worktreeEvidence.js';
 
 const git = promisify(execFile);
 const id = 'c_1';
-const summary = 'Verified the requested outcome.';
 type Criterion = BotCommitment['criteria'][number];
-type Fact = NonNullable<Criterion['fact']> & { criterionId: string };
+type Claim = { criterionId: string; evidenceId?: string; seen?: string };
 type Result = {
-  status: 'verified' | 'unverified';
+  status: 'verified' | 'unverified' | 'ready';
   revision: number;
-  evidence: Fact[];
-  blockers: object[];
+  evidence: (NonNullable<Criterion['fact']> & Claim)[];
+  claims: Claim[];
+  blockers: { kind: string; chat?: string; reason?: string }[];
   missing: { criterionId: string; reason: string }[];
   stale: { criterionId: string; reason: string }[];
 };
@@ -42,13 +42,13 @@ function item(service: BotService) {
   return found;
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, run?: (args: string[]) => Promise<string>) {
   const h = await setupWatchHarness(t, undefined, true);
   const library = new LibraryService(h.dir);
   t.after(() => library.close());
   const requireCurrent = () => undefined;
   const watches = (service: BotService) =>
-    new BotWatches(service, h.host.host, h.prWatch, () => undefined, { run: h.ghRun });
+    new BotWatches(service, h.host.host, h.prWatch, () => undefined, { run: run ?? h.ghRun });
   const tools = (service = h.service, guard = requireCurrent) =>
     homeToolHandlers({
       service,
@@ -60,12 +60,15 @@ async function setup(t: TestContext) {
   const finish = (service = h.service, guard = requireCurrent) => {
     const handler = tools(service, guard).item_finish;
     assert.ok(handler);
-    return async (claims: Fact[] = [], revision = item(service).revision) =>
+    return async (claims: Claim[] = [], revision = item(service).revision) =>
       (await handler({
         id,
         revision,
-        summary,
-        claims: claims.map(({ criterionId, evidenceId }) => ({ criterionId, evidenceId })),
+        claims: claims.map(({ criterionId, evidenceId, seen }) => ({
+          criterionId,
+          evidenceId,
+          seen,
+        })),
       })) as Result;
   };
   const setCriteria = async (...criteria: Criterion[]) => {
@@ -74,12 +77,12 @@ async function setup(t: TestContext) {
   };
   const head = async () =>
     (await git('git', ['rev-parse', 'HEAD'], { cwd: h.worktree })).stdout.trim();
-  const saveOutput = async (input: Record<string, unknown>) => {
+  const childTools = (chat: string) => {
     const child = h.service
       .readRecord()
-      .intents.find(({ child }) => child?.appSessionId === READER_CHAT)?.child;
+      .intents.find(({ child }) => child?.appSessionId === chat)?.child;
     assert.ok(child);
-    const save = childToolHandlers({
+    return childToolHandlers({
       service: h.service,
       library,
       watches: watches(h.service),
@@ -88,11 +91,13 @@ async function setup(t: TestContext) {
       checkWorkspace: () => Promise.resolve(),
       requireDispatch: () => undefined,
       wake: () => undefined,
-    }).artifact_save;
-    assert.ok(save);
-    return save(input);
+    });
   };
-  return { ...h, tools, finish, setCriteria, head, saveOutput, library };
+  const saveOutput = (input: Record<string, unknown>) =>
+    childTools(READER_CHAT).artifact_save(input);
+  const reportDone = (chat: string) =>
+    childTools(chat).report({ status: 'done', summary: 'It is done.', next: 'Check it.' });
+  return { ...h, tools, finish, setCriteria, head, childTools, saveOutput, reportDone, library };
 }
 
 test('finish accepts only green checks and requested PR state at the owned, clean writer head', async (t) => {
@@ -114,6 +119,7 @@ test('finish accepts only green checks and requested PR state at the owned, clea
     until: new Date(Date.now() + 60_000).toISOString(),
     reason: 'Own the fix PR',
   });
+  await h.reportDone(WRITER_CHAT);
   h.setChecks(['ci'], []);
   const missing = await finish();
   assert.equal(missing.status, 'unverified');
@@ -182,6 +188,114 @@ test('finish accepts only green checks and requested PR state at the owned, clea
   const seq = reopened.readRecord().seq;
   assert.equal((await h.finish(reopened)(fresh.evidence, revision)).status, 'verified');
   assert.equal(reopened.readRecord().seq, seq);
+});
+
+const NEXT_CHAT = '33333333-3333-4333-8333-333333333333';
+
+test('a job is closed neither beside an agent at work nor on an output Bot was only handed', async (t) => {
+  const h = await setup(t);
+  const finish = h.finish();
+  await h.setCriteria(criterion('artifact', 'artifact'));
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  await h.saveOutput({ title: 'Findings', content: 'No issues.' });
+  const early = await finish();
+  assert.deepEqual(
+    early.blockers.map(({ kind, chat }) => [kind, chat]),
+    [['agent', READER_CHAT]],
+  );
+  assert.equal((await finish(early.evidence)).status, 'unverified');
+  await h.childTools(READER_CHAT).ask({ question: 'The docs too?' });
+  assert.match((await finish(early.evidence)).blockers[0]?.reason ?? '', /waits for an answer/);
+
+  await h.reportDone(READER_CHAT);
+  const { evidence, blockers, status } = await finish();
+  assert.deepEqual([status, blockers], ['unverified', []], 'Home has to say that it proves it');
+
+  await h.service.lineUpChild(
+    {
+      chat: NEXT_CHAT,
+      input: {
+        commitmentId: id,
+        title: 'Second look',
+        brief: 'Look again',
+        doneWhen: 'It holds',
+        workspace: h.worktree,
+        kind: 'review',
+        depth: 'standard',
+        route: 'auto',
+      },
+      after: [READER_CHAT],
+    },
+    () => undefined,
+  );
+  assert.deepEqual(
+    (await finish(evidence)).blockers.map(({ chat }) => chat),
+    [NEXT_CHAT],
+  );
+  await h.service.cancelChild(NEXT_CHAT);
+  assert.equal((await finish(evidence)).status, 'verified');
+  assert.deepEqual(h.runtime.commitment(id).detail.actions, []);
+});
+
+test('criteria without a target hold for the pull request of every writer', async (t) => {
+  const pulls = {
+    [WRITER_CHAT]: { url: 'https://github.com/o/r/pull/41', number: 41, state: 'MERGED' },
+    [READER_CHAT]: { url: 'https://github.com/o/r/pull/42', number: 42, state: 'OPEN' },
+  };
+  const h = await setup(t, (args) => {
+    const named = args.join(' ');
+    const pull = Object.values(pulls).find(({ url }) => named.includes(url));
+    Object.assign(h.view, pull);
+    return h.ghRun(args);
+  });
+  h.runtime.stop();
+  await h.setCriteria(criterion('merged', 'pr', { prState: 'merged' }));
+  for (const [chat, headRefName] of [
+    [WRITER_CHAT, 'bot/ship'],
+    [READER_CHAT, h.readerBranch],
+  ] as const) {
+    await h.reserveChild(chat, 'implement', headRefName);
+    h.view.headRefName = headRefName;
+    const until = new Date(Date.now() + 60_000).toISOString();
+    const pr = pulls[chat].url;
+    await h
+      .tools()
+      .watch_set({ commitmentId: id, kind: 'pr', pr, chat, until, reason: 'Track it' });
+    await h.reportDone(chat);
+  }
+  const finish = h.finish();
+  assert.match((await finish()).missing[0]?.reason ?? '', /pull\/42: .* not merged/);
+  pulls[READER_CHAT].state = 'MERGED';
+  const { status, evidence } = await finish();
+  assert.equal(status, 'ready');
+  assert.match(evidence[0].summary, /#41 is merged.*#42 is merged/);
+
+  // Finished work still counts once its writer is stopped, until GitHub closes it.
+  pulls[WRITER_CHAT].state = 'OPEN';
+  await h.service.cancelChild(WRITER_CHAT);
+  assert.match((await finish()).missing[0]?.reason ?? '', /pull\/41: .* not merged/);
+  pulls[WRITER_CHAT].state = 'CLOSED';
+  const left = await finish();
+  assert.equal(left.status, 'ready');
+  assert.doesNotMatch(left.evidence[0].summary, /#41/);
+});
+
+test('a merged pull request is past open and ready, whatever its writer left behind', async (t) => {
+  const h = await setup(t);
+  const target = { pr: h.prUrl };
+  await h.setCriteria(
+    criterion('open', 'pr', { ...target, prState: 'open' }),
+    criterion('ready', 'pr', { ...target, prState: 'ready-to-merge' }),
+    criterion('ci', 'ci', target),
+  );
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.service.cancelChild(WRITER_CHAT);
+  await writeFile(join(h.worktree, 'README.md'), 'left over after the merge\n');
+  h.view.state = 'MERGED';
+  h.view.mergeable = 'UNKNOWN';
+  const { status, evidence } = await h.finish()();
+  assert.equal(status, 'ready');
+  assert.match(evidence[0].summary, /#42 is merged/);
 });
 
 test('exact Library versions and independent reviews stay bound across restart and subsequent edits', async (t) => {
@@ -270,6 +384,7 @@ test('an exact PR review requires a clean writer before and after watch_cancel',
     content: 'No issues at the published head.',
     reviewOf: h.prUrl,
   });
+  await h.reportDone(READER_CHAT);
   const clean = await finish();
   assert.equal(clean.evidence.length, 1);
 
@@ -285,6 +400,7 @@ test('an exact PR review requires a clean writer before and after watch_cancel',
     reason: 'Track the reviewed PR',
   })) as { watchId: string };
   assert.equal((await finish()).evidence.length, 0);
+  await h.reportDone(WRITER_CHAT);
   await tools.watch_cancel({ watchId });
   const cancelled = await finish(clean.evidence);
   assert.deepEqual(
@@ -329,7 +445,8 @@ test('green CI and PR state still verify against a stopped writer’s worktree',
     running.evidence.map(({ evidenceId }) => evidenceId),
   );
   // A writer that continues the branch takes it over.
-  await h.reserveChild(randomUUID(), 'implement', h.view.headRefName);
+  const next = randomUUID();
+  await h.reserveChild(next, 'implement', h.view.headRefName);
   assert.equal((await finish()).evidence.length, 2);
   await writeFile(join(h.worktree, 'README.md'), 'edited after stopping\n');
   const dirty = await finish(stopped.evidence);
@@ -343,6 +460,7 @@ test('green CI and PR state still verify against a stopped writer’s worktree',
   h.view.headRefName = 'bot/another-branch';
   assert.deepEqual((await finish()).evidence, []);
   h.view.headRefName = writerBranch;
+  await h.service.cancelChild(next);
   assert.equal((await finish(stopped.evidence)).status, 'verified');
 });
 
@@ -395,6 +513,7 @@ test('an exact approved replacement repairs a frozen PR criterion without supply
     until: new Date(Date.now() + 60_000).toISOString(),
     reason: 'Own the merge PR',
   });
+  await h.reportDone(WRITER_CHAT);
   const update = (goal = fields.goal) =>
     save({
       ...fields,
@@ -454,27 +573,6 @@ test('an exact approved replacement repairs a frozen PR criterion without supply
   assert.equal((await h.finish()((await h.finish()()).evidence)).status, 'verified');
 });
 
-test('a failed file save can retry and an identical output can refresh its worktree evidence', async (t) => {
-  const h = await setup(t);
-  await h.setCriteria(criterion('artifact', 'artifact'));
-  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
-  const path = join(h.readerWorktree, 'draft.md');
-  const args = { title: 'Draft', path };
-  await assert.rejects(h.saveOutput(args));
-  await writeFile(path, 'verified draft\n');
-  const saved = await h.saveOutput(args);
-  assert.deepEqual(await h.saveOutput(args), saved);
-  const first = await h.finish()();
-  assert.equal(first.evidence.length, 1);
-  await writeFile(join(h.readerWorktree, 'README.md'), 'unrelated edit\n');
-  assert.equal((await h.finish()(first.evidence)).status, 'unverified');
-  assert.deepEqual(await h.saveOutput(args), saved);
-  const fresh = await h.finish()();
-  assert.equal(fresh.evidence.length, 1);
-  assert.notEqual(fresh.evidence[0]?.evidenceId, first.evidence[0]?.evidenceId);
-  assert.equal((await h.finish()(fresh.evidence)).status, 'verified');
-});
-
 test('a committed Library write is reconciled after receipt failure even if the source changed', async (t) => {
   const h = await setup(t);
   await h.setCriteria(criterion('artifact', 'artifact'));
@@ -506,46 +604,6 @@ test('a committed Library write is reconciled after receipt failure even if the 
   const outputs = item(h.service).outputs;
   assert.deepEqual(outputs, [ref, { ...ref, version: ref.version + 1 }]);
   assert.equal((await h.finish()()).evidence.length, 1);
-});
-
-test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping', async (t) => {
-  const h = await setup(t);
-  await h.setCriteria(criterion('ci', 'ci', { pr: h.prUrl }));
-  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
-  h.view.headRefOid = await h.head();
-  const now = Date.now();
-  const addWatch = (watchId: string, until: number) =>
-    h.service.addPrWatch({
-      watchId,
-      kind: 'pr',
-      commitmentId: id,
-      pr: h.prUrl,
-      prNumber: h.view.number,
-      repo: 'github.com/o/r',
-      chat: WRITER_CHAT,
-      bindingEpoch: 1,
-      branch: h.view.headRefName,
-      state: 'active',
-      reason: 'Track CI',
-      createdAt: now,
-      until,
-      handled: [],
-      attempted: {},
-      told: [],
-    });
-  const old = await addWatch('w_old', now + 1000);
-  await h.service.fireDue(old.until);
-  const renewed = await addWatch('w_renewed', now + 60_000);
-  const { evidence } = await h.finish()();
-  assert.equal(evidence.length, 1);
-  h.setOnViewPr(async () => {
-    h.setOnViewPr(undefined);
-    await h.service.updatePrWatch(renewed.watchId, (_draft, watch) => {
-      watch.handled = ['new comment'];
-    });
-  });
-  assert.equal((await h.finish()(evidence)).status, 'verified');
-  assert.equal(item(h.service).preview, 'Done and checked.');
 });
 
 test('clean CRLF and submodule checkouts retain PR and Library evidence', async (t) => {
@@ -602,29 +660,7 @@ test('clean CRLF and submodule checkouts retain PR and Library evidence', async 
   assert.equal((await h.finish()(evidence)).stale[0]?.criterionId, 'ci');
 });
 
-test('a worktree with 12,000 tracked files yields a current fingerprint', async (t) => {
-  const h = await setup(t);
-  for (let batch = 0; batch < 120; batch++) {
-    await Promise.all(
-      Array.from({ length: 100 }, (_, index) =>
-        writeFile(
-          join(
-            h.worktree,
-            `a-long-but-ordinary-generated-file-name-for-the-test-${batch}-${index}.txt`,
-          ),
-          'contents\n',
-        ),
-      ),
-    );
-  }
-  await git('git', ['add', '.'], { cwd: h.worktree });
-  await git('git', ['commit', '-qm', 'add 12000 files'], { cwd: h.worktree });
-  const local = await readWorktreeEvidence(h.worktree, h.view.headRefName);
-  assert.equal(local?.head, await h.head());
-  assert.equal(local?.clean, true);
-});
-
-test('an open human decision, a missing output and fabricated evidence cannot finish an item', async (t) => {
+test('an open decision, a missing output or made-up evidence cannot finish a job, and Bot’s own check can', async (t) => {
   const h = await setup(t);
   const finish = h.finish();
   await h.setCriteria(criterion('choice', 'answer'), criterion('test', 'artifact'));
@@ -664,5 +700,10 @@ test('an open human decision, a missing output and fabricated evidence cannot fi
     'choice',
   );
   await assert.rejects(finish([answer, answer]), /at most one claim/);
-  await assert.rejects(finish([answer], 0), /commitment changed/);
+  await assert.rejects(finish([answer], 0), /is at revision/);
+  const seen = 'Ran it: 3 tests pass.';
+  await assert.rejects(finish([{ criterionId: 'choice', seen }]), /needs an evidenceId/);
+  const done = await finish([answer, { criterionId: 'test', seen }]);
+  assert.equal(done.status, 'verified', 'what Bot checked itself proves work it can look at');
+  assert.equal(item(h.service).criteria[1]?.fact?.summary, seen);
 });

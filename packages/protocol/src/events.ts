@@ -1,11 +1,5 @@
 import type { PrWatch, PrWatchEvent } from './pullRequests.js';
-import type {
-  BridgeFeature,
-  ChildSessionSummary,
-  ProgressEntry,
-  ProviderUsage,
-  SessionSummary,
-} from './sessions.js';
+import type { ChildSessionSummary, ProviderUsage, SessionSummary } from './sessions.js';
 import type { CanvasEvent } from './canvas.js';
 import type {
   ComputerUseAppsEvent,
@@ -15,7 +9,13 @@ import type {
 import type { ProjectEvent } from './projects.js';
 import type { SuggestionsEvent } from './suggestions.js';
 import type { McpServerEvent } from './mcp.js';
-import type { OutsideSecretCard, SecretRequest, SecretRun } from './secrets.js';
+import type {
+  OutsideSecretCard,
+  SecretConnection,
+  SecretRequest,
+  SecretRun,
+  SignInRequest,
+} from './secrets.js';
 import type { AutomationBridgeEvent } from './automations.js';
 import type { BotReply, BotServerEvent } from './bot.js';
 import type { LibraryEvent } from './library.js';
@@ -229,10 +229,12 @@ export type ServerEvent =
   | { type: 'event.appended'; event: TranscriptEvent }
   | { type: 'approval.requested'; request: PermissionRequest }
   | { type: 'question.requested'; question: SessionQuestion }
-  // A secret request or secret run waiting on the user; retired with
+  // A secret or a sign-in an agent waits on the user for; retired with
   // interaction.cancelled. Display only: decisions go through the desktop app.
   | { type: 'secret.requested'; request: SecretRequest }
   | { type: 'secret.run_requested'; run: SecretRun }
+  | { type: 'secret.connection_requested'; connection: SecretConnection }
+  | { type: 'secret.sign_in_requested'; signIn: SignInRequest }
   // The same for an agent outside DROIDEX; retired with secret.outside_closed.
   | { type: 'secret.outside_opened'; card: OutsideSecretCard }
   | { type: 'secret.outside_closed'; requestId: string }
@@ -275,13 +277,6 @@ export type ServerEvent =
       message: string;
       recoverable?: boolean;
     }
-  | {
-      type: 'mission.features';
-      appSessionId: string;
-      missionId?: string;
-      features: BridgeFeature[];
-    }
-  | { type: 'mission.progress'; appSessionId: string; missionId?: string; entries: ProgressEntry[] }
   | SessionChildEvent
   | {
       type: 'sessions.list';
@@ -296,7 +291,6 @@ export type ServerEvent =
       type: 'session.history';
       appSessionId: string;
       childSessionId?: string;
-      progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
       // Latest primary notice per PR across the full chain on initial history load.
@@ -367,7 +361,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 17 as const;
+export const BRIDGE_PROTOCOL_VERSION = 18 as const;
 
 export interface SequencedServerEvent {
   seq: number;
@@ -396,10 +390,16 @@ export interface InterruptedSessionRecord {
   reason: string;
 }
 
-/** The event that puts a chat's secret card on screen: one to paste, or a run that uses saved ones. */
+/** The event that puts a chat's secret card on screen: one to paste, a use of saved ones, or a sign-in. */
 export type SecretCardEvent = Extract<
   ServerEvent,
-  { type: 'secret.requested' | 'secret.run_requested' }
+  {
+    type:
+      | 'secret.requested'
+      | 'secret.run_requested'
+      | 'secret.connection_requested'
+      | 'secret.sign_in_requested';
+  }
 >;
 
 export interface BridgeRuntimeSnapshot {

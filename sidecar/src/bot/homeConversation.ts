@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   BOT_QUIET_REPLY,
   type BotHomeMessage,
+  type BotHomeSettings,
   type BotReceiptState,
   type TranscriptEvent,
   type UsageLimit,
@@ -20,8 +21,19 @@ const PAGE_MESSAGES = 50;
 /** How much of a message Home is reminded of when the user reacts to it. */
 const QUOTED_CHARS = 200;
 
+/** The brief of the suggested task this message hands over. An agent may have written it. */
+export function briefOf(
+  { handedTasks }: Pick<BotRecord, 'handedTasks'>,
+  messageId: string,
+): string | undefined {
+  return handedTasks.find((task) => task.messageId === messageId)?.brief;
+}
+
 export function addHomeMessage(draft: BotRecord, message: BotHomeMessage): void {
   draft.conversation = [...draft.conversation, message].slice(-KEPT_MESSAGES);
+  if (draft.handedTasks.length === 0) return;
+  const kept = new Set(draft.conversation.map(({ id }) => id));
+  draft.handedTasks = draft.handedTasks.filter(({ messageId }) => kept.has(messageId));
 }
 
 /** Why a Home turn failed, shown once while the same thing keeps happening. */
@@ -81,14 +93,17 @@ export function reactToBot(
   return true;
 }
 
-/** Marks where Home's active segment begins. One nobody wrote in gives its divider to the next. */
-export function addDivider(draft: BotRecord, segment: string): void {
+/**
+ * Marks where Home's active segment or model begins, after `previous`. One
+ * nobody wrote under gives its divider to the next.
+ */
+export function addDivider(draft: BotRecord, segment: string, previous?: BotHomeSettings): void {
   const { settings } = draft.home;
   if (!settings) return;
   const last = draft.conversation.at(-1);
   const divider = { kind: 'divider' as const, at: Date.now(), segment, settings };
-  if (last?.kind === 'divider') draft.conversation.splice(-1, 1, { ...divider, id: last.id });
-  else addHomeMessage(draft, { ...divider, id: randomUUID() });
+  if (last?.kind === 'divider') draft.conversation.splice(-1, 1, { ...last, ...divider });
+  else addHomeMessage(draft, { ...divider, id: randomUUID(), ...(previous && { previous }) });
 }
 
 /** One page, oldest first, ending just before `before`. Undefined when that message is not kept. */

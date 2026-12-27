@@ -53,6 +53,7 @@ export default function AddMenu({
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
   appTools: SkillInfo[];
+  connectors: SkillInfo[];
   onPickRow: (row: SkillInfo) => void;
   /** Hands focus back to the draft, where the prompt continues. */
   onReturnFocus: () => void;
@@ -129,7 +130,7 @@ export default function AddMenu({
               onOpenChange(true);
             });
           }}
-          className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
+          className={`touch-target flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
             open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
           }`}
           aria-label="Add files or a plugin"

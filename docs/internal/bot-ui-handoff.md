@@ -81,6 +81,7 @@ On mount: `open()`, then `readHome()`.
 | Action | Method | Refusals to expect |
 |---|---|---|
 | Send | `sendHomeMessage(text)` | rejects `invalid-command` if blank or too long |
+| Give Bot a suggested task (section 8) | `sendHomeMessage(text, task)`, with `task` `{ workspace, key }` | `not-found` "That task is no longer suggested." Nothing was sent then |
 | Take back a message still in `home.queued` | `withdrawHomeMessage(messageId)` | `refused` "It is too late to take that message back." |
 | Stop | `stopHome()` | none; also fine when nothing runs |
 | React | `reactToMessage({ messageId, reaction })`, `null` removes | `not-found` for a message Bot did not write |
@@ -98,17 +99,21 @@ On mount: `open()`, then `readHome()`.
 | Shows | Field |
 |---|---|
 | One row per commitment, newest change first | `snapshot.activity[]`, already sorted |
-| Row | `title`, `status`, `preview`, `blocker { text, decisionId, chat? }`, `changedAt`, `criteria`, `outputs[]` (file refs: call `listFiles()` and match `ref` in `files` for the title, type and availability), `actions`, `revision`, `sourceMessageId` |
-| Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `pullRequests[]`, `decisions[]` |
-| Child | `title`, `state`, `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
+| Row | `title`, `status`, `preview`, `blocker { text, decisionId, chat? }`, `changedAt`, `working?`, `criteria`, `outputs[]` (file refs: call `listFiles()` and match `ref` in `files` for the title, type and availability), `actions`, `revision`, `sourceMessageId` |
+| Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `planned[]?`, `pullRequests[]`, `decisions[]` |
+| Timeline event | `at`, `kind`, `text`, `chat?`, `command?` (what a `decision` would run, in full, which can be a whole script) |
+| Agent lined up | `planned[]`: `chat`, `title`, `kind`, `after[]` (the chats it still waits for). It starts by itself, and is in `children` from then on |
+| Child | `title`, `state`, `done?` (it handed in its work: an `idle` child without it still has some), `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
 | Pull request | `url`, `head`, `state` (`open`, `merged`, `closed`, `unknown`), `ci` (`passed`, `failed`, `pending`, `unknown`), `owner?` |
-| Criterion | `text`, `evidence` (`ci`, `pr`, `review`, `artifact`, `answer`), `state` (`missing` until Bot proves it, `verified`, `stale`), `fact? { summary, boundTo, readAt }`, `addedAfterDispatch?` |
+| Criterion | `text`, `evidence` (`ci`, `pr`, `review`, `artifact`, `answer`), `state` (`missing` until Bot proves it, `verified`, `stale`), `fact? { summary, boundTo, readAt }`, `addedAfterDispatch?`. With `boundTo: 'own-check'`, `summary` is what Bot saw when it checked the result itself |
 
 Opening a row: `const release = client.trackActivityDetail(id)`, then `readActivity(id)`; call `release()` on close. While tracked it stays current by itself. A `readActivity` result with code `stale` means a newer read replaced it: ignore it.
 
 **Opening a child's chat** (or an old Home segment): `const release = client.trackChat(chat)`, then `readChat(chat)`. Rows are in `chats[chat]` `{ rows, loaded, nextCursor? }` as ordinary `TranscriptEvent`s, so the transcript components render them. They stream while the child works, and the newest page ends with the message still being written; on Droid that page holds finished messages only, so a chat opened in the middle of a message shows the rest of it from there on. After a reconnect only the newest page is shown again. Older rows: `readChat(chat, { before: nextCursor })`. These chats are Bot's: they are in no sidebar list, and the ordinary session commands do not act on them.
 
-**Buttons come from `row.actions`.** Show cancel, pause, resume, steer, stop and decide only when their command is listed, and pass the ids from that entry. A child's settings are not in that list: offer them while its `state` is `running`, `waiting` or `idle` and neither Bot nor the commitment is paused.
+**Whether an agent is on it now is `row.working`,** not `status === 'running'`. A job stays `running` while it waits for Bot, a check or a pull request. `working` is absent then, and also while the job is paused, closed or has only lined-up agents. Animate and count by it.
+
+**Buttons come from `row.actions`.** Show cancel, pause, resume, steer, stop and decide only when their command is listed, and pass the ids from that entry. A finished job has none, and one where nothing runs has neither pause nor resume. A child's settings are not in that list: offer them while its `state` is `running`, `waiting` or `idle` and neither Bot nor the commitment is paused.
 
 | Action | Method | Refusals to expect |
 |---|---|---|
@@ -244,15 +249,17 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 
 `gate` is `merge-to-main`, `deploy`, `delete`, `spend`, `send-outside` or `change-goal`. A `native-permission` without a gate is a command DROIDEX could not sort, so show it in full.
 
+A step that one of Bot's agents wants to take beyond its autonomy, and that is behind no gate, goes to Bot and is not in these lists. It is only here when the user set that agent's autonomy themselves.
+
 `settleDecision({ decisionId, revision, choice })` needs the revision on screen, so the user never approves something that changed. It returns `{ ok: true, seq, decision }`.
 
 - `open`: waiting. `deferred`: the user chose later; still listed and still answerable.
-- `stale`: the live request is gone (a restart, a closed child). Approving it lets the child run that exact command once within 30 minutes.
+- `stale`: the live request is gone (a restart, a closed child), or the work went on without the answer, as every such step does after two minutes. It still waits for the user, so show it like `open`. Approving it lets that exact command run once within 30 minutes.
 - `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped, a higher autonomy let the step run by itself, or nothing is left that could take the answer to an app card. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
 
-**Bot's own step** (`native-permission` with no `commitmentId`). Bot itself wants to merge, deploy, spend, send something or delete outside its folder. Its turn waits for the answer, so the user's messages wait too: keep the card in view in the conversation. It has no 30 minutes of grace, and leaves the list as `expired` when the turn ends.
+**Bot's own step** (`native-permission` with no `commitmentId`). Bot itself wants to merge, deploy, spend, send something or delete outside its folder. Its turn waits for the answer for two minutes, so keep the card in view in the conversation. After that, or at once when the user picks `later` or sends Bot a message, the turn goes on and the card of a command stays as `stale` or `deferred`; any other step's card closes after the two minutes, and Bot asks again. So an `open` one holds the turn, and one that stayed does not. While Bot is paused a card that stayed cannot be approved, and `settleDecision` says why.
 
-**The folder question.** When a task needs a folder DROIDEX does not know, it arrives as an ordinary `user-choice`: "May Bot work in ...?", with "Keep Bot out" and "Let Bot work there". Only the second option allows it, and words of the user's own do not. The folder then shows in Delegation.
+**The folder question.** When a task needs a folder DROIDEX does not know, it arrives as an ordinary `user-choice`: "May Bot work in ...?", with "Keep Bot out", "Let Bot work there" and one that lets it work in any folder. Only the last two allow it, and words of the user's own do not. The folder then shows in Delegation, and the third turns on `delegation.anyFolder`. A folder the user named in their message asks nothing.
 
 **The app card** (`app-use`). A child, or Bot itself, wants to do something in an app on this Mac that the user does not allow there yet. Only the user can answer it. Bot never can, so offer nothing like "let Bot decide".
 
@@ -263,7 +270,7 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 - The user can take hours. The agent goes on meanwhile, and hears the answer when it comes. A yes for one step holds for 30 minutes.
 - It leaves the list as `expired` once nothing can answer it: Bot or the work was paused, the chat was stopped or closed, DROIDEX restarted, or the user answered in Settings. An answer that comes just too late is `refused`: nothing was allowed, and the agent asks again if it still needs to.
 
-**The merge card.** Approving it is what merges the pull request, with the user's own GitHub login, so name `base` plainly and make it a deliberate press. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, read the outcome in the commitment's `timeline` (`kind: 'pr'`), not in `pullRequests`, which is what the watch last read. `decision.result` in the reply says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (GitHub gave no answer, has not merged it yet, or merged something other than the card showed). Point the user to the pull request then. Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
+**The merge card.** It comes only for a merge into the repository's default branch, since Bot merges into any other branch by itself. Do not title it "Merge to main": name `base`. Approving it is what merges the pull request, with the user's own GitHub login, so make it a deliberate press. It goes by itself when the user merged on GitHub. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, read the outcome in the commitment's `timeline` (`kind: 'pr'`), not in `pullRequests`, which is what the watch last read. `decision.result` in the reply says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (GitHub gave no answer, has not merged it yet, or merged something other than the card showed). Point the user to the pull request then. Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
 
 For a permission, `result` does not prove the action ran. Refusals carry display text, for example "This work is paused. Resume it, then approve."
 
@@ -286,12 +293,13 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 | Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. With one, that work waits for that account, so take its pins along when the user turns an account off. |
 | Depth models | `{ login, depth: 'deep' or 'standard' or 'light', modelId }` |
 | Folders | `workspaces`: absolute paths, each the root of a Git checkout or a folder outside Git. Pick with `pickDirectory()` (`src/lib/desktop.ts`). Bot adds the folders of the sidebar, temporary ones and its own when it first works there, so the list grows by itself. Do not present it as something to set up. One the user removes comes back only when they say so. |
+| Any folder | `anyFolder`: Bot may work in every folder without asking first, except those the user took from it. Save `anyFolder: false` to go back to asking. DROIDEX's own data and the home folder itself stay closed, so do not promise every folder. |
 | Switches | `unmetered` (harnesses without usage meters may work unattended), `extraUsage` (paid usage past the plan may be spent). Both off by default. |
 | Usage line | `quotaShare`, 1 to 100, default 90. Past it Bot holds its own work; the user's messages still go. |
 
 `snapshot.quota[]` is `{ login, pool?, state, usedPercent?, resetsAt?, observedAt? }`, with `state` `below`, `at-line`, `stale` (no current reading) or `unmetered`. Droid has two lines per account, `standard` and `core`.
 
-**Standing rules** (`snapshot.rules`, `updateRules`) are stored, and nothing applies them yet. Build no editor for them.
+**Standing rules** (`snapshot.rules`, the `bot.rules.update` command) are stored, and nothing applies them yet. Build no editor for them.
 
 ## 6. Live updates
 
@@ -311,7 +319,27 @@ Not pushed: sign-in and usage changes outside Bot, and a file deleted on disk. `
 
 Customize keeps a place beside the harness accounts for connectors such as mail and calendar (`docs/internal/bot-architecture.md` 4.13). Nothing is on the wire yet. Leave room for the section; list no services and show no Connect button until the first one is built.
 
-## 8. Acceptance checklist
+## 8. Suggestions
+
+`docs/suggestions.md` says how they are made. Both parts use the ordinary suggestion commands and events of `packages/protocol/src/suggestions.ts`. `homeId` is `snapshot.home.activeAppSessionId`: it changes when Bot moves to another session, so read it from the latest snapshot.
+
+**Settings.** `settings.botPredictions` turns on the replies to Bot, on by default. Change it with `suggestions.configure { change: { botPredictions } }`. The model, its effort and the last guess are those of the ordinary predictions, and the switch for habits works when either is on. The tasks follow `settings.tasks` and have no switch of their own.
+
+**Replies to Bot**
+
+- Send what any chat sends, with `homeId`: `app.backgroundWork` with it in `visibleAppSessionIds` while Bot's chat is on screen and as `focusedAppSessionId` while it has the focus; `suggestions.drafting` as the composer stops and starts being empty. Ask `botPredictions` where an ordinary chat asks `predictions`.
+- `suggestions.prediction { appSessionId, prediction, others }` brings up to three answers of at most 48 characters, `prediction` first, or `prediction: null` to take them back. An older laptop sends no `others`. Show them as bubbles over the field. A press sends one.
+- They come a few seconds after Bot is at rest, at most once for each thing Bot said. Often there are none, which is right: nothing is left to do, or only the user knows the answer.
+
+**Bot's tasks**
+
+- Send `suggestions.showBotTasks` when Bot's chat opens, after a reconnect, when `settings.tasksForgottenAt` changes, and every five minutes while the chat is in view. `suggestions.botTasks { tasks }` answers and comes again on every change, always the whole list: at most five, best first.
+- A `BotSuggestedTask` has a `kind`, a `title` that is an order to Bot, a `why` for the line below it, `isUrgent`, and `sources`, the pages (`url`) or chats (`chat`) it is about. `outline` holds what its page shows, a `summary` and `steps`. It is absent from what Bot wrote down in 1.8.1. `notedAt` is there only for what Bot wrote down. `key` is unique only together with `workspace`, so use both.
+- Hide with `suggestions.hideTask { cwd: workspace, key }`, undo with `suggestions.restoreTask { workspace, key }`.
+- Give it to Bot with `client.sendHomeMessage(text, { workspace, key })`, which sends `bot.home.send` with `task`. `text` is what the conversation shows, such as "Do this: <title>". The brief never reaches the window, and Bot gets it with the message. The task leaves the list, and comes back if the user takes the message back in time.
+- Empty: `tasks: []`. With `settings.tasks` off it is always empty, so say then that suggested tasks are off.
+
+## 9. Acceptance checklist
 
 1. With a `bot.json` it cannot read, its chat says why, the file stays as it is and the rest of the app works.
 2. First open shows the name Bot and an empty conversation on a signed-in harness.
@@ -336,4 +364,10 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 21. Set the usage line below current use: the line reads as reached, and a message to Bot still goes.
 22. Restart the sidecar with the screens open: they recover without duplicates.
 23. Take control of Bot's browser page: Bot says it cannot use it. Sign in, give it back: Bot goes on by itself. Close the window in between: the app still says who has the page.
-24. Everything works by keyboard, in light and dark, and status is carried by words as well as color.
+24. Have Bot use an app: its card and cursor show in Bot's chat as in any other.
+25. A job whose agents are done shows no Pause or Stop, and nothing on it moves.
+26. Ask for three agents, the third after the first two: it shows as lined up, then starts by itself.
+27. Give Bot a suggested task, then take the message back at once: the task is in the panel again.
+28. Leave a card of Bot's own alone for two minutes, or write to Bot while it shows: Bot goes on and answers, the card stays, and approving it later runs that one step.
+29. Ask Bot for a normal chat without a folder on another account: it appears under Chats in the sidebar with its first message sent, and opens like any other.
+30. Everything works by keyboard, in light and dark, and status is carried by words as well as color.

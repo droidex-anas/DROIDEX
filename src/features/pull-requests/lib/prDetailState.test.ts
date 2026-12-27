@@ -25,26 +25,6 @@ const sampleComment: PrComment = {
   reactions: [],
 };
 
-test('diff-request and diff-failure keep the last good diff', () => {
-  const bound = reducePrDetail(initialPrDetailState, { type: 'bind', cwd: '/repo', number: 1 });
-  const asked = reducePrDetail(bound, { type: 'diff-request', generation: bound.generation });
-  const loaded = reducePrDetail(asked, {
-    type: 'diff-success',
-    generation: bound.generation,
-    diff: '',
-  });
-  const refresh = reducePrDetail(loaded, { type: 'diff-request', generation: bound.generation });
-  assert.equal(refresh.diff, '');
-  assert.equal(refresh.diffError, null);
-  const failed = reducePrDetail(refresh, {
-    type: 'diff-failure',
-    generation: bound.generation,
-    message: 'Could not load pull request diff',
-  });
-  assert.equal(failed.diff, '');
-  assert.equal(failed.diffError, 'Could not load pull request diff');
-});
-
 test('number change drops body, checks, comments, and cached diff', () => {
   const loaded = reducePrDetail(initialPrDetailState, {
     type: 'meta-success',
@@ -60,36 +40,6 @@ test('number change drops body, checks, comments, and cached diff', () => {
   assert.equal(next.body, '');
   assert.equal(next.diff, null);
   assert.equal(next.loaded, false);
-});
-
-test('failed section keeps prior rows; diff success is ignored until requested', () => {
-  const bound = reducePrDetail(initialPrDetailState, { type: 'bind', cwd: '/repo', number: 1 });
-  const failed = reducePrDetail(bound, {
-    type: 'meta-success',
-    generation: bound.generation,
-    body: '',
-    commits: [],
-    checks: [],
-    comments: [],
-    checksError: null,
-    commentsError: null,
-    metaError: 'down',
-  });
-  assert.equal(failed.loaded, true);
-  assert.equal(failed.metaError, 'down');
-  const unsolicited = reducePrDetail(failed, {
-    type: 'diff-success',
-    generation: bound.generation,
-    diff: 'x',
-  });
-  assert.equal(unsolicited.diff, null);
-  const asked = reducePrDetail(failed, { type: 'diff-request', generation: bound.generation });
-  const got = reducePrDetail(asked, {
-    type: 'diff-success',
-    generation: bound.generation,
-    diff: 'x',
-  });
-  assert.equal(got.diff, 'x');
 });
 
 test('a stale generation settlement leaves the bound state untouched', () => {

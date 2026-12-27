@@ -9,6 +9,8 @@ export type TaskSearchPeriod = (typeof TASK_SEARCHES)[number];
 export interface SuggestionSettings {
   /** Shows a predicted next prompt in an open chat's empty composer. */
   predictions: boolean;
+  /** The same in Bot's own chat. */
+  botPredictions: boolean;
   /** Guesses in every chat. Null uses a small model, of the chat's own harness where it has one. */
   predictionModel: PredictionModel | null;
   /** Learns the user's habits from what they typed, and sends them along with each guess. */
@@ -72,6 +74,49 @@ export interface SuggestedTaskSource {
   ts: number;
 }
 
+/** What one of Bot's tasks is about. A `brief` is one Bot wrote down itself. */
+export const BOT_TASK_KINDS = [
+  'branch',
+  'pullRequest',
+  'review',
+  'security',
+  'automation',
+  'watch',
+  'tidy',
+  'brief',
+] as const;
+
+export type BotTaskKind = (typeof BOT_TASK_KINDS)[number];
+
+/** What Bot would do about a task, for the user to read before they start it. */
+export interface BotTaskOutline {
+  /** In its own voice, a sentence or two. */
+  summary: string;
+  steps: string[];
+}
+
+/** What a task is about, to open: a page on the web, or a chat here. */
+export type BotTaskSource = { label: string; url: string } | { label: string; chat: string };
+
+/** Something Bot could take on, found on GitHub, on this Mac or by Bot. Not what a chat left open. */
+export interface BotSuggestedTask {
+  workspace: string;
+  /** Unique only together with the workspace. */
+  key: string;
+  kind: BotTaskKind;
+  /** An order to Bot. */
+  title: string;
+  /** The fact behind it, in a line. */
+  why: string;
+  /** Something is broken or held up now. */
+  isUrgent: boolean;
+  /** Absent from what Bot wrote down before it was asked for one. */
+  outline?: BotTaskOutline;
+  sources: BotTaskSource[];
+  /** When Bot wrote it down. Absent for what DROIDEX found, which it checks again every few minutes. */
+  notedAt?: number;
+}
+
 /** A task the user does not want suggested again. */
 export interface HiddenTask {
   workspace: string;
@@ -86,6 +131,7 @@ export type SuggestionsCommand =
         Pick<
           SuggestionSettings,
           | 'predictions'
+          | 'botPredictions'
           | 'predictionModel'
           | 'learnHabits'
           | 'tasks'
@@ -101,6 +147,8 @@ export type SuggestionsCommand =
   | { type: 'suggestions.dismissPrediction'; appSessionId: string }
   /** A new chat screen shows this folder. Its tasks follow, and again each time they change. */
   | { type: 'suggestions.showTasks'; cwd: string }
+  /** Bot's chat is open. Its tasks follow, and again as they change. Ask every few minutes to have it look again. */
+  | { type: 'suggestions.showBotTasks' }
   | { type: 'suggestions.hideTask'; cwd: string; key: string }
   | { type: 'suggestions.restoreTask'; workspace: string; key: string }
   | { type: 'suggestions.listHidden' }
@@ -120,6 +168,8 @@ export type SuggestionsEvent =
       appSessionId: string;
       /** What the user is likely to send next. Null takes back what the chat shows. */
       prediction: string | null;
+      /** In Bot's chat, up to two other answers to choose from. Absent from an older sidecar. */
+      others?: string[];
     }
   /** Sent as each guess ends and to a window that connects. Kept in memory only. */
   | { type: 'suggestions.lastGuess'; lastGuess: LastGuess }
@@ -127,4 +177,6 @@ export type SuggestionsEvent =
   | { type: 'suggestions.habits'; habits: string[] }
   /** At most three, best first. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }
+  /** At most five, best first. */
+  | { type: 'suggestions.botTasks'; tasks: BotSuggestedTask[] }
   | { type: 'suggestions.hidden'; tasks: HiddenTask[] };

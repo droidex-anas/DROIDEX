@@ -91,6 +91,51 @@ test('UsagePricer applies catalog rates, effective dates, and service multiplier
   }
 });
 
+test('pricing resolves exact aliases and Claude spelling and covers the December catalog', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    initializeUsageSchema(db, ':memory:');
+    const aliases = new Map([['custom:droidproxy:opus-5-5', 'claude-opus-5-5']]);
+    const pricer = new UsagePricer(db, aliases);
+    const event = {
+      inputTokens: 100_000,
+      outputTokens: 10_000,
+      cacheWriteTokens: 20_000,
+      cacheReadTokens: 10_000,
+      reasoningTokens: 0,
+      serviceTier: null,
+      tsMs: Date.parse('2026-12-19'),
+    };
+    const cases = [
+      ['claude-fable-5.1', 1_452_500],
+      ['claude-fable-5-2', 1_162_000],
+      ['gpt-6.1-terra', 145_500],
+      ['gpt-6.2-sol', 291_000],
+      ['gpt-6.2-astra', 1_164_000],
+      ['gpt-6.3-astra', 1_164_000],
+      ['custom:droidproxy:opus-5-5', 582_000],
+      ['claude-gpt-6-astra', null],
+    ] as const;
+    for (const [model, expected] of cases) {
+      assert.equal(pricer.price({ ...event, model }).estimatedCostMicrousd, expected, model);
+    }
+    assert.equal(
+      pricer.price({
+        ...event,
+        model: 'claude-fable-5.2',
+        cacheWrite1hTokens: 10_000,
+      }).estimatedCostMicrousd,
+      1_222_000,
+    );
+    assert.deepEqual(pricer.price({ ...event, model: 'gpt-6.2-sol', inputTokens: 300_000 }), {
+      estimatedCostMicrousd: 1_332_000,
+      pricingVersion: 'openai-2026-11-17-standard-short:long',
+    });
+  } finally {
+    db.close();
+  }
+});
+
 test('calculated cost prices disjoint token buckets once and stays unknown when accounting is incomplete', () => {
   assert.equal(calculateEstimatedCost(TOKENS, PRICE), 2_410_000);
   assert.equal(

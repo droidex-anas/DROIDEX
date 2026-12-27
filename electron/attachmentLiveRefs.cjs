@@ -4,8 +4,6 @@
  * Kept electron-free for plain-Node tests.
  */
 
-// Live references are process-local. Manifest refs can survive a restart, but
-// only this map proves that a composer/Remote window alive right now uses one.
 const liveRefs = new Map();
 
 // A state object is the GC-able token for one owner generation. It exists only

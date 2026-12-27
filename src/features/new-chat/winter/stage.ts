@@ -198,6 +198,8 @@ export class WinterStage {
 
   private repaint(): void {
     this.palette = winterPalette(this.look, mixHex(this.fromHue, this.look.hue, this.recolored));
+    // A scene not laid out yet is painted once it has a size.
+    if (this.world.width === 0) return;
     widen(this.world.changed, 0, this.world.width);
     this.paint();
     // The sky covers the page, so it takes a new colour once, not every frame.
@@ -208,10 +210,11 @@ export class WinterStage {
     this.aurora.paint(this.world.width, this.world.height, this.palette.sky);
   }
 
-  // Lighting the last tree by hand brings the sky out.
+  // Lighting the last tree by hand brings the sky out. There are no trees until the page has a size.
   private noticeAllLit(): void {
     const { firs, season } = this.world;
-    if (this.allLit || season !== 'christmas' || firs.some((fir) => fir.glow < 1)) return;
+    if (this.allLit || season !== 'christmas' || firs.length === 0) return;
+    if (firs.some((fir) => fir.glow < 1)) return;
     this.allLit = true;
     this.paintSky();
   }

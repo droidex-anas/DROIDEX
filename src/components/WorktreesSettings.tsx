@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { RefreshCw, Worktree } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
+import { reanchorSessionsForWorktreeRemoval } from '../lib/worktreeCommands';
 import {
   getGitBranches,
   getGitDiffStat,
@@ -249,14 +249,6 @@ export function WorktreesSettings() {
           ? { ...current, changedFileCount: status.files }
           : current,
       );
-    } catch (error) {
-      if (requestId !== removalCheckRequest.current) return;
-      setConfirmation(null);
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Could not check this worktree for unsaved changes',
-      );
     } finally {
       if (requestId === removalCheckRequest.current) setChecking(null);
     }
@@ -337,6 +329,7 @@ export function WorktreesSettings() {
 
       <Card className="mb-6">
         <SettingRow
+          switchControl
           label="Automatic cleanup"
           description="Finished temporary worktrees are removed only when no source changes or unique commits remain. Generated dependency and build output is disposable; anything uncertain stays listed here."
         >
@@ -454,7 +447,6 @@ export function WorktreesSettings() {
                               dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
                             } else {
                               dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-                              dispatch({ type: 'SELECT_CHILD', selection: null });
                             }
                             dispatch({ type: 'TOGGLE_SETTINGS' });
                           }}

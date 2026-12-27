@@ -21,7 +21,11 @@ import type {
   ProviderResumeInput,
   ProviderSession,
 } from '../session.js';
-import { VISUALS_GUIDANCE } from '../../sessionGuidance.js';
+import {
+  designSystemAppGuidance,
+  PROJECT_GUIDES,
+  VISUALS_GUIDANCE,
+} from '../../sessionGuidance.js';
 import { isSlashCommand } from '../catalog.js';
 import { MessageQueue } from '../messageQueue.js';
 import { AcpCatalog, type AcpCatalogOptions } from './acpCatalog.js';
@@ -29,6 +33,8 @@ import type { AcpClient } from './acpClient.js';
 import { AcpEvents, type AcpEventsConfig } from './acpEvents.js';
 import { consumeAcpForkSeed, readAcpForkSeed, type AcpProviderKind } from './acpForkSeed.js';
 import { startAcpMcp, type StartedAcpMcp } from './acpMcp.js';
+import { toolGuide } from '../../toolGuide.js';
+import { forgetTold, recordTold, untold } from './acpToldGuidance.js';
 import { selectValues } from './acpModels.js';
 import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { acpPromptContent, type AcpPromptContext } from './acpPrompt.js';
@@ -51,10 +57,9 @@ export interface AcpSessionConfig {
   eventsConfig: AcpEventsConfig;
   catalogOptions: AcpCatalogOptions;
   mcpCheckCapabilities?: boolean;
+  mcpUrlOnly?: boolean;
   mcpAliasOwned?: boolean;
   deferSeedUntilAck?: boolean;
-  guidance?: string;
-  projectGuidance?: string;
   /** For a harness that names a chat after how its first prompt starts. */
   guidanceAfterPrompt?: boolean;
 }
@@ -65,6 +70,8 @@ interface AcpSessionHooks {
   sessionMeta?: () => Readonly<Record<string, unknown>> | undefined;
   afterSessionOpened?: () => void;
   onTurnStart?: () => void;
+  /** The agent answered or failed; the turn still takes updates. */
+  onTurnEnd?: () => void;
   /** Resolves false when the turn was refused, so it is not checked twice. */
   beforePrompt?: (
     autoFix: boolean,
@@ -95,6 +102,8 @@ export abstract class AcpSession implements ProviderSession {
   protected readonly client: AcpClient;
   protected sessionId?: string;
   protected pendingSeed?: string;
+  // What the chat is told once, and again when its conversation has lost it.
+  private guidance: string;
   private pendingGuidance?: string;
   protected mapper?: AcpEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
@@ -107,6 +116,7 @@ export abstract class AcpSession implements ProviderSession {
   private mcpRelease?: Promise<void>;
   private mcpStart?: Promise<StartedAcpMcp>;
   protected ownedServerAliases: ReadonlyMap<string, string> = new Map();
+  private missingMcpServers: readonly string[] = [];
   protected interactionMode: SessionInteractionMode;
   private selectedReasoningEffort?: string;
   private acknowledgeSeedInFlight?: () => void;
@@ -123,7 +133,14 @@ export abstract class AcpSession implements ProviderSession {
   ) {
     this.provider = config.provider;
     this.interactionMode = input.interactionMode ?? 'auto';
-    this.pendingGuidance = config.guidance;
+    // A Design chat reads its guidance as the Canvas server's instructions.
+    const designSystem = input.sessionPurpose === 'design' ? undefined : input.appDesignSystem;
+    this.guidance = [
+      designSystem && designSystemAppGuidance(designSystem),
+      input.systemPromptAppend?.trim(),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
     this.catalog = new AcpCatalog(config.catalogOptions);
     this.client = buildClient({
       update: (notification) => {
@@ -166,6 +183,12 @@ export abstract class AcpSession implements ProviderSession {
     return this.client.process;
   }
 
+  private get wholeGuidance(): string {
+    const { projectRole, sessionPurpose } = this.input;
+    const visuals = projectRole || sessionPurpose === 'design' ? undefined : VISUALS_GUIDANCE;
+    return [visuals, this.guidance].filter(Boolean).join('\n\n');
+  }
+
   get isClosed(): boolean {
     return this.closing || this.client.isClosed || this.client.connection.signal.aborted;
   }
@@ -197,12 +220,13 @@ export abstract class AcpSession implements ProviderSession {
       const pendingSeed = await readAcpForkSeed(this.provider, this.providerSessionId);
       this.requireOpen();
       this.pendingSeed = pendingSeed;
-      // The conversation carries this note, so only a new one, or a copy of another, needs it.
-      const isUntold = !resumeId || pendingSeed !== undefined;
-      if (isUntold && !this.input.projectRole && this.input.sessionPurpose !== 'design')
-        this.pendingGuidance = [VISUALS_GUIDANCE, this.pendingGuidance]
-          .filter(Boolean)
-          .join('\n\n');
+      // A conversation keeps what it was told, so a chat that opens again needs only what changed.
+      const isNew = !resumeId || pendingSeed !== undefined;
+      const { provider, providerSessionId: id, wholeGuidance } = this;
+      this.pendingGuidance =
+        (isNew ? wholeGuidance : await untold(provider, id, wholeGuidance, VISUALS_GUIDANCE)) ||
+        undefined;
+      this.requireOpen();
       this.hooks?.afterSessionOpened?.();
       await this.setInteractionMode(this.interactionMode);
       this.requireOpen();
@@ -277,6 +301,8 @@ export abstract class AcpSession implements ProviderSession {
   onBackgroundEvent(listener: (event: NormalizedEvent) => void): () => void {
     if (!this.isClosed) {
       this.backgroundListeners.add(listener);
+      // Reported when empty too, so a chat that opens again drops an earlier failure.
+      this.emitBackground({ failedMcpServers: [...this.missingMcpServers] });
       for (const event of this.hooks?.takeInitialBackgroundEvents?.() ?? [])
         this.emitBackground(event);
     }
@@ -331,17 +357,27 @@ export abstract class AcpSession implements ProviderSession {
           !this.client.connection.signal.aborted &&
           this.capabilities?.sessionCapabilities?.close
         )
-          await this.client.connection.agent.request(
-            'session/close',
-            { sessionId: this.sessionId },
-            { cancellationSignal: AbortSignal.timeout(1000), stopWaitingOnCancel: true },
-          );
+          await this.requestClose(this.sessionId);
       } finally {
         await this.client.stop();
         await this.releaseMcp();
       }
     })();
     return this.closePromise;
+  }
+
+  // The process is stopped next, so a harness too busy to answer closes all the same.
+  private async requestClose(sessionId: string): Promise<void> {
+    const timeout = AbortSignal.timeout(1000);
+    try {
+      await this.client.connection.agent.request(
+        'session/close',
+        { sessionId },
+        { cancellationSignal: timeout, stopWaitingOnCancel: true },
+      );
+    } catch (error) {
+      if (!timeout.aborted) throw error;
+    }
   }
 
   protected abstract handlePermission(
@@ -375,6 +411,16 @@ export abstract class AcpSession implements ProviderSession {
   protected handleNotification(notification: SessionNotification): void {
     if (this.isClosed || (this.sessionId && notification.sessionId !== this.sessionId)) return;
     const { update } = notification;
+    // Before the mapper is set the harness is only replaying the past.
+    if (
+      this.mapper &&
+      update.sessionUpdate === 'compaction_update' &&
+      update.status === 'completed'
+    ) {
+      this.pendingGuidance = this.wholeGuidance || undefined;
+      // Should the chat close before its next turn, it is told when it opens again.
+      void forgetTold(this.provider, this.providerSessionId);
+    }
     if (update.sessionUpdate === 'config_option_update') this.configOptions = update.configOptions;
     if (update.sessionUpdate === 'available_commands_update') {
       this.catalog.update(update.availableCommands);
@@ -462,12 +508,22 @@ export abstract class AcpSession implements ProviderSession {
       configs: this.input.mcpServers ?? [],
       servers: this.input.inAppMcpServers ?? [],
       checkCapabilities: this.config.mcpCheckCapabilities,
+      urlOnly: this.config.mcpUrlOnly,
       capabilities: this.capabilities?.mcpCapabilities,
       ownedServerNames: this.input.ownedMcpServerNames ?? [],
       aliasOwned: this.config.mcpAliasOwned,
     });
     const started = await this.mcpStart;
     this.ownedServerAliases = started.ownedServerAliases;
+    this.missingMcpServers = started.missing;
+    // The guide was written before the harness refused a server, so it is written again.
+    const { ownedMcpServerNames, inAppMcpServers: inAppServers, ...role } = this.input;
+    const given = toolGuide({ ownedMcpServerNames, inAppServers, ...role });
+    if (given)
+      this.guidance = this.guidance.replace(
+        given,
+        () => toolGuide({ ownedMcpServerNames: started.owned, ...role }) ?? '',
+      );
     return started.servers;
   }
 
@@ -496,7 +552,9 @@ export abstract class AcpSession implements ProviderSession {
       }
       this.hooks?.onTurnStart?.();
       this.queue = queue;
-      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue);
+      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(() =>
+        this.hooks?.onTurnEnd?.(),
+      );
       if (!this.config.eventsConfig.cumulativeUsageMeta) {
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
       }
@@ -523,11 +581,14 @@ export abstract class AcpSession implements ProviderSession {
     const slashCommand = defer && isCommand;
     const seed = slashCommand ? undefined : this.pendingSeed;
     const guidance = isCommand ? undefined : this.pendingGuidance;
-    const projectGuidance = slashCommand ? undefined : this.config.projectGuidance;
+    const { projectRole } = this.input;
+    const roleGuide = projectRole && !slashCommand ? PROJECT_GUIDES[projectRole] : undefined;
     const context: AcpPromptContext = {};
     if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
     const isLast = Boolean(this.config.guidanceAfterPrompt);
-    context.guidance = projectGuidance ?? (isLast ? undefined : guidance);
+    // A role holds for every turn, so its guide goes with each one.
+    context.guidance =
+      [roleGuide, isLast ? undefined : guidance].filter(Boolean).join('\n\n') || undefined;
     const attachmentNotices: string[] = [];
     const content = acpPromptContent(
       prompt,
@@ -556,11 +617,17 @@ export abstract class AcpSession implements ProviderSession {
     });
     const ack = defer && seed !== undefined ? consumeSeed : undefined;
     this.acknowledgeSeedInFlight = ack;
+    // Cleared first, since a compaction during the turn sets it again.
+    if (guidance !== undefined) this.pendingGuidance = undefined;
     try {
       const response = await promptResponse;
       ack?.();
-      if (guidance !== undefined) this.pendingGuidance = undefined;
+      if (guidance !== undefined && this.pendingGuidance === undefined)
+        await recordTold(this.provider, this.providerSessionId, this.wholeGuidance);
       return response;
+    } catch (error) {
+      this.pendingGuidance ??= guidance;
+      throw error;
     } finally {
       if (this.acknowledgeSeedInFlight === ack) this.acknowledgeSeedInFlight = undefined;
     }

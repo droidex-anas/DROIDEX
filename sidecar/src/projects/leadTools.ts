@@ -80,6 +80,11 @@ interface Assignment {
 
 type Answer = { option: string } | { text: string };
 
+interface HarnessLimit {
+  resetAt?: number;
+  overLimit: boolean;
+}
+
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
   prWatch?: PrWatchPort;
@@ -90,17 +95,16 @@ export interface LeadToolPort {
   userMessages(): readonly { id: string; text: string }[];
   limits: HarnessLimits['read'];
   availability(): Promise<Parameters<typeof routeTask>[0]['availability']>;
+  limit(provider: ProviderKind, profile?: DroidProfile): Promise<HarnessLimit>;
   harness(
     provider: ProviderKind,
     profile?: DroidProfile,
   ): Promise<
-    {
-      resetAt?: number;
-      overLimit: boolean;
-    } & (
-      | { available: false }
-      | { available: true; models: readonly ModelInfo[]; defaultModel: string }
-    )
+    HarnessLimit &
+      (
+        | { available: false; reason?: string }
+        | { available: true; models: readonly ModelInfo[]; defaultModel: string }
+      )
   >;
   worker(workerId: string, appSessionId?: string): Worker | undefined;
   workerChanges(worktree: string): Promise<WorktreeChanges | undefined>;
@@ -212,11 +216,13 @@ const planInput = z.object({
 });
 const wakeInput = z.object({
   kind: z.enum(['time', 'pull-request', 'limit-reset']),
-  at: bounded(64).optional().describe('ISO 8601 or local YYYY-MM-DD HH:MM.'),
-  in_minutes: z.number().int().min(5).max(MAX_WAKE_MINUTES).optional(),
-  task: task.optional(),
-  worker,
-  harness: harness.optional(),
+  at: bounded(64)
+    .optional()
+    .describe('Time wakes only: ISO 8601 or local YYYY-MM-DD HH:MM. Give this or in_minutes.'),
+  in_minutes: z.number().int().min(5).max(MAX_WAKE_MINUTES).optional().describe('Time wakes only.'),
+  task: task.optional().describe('The task to look at.'),
+  worker: worker.describe('Pull-request wakes only.'),
+  harness: harness.optional().describe('Limit-reset wakes only.'),
   profile: profileInput,
   note: text(200).describe(PROJECT_PROSE_GUIDE),
 });
@@ -549,18 +555,20 @@ export function leadTools(
         );
       const profile = launchProfile(harness, input.profile);
       const name = profile ? `Droid ${droidProfileLabel(profile)}` : names[harness];
-      const { resetAt } = await port.harness(harness, profile);
+      const { resetAt } = await port.limit(harness, profile);
       current();
       if (resetAt === undefined)
         throw new Error(`${name} reports no reset time. Set a time wake instead.`);
       return timeWake(resetAt + 60_000, `${name} limit reset: ${note}`, 'limit-reset');
     }
-    if (input.task || input.worker || harness || (at === undefined) === (minutes === undefined))
-      throw new Error('at: give either at or in_minutes and a note for a time wake.');
+    if (input.worker || harness)
+      throw new Error('worker: leave worker and harness out of a time wake.');
+    if ((at === undefined) === (minutes === undefined))
+      throw new Error('at: give either at or in_minutes for a time wake.');
     const now = Date.now();
     return timeWake(
       minutes === undefined ? wakeTime(at ?? '') : now + minutes * 60_000,
-      note,
+      input.task && !note.includes(input.task) ? `${input.task}: ${note}` : note,
       'time',
       now,
     );
@@ -661,7 +669,10 @@ export function leadTools(
     define(
       'resolve_task',
       'Finish a task after verifying its done-when check and ending all active workers.',
-      z.object({ task, summary: line(400).describe(PROJECT_PROSE_GUIDE) }),
+      z.object({
+        task,
+        summary: line(600).describe(`Keep it under 400 characters. ${PROJECT_PROSE_GUIDE}`),
+      }),
       async ({ task: id, summary }, record) => {
         const { plan } = await taskFor(record, id);
         return projects.resolveTask(projectId, id, summary.trim(), plan.version, current);
@@ -1204,7 +1215,7 @@ export function workerModel(
   const name = names[provider];
   if (!info.available)
     throw new Error(
-      `${name} is not installed or not signed in here. Ask route for another harness.`,
+      `${name} is ${info.reason ? `unavailable: ${info.reason}` : 'not installed or not signed in here.'} Ask route for another harness.`,
     );
   if (info.overLimit) {
     const until = info.resetAt === undefined ? '' : ` until ${localTime(info.resetAt)}`;

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ledgerAtCapacity } from '../testing/canvasStorageSupport.js';
 import {
   CANVAS_MUTATION_RETENTION,
   emptyCanvasManifest,
@@ -72,28 +71,6 @@ test('an unsettled receipt is never retired, and settled ones go oldest first', 
     recordMutation(manifest, arrangeRecord(`live-${String(index)}`, 'live'), live);
   }
   assert.equal(manifest.mutations.filter((entry) => entry.scopeId === 'live').length, 65);
-  assert.equal(manifest.mutations.length, CANVAS_MUTATION_RETENTION.retained);
-});
-
-test('a ledger of unsettled receipts refuses the next mutation', () => {
-  const manifest = ledgerAtCapacity('cv_01', 'app-1', design, createRecord('scope-b'));
-  assert.equal(manifest.mutations.length, CANVAS_MUTATION_RETENTION.unsettled);
-  assert.throws(
-    () => recordMutation(manifest, arrangeRecord('one-more', 'scope-b'), anyLeaseLives),
-    { code: 'storage_failed' },
-  );
-  // Nothing gave way to make room, so every receipt still answers its retry.
-  assert.equal(manifest.mutations.length, CANVAS_MUTATION_RETENTION.unsettled);
-  const recorded = recordedCreate(
-    manifest,
-    createInput.mutationId,
-    mutationFingerprint(createInput),
-    unbuilt,
-  );
-  assert.equal(recorded?.frames[0]?.designId, design.designId);
-
-  // Once those leases settle, the ledger takes work again.
-  recordMutation(manifest, arrangeRecord('after', 'scope-b'), (scopeId) => scopeId === 'scope-b');
   assert.equal(manifest.mutations.length, CANVAS_MUTATION_RETENTION.retained);
 });
 

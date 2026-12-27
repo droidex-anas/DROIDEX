@@ -142,20 +142,6 @@ export function chunkedSequenceSlice<T>(values: readonly T[], start = 0, end = v
   );
 }
 
-export function chunkedSequenceDiagnostics(values: readonly unknown[]): {
-  settledChunkCount: number;
-  settledEventCount: number;
-  liveEventCount: number;
-} {
-  const sequence = resolveChunkedSequence(values);
-  const state = requiredSequenceState(sequence);
-  return {
-    settledChunkCount: state.settledChunks.length,
-    settledEventCount: state.settledLength,
-    liveEventCount: state.liveChunk.length,
-  };
-}
-
 export function chunkedSequenceChunks<T>(values: readonly T[]): readonly (readonly T[])[] {
   const sequence = resolveChunkedSequence(values);
   const state = requiredSequenceState(sequence);

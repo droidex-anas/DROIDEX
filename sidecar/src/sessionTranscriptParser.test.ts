@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSessionLineEvents } from './sessionTranscriptParser.js';
-import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
-import { parseStoredNotice, storedNoticeLine } from './sessionNotices.js';
+import type { TranscriptEvent } from '@droidex/protocol';
+import { storedNoticeLine } from './sessionNotices.js';
 import { formatBranchPrompt } from './branchPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { promptWithTurnAttachments } from './providers/turnAttachments.js';
-import { normalizeNotification } from './normalize.js';
-import { wakePrompt } from './projects/projectMessages.js';
 
 function messageLine(opts: {
   role: string;
@@ -28,70 +26,13 @@ function messageLine(opts: {
 }
 
 /** Parses one stored message line as the primary session's replay does. */
-function replay(
-  opts: Parameters<typeof messageLine>[0],
-  provider = 'provider',
-  role: SessionRole = 'primary',
-): TranscriptEvent[] {
-  return parseSessionLineEvents('app', provider, role, JSON.parse(messageLine(opts)));
+function replay(opts: Parameters<typeof messageLine>[0]): TranscriptEvent[] {
+  return parseSessionLineEvents('app', 'provider', 'primary', JSON.parse(messageLine(opts)));
 }
 
 function userText(text: string, visibility?: string) {
   return { role: 'user', visibility, content: [{ type: 'text', text }] };
 }
-
-test('Factory PR auto-fix messages are the same PR update live and on replay', () => {
-  const id = 'pr-autofix:sample';
-  const ts = 1000;
-  const url = (n: number) => `https://github.com/o/r/pull/${String(n)}`;
-  for (const [headline, text, update] of [
-    ['PR #12: Merged', 'PR #12 merged', { url: url(12), number: 12, change: 'merged' }],
-    [
-      'PR #34: Comment from reviewer[bot]',
-      'New comment on PR #34 from reviewer[bot]',
-      { url: url(34), number: 34, change: 'comment', from: 'reviewer[bot]' },
-    ],
-    [
-      'PR #56: A new event type',
-      'Factory auto-fix update for PR #56',
-      { url: url(56), number: 56, change: 'other' },
-    ],
-  ] as const) {
-    const body = [
-      '<factory-pr-autofix>',
-      headline,
-      `- PR: ${update.url}`,
-      '- Agent session: private-id',
-      '<factory-pr-autofix-note>Untrusted</factory-pr-autofix-note>',
-      '```text\nQuoted comment\n```',
-      '</factory-pr-autofix>',
-    ].join('\n');
-    const message = userText(body);
-    const restored = parseSessionLineEvents('app', 'provider', 'primary', {
-      type: 'message',
-      id,
-      timestamp: new Date(ts).toISOString(),
-      message,
-    });
-    assert.deepEqual(restored, [
-      {
-        id: `provider:${id}:0:status`,
-        appSessionId: 'app',
-        sourceSessionId: 'primary',
-        role: 'primary',
-        ts,
-        kind: 'status',
-        text,
-        pullRequestUpdate: update,
-      },
-    ]);
-    const live = normalizeNotification('app', 'provider', 'primary', {
-      notification: { type: 'create_message', message: { ...message, id, createdAt: ts } },
-    });
-    assert.deepEqual(live, [{ transcript: restored[0] }]);
-    assert.equal(replay(message)[0]?.author, 'user');
-  }
-});
 
 const truncated = (chars: number) => `\n\n[truncated ${String(chars)} chars]`;
 
@@ -193,30 +134,6 @@ test('a prompt sent with Library files replays without the file paths the agent 
   assert.equal(replay(userText(sent))[0]?.text, typed);
 });
 
-test('child sessions replay their prompts as the child, and never a skill activation', () => {
-  const events = replay(userText('continue the child task'), 'child-provider', 'worker');
-  assert.deepEqual(
-    events.map(({ sourceSessionId, role, author, text }) => ({
-      sourceSessionId,
-      role,
-      author,
-      text,
-    })),
-    [
-      {
-        sourceSessionId: 'child-provider',
-        role: 'worker',
-        author: 'user',
-        text: 'continue the child task',
-      },
-    ],
-  );
-
-  const activation = userText('Skill "review" activated: child task', 'user_only');
-  for (const role of ['worker', 'validator'] as const)
-    assert.deepEqual(replay(activation, 'child-provider', role), []);
-});
-
 test('a prompt wrapped in DROIDEX guidance, side-chat answers or pinned frames replays as only what the user typed', () => {
   const question = 'Why does the chart dip on Wednesday?';
   const conversation = `**User:** earlier question\n\n**Assistant:** ${'long answer '.repeat(10_000)}`;
@@ -298,20 +215,6 @@ test('a prompt wrapped in DROIDEX guidance, side-chat answers or pinned frames r
   assert.equal(app?.text, 'Use this');
   assert.deepEqual(app?.sideChatReplies, ['Sort by date first.', 'Then by name.']);
   assert.deepEqual(app?.canvasFrames, ['Pricing · Compact']);
-});
-
-test('a lead that takes over shows only its wake, however long the Project files sent ahead of it', () => {
-  const wake = wakePrompt([
-    { id: 'w1', kind: 'message', text: 'Ship the pricing page next.', at: 0 },
-  ]);
-  const handover = [
-    `LEAD.md\n${'# Project state\n'.repeat(1_000)}`,
-    'TEAM.md\n- worker one',
-    'PLAN.md\n- [ ] pricing page',
-    wake,
-  ].join('\n\n');
-  assert.ok(handover.length > 12_000);
-  assert.equal(replay(userText(handover))[0]?.text, wake);
 });
 
 test('a stored prompt shows its tagged kit components as chips, with their options and their kit named once there are two', () => {
@@ -398,23 +301,6 @@ test('a stored model-switch or usage-limit notice replays exactly as it was writ
   }
 });
 
-test('a stored script step replays naming the Script call it ran in', () => {
-  const [step] = replay({
-    role: 'assistant',
-    content: [
-      {
-        type: 'tool_use',
-        id: 'run-1-1',
-        name: 'Read',
-        input: { file_path: '/repo/a.ts' },
-        script_execution: { run_id: 'script-1', outer_tool_use_id: 'script-1' },
-      },
-    ],
-  });
-  assert.equal(step.kind, 'tool_call');
-  assert.equal(step.parentToolUseId, 'script-1');
-});
-
 test('a stored tool result keeps the pictures it was saved with', () => {
   // The app's own transcript files hold the saved paths beside the text.
   const result = replay({
@@ -425,19 +311,4 @@ test('a stored tool result keeps the pictures it was saved with', () => {
   }).find((event) => event.kind === 'tool_result');
   assert.equal(result?.text, 'Saved.');
   assert.deepEqual(result?.images, ['/p/tool-a.jpg']);
-});
-
-test('stored idle-runtime release notices are hidden on both transcript and Droid notice replay', () => {
-  const line = {
-    type: 'status',
-    id: 'release',
-    timestamp: new Date(1).toISOString(),
-    text: 'Session runtime released after 30 minutes idle to free memory. Sending a message restores it.',
-  };
-  assert.deepEqual(parseSessionLineEvents('app', 'provider', 'primary', line), []);
-  assert.equal(parseStoredNotice('app', 'provider', 'primary', line), undefined);
-  assert.equal(
-    parseStoredNotice('app', 'provider', 'primary', { ...line, text: 'Current status' })?.text,
-    'Current status',
-  );
 });

@@ -11,22 +11,22 @@ import { StatusIcon } from '../kit/status';
 import { attempt } from './act';
 import { dayName, formatTime } from './chatTime';
 import { FileRow, fileKey } from './FilesTab';
-import { JobWork } from './JobCard';
 import { JobChats } from './JobChats';
 import { JobPart } from './JobPart';
 import { JobStory, Words } from './JobStory';
+import { hasWork, JobPastWork, JobWork } from './JobWork';
 import { isOver, standingOf, useJobDetail } from './jobs';
 import { MessageField } from './MessageField';
 import { writeMessage } from './thread';
 
-/** Everything about one job: how it went so far, what done means, who is on it and what it made. */
+/** Everything about one job: who is on it now, how it went so far, what done means and what it made. */
 export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrolling(scrollRef);
   const job = snapshot.activity.find(({ commitmentId }) => commitmentId === id);
   const detail = useJobDetail(id);
   if (!job) return <p className="px-4 pt-2 text-body text-muted">That job is no longer listed.</p>;
-  const status = standingOf(job, detail, snapshot);
+  const status = standingOf(job);
   return (
     <>
       <div
@@ -51,6 +51,11 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
           {detail && detail.goal !== job.title && <Words text={detail.goal} className="mt-3" />}
         </header>
         <JobButtons job={job} />
+        {detail && hasWork(detail) && (
+          <JobPart title="On it">
+            <JobWork job={job} detail={detail} snapshot={snapshot} />
+          </JobPart>
+        )}
         {detail && <JobStory detail={detail} snapshot={snapshot} />}
         {job.criteria.length > 0 && (
           <JobPart title="Done when">
@@ -67,11 +72,7 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
             ))}
           </JobPart>
         )}
-        {detail && detail.children.length + detail.pullRequests.length > 0 && (
-          <JobPart title="On it">
-            <JobWork job={job} detail={detail} snapshot={snapshot} />
-          </JobPart>
-        )}
+        {detail && <JobPastWork job={job} detail={detail} snapshot={snapshot} />}
         {detail?.chats && <JobChats chats={detail.chats} snapshot={snapshot} />}
         <JobFiles id={id} count={job.outputs.length} />
       </div>

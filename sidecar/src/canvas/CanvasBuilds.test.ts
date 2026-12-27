@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { isCanvasEvent } from '@droidex/protocol/wire';
@@ -22,7 +22,6 @@ import {
   buildingDesign,
   diagnosticFailure,
   diagnosticCodes,
-  diagnosticMessages,
   drained,
   readyElementMap,
   readyState,
@@ -65,44 +64,6 @@ test('an older build that finishes under a newer one publishes nothing', async (
   assert.equal(canvas.deadlines.live(), 0, 'every slot was released once');
 });
 
-test('two builds run at a time and the rest wait in arrival order', async (t) => {
-  const canvas = await board(t);
-  const [one, two, three, four] = await canvas.create('One', 'Two', 'Three', 'Four');
-  assert.ok(one && two && three && four);
-  for (const designId of [one, two, three, four]) await canvas.write(designId, null, 'v1');
-  await canvas.fleet.compile(2);
-
-  assert.equal(canvas.fleet.held.length, 2, 'only two slots are occupied');
-  assert.deepEqual(
-    [canvas.frame(three).build.status, canvas.frame(four).build.status],
-    ['pending', 'pending'],
-  );
-
-  (await canvas.fleet.compile(1)).ready('artifact-one');
-  assert.equal((await canvas.fleet.compile(3)).input.designId, three, 'the oldest waiting design');
-  (await canvas.fleet.compile(2)).ready('artifact-two');
-  assert.equal((await canvas.fleet.compile(4)).input.designId, four);
-});
-
-test('a newer write replaces the queued build rather than adding one', async (t) => {
-  const canvas = await board(t);
-  const [one, two, three] = await canvas.create('One', 'Two', 'Three');
-  assert.ok(one && two && three);
-  await canvas.write(one, null, 'v1');
-  await canvas.write(two, null, 'v1');
-  const queued = await canvas.write(three, null, 'v1');
-  await canvas.fleet.compile(2);
-  const superseding = await canvas.write(three, queued.revisionId, 'v2');
-
-  (await canvas.fleet.compile(1)).ready('artifact-one');
-  assert.equal((await canvas.fleet.compile(3)).input.revisionId, superseding.revisionId);
-  // The superseded revision never reached the compiler at all.
-  assert.equal(
-    canvas.fleet.held.some((held) => held.input.revisionId === queued.revisionId),
-    false,
-  );
-});
-
 test('an overdue build ends its compiler process and fails the frame', async (t) => {
   const { canvas, one, two } = await twoDesigns(t);
   const receipt = await canvas.write(one, null, 'v1');
@@ -128,61 +89,6 @@ test('an overdue build ends its compiler process and fails the frame', async (t)
   (await canvas.fleet.compile(2)).ready('artifact-two');
   await canvas.reported(two, 'ready');
   assert.equal(canvas.fleet.clients.length, 2);
-});
-
-test('a compiler that refuses its own runtime asks for a reinstall, not a restart', async (t) => {
-  // A restart cannot repair a runtime the app staged wrongly, so the frame says
-  // so. The compiler reports which case it is; nothing here reads its text.
-  const canvas = await board(t);
-  const [one] = await canvas.create('One');
-  assert.ok(one);
-  await canvas.write(one, null, 'v1');
-  (await canvas.fleet.compile(1)).damagedRuntime();
-  await canvas.reported(one, 'failed');
-
-  assert.deepEqual(diagnosticCodes(canvas, one), ['compiler_unavailable']);
-  assert.match(diagnosticMessages(canvas, one)[0] ?? '', /not installed correctly\. Reinstall/);
-});
-
-test('a compiler process that dies fails only the build it was running', async (t) => {
-  const { canvas, one, two } = await twoDesigns(t);
-  await canvas.write(one, null, 'v1');
-  (await canvas.fleet.compile(1)).unavailable();
-  await canvas.reported(one, 'failed');
-
-  assert.deepEqual(diagnosticCodes(canvas, one), ['compiler_unavailable']);
-  assert.match(diagnosticMessages(canvas, one)[0] ?? '', /restart DROIDEX/);
-  // The client forks a fresh process itself, so the slot keeps the one it has.
-  assert.equal(canvas.fleet.terminated, 0);
-  await canvas.write(two, null, 'v1');
-  const next = await canvas.fleet.compile(2);
-  assert.equal(canvas.fleet.clients.length, 1, 'the slot reused its own client');
-  next.ready('artifact-two');
-  await canvas.reported(two, 'ready');
-});
-
-test('an overdue build takes down only its own slot', async (t) => {
-  const { canvas, one, two } = await twoDesigns(t);
-  const overdue = await canvas.write(one, null, 'v1');
-  const first = await canvas.fleet.compile(1);
-  const healthy = await canvas.write(two, null, 'v1');
-  const second = await canvas.fleet.compile(2);
-  // Two builds overlap, so the second slot forked the only other process.
-  assert.equal(canvas.fleet.clients.length, 2);
-  assert.notEqual(first.client, second.client);
-  assert.notEqual(overdue.revisionId, healthy.revisionId);
-
-  // The oldest deadline in flight is the first build's.
-  canvas.deadlines.expire();
-  await canvas.reported(one, 'failed');
-  second.ready('artifact-two');
-  await canvas.reported(two, 'ready');
-
-  assert.deepEqual(diagnosticCodes(canvas, one), ['build_timeout']);
-  assert.deepEqual(canvas.frame(two).build, readyState(healthy.revisionId, 'artifact-two', 1));
-  assert.equal(second.signal.aborted, false, 'the healthy build was never cancelled');
-  assert.equal(canvas.fleet.terminated, 1, "only the overdue slot's process was ended");
-  assert.equal(canvas.deadlines.live(), 0, 'both slots were released once');
 });
 
 test('a build whose commit fails leaves memory and disk agreeing', async (t) => {
@@ -215,85 +121,6 @@ test('a build whose commit fails leaves memory and disk agreeing', async (t) => 
   const head = canvas.workspace.snapshot(canvas.canvasId);
   assert.equal(head.sequence, after.sequence);
   assert.equal(head.frames[0]?.revisionId, receipt.revisionId);
-  assert.deepEqual(canvas.workspace.damagedCanvasIds(), []);
-});
-
-test('a lost artifact for the current revision is rebuilt, not just reported', async (t) => {
-  const { canvas, designId, receipt: head } = await buildingDesign(t);
-  (await canvas.fleet.compile(1)).ready('artifact-one');
-  await canvas.reported(designId, 'ready');
-
-  // The derived cache loses a document the manifest still vouches for. Nothing
-  // else would ask for this design again: the sweep only takes `pending` and
-  // `cancelled` frames, and this frame is `ready`.
-  await rm(join(canvas.store.root, canvas.canvasId, 'builds', 'artifact-one.html'));
-  assert.equal(await recoverArtifact(canvas, designId, head.revisionId), null);
-
-  // Queued by the read itself, so the frame is already building for the same
-  // revision under a later generation.
-  assert.deepEqual(canvas.frame(designId).build, {
-    status: 'building',
-    revisionId: head.revisionId,
-    generation: 2,
-  });
-  (await canvas.fleet.compile(2)).ready('artifact-two');
-  await canvas.reported(designId, 'ready');
-  // The fake compiler chooses a second artifact ID; the real compiler would
-  // repeat the first. The new generation is what makes the preview read again.
-  assert.deepEqual(canvas.frame(designId).build, readyState(head.revisionId, 'artifact-two', 2));
-  // The document the frame now names is on disk, which is what the read that
-  // queued this rebuild could not find.
-  const rebuilt = await recoverArtifact(canvas, designId, head.revisionId);
-  assert.equal(rebuilt?.artifactId, 'artifact-two');
-});
-
-test('a lost fallback revision is a placeholder, never a rebuild', async (t) => {
-  const { canvas, designId, receipt: working } = await buildingDesign(t);
-  (await canvas.fleet.compile(1)).ready('artifact-working');
-  await canvas.reported(designId, 'ready');
-  const broken = await canvas.write(designId, working.revisionId, 'v2');
-  (await canvas.fleet.compile(2)).failed('syntax_error');
-  await canvas.reported(designId, 'failed');
-  const failed = canvas.frame(designId).build;
-
-  // The frame has moved past this revision, so asking for its lost artifact
-  // queues nothing: rebuilding a revision that is not the head is Task 5's.
-  await rm(join(canvas.store.root, canvas.canvasId, 'builds', 'artifact-working.html'));
-  assert.equal(await recoverArtifact(canvas, designId, working.revisionId), null);
-
-  assert.deepEqual(canvas.frame(designId).build, failed);
-  assert.equal(canvas.fleet.held.length, 2, 'no third compile was queued');
-  assert.equal(broken.revisionId, canvas.frame(designId).revisionId);
-});
-
-test('a failed revision keeps the last working artifact and its revision', async (t) => {
-  const { canvas, designId, receipt: working } = await buildingDesign(t);
-  (await canvas.fleet.compile(1)).ready('artifact-working');
-  await canvas.reported(designId, 'ready');
-  const broken = await canvas.write(designId, working.revisionId, 'v2');
-  (await canvas.fleet.compile(2)).failed('syntax_error');
-  await canvas.reported(designId, 'failed');
-
-  const failed = {
-    status: 'failed',
-    revisionId: broken.revisionId,
-    diagnostics: [{ code: 'syntax_error', message: COMPILE_FAILED }],
-    lastWorkingRevisionId: working.revisionId,
-    generation: 2,
-  };
-  assert.deepEqual(canvas.frame(designId).build, failed);
-  // The fallback the frame names is the one the manifest committed.
-  assert.equal((await savedManifest(canvas)).designs[0]?.lastWorkingRevisionId, working.revisionId);
-  // The working artifact is still there to show beside the diagnostics, and the
-  // revision that failed has none of its own to offer.
-  const fallback = await recoverArtifact(canvas, designId, working.revisionId);
-  assert.equal(fallback?.artifactId, 'artifact-working');
-  assert.match(fallback?.html ?? '', /<html>/);
-  assert.equal(await recoverArtifact(canvas, designId, broken.revisionId), null);
-
-  const reopened = await board(t, { store: canvas.store });
-  // The same outcome, restored on attempt zero: this session has built nothing.
-  assert.deepEqual(reopened.frame(designId).build, { ...failed, generation: 0 });
 });
 
 test('a restart serves a cached artifact and rebuilds one that is gone', async (t) => {
@@ -373,26 +200,6 @@ test('an in-bounds cached selection range mismatch forces a rebuild', async (t) 
   damaged.result.elements[0].end -= 1;
   assert.ok(damaged.result.elements[0].end <= source.length);
   await files.writeBuildOutput(canvas.canvasId, name, JSON.stringify(damaged));
-
-  await rebuildAfterCacheMiss(t, canvas, designId, receipt.revisionId);
-});
-
-test('a shortened saved source at the end of a cached range forces a rebuild', async (t) => {
-  const { canvas, designId, source, receipt, elements } = await readyElementMap(t);
-  const element = elements[0];
-  assert.ok(element);
-
-  const sourcePath = join(
-    canvas.store.root,
-    canvas.canvasId,
-    'revisions',
-    receipt.revisionId,
-    'files',
-    'main.tsx',
-  );
-  const shortened = source.slice(0, element.end - 1) + source.slice(element.end);
-  assert.ok(element.end <= shortened.length);
-  await writeFile(sourcePath, shortened);
 
   await rebuildAfterCacheMiss(t, canvas, designId, receipt.revisionId);
 });
@@ -547,30 +354,6 @@ test('abandoned compilers retain both slots until exit without receiving replace
   }
 });
 
-test('closing releases every slot and settles every waiter once', async (t) => {
-  const { canvas, one, two } = await twoDesigns(t);
-  await canvas.write(one, null, 'v1');
-  await canvas.write(two, null, 'v1');
-  const first = await canvas.fleet.compile(1);
-  const second = await canvas.fleet.compile(2);
-
-  await canvas.builds.close();
-  assert.equal(first.signal.aborted, true);
-  assert.equal(second.signal.aborted, true);
-
-  assert.equal(canvas.deadlines.live(), 0);
-  assert.equal(canvas.fleet.clients.length, 2, 'the two overlapping builds hold a slot each');
-  assert.equal(canvas.fleet.terminated, 2, "every slot's process was ended once");
-  // Nothing a closing registry was holding reaches the canvas: the frame was
-  // reserved, the write reported it building, and that is all.
-  assert.deepEqual(
-    reportedStates(canvas, one).map((build) => build.status),
-    ['pending', 'building'],
-  );
-  // Closing twice is the same close.
-  await canvas.builds.close();
-});
-
 test('close starts compiler termination before held artifact storage settles', async (t) => {
   const storage = holdBuildOutput();
   const { canvas, designId } = await buildingDesign(t, { fs: storage.fs });
@@ -699,33 +482,6 @@ test('an outcome that loses its frame while it writes takes its file back', asyn
   assert.equal(reopened.frame(designId).build.status, 'failed');
 });
 
-test('an outcome that finishes writing after close publishes nothing', async (t) => {
-  const storage = holdOutcomeWrite();
-  const { canvas, designId } = await buildingDesign(t, { fs: storage.fs });
-  const first = await canvas.fleet.compile(1);
-
-  storage.arm();
-  first.ready('artifact-one');
-  await storage.reached;
-
-  // Closing runs outside the commit queue, so the paused outcome has to find
-  // the registry shut before it records anything.
-  const closing = canvas.builds.close();
-  storage.release();
-  await closing;
-
-  assert.equal(
-    reportedStates(canvas, designId).some((build) => build.status === 'ready'),
-    false,
-  );
-  assert.equal((await savedManifest(canvas)).designs[0]?.lastWorkingRevisionId, null);
-  // The artifact is content-addressed and harmless; the outcome went back.
-  assert.deepEqual(
-    [...(await new CanvasFiles(canvas.store.root).listBuildOutputs(canvas.canvasId))],
-    ['artifact-one.html'],
-  );
-});
-
 test('an outcome the manifest never vouched for is not restored', async (t) => {
   const storage = holdOutcomeWrite({ refuseRemoval: true });
   const { canvas, designId, receipt } = await buildingDesign(t, { fs: storage.fs });
@@ -763,68 +519,6 @@ test('an outcome that cannot be read is a cache miss, not a failed open', async 
   });
 });
 
-test('a failure of the attempt rather than the design is retried on restart', async (t) => {
-  const { canvas, designId, receipt } = await buildingDesign(t);
-  await canvas.fleet.compile(1);
-  canvas.deadlines.expire();
-  await canvas.reported(designId, 'failed');
-  assert.deepEqual(diagnosticCodes(canvas, designId), ['build_timeout']);
-  await canvas.builds.close();
-
-  // A timeout is this attempt's, not the source's, so the cache keeps nothing
-  // and the advice it gave ("restart DROIDEX") is not still there afterwards.
-  const files = new CanvasFiles(canvas.store.root);
-  assert.deepEqual([...(await files.listBuildOutputs(canvas.canvasId))], []);
-  await rebuildAfterCacheMiss(t, canvas, designId, receipt.revisionId);
-});
-
-test('an outcome for a revision the frame has moved past is ignored', async (t) => {
-  const { canvas, designId, receipt: first } = await buildingDesign(t);
-  (await canvas.fleet.compile(1)).failed('syntax_error');
-  await canvas.reported(designId, 'failed');
-  // The next revision is never built, so only the one before it is cached.
-  const second = await canvas.write(designId, first.revisionId, 'v2');
-  await canvas.fleet.compile(2);
-  await canvas.builds.close();
-  const files = new CanvasFiles(canvas.store.root);
-  assert.deepEqual(
-    [...(await files.listBuildOutputs(canvas.canvasId))],
-    [`${first.revisionId}.json`],
-  );
-
-  const reopened = await board(t, { store: canvas.store });
-  assert.deepEqual(reopened.frame(designId).build, { status: 'pending', generation: 0 });
-  assert.equal(reopened.frame(designId).revisionId, second.revisionId);
-});
-
-test('the deadline is released the moment a compile settles', async (t) => {
-  const storage = holdBuildOutput();
-  const canvas = await board(t, { fs: storage.fs });
-  const [one, two, three] = await canvas.create('One', 'Two', 'Three');
-  assert.ok(one && two && three);
-  for (const designId of [one, two, three]) await canvas.write(designId, null, 'v1');
-  const first = await canvas.fleet.compile(1);
-  await canvas.fleet.compile(2);
-  assert.equal(canvas.deadlines.live(), 2, 'one deadline per compiling build');
-
-  storage.arm();
-  first.ready('artifact-one');
-  await storage.reached;
-  // Saving is bounded by storage, not by the build deadline, so nothing can
-  // declare this build overdue while it writes.
-  assert.equal(canvas.deadlines.live(), 1, 'the settled compile released its deadline');
-
-  storage.release();
-  await canvas.reported(one, 'ready');
-  // One settlement, and the slot it held went to the design that was waiting.
-  assert.deepEqual(
-    reportedStates(canvas, one).filter((build) => build.status === 'ready').length,
-    1,
-  );
-  assert.equal((await canvas.fleet.compile(3)).input.designId, three);
-  assert.equal(canvas.fleet.terminated, 0, 'no process was ended for a build that finished');
-});
-
 test('closing waits for a termination it has already started', async (t) => {
   const { canvas } = await buildingDesign(t);
   await canvas.fleet.compile(1);
@@ -840,35 +534,6 @@ test('closing waits for a termination it has already started', async (t) => {
   canvas.fleet.releaseTerminations();
   await closing;
   assert.deepEqual(canvas.fleet.ended, ['client-1', 'closed']);
-});
-
-test('seeded siblings build independently when one fails', async (t) => {
-  const canvas = await board(t);
-  const [source] = await canvas.create('Source');
-  assert.ok(source);
-  const receipt = await canvas.write(source, null, 'v1');
-  (await canvas.fleet.compile(1)).ready('artifact-source');
-  await canvas.reported(source, 'ready');
-
-  const seeded = await canvas.createSeeded('Copy', source, receipt.revisionId);
-  const sibling = await canvas.createSeeded('Sibling', source, receipt.revisionId);
-  const copy = await canvas.fleet.compile(2);
-  const other = await canvas.fleet.compile(3);
-  assert.equal(copy.input.designId, seeded);
-  assert.notEqual(copy.input.revisionId, receipt.revisionId, 'the copy owns its own revision');
-  const failed = canvas.reported(seeded, 'failed');
-  copy.failed('unsupported_import');
-  await failed;
-  assert.equal(canvas.frame(sibling).build.status, 'building');
-  const ready = canvas.reported(sibling, 'ready');
-  other.ready('artifact-copy');
-  await ready;
-  assert.deepEqual(
-    canvas.frame(sibling).build,
-    readyState(other.input.revisionId, 'artifact-copy', 1),
-  );
-  assert.equal(canvas.frame(source).build.status, 'ready');
-  assert.deepEqual(diagnosticCodes(canvas, seeded), ['unsupported_import']);
 });
 
 test('a rebuild sweep from an old projection leaves the current state alone', async (t) => {

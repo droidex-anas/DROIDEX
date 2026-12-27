@@ -101,21 +101,8 @@ export function scanSessionFileTree(scope?: SessionFileScanScope): SessionFileSc
     if (rootKind === 'droid-alt' && files.has(id)) return;
     if (scope && rootKind !== 'provider' && !scope.ownedProviderSessionIds.has(id)) return;
     const settingsName = `${id}.settings.json`;
-    let settingsMtimeMs: number | null = null;
-    if (settingsNames.has(settingsName)) {
-      try {
-        settingsMtimeMs = statSync(join(dir, settingsName)).mtimeMs;
-      } catch {
-        settingsMtimeMs = null;
-      }
-    }
-    files.set(id, {
-      path,
-      birthtimeMs: stat.birthtimeMs,
-      mtimeMs: stat.mtimeMs,
-      sizeBytes: stat.size,
-      settingsMtimeMs,
-    });
+    const settingsPath = settingsNames.has(settingsName) ? join(dir, settingsName) : null;
+    files.set(id, toSessionFileStat(path, stat, settingsPath));
   };
 
   const mainRoot = join(homedir(), '.factory', 'sessions');
@@ -128,24 +115,33 @@ export function scanSessionFileTree(scope?: SessionFileScanScope): SessionFileSc
   return { files, unreadablePaths, isComplete };
 }
 
+function toSessionFileStat(
+  path: string,
+  stat: Stats,
+  settingsPath: string | null,
+): SessionFileStat {
+  let settingsMtimeMs: number | null = null;
+  if (settingsPath) {
+    try {
+      settingsMtimeMs = statSync(settingsPath).mtimeMs;
+    } catch {
+      settingsMtimeMs = null;
+    }
+  }
+  return {
+    path,
+    birthtimeMs: stat.birthtimeMs,
+    mtimeMs: stat.mtimeMs,
+    sizeBytes: stat.size,
+    settingsMtimeMs,
+  };
+}
+
 // Stats one session file and its settings sidecar. Null means the file is gone;
 // other inspection failures throw so reconciliation can retry later.
 export function statSessionFile(path: string): SessionFileStat | null {
   try {
-    const stat = statSync(path);
-    let settingsMtimeMs: number | null = null;
-    try {
-      settingsMtimeMs = statSync(path.replace(/\.jsonl$/, '.settings.json')).mtimeMs;
-    } catch {
-      settingsMtimeMs = null;
-    }
-    return {
-      path,
-      birthtimeMs: stat.birthtimeMs,
-      mtimeMs: stat.mtimeMs,
-      sizeBytes: stat.size,
-      settingsMtimeMs,
-    };
+    return toSessionFileStat(path, statSync(path), path.replace(/\.jsonl$/, '.settings.json'));
   } catch (error) {
     if (isMissingSessionPath(error)) return null;
     throw error;

@@ -298,14 +298,14 @@ test('a tool only titled like one of DROIDEX’s own is not trusted as one', asy
   assert.equal(asked[0]?.mcpTools, undefined);
 });
 
-test('MCP servers the harness cannot run are left out and named once', async (t) => {
+test('MCP servers the harness cannot run are left out and reported', async (t) => {
   const { open, sent } = await setup(t);
   const session = await open({
     mcpServers: [{ name: 'files', command: 'files-mcp', args: [], env: {} }],
   });
-  const notices: (string | undefined)[] = [];
-  session.onBackgroundEvent((event) => notices.push(event.transcript?.text));
-  assert.match(String(notices[0]), /off in this chat: files\./);
+  const reported: (string[] | undefined)[] = [];
+  session.onBackgroundEvent((event) => reported.push(event.failedMcpServers));
+  assert.deepEqual(reported, [['files']]);
   assert.deepEqual((await sent('session/new'))[0]?.mcpServers, []);
 });
 

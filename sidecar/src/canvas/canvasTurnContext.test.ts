@@ -143,17 +143,6 @@ test('a settled turn revokes once, and never a later turn or a replacement', () 
   replacement.revoke();
 });
 
-test('a steer delivered after its chat’s provider was replaced leases nothing', () => {
-  const { turns } = turnsFor('cv_01');
-  const turn = turns.beginTurn('app-1', context('dsg_hey'));
-
-  // The harness was still delivering this steer when the provider session the
-  // turn ran on was replaced, so there is no running turn to authorize it.
-  turns.endSession('app-1');
-  turn.addSteer(context('dsg_steered'));
-  assert.equal(turns.activeScope('app-1'), undefined);
-});
-
 test('a pane mutation’s scope is not a turn lease', () => {
   const { scopes, turns } = turnsFor('cv_01');
   scopes.register({

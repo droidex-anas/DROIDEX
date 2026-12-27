@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CirclePause, Ellipsis, PanelRight, Play, RotateCcw, Square } from '@droidex/icons';
 import { bot, useBot } from '../../../features/bot/bot';
-import { EASE_SMOOTH_OUT, SPRING } from '../../../lib/motion';
+import { EASE_SMOOTH_OUT, SPRING, TRANSITION } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogActions, DialogTitle } from '../../ui/Dialog';
 import { Menu } from '../../ui/Menu';
@@ -69,14 +69,21 @@ export function PanelToggle({ open }: { open: boolean }) {
  */
 export function BotFace({ talking }: { talking: boolean }) {
   const { name, look, mood } = useBotStatus();
-  const { panel } = useBotUi();
+  const { panel, reading } = useBotUi();
   const open = () => {
     showPage({ kind: 'about' });
   };
   // The panel's own face takes over while the panel is about the bot.
   if (panel.open && panel.page.kind === 'about') return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-7 z-10 flex justify-center">
+    <motion.div
+      // It would peek out over the top of a text you opened to read.
+      inert={reading !== null}
+      initial={false}
+      animate={{ opacity: reading ? 0 : 1 }}
+      transition={TRANSITION.move}
+      className="pointer-events-none absolute inset-x-0 top-7 z-10 flex justify-center"
+    >
       <div className="pointer-events-auto flex flex-col items-center">
         <motion.button
           type="button"
@@ -127,7 +134,7 @@ export function BotFace({ talking }: { talking: boolean }) {
           </motion.span>
         </motion.button>
       </div>
-    </div>
+    </motion.div>
   );
 }
 

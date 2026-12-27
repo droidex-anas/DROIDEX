@@ -10,7 +10,6 @@ import type {
 import type {
   canvasSeedSchema,
   canvasTurnContextSchema,
-  designRefSchema,
   elementRefSchema,
   frameRectSchema,
   revisionRefSchema,
@@ -23,7 +22,6 @@ import type {
   canvasSummarySchema,
   changedFrameSchema,
   createFramesResultSchema,
-  frameBuildSchema,
   kitFontFaceSchema,
   kitPreviewSchema,
   ownedAssetSchema,
@@ -54,7 +52,6 @@ export interface CanvasAttachment {
   outdated?: OutdatedCanvas;
 }
 
-export type DesignRef = z.infer<typeof designRefSchema>;
 export type RevisionRef = z.infer<typeof revisionRefSchema>;
 export type CanvasSeed = z.infer<typeof canvasSeedSchema>;
 export type ElementRef = z.infer<typeof elementRefSchema>;
@@ -124,7 +121,6 @@ export type CanvasSnapshot = z.infer<typeof canvasSnapshotSchema>;
 
 /** A frame as a change reports it: its build travels apart, and only when it changed. */
 export type ChangedFrame = z.infer<typeof changedFrameSchema>;
-export type FrameBuild = z.infer<typeof frameBuildSchema>;
 export type CanvasChange = z.infer<typeof canvasChangeSchema>;
 export type CanvasSummary = z.infer<typeof canvasSummarySchema>;
 export type CreateFramesResult = z.infer<typeof createFramesResultSchema>;

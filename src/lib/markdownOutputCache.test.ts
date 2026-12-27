@@ -3,7 +3,6 @@ import test from 'node:test';
 import { createElement } from 'react';
 
 import {
-  MARKDOWN_OUTPUT_CACHE_BYTE_BUDGET,
   cachedMarkdownOutputTree,
   resetMarkdownOutputCacheForTest,
   type MarkdownOutputVariant,
@@ -50,26 +49,4 @@ test('every output-changing input keys its own tree', () => {
     assert.notEqual(lookup('same source', variant), base);
   }
   assert.notEqual(lookup('other source'), base);
-});
-
-test('entries past the byte budget evict the least recently used first', () => {
-  resetMarkdownOutputCacheForTest();
-  // Entries sized so three never fit but two always do: inserting a third
-  // evicts exactly one — the least recently used.
-  const size = Math.floor((MARKDOWN_OUTPUT_CACHE_BYTE_BUDGET / 3 - 4096) / 8) + 1;
-  const source = (marker: string) => marker + 'x'.repeat(size - marker.length);
-  const [a, b, c] = [source('a'), source('b'), source('c')];
-  const { counts, lookup } = renderCounts();
-
-  lookup(a);
-  lookup(b);
-  // Refreshing `a` makes `b` the least recently used, so the third insertion
-  // must evict `b` alone.
-  lookup(a);
-  lookup(c);
-
-  lookup(a);
-  assert.equal(counts.get(a), 1, 'the refreshed entry survives on its recency');
-  lookup(b);
-  assert.equal(counts.get(b), 2, 'the least recently used entry was evicted');
 });

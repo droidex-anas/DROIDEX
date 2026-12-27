@@ -1,9 +1,10 @@
 import type { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { runCompaction } from './compaction.js';
+import { connectorInteractions } from './connectors/chatConnectors.js';
 import type { FactoryRuntime, FactorySession } from './DroidRuntime.js';
 import type { ServerEvent, SessionSummary } from '@droidex/protocol';
-import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import { droidInteractionHandlers } from './providers/droid/droidInteractions.js';
+import { limitToRole } from './providers/droid/droidRoleTools.js';
 import {
   DroidProviderSession,
   requireDroidSession,
@@ -19,8 +20,13 @@ import { sessionGuidance } from './sessionGuidance.js';
 import type { SessionTimeline } from './SessionTimeline.js';
 
 /** What a compacted chat must still be told. A chat that kept it is not told twice. */
-function chatGuidance(chat: SessionSummary): string | undefined {
-  return sessionGuidance(chat.sessionPurpose, undefined, projectToolRole(chat));
+function chatGuidance(chat: SessionSummary, told?: LiveSession['told']): string | undefined {
+  return sessionGuidance(
+    chat.sessionPurpose,
+    told?.appDesignSystem,
+    projectToolRole(chat),
+    told?.systemPromptAppend,
+  );
 }
 
 export type CompactionExecutionResult =
@@ -54,7 +60,6 @@ export interface SessionCompactionExecutionDependencies {
     | 'interruptTurn'
     | 'stopTurn'
   >;
-  agentProcesses: Pick<AgentProcessMonitor, 'track' | 'untrack' | 'adoptDescendantsAsRoots'>;
   canvasTurns: Pick<CanvasTurns, 'endSession'>;
   interactionsFor(ref: { id: string }): ProviderInteractions;
   emitError(error: Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>): void;
@@ -117,9 +122,9 @@ export class SessionCompactionExecution {
       const outcome = await runCompaction(
         requireDroidSession(liveSession.session),
         {
-          status: (text, compactType) => {
+          status: (text) => {
             if (!isCurrent()) return;
-            this.dependencies.timeline.appendStatus(appSessionId, text, compactType);
+            this.dependencies.timeline.appendStatus(appSessionId, text, 'manual');
           },
           error: (message) => {
             if (!isCurrent()) return;
@@ -158,7 +163,7 @@ export class SessionCompactionExecution {
             await this.adoptProvider(liveSession, newSessionId, carryover);
           },
         },
-        { customInstructions, compactType: 'manual' },
+        customInstructions,
       );
       if (outcome === 'stale' && swapTarget && isCurrent())
         return await this.recoverStaleProvider(liveSession, swapTarget, carryover);
@@ -185,26 +190,19 @@ export class SessionCompactionExecution {
     const oldSession = liveSession.session;
     const target = this.effects.primaryTarget(liveSession);
     const replacement = await this.dependencies.runtime.loadSession(providerSessionId, {
-      ...droidInteractionHandlers(ref, this.dependencies.interactionsFor(ref)),
+      ...droidInteractionHandlers(
+        ref,
+        connectorInteractions(this.dependencies.interactionsFor(ref), liveSession.connectors),
+      ),
       cwd: liveSession.summary.cwd,
       mcpServers: liveSession.mcpConfigs,
       extraEnv: liveSession.extraEnv,
-      systemPromptAppend: chatGuidance(liveSession.summary),
+      systemPromptAppend: chatGuidance(liveSession.summary, liveSession.told),
       droidProfile: liveSession.summary.droidProfile,
     });
-    const replacementPid = this.dependencies.runtime.processIdOf(replacement);
-    const rawOldPid = oldSession.process?.pid;
-    const oldPid = rawOldPid !== replacementPid ? rawOldPid : undefined;
     let installed = false;
     try {
       if (!target.isCurrent()) return;
-      if (replacementPid !== undefined)
-        this.dependencies.agentProcesses.track(
-          appSessionId,
-          replacementPid,
-          () => this.dependencies.runtime.isProcessAlive(replacement),
-          { kind: 'provisional' },
-        );
       provider = new DroidProviderSession(
         appSessionId,
         replacement,
@@ -219,18 +217,9 @@ export class SessionCompactionExecution {
       const autonomy = liveSession.summary.autonomy;
       await provider.setAutonomy(autonomy);
       if (!target.isCurrent()) return;
-      // Keep the old provider alive and owned until discovery succeeds.
-      // Closing it on a failed scan would orphan its unobserved children.
-      if (oldPid !== undefined) {
-        const adopted = await this.dependencies.agentProcesses.adoptDescendantsAsRoots(
-          appSessionId,
-          oldPid,
-          () => target.isCurrent(),
-        );
-        if (!target.isCurrent()) return;
-        if (!adopted)
-          throw new Error('Could not preserve processes before replacing the provider.');
-      }
+      // A replacement opens with every built-in tool, whatever its role may use.
+      await limitToRole(replacement, projectToolRole(liveSession.summary));
+      if (!target.isCurrent()) return;
       // The replacement speaks for this chat from here on, so the leases the
       // old provider session could still have served end before it closes.
       liveSession.createAdmission?.requireProviderChange();
@@ -239,16 +228,11 @@ export class SessionCompactionExecution {
       if (!target.isCurrent()) return;
       if (liveSession.summary.autonomy !== autonomy)
         throw new Error('Permissions changed while replacing the session. Retry compaction.');
-      if (oldPid !== undefined) this.dependencies.agentProcesses.untrack(oldPid, appSessionId);
       liveSession.session = provider;
       liveSession.droid = replacement;
       installed = true;
       this.dependencies.observeProviderClosure(liveSession);
       this.dependencies.rebindProviderProcesses?.(liveSession, oldSession);
-      if (replacementPid !== undefined)
-        this.dependencies.agentProcesses.track(appSessionId, replacementPid, () =>
-          this.dependencies.runtime.isProcessAlive(replacement),
-        );
       this.effects.subscribePrimary(liveSession);
       await this.effects.rearmPrimary(liveSession).catch(ignoreError);
       if (!this.effects.primaryTarget(liveSession).isCurrent()) return;
@@ -259,10 +243,7 @@ export class SessionCompactionExecution {
       if (!installed) {
         try {
           await replacement.close();
-          if (replacementPid !== undefined)
-            this.dependencies.agentProcesses.untrack(replacementPid, appSessionId);
         } catch (error) {
-          // Leave the provisional root owned by the session's kill pass.
           this.dependencies.emitError({
             appSessionId,
             providerSessionId,

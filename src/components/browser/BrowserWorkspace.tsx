@@ -22,6 +22,9 @@ import {
 } from './browserViewport';
 import { EmptyState } from '../ui/EmptyState';
 import { PageNotice } from './PageNotice';
+import { PasskeyNote } from './PasskeyNote';
+import { ImportSignInsButton } from '../../features/sign-ins/ImportSignInsButton';
+import { ProfileMenu } from '../../features/sign-ins/ProfileMenu';
 import { NativeBrowserSurface } from './NativeBrowserSurface';
 import { ViewportMenu } from './ViewportMenu';
 import {
@@ -51,6 +54,10 @@ import { isEditTool } from '../../lib/diff';
 // a row of small things just above it; a standard size is fitted into the room
 // left over, while Fit fills the whole area and scrolls under them.
 const OVER_PAGE_ROOM = 'calc(var(--composer-height, 0px) + 44px)';
+
+// The last edit each browser was reloaded for. A page outlives this pane, so
+// reopening the pane must not reload it again and lose what was typed into it.
+const reloadedForEdit = new Map<string, number>();
 
 export default function BrowserWorkspace({
   expanded = false,
@@ -139,7 +146,6 @@ export default function BrowserWorkspace({
   // is visible immediately.  The timeout id lives in a ref so that
   // subsequent transcript updates (non-edit events) don't clear a pending
   // reload that was already scheduled.
-  const lastEditTsRef = useRef(0);
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTranscriptEvent = useStoreSelector((current) => {
     const transcript = requestedChatId ? current.transcripts[requestedChatId] : undefined;
@@ -160,8 +166,7 @@ export default function BrowserWorkspace({
     const last = lastTranscriptEvent;
     if (last?.kind !== 'tool_result') return;
     if (!isEditTool(last.toolName) || last.isError) return;
-    if (last.ts <= lastEditTsRef.current) return;
-    lastEditTsRef.current = last.ts;
+    if (last.ts <= (reloadedForEdit.get(browserKey) ?? 0)) return;
     if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     const browserSessionId = browser?.browserSessionId;
     reloadTimerRef.current = setTimeout(() => {
@@ -171,8 +176,10 @@ export default function BrowserWorkspace({
         browserSessionId &&
         current.browserKey === browserKey &&
         current.browserSessionId === browserSessionId
-      )
+      ) {
+        reloadedForEdit.set(browserKey, last.ts);
         reloadBrowser(browserKey);
+      }
     }, 600);
   }, [activeUrl, browser?.browserSessionId, browserKey, lastTranscriptEvent]);
 
@@ -413,6 +420,18 @@ export default function BrowserWorkspace({
         designModeDisabled={!browserKey}
         pencilMode={pencilMode}
         expanded={expanded}
+        profile={
+          browserKey && (
+            <ProfileMenu
+              browserSessionId={browser?.browserSessionId}
+              onReload={() => {
+                if (!browser) return;
+                startLoading();
+                reloadBrowser(browserKey);
+              }}
+            />
+          )
+        }
         onUrlInputChange={setUrlDraft}
         onUrlInputReset={() => {
           setUrlDraft(null);
@@ -455,6 +474,7 @@ export default function BrowserWorkspace({
               }}
             />
           )}
+          {browser && <PasskeyNote browserSessionId={browser.browserSessionId} url={activeUrl} />}
           {pageProblem && (
             <PageNotice
               message={pageProblem}
@@ -524,7 +544,9 @@ export default function BrowserWorkspace({
             icon={Globe}
             title="Open a page"
             description="Type an address above. The agent sees the same page you do."
-          />
+          >
+            <ImportSignInsButton />
+          </EmptyState>
         )}
 
         {/* Design mode's pill takes the size menu's place while it is on. */}

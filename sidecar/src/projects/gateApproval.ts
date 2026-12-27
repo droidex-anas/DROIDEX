@@ -3,9 +3,17 @@ import { dirname, join, resolve } from 'node:path';
 import { harnessDefinition, type ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import { COMPUTER_USE_CONFIRMATION } from '../computerUse/computerUsePolicy.js';
+import { CONNECTOR_CONFIRMATION } from '../connectors/connectorPolicy.js';
+import { canonicalPath } from '../filesystemPaths.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
-import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
+import {
+  classifyGatePrompt,
+  type GateContext,
+  type GateKind,
+  type GatePrompt,
+  type PullRequestMerge,
+} from './gateNet.js';
 
 function gitBranch(dir: string, ref: 'HEAD' | 'refs/remotes/origin/HEAD'): string | undefined {
   let root: string;
@@ -53,6 +61,7 @@ const userOnly = new Set([
   'start_mission_run',
   'switch_mode',
   COMPUTER_USE_CONFIRMATION,
+  CONNECTOR_CONFIRMATION,
 ]);
 const shells = new Set(['exec', 'bash', 'execute', 'commandexecution', 'shell']);
 
@@ -209,7 +218,7 @@ function fileOrOtherPrompts(
   return [{ command, toolName: name, toolKind: type === 'read' ? 'read' : 'other' }];
 }
 
-type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools'> & {
+export type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools'> & {
   request: Pick<ProviderApprovalRequest['request'], 'kind' | 'raw'> & { detail?: string };
 };
 
@@ -252,7 +261,7 @@ export function singleShellCommand(
   if (worker) {
     if (cwd === undefined) {
       if (!harnessDefinition(worker.provider).projects?.runsInWorktree) return;
-    } else if (!cwd || resolve(cwd) !== resolve(worker.worktree)) return;
+    } else if (!cwd || canonicalPath(cwd) !== canonicalPath(worker.worktree)) return;
   }
   // Codex wraps a step in its shell, `/bin/zsh -lc '…'`. The one action it could
   // not sort into a read or a search is the step as the worker wrote it.
@@ -300,6 +309,8 @@ export function watchesCi(approval: GateApproval): boolean {
 
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
+  // Auto-fix has a pull request to mend, and nobody watches it to answer for the user.
+  if (approval.confirmationType === CONNECTOR_CONFIRMATION) return true;
   if (watchesCi(approval)) return true;
   return gatePrompts(approval).some((prompt) => {
     const { kind } = classifyGatePrompt(prompt, {
@@ -328,4 +339,17 @@ export function classifyApproval(approval: GateApproval, context: GateContext): 
     return { kind: kind === 'git-risk' ? 'merge-to-main' : kind, detail };
   }
   return result;
+}
+
+/**
+ * The pull requests a step merges, for `mergesElsewhere` to look up, when no gate
+ * holds what else it does. Undefined when one does, and none when no gate holds it at all.
+ */
+export function approvalMerges(
+  approval: GateApproval,
+  context: GateContext,
+): PullRequestMerge[] | undefined {
+  if (classifyApproval(approval, context) === 'none') return [];
+  const mergeNotes = { merges: [], mayHaveSwitched: false };
+  if (classifyApproval(approval, { ...context, mergeNotes }) === 'none') return mergeNotes.merges;
 }

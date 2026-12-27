@@ -14,15 +14,15 @@ export interface HotPathResourceCounts {
   sessionFileWatchers: number;
 }
 
-export type HotPathGaugeProvider = () => HotPathResourceCounts;
+type HotPathGaugeProvider = () => HotPathResourceCounts;
 
-export interface TransportQueueSample {
+interface TransportQueueSample {
   pendingEvents: number;
   pendingEstimatedBytes: number;
   oldestPendingAgeMs: number;
 }
 
-export interface TransportBatchSample {
+interface TransportBatchSample {
   logicalEvents: number;
   deliveredEvents: number;
   bytes: number;
@@ -138,7 +138,7 @@ function emptyReplayBuffer(): HotPathMetricsSnapshot['transport']['replayBuffer'
   return { batches: 0, bytes: 0, batchesMax: 0, bytesMax: 0 };
 }
 
-export class HotPathMetrics {
+class HotPathMetrics {
   private readonly normalize = new ReservoirHistogram();
   private readonly persistenceStartup = new ReservoirHistogram();
   private readonly persist = new ReservoirHistogram();

@@ -1,5 +1,6 @@
 import { createReadStream, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { pipeline } from 'node:stream';
 import { sameBridgeToken } from '../bridgeToken.js';
 import type { LibraryService } from './LibraryService.js';
 
@@ -76,7 +77,11 @@ export function serveLibraryObjects(
         `attachment; filename="${resolved.filename.replaceAll('"', '')}"`;
     }
     response.writeHead(200, headers);
-    createReadStream(resolved.path).pipe(response);
+    // It also closes the file when the client leaves early, which is no failure.
+    pipeline(createReadStream(resolved.path), response, (error) => {
+      if (error && error.code !== 'ERR_STREAM_PREMATURE_CLOSE')
+        console.error('A Library file could not be sent:', error);
+    });
   } catch {
     if (!response.headersSent) response.writeHead(404);
     response.end('not found');

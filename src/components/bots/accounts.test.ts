@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BotHarnessOption, ProviderKind } from '@droidex/protocol';
 import { makeSnapshot } from '../../features/bot/client.test-fixtures';
-import { allow, firstToThink, onTheTeam, shareReached, whyNotThinking } from './accounts';
+import { allow, firstToThink, shareReached, whyNotThinking } from './accounts';
 
 const harness = (
   provider: ProviderKind,
@@ -26,13 +26,6 @@ const HARNESSES = [
   ]),
   harness('devin', [{ login: { provider: 'devin' }, label: 'Devin', connected: true }], false),
 ];
-
-test('an agent is on the team while one of its signed-in accounts is on', () => {
-  assert.deepEqual(onTheTeam(HARNESSES, []), ['droid', 'devin']);
-  const oneOff = allow([], [MAIN], false);
-  assert.deepEqual(onTheTeam(HARNESSES, oneOff), ['droid', 'devin']);
-  assert.deepEqual(onTheTeam(HARNESSES, allow(oneOff, [ALT], false)), ['devin']);
-});
 
 test('the bot thinks on the first account that is signed in and on', () => {
   assert.equal(whyNotThinking(HARNESSES, [], 'codex'), 'Sign in first.');

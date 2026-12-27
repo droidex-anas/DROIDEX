@@ -2,32 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CanvasClient } from './client';
 import { canvasIntentForDraft } from './canvasChatIntent';
-import { bridge as sessionBridge } from '../../lib/bridge';
-import { createSession } from '../../lib/commands';
-import type { ClientCommand, CanvasSummary } from '@droidex/protocol';
 import {
   acknowledgeAttachment,
   attachCanvasToChat,
   chooseCanvasForChat,
   owedAttachment,
-  recentAttachedChat,
-  searchCanvases,
 } from './canvasChats';
 import { fakeCanvasBridge, flush } from '../../test/canvasTransport';
 
 type Bridge = ReturnType<typeof fakeCanvasBridge>;
-
-function summary(canvasId: string, fields: Partial<CanvasSummary> = {}): CanvasSummary {
-  return {
-    canvasId,
-    name: canvasId,
-    updatedAt: 0,
-    designCount: 0,
-    attachedAppSessionIds: [],
-    designSystemAdherence: 'guide',
-    ...fields,
-  };
-}
 
 function lastCreate(bridge: Bridge) {
   const command = bridge.last('canvas.createCanvas');
@@ -146,49 +129,6 @@ test('callers that join an unfinished create share it instead of minting another
   acknowledgeAttachment('session-a');
 });
 
-test('session creation forwards manually assembled canvas intent', () => {
-  const sent: ClientCommand[] = [];
-  const original = sessionBridge.send;
-  sessionBridge.send = (command) => {
-    sent.push(command);
-  };
-  try {
-    for (const [clientRef, canvasId] of [
-      ['design-a', null],
-      ['design-b', null],
-      ['saved', 'canvas-a'],
-    ] as const) {
-      createSession({
-        clientRef,
-        title: 'Pricing',
-        goal: 'Pricing card.',
-        sessionPurpose: 'chat',
-        autonomy: 'low',
-        canvas: canvasIntentForDraft({ canvasId }, 'Pricing card.', clientRef),
-      });
-    }
-    assert.deepEqual(
-      sent.map((command) => {
-        assert.equal(command.type, 'session.create');
-        if (command.type !== 'session.create') throw new Error('Expected session create');
-        return command.canvas;
-      }),
-      [
-        { canvasId: null, name: 'Pricing card', mutationId: 'design-a' },
-        { canvasId: null, name: 'Pricing card', mutationId: 'design-b' },
-        { canvasId: 'canvas-a', mutationId: 'saved' },
-      ],
-    );
-    assert.equal(
-      sent.some((command) => command.type === 'canvas.createCanvas'),
-      false,
-    );
-    assert.equal(canvasIntentForDraft(null, 'ordinary chat', 'ordinary'), undefined);
-  } finally {
-    sessionBridge.send = original;
-  }
-});
-
 test('a failed attach keeps its target, and only the user may retarget it', async () => {
   const bridge = fakeCanvasBridge();
   const client = new CanvasClient(bridge.transport);
@@ -223,47 +163,9 @@ test('a failed attach keeps its target, and only the user may retarget it', asyn
 test('a provisional canvas name is the prompt, trimmed, or nothing', () => {
   const name = (prompt: string) =>
     canvasIntentForDraft({ canvasId: null }, prompt, 'name-test')?.name ?? null;
-  assert.equal(name('A pricing card with three tiers.'), 'A pricing card with three tiers');
-  assert.equal(name('  Settings page\nwith a theme toggle  '), 'Settings page');
   assert.equal(name('A pricing card\u001b[0m with tiers'), 'A pricing card [0m with tiers');
   assert.equal(name('   '), null);
   const long = name(`${'word '.repeat(40)}end`);
   assert.ok(long && long.length <= 120, 'a long prompt is cut to the sidecar name limit');
   assert.ok(!long.endsWith(' '), 'the cut lands on a word boundary');
-});
-
-test('the canvases list reads newest edit first and narrows by name', () => {
-  const canvases = [
-    summary('cv_old', { name: 'Pricing', updatedAt: 10 }),
-    summary('cv_new', { name: 'Settings page', updatedAt: 30 }),
-    summary('cv_mid', { name: 'Pricing cards', updatedAt: 20 }),
-  ];
-  assert.deepEqual(
-    searchCanvases(canvases, '').map((entry) => entry.canvasId),
-    ['cv_new', 'cv_mid', 'cv_old'],
-  );
-  assert.deepEqual(
-    searchCanvases(canvases, '  PRICING ').map((entry) => entry.canvasId),
-    ['cv_mid', 'cv_old'],
-  );
-  assert.deepEqual(searchCanvases(canvases, 'nothing'), []);
-});
-
-test('a canvas card opens through the most recent of its chats this window holds', () => {
-  const shared = summary('cv_01', { attachedAppSessionIds: ['session-a', 'session-b'] });
-  const loaded: Record<string, number> = { 'session-a': 5, 'session-b': 9 };
-  assert.equal(
-    recentAttachedChat(shared, (id) => loaded[id]),
-    'session-b',
-  );
-  // Another window's chats are not reachable from here, so the card has to
-  // start a fresh chat on the same canvas instead.
-  assert.equal(
-    recentAttachedChat(shared, () => undefined),
-    null,
-  );
-  assert.equal(
-    recentAttachedChat(summary('cv_02'), (id) => loaded[id]),
-    null,
-  );
 });

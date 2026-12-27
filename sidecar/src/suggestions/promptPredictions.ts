@@ -10,15 +10,15 @@ const LONGEST_TEXT = 120;
 /** One that failed says why, if it knows. */
 type FailedGuess = Pick<LastGuess, 'reason'> & { outcome: 'failed' };
 
-export type Guess = (signal: AbortSignal) => Promise<string | FailedGuess | undefined>;
+export type Guess = (signal: AbortSignal) => Promise<readonly string[] | FailedGuess | undefined>;
 
 export interface PromptPredictionsDependencies {
   /** The chats the user has in front of them with an empty composer. */
   inFront: () => readonly string[];
   /** For a last reply this was not told of, if it may have a guess. */
   readBack: (appSessionId: string) => Guess | undefined;
-  /** Null takes back what the chat shows. */
-  publish: (appSessionId: string, prediction: string | null) => void;
+  /** The likeliest first. None takes back what the chat shows. */
+  publish: (appSessionId: string, predictions: readonly string[]) => void;
   /** Every guess that was asked for ends once. */
   ended: (guess: LastGuess) => void;
 }
@@ -27,7 +27,7 @@ interface LastReply {
   ask: Guess;
   stale: AbortController;
   progress: 'unseen' | 'asked';
-  shown?: string;
+  shown?: readonly string[];
 }
 
 const unseen = (ask: Guess): LastReply => ({
@@ -50,26 +50,33 @@ export class PromptPredictions {
 
   /** Without a way to guess now, one may still be found once a setting changes. */
   async turnAnswered(appSessionId: string, ask: Guess | undefined): Promise<void> {
-    this.drop(appSessionId);
-    if (!ask) {
-      this.replies.delete(appSessionId);
-      return;
-    }
+    this.forget(appSessionId);
+    if (!ask) return;
     this.replies.set(appSessionId, unseen(ask));
     await this.guess(appSessionId);
+  }
+
+  /** Its last reply is over, so the next one may have a guess of its own. */
+  forget(appSessionId: string): void {
+    this.drop(appSessionId);
+    this.replies.delete(appSessionId);
   }
 
   /** The user came to a chat or left one, or emptied its composer. */
   inFrontChanged(): void {
     clearTimeout(this.arriving);
     this.arriving = setTimeout(() => {
-      for (const appSessionId of this.dependencies.inFront()) {
-        const ask = !this.replies.has(appSessionId) && this.dependencies.readBack(appSessionId);
-        if (ask) this.replies.set(appSessionId, unseen(ask));
-        void this.guess(appSessionId);
-      }
+      for (const appSessionId of this.dependencies.inFront()) this.lookAt(appSessionId);
     }, ARRIVED_AFTER_MS);
     this.arriving.unref();
+  }
+
+  /** The chat may have a new last reply. */
+  lookAt(appSessionId: string): void {
+    if (!this.dependencies.inFront().includes(appSessionId)) return;
+    const ask = !this.replies.has(appSessionId) && this.dependencies.readBack(appSessionId);
+    if (ask) this.replies.set(appSessionId, unseen(ask));
+    void this.guess(appSessionId);
   }
 
   // Once asked it is paid for, so it is kept for a user who leaves meanwhile.
@@ -82,16 +89,17 @@ export class PromptPredictions {
     const answer = await reply.ask(signal);
     if (reply.stale.signal.aborted) this.dependencies.ended({ askedAt, outcome: 'dropped' });
     else if (signal.aborted) this.dependencies.ended({ askedAt, outcome: 'late' });
-    else if (typeof answer === 'object') this.dependencies.ended({ askedAt, ...answer });
+    else if (answer && 'outcome' in answer) this.dependencies.ended({ askedAt, ...answer });
     else {
-      const text = answer?.trim();
-      if (text && text.length <= LONGEST_TEXT) {
-        reply.shown = text;
-        this.dependencies.publish(appSessionId, text);
+      const texts = answer?.map((text) => text.trim()).filter(Boolean) ?? [];
+      const fitting = texts.filter(({ length }) => length <= LONGEST_TEXT);
+      if (fitting.length > 0) {
+        reply.shown = fitting;
+        this.dependencies.publish(appSessionId, fitting);
         this.dependencies.ended({ askedAt, outcome: 'shown' });
         return;
       }
-      this.dependencies.ended({ askedAt, outcome: text ? 'tooLong' : 'nothing' });
+      this.dependencies.ended({ askedAt, outcome: texts.length > 0 ? 'tooLong' : 'nothing' });
     }
   }
 
@@ -106,15 +114,13 @@ export class PromptPredictions {
     this.replies.set(appSessionId, null);
     if (!reply) return;
     reply.stale.abort();
-    if (reply.shown) this.dependencies.publish(appSessionId, null);
+    if (reply.shown) this.dependencies.publish(appSessionId, []);
   }
 
   /** Every last reply may be guessed at afresh, but for the dismissed ones. */
   startOver(): void {
     for (const [appSessionId, reply] of this.replies) {
-      if (!reply) continue;
-      this.drop(appSessionId);
-      this.replies.delete(appSessionId);
+      if (reply) this.forget(appSessionId);
     }
     this.inFrontChanged();
   }

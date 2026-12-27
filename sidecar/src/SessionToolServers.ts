@@ -2,8 +2,6 @@ import type { McpServerConfig } from '@factory/droid-sdk';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import {
   BOT_AGENT_ID,
-  OUTSIDE_CHATS_SERVER,
-  OUTSIDE_SECRETS_SERVER,
   type BotToolRole,
   type ProviderKind,
   type ServerEvent,
@@ -25,6 +23,7 @@ import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import type { ComputerUse } from './computerUse/ComputerUse.js';
 import type { LibraryService } from './library/LibraryService.js';
+import { isChatServer } from './McpOverview.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import type {
   ProjectMcpServerResource,
@@ -34,6 +33,7 @@ import type {
 import type { HarnessLimits } from './providers/harnessLimits.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { OutsideCards } from './secrets/outsideCards.js';
+import { SECRETS_GUIDANCE } from './secrets/secretsGuidance.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
@@ -76,6 +76,8 @@ export interface SessionToolServersDependencies {
   loadConfiguredMcpServers: (cwd: string | undefined) => McpServerConfig[];
   projectsKnown: () => Promise<boolean>;
   taskSuggester: (cwd: string | undefined) => TaskSuggester | undefined;
+  /** For Bot, which names the folder with each task. */
+  suggestedTasks: TaskSuggester;
   worktrees: WorktreeHost;
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
@@ -84,9 +86,6 @@ export interface SessionToolServersDependencies {
   summary: (id: string) => SessionSummary | undefined;
 }
 
-const OUTSIDE_SERVER_NAMES = new Set(
-  [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName),
-);
 const ignoreError = (): undefined => undefined;
 
 /** Which of DROIDEX's own tools, and of the user's, each session is started with. */
@@ -158,14 +157,16 @@ export class SessionToolServers {
         this.d.prWatch,
         tasks,
       );
-    const guidance = tasks && TASK_GUIDANCE;
+    const guidance = managesChats
+      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE].filter(Boolean).join('\n\n')
+      : undefined;
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats ? [makeSessionsServer()] : []),
         ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
         ...(libraryServer ? [libraryServer] : []),
         canvas,
-        ...(await this.agentToolServers(appSessionId)),
+        ...(await this.agentToolServers(appSessionId, attended)),
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers, guidance };
@@ -173,7 +174,7 @@ export class SessionToolServers {
     const { describedMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
       canvas,
-      ...(await this.localAgentToolServers(kind, appSessionId)),
+      ...(await this.localAgentToolServers(kind, appSessionId, attended)),
       ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
@@ -206,14 +207,19 @@ export class SessionToolServers {
     }
     const appSessionId = () => ref.id;
     const canvas = await this.canvasMcpServer(kind, ref);
+    // The Project view does not show a worker's cards, so its sign-ins never ask.
     if (kind === 'codex')
       return {
         servers: [],
         configs: [],
-        inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId))],
+        inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId, false))],
         projectRole: role,
       };
-    const servers = [project, canvas, ...(await this.localAgentToolServers(kind, appSessionId))];
+    const servers = [
+      project,
+      canvas,
+      ...(await this.localAgentToolServers(kind, appSessionId, false)),
+    ];
     return {
       ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
       projectRole: role,
@@ -232,15 +238,16 @@ export class SessionToolServers {
     home: BotSessionServe['home'],
   ): Promise<StartedLocalMcpResources> {
     const appSessionId = () => ref.id;
+    // No window lists a Bot chat, so a sign-in card in it would never be seen.
     const servers = [botServer, ...(home ? await this.homeAppServers(ref, home) : [])];
     if (kind === 'codex')
       return {
         servers: [],
         configs: [],
-        inAppServers: [...servers, ...(await this.agentToolServers(appSessionId))],
+        inAppServers: [...servers, ...(await this.agentToolServers(appSessionId, false))],
       };
     const agentTools = usesAgentTools(kind, role)
-      ? await this.localAgentToolServers(kind, appSessionId)
+      ? await this.localAgentToolServers(kind, appSessionId, false)
       : [];
     return this.startListeners([...servers, ...agentTools], []);
   }
@@ -255,28 +262,26 @@ export class SessionToolServers {
         this.d.projectsKnown(),
       ]);
     const appSessionId = () => ref.id;
-    return [
-      ...(projectsKnown
-        ? [
-            createBotSessionsMcpServer(
-              appSessionId,
-              {
-                sidebar: this.d.sidebarSessions,
-                limits: this.d.harnessLimits,
-                worktrees: this.d.worktrees,
-                secrets: {
-                  channel: this.d.secretTools.channel,
-                  scope: () =>
-                    this.botCards.scopeFor(
-                      { id: BOT_AGENT_ID, name: home.name() },
-                      { appSessionId: ref.id },
-                    ),
-                },
-              },
-              home.sent,
+    const sessions = createBotSessionsMcpServer(
+      appSessionId,
+      {
+        sidebar: this.d.sidebarSessions,
+        limits: this.d.harnessLimits,
+        worktrees: this.d.worktrees,
+        secrets: {
+          channel: this.d.secretTools.channel,
+          scope: () =>
+            this.botCards.scopeFor(
+              { id: BOT_AGENT_ID, name: home.name() },
+              { appSessionId: ref.id },
             ),
-          ]
-        : []),
+        },
+        tasks: this.d.suggestedTasks,
+      },
+      home.sent,
+    );
+    return [
+      ...(projectsKnown ? [sessions] : []),
       ...(library ? [library] : []),
       createAutomationMcpServer(appSessionId, { forBot: true }),
     ];
@@ -304,15 +309,25 @@ export class SessionToolServers {
     );
   }
 
-  /** The browser and computer use: the same tools, whatever harness the chat runs on. */
-  private async agentToolServers(appSessionId: () => string) {
+  /**
+   * The browser and computer use: the same tools, whatever harness the chat runs
+   * on. Only a chat someone watches can put a sign-in card in front of the user.
+   */
+  private async agentToolServers(appSessionId: () => string, isWatched: boolean) {
     const [{ createBrowserMcpServer }, { createComputerUseMcpServer }] = await Promise.all([
       import('./browser/browserMcpServer.js'),
       import('./computerUse/computerUseMcpServer.js'),
     ]);
     return [
       ...(this.d.browsers
-        ? [createBrowserMcpServer(this.d.browsers, appSessionId, (id) => this.d.projectFolder(id))]
+        ? [
+            createBrowserMcpServer(
+              this.d.browsers,
+              appSessionId,
+              (id) => this.d.projectFolder(id),
+              isWatched ? this.d.secretTools : undefined,
+            ),
+          ]
         : []),
       ...(this.d.computerUse ? [createComputerUseMcpServer(this.d.computerUse, appSessionId)] : []),
     ];
@@ -321,9 +336,10 @@ export class SessionToolServers {
   private async localAgentToolServers(
     kind: ProviderKind,
     appSessionId: () => string,
+    isWatched: boolean,
   ): Promise<StartableLocalMcpResource[]> {
     if (this.d.create.agentTools) return [this.d.create.agentTools(appSessionId)];
-    const servers = await this.agentToolServers(appSessionId);
+    const servers = await this.agentToolServers(appSessionId, isWatched);
     const { lightMcpServer } = await import('./onDemandMcpServer.js');
     return servers.map((server) => lightMcpServer(kind, server));
   }
@@ -353,7 +369,7 @@ export class SessionToolServers {
       .loadConfiguredMcpServers(
         workspace !== undefined && workspace.length > 0 ? workspace : undefined,
       )
-      .filter((server) => !OUTSIDE_SERVER_NAMES.has(normalizeMcpServerName(server.name)));
+      .filter(isChatServer);
   }
 
   private async startListeners(

@@ -103,13 +103,7 @@ function installApplicationMenu(options) {
     isPackaged: options.app.isPackaged,
     reload: options.reload,
     checkForUpdates: () =>
-      void options.appUpdater
-        .check({
-          interactive: true,
-          automaticChecks: true,
-          configureAutomaticChecks: false,
-        })
-        .catch((error) => options.logError(error.message)),
+      void options.appUpdater.checkFromMenu().catch((error) => options.logError(error.message)),
     openPath: (target) =>
       void options.shell
         .openPath(target)
@@ -123,10 +117,4 @@ function installApplicationMenu(options) {
   options.Menu.setApplicationMenu(options.Menu.buildFromTemplate(template));
 }
 
-module.exports = {
-  HELP_URL,
-  LATEST_RELEASE_URL,
-  PRIVACY_SECURITY_PANE,
-  createApplicationMenuTemplate,
-  installApplicationMenu,
-};
+module.exports = { installApplicationMenu };

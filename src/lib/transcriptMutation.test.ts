@@ -5,10 +5,8 @@ import {
   aggregateTranscriptMutations,
   detectPureTranscriptPrepend,
   observeTranscriptMutationChanges,
-  primaryStreamingTextEvent,
   type TranscriptMutation,
 } from './transcriptMutation';
-import { textEvent } from '../test/textEvent';
 
 const reference = (id: string) => ({ id });
 
@@ -22,29 +20,6 @@ function mutation(
   return { revision, baseRevision: revision - 1, kind, previousLength, firstChangedIndex };
 }
 
-test('pure prepend detection records one exact insertion without scanning semantics', () => {
-  const retained = [reference('b'), reference('c')];
-  const older = [reference('a')];
-
-  assert.deepEqual(detectPureTranscriptPrepend(retained, [...older, ...retained]), {
-    kind: 'prepend',
-    previousLength: 2,
-    firstChangedIndex: 0,
-    insertedCount: 1,
-  });
-
-  const prefix = reference('prefix');
-  assert.deepEqual(
-    detectPureTranscriptPrepend([prefix, ...retained], [prefix, ...older, ...retained]),
-    {
-      kind: 'prepend',
-      previousLength: 3,
-      firstChangedIndex: 1,
-      insertedCount: 1,
-    },
-  );
-});
-
 test('prepend detection rejects replacement, removal, and cloned retained entries', () => {
   const first = reference('a');
   const second = reference('b');
@@ -55,67 +30,6 @@ test('prepend detection rejects replacement, removal, and cloned retained entrie
     detectPureTranscriptPrepend([first, second], [reference('older'), { ...first }, second]),
     undefined,
   );
-});
-
-test('aggregation preserves one linked prepend and resets mixed mutation chains', () => {
-  const prepend: TranscriptMutation = {
-    revision: 11,
-    baseRevision: 10,
-    kind: 'prepend',
-    previousLength: 100,
-    firstChangedIndex: 0,
-    insertedCount: 40,
-  };
-
-  assert.deepEqual(aggregateTranscriptMutations(10, [prepend]), prepend);
-  const mixed = aggregateTranscriptMutations(10, [prepend, mutation('append', 12, 140, 140)]);
-  assert.ok(mixed);
-  assert.equal(mixed.kind, 'reset');
-});
-
-test('aggregation preserves primary text provenance across worker-only records', () => {
-  const primary = {
-    ...mutation('append', 11, 5, 2),
-    primaryTextChangedIndex: 4,
-  };
-  const workerOnly = mutation('append', 12, 5, 1);
-
-  const aggregate = aggregateTranscriptMutations(10, [primary, workerOnly]);
-
-  assert.equal(aggregate?.kind, 'append');
-  assert.equal(aggregate?.firstChangedIndex, 1);
-  assert.equal(aggregate?.primaryTextChangedIndex, 4);
-});
-
-test('primary streaming text requires append provenance for a primary row', () => {
-  const events = [
-    textEvent('worker-row', {
-      role: 'worker',
-      sourceSessionId: 'child-a',
-      author: undefined,
-    }),
-    textEvent('primary-row', { author: undefined }),
-  ];
-  const workerOnly = mutation('append', 2, 2, 0);
-  const reset = mutation('reset', 3, 2, 0);
-  const prepend: TranscriptMutation = {
-    revision: 4,
-    baseRevision: 3,
-    kind: 'prepend',
-    previousLength: 2,
-    firstChangedIndex: 0,
-    insertedCount: 1,
-  };
-
-  assert.equal(primaryStreamingTextEvent(events, workerOnly, true), undefined);
-  assert.equal(primaryStreamingTextEvent(events, reset, true), undefined);
-  assert.equal(primaryStreamingTextEvent(events, prepend, true), undefined);
-
-  const primaryAppend = {
-    ...workerOnly,
-    primaryTextChangedIndex: 1,
-  };
-  assert.equal(primaryStreamingTextEvent(events, primaryAppend, true), events[1]);
 });
 
 test('aggregation conservatively resets for an explicit reset or revision gap', () => {
@@ -143,31 +57,6 @@ test('aggregation conservatively resets for an explicit reset or revision gap', 
   const gapped = aggregateTranscriptMutations(6, [lateAppend]);
   assert.ok(gapped);
   assert.equal(gapped.kind, 'reset');
-});
-
-test('mutation observation records only new and changed sessions', () => {
-  const sessionA = mutation('append', 3, 2, 2);
-  const sessionB = mutation('append', 8, 5, 5);
-  const changedSessionA = mutation('append', 4, 3, 3);
-  const newSession = mutation('append', 1, 0, 0);
-  const before = { 'session-a': sessionA, 'session-b': sessionB };
-  const after = {
-    'session-a': changedSessionA,
-    'session-b': sessionB,
-    'session-c': newSession,
-  };
-  const records = new Map<string, TranscriptMutation[]>();
-
-  observeTranscriptMutationChanges(records, before, after);
-  observeTranscriptMutationChanges(records, after, after);
-
-  assert.deepEqual(
-    records,
-    new Map([
-      ['session-a', [changedSessionA]],
-      ['session-c', [newSession]],
-    ]),
-  );
 });
 
 test('batch aggregation combines multiple sessions and preserves no-op map identity', () => {

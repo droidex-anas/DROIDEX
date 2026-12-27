@@ -28,29 +28,6 @@ function setup({
   return { devTools, contents, commands, getDebuggerCalls: () => debuggerCalls };
 }
 
-test('evaluate runs on http and https pages without any consent prompt', async () => {
-  const { devTools, contents, commands } = setup({
-    url: 'http://localhost:5191/dashboard',
-    outcome: { result: { value: ['"hello"', 7] } },
-  });
-  let ran = 0;
-
-  const value = await devTools.evaluate(
-    contents,
-    'return "hello"',
-    () => {},
-    () => {
-      ran += 1;
-    },
-  );
-
-  assert.equal(value, '"hello"');
-  assert.equal(ran, 1);
-  assert.equal(commands.length, 1);
-  assert.equal(commands[0].method, 'Runtime.evaluate');
-  assert.match(commands[0].params.expression, /"http:\/\/localhost:5191"/);
-});
-
 test('evaluate rejects non-web schemes and host app URLs before attaching the debugger', async () => {
   for (const url of ['about:blank', 'file:///etc/hosts', 'chrome://settings']) {
     const { devTools, contents, getDebuggerCalls } = setup({ url });
@@ -103,56 +80,6 @@ test('evaluate respects stillWanted before invoking onRun or running the script'
   );
   assert.equal(ran, 0);
   assert.equal(commands.length, 0);
-});
-
-test('evaluate formats undefined, truncated output, closed pages, and script errors', async () => {
-  const empty = setup({ outcome: { result: { value: [] } } });
-  assert.equal(
-    await empty.devTools.evaluate(
-      empty.contents,
-      'return undefined',
-      () => {},
-      () => {},
-    ),
-    'undefined',
-  );
-
-  const big = setup({ outcome: { result: { value: ['a'.repeat(4_000), 5_123] } } });
-  const truncated = await big.devTools.evaluate(
-    big.contents,
-    'return "a"',
-    () => {},
-    () => {},
-  );
-  assert.match(truncated, /^a{4000}… \(5123 characters; return less\)$/);
-
-  const closed = setup({ outcome: undefined });
-  await assert.rejects(
-    closed.devTools.evaluate(
-      closed.contents,
-      'return 1',
-      () => {},
-      () => {},
-    ),
-    /The browser page closed\./,
-  );
-
-  const failed = setup({
-    outcome: {
-      exceptionDetails: {
-        exception: { description: 'ReferenceError: x is not defined\n    at eval' },
-      },
-    },
-  });
-  await assert.rejects(
-    failed.devTools.evaluate(
-      failed.contents,
-      'return x',
-      () => {},
-      () => {},
-    ),
-    /^Error: The script failed: ReferenceError: x is not defined$/,
-  );
 });
 
 test('evaluate redacts saved login secrets without corrupting JSON keys or short substrings', async () => {

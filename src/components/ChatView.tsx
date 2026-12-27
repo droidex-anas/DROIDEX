@@ -34,13 +34,11 @@ import { chatDisplayTitle, linkedPr } from '../lib/chatMetadata';
 import { chatPrUrls } from '../lib/shownPullRequest';
 import { useForkChat, useForkPending, useOpenForkSource } from '../hooks/useForkChat';
 import { useScrolling } from './ui/useScrolling';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { ConversationTimeline } from './ConversationTimeline';
 import { NewChatHeading } from './NewChatHome';
 import { isChatWorktreePath } from '../lib/chatWorkspace';
-import {
-  CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT,
-  useConversationScrollWindow,
-} from '../hooks/useConversationScrollWindow';
+import { useConversationScrollWindow } from '../hooks/useConversationScrollWindow';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { useConversationTimeline } from '../hooks/useConversationTimeline';
 import { useTurnSliceLoader } from '../hooks/useTurnSliceLoader';
@@ -61,6 +59,7 @@ import { TranscriptReachHost } from '../features/transcript-reach/TranscriptReac
 import { activeProduct, showsTabStrip, viewRowLeadPx } from '../features/tabs/tabStrip';
 import type { TileChrome } from '../features/tabs/TileChrome';
 import { SESSION_CONTROLS_TRAIL_PX } from '../lib/windowChrome';
+import { isTextEntry } from './ui/openingFocus';
 
 const NO_LIVE_PROCESSES: readonly AgentProcess[] = [];
 
@@ -70,9 +69,11 @@ const NeedsYouList = lazy(() => import('./NeedsYouList'));
 
 // The loaded feed's two boxes: a padded max-w-4xl frame holding max-w-transcript
 // rows. Placeholders sit in the same boxes so content lands where they were.
+const TRANSCRIPT_FRAME = 'mx-auto min-w-0 max-w-4xl px-10 py-6 phone:px-4 phone:py-4';
+
 function TranscriptColumn({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto min-w-0 max-w-4xl px-10 py-6">
+    <div className={TRANSCRIPT_FRAME}>
       <div className="mx-auto min-w-0 max-w-transcript">{children}</div>
     </div>
   );
@@ -106,7 +107,7 @@ function RestoringState() {
 
 function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: () => void }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center phone:px-4">
       <span className="text-balance text-prose font-semibold text-primary">
         Couldn&apos;t restore this conversation
       </span>
@@ -119,13 +120,7 @@ function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: (
 // Older history loads by itself once the reader settles near the top. While
 // more history exists the top edge reserves the skeleton's height, so starting
 // or finishing a page never moves the rows underneath it.
-export function EarlierHistoryControl({
-  hasMore,
-  loading,
-}: {
-  hasMore: boolean;
-  loading: boolean;
-}) {
+function EarlierHistoryControl({ hasMore, loading }: { hasMore: boolean; loading: boolean }) {
   return (
     <div className={hasMore || loading ? 'h-32 overflow-hidden' : 'h-0 overflow-hidden'}>
       <div aria-atomic="true" aria-live="polite" className="sr-only">
@@ -372,7 +367,9 @@ export default function ChatView({
     conversationKey: visibleConversationKey,
     ...(turnHistory ? { turnOutline: turnHistory.outline } : {}),
   });
-  const showTimelineRail = Boolean(activeSession && timelineAnchors.length >= 2);
+  // A phone has no room beside the reading column for the rail.
+  const { phone } = useViewportLayout();
+  const showTimelineRail = !phone && Boolean(activeSession && timelineAnchors.length >= 2);
   const syncVisibleSlicesRef = useRef<() => void>(() => undefined);
   const onVisibleViewportChange = useCallback(() => {
     syncVisibleSlicesRef.current();
@@ -432,8 +429,12 @@ export default function ChatView({
       requestOlderSlice();
       return;
     }
-    requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
+    requestOlderHistory();
   }, [hasTurnOutline, hasUnloadedOutlineTurns, requestOlderHistory, requestOlderSlice]);
+
+  const scrollToRow = useCallback((rowId: string) => {
+    conversationListRef.current?.scrollToRow(rowId);
+  }, []);
 
   // Mid-turn but stopped on the user is not working, so the header drops its shimmer.
   const blockedOnUser = useStoreSelector(
@@ -450,11 +451,10 @@ export default function ChatView({
   const working = live && !blockedOnUser;
   const forkChat = useForkChat();
   const forking = useForkPending(activeAppSessionId);
-  const forkable = activeSession && !activeSession.missionId;
   const displayTitle = activeSession
     ? chatDisplayTitle(activeSession, state.chatMetadata[activeSession.appSessionId])
     : '';
-  const forkActiveChat = forkable
+  const forkActiveChat = activeSession
     ? (forkPointId?: string) => {
         forkChat(activeSession.appSessionId, displayTitle, forkPointId);
       }
@@ -517,7 +517,7 @@ export default function ChatView({
   let conversationContent: ReactNode;
   if (activeSession && (transcript.length > 0 || feedItems.length > 0)) {
     conversationContent = (
-      <div key={visibleConversationKey} className="mx-auto min-w-0 max-w-4xl px-10 py-6">
+      <div key={visibleConversationKey} className={TRANSCRIPT_FRAME}>
         {restore?.status === 'failed' && (
           <RestoreFailedBanner
             {...(restore.error !== undefined ? { message: restore.error } : {})}
@@ -623,7 +623,10 @@ export default function ChatView({
   // canvas on its board, whose chats this column's header owns (spec §4).
   const namedByTab = tabStripShown && !tile;
   let header: ReactNode = null;
-  if (activeSession && inDesign && boardCanvasId !== null && !tile) {
+  if (phone) {
+    // The phone's top bar names the chat, and no window controls float over it.
+    header = null;
+  } else if (activeSession && inDesign && boardCanvasId !== null && !tile) {
     header = (
       <Suspense fallback={<WindowBar />}>
         <LazyDesignColumnHeader
@@ -666,8 +669,10 @@ export default function ChatView({
       onKeyDown={columnTabs?.onKeyDown}
     >
       {header}
-      <div className="relative flex-1 min-h-0 min-w-0 flex flex-col">
-        {activeSession && boardCanvasId !== null && (
+      {/* Clips the transcript as it rises with the phone's keyboard, so it
+        slides under the header instead of over it. */}
+      <div className="relative flex-1 min-h-0 min-w-0 flex flex-col phone:overflow-hidden">
+        {activeSession && boardCanvasId !== null && !phone && (
           // Opens with the board, so the transcript eases down under it, and
           // stays while another canvas loads or a document takes the board's
           // place; the board lays its tabs in it.
@@ -690,16 +695,28 @@ export default function ChatView({
             }
             olderHistoryError={hasTurnOutline ? olderSliceStatus === 'failed' : false}
             onLoadOlder={loadOlderForReach}
-            onScrollToRow={(rowId) => {
-              conversationListRef.current?.scrollToRow(rowId);
-            }}
+            onScrollToRow={scrollToRow}
             enabled={Boolean(activeSession && (transcript.length > 0 || feedItems.length > 0))}
             takesShortcuts={tile?.focused ?? true}
           >
             <div
               ref={scrollRef}
               onScroll={onScroll}
-              className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
+              // At the latest message, the transcript stays there as the phone's
+              // keyboard comes and goes (src/lib/visibleViewport.ts).
+              data-keyboard-motion="pin"
+              // Touching the transcript, to read or to scroll, puts the phone's
+              // keyboard away, as chat apps do.
+              onPointerDown={(event) => {
+                const active = document.activeElement;
+                if (!phone || event.pointerType !== 'touch' || !(active instanceof HTMLElement))
+                  return;
+                if (!event.currentTarget.contains(active) && isTextEntry(active)) active.blur();
+              }}
+              // The transcript fades out under the header and above the
+              // composer while there is more to scroll to, instead of a hard cut;
+              // a phone fades only the top, where the composer sits flush.
+              className={`scroll-fade-y flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden can-hover:scrollbar-gutter-both phone:overscroll-y-contain phone:scroll-fade-y-start ${
                 besidePane ? 'scrollbar-while-scrolling' : ''
               }`}
               style={{

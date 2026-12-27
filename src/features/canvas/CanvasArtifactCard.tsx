@@ -2,7 +2,8 @@
 // its turn wrote, with that version's picture, its name, the stage the board
 // shows for it, and Open, which brings the board up docked on that frame
 // showing that version. It reads only the canvas's own snapshot and version
-// list, never the design's source.
+// list, never the design's source. A phone has no canvas, so there the card is
+// a picture of the design with nothing to open.
 
 import { StickyNote } from '@droidex/icons';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -11,19 +12,20 @@ import './canvasArtifactCard.css';
 import type { CanvasArtifact } from '../../components/chatFeedArtifacts';
 import { useSessionLive } from '../../hooks/useSessionLive';
 import { useStoreSelector } from '../../hooks/useStore';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { toast } from '../../lib/toast';
 import { Button } from '../../components/ui/Button';
 import { useBoardOnScreen } from './boardOnScreen';
-import { canvasClient } from './canvasClient';
+import { canvasClient, canvasHistoryClient } from './canvasClient';
 import { coverRevision, useCanvasCover } from './canvasCovers';
 import { CanvasToolsRecovery } from './CanvasPaneStates';
 import { lacksCanvasTools } from './canvasState';
-import { revisionNumber, useFrameHistory, type HistoryClient } from './frameHistory';
+import { revisionNumber, useFrameHistory } from './frameHistory';
 import { FrameThumbnail } from './FrameThumbnail';
 import { useOpenCanvasPane } from './openCanvasPane';
 import { PendingBloom } from './PendingBloom';
 import { frameStatus, type FrameStatus } from './previewLabels';
-import { MAX_REVISION_PAGE_SIZE, type CanvasFrame, type CanvasSnapshot } from '@droidex/protocol';
+import type { CanvasFrame, CanvasSnapshot } from '@droidex/protocol';
 import { useCanvasMotion } from './useCanvasMotion';
 import type { CanvasActivityStage } from './canvasMotion';
 
@@ -43,6 +45,7 @@ export default function CanvasArtifactCard({
   );
   const board = useBoardOnScreen(canvasId);
   const openPane = useOpenCanvasPane();
+  const { phone } = useViewportLayout();
   const status = frame ? frameStatus(frame, agentWorking) : null;
   const title = frame?.name ?? activity.title ?? 'Design';
   const more = designIds.length - 1;
@@ -66,46 +69,58 @@ export default function CanvasArtifactCard({
     if (board?.appSessionId === appSessionId) board.focusFrame(frame.designId);
   };
 
-  return (
+  const face = (
     <>
-      <button
-        type="button"
-        className="canvas-artifact"
-        disabled={loading}
-        aria-busy={loading}
-        onClick={() => {
-          open(pinned);
-        }}
-        aria-label={`Open ${title}${label ? ` ${label}` : ''} on the canvas`}
-      >
-        <span className="canvas-artifact-sheet">
-          <Sheet
-            canvasId={canvasId}
-            frame={frame}
-            status={status}
-            pictured={pictured}
-            earlier={earlier}
-          />
-        </span>
-        <span className="canvas-artifact-footer">
-          <span className="canvas-artifact-text">
-            <span className="canvas-artifact-title">{title}</span>
-            <span className="canvas-artifact-meta tabular-nums">
-              <FrameMeta
-                frame={frame}
-                stage={status?.stage ?? null}
-                label={label}
-                earlier={earlier !== null}
-              />
-              {more > 0 && ` · ${String(more)} more ${more === 1 ? 'frame' : 'frames'}`}
-            </span>
+      <span className="canvas-artifact-sheet">
+        <Sheet
+          canvasId={canvasId}
+          frame={frame}
+          status={status}
+          pictured={pictured}
+          earlier={earlier}
+        />
+      </span>
+      <span className="canvas-artifact-footer">
+        <span className="canvas-artifact-text">
+          <span className="canvas-artifact-title">{title}</span>
+          <span className="canvas-artifact-meta tabular-nums">
+            <FrameMeta
+              frame={frame}
+              stage={status?.stage ?? null}
+              label={label}
+              earlier={earlier !== null}
+            />
+            {more > 0 && ` · ${String(more)} more ${more === 1 ? 'frame' : 'frames'}`}
           </span>
+        </span>
+        {!phone && (
           <span className="canvas-artifact-open" aria-hidden>
             Open
           </span>
-        </span>
-      </button>
-      {newer && (
+        )}
+      </span>
+    </>
+  );
+
+  return (
+    <>
+      {phone ? (
+        <div className="canvas-artifact">{face}</div>
+      ) : (
+        <button
+          type="button"
+          className="canvas-artifact"
+          disabled={loading}
+          aria-busy={loading}
+          onClick={() => {
+            open(pinned);
+          }}
+          aria-label={`Open ${title}${label ? ` ${label}` : ''} on the canvas`}
+        >
+          {face}
+        </button>
+      )}
+      {newer && !phone && (
         <Button
           variant="ghost"
           size="sm"
@@ -139,11 +154,7 @@ function useVersions(
   pinned: string | undefined,
 ) {
   const client = useMemo(
-    (): HistoryClient => ({
-      listRevisions: (designId) =>
-        canvasClient.revisions.list(canvasId, designId, { limit: MAX_REVISION_PAGE_SIZE }),
-      switchRevision: (input) => canvasClient.revisions.switchTo(appSessionId, canvasId, input),
-    }),
+    () => canvasHistoryClient(appSessionId, canvasId),
     [appSessionId, canvasId],
   );
   const { history, list } = useFrameHistory(client, pinned ? (frame ?? null) : null);

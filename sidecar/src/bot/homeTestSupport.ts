@@ -98,7 +98,9 @@ export async function home(
   const created: string[] = [];
   const calls = { stopped: [] as string[], interrupted: [] as string[], resumed: [] as string[] };
   const settings: unknown[] = [];
-  const accept = (segment: string, prompt: string) => {
+  const accept = (segment: string, prompt: string, isCurrent: () => boolean) => {
+    if (!isCurrent()) return Promise.resolve<AutomationDeliveryReceipt>({ status: 'cancelled' });
+    live.add(segment);
     const settled = new Promise<void>((resolve) => {
       turns.push({ segment, prompt: withoutContext(prompt), end: resolve });
     });
@@ -133,7 +135,7 @@ export async function home(
       created.push(id);
       progressed();
       const first = launch.firstTurn;
-      first?.dispatched(accept(id, first.prompt() ?? ''));
+      first?.dispatched(accept(id, first.prompt() ?? '', first.isCurrent));
       return Promise.resolve(true);
     },
     resume: (id) => {
@@ -158,19 +160,18 @@ export async function home(
       turns.findLast(({ segment }) => segment === id)?.end();
       return Promise.resolve();
     },
-    deliver: (id, prompt) => {
-      live.add(id);
-      return accept(id, prompt);
-    },
+    deliver: accept,
     steer: () => Promise.resolve('declined'),
+    stopCount: () => 0,
     reconcile: () => Promise.resolve('not-delivered'),
   };
   const runtime = new BotRuntime(service, host);
   wired.runtime = runtime;
   t.after(async () => {
     runtime.stop();
-    // Ends behind the commits already queued, so none writes into a removed folder.
-    await service.endHomeTurn();
+    for (const { end } of turns) end();
+    await runtime.settled();
+    await service.idle();
     if (!options.directory) await rm(directory, { recursive: true, force: true });
   });
   if (!options.directory) await runtime.start();

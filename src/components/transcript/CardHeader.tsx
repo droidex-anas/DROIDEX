@@ -30,7 +30,7 @@ export function CardHeader({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex min-w-0 flex-1 items-center gap-2 self-stretch px-3 py-2 text-left transition-colors hover:bg-elevated/40"
+        className="flex min-w-0 flex-1 items-center gap-2 self-stretch px-3 py-2 text-left transition-colors hover:bg-elevated/40 touch-target"
       >
         <ChevronRight
           aria-hidden="true"

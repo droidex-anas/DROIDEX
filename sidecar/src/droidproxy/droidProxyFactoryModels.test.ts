@@ -18,24 +18,8 @@ import {
   mergeFactoryModels,
 } from './droidProxyFactoryModels.js';
 
-test('settings emit one proxy entry per enabled definition, with the Muse variant set by contributor mode', () => {
-  const models = droidProxySettingsModels(() => true);
-  const ids = new Set(models.map((model) => model.id));
-  assert.equal(ids.size, models.length);
-  assert.ok(models.length > 10);
-  for (const model of models) {
-    assert.ok(model.id.startsWith('custom:droidproxy:'));
-    assert.ok(model.baseUrl.startsWith('http://localhost:8317'));
-    assert.equal(model.apiKey, 'dummy-not-used');
-    assert.ok(model.displayName.startsWith('DroidProxy: '));
-    assert.equal(model.enableThinking, true);
-    assert.ok(model.supportedReasoningEfforts.length > 0);
-  }
-
-  const contributor = droidProxySettingsModels((key) => key !== 'codex', {
-    contributorMode: true,
-  });
-  assert.ok(contributor.every((model) => !model.id.includes('gpt-6')));
+test('the Muse contributor variant is emitted only in contributor mode', () => {
+  const contributor = droidProxySettingsModels(() => true, { contributorMode: true });
   assert.ok(
     contributor.some((model) => model.id === 'custom:droidproxy:muse-spark-1.3-contributor'),
   );

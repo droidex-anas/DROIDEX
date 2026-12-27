@@ -4,6 +4,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Menu } from '../ui/Menu';
 import { RowCaret } from '../ui/Row';
+import './screenCard.css';
 
 /**
  * What an agent worked in outside its files, as one card in the transcript:

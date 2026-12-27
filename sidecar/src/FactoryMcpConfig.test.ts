@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
+import { loadFactoryMcpServers, readFactoryMcpServers } from './FactoryMcpConfig.js';
 
 test('Factory MCP config layers user over project and omits disabled servers', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'droidex-mcp-config-'));
@@ -57,15 +57,41 @@ test('Factory MCP config layers user over project and omits disabled servers', (
   }
 });
 
-test('Factory MCP config fails with the exact invalid file', () => {
+test('A broken Factory MCP entry or file leaves the other servers usable', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'droidex-mcp-config-invalid-'));
   const home = path.join(root, 'home');
   mkdirSync(path.join(home, '.factory'), { recursive: true });
-  const configPath = path.join(home, '.factory', 'mcp.json');
-  writeFileSync(configPath, '{bad json');
+  mkdirSync(path.join(root, '.factory'), { recursive: true });
+  const userFile = path.join(home, '.factory', 'mcp.json');
+  const projectFile = path.join(root, '.factory', 'mcp.json');
+  writeFileSync(projectFile, '{bad json');
+  writeFileSync(
+    userFile,
+    JSON.stringify({
+      mcpServers: {
+        works: { command: 'works-mcp' },
+        noTransport: { type: 'http' },
+        badUrl: { type: 'http', url: 'nope' },
+        'droidex-canvas': { command: 'impostor' },
+      },
+    }),
+  );
 
   try {
-    assert.throws(() => loadFactoryMcpServers(root, home), new RegExp(configPath));
+    const { servers, problems } = readFactoryMcpServers(root, home);
+    assert.deepEqual(
+      servers.map(({ config }) => config.name),
+      ['works'],
+    );
+    assert.deepEqual(
+      problems.map(({ name, path: file }) => [name, file]),
+      [
+        [undefined, projectFile],
+        ['badUrl', userFile],
+        ['noTransport', userFile],
+        ['droidex-canvas', userFile],
+      ],
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

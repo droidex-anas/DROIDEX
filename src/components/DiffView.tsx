@@ -17,11 +17,12 @@ const ROW_TONE: Record<DiffOp['type'], string> = {
   ctx: 'review-diff-row',
 };
 
+// A phone wraps long lines instead of scrolling, as the narrow Review pane does.
 export function DiffLines({ ops }: { ops: DiffOp[] }) {
   return (
-    <div className="overflow-x-auto font-mono text-code">
+    <div className="overflow-x-auto font-mono text-code phone:overflow-x-hidden">
       {/* Sized to the widest line so row tones cover the whole scroll range. */}
-      <div className="review-diff-content">
+      <div className="review-diff-content phone:w-auto">
         {ops.map((o, i) => (
           <div key={`${o.type}-${String(i)}`} className={`flex ${ROW_TONE[o.type]}`}>
             <span
@@ -32,7 +33,9 @@ export function DiffLines({ ops }: { ops: DiffOp[] }) {
             >
               {o.type === 'add' ? '+' : o.type === 'del' ? '−' : ''}
             </span>
-            <span className="whitespace-pre flex-1 px-1 text-secondary">{o.text || ' '}</span>
+            <span className="whitespace-pre flex-1 px-1 text-secondary phone:min-w-0 phone:whitespace-pre-wrap phone:break-words">
+              {o.text || ' '}
+            </span>
           </div>
         ))}
       </div>
@@ -93,24 +96,6 @@ function ChangeVerb({ verb, running }: { verb: FileChange['verb']; running: bool
   );
 }
 
-function DiffHeader({ change, cwd }: { change: FileChange; cwd?: string }) {
-  const label = displayPath(change.path, cwd);
-  return (
-    <div className="flex items-center gap-2 px-3 h-9 bg-bg/40 shrink-0">
-      <span className="text-label text-secondary shrink-0 capitalize">{change.verb}</span>
-      <span title={change.path} className="text-caption text-muted truncate flex-1">
-        {label}
-      </span>
-      <span className="text-caption tabular-nums" style={{ color: ADD_FG }}>
-        +{change.added}
-      </span>
-      <span className="text-caption tabular-nums" style={{ color: DEL_FG }}>
-        −{change.removed}
-      </span>
-    </div>
-  );
-}
-
 export function DiffCard({
   change,
   cwd,
@@ -135,7 +120,7 @@ export function DiffCard({
           type="button"
           aria-expanded={onOpen ? undefined : open}
           onClick={onOpen ?? toggle}
-          className="flex min-w-0 items-center gap-2 text-left"
+          className="touch-target flex min-w-0 items-center gap-2 text-left"
         >
           <ChangeVerb verb={change.verb} running={running} />
           <RowObject title={change.path}>{label}</RowObject>
@@ -145,7 +130,7 @@ export function DiffCard({
           aria-label={`Preview ${label}`}
           aria-expanded={open}
           onClick={toggle}
-          className="flex shrink-0 items-center justify-center"
+          className="touch-target flex shrink-0 items-center justify-center"
         >
           <Caret open={open} />
         </button>
@@ -155,22 +140,6 @@ export function DiffCard({
         </RowEnd>
       </RowLine>
       <RowBody open={open}>{open ? <DiffPreview ops={change.ops} /> : null}</RowBody>
-    </div>
-  );
-}
-
-export function DiffFull({ change, cwd }: { change: FileChange; cwd?: string }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <DiffHeader change={change} cwd={cwd} />
-      <div
-        role="region"
-        aria-label={`Diff for ${displayPath(change.path, cwd)}`}
-        tabIndex={0}
-        className="flex-1 min-h-0 overflow-auto py-1"
-      >
-        <DiffLines ops={change.ops} />
-      </div>
     </div>
   );
 }

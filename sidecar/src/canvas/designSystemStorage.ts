@@ -10,6 +10,7 @@ import { link, lstat, mkdir, open, readdir, rename, rm, unlink } from 'node:fs/p
 import { dirname, join, relative, sep } from 'node:path';
 import { canvasError, storageFailure } from './canvasError.js';
 import { canvasDir } from '../droidexPaths.js';
+import { hasCode, syncDirectory, writeNewFile } from './fileSystem.js';
 import type { KitCaptureItem, DesignSystemRef } from '@droidex/protocol';
 import { canvasIdentifierSchema } from './schema.js';
 
@@ -114,8 +115,6 @@ export async function exists(path: string): Promise<boolean> {
 // Canvas owns everything under its directory, so a link in the way is damage
 // rather than a path to follow, exactly as canvasFiles.ts treats its own tree.
 const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW;
-const CREATE_FLAGS =
-  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
 
 /** A saved file's text, or its first `maxBytes`, with when it was last written. */
 export async function readSavedFile(
@@ -160,7 +159,7 @@ export async function writeVersion(
   try {
     await refuseLinkedPath(path);
     await mkdir(directory, { recursive: true });
-    await writeNew(temporary, content);
+    await writeNewFile(temporary, content);
     beforePublish();
     await link(temporary, path);
     await unlink(temporary);
@@ -177,7 +176,7 @@ export async function setMarker(path: string, present: boolean): Promise<void> {
   if (!present) return removeFile(path);
   try {
     await refuseLinkedPath(path);
-    await writeNew(path, '').catch(ignoreCode('EEXIST'));
+    await writeNewFile(path, '').catch(ignoreCode('EEXIST'));
     await flushAncestors(dirname(path));
   } catch (error) {
     throw storageFailure(SAVE_RECOVERY, error);
@@ -209,23 +208,13 @@ export async function replaceFile(
   try {
     await refuseLinkedPath(path);
     await mkdir(directory, { recursive: true });
-    await writeNew(temporary, content);
+    await writeNewFile(temporary, content);
     beforePublish();
     await rename(temporary, path);
     await flushAncestors(directory);
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);
     throw storageFailure(SAVE_RECOVERY, error);
-  }
-}
-
-async function writeNew(path: string, content: string): Promise<void> {
-  const file = await open(path, CREATE_FLAGS, 0o600);
-  try {
-    await file.writeFile(content, 'utf8');
-    await file.sync();
-  } finally {
-    await file.close();
   }
 }
 
@@ -248,16 +237,6 @@ export async function flushAncestors(leaf: string): Promise<void> {
     chain.push(current);
   }
   for (const path of chain) await syncDirectory(path);
-}
-
-async function syncDirectory(path: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  const directory = await open(path, constants.O_RDONLY);
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
 }
 
 /**
@@ -298,8 +277,4 @@ function ignoreCode(code: string): (error: unknown) => void {
   return (error) => {
     if (!hasCode(error, code)) throw error;
   };
-}
-
-function hasCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { AUTONOMY_LABELS } from '../../lib/autonomy';
 import { toast } from '../../lib/toast';
+import { BypassConfirmDialog } from '../../components/AutonomySelector';
 import { Button } from '../../components/ui/Button';
 import type { TranscriptEvent, AutomationSchedule } from '@droidex/protocol';
 import {
@@ -29,9 +30,11 @@ import {
 } from './proposalCardState';
 import {
   AUTOMATION_AUTONOMY_OPTIONS,
+  CHECKOUT_OPTIONS,
+  REPEAT_OPTIONS,
   changeOnceTimezone,
   formatSchedule,
-  supportedTimeZones,
+  timeZoneOptions,
   validateAutomationDraft,
   workspaceLabel,
 } from './schedule';
@@ -54,6 +57,10 @@ export function AutomationProposalCard({
   const models = useStoreSelector((state) => state.models);
   const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
   const [confirming, setConfirming] = useState(false);
+  const [confirmBypassIntent, setConfirmBypassIntent] = useState<
+    { kind: 'select' } | { kind: 'submit'; proposalId: string } | null
+  >(null);
+  const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
   // Local edits stay on the card until confirm; the server proposal only
   // changes through confirmAutomationProposal, so there is one write path.
   const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
@@ -63,6 +70,7 @@ export function AutomationProposalCard({
     () => findProposalForCall(snapshot.proposals, call, fallback, proposalId),
     [call, fallback, proposalId, snapshot.proposals],
   );
+  const bypassAcknowledged = acknowledgedBypassCallId === call.id;
   const draft = proposal?.draft ?? fallback;
   const workingDraft = overrides ?? draft;
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
@@ -73,11 +81,13 @@ export function AutomationProposalCard({
   const selectedModel = workingDraft?.modelId
     ? models.find((candidate) => candidate.id === workingDraft.modelId)
     : undefined;
-  const strictModelIssue = workingDraft
-    ? validateAutomationModelSelection(models, workingDraft.modelId, workingDraft.reasoningEffort)
-    : 'Preparing the automation details.';
-  const displayModelIssue = workingDraft
-    ? automationModelSelectionIssue(models, workingDraft.modelId, workingDraft.reasoningEffort)
+  // A message into an existing session runs on that session's own model.
+  const modelDraft = workingDraft?.target.kind === 'existing-session' ? null : workingDraft;
+  const strictModelIssue = modelDraft
+    ? validateAutomationModelSelection(models, modelDraft.modelId, modelDraft.reasoningEffort)
+    : null;
+  const displayModelIssue = modelDraft
+    ? automationModelSelectionIssue(models, modelDraft.modelId, modelDraft.reasoningEffort)
     : null;
   const toolError = result?.isError ? compactError(result.text) : null;
   const state = proposalState({ running, proposal, toolError, modelIssue: strictModelIssue });
@@ -87,18 +97,6 @@ export function AutomationProposalCard({
   const scheduledAutomationId =
     state.kind === 'scheduled' ? (proposal?.automationId ?? null) : null;
   const validation = workingDraft ? validateAutomationDraft(workingDraft, models) : null;
-  const timeZones = useMemo(
-    () =>
-      supportedTimeZones().map((timezone) => ({
-        value: timezone,
-        label: timezone
-          .split('/')
-          .map((part) => part.replaceAll('_', ' '))
-          .join(' / '),
-        keywords: timezone,
-      })),
-    [],
-  );
 
   useEffect(() => {
     if (proposal || toolError) return;
@@ -136,8 +134,9 @@ export function AutomationProposalCard({
     updateDraft({ timezone, schedule: result.schedule });
   };
 
-  const confirm = async () => {
+  const runConfirm = async (expectedProposalId?: string) => {
     if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
+    if (expectedProposalId && proposal.id !== expectedProposalId) return;
     setConfirming(true);
     try {
       await confirmAutomationProposal(proposal.id, overrides ?? undefined);
@@ -148,6 +147,15 @@ export function AutomationProposalCard({
     } finally {
       setConfirming(false);
     }
+  };
+
+  const confirm = async () => {
+    if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
+    if (workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
+      setConfirmBypassIntent({ kind: 'submit', proposalId: proposal.id });
+      return;
+    }
+    await runConfirm();
   };
 
   const confirmDisabled =
@@ -210,7 +218,18 @@ export function AutomationProposalCard({
                   : (workingDraft.modelId ?? 'No model')
               }
             />
-            <ViewRow label="Autonomy" value={AUTONOMY_LABELS[workingDraft.autonomy]} />
+            <ViewRow
+              label="Autonomy"
+              value={
+                <span
+                  className={
+                    workingDraft.autonomy === 'bypass' ? 'font-medium text-danger' : undefined
+                  }
+                >
+                  {AUTONOMY_LABELS[workingDraft.autonomy]}
+                </span>
+              }
+            />
             <ViewRow
               label="Workspace"
               value={
@@ -234,14 +253,7 @@ export function AutomationProposalCard({
                   setInvalidInput(null);
                   updateSchedule(scheduleForKind(value, workingDraft.schedule));
                 }}
-                options={[
-                  { value: 'once', label: 'Once' },
-                  { value: 'hourly', label: 'Hourly' },
-                  { value: 'daily', label: 'Daily' },
-                  { value: 'weekdays', label: 'Weekdays' },
-                  { value: 'weekly', label: 'Weekly' },
-                  { value: 'cron', label: 'Custom schedule' },
-                ]}
+                options={REPEAT_OPTIONS}
               />
             </EditorRow>
             <ScheduleControls
@@ -257,7 +269,7 @@ export function AutomationProposalCard({
                 ariaLabel="Automation timezone"
                 searchable
                 width={340}
-                options={timeZones}
+                options={timeZoneOptions()}
                 onChange={updateTimezone}
               />
             </EditorRow>
@@ -279,10 +291,33 @@ export function AutomationProposalCard({
                 value={workingDraft.autonomy}
                 ariaLabel="Automation autonomy"
                 onChange={(value) => {
+                  if (value === 'bypass' && workingDraft.autonomy !== 'bypass') {
+                    setConfirmBypassIntent({ kind: 'select' });
+                    return;
+                  }
+                  if (value !== 'bypass') setAcknowledgedBypassCallId(null);
                   updateDraft({ autonomy: value });
                 }}
                 options={AUTOMATION_AUTONOMY_OPTIONS}
               />
+              {confirmBypassIntent !== null && (
+                <BypassConfirmDialog
+                  scope="automation"
+                  onCancel={() => {
+                    setConfirmBypassIntent(null);
+                  }}
+                  onConfirm={() => {
+                    const intent = confirmBypassIntent;
+                    setConfirmBypassIntent(null);
+                    setAcknowledgedBypassCallId(call.id);
+                    if (intent.kind === 'submit') {
+                      void runConfirm(intent.proposalId);
+                    } else {
+                      updateDraft({ autonomy: 'bypass' });
+                    }
+                  }}
+                />
+              )}
             </EditorRow>
             <EditorRow label="Workspace">
               <SelectMenu
@@ -314,18 +349,7 @@ export function AutomationProposalCard({
                 onChange={(value) => {
                   updateDraft({ executionMode: value === 'worktree' ? 'worktree' : 'local' });
                 }}
-                options={[
-                  {
-                    value: 'local',
-                    label: 'Current workspace',
-                    detail: 'Runs in the selected checkout',
-                  },
-                  {
-                    value: 'worktree',
-                    label: 'Isolated worktree',
-                    detail: 'Creates a clean detached checkout for the run',
-                  },
-                ]}
+                options={CHECKOUT_OPTIONS}
               />
             </EditorRow>
           </div>

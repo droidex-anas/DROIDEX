@@ -1,0 +1,227 @@
+/* Miniature product screens for announcements and first-run setup. A device
+   keeps its own corners and metals, which the interface's tokens do not cover,
+   and looks the same in both themes. */
+.scene-window {
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.7),
+    0 10px 24px -8px rgb(0 0 0 / 0.4),
+    0 36px 80px -12px rgb(0 0 0 / 0.65);
+}
+/* The light a Mac window catches along its edge, over whatever it holds. */
+.scene-window::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.14);
+  content: '';
+  pointer-events: none;
+}
+/* Where the real ones are (electron/mainWindow.cjs). */
+.scene-lights {
+  position: absolute;
+  top: 15px;
+  left: 16px;
+  display: flex;
+  height: 14px;
+  align-items: center;
+  gap: 9px;
+}
+.scene-light {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.2);
+}
+.scene-light-close {
+  background: #ff5f57;
+}
+.scene-light-minimize {
+  background: #febc2e;
+}
+.scene-light-zoom {
+  background: #28c840;
+}
+.scene-title {
+  height: 44px;
+}
+.scene-menu-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  height: 30px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  color: var(--brand-paper);
+}
+
+.scene-phone {
+  position: relative;
+  width: calc(434 * var(--pt));
+  height: calc(906 * var(--pt));
+  padding: calc(16 * var(--pt));
+  border-radius: calc(78 * var(--pt));
+  box-shadow:
+    0 8px 20px -6px rgb(0 0 0 / 0.4),
+    0 28px 56px -12px rgb(0 0 0 / 0.55);
+}
+/* The metal band, lit from both sides, then the black glass. */
+.scene-phone-body {
+  --metal: color-mix(in oklab, var(--brand-orange) 72%, #a8705a);
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    96deg,
+    color-mix(in oklab, var(--metal) 60%, #fff),
+    var(--metal) 3%,
+    color-mix(in oklab, var(--metal) 62%, #000) 12%,
+    color-mix(in oklab, var(--metal) 82%, #000) 50%,
+    color-mix(in oklab, var(--metal) 55%, #000) 90%,
+    var(--metal) 98%,
+    color-mix(in oklab, var(--metal) 70%, #fff)
+  );
+}
+.scene-phone-body::after {
+  position: absolute;
+  inset: calc(5 * var(--pt));
+  border-radius: calc(73 * var(--pt));
+  background: #000;
+  box-shadow: 0 0 0 calc(1 * var(--pt)) rgb(0 0 0 / 0.5);
+  content: '';
+}
+.scene-phone-button {
+  position: absolute;
+  width: calc(6 * var(--pt));
+  border-radius: calc(2 * var(--pt));
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--brand-orange) 40%, #000),
+    color-mix(in oklab, var(--brand-orange) 70%, #a8705a) 12% 88%,
+    color-mix(in oklab, var(--brand-orange) 40%, #000)
+  );
+}
+.scene-phone-action {
+  top: calc(172 * var(--pt));
+  left: calc(-3 * var(--pt));
+  height: calc(34 * var(--pt));
+}
+.scene-phone-volume-up {
+  top: calc(236 * var(--pt));
+  left: calc(-3 * var(--pt));
+  height: calc(64 * var(--pt));
+}
+.scene-phone-volume-down {
+  top: calc(316 * var(--pt));
+  left: calc(-3 * var(--pt));
+  height: calc(64 * var(--pt));
+}
+.scene-phone-side {
+  top: calc(262 * var(--pt));
+  right: calc(-3 * var(--pt));
+  height: calc(104 * var(--pt));
+}
+.scene-phone-screen {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: calc(62 * var(--pt));
+  background: var(--bg);
+  isolation: isolate;
+}
+.scene-island {
+  position: absolute;
+  top: calc(14 * var(--pt));
+  left: 50%;
+  width: calc(125 * var(--pt));
+  height: calc(37 * var(--pt));
+  border-radius: 9999px;
+  background: #000;
+  transform: translateX(-50%);
+}
+/* White on a dark screen, black on a light one, as iOS picks it. */
+.scene-status,
+.scene-home {
+  color: #fff;
+  mix-blend-mode: difference;
+}
+.scene-status {
+  position: absolute;
+  inset: calc(14 * var(--pt)) calc(34 * var(--pt)) auto calc(52 * var(--pt));
+  display: flex;
+  height: calc(37 * var(--pt));
+  align-items: center;
+  justify-content: space-between;
+  font-size: calc(17 * var(--pt));
+  font-weight: 600;
+  line-height: 1;
+}
+.scene-status-icons {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--pt));
+}
+.scene-status-icons > svg {
+  width: auto;
+  height: calc(12.5 * var(--pt));
+}
+.scene-home {
+  position: absolute;
+  bottom: calc(8 * var(--pt));
+  left: 50%;
+  width: calc(139 * var(--pt));
+  height: calc(5 * var(--pt));
+  border-radius: 9999px;
+  background: currentcolor;
+  transform: translateX(-50%);
+}
+.scene-keyboard {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: calc(47 * var(--pt));
+  gap: calc(7 * var(--pt)) calc(6 * var(--pt));
+  padding: calc(10 * var(--pt)) calc(8 * var(--pt)) calc(62 * var(--pt));
+  border-radius: calc(26 * var(--pt)) calc(26 * var(--pt)) 0 0;
+  background: color-mix(in oklab, var(--text) 10%, var(--bg));
+}
+.scene-key {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: calc(9 * var(--pt));
+  background: color-mix(in oklab, var(--text) 18%, var(--bg));
+  color: var(--text);
+  font-size: calc(25 * var(--pt));
+  line-height: 1.1;
+}
+.scene-key > small {
+  position: relative;
+  min-height: calc(11 * var(--pt));
+  font-size: calc(10 * var(--pt));
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+}
+.scene-key-press {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklab, var(--text) 34%, transparent);
+}
+.scene-key-plain {
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+.scene-key-plain > svg {
+  width: calc(26 * var(--pt));
+  height: calc(26 * var(--pt));
+}

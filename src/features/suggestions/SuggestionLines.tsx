@@ -18,7 +18,7 @@ const FOLDER_PROMPTS = [
 ];
 const OPEN_PROMPTS = [
   'Plan a new app with me',
-  'Research a question and sum up what you find',
+  'Research a question for me',
   'Write a small script for a job I repeat',
 ];
 
@@ -78,18 +78,22 @@ function LineText({ children }: { children: string }) {
 const SHOWN_IN_USE =
   'opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100';
 
+/** One suggested task, and the way to hide it. */
 function TaskLine({
   cwd,
   task,
   onPick,
 }: {
   cwd: string;
+  /** Another object under the same key is the task suggested anew. */
   task: SuggestedTask;
   onPick: (event: MouseEvent) => void;
 }) {
+  const why = whyOpen(task);
+  const stuck = isStuck(task);
   // A hidden line keeps its place, so the next one never slides under the pointer.
   // It holds for this list only: one that brings the task back shows it again.
-  const [hidden, setHidden] = useState<SuggestedTask | null>(null);
+  const [hidden, setHidden] = useState<typeof task | null>(null);
   // Hiding and undoing each take their own button away. The keyboard goes on from
   // the next, and on a touch screen, where no pointer rests on the list, its
   // focus is what keeps the lines still.
@@ -127,18 +131,18 @@ function TaskLine({
   return (
     <li className="group relative animate-fade-in">
       <Row
-        icon={<SuggestionMark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
+        icon={<SuggestionMark tone={stuck ? 'bg-warning' : 'bg-link'} />}
         autoFocus={takesFocus}
         // A narrow list has no room for the reason beside the title.
-        title={`${task.title}. ${whyOpen(task)}`}
+        title={`${task.title}. ${why}`}
         label={<LineText>{task.title}</LineText>}
         // The title keeps its room before the note does.
         labelClassName="grow-0 basis-auto"
         trailing={
           <span
-            className={`min-w-0 flex-1 truncate text-right text-caption ${isStuck(task) ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
+            className={`min-w-0 flex-1 truncate text-right text-caption ${stuck ? 'text-warning' : 'text-muted'} [@container(max-width:36rem)]:hidden ${SHOWN_IN_USE}`}
           >
-            {whyOpen(task)}
+            {why}
           </span>
         }
         // The cross at the end stands clear of both.

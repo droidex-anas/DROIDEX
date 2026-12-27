@@ -32,11 +32,7 @@ const STEPS: Record<string, Verbs> = {
   browser_drag: ['Dragged', 'Dragging', 'drag'],
   browser_hover: ['Hovered', 'Hovering', 'hover'],
   browser_fill: ['Filled in a field', 'Filling in a field', 'fill in a field'],
-  browser_fill_login: [
-    'Filled in the saved login',
-    'Filling in the saved login',
-    'fill in the saved login',
-  ],
+  browser_fill_login: ['Handled the sign-in', 'Handling the sign-in', 'handle the sign-in'],
   browser_type: ['Typed', 'Typing', 'type'],
   browser_scroll: ['Scrolled', 'Scrolling', 'scroll'],
   browser_wait: ['Waited', 'Waiting', 'finish waiting'],

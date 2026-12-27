@@ -93,14 +93,14 @@ test('default leases are shared by processes with different temporary directorie
   }
 });
 
-test('a surviving IPv4 or IPv6 listener prevents reuse of a dead owner’s range', async (t) => {
+test('a surviving listener on any address prevents reuse of a dead owner’s range', async (t) => {
   const dir = await leaseDirectory(t);
   const owner = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
   const pid = owner.pid;
   assert.ok(pid);
   await once(owner, 'exit');
   const ranges = new PortRanges(dir);
-  for (const host of ['127.0.0.1', '::1']) {
+  for (const host of ['127.0.0.1', '::1', '0.0.0.0', '::']) {
     const server = createServer();
     try {
       server.listen({ host, port: 0 });

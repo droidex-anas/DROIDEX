@@ -108,7 +108,7 @@ export function toSteps({ timeline, children }: BotActivityDetail, snapshot: Bot
   const botMark = <BotAvatar look={lookOf(snapshot)} mood="idle" size={20} badge={false} />;
   const steps: Step[] = [];
   for (const event of timeline) {
-    const { at, kind, text, chat } = event;
+    const { at, kind, text, chat, command } = event;
     const child = children.find((one) => one.chat === chat);
     const agent = child ? accountName(snapshot.customize, child.login) : 'An agent';
     const agentMark = child && <HarnessMark provider={child.login.provider} />;
@@ -118,6 +118,14 @@ export function toSteps({ timeline, children }: BotActivityDetail, snapshot: Bot
         break;
       case 'report':
         steps.push({ ...event, title: `${agent} reported`, mark: agentMark, words: text });
+        break;
+      case 'decision':
+        steps.push({
+          ...event,
+          title: text.replace(/\.$/, ''),
+          mark: command && agentMark,
+          ...(command !== undefined && { words: command }),
+        });
         break;
       case 'question':
         steps.push({ ...event, title: `${agent} asked`, mark: agentMark, words: text });
@@ -145,8 +153,35 @@ export function toSteps({ timeline, children }: BotActivityDetail, snapshot: Bot
 }
 
 function StepRow({ step, last }: { step: Step; last: boolean }) {
-  const { at, title, mark, words } = step;
+  const { at, title, mark, words, command } = step;
   const day = dayName(at);
+  return (
+    <StepItem mark={mark} last={last}>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-baseline gap-3">
+          <span className="min-w-0 flex-1 text-pretty break-words text-body-strong text-primary">
+            {title}
+          </span>
+          <time className="shrink-0 text-caption tabular-nums text-muted">
+            {day === 'Today' ? formatTime(at) : `${day} ${formatTime(at)}`}
+          </time>
+        </p>
+        {words && <Words text={words} code={command !== undefined} className="mt-0.5" />}
+      </div>
+    </StepItem>
+  );
+}
+
+/** One of several steps, joined to the next by a line. */
+export function StepItem({
+  mark,
+  last,
+  children,
+}: {
+  mark: ReactNode;
+  last: boolean;
+  children: ReactNode;
+}) {
   return (
     <li className={cn('relative flex gap-3', !last && 'pb-4')}>
       {!last && (
@@ -156,15 +191,7 @@ function StepRow({ step, last }: { step: Step; last: boolean }) {
         />
       )}
       <StepMark>{mark}</StepMark>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-baseline gap-3">
-          <span className="min-w-0 flex-1 text-pretty text-body-strong text-primary">{title}</span>
-          <time className="shrink-0 text-caption tabular-nums text-muted">
-            {day === 'Today' ? formatTime(at) : `${day} ${formatTime(at)}`}
-          </time>
-        </p>
-        {words && <Words text={words} className="mt-0.5" />}
-      </div>
+      {children}
     </li>
   );
 }
@@ -182,7 +209,16 @@ export function StepMark({ children }: { children: ReactNode }) {
 }
 
 /** Two lines of what was said, and the rest when you ask for it. */
-export function Words({ text, className }: { text: string; className?: string }) {
+export function Words({
+  text,
+  code = false,
+  className,
+}: {
+  text: string;
+  /** A command, set as one. */
+  code?: boolean;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const words = useRef<HTMLParagraphElement>(null);
@@ -215,10 +251,11 @@ export function Words({ text, className }: { text: string; className?: string })
       <p
         ref={words}
         className={cn(
-          'relative text-pretty break-words text-body text-secondary',
+          'relative break-words text-secondary',
+          code ? 'font-mono text-code' : 'text-pretty text-body',
           cut && 'pointer-events-none',
           cut && !open && 'bot-words-cut',
-          open ? 'whitespace-pre-line pb-5' : 'line-clamp-2',
+          open ? cn('pb-5', code ? 'whitespace-pre-wrap' : 'whitespace-pre-line') : 'line-clamp-2',
         )}
       >
         {text}

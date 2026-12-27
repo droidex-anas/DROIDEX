@@ -9,32 +9,52 @@ account, VPN or inbound laptop port is required.
 
 1. Open **Settings → Remote** (or the Remote card in the sidebar) and choose
    **Get started**.
-2. **Claim your username**: enter your name and a public username. The official
-   client and relay are already configured. To run your own, open **Self-host
-   Remote** and enter your HTTPS client and WSS relay origins.
+2. **Claim your username**: enter your name and a public username. The laptop
+   registers the username with the relay before saving it, so a name another
+   laptop owns is refused here. The official client and relay are already
+   configured. To run your own, open **Self-host Remote** and enter your HTTPS
+   client and WSS relay origins.
 3. **Link an authenticator**: scan the QR with an authenticator app and enter
-   its current code. The laptop claims the username before showing the QR.
+   its current code.
 4. When Remote is live, scan the pairing code with your other device, or open
    the pairing link there. Enter a fresh authenticator code in the browser,
-   then choose **Approve** in the card at the bottom right of the laptop window.
+   then **Allow** it in the dialog on the laptop, or in the same dialog on a
+   phone or browser you paired earlier. It also waits under **Settings → Remote
+   → Devices** with **Review**.
 
 The pairing link's fragment pins the laptop identity. A username alone shows a
 locked screen and asks for the laptop's pairing link. QR generation happens
 locally; neither the authenticator secret nor the identity pin goes to a QR
 service. The authenticator secret is held by the laptop and your authenticator.
 
-Choose how long the laptop trusts a new device: 1 day, 7 days, 30 days, or
-**Ask every time** (the current connection only). Existing devices keep the
-expiry approved for them. A browser approved with **Ask every time** is listed
-under **Trusted devices** while it stays connected, with **Disconnect**. If the
+Choose how long the laptop trusts a device: 1 day, 7 days, 30 days, or
+**Ask every time**. The time counts from the last visit, so a device you keep
+using never asks for a code again, and one left unused for that long is
+forgotten. A browser approved with **Ask every time** may drop and return within
+five minutes; after that it needs a new code. It is listed under **Trusted
+devices** until then, with **Disconnect**. If the
 laptop declines a browser, the browser says so and can ask again. If you revoke
 or disconnect a browser, the laptop stops answering it at once; the browser
 shows that it was removed and does not reconnect until it is unlocked and
 approved again. When the laptop goes offline, paired browsers say so at once
-and reconnect by themselves. Errors that a reconnect cannot fix, such as a
+and reconnect by themselves. A phone that comes back from the background checks
+its connection at once and opens a new one if the old one died; the app stays on
+screen meanwhile. A code typed or a request waiting for approval survives such a
+drop for ten minutes, so locking the phone to fetch the code costs nothing. Errors that a reconnect cannot fix, such as a
 changed laptop identity, stay on screen until you choose **Try again**.
 Signing keys are non-extractable and stored in the browser's IndexedDB. If the
 browser clears its storage, scan the pairing link and approve it again.
+
+### Approve from a trusted device
+
+When a new browser asks to pair, the same dialog also opens on every browser
+the laptop remembers. Only a remembered device (1, 7 or 30 days) can allow or
+deny; a browser approved with **Ask every time** never sees it, and the laptop
+refuses its decision. A waiting browser can never approve itself: until it is approved, the
+laptop accepts nothing from it but its code. Trust is transitive: a device you
+approve from your phone with a remembered trust duration can approve others in
+turn, so keep trust durations short if you lend a device out, and revoke from
+the laptop.
 
 ## Use DROIDEX in a browser
 
@@ -46,11 +66,19 @@ laptop's folders instead of opening a file dialog. Projects you add and chats
 you rename, pin or archive appear on the laptop and in every other paired
 browser right away.
 
-The web client updates as soon as it is deployed, while laptops update later.
+The web client deploys with each release (see [releasing](releasing.md)), while
+laptops update later.
 When the browser and the laptop speak different Remote protocol versions, the
 browser asks you to update DROIDEX on the laptop, or to reload the page, instead
 of connecting. Desktop features the laptop does not know yet fail with the same
 advice.
+
+A protocol version bump (REMOTE_PROTOCOL_VERSION in
+`packages/remote/src/application.ts`) therefore ships in a fixed order, which the
+release pipeline keeps: the relay when its change is merged, the laptop app, then
+the web client once that release is published. Deploying the client first would
+show every paired browser the "update DROIDEX on your laptop" diagnostic before
+that update exists.
 
 A trusted browser has the same control as the laptop window, so approve only
 browsers you own and keep trust durations short on shared machines. A few
@@ -58,10 +86,22 @@ features drive the laptop's own screen and stay there: built-in browser panes,
 Design and its live previews, native file dialogs, app updates and relaunch,
 and Remote pairing settings.
 
-On iPhone, add the web client to the home screen, pair a trusted device, then
-choose **Enable approval notifications**. Web Push carries a generic notice;
-the app reconnects to the laptop before displaying any details. Push services
-belong to the browser platform and do not execute agents or store app history.
+## Home Screen and notifications
+
+In a paired browser, **Settings → Remote** offers **Install on Home Screen**
+where the browser supports it (Chrome and Android). On iPhone and iPad, use
+Safari's Share → Add to Home Screen. A Home Screen app on iOS keeps its own
+storage, so it pairs once on its own: choose **Copy pairing link** in Safari
+(on the laptop, the same link sits at the top of **Settings → Remote**),
+open the app, paste the link, enter an authenticator code and approve it from
+the laptop or from Safari.
+
+Once a remembered device turns on **Notifications**, the laptop pings it
+whenever it would show a notification itself. Web Push carries only a generic
+notice; the app reconnects to the laptop before displaying any details. When
+the notification was about a chat, opening DROIDEX within ten minutes takes
+you to that chat. Push services belong to the browser platform and do not
+execute agents or store app history.
 
 The laptop must remain on, awake and running DROIDEX with its window open, since
 the browser starts from the window's projects and settings. **Keep laptop awake**
@@ -76,15 +116,23 @@ that owns the username. There is no account recovery for a lost laptop key.
 
 ## Profile
 
-**Settings → Profile** shows normalized local token totals, an interactive
-daily/weekly/cumulative activity chart, streaks, cost coverage, and harness/model
-rankings. A sidecar worker incrementally reads supported harness histories into
+The **Profile** page, opened from the sidebar's footer, shows normalized local token
+totals, an interactive daily/weekly/cumulative activity chart, streaks, cost coverage,
+and harness/model rankings. A nickname is optional and stays on the laptop until you
+share the page or pair a device. A sidecar worker incrementally reads supported harness histories into
 the append-only `usage.sqlite` ledger, including activity created outside the
 DROIDEX window. Unknown categories stay unknown instead of becoming zero. Cost
 is shown only when reported or calculable and is labeled as an API-equivalent
 estimate for subscription usage. Initial indexing is nonblocking and reports
 its state per source; sharing stays unavailable until every source completes.
 See [Local usage ledger](usage.md).
+
+**Edit** also sets a profile photo: pick a picture, fit it in the circle, and
+DROIDEX stores a 256px square (WebP, or JPEG where WebP is unavailable) on the
+laptop and shows it on paired devices. The photo never appears on the public
+page; only a card you save as an image includes it. A paired browser has the same
+Profile page and can change the nickname and photo, but the username and
+publishing stay on the laptop.
 
 **Share → Copy link** publishes an opt-in aggregate snapshot at
 `https://droidex.vercel.app/public/yourname`.
@@ -98,9 +146,10 @@ contains no prompts, workspace paths,
 source paths, raw session identifiers, costs, device data or private keys.
 The laptop signs it with the registered username key. The relay stores the
 signed public aggregate so the link works while the laptop is offline, and the
-web client verifies the signature before rendering it. Publishing, updating
-and revoking are explicit owner-signed actions tied to the exact current
-snapshot. Revocation stops future views but cannot erase copies or screenshots.
+web client verifies the signature before rendering it. Publishing and revoking
+are explicit owner-signed actions tied to the exact current snapshot. While the
+profile is published, the laptop keeps it current, republishing at most every
+10 minutes while DROIDEX runs. Revocation stops future views but cannot erase copies or screenshots.
 Because the short URL carries no key pin, public-profile authenticity trusts the
 relay's username-to-owner-key registry. A compromised relay could substitute a
 different public profile, but it still cannot reach the laptop or decrypt Remote
@@ -114,10 +163,10 @@ dynamic image or metadata endpoint.
 ## Operate or self-host
 
 Deploy the [relay](../relay/README.md) and [static client](../remote-web/README.md)
-under origins you control. Set the relay's `WEB_ORIGIN` to the exact client
-origin and the client's `VITE_REMOTE_RELAY_URL` to the relay's WSS origin.
+under origins you control. Set the relay's `WEB_ORIGIN` to the client's exact
+origin (several are separated by commas) and the client's `VITE_REMOTE_RELAY_URL` to the relay's WSS origin.
 Set `DROIDEX_REMOTE_RELAY_URL` and `DROIDEX_REMOTE_CLIENT_URL` for development;
-the same addresses can be saved in the desktop onboarding flow.
+the same addresses can be saved in Settings → Remote.
 
 The official site keeps marketing and Remote in separate Vercel projects. Ordered
 project routes on `droidex.vercel.app` proxy valid `/<username>` and
@@ -137,8 +186,8 @@ the browser view. Self-hosting gives you control of both deployments.
 The relay retains the public handle owner key, short-lived challenges, bounded
 socket routing metadata and an opt-in signed public aggregate. It persists no
 private messages, ciphertext or offline queue. Forwarding performs no durable
-writes. Frames are capped at 64 KiB, receipt windows at 16 frames/256 KiB,
-connection attempts at 20 per IP/minute and public profile reads at 120 per
+writes. Frames are capped at 64 KiB, browsers at 240 frames/1 MiB per second once
+approved and 20 frames/64 KiB before that, connection attempts at 20 per IP/minute and public profile reads at 120 per
 IP/minute at each edge. Sockets that are neither the laptop nor an authorized
 browser share a pool of 16 at the relay and on the laptop; a new one evicts the
 oldest, so a flood can slow pairing but cannot lock out the laptop or its

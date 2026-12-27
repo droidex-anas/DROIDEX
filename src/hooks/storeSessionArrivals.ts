@@ -4,7 +4,6 @@ import { markDesignChat } from '../lib/chatMetadata';
 import { isSideChat, settleSideChatStart } from '../lib/sideChats';
 import { appendTranscriptEvent, withUpdatedTranscript } from '../lib/transcriptStoreMemory';
 import { estimateTranscriptCost } from '../lib/transcriptWindow';
-import { invalidateSelectedChildOpening } from './storeChildSession';
 import { withoutKey } from '../lib/records';
 import { rekeyComposerDraft } from '../features/composer-drafts/composerDrafts';
 import type { Action, AppState, CanvasChatRequest } from './useStore';
@@ -84,7 +83,6 @@ function createdSessionFocus(
   state: AppState,
   appSessionId: string,
   shouldActivate: boolean,
-  targetIsActive: boolean,
 ): Pick<
   AppState,
   | 'activeAppSessionId'
@@ -92,7 +90,6 @@ function createdSessionFocus(
   | 'draftAutonomy'
   | 'draftFastMode'
   | 'draftContextWindowTokens'
-  | 'selectedChild'
   | 'reviewFocusPath'
   | 'reviewFocusChange'
 > {
@@ -102,7 +99,6 @@ function createdSessionFocus(
     draftAutonomy: shouldActivate ? null : state.draftAutonomy,
     draftFastMode: shouldActivate ? false : state.draftFastMode,
     draftContextWindowTokens: shouldActivate ? null : state.draftContextWindowTokens,
-    selectedChild: shouldActivate || targetIsActive ? null : state.selectedChild,
     // A pending review-focus request belongs to the session that issued
     // it; a different session becoming active must not inherit it.
     reviewFocusPath:
@@ -151,11 +147,7 @@ export function reduceSessionCreated(
     : null;
   const shouldActivate = placed?.focus === true;
   const tabStrip = placed?.tabStrip ?? state.tabStrip;
-  const targetIsActive = state.activeAppSessionId === action.session.appSessionId;
-  const childReset =
-    shouldActivate || targetIsActive ? invalidateSelectedChildOpening(state) : state;
-  const childAccess = withoutKey(childReset.childAccess, action.session.appSessionId);
-  const childRuntime = withoutKey(childReset.childRuntime, action.session.appSessionId);
+  const childRuntime = withoutKey(state.childRuntime, action.session.appSessionId);
   const order = state.sessionOrder.includes(action.session.appSessionId)
     ? state.sessionOrder
     : [action.session.appSessionId, ...state.sessionOrder];
@@ -167,12 +159,11 @@ export function reduceSessionCreated(
   const composerSeeds = createdComposerSeeds(state, draftTileId, action.session.appSessionId);
 
   const next: AppState = {
-    ...childReset,
+    ...state,
     sessions,
     sessionOrder: order,
     tabStrip,
-    ...createdSessionFocus(state, action.session.appSessionId, shouldActivate, targetIsActive),
-    childAccess,
+    ...createdSessionFocus(state, action.session.appSessionId, shouldActivate),
     childRuntime,
     pendingCompose,
     composerSeeds,

@@ -14,14 +14,6 @@ function expandHome(value) {
   return str;
 }
 
-async function isDirectory(dir) {
-  try {
-    return (await fsp.stat(dir)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 async function probeDirectory(dir) {
   try {
     return { directory: (await fsp.stat(dir)).isDirectory(), lookupError: null };
@@ -241,7 +233,7 @@ function parseBranchLine(value) {
 // when `dir` is not a directory inside a repository.
 async function repoStatus(dir) {
   const root = expandHome(dir);
-  if (!root || !(await isDirectory(root))) return null;
+  if (!root || !(await probeDirectory(root)).directory) return null;
   try {
     const [repoRoot, status] = await Promise.all([
       run(root, ['rev-parse', '--show-toplevel']),
@@ -257,7 +249,7 @@ async function repoStatus(dir) {
 async function projectRoot(dir) {
   const root = expandHome(dir);
   if (!root) throw new Error('No project folder selected.');
-  if (!(await isDirectory(root))) throw new Error('Project path is not a directory.');
+  if (!(await probeDirectory(root)).directory) throw new Error('Project path is not a directory.');
   return (await tryRun(root, ['rev-parse', '--show-toplevel'])) || root;
 }
 

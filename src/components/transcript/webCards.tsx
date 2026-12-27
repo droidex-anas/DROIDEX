@@ -40,7 +40,7 @@ function LazyWebBody({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function fetchSizeBadge(chars: number, truncatedChars: number | null): string | null {
+function fetchSizeBadge(chars: number, truncatedChars: number | null): string | null {
   // The sentinel counts the omitted characters, so include them: the badge
   // reflects the full fetched page size, not just the kept prefix.
   if (truncatedChars != null) return `${formatCharCount(chars + truncatedChars)}+`;
@@ -49,21 +49,12 @@ export function fetchSizeBadge(chars: number, truncatedChars: number | null): st
 }
 
 /* ── In-flight web tool row: shimmer label while the call has no result yet ── */
-function WebToolRunningRow({ label, detail }: { label: string; detail?: string }) {
+function WebToolRunningRow({ label, detail }: { label: string; detail: string }) {
   return (
     <RowLine>
       <RowVerb live>{label}</RowVerb>
       {detail ? <RowObject>{detail}</RowObject> : null}
     </RowLine>
-  );
-}
-
-function WebSearchRunningRow({ isX, query }: { isX: boolean; query: string }) {
-  return (
-    <WebToolRunningRow
-      label={isX ? 'Searching X…' : 'Searching web…'}
-      detail={query.length > 0 ? query : undefined}
-    />
   );
 }
 
@@ -76,13 +67,10 @@ export function WebSearchCard({
   error = false,
   interrupted = false,
   running = false,
-  images = [],
   forceOpen = false,
 }: {
   event: TranscriptEvent;
   output?: string;
-  /** The pictures the tool answered with, as saved files, shown in its body. */
-  images?: string[];
   error?: boolean;
   interrupted?: boolean;
   running?: boolean;
@@ -97,7 +85,8 @@ export function WebSearchCard({
   const isX = toolArgStringArray(event.toolArgs, 'includeDomains').some((d) =>
     /(^|\.)(x|twitter)\.com$/i.test(d),
   );
-  if (running) return <WebSearchRunningRow isX={isX} query={query} />;
+  if (running)
+    return <WebToolRunningRow label={isX ? 'Searching X…' : 'Searching web…'} detail={query} />;
   const trailing = fetchTrailing(error, interrupted, total > 0 ? String(total) : null);
   const searched = isX ? 'Searched X' : 'Searched web';
   const failed = isX ? "Couldn't search X" : "Couldn't search the web";
@@ -119,7 +108,7 @@ export function WebSearchCard({
       <RowBody open={expanded} scroll>
         {expanded && (
           <LazyWebBody>
-            <WebSearchBody results={results} raw={raw} images={images} error={error} />
+            <WebSearchBody results={results} raw={raw} error={error} />
           </LazyWebBody>
         )}
       </RowBody>
@@ -152,13 +141,10 @@ export function WebFetchCard({
   error = false,
   interrupted = false,
   running = false,
-  images = [],
   forceOpen = false,
 }: {
   event: TranscriptEvent;
   output?: string;
-  /** The pictures the tool answered with, as saved files, shown in its body. */
-  images?: string[];
   error?: boolean;
   interrupted?: boolean;
   running?: boolean;
@@ -183,8 +169,7 @@ export function WebFetchCard({
   const badge = fetchSizeBadge(page.chars, page.truncatedChars);
   const trailing = fetchTrailing(error, interrupted, badge);
 
-  if (running)
-    return <WebToolRunningRow label="Fetching…" detail={url.length > 0 ? url : undefined} />;
+  if (running) return <WebToolRunningRow label="Fetching…" detail={url} />;
 
   return (
     <div>
@@ -208,7 +193,6 @@ export function WebFetchCard({
               body={error ? stripAnsi(output ?? '').trim() : page.body}
               url={url}
               title={displayTitle}
-              images={images}
             />
           </LazyWebBody>
         )}

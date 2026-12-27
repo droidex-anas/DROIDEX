@@ -1,4 +1,4 @@
-const { app, clipboard, dialog, nativeImage, session, shell } = require('electron');
+const { app, clipboard, ClipboardItem, dialog, nativeImage, session, shell } = require('electron');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const files = require('./files.cjs');
@@ -12,6 +12,7 @@ const { expandHome } = require('./gitRepository.cjs');
 const { listFiles, readFile } = require('./workspaceFiles.cjs');
 const { isRemoteSender } = require('./remoteDesktop.cjs');
 const { getMainWindow } = require('./mainWindow.cjs');
+const { showOpenDialog } = require('./openDialog.cjs');
 
 const attachmentOwners = new WeakMap();
 let nextAttachmentOwnerGeneration = 0;
@@ -29,10 +30,14 @@ function attachmentOwnerState(sender) {
 }
 
 function attachmentOwnerKey(sender) {
+  // A phone keeps its draft while its connection comes and goes, so its files
+  // belong to no single connection.
+  if (isRemoteSender(sender)) return 'remote';
   return attachmentOwnerState(sender)?.key ?? 'unknown';
 }
 
 function watchAttachmentOwner(sender, attachmentsDir) {
+  if (isRemoteSender(sender)) return;
   const state = attachmentOwnerState(sender);
   if (!state || typeof sender.once !== 'function' || state.watching) return;
   state.watching = true;
@@ -45,7 +50,7 @@ function watchAttachmentOwner(sender, attachmentsDir) {
 
 function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   desktopIpc.handle('pick-directory', async () => {
-    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    const result = await showOpenDialog(null, { properties: ['openDirectory'] });
     const selected = result.canceled ? null : (result.filePaths[0] ?? null);
     if (selected) await filesRootAccess.authorize(selected);
     return selected;
@@ -67,7 +72,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     return { path: root, parent: parent === root ? null : parent, directories };
   });
   desktopIpc.handle('pick-files', async () => {
-    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] });
+    const result = await showOpenDialog(null, { properties: ['openFile', 'multiSelections'] });
     return result.canceled ? [] : result.filePaths;
   });
   // Composer pastes/drops land in the durable object store and travel to the
@@ -123,6 +128,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     return imageClipboard.copyImageToClipboard(url, {
       nativeImage,
       clipboard,
+      ClipboardItem,
       sessionFetch: (target, init) => session.defaultSession.fetch(target, init),
     });
   });

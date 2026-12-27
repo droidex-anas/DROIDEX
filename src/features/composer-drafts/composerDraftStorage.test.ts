@@ -8,7 +8,7 @@ import { initialState, reducer } from '../../hooks/useStore';
 import { writeComposerDraft, type ComposerDraft } from './composerDrafts';
 import { loadComposerDrafts } from './composerDraftStorage';
 import { saveComposerDraftsNow, serializeComposerDrafts } from './composerDraftWriter';
-import { bootComposerDrafts, mergeHydratedComposerDrafts } from './composerDraftBoot';
+import { bootComposerDrafts } from './composerDraftBoot';
 import {
   reconcilePersistedComposerDrafts,
   retainedComposerAttachmentPaths,
@@ -186,28 +186,6 @@ test('hydration honors edits and removals made before the reducer applies it', (
     ]);
     assert.equal(state.composerDrafts['chat:removed'], undefined);
   });
-});
-
-test('hydration merge preserves early edits and never resurrects early removals', () => {
-  const persisted = {
-    'chat:edit': draft('persisted text'),
-    'chat:removed': draft('removed before hydration'),
-  };
-  const early = draft('');
-  const merged = mergeHydratedComposerDrafts(
-    { 'chat:edit': { ...early, text: 'early edit', images: [] } },
-    persisted,
-    {
-      edited: { 'chat:edit': { text: true } },
-      removed: { 'chat:removed': true },
-    },
-  );
-
-  assert.equal(merged['chat:edit']?.text, 'early edit');
-  assert.deepEqual(merged['chat:edit']?.images, [
-    { id: 'image', path: '/objects/image.png', sequence: 1 },
-  ]);
-  assert.equal(merged['chat:removed'], undefined);
 });
 
 test('editing a draft makes it newest for bounded serialization eviction', () => {

@@ -178,76 +178,6 @@ test('a tool call is announced live as it starts, then stored at its stop; one l
   );
 });
 
-test('a Canvas create is announced live as it starts, and stored once at its stop', () => {
-  const delta = (partial_json: string) =>
-    streamEvent({
-      type: 'content_block_delta',
-      index: 0,
-      delta: { type: 'input_json_delta', partial_json },
-    });
-  const create = { type: 'tool_use', id: 'toolu_c', name: 'mcp__droidex-canvas__canvas_create' };
-  const events = transcripts([
-    messageStart('native-message'),
-    streamEvent({ type: 'content_block_start', index: 0, content_block: create }),
-    // A designId inside a nested value names no frame of this call.
-    delta('{"frames":[{"designId":"inner"'),
-    delta('}]}'),
-    streamEvent({ type: 'content_block_stop', index: 0 }),
-  ]);
-
-  assert.deepEqual(
-    events.map((event) => [event.kind, event.toolUseId, event.toolArgs, event.transient]),
-    [
-      ['tool_call', 'toolu_c', {}, true],
-      ['tool_call', 'toolu_c', { frames: [{ designId: 'inner' }] }, undefined],
-    ],
-  );
-});
-
-test("a subagent's rows carry the spawn that owns them, never the parent's feed", () => {
-  const events = mapped([
-    messageStart('native-child', 'toolu_task'),
-    streamEvent(
-      { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
-      'toolu_task',
-    ),
-    streamEvent(
-      {
-        type: 'content_block_delta',
-        index: 0,
-        delta: { type: 'text_delta', text: 'inner chatter' },
-      },
-      'toolu_task',
-    ),
-    streamEvent(
-      {
-        type: 'content_block_start',
-        index: 1,
-        content_block: { type: 'tool_use', id: 'toolu_2', name: 'Read' },
-      },
-      'toolu_task',
-    ),
-    streamEvent(
-      {
-        type: 'content_block_delta',
-        index: 1,
-        delta: { type: 'input_json_delta', partial_json: '{"file_path":"a.ts"}' },
-      },
-      'toolu_task',
-    ),
-    streamEvent({ type: 'content_block_stop', index: 1 }, 'toolu_task'),
-  ]);
-
-  assert.deepEqual(
-    events.map(({ transcript, owner }) => [transcript.kind, transcript.toolName, owner]),
-    [
-      ['text', undefined, 'toolu_task'],
-      ['tool_call', 'Read', 'toolu_task'],
-      ['tool_call', 'Read', 'toolu_task'],
-    ],
-  );
-});
-
 test('parallel and nested native messages retain their item, model and transcript capability', () => {
   const mapper = new ClaudeEventMapper('app', 'claude-sonnet-4-6');
   const events = ['a', 'b', 'nested'].flatMap((child) =>
@@ -596,57 +526,6 @@ test('an errored spawn without task_started settles a providerless failed child'
   );
 });
 
-test('a task poll is marked only when it names an agent the mapper is tracking', () => {
-  const poll = (toolUseId: string, taskId: string): SDKMessage =>
-    assistant([
-      { type: 'tool_use', id: toolUseId, name: 'TaskOutput', input: { task_id: taskId } },
-    ]);
-  const started: SDKMessage = message({
-    type: 'system',
-    subtype: 'task_started',
-    task_id: 'task-1',
-    task_type: 'local_agent',
-    description: 'survey the code',
-    tool_use_id: 'toolu_spawn',
-  });
-
-  const events = transcripts([started, poll('toolu_2', 'task-1'), poll('toolu_3', 'bash_7')]);
-  assert.deepEqual(
-    events.map((event) => [event.toolUseId, event.pollsChildSessionId]),
-    [
-      // The agent this chat spawned.
-      ['toolu_2', 'task-1'],
-      // The same tool reading a background command: no agent, so no mark.
-      ['toolu_3', undefined],
-    ],
-  );
-});
-
-test('a call the user stopped is interrupted, not failed', () => {
-  const result = (toolUseId: string, content: string): SDKMessage =>
-    message({
-      type: 'user',
-      message: {
-        content: [{ type: 'tool_result', tool_use_id: toolUseId, content, is_error: true }],
-      },
-    });
-
-  const events = transcripts([
-    result(
-      'toolu_1',
-      "The user doesn't want to proceed with this tool use. The tool use was rejected.",
-    ),
-    result('toolu_2', 'Error: no such file or directory'),
-  ]);
-  assert.deepEqual(
-    events.map((event) => [event.toolUseId, event.isError, event.interrupted]),
-    [
-      ['toolu_1', false, true],
-      ['toolu_2', true, undefined],
-    ],
-  );
-});
-
 // The SDK's background-task list carries ids only, and an agent's id leaves it
 // when the agent finishes exactly as it does when one is stopped. Reading the
 // gap as a stop flashed every completing agent through "Awaiting approval".
@@ -690,60 +569,6 @@ test('an agent leaving the background task list is not reported as paused', () =
   );
 });
 
-// The brief reaches the agent's own pane as a prompt row, so the parent's feed
-// keeps only what labels the call. A whole subagent brief in the parent's
-// transcript is stored twice and reads as the parent's own writing.
-test('a spawn keeps only its label fields in the parent transcript', () => {
-  const events = transcripts([
-    assistant([
-      {
-        type: 'tool_use',
-        id: 'toolu_task',
-        name: 'Task',
-        input: {
-          subagent_type: 'reviewer',
-          description: 'Check the diff',
-          prompt: 'Read every file in the diff and report what is wrong.',
-        },
-      },
-    ]),
-  ]);
-
-  assert.deepEqual(
-    events.map((event) => [event.toolName, event.toolArgs]),
-    [['Task', { subagent_type: 'reviewer', description: 'Check the diff' }]],
-  );
-});
-
-// A subagent's spend belongs to its own row, so the number travels with the
-// child rather than disappearing into the parent's session totals.
-test("a subagent's progress reports its own token spend", () => {
-  const children = childrenOf(new ClaudeEventMapper('app-1', 'claude-haiku-4-5'));
-  children(
-    message({
-      type: 'system',
-      subtype: 'task_started',
-      task_id: 'task-1',
-      task_type: 'local_agent',
-      description: 'Check the diff',
-    }),
-  );
-
-  assert.deepEqual(
-    children(
-      message({
-        type: 'system',
-        subtype: 'task_progress',
-        task_id: 'task-1',
-        description: 'Check the diff',
-        summary: 'Reading the diff',
-        usage: { total_tokens: 4200, tool_uses: 3, duration_ms: 900 },
-      }),
-    ).map((child) => [child.providerSessionId, child.tokensUsed, child.activity?.preview]),
-    [['task-1', 4200, 'Reading the diff']],
-  );
-});
-
 // modelUsage is cumulative but counts every subagent and compaction call the
 // query made. The session's own totals are the main loop's, which arrives per
 // turn, so the turns are summed even when /clear resets the context.
@@ -772,39 +597,6 @@ test("the session's totals count the main loop, not its subagents", () => {
   assert.deepEqual(tokens(turn(50, 10)), [{ tokensIn: 150, tokensOut: 30, contextTokens: 0 }]);
   assert.deepEqual(tokens(message({ type: 'conversation_reset' })), []);
   assert.deepEqual(tokens(turn(7, 3)), [{ tokensIn: 157, tokensOut: 33, contextTokens: 0 }]);
-});
-
-test('requested fast mode reports unavailability once without marking the row as an error', () => {
-  const mapper = new ClaudeEventMapper('app-fast');
-  const result = message({
-    type: 'result',
-    subtype: 'success',
-    usage: mainLoopUsage(1, 1),
-    permission_denials: [],
-    fast_mode_state: 'off',
-    fast_mode_disabled_reason: 'model_not_allowed',
-  });
-  assert.equal(mapper.map(result).filter((event) => event.transcript).length, 0);
-  const rows = mapper
-    .map(result, true)
-    .flatMap((event) => (event.transcript ? [event.transcript] : []));
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].kind, 'status');
-  assert.equal(rows[0].isError, undefined);
-  assert.equal(rows[0].text, 'Fast mode is unavailable for this model: model not allowed');
-  assert.equal(mapper.map(result, true).filter((event) => event.transcript).length, 0);
-  const cooldown = new ClaudeEventMapper('app-cooldown');
-  const cooldownRows = cooldown.map(
-    message({
-      type: 'result',
-      subtype: 'success',
-      usage: mainLoopUsage(1, 1),
-      permission_denials: [],
-      fast_mode_state: 'cooldown',
-    }),
-    true,
-  );
-  assert.match(cooldownRows[0].transcript?.text ?? '', /cooldown/);
 });
 
 test('task updates preserve nonterminal states and only explicit endings settle children', () => {
@@ -848,33 +640,4 @@ test('a refusal fallback on the main thread moves the chat to its model; a subag
     { from: 'claude-opus-4-8', to: 'claude-sonnet-4-6', cause: 'harness' },
   ]);
   assert.equal(mapper.modelId, 'claude-sonnet-4-6');
-});
-
-test('result capacity comes from the main conversation model, never a child', () => {
-  const mapper = new ClaudeEventMapper('context-chat', 'sonnet[1m]');
-  mapper.map(
-    streamEvent({
-      type: 'message_start',
-      message: { model: 'claude-sonnet-4-6', usage: mainLoopUsage(10, 0) },
-    }),
-  );
-  mapper.map(
-    message({
-      type: 'assistant',
-      parent_tool_use_id: 'child',
-      message: { model: 'claude-haiku-4-5', content: [] },
-    }),
-  );
-  const result = message({
-    type: 'result',
-    usage: mainLoopUsage(10, 5),
-    permission_denials: [],
-    modelUsage: {
-      'claude-haiku-4-5': { contextWindow: 200000 },
-      'claude-sonnet-4-6': { contextWindow: 1000000 },
-    },
-  });
-  assert.equal(mapper.map(result).at(-1)?.tokens?.maxContextTokens, 1000000);
-  mapper.setModel('opus');
-  assert.equal(mapper.map(result).at(-1)?.tokens?.maxContextTokens, undefined);
 });

@@ -5,12 +5,10 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import type { BotEvent, BotFileRef, BotServerEvent } from '@droidex/protocol';
-import { botActivityDetailSchema, botFileRowSchema } from '@droidex/protocol/wire';
 import { LibraryService } from '../library/LibraryService.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
-import { recordPrReading } from './prWatchRecord.js';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
 const execFileAsync = promisify(execFile);
@@ -40,7 +38,7 @@ async function writing(t: TestContext) {
   const detail = () => runtime.commitment('c_1').detail;
   const events = () => batches.flatMap((batch): BotEvent[] => batch.events);
   const otherWorktree = h.readerWorktree;
-  return { ...h, otherWorktree, service, runtime, library, batches, events, call, report, detail };
+  return { ...h, otherWorktree, service, runtime, events, call, report, detail };
 }
 
 function workspaceRef(refs: readonly BotFileRef[]) {
@@ -49,96 +47,30 @@ function workspaceRef(refs: readonly BotFileRef[]) {
   return ref;
 }
 
-test('an Activity row offers each exact action, and its detail follows the child from its brief to its report', async (t) => {
+test('an agent closed after reporting itself blocked was stopped, not finished', async (t) => {
   const h = await writing(t);
-  const { seq, rows } = h.runtime.activity();
-  assert.equal(seq, h.service.snapshot().seq);
-  assert.equal(rows.length, 1);
-  assert.deepEqual(
-    rows[0]?.actions.filter(({ command }) => command === 'bot.chat.stop'),
-    [{ command: 'bot.chat.stop', chat: WRITER_CHAT, epoch: 1 }],
-  );
-  assert.deepEqual(h.runtime.activity(['paused']).rows, []);
-  assert.equal(h.detail().children[0]?.state, 'running');
-
-  await h.call('ask', { question: 'Which base branch?' });
-  assert.equal(h.detail().children[0]?.state, 'waiting');
-  await h.service.openDecision({
-    id: 'd_deploy',
-    commitmentId: 'c_1',
-    bindingEpoch: 1,
-    subject: {
-      kind: 'gate-request',
-      chat: WRITER_CHAT,
-      toolCallId: 'd_deploy',
-      action: 'deploy',
-      reason: 'It is green',
-    },
-  });
-  const waiting = h.detail();
-  assert.equal(waiting.status, 'needs-user');
-  assert.deepEqual(
-    waiting.actions.filter(({ command }) => command === 'bot.decision.settle'),
-    [{ command: 'bot.decision.settle', decisionId: 'd_deploy', revision: 0 }],
-  );
-
-  await h.report();
-  const reported = h.detail();
-  assert.equal(reported.preview, 'An agent reported its work done.');
-  assert.deepEqual(
-    reported.timeline
-      .filter(({ chat }) => chat === WRITER_CHAT)
-      .map(({ kind, text }) => [kind, text]),
-    [
-      ['question', 'Which base branch?'],
-      ['decision', 'An agent asks to deploy'],
-      ['report', 'Shipped it.'],
-    ],
-  );
-  botActivityDetailSchema.strict().parse(reported);
+  await h.report({ status: 'blocked', summary: 'No access to the repository.' });
+  await h.service.cancelChild(WRITER_CHAT);
+  assert.equal(h.detail().children[0]?.state, 'stopped');
 });
 
-test('each commit is one batch at the next seq, and a change no commitment holds still refreshes its row', async (t) => {
+test('a row says whether an agent works on it, and offers a pause only while something is under way', async (t) => {
   const h = await writing(t);
-  const start = h.service.snapshot().seq;
-  const child = h.service.readRecord().intents.find((intent) => intent.child)?.child;
-  assert.ok(child && 'branch' in child.workspace);
-  const watch = await h.service.addPrWatch({
-    watchId: 'w_1',
-    kind: 'pr',
-    commitmentId: 'c_1',
-    pr: h.prUrl,
-    prNumber: 42,
-    repo: 'o/r',
-    chat: WRITER_CHAT,
-    bindingEpoch: child.epoch,
-    branch: child.workspace.branch,
-    until: Date.now() + 3_600_000,
-    reason: 'Land it',
-    state: 'active',
-    createdAt: Date.now(),
-    handled: [],
-    attempted: {},
-    told: [],
-    lastHead: 'aaaa1111',
-    lastCheckStatus: 'passed',
-  });
-  assert.deepEqual(h.detail().pullRequests, [
-    { url: h.prUrl, head: 'aaaa1111', state: 'open', ci: 'passed', owner: WRITER_CHAT },
-  ]);
-
-  await h.service.updatePrWatch(watch.watchId, (draft, saved) =>
-    recordPrReading(draft, saved, { head: 'bbbb2222', checks: 'unknown', checksDone: 0, news: [] }),
-  );
-  assert.deepEqual(h.detail().pullRequests[0]?.head, 'bbbb2222');
-  assert.equal(h.detail().pullRequests[0]?.ci, 'unknown');
-  assert.deepEqual(
-    h.batches.map(({ seq, events }) => [seq, events.map(({ kind }) => kind)]),
-    [
-      [start + 1, ['activityChanged']],
-      [start + 2, ['activityChanged']],
-    ],
-  );
+  const shown = () => {
+    const { working, actions, children } = h.detail();
+    const pauses = actions.some(({ command }) => command === 'bot.commitment.pause');
+    return { working, pauses, child: children[0]?.state };
+  };
+  assert.deepEqual(shown(), { working: true, pauses: true, child: 'running' });
+  await h.call('ask', { question: 'Which base branch?' });
+  h.host.live.delete(WRITER_CHAT);
+  assert.deepEqual(shown(), { working: false, pauses: true, child: 'waiting' });
+  await h.report({ status: 'blocked' });
+  assert.equal(shown().child, 'waiting', 'it still needs the answer');
+  assert.equal(h.detail().children[0]?.done, undefined);
+  await h.report();
+  assert.deepEqual(shown(), { working: false, pauses: false, child: 'idle' });
+  assert.equal(h.detail().children[0]?.done, true);
 });
 
 test('Files opens only recorded outputs, inside the worktree, while their workspace is granted', async (t) => {
@@ -223,23 +155,6 @@ test('Files follows the reserved worktree, never whatever else stands at its pat
   revoked();
 });
 
-test('a Library output opens at its exact version until the user deletes it', async (t) => {
-  const h = await writing(t);
-  await h.call('artifact_save', { title: 'Release notes', kind: 'doc', content: '# One' });
-  const [row] = h.runtime.files().rows;
-  assert.ok(row?.ref.kind === 'library');
-  assert.equal(row.title, 'Release notes');
-  assert.equal(row.ref.version, 1);
-  botFileRowSchema.strict().parse(row);
-  assert.deepEqual(h.runtime.openFile(row.ref), { ref: row.ref, availability: 'available' });
-  assert.throws(() => h.runtime.openFile({ ...row.ref, version: 2 } as BotFileRef), {
-    code: 'not-found',
-  });
-
-  h.library.deleteArtifact(row.ref.artifactId);
-  assert.deepEqual(h.runtime.openFile(row.ref), { ref: row.ref, availability: 'missing' });
-});
-
 test('a commitment keeps the whole message it answers, after Home has moved on to later ones', async (t) => {
   const { service, runtime, homeId } = await writing(t);
   const say = async (text: string) => {
@@ -288,7 +203,9 @@ test('a step a child went on without waits on the user until its work is done', 
     appQuestion: () => undefined,
   };
   const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
-  const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge);
+  const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge, () =>
+    Promise.reject(new Error('No GitHub here.')),
+  );
   await decisions.approvalRequested(WRITER_CHAT, 'r1');
   await decisions.requestClosed(WRITER_CHAT, 'r1');
   await report({ status: 'blocked' });

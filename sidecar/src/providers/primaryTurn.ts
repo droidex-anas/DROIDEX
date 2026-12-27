@@ -1,5 +1,6 @@
 import { isDesignPrompt } from '../browser/designPromptPacks.js';
 import type { ServerEvent, SessionSummary, ProviderMention } from '@droidex/protocol';
+import { withMissingConnectors } from '../connectors/chatConnectors.js';
 import type { NormalizedEvent } from '../normalize.js';
 import type { LiveOperationTarget, SessionContext } from '../SessionContext.js';
 import type { SessionEventFlow } from '../SessionEventFlow.js';
@@ -9,6 +10,8 @@ import type { LiveSession } from '../SessionLifecycle.js';
 import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 import type { ScheduledTurnDelivery } from '../sessionAutomationDelivery.js';
 import { isReportedStreamingTranscriptError, type SessionTimeline } from '../SessionTimeline.js';
+import { projectToolRole } from '../projects/projectSessionTools.js';
+import { isToolLimited } from './droid/droidRoleTools.js';
 import { UsageLimitError, usageLimitDetails } from './usageLimit.js';
 
 export interface PrimaryTurnDependencies {
@@ -91,9 +94,13 @@ export async function runPrimaryTurn(
   // A scheduled delivery that cannot go ahead must leave no trace, and
   // recordPrompt below writes to the durable transcript. So its preflight runs
   // before the turn is opened; an interactive turn keeps its existing order.
-  const preflight = delivery
-    ? await d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt))
-    : undefined;
+  // The policy sets the whole list of removed tools, so on a role limited by one
+  // it would give the built-in tools back.
+  const applyToolPolicy = () =>
+    isToolLimited(projectToolRole(liveSession.summary))
+      ? Promise.resolve(true)
+      : d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt));
+  const preflight = delivery ? await applyToolPolicy() : undefined;
   if (delivery && stoppedBeforeStart()) {
     decline('stopped');
     return;
@@ -181,7 +188,7 @@ export async function runPrimaryTurn(
   let reportedError = false;
   let reportedUsageLimit = false;
   try {
-    if (!delivery) await d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt));
+    if (!delivery) await applyToolPolicy();
     // A delivery never waits holding its project's claim, since the turn the
     // provider just started may need the project's answer. It comes again
     // instead; its row, written as that turn began, may then show twice.
@@ -205,9 +212,7 @@ export async function runPrimaryTurn(
         continue;
       }
       if (!liveSession.turn.isCurrentDelegated(delegatedTurn))
-        d.updateSummary(appSessionId, {
-          phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
-        });
+        d.updateSummary(appSessionId, { phase: 'running' });
       delegatedTurn = liveSession.turn.delegatedTurn;
       if (!started) request.onTurnStart?.(appSessionId);
       started = true;
@@ -256,7 +261,8 @@ export async function runPrimaryTurn(
         // source is that turn's, and whoever finishes last closes it.
         if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
         liveSession.turn.recordReportEvent(ownership, normalized);
-        d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
+        const event = withMissingConnectors(normalized, liveSession.connectors);
+        d.eventFlow.apply(appSessionId, appSessionId, 'primary', event);
         if (normalized.transcript?.kind === 'error') {
           reportedError = true;
           reportedUsageLimit ||= normalized.transcript.errorKind === 'usage_limit';
@@ -316,14 +322,10 @@ function isProviderAck(event: NormalizedEvent): boolean {
   if (event.transcript && event.transcript.kind !== 'status') return true;
   return (
     event.tokens !== undefined ||
-    event.progress !== undefined ||
-    event.missionState !== undefined ||
-    event.missionChild !== undefined ||
     event.childSession !== undefined ||
     event.harnessModelSwitch !== undefined ||
     event.sessionTitle !== undefined ||
-    event.failedMcpServers !== undefined ||
-    event.features !== undefined
+    event.failedMcpServers !== undefined
   );
 }
 

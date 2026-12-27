@@ -87,7 +87,7 @@ export function CanvasSourcePanel({
     },
     [canvasId],
   );
-  const [reveal, setReveal] = useState<{ line: number; nonce: number } | null>(null);
+  const [reveal, setReveal] = useState<{ editor: string; line: number } | null>(null);
   const [confirmingClose, setConfirmingClose] = useState(false);
   const [comparing, setComparing] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -98,6 +98,7 @@ export function CanvasSourcePanel({
   // work here straight away.
   useEffect(() => {
     dispatch({ type: 'openSourcePanel', designId: frame.designId });
+    setReveal(null);
     panel.current?.focus({ preventScroll: true });
   }, [dispatch, frame.designId]);
 
@@ -131,6 +132,7 @@ export function CanvasSourcePanel({
 
   const paths = sourcePaths(source);
   const activePath = source.activePath;
+  const editorKey = `${frame.designId}:${String(activePath)}`;
   const canSubmit = canSave(state);
   const unsaved = unsavedFrameIds(state);
   const issues = useMemo(() => placeIssues(diagnostics, paths), [diagnostics, paths]);
@@ -222,6 +224,7 @@ export function CanvasSourcePanel({
         source={source}
         issues={issues}
         onSelect={(path) => {
+          setReveal(null);
           dispatch({ type: 'selectFile', path });
         }}
       />
@@ -259,11 +262,12 @@ export function CanvasSourcePanel({
                 fallback={<div aria-hidden className="min-h-0 flex-1 rounded-lg bg-code" />}
               >
                 <LazyEditor
-                  key={`${frame.designId}:${activePath}`}
+                  key={editorKey}
                   path={activePath}
                   text={sourceText(source, activePath)}
                   issues={issuesByLine(issues, activePath)}
-                  reveal={reveal}
+                  // An editor opened later must not jump to an earlier file's line.
+                  reveal={reveal?.editor === editorKey ? reveal : null}
                   onChange={(text) => {
                     dispatch({ type: 'edit', path: activePath, text });
                   }}
@@ -285,9 +289,10 @@ export function CanvasSourcePanel({
       <IssueList
         issues={issues}
         onReveal={(issue) => {
-          if (issue.path !== null) dispatch({ type: 'selectFile', path: issue.path });
-          const line = issue.line;
-          if (line !== null) setReveal((held) => ({ line, nonce: (held?.nonce ?? 0) + 1 }));
+          const { path, line } = issue;
+          if (path === null) return;
+          dispatch({ type: 'selectFile', path });
+          setReveal(line === null ? null : { editor: `${frame.designId}:${path}`, line });
         }}
       />
     </section>

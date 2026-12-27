@@ -7,7 +7,6 @@ import type {
   botActivityRowSchema,
   botCommandSchema,
   botDecisionChoiceSchema,
-  botDecisionSettledSchema,
   botDecisionViewSchema,
   botDelegationSchema,
   botEventSchema,
@@ -21,8 +20,7 @@ import type {
   botMemorySchema,
   botQuotaLineSchema,
   botReminderSchema,
-  botRuleSchema,
-  botServerEventSchema,
+  botServerEventTable,
   botSnapshotSchema,
 } from './wire/bot.js';
 
@@ -141,7 +139,7 @@ export const BOT_COMMITMENT_STATUSES = [
 ] as const;
 export type BotCommitmentStatus = (typeof BOT_COMMITMENT_STATUSES)[number];
 
-/** Facts the sidecar reads from their owner. A child's report is a claim, never evidence. */
+/** Facts the sidecar reads from their owner, and for `artifact` Bot's own check too. A child's report is a claim, never evidence. */
 export const BOT_EVIDENCE_KINDS = ['ci', 'pr', 'review', 'artifact', 'answer'] as const;
 export type BotEvidenceKind = (typeof BOT_EVIDENCE_KINDS)[number];
 
@@ -184,11 +182,13 @@ export const BOT_DECISION_RESULTS = [
   'merge-unconfirmed',
 ] as const;
 
+/** One that was closed is `finished` when it had handed in its work, and `stopped` when it had not. */
 export const BOT_CHILD_STATES = [
   'starting',
   'running',
   'waiting',
   'idle',
+  'finished',
   'stopped',
   'failed',
 ] as const;
@@ -234,13 +234,10 @@ export type BotLogin = z.infer<typeof botLoginSchema>;
 export type BotHomeSettings = z.infer<typeof botHomeSettingsSchema>;
 export type BotHomeSettingsRequest = z.infer<typeof botHomeSettingsRequestSchema>;
 export type BotDelegation = z.infer<typeof botDelegationSchema>;
-/** A user-written standing rule that allows one gate kind, optionally in one workspace. */
-export type BotRule = z.infer<typeof botRuleSchema>;
 export type BotQuotaLine = z.infer<typeof botQuotaLineSchema>;
 export type BotHarnessOption = z.infer<typeof botHarnessOptionSchema>;
 /** What the renderer sees of a decision. The Store keeps the durable record. */
 export type BotDecisionView = z.infer<typeof botDecisionViewSchema>;
-export type BotDecisionSettled = z.infer<typeof botDecisionSettledSchema>;
 export type BotDecisionChoice = z.infer<typeof botDecisionChoiceSchema>;
 export type BotFileRef = z.infer<typeof botFileRefSchema>;
 export type BotFileRow = z.infer<typeof botFileRowSchema>;
@@ -252,7 +249,7 @@ export type BotReminder = z.infer<typeof botReminderSchema>;
 export type BotSnapshot = z.infer<typeof botSnapshotSchema>;
 export type BotEvent = z.infer<typeof botEventSchema>;
 export type BotCommand = z.infer<typeof botCommandSchema>;
-type WireEvent = z.infer<typeof botServerEventSchema>;
+type WireEvent = z.infer<(typeof botServerEventTable)[keyof typeof botServerEventTable]>;
 type RowsEvent = 'bot.chat.page' | 'bot.chat.live';
 /** The wire checks only the parts of a transcript row it needs, so the rows are typed here. */
 export type BotServerEvent =

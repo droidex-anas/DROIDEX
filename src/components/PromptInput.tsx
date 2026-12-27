@@ -14,19 +14,13 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import {
-  shallowEqual,
-  useStoreApi,
-  useStoreDispatch,
-  useStoreSelector,
-  type AppState,
-} from '../hooks/useStore';
+import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { sameSessionExceptTelemetry } from '../lib/sessions';
 import type { SessionSummary } from '@droidex/protocol';
 import {
   createSession,
-  interruptVisibleSession,
+  interruptSession,
   updateSessionSettings,
   newClientRef,
   listSkills,
@@ -44,10 +38,10 @@ import { canUseVoice } from '../features/voice/voiceAvailability';
 import { useComposerFileDrop } from '../hooks/useComposerFileDrop';
 import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ComposerImageViewer } from './composer/ComposerImageViewer';
+import { isDrawableImage } from '../lib/images';
 import { partitionImagePaths } from '../lib/localImage';
 import { isDurableAttachmentPath } from '../lib/fileKind';
-import { QueuedPrompts } from './composer/QueuedPrompts';
-import { useAppUpdate } from '../lib/appUpdate';
+import { useAppUpdateInstalling } from '../lib/appUpdate';
 import { activeDraftTileId } from '../features/tabs/tabNavigation';
 import { activeProduct } from '../features/tabs/tabStrip';
 import {
@@ -77,6 +71,7 @@ import { compactionSettingsSnapshot } from '../lib/compactionSettings';
 import { ComposerFrame } from './composer/ComposerFrame';
 import { ReasoningChip } from './composer/ReasoningChip';
 import { useMcpServersOffToast } from './composer/useMcpServersOffToast';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
 import { APP_TOOLS, isAppTool, promptTools } from '../lib/appTools';
@@ -103,28 +98,21 @@ import { useComposerCatalog } from './composer/useComposerCatalog';
 import { useDraftSelections } from './composer/useDraftSelections';
 import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
-import { usePromptPrediction } from './composer/usePromptPrediction';
+import { usePromptPredictions } from './composer/usePromptPredictions';
 import { useComponentMentions } from './composer/useComponentMentions';
+import { useConnectorTags } from '../features/mcp-servers/connectors/useConnectorTags';
 import { useFrameMentions } from './composer/useFrameMentions';
 import { useCanvasImageReferences } from './composer/useCanvasImageReferences';
 import { NEW_CANVAS_KEY, oweCreatedCanvasChoice } from '../features/canvas/designSystemChoices';
 import { oweCreatedCanvasSeed } from '../features/canvas/librarySeed';
 import { createPromptHistorySelector } from './composer/promptHistory';
-import {
-  childSessionLabel,
-  orderedChildSessions,
-  visibleSessionCanCompact,
-  visibleSessionTarget,
-  type VisibleSessionTarget,
-} from '../lib/childSessions';
-import { Zap, SlidersHorizontal } from '@droidex/icons';
-import { ComposerSendButton } from './composer/ComposerSendButton';
+import { Zap } from '@droidex/icons';
+import { ComposerSendButton, StopBesideSend } from './composer/ComposerSendButton';
 import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
 import { restoreQueuedPromptAttachments } from './composer/restoreQueuedPromptAttachments';
 import AddMenu from './composer/AddMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
-import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
 import { useFocusAfterChipRemoved } from './composer/useFocusAfterChipRemoved';
 import type { ComposerHandle } from './composer/ComposerEditor';
@@ -143,22 +131,18 @@ import {
   supportsSpecMode,
 } from '../features/providers/providerIdentity';
 import AutonomySelector from './AutonomySelector';
+import { cn } from './ui/cn';
 import { Chip } from './ui/Chip';
 import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
-import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
-import { isProjectWorker } from '../lib/listedChats';
-import {
-  buildVisibleChildSettingsTarget,
-  childSettingsReadinessLabel,
-} from '../lib/exactChildSettings';
+import { AUTONOMY_LABELS } from '../lib/autonomy';
+import { isProjectLead, isProjectWorker } from '../lib/listedChats';
 import InlineInteractions from './InlineInteractions';
 import {
   ModelIcon,
   DroidProxyMark,
   isDroidProxyModel,
-  providerOf,
   resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
@@ -170,7 +154,6 @@ import {
   type ProviderMention,
 } from '@droidex/protocol';
 import { useSessionWorkingDirectory } from '../hooks/useSessionWorkingDirectory';
-import type { ChildSessionInfo } from '../hooks/storeChildSession';
 import { useRuntimeHealth } from '../hooks/useRuntimeHealth';
 import { toast } from '../lib/toast';
 
@@ -185,19 +168,19 @@ function preloadSelectionMenu() {
   void loadSelectionMenu().catch(() => undefined);
 }
 const SchedulePromptPopover = lazy(() => import('../features/automations/SchedulePromptPopover'));
+const QueuedPrompts = lazy(async () => ({
+  default: (await import('./composer/QueuedPrompts')).QueuedPrompts,
+}));
 const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPrompts'));
 // Usage shows only after /usage, a limit or a pace warning, so its slot is not
 // part of the composer's first frame.
 const UsageTabs = lazy(() =>
   import('./composer/UsageTabs').then((m) => ({ default: m.UsageTabs })),
 );
-// The attachment viewer and its crop tool open only from a chip click.
 // The model pickers open on demand; hovering the chip starts the download so
 // the first open does not wait on it.
 const loadChatModelPopover = () => import('./ChatModelPopover');
-const loadModelSelectorPopover = () => import('./ModelSelectorPopover');
 const ChatModelPopover = lazy(loadChatModelPopover);
-const ModelSelectorPopover = lazy(loadModelSelectorPopover);
 const VoiceSendSlot = lazy(() => import('../features/voice/VoiceSendSlot'));
 const VoiceTakeoverPopover = lazy(() => import('../features/voice/VoiceTakeoverPopover'));
 const CanvasDesignSystem = lazy(() =>
@@ -221,8 +204,6 @@ const EMPTY_COMPOSER_MENU: ComposerMenuModel = { entries: [], rows: [] };
 // A span of the draft a picked row is written over.
 type DraftRange = Pick<ComposerTrigger, 'start' | 'end'>;
 
-const ACCENT = 'var(--accent)';
-
 // Where the draft sits in its field (read by liveMarkdownTheme). The + and the
 // send hold the field's bottom corners in every layout, so the first send only
 // closes the field up around the text.
@@ -234,7 +215,8 @@ type FieldStyle = CSSProperties &
     | '--composer-lead'
     | '--composer-trail',
     string
-  >;
+  > &
+  Partial<Record<'--composer-max-height' | '--composer-scroll-mask', string>>;
 // One line and the field's padding. The + and the send centre on it at every
 // text size.
 const ROW_HEIGHT = 'calc(var(--line-height-prose) + 20px)';
@@ -264,11 +246,26 @@ const STACKED_FIELD: FieldStyle = {
   '--composer-pad': '10px',
   '--composer-foot': '36px',
 };
-// Voice's mute and hang-up take more of the row than the send does.
-const VOICE_ROW_FIELD_INSETS = { ...ROW_FIELD_INSETS, trailPx: 84 };
-const VOICE_ROW_FIELD: FieldStyle = {
+// A phone's composer is the stacked field everywhere, its draft capped at five
+// lines (plus the padding above and below, and the foot) before it scrolls.
+const PHONE_FIELD: FieldStyle = {
+  ...STACKED_FIELD,
+  '--composer-max-height': 'calc(var(--line-height-prose) * 5 + 56px)',
+  // Scrolled text fades through the padding above and below it, not cut at the edge.
+  '--composer-scroll-mask':
+    'linear-gradient(to bottom, transparent, black 10px, black calc(100% - 10px), transparent)',
+};
+// The asks and the queue above a phone's field: at most this share of the
+// visible height (--app-height, kept above the keyboard).
+const INLINE_STACK_PHONE_STYLE: CSSProperties = {
+  maxHeight: 'calc(var(--app-height, 100dvh) * 0.45)',
+};
+// Two actions take more of the row than the send does: voice's mute and
+// hang-up, or on touch a running turn's Stop beside Send.
+const TWO_ACTION_ROW_FIELD_INSETS = { ...ROW_FIELD_INSETS, trailPx: 84 };
+const TWO_ACTION_ROW_FIELD: FieldStyle = {
   ...ROW_FIELD,
-  '--composer-trail': `${String(VOICE_ROW_FIELD_INSETS.trailPx)}px`,
+  '--composer-trail': `${String(TWO_ACTION_ROW_FIELD_INSETS.trailPx)}px`,
 };
 // The editor's own padding until its chunk loads, so the placeholder sits where the draft will.
 const FIELD_FALLBACK_STYLE: CSSProperties = {
@@ -281,7 +278,7 @@ function isDesignComposer(state: AppState, appSessionId: string | null): boolean
   return activeProduct(state) === 'design' && appSessionId === state.activeAppSessionId;
 }
 
-export function shouldStopTurnStarting({
+function shouldStopTurnStarting({
   isLive,
   startingTargetKey,
   visibleTargetKey,
@@ -344,21 +341,6 @@ function idsOf(items: readonly { id: string }[]): string {
   return items.map(({ id }) => id).join();
 }
 
-const childIndexCache = new WeakMap<Record<string, ChildSessionInfo>, Map<string, number>>();
-
-function childIndexLookup(childSessions: Record<string, ChildSessionInfo>): Map<string, number> {
-  const cached = childIndexCache.get(childSessions);
-  if (cached) return cached;
-  const lookup = new Map(
-    orderedChildSessions(Object.values(childSessions)).map((childSession, index) => [
-      childSession.childSessionId,
-      index,
-    ]),
-  );
-  childIndexCache.set(childSessions, lookup);
-  return lookup;
-}
-
 const FORMAT_SHORTCUTS: Partial<Record<string, 'bold' | 'italic' | 'inlineCode'>> = {
   b: 'bold',
   i: 'italic',
@@ -378,42 +360,24 @@ function isInsideEditableTableCell(target: EventTarget | null): boolean {
   );
 }
 
-function resolveVisibleTargetKey(
-  visibleTarget: ReturnType<typeof visibleSessionTarget>,
-  activeAppSessionId: string | undefined,
-  missionControlMode: boolean,
-): string {
-  if (visibleTarget.kind === 'child') {
-    return `child:${visibleTarget.parentAppSessionId}:${visibleTarget.childSessionId}`;
-  }
-  if (activeAppSessionId) return `primary:${activeAppSessionId}`;
-  return missionControlMode ? 'mission-draft' : 'chat-draft';
-}
-
 function resolvePromptPlaceholder(options: {
-  missionPreview: boolean;
-  hasActiveSession: boolean;
-  hasTargetChild: boolean;
   isSpecMode: boolean;
   designComposer: boolean;
   placeholder: string | undefined;
+  phone: boolean;
 }): string {
-  if (options.missionPreview) {
-    if (!options.hasActiveSession) return 'Describe the mission objective…';
-    return options.hasTargetChild
-      ? 'Steer the selected child session…'
-      : 'Direct the orchestrator…';
-  }
-  if (options.isSpecMode) return 'Describe what to build in spec mode...';
+  // A phone's line has no room for the menu hint, and no keyboard to type it.
+  if (options.isSpecMode)
+    return options.phone ? 'Describe what to build…' : 'Describe what to build in spec mode...';
   if (options.placeholder !== undefined) return options.placeholder;
-  return options.designComposer
-    ? 'Describe a change to the design…'
-    : 'What would you like to work on?  (/ for skills, @ for files)';
+  if (options.designComposer) return 'Describe a change to the design…';
+  const menuHint = options.phone ? '' : '  (/ for skills, @ for files)';
+  return `What would you like to work on?${menuHint}`;
 }
 
-function resolveSendButtonTitle(appUpdateInstalling: boolean, runtimeReady: boolean): string {
+function resolveSendButtonTitle(appUpdateInstalling: boolean): string {
   if (appUpdateInstalling) return 'Installing DROIDEX update';
-  return runtimeReady ? 'This child transcript is read-only' : 'Agent runtime is unavailable';
+  return 'Agent runtime is unavailable';
 }
 
 // An autonomy the user cannot change from this composer, shown in place of the picker.
@@ -425,30 +389,6 @@ function ReadOnlyAutonomy({ label, tooltip }: { label: string; tooltip: string }
       </span>
     </Tooltip>
   );
-}
-
-function resolveModelPickerTitle(
-  childSettingsTarget: ReturnType<typeof buildVisibleChildSettingsTarget>,
-  missionPreview: boolean,
-  modelLabel: string,
-): string {
-  if (childSettingsTarget) {
-    return `${childSettingsTarget.label} · ${childSettingsReadinessLabel(childSettingsTarget.readiness)}`;
-  }
-  return missionPreview
-    ? 'Configure orchestrator / worker / validator models'
-    : `Model: ${modelLabel}`;
-}
-
-// eslint-disable-next-line react-refresh/only-export-components -- focused selector unit tests exercise this pure ordering contract
-export function selectedChildIndex(
-  appSessionId: string | null,
-  selectedChild: AppState['selectedChild'],
-  childSessions: Record<string, ChildSessionInfo> | undefined,
-): number {
-  if (!appSessionId || selectedChild?.parentAppSessionId !== appSessionId) return -1;
-  if (!childSessions?.[selectedChild.childSessionId]) return -1;
-  return childIndexLookup(childSessions).get(selectedChild.childSessionId) ?? -1;
 }
 
 interface Recall {
@@ -484,27 +424,23 @@ export default function PromptInput({
   centered?: boolean;
 }) {
   const dispatch = useStoreDispatch();
-  const { downloading: appUpdateInstalling, installResult: appUpdateInstallResult } =
-    useAppUpdate();
+  const appUpdateInstalling = useAppUpdateInstalling();
   const runtimeReady = useRuntimeHealth().canRunAgents;
   const runtimeActionsBlocked = appUpdateInstalling || !runtimeReady;
   const turnStartingClientRef = useRef<string | null>(null);
+  // The chat the voice orb asked for. `registered` marks the point where the
+  // wait can be read from the store, which is what tells an abandoned create
+  // from one still being prepared.
   const voiceAwaiting = useRef<{ clientRef: string; registered: boolean } | null>(null);
   const state = useStoreSelector(
     (current) => ({
       activeSession: appSessionId ? current.sessions[appSessionId] : null,
       activeDraftTileId: appSessionId ? null : activeDraftTileId(current),
-      agentConfig: current.agentConfig,
       harnessModel:
         current.harnessModels[
           (appSessionId ? current.sessions[appSessionId] : null)?.provider ??
             effectiveProvider(current.draftProvider, current.providerStatuses)
         ],
-      targetChildIndex: selectedChildIndex(
-        appSessionId,
-        current.selectedChild,
-        appSessionId ? current.childSessions[appSessionId] : undefined,
-      ),
       compactionModel: current.compactionModel,
       compactionTokenLimit: current.compactionTokenLimit,
       compactionTokenLimitPerModel: current.compactionTokenLimitPerModel,
@@ -531,7 +467,6 @@ export default function PromptInput({
           ? current.lastCreatedSessionRequest
           : null,
       liveEnterBehavior: current.liveEnterBehavior,
-      missionControlMode: current.missionControlMode,
       models: current.models,
       pendingAutonomy: appSessionId ? current.pendingAutonomy[appSessionId] : undefined,
       pendingActiveModelUpdate: appSessionId
@@ -594,6 +529,7 @@ export default function PromptInput({
       ? lastRecall
       : undefined;
   const [modelsOpen, setModelsOpen] = useState(false);
+  const { phone, touch } = useViewportLayout();
   // The picker is code-split, so it opens in a transition: React finishes its
   // first render before the layer shows, rather than painting an empty layer
   // and holding the content back for Suspense's 300ms reveal throttle.
@@ -609,8 +545,7 @@ export default function PromptInput({
   // Scheduling lives in the draft's right-click menu; its popover opens from the
   // send button, where the prompt would otherwise go.
   const scheduleAnchorRef = useRef<HTMLDivElement>(null);
-  const [files, setFiles] = useState<string[]>([]);
-  const [filesCwd, setFilesCwd] = useState<string | null>(null);
+  const [listing, setListing] = useState<{ cwd: string; files: string[] } | null>(null);
   const canvasImages = useCanvasImageReferences(appSessionId);
   const clearCanvasImages = canvasImages.clear;
   const takeIntakeSeq = composerDraft.takeIntakeSeq;
@@ -626,7 +561,7 @@ export default function PromptInput({
     (dropped: File[]) => {
       for (const file of dropped) {
         const seq = takeIntakeSeq();
-        if (file.type.startsWith('image/')) {
+        if (isDrawableImage(file)) {
           addImageBlob(file, seq);
           importCanvasImageFile(file, seq);
           continue;
@@ -739,42 +674,23 @@ export default function PromptInput({
   const activeSession = state.activeSession;
   // A Project hands its chats tools of its own.
   const appTools = activeSession?.projectTools ? NO_APP_TOOLS : APP_TOOLS;
-  const primaryIsLive = useSessionLive(appSessionId);
-  const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, primaryIsLive);
-  useMcpServersOffToast(activeSession?.appSessionId, activeSession?.failedMcpServers);
+  const isLive = useSessionLive(appSessionId);
+  const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, isLive);
+  useMcpServersOffToast(activeSession?.failedMcpServers);
 
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.
   const draftProvider = effectiveProvider(state.draftProvider, state.providerStatuses);
-  // Mission Control and compaction are Droid's own subsystems, and only some
-  // providers can plan. A chat hides the controls its provider cannot work.
+  // Only some providers can plan. A chat hides the controls its provider cannot work.
   const composerProvider = activeSession?.provider ?? draftProvider;
-  const droidComposer = composerProvider === 'droid';
   const specComposer = supportsSpecMode(composerProvider);
   // For an existing chat session the mode is whatever the session actually is
   // (so a chat reopened in spec mode shows Spec); only fall back to the global
   // compose flag while drafting a brand-new chat.
-  const isSpecMode =
-    specComposer && activeSession?.sessionPurpose !== 'mission-control'
-      ? activeSession?.interactionMode === 'spec' || (!activeSession && state.specMode)
-      : false;
-  const visibleTarget: VisibleSessionTarget = useStoreSelector(
-    (current) =>
-      visibleSessionTarget(
-        activeSession?.appSessionId,
-        current.selectedChild,
-        current.childSessions,
-        current.childAccess,
-      ),
-    shallowEqual,
-  );
-  const visibleTargetRef = useRef(visibleTarget);
-  visibleTargetRef.current = visibleTarget;
-  const targetChild = visibleTarget.kind === 'child' ? visibleTarget.child : undefined;
-  const targetChildSessionId = targetChild?.childSessionId ?? null;
-  // Side-chat answers and canvas frames go with the session's own next prompt,
-  // never a child's.
-  const references = useComposerReferences(appSessionId, targetChildSessionId !== null);
+  const isSpecMode = specComposer
+    ? activeSession?.interactionMode === 'spec' || (!activeSession && state.specMode)
+    : false;
+  const references = useComposerReferences(appSessionId);
   const { sideChatReplies } = references;
   const composerSelections: DraftSelection[] =
     references.chips.length > 0 ? [...draftSelections, ...references.chips] : draftSelections;
@@ -783,30 +699,12 @@ export default function PromptInput({
     [activeSession?.appSessionId],
   );
   const promptHistory = useStoreSelector(selectPromptHistory);
-  const primaryWorkingDirectory = useSessionWorkingDirectory(activeSession);
-  const childWorkingDirectory = useSessionWorkingDirectory(
-    targetChild ? activeSession : null,
-    targetChildSessionId ?? undefined,
-  );
-  const workingDirectory = targetChild ? childWorkingDirectory : primaryWorkingDirectory;
-  const childSettingsTarget = buildVisibleChildSettingsTarget(
-    visibleTarget,
-    targetChild
-      ? childSessionLabel(targetChild, Math.max(0, state.targetChildIndex))
-      : 'Child session',
-  );
-  const childActionsEnabled = visibleTarget.kind !== 'child' || visibleTarget.canSend;
-  const primaryActionsEnabled = visibleSessionCanCompact(visibleTarget);
+  const workingDirectory = useSessionWorkingDirectory(activeSession);
   const compactionSettingsInput = {
     compactionTokenLimitPerModel: state.compactionTokenLimitPerModel,
     compactionTokenLimit: state.compactionTokenLimit,
   };
-  const isLive = visibleTarget.kind === 'child' ? visibleTarget.canInterrupt : primaryIsLive;
-  const visibleTargetKey = resolveVisibleTargetKey(
-    visibleTarget,
-    activeSession?.appSessionId,
-    state.missionControlMode,
-  );
+  const visibleTargetKey = activeSession ? `primary:${activeSession.appSessionId}` : 'chat-draft';
   const visibleTargetKeyRef = useRef(visibleTargetKey);
   useLayoutEffect(() => {
     visibleTargetKeyRef.current = visibleTargetKey;
@@ -838,14 +736,8 @@ export default function PromptInput({
     // This is only a final fallback for a command that never produces a live
     // or explicit failure event. Baseline preparation is intentionally outside
     // this window because large repositories can take longer than a minute.
-    turnStartingTimerRef.current = setTimeout(() => {
-      turnStartingTimerRef.current = null;
-      turnStartingTargetKeyRef.current = null;
-      turnStartingClientRef.current = null;
-      turnStartingPendingRegisteredRef.current = false;
-      setTurnStarting(false);
-    }, 60_000);
-  }, []);
+    turnStartingTimerRef.current = setTimeout(stopTurnStarting, 60_000);
+  }, [stopTurnStarting]);
 
   const cwd = activeSession?.cwd ?? state.draftChat?.cwd ?? null;
   const skillsProviderSessionId = activeSession?.providerSessionId ?? null;
@@ -857,10 +749,8 @@ export default function PromptInput({
   const { slashCommands, openSideChat, findFastCommand, fastMode } = useComposerSlashCommands({
     appSessionId,
     activeSessionId: activeSession?.appSessionId ?? null,
-    canToggleSessionSpec: activeSession?.sessionPurpose !== 'mission-control',
     composerProvider,
     isSpecMode,
-    primaryActionsEnabled,
     selectVisualize: () => {
       pickVisualize(trigger ?? caretRange());
     },
@@ -969,6 +859,12 @@ export default function PromptInput({
     skillsProviderSessionId: state.skillsProviderSessionId,
     providerStatuses: state.providerStatuses,
   });
+  const connectors = useConnectorTags(
+    composerProvider,
+    appSessionId,
+    cwd ?? undefined,
+    !(activeSession && isProjectLead(activeSession)) && (trigger?.kind === 'file' || addMenuOpen),
+  );
   // The skills this prompt invokes: the ones staged as chips, then the ones
   // named mid-sentence, which the draft's own text holds.
   const invokedSkills = useMemo(() => {
@@ -1020,16 +916,19 @@ export default function PromptInput({
             commands: slashCommands,
             catalog,
             appTools,
-            files,
+            connectors,
+            files: listing?.cwd === cwd ? listing.files : [],
             frames: frameMentions.frames,
             components: componentMentions.components,
           })
         : EMPTY_COMPOSER_MENU,
     [
       trigger,
-      files,
+      listing,
+      cwd,
       catalog,
       appTools,
+      connectors,
       slashCommands,
       frameMentions.frames,
       componentMentions.components,
@@ -1054,21 +953,19 @@ export default function PromptInput({
   const activeIndex = activeRow < 0 ? 0 : activeRow;
   const activeKey = menu.rows.length > 0 ? menuRowKey(menu.rows[activeIndex]) : null;
 
-  // Lazy-load files when an @-trigger is active and cwd changed.
+  // Each opening of the @ menu lists the folder again, so it offers the files an
+  // agent just wrote; typing in the open menu does not.
+  const fileTriggerStart = trigger?.kind === 'file' ? trigger.start : null;
   useEffect(() => {
-    if (trigger?.kind !== 'file' || !cwd) return;
-    if (filesCwd === cwd) return;
+    if (fileTriggerStart === null || !cwd) return;
     let cancelled = false;
-    void listFiles(cwd).then((list) => {
-      if (!cancelled) {
-        setFiles(list);
-        setFilesCwd(cwd);
-      }
+    void listFiles(cwd).then((files) => {
+      if (!cancelled) setListing({ cwd, files });
     });
     return () => {
       cancelled = true;
     };
-  }, [trigger, cwd, filesCwd]);
+  }, [fileTriggerStart, cwd]);
 
   // A new query is a new list; anything else leaves the highlight where it is.
   useEffect(() => {
@@ -1124,9 +1021,9 @@ export default function PromptInput({
     }
     seedToSend.current = composerSeed.send ? text : null;
     setVisualizeSelected(false);
-    // Consume the seed so a later remount (e.g. toggling Mission Control, which
-    // unmounts this input) does not re-apply stale text over the user's edits,
-    // and guard by seed id so a double-invoked effect cannot duplicate the text.
+    // Consume the seed so a later remount does not re-apply stale text over the
+    // user's edits, and guard by seed id so a double-invoked effect cannot
+    // duplicate the text.
     dispatch({ type: 'CONSUME_COMPOSER_SEED', id: composerSeed.id });
   }, [composerSeed, input, dispatch, setRecalled, setVisualizeSelected, submitSettled]);
 
@@ -1143,32 +1040,21 @@ export default function PromptInput({
     editor.select(pos, pos);
   }, [input, editorReady]);
 
-  const missionPreview =
-    droidComposer &&
-    (activeSession ? activeSession.sessionPurpose === 'mission-control' : state.missionControlMode);
   const designComposer = state.designComposer;
   const draftAutonomy: Autonomy = draftSessionAutonomy({
     design: designComposer,
     override: state.draftAutonomy,
     appDefault: state.defaultAutonomy,
   });
-  // The Design composer keeps only the autonomy control of a chat that is
-  // not at High yet, so the user can still raise it.
+  // The Design composer hides the autonomy control only at its default High level,
+  // keeping it visible to raise lower levels or to see and lower Bypass.
+  const activeAutonomy = state.pendingAutonomy?.autonomy ?? activeSession?.autonomy;
   const showsAutonomy =
     !designComposer ||
-    (activeSession !== null &&
-      (state.pendingAutonomy?.autonomy ?? activeSession.autonomy) !== 'high');
-  const [missionAutonomyGateOpen, setMissionAutonomyGateOpen] = useState(false);
-  // The gate's premise is gone once the draft is at High (e.g. raised through
-  // the selector while the gate is showing).
-  useEffect(() => {
-    if (missionAutonomyGateOpen && missionStartAllowed(draftAutonomy))
-      setMissionAutonomyGateOpen(false);
-  }, [missionAutonomyGateOpen, draftAutonomy]);
-
+    (activeSession !== null ? activeAutonomy !== 'high' : draftAutonomy === 'bypass');
   // A single chat carries its own model/reasoning; only fall back to the global
   // default while composing a brand-new chat that has no session yet.
-  const chatScoped = !missionPreview && !!activeSession;
+  const chatScoped = !!activeSession;
   const chatModelSettings = activeSession
     ? displayedModelSettings(activeSession, state.pendingActiveModelUpdate)
     : undefined;
@@ -1259,10 +1145,9 @@ export default function PromptInput({
       pendingCaret.current = next.length;
       return;
     }
-    const paths = await pickFiles();
-    if (paths.length > 0) {
-      appendAttachedPaths(paths);
-    }
+    const { paths, files } = await pickFiles();
+    if (paths.length > 0) appendAttachedPaths(paths);
+    addComposerFiles(files);
   };
 
   const caretRange = (): DraftRange => {
@@ -1361,23 +1246,9 @@ export default function PromptInput({
     setSubmitSettled((count) => count + 1);
   };
 
-  const draftModeForSubmit = (autonomyOverride?: Autonomy): DraftMode => {
-    if (missionPreview) {
-      return {
-        kind: 'mission',
-        agents: state.agentConfig,
-        autonomy: autonomyOverride ?? draftAutonomy,
-        openAutonomyGate: () => {
-          setMissionAutonomyGateOpen(true);
-        },
-      };
-    }
-    return { kind: 'chat', interactionMode: isSpecMode ? 'spec' : 'auto' };
-  };
-
   // Re-entry guard: submit still awaits in-flight image encodes before the
   // input is cleared, so a second Enter during that window would resend.
-  const handleSubmit = async (mode: SubmitMode = 'queue', autonomyOverride?: Autonomy) => {
+  const handleSubmit = async (mode: SubmitMode = 'queue') => {
     if (submittingRef.current) return;
     submittingRef.current = true;
     // Only a send without a chat creates one, so only it needs a place held.
@@ -1429,8 +1300,6 @@ export default function PromptInput({
         destination: activeSession
           ? {
               appSessionId: activeSession.appSessionId,
-              visibleTarget,
-              readVisibleTarget: () => visibleTargetRef.current,
               workingDirectory,
               isLive,
             }
@@ -1439,7 +1308,7 @@ export default function PromptInput({
               originHoldId,
               options: {
                 cwd: state.draftChat?.cwd,
-                mode: draftModeForSubmit(autonomyOverride),
+                interactionMode: isSpecMode ? 'spec' : 'auto',
                 compactionModel: state.compactionModel,
                 compactionSettingsInput,
                 draftAutonomy,
@@ -1480,10 +1349,8 @@ export default function PromptInput({
   };
 
   // The browser's prompt box sends through here, as the composer's own prompt.
-  // Consuming its seed left any child of this chat, so it waits for the render
-  // that shows the chat itself as the target.
   useEffect(() => {
-    if (seedToSend.current !== input || targetChildSessionId) return;
+    if (seedToSend.current !== input) return;
     seedToSend.current = null;
     void handleSubmit();
   });
@@ -1497,10 +1364,7 @@ export default function PromptInput({
     return holdId;
   };
 
-  const primaryScheduleTarget =
-    activeSession && visibleTarget.kind === 'primary'
-      ? { appSessionId: activeSession.appSessionId }
-      : null;
+  const primaryScheduleTarget = activeSession ? { appSessionId: activeSession.appSessionId } : null;
   const promptSchedule = useComposerPromptSchedule({
     target: primaryScheduleTarget,
     visibleTargetKey,
@@ -1554,12 +1418,11 @@ export default function PromptInput({
 
   useQueuedPromptDelivery({
     appSessionId: activeSession?.appSessionId ?? null,
-    cwd: primaryWorkingDirectory,
-    isLive: primaryIsLive,
+    cwd: workingDirectory,
+    isLive,
     hasQueuedPrompt: queue.length > 0,
     usageLimited: usageLimit !== undefined,
     appUpdateInstalling,
-    appUpdateInstallResult,
   });
 
   // A skill a returned prompt names mid-sentence comes back there, in its text,
@@ -1826,14 +1689,12 @@ export default function PromptInput({
     partitionImagePaths(attachedFiles);
   // The "Start in" repo/worktree/branch row only applies while drafting a brand
   // new chat; it renders as the top section of the composer card.
-  const showStartIn = !activeSession && !missionPreview && (!!cwd || designComposer);
+  const showStartIn = !activeSession && (!!cwd || designComposer);
   const enterSteers = state.liveEnterBehavior === 'steer';
   const promptPlaceholder = resolvePromptPlaceholder({
-    missionPreview,
-    hasActiveSession: Boolean(activeSession),
-    hasTargetChild: targetChildSessionId !== null,
     isSpecMode,
     designComposer,
+    phone,
     placeholder,
   });
   const hasContent =
@@ -1846,9 +1707,9 @@ export default function PromptInput({
     imageAttachments.images.length > 0 ||
     libraryArtifacts.length > 0 ||
     sideChatReplies.length > 0;
-  const prediction = usePromptPrediction(appSessionId, {
+  const [prediction] = usePromptPredictions(appSessionId, {
     drafting: input !== '' || chipCount > 0 || composerSelections.length > 0 || hasContent,
-    free: !primaryIsLive && !menuOpen && !addMenuOpen && targetChildSessionId === null,
+    free: !isLive && !menuOpen && !addMenuOpen,
   });
   // The app's one conversation, which may belong to another chat entirely. The
   // orb is offered only where this chat's harness can hold a conversation and
@@ -1865,11 +1726,6 @@ export default function PromptInput({
   });
   const [takeoverOpen, setTakeoverOpen] = useState(false);
   const voiceSlotRef = useRef<HTMLDivElement>(null);
-  // A chat started by voice has no prompt to create it with, so the orb creates
-  // the chat first and opens the conversation once that chat, and no other,
-  // arrives. `registered` marks the point where the wait can be read from the
-  // store, which is what tells an abandoned create from one still being
-  // prepared.
   // The orb: talk to the chat that is open, or start one and talk to that. A
   // chat created this way opens with no prompt, so the first request is the
   // spoken one.
@@ -1879,6 +1735,10 @@ export default function PromptInput({
       return;
     }
     if (voiceAwaiting.current) return;
+    if (runtimeActionsBlocked) {
+      toast.error(resolveSendButtonTitle(appUpdateInstalling));
+      return;
+    }
     const clientRef = newClientRef();
     voiceAwaiting.current = { clientRef, registered: false };
     const draftAtStart = store.getState().draftChat;
@@ -1927,11 +1787,13 @@ export default function PromptInput({
         ...compactionSettingsSnapshot(compactionSettingsInput),
       });
     })()
-      .catch(() => {
+      .catch((error: unknown) => {
         // The chat was never created, so nothing is being waited for and the
-        // orb works again. The failure itself is reported by the command that
-        // raised it.
+        // orb works again.
         voiceAwaiting.current = null;
+        const message = error instanceof Error ? error.message : 'Could not start the voice chat';
+        dispatch({ type: 'SESSION_CREATE_FAILED', clientRef, message });
+        toast.error(message);
       })
       .finally(() => {
         dispatch({ type: 'RELEASE_COMPOSE_ORIGIN', holdId: originHoldId });
@@ -1991,58 +1853,51 @@ export default function PromptInput({
       starting={turnStarting}
       live={isLive}
       hasContent={hasContent}
-      disabled={!childActionsEnabled || runtimeActionsBlocked}
-      title={resolveSendButtonTitle(appUpdateInstalling, runtimeReady)}
+      disabled={runtimeActionsBlocked}
+      title={resolveSendButtonTitle(appUpdateInstalling)}
       enterSteers={enterSteers}
       hintOpen={sendHintOpen}
+      touch={touch}
       onHintOpenChange={setSendHintOpen}
       onSend={() => void handleSubmit(enterSteers ? 'steer' : 'queue')}
+      onSubmitMode={(mode) => void handleSubmit(mode)}
       onStop={() => {
         if (!activeSession) return;
-        if (!targetChildSessionId)
-          returnSteersOnStop(dispatch, activeSession.appSessionId, activeSession.pendingSteers);
-        interruptVisibleSession(activeSession.appSessionId, targetChildSessionId);
+        returnSteersOnStop(dispatch, activeSession.appSessionId, activeSession.pendingSteers);
+        interruptSession(activeSession.appSessionId);
       }}
     />
   );
 
   // The side the composer's pickers open on: toward the room it has.
   const pickerSide = centered ? 'bottom' : 'top';
-  // Mission Control picks a model per role and an exact child its own, each
-  // with its effort beside it, so neither has the chat's reasoning chip.
-  const editsRoles = missionPreview || childSettingsTarget !== undefined;
   // Quotes stand on their own line above a one-line draft; everything else
   // attached opens the field up.
   const hasTiles = chipCount > pastedTexts.filter((pasted) => pasted.quoted).length;
+  // On touch a running turn's Stop stays beside a draft's Send.
+  const stopBesideSend = touch && isLive && hasContent && !turnStarting && !voiceHere;
+  // Two actions at the send's end leave the phone's chips less of the row.
+  const actionsWide = stopBesideSend || voiceHere;
   let fieldStyle = ROW_FIELD;
   let fieldInsets = ROW_FIELD_INSETS;
-  if (centered) {
+  if (phone) {
+    fieldStyle = PHONE_FIELD;
+    fieldInsets = HOME_FIELD_INSETS;
+  } else if (centered) {
     fieldStyle = HOME_FIELD;
     fieldInsets = HOME_FIELD_INSETS;
   } else if (hasTiles) {
     fieldStyle = STACKED_FIELD;
     fieldInsets = HOME_FIELD_INSETS;
-  } else if (voiceHere) {
-    fieldStyle = VOICE_ROW_FIELD;
-    fieldInsets = VOICE_ROW_FIELD_INSETS;
+  } else if (voiceHere || stopBesideSend) {
+    fieldStyle = TWO_ACTION_ROW_FIELD;
+    fieldInsets = TWO_ACTION_ROW_FIELD_INSETS;
   }
 
-  // Autonomy: read-only for a targeted child and for a Project worker, whose
+  // Autonomy: read-only for a Project worker, whose
   // Project sets it; live control for an open session, draft override before a
   // session exists.
   const autonomyControl = (() => {
-    if (targetChild) {
-      return (
-        <ReadOnlyAutonomy
-          label={targetChild.autonomy ? AUTONOMY_LABELS[targetChild.autonomy] : 'Provider managed'}
-          tooltip={
-            targetChild.autonomy
-              ? `Child session autonomy: ${AUTONOMY_LABELS[targetChild.autonomy]}`
-              : 'Child autonomy is managed by the provider until the session is opened'
-          }
-        />
-      );
-    }
     if (activeSession && isProjectWorker(activeSession)) {
       return (
         <ReadOnlyAutonomy
@@ -2055,7 +1910,9 @@ export default function PromptInput({
     if (activeSession) {
       return (
         <AutonomySelector
+          key={activeSession.appSessionId}
           placement={`${pickerSide}-start`}
+          compact={phone}
           scope="session"
           provider={activeSession.provider}
           value={state.pendingAutonomy?.autonomy ?? activeSession.autonomy}
@@ -2079,7 +1936,9 @@ export default function PromptInput({
     }
     return (
       <AutonomySelector
+        key="draft"
         placement={`${pickerSide}-start`}
+        compact={phone}
         scope="draft"
         provider={composerProvider}
         value={draftAutonomy}
@@ -2096,64 +1955,40 @@ export default function PromptInput({
         aria-haspopup="dialog"
         aria-expanded={modelsOpen}
         onPointerEnter={() => {
-          void (editsRoles ? loadModelSelectorPopover() : loadChatModelPopover());
+          void loadChatModelPopover();
         }}
         onClick={() => {
           showModels((open) => !open);
         }}
-        className="max-w-52"
-        title={resolveModelPickerTitle(childSettingsTarget, missionPreview, selectedModelLabel)}
+        // On a phone it shares the row with the + and the other chips.
+        className={phone ? 'touch-target max-w-32' : 'max-w-52'}
+        title={`Model: ${selectedModelLabel}`}
       >
-        {(() => {
-          if (childSettingsTarget) {
-            return (
-              <>
-                <ModelIcon
-                  provider={providerOf(
-                    state.models.find((model) => model.id === childSettingsTarget.modelId),
-                    childSettingsTarget.modelId,
-                  )}
-                  size={14}
-                />
-                <span className="truncate">{childSettingsTarget.label}</span>
-              </>
-            );
-          }
-          if (missionPreview) {
-            return (
-              <>
-                <SlidersHorizontal className="size-icon-sm shrink-0" />
-                <span>Models</span>
-              </>
-            );
-          }
-          return (
-            <>
-              <ModelIcon
-                provider={resolveModelProvider(
-                  chipModel,
-                  primaryModelId,
-                  PROVIDER_MARKS[composerProvider],
-                )}
-                size={14}
-              />
-              {isDroidProxyModel(chipModel, primaryModelId) && (
-                <span className="shrink-0 flex items-center">
-                  <DroidProxyMark size={12} />
-                </span>
-              )}
-              <span className="truncate text-primary">{shortModelName(selectedModelLabel)}</span>
-              {fastMode && offersFastMode(composerProvider) && (
-                <Zap
-                  size={11}
-                  fill="currentColor"
-                  className="shrink-0 text-accent"
-                  aria-label={`Fast mode: ${FAST_MODE_HINT}`}
-                />
-              )}
-            </>
-          );
-        })()}
+        <ModelIcon
+          provider={resolveModelProvider(
+            chipModel,
+            primaryModelId,
+            PROVIDER_MARKS[composerProvider],
+          )}
+          size={14}
+        />
+        {isDroidProxyModel(chipModel, primaryModelId) && (
+          <span className="shrink-0 flex items-center">
+            <DroidProxyMark size={12} />
+          </span>
+        )}
+        {/* A crowded phone row cuts the reasoning label before the model's. */}
+        <span className="truncate text-primary phone:min-w-10">
+          {shortModelName(selectedModelLabel)}
+        </span>
+        {fastMode && offersFastMode(composerProvider) && (
+          <Zap
+            size={11}
+            fill="currentColor"
+            className="shrink-0 text-accent"
+            aria-label={`Fast mode: ${FAST_MODE_HINT}`}
+          />
+        )}
       </Chip>
 
       {/* Outside the layer, so an opening transition waits for the picker. */}
@@ -2167,21 +2002,26 @@ export default function PromptInput({
           // A pick resizes the chip and the reasoning chip beside it; the end
           // of the row they share stays put, so the open picker does too.
           alignRef={modelControlsRef}
-          label={missionPreview ? 'Models' : 'Model'}
+          label="Model"
           placement={`${pickerSide}-end`}
         >
-          {editsRoles ? (
-            <ModelSelectorPopover
-              appSessionId={appSessionId}
-              singleAgent={!missionPreview}
-              childTarget={childSettingsTarget}
-            />
-          ) : (
-            <ChatModelPopover appSessionId={appSessionId} />
-          )}
+          <ChatModelPopover appSessionId={appSessionId} />
         </Popover>
       </Suspense>
     </>
+  );
+  const reasoningChip = (
+    <ReasoningChip
+      compact={phone}
+      appSessionId={appSessionId}
+      model={chipModel}
+      effort={primaryReasoning}
+      ultracode={runsUltracode(
+        chatScoped ? chatModelSettings?.ultracode : harnessModel.ultracode,
+        chipModel,
+      )}
+      placement={`${pickerSide}-end`}
+    />
   );
   const actionSlotContent = (() => {
     if (voiceHere) {
@@ -2218,19 +2058,29 @@ export default function PromptInput({
       </div>
     );
   })();
+  // Touch keeps Stop beside a draft's Send, side by side. A tap on either
+  // leaves the field focused, so the keyboard stays up between messages.
   const actionSlot = (
-    <div className="absolute bottom-0 right-1.5 flex items-center" style={{ height: ROW_HEIGHT }}>
+    <div
+      className="absolute bottom-0 right-1.5 flex items-center gap-2"
+      style={{ height: ROW_HEIGHT }}
+      // Pressing Send on touch must not take focus from the draft and drop the keyboard.
+      onMouseDown={(event) => {
+        if (touch) event.preventDefault();
+      }}
+    >
+      {stopBesideSend && (
+        <StopBesideSend
+          // The desktop Stop returns untaken steers to the draft; on touch the draft stays, so they drop.
+          onStop={() => {
+            if (activeSession) interruptSession(activeSession.appSessionId);
+          }}
+        />
+      )}
       <div ref={scheduleAnchorRef}>{actionSlotContent}</div>
     </div>
   );
   const modeLabel = (() => {
-    if (missionPreview) {
-      return (
-        <div className="mb-2 px-1 text-label" style={{ color: ACCENT }}>
-          Mission preview
-        </div>
-      );
-    }
     if (!isSpecMode) return null;
     return <div className="mb-2 px-1 text-label text-warning">Spec mode</div>;
   })();
@@ -2239,7 +2089,7 @@ export default function PromptInput({
     <ComposerFrame
       centered={centered}
       // The 12px foot centres the row under the field on the sidebar's Settings row.
-      className={`w-full min-w-0 shrink-0 pb-3 pt-2 ${compact ? 'px-3' : 'px-6'}`}
+      className={`w-full min-w-0 shrink-0 pb-3 pt-2 phone:pb-2 ${compact ? 'px-3' : 'px-6 phone:px-3'}`}
       // The transcript keeps its own 24px padding inside the panel inset; the
       // composer must too, or its centre drifts 12px off the transcript's.
       style={{ paddingRight: rightInset ? 312 + 24 : undefined }}
@@ -2262,37 +2112,47 @@ export default function PromptInput({
           onRunRow={runMenuItem}
         />
 
-        {activeSession && !targetChildSessionId && (
-          <SideChatRestoreButton sourceAppSessionId={activeSession.appSessionId} />
-        )}
+        {activeSession && <SideChatRestoreButton sourceAppSessionId={activeSession.appSessionId} />}
         {/* The full voice surface covers this composer and shows the approvals
             and questions itself, so only one of the two places owns an ask at a time. */}
-        <InlineInteractions
-          appSessionId={appSessionId}
-          plans
-          permissions={!voiceCoversComposer}
-          questionsWhileWorking={!voiceCoversComposer}
-        />
+        {/* On a short phone screen the asks and the queue above the field stop
+            at a share of the visible height and scroll, so the transcript
+            keeps some room; the bleed keeps the cards' shadows unclipped. */}
+        <div
+          className="phone:-mx-3 phone:-mt-3 phone:overflow-y-auto phone:overscroll-contain phone:px-3 phone:pt-3"
+          style={phone ? INLINE_STACK_PHONE_STYLE : undefined}
+        >
+          <InlineInteractions
+            appSessionId={appSessionId}
+            plans
+            permissions={!voiceCoversComposer}
+            questionsWhileWorking={!voiceCoversComposer}
+          />
 
-        {modeLabel}
+          {modeLabel}
 
-        <QueuedPrompts
-          queue={queue}
-          usageLimit={usageLimit}
-          workspaceRoot={cwd}
-          onReorder={reorderQueue}
-          onEdit={editQueuedInComposer}
-          onRemove={removeQueued}
-        />
-        {activeSession && visibleTarget.kind === 'primary' && (
-          <Suspense fallback={null}>
-            <ScheduledPrompts
-              key={activeSession.appSessionId}
-              appSessionId={activeSession.appSessionId}
-              workspaceRoot={cwd}
-            />
-          </Suspense>
-        )}
+          {queue.length > 0 && (
+            <Suspense fallback={null}>
+              <QueuedPrompts
+                queue={queue}
+                usageLimit={usageLimit}
+                workspaceRoot={cwd}
+                onReorder={reorderQueue}
+                onEdit={editQueuedInComposer}
+                onRemove={removeQueued}
+              />
+            </Suspense>
+          )}
+          {activeSession && (
+            <Suspense fallback={null}>
+              <ScheduledPrompts
+                key={activeSession.appSessionId}
+                appSessionId={activeSession.appSessionId}
+                workspaceRoot={cwd}
+              />
+            </Suspense>
+          )}
+        </div>
 
         {/* The usage tabs share this slot with StartInBar, which only shows
             before a chat exists and steps aside while /usage is open. */}
@@ -2306,10 +2166,9 @@ export default function PromptInput({
                 setUsageOpen(false);
               }}
               chat={
-                activeSession &&
-                (visibleTarget.kind === 'primary' || activeSession.droidProfile !== undefined)
+                activeSession
                   ? {
-                      usageLimit: visibleTarget.kind === 'primary' ? usageLimit : undefined,
+                      usageLimit,
                       droidProfile: activeSession.droidProfile,
                     }
                   : undefined
@@ -2418,36 +2277,10 @@ export default function PromptInput({
             </Suspense>
           )}
 
-          {!questionCoversField && missionAutonomyGateOpen && missionPreview && !activeSession && (
-            <div className="mx-3 mt-3 flex items-center gap-3 rounded-lg bg-bg/60 px-3 py-2.5">
-              <p className="flex-1 min-w-0 text-caption text-secondary">
-                Missions run unattended, so they need{' '}
-                <span className="text-primary font-medium">High autonomy</span> to start.
-              </p>
-              <button
-                onClick={() => {
-                  dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: 'high' });
-                  setMissionAutonomyGateOpen(false);
-                  void handleSubmit('queue', 'high');
-                }}
-                className="shrink-0 h-control-sm px-2.5 rounded-md text-label text-bg transition-opacity hover:opacity-90"
-                style={{ background: ACCENT }}
-              >
-                Set High and start
-              </button>
-              <button
-                onClick={() => {
-                  setMissionAutonomyGateOpen(false);
-                }}
-                className="shrink-0 h-control-sm px-2 rounded-md text-label text-muted hover:text-primary transition-colors"
-              >
-                Not now
-              </button>
-            </div>
-          )}
-
           <div
-            className="relative min-w-0"
+            // A phone's chip row reads this width to drop the autonomy label:
+            // the field's, which a running turn's Stop does not change.
+            className="relative min-w-0 phone:[container-type:inline-size]"
             style={fieldStyle}
             hidden={questionCoversField}
             onPointerDownCapture={(event) => {
@@ -2490,8 +2323,14 @@ export default function PromptInput({
                 }}
               />
             </Suspense>
+            {/* On a phone the chips share the +'s row under the draft, up to the
+                send; a narrow row drops the autonomy label first, then the
+                model name truncates. */}
             <div
-              className="absolute bottom-0 left-2 flex items-center"
+              className={cn(
+                'absolute bottom-0 left-2 flex min-w-0 items-center gap-1',
+                phone && (actionsWide ? 'right-24' : 'right-12'),
+              )}
               style={{ height: ROW_HEIGHT }}
             >
               <AddMenu
@@ -2509,6 +2348,7 @@ export default function PromptInput({
                 commands={slashCommands}
                 catalog={catalog}
                 appTools={appTools}
+                connectors={connectors}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {
                   // A harness reads a command only at the start of the prompt.
@@ -2520,6 +2360,13 @@ export default function PromptInput({
                 composerRef={editorCardRef}
                 placement={`${pickerSide}-start`}
               />
+              {phone && (
+                <>
+                  {autonomyControl}
+                  {modelControl ?? modelPicker}
+                  {reasoningChip}
+                </>
+              )}
             </div>
             {actionSlot}
           </div>
@@ -2527,34 +2374,25 @@ export default function PromptInput({
 
         {/* The rest sits in one quiet row under the field that never wraps. The
             model's name gives way first, so how far the agent may act stays readable. */}
-        <div className="flex min-w-0 items-center gap-1 pl-2.5 pt-2 text-label font-normal">
-          <AccountMark profile={activeSession?.droidProfile} className="px-2" />
-          {autonomyControl}
-          {references.canvasKey && (
-            <Suspense fallback={null}>
-              <CanvasDesignSystem canvasKey={references.canvasKey} appSessionId={appSessionId} />
-            </Suspense>
-          )}
-          {designTools}
-          <div
-            ref={modelControlsRef}
-            className="composer-model-controls flex min-w-36 flex-1 items-center justify-end gap-1"
-          >
-            {modelControl ?? modelPicker}
-            {!editsRoles && (
-              <ReasoningChip
-                appSessionId={appSessionId}
-                model={chipModel}
-                effort={primaryReasoning}
-                ultracode={runsUltracode(
-                  chatScoped ? chatModelSettings?.ultracode : harnessModel.ultracode,
-                  chipModel,
-                )}
-                placement={`${pickerSide}-end`}
-              />
+        {!phone && (
+          <div className="flex min-w-0 items-center gap-1 pl-2.5 pt-2 text-label font-normal">
+            <AccountMark profile={activeSession?.droidProfile} className="px-2" />
+            {autonomyControl}
+            {references.canvasKey && (
+              <Suspense fallback={null}>
+                <CanvasDesignSystem canvasKey={references.canvasKey} appSessionId={appSessionId} />
+              </Suspense>
             )}
+            {designTools}
+            <div
+              ref={modelControlsRef}
+              className="composer-model-controls flex min-w-36 flex-1 items-center justify-end gap-1"
+            >
+              {modelControl ?? modelPicker}
+              {reasoningChip}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <ComposerImageViewer
@@ -2594,8 +2432,7 @@ export default function PromptInput({
         </LazyBoundary>
       )}
       {promptSchedule.scheduleTarget &&
-        activeSession?.appSessionId === promptSchedule.scheduleTarget.appSessionId &&
-        visibleTarget.kind === 'primary' && (
+        activeSession?.appSessionId === promptSchedule.scheduleTarget.appSessionId && (
           <Suspense fallback={null}>
             <SchedulePromptPopover
               anchorRef={scheduleAnchorRef}

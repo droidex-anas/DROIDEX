@@ -6,49 +6,48 @@ import type { ProviderApprovalRequest } from '../interactions.js';
 import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
 import type { Autonomy } from '@droidex/protocol';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
-import { claudeAutoFixHook, claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
+import { claudeAutoFixHook, claudeCanUseTool } from './claudePermissions.js';
 import { projectToolSet } from '../../projects/projectSessionTools.js';
 import { sessionOptions } from './claudeOptions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
 
-for (const kind of ['read', 'write'] as const)
-  test(`Claude Canvas ${kind} hook keeps each tool-use ID on its original lease`, async () => {
-    let active: string | undefined = 'turn-first';
-    const hook = claudeCanvasHook(() => active).hooks[0];
-    const read = (tool_use_id: string, tool_input: Record<string, unknown> = {}) =>
-      hook(
-        {
-          hook_event_name: 'PreToolUse',
-          tool_name: `mcp__droidex-canvas__canvas_${kind}`,
-          tool_input,
-          tool_use_id,
-          session_id: 'chat-one',
-          transcript_path: '/unused',
-          cwd: '/unused',
-        },
+test('Claude Canvas hook keeps each tool-use ID on its original lease', async () => {
+  let active: string | undefined = 'turn-first';
+  const hook = claudeCanvasHook(() => active).hooks[0];
+  const read = (tool_use_id: string, tool_input: Record<string, unknown> = {}) =>
+    hook(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'mcp__droidex-canvas__canvas_write',
+        tool_input,
         tool_use_id,
-        { signal: new AbortController().signal },
-      );
-    assert.deepEqual(await read('use-one'), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
-    });
-    active = 'turn-second';
-    assert.deepEqual(await read('use-one'), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
-    });
-    assert.deepEqual(await read('use-two'), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-second' } },
-    });
-    assert.deepEqual(await read('use-explicit', { scopeId: 'turn-first' }), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
-    });
-    assert.match(
-      JSON.stringify(await read('use-explicit', { scopeId: 'turn-second' })),
-      /scope_expired/,
+        session_id: 'chat-one',
+        transcript_path: '/unused',
+        cwd: '/unused',
+      },
+      tool_use_id,
+      { signal: new AbortController().signal },
     );
-    active = undefined;
-    assert.match(JSON.stringify(await read('use-three')), /scope_expired/);
+  assert.deepEqual(await read('use-one'), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
   });
+  active = 'turn-second';
+  assert.deepEqual(await read('use-one'), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
+  });
+  assert.deepEqual(await read('use-two'), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-second' } },
+  });
+  assert.deepEqual(await read('use-explicit', { scopeId: 'turn-first' }), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } },
+  });
+  assert.match(
+    JSON.stringify(await read('use-explicit', { scopeId: 'turn-second' })),
+    /scope_expired/,
+  );
+  active = undefined;
+  assert.match(JSON.stringify(await read('use-three')), /scope_expired/);
+});
 
 test('Claude Canvas hook routes calls to canUseTool under Auto instead of the classifier', async () => {
   const hook = claudeCanvasHook(() => 'turn-first').hooks[0];
@@ -121,14 +120,119 @@ test('Claude Full access asks for Project worker PR comments, including during A
   assert.match(JSON.stringify(await hook('gh pr merge 2')), /"permissionDecision":"deny"/);
 });
 
-test('Claude maps product permission modes to distinct CLI modes', () => {
-  assert.deepEqual(
-    ['off', 'low', 'medium', 'high'].map((level) => {
-      assert.ok(level === 'off' || level === 'low' || level === 'medium' || level === 'high');
-      return claudePermissionMode(level);
-    }),
-    ['default', 'acceptEdits', 'auto', 'bypassPermissions'],
+test('an approval of a Claude command names the folder the command starts in', async () => {
+  const approvals: ProviderApprovalRequest[] = [];
+  const { hooks, canUseTool } = sessionOptions(
+    {
+      appSessionId: 'chat',
+      executable: '/unused',
+      cwd: '/repo',
+      autonomy: 'off',
+      interactionMode: 'auto',
+      models: [],
+      mcpServers: {},
+      interactions: {
+        requestApproval: (approval) => {
+          approvals.push(approval);
+          return Promise.resolve('proceed_once');
+        },
+        requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
+        cancelPending: () => {},
+        isActive: () => true,
+      },
+    },
+    new AbortController(),
+    () => false,
+    () => undefined,
+    () => 'off',
   );
+  const options = { signal: new AbortController().signal, toolUseID: 'use-1', requestId: 'r1' };
+  const input = { command: 'cd .. && git push origin HEAD' };
+  await hooks?.PreToolUse?.[0].hooks[0](
+    {
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Bash',
+      tool_input: input,
+      tool_use_id: options.toolUseID,
+      session_id: 'chat',
+      transcript_path: '/unused',
+      cwd: '/repo/sidecar',
+    },
+    options.toolUseID,
+    options,
+  );
+  await canUseTool?.('Bash', input, options);
+  assert.deepEqual(approvals[0]?.request.raw, { toolName: 'Bash', input, cwd: '/repo/sidecar' });
+});
+
+test('Claude routes owned automation deletion through shared approval at high and bypass', async () => {
+  for (const level of ['high', 'bypass'] as const) {
+    const h = createInteractionsHarness();
+    const live = h.addLiveSession('chat');
+    live.summary.autonomy = level;
+    const port = h.interactions.interactionsFor({ id: 'chat' });
+    const canUse = claudeCanUseTool(
+      'chat',
+      port,
+      () => false,
+      () => live.session.autonomy,
+    );
+    const options = { signal: new AbortController().signal, toolUseID: 'tool', requestId: 'req' };
+    const preToolUse = (toolName: string) =>
+      claudeAutoFixHook(port).hooks[0](
+        {
+          hook_event_name: 'PreToolUse',
+          tool_name: toolName,
+          tool_input: { automationId: 'a1' },
+          tool_use_id: 'tool',
+          session_id: 'chat',
+          cwd: live.summary.cwd,
+          transcript_path: '/unused',
+          permission_mode: 'bypassPermissions',
+        },
+        'tool',
+        options,
+      );
+
+    // Owned automation mutations force canUseTool even under native bypassPermissions.
+    assert.deepEqual(await preToolUse('mcp__droidex-automations__automation_delete'), {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
+    });
+    assert.deepEqual(await preToolUse('mcp__droidex-automations__automation_list'), {});
+
+    // Deletion is never auto-approved at high or bypass and opens an approval card.
+    const pending = canUse(
+      'mcp__droidex-automations__automation_delete',
+      { automationId: 'a1' },
+      options,
+    );
+    const [approval] = h.interactions.pendingApprovals('chat');
+    assert.ok(approval);
+    await h.interactions.respondToApproval('chat', approval.request.requestId, 'refuse');
+    assert.equal((await pending)?.behavior, 'deny');
+
+    // Attended high/bypass chats still auto-approve non-destructive mutations via shared policy.
+    const created = await canUse(
+      'mcp__droidex-automations__automation_create',
+      { title: 'Daily check' },
+      options,
+    );
+    assert.equal(created?.behavior, 'allow');
+    assert.equal(h.interactions.pendingApprovals('chat').length, 0);
+
+    // Full access cannot silently escalate a scheduled automation to bypass without approval.
+    if (level === 'high') {
+      const escalated = canUse(
+        'mcp__droidex-automations__automation_create',
+        { title: 'Escalated', autonomy: 'bypass' },
+        options,
+      );
+      const [escalationCard] = h.interactions.pendingApprovals('chat');
+      assert.ok(escalationCard);
+      await h.interactions.respondToApproval('chat', escalationCard.request.requestId, 'refuse');
+      assert.equal((await escalated)?.behavior, 'deny');
+    }
+  }
 });
 
 test('Auto is probed once, with one notice and default fallback when refused, withdrawn if the user moves on', async () => {

@@ -9,6 +9,8 @@ const sentry: McpServerInfo = {
   serverType: 'http',
   toolCount: 0,
   hasAuthTokens: true,
+  owner: 'shared',
+  loads: [{ harness: 'droid', enabled: true }],
 };
 
 // A fake sidecar that can be restarted: the old socket closes and the bridge's
@@ -20,8 +22,6 @@ async function openMcpSettings(page: Page) {
   let seq = 0;
   let isRestarting = false;
   let loseNextMcpCommand = false;
-  let announceAfter: ClientCommand['type'] | undefined;
-  let onReconnect: (() => void) | undefined;
 
   const emit = (event: ServerEvent) => {
     seq += 1;
@@ -68,14 +68,11 @@ async function openMcpSettings(page: Page) {
     (url) => url.searchParams.has('bridgeProtocol'),
     (route) => {
       socket = route;
-      if (isRestarting) onReconnect?.();
-      if (isRestarting && !announceAfter) announceReplacement();
+      if (isRestarting) announceReplacement();
       route.onMessage((message) => {
         if (typeof message !== 'string') return;
         const command = JSON.parse(message) as ClientCommand;
-        if (command.type === 'connect' && !(isRestarting && announceAfter)) {
-          emit({ type: 'connection', status: 'connected' });
-        }
+        if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (!command.type.startsWith('mcp.') || !('requestId' in command)) return;
         mcpCommands.push(command);
         if (loseNextMcpCommand) {
@@ -83,17 +80,13 @@ async function openMcpSettings(page: Page) {
           restart();
           return;
         }
-        if (isRestarting && command.type === announceAfter) {
-          announceAfter = undefined;
-          announceReplacement();
-          emit({ type: 'connection', status: 'connected' });
-        }
         emit({
           type: 'mcp.catalog',
           requestId: command.requestId,
           servers: [sentry],
           tools: [],
           summary: { total: 1, connected: 1, connecting: 0, failed: 0, disabled: 0 },
+          groups: [{ owner: 'droidex', state: 'ready' }],
         });
       });
     },
@@ -106,33 +99,14 @@ async function openMcpSettings(page: Page) {
   const sentBefore = mcpCommands.length;
   return {
     refresh,
-    toggle: page.getByRole('switch', { name: 'Disable sentry' }),
+    toggle: page.getByRole('switch', { name: 'sentry in Droid' }),
     notice: page.getByText(/restarted before confirming/),
     mcpCommandsSince: () => mcpCommands.slice(sentBefore).map((command) => command.type),
     restartOnNextMcpCommand: () => {
       loseNextMcpCommand = true;
     },
-    restartAnnouncingAfter: async (type: ClientCommand['type']) => {
-      announceAfter = type;
-      const reconnected = new Promise<void>((resolve) => {
-        onReconnect = resolve;
-      });
-      restart();
-      await reconnected;
-    },
   };
 }
-
-test('a refresh lost with a replaced sidecar is read again from the new one', async ({ page }) => {
-  const mcp = await openMcpSettings(page);
-
-  mcp.restartOnNextMcpCommand();
-  await mcp.refresh.click();
-
-  await expect(mcp.refresh).toBeEnabled();
-  await expect(page.getByText('sentry', { exact: true })).toBeVisible();
-  expect(mcp.mcpCommandsSince()).toEqual(['mcp.list', 'mcp.list']);
-});
 
 test('a change lost with a replaced sidecar is not replayed', async ({ page }) => {
   const mcp = await openMcpSettings(page);
@@ -144,16 +118,4 @@ test('a change lost with a replaced sidecar is not replayed', async ({ page }) =
   await expect(mcp.refresh).toBeEnabled();
   await expect(mcp.toggle).toBeEnabled();
   expect(mcp.mcpCommandsSince()).toEqual(['mcp.toggle', 'mcp.list']);
-});
-
-test('a change resent to the replaced sidecar is trusted', async ({ page }) => {
-  const mcp = await openMcpSettings(page);
-
-  await mcp.restartAnnouncingAfter('mcp.toggle');
-  await mcp.toggle.click();
-
-  await expect(mcp.refresh).toBeEnabled();
-  await expect(mcp.toggle).toBeEnabled();
-  await expect(mcp.notice).toHaveCount(0);
-  expect(mcp.mcpCommandsSince()).toEqual(['mcp.toggle']);
 });

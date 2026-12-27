@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { cn } from './ui/cn';
 import { Collapse, FoldChevron } from './ui/Collapse';
+import { useFound } from './ui/found';
 import { PickedMark } from './ui/PickedMark';
 import { Popover } from './ui/Popover';
 import { ITEM_HIGHLIGHT, ITEM_ROW } from './ui/Menu';
@@ -15,29 +16,35 @@ export function SettingRow({
   icon,
   label,
   description,
-  highlighted = false,
+  switchControl = false,
   children,
 }: {
   /** What the row is about, such as an app's own icon. */
   icon?: React.ReactNode;
   label: React.ReactNode;
   description?: React.ReactNode;
-  /** The settings search found this row. */
-  highlighted?: boolean;
+  /** The control is a `Switch`: it stays beside the text on a phone. */
+  switchControl?: boolean;
   children?: React.ReactNode;
 }) {
+  const [ref, found] = useFound(label);
+  // On a phone only a switch is narrow enough to sit beside the text; every
+  // wider control drops under it, whatever the description's length.
   return (
     <div
+      ref={ref}
       className={cn(
         'flex flex-wrap items-center justify-end gap-x-4 gap-y-3 px-4 py-3.5 transition-colors',
-        highlighted && 'bg-elevated',
+        found && 'bg-elevated/70',
+        switchControl ? 'flex-nowrap' : 'phone:flex-col phone:items-stretch',
       )}
     >
       {/* The control drops under the text before it squeezes it into a thin column. */}
       <div
         className={cn(
           'flex min-w-0 flex-1 items-center gap-3',
-          description ? 'basis-48' : undefined,
+          Boolean(description) && 'basis-48',
+          !switchControl && 'phone:flex-none',
         )}
       >
         {icon}

@@ -4,12 +4,12 @@ How DROIDEX shows something new: the thing itself on top, a few words under it. 
 
 **Anatomy**
 - A 560px `Dialog` in two parts, the picture above and the words below, each to the dialog's edge.
-- **The picture** is 8:5 and floats in a sky: one `presence-*` colour for each launch, deep overhead, with light coming up from the horizon. The sky is smooth and still. No halftone, texture or photograph behind it.
+- **The picture** is 8:5 and floats in the DROIDEX sky (`.announcement-sky`): near-black, with `brand-orange` coming up from the bottom left. It is the same for every launch, in both themes, and in setup and Remote. The sky is smooth and still. No halftone, texture or photograph behind it.
 - **The words** are the feature's name in `label` and `text-muted`, a `heading` title that says what you get, and one or two sentences in `body`.
 - **One button** that takes you there, bottom-right. Close is a cross over the picture.
 
 **The picture**
-- Show the feature itself, built from the app's own parts (`Row`, `Button`, `SectionHeader`), so it follows the theme and cannot go out of date. A drawing stands in only for what has no screen of its own, such as Remote's link between two machines.
+- Show the feature itself, built from the app's own parts (`Row`, `Button`, `SectionHeader`), so it follows the theme and cannot go out of date. A drawing stands in only for what has no screen of its own, such as Remote's link between two machines. A Mac window or an iPhone comes from `src/features/scenes/Devices.tsx`, drawn to the real one's measurements.
 - A short story is a `Film` (`src/components/ui/Film.tsx`): a list of beats and how long each holds. It loops, has a pause button, and shows its most telling beat under reduced motion. Keep it under 15 seconds and end on what the user gets.
 - It is hidden from screen readers and takes no focus, so the words must say the same.
 - Show only what the app does today, with sample content and never anyone's chats.

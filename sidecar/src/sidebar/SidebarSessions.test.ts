@@ -422,13 +422,11 @@ test('a message is refused to a chat waiting on the user, above this chat, or pa
     sessions: [
       summary('caller'),
       summary('approval'),
-      summary('plan', { phase: 'awaiting_plan_approval' }),
       summary('high', { autonomy: 'high' }),
       summary('target'),
     ],
   });
   await assert.rejects(sidebar.send('caller', 'approval', 'Go'), /waiting on the user/);
-  await assert.rejects(sidebar.send('caller', 'plan', 'Go'), /waiting on the user/);
   await assert.rejects(
     sidebar.send('caller', 'high', 'Go'),
     /runs at high autonomy, above this chat's medium/,
@@ -503,7 +501,7 @@ test('an outside send reads the access the user gives its agent when it reaches 
   grant.cap = 'medium';
   await assert.rejects(sidebar.send(outside, 'target', 'Again'), {
     message:
-      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
   });
   // The turn the chat already took goes on.
   assert.deepEqual(calls, ['deliver target']);
@@ -521,7 +519,7 @@ test('an outside read waiting on a chat returns nothing once the user takes its 
   sidebar.changed('target');
   await assert.rejects(waiting, {
     message:
-      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
   });
 });
 

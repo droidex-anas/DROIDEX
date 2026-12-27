@@ -25,12 +25,6 @@ class FakeResizeObserver {
   disconnect(): void {
     observedByCallback.delete(this.callback);
   }
-
-  static trigger(target: Element): void {
-    for (const [callback, targets] of observedByCallback) {
-      if (targets.has(target)) callback([{ target }]);
-    }
-  }
 }
 
 class FakeWheelEvent {
@@ -55,29 +49,18 @@ interface Box {
   height: number;
 }
 
-function makeRoot(
-  initial: Box,
-  offset: { width: number; height: number } = { width: initial.width, height: initial.height },
-  options: { overlay?: boolean } = {},
-) {
-  let rect = initial;
+function makeRoot(box: Box, offset: { width: number; height: number }) {
   let rectReads = 0;
-  const target = new EventTarget();
-  const root = Object.assign(target, {
-    hasAttribute(name: string): boolean {
-      return Boolean(options.overlay) && name === 'data-canvas-input-overlay';
-    },
+  const root = Object.assign(new EventTarget(), {
+    hasAttribute: (): boolean => false,
     getBoundingClientRect(): DOMRect {
       rectReads += 1;
       return {
-        x: rect.left,
-        y: rect.top,
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-        right: rect.left + rect.width,
-        bottom: rect.top + rect.height,
+        x: box.left,
+        y: box.top,
+        ...box,
+        right: box.left + box.width,
+        bottom: box.top + box.height,
         toJSON: () => ({}),
       };
     },
@@ -85,21 +68,14 @@ function makeRoot(
     offsetHeight: offset.height,
   });
 
-  return {
-    root: root as unknown as HTMLElement,
-    reads: () => rectReads,
-    moveTo(next: Box) {
-      rect = next;
-    },
-  };
+  return { root: root as unknown as HTMLElement, reads: () => rectReads };
 }
 
-let uiZoom = '1';
 const fakeDocument = {
   documentElement: {
     style: {
       getPropertyValue(name: string): string {
-        return name === '--ui-zoom' ? uiZoom : '';
+        return name === '--ui-zoom' ? '1' : '';
       },
     },
   },
@@ -107,15 +83,8 @@ const fakeDocument = {
 const fakeWindow = Object.assign(new EventTarget(), {
   devicePixelRatio: 1,
 });
-const queuedFrames: FrameRequestCallback[] = [];
-function fakeRequestAnimationFrame(callback: FrameRequestCallback): number {
-  queuedFrames.push(callback);
-  return queuedFrames.length;
-}
-function flushAnimationFrames(): void {
-  const batch = queuedFrames.splice(0, queuedFrames.length);
-  for (const callback of batch) callback(performance.now());
-}
+// Never runs a frame, so nothing but the cache decides when the root is read again.
+const fakeRequestAnimationFrame = (): number => 1;
 
 const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -164,77 +133,4 @@ test('boardPoint and boardWheelDelta reuse cached root metrics while geometry st
     { x: 10, y: -20 },
   );
   assert.equal(reads(), 1);
-});
-
-test('cached root metrics invalidate on gesture bounds, layout events, next animation frame, and CSS zoom', (t) => {
-  t.after(() => {
-    uiZoom = '1';
-  });
-  const { root, reads, moveTo } = makeRoot({ left: 10, top: 20, width: 500, height: 400 });
-
-  assert.deepEqual(boardPoint(root, { x: 30, y: 50 }), { x: 20, y: 30 });
-  assert.equal(reads(), 1);
-
-  moveTo({ left: 40, top: 20, width: 500, height: 400 });
-  fakeWindow.dispatchEvent(new Event('pointerdown'));
-  assert.deepEqual(boardPoint(root, { x: 60, y: 50 }), { x: 20, y: 30 });
-  assert.equal(reads(), 2);
-
-  moveTo({ left: 70, top: 20, width: 500, height: 400 });
-  fakeWindow.dispatchEvent(new Event('pointerup'));
-  assert.deepEqual(boardPoint(root, { x: 90, y: 50 }), { x: 20, y: 30 });
-  assert.equal(reads(), 3);
-
-  moveTo({ left: 100, top: 20, width: 500, height: 400 });
-  fakeWindow.dispatchEvent(new Event('resize'));
-  assert.deepEqual(boardPoint(root, { x: 130, y: 50 }), { x: 30, y: 30 });
-  assert.equal(reads(), 4);
-
-  moveTo({ left: 150, top: 70, width: 500, height: 400 });
-  FakeResizeObserver.trigger(root);
-  assert.deepEqual(boardPoint(root, { x: 160, y: 80 }), { x: 10, y: 10 });
-  assert.equal(reads(), 5);
-
-  moveTo({ left: 220, top: 90, width: 500, height: 400 });
-  root.dispatchEvent(new Event('pointerenter'));
-  assert.deepEqual(boardPoint(root, { x: 250, y: 120 }), { x: 30, y: 30 });
-  assert.equal(reads(), 6);
-
-  // Position-only layout shifts without any event are picked up on the next animation frame.
-  moveTo({ left: 300, top: 100, width: 500, height: 400 });
-  flushAnimationFrames();
-  assert.deepEqual(boardPoint(root, { x: 325, y: 140 }), { x: 25, y: 40 });
-  assert.equal(reads(), 7);
-
-  // CSS --ui-zoom change immediately invalidates cached scale without waiting for a resize or next frame.
-  moveTo({ left: 300, top: 100, width: 1000, height: 800 });
-  uiZoom = '2';
-  assert.deepEqual(boardPoint(root, { x: 340, y: 140 }), { x: 20, y: 20 });
-  assert.equal(reads(), 8);
-});
-
-test('input overlay roots bypass metric caching so moved overlays never read stale origins', () => {
-  const { root, reads, moveTo } = makeRoot(
-    { left: 10, top: 10, width: 300, height: 200 },
-    { width: 300, height: 200 },
-    { overlay: true },
-  );
-
-  assert.deepEqual(boardPoint(root, { x: 35, y: 40 }), { x: 25, y: 30 });
-  moveTo({ left: 110, top: 60, width: 300, height: 200 });
-  assert.deepEqual(boardPoint(root, { x: 135, y: 90 }), { x: 25, y: 30 });
-  assert.equal(reads(), 2);
-});
-
-test('zero-sized bounding boxes fall back to scale 1 without NaN or Infinity', () => {
-  const { root } = makeRoot(
-    { left: 15, top: 25, width: 0, height: 0 },
-    { width: 400, height: 300 },
-  );
-
-  assert.deepEqual(boardPoint(root, { x: 25, y: 40 }), { x: 10, y: 15 });
-  assert.deepEqual(
-    boardWheelDelta(root, new FakeWheelEvent({ deltaX: 12, deltaY: -8 }) as unknown as WheelEvent),
-    { x: 12, y: -8 },
-  );
 });

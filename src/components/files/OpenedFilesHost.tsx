@@ -1,6 +1,7 @@
 import { lazy, startTransition, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { useStoreApi, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { onOpenFiles, type OpenedFiles } from '../../lib/openedFiles';
 import { sidePanelSession } from './sidePanelSession';
 
@@ -8,19 +9,22 @@ import { sidePanelSession } from './sidePanelSession';
 const FileViewer = lazy(() => import('./FileViewer').then((m) => ({ default: m.FileViewer })));
 
 /**
- * Shows what `openFiles` was given: in the File tab beside the chat, or over the
- * page where there is no chat, such as a prompt not sent yet. Mounted once, at
- * the app's root.
+ * Shows what `openFiles` was given: pictures over the page, from where they can
+ * go on beside the chat, and a file beside the chat at once. A file opens over
+ * the page too where no chat of the app's is in sight, such as over the Bot's or
+ * before a first prompt is sent. Mounted once, at the app's root.
  */
 export function OpenedFilesHost() {
   const { getState } = useStoreApi();
   const dispatch = useStoreDispatch();
+  const besideSessionId = useStoreSelector(sidePanelSession);
+  const { phone } = useViewportLayout();
   const [overPage, setOverPage] = useState<OpenedFiles | null>(null);
   useEffect(
     () =>
       onOpenFiles((opened) => {
         const appSessionId = sidePanelSession(getState());
-        if (appSessionId) {
+        if (opened.kind === 'file' && appSessionId) {
           dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'file', appSessionId, opened });
           return;
         }
@@ -41,6 +45,20 @@ export function OpenedFilesHost() {
           onClose={() => {
             setOverPage(null);
           }}
+          onOpenBeside={
+            // A phone has no room beside the chat.
+            besideSessionId === null || phone
+              ? undefined
+              : (opened) => {
+                  setOverPage(null);
+                  dispatch({
+                    type: 'OPEN_UTILITY_TOOL',
+                    tool: 'file',
+                    appSessionId: besideSessionId,
+                    opened,
+                  });
+                }
+          }
         />
       </Suspense>,
       document.body,

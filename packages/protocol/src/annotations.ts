@@ -23,12 +23,6 @@ export type AnnotationAuthor = z.infer<typeof annotationAuthorSchema>;
 /** What the board draws, in board coordinates. The sidecar stamps who made it and when. */
 export type AnnotationDraft = z.infer<typeof annotationDraftSchema>;
 
-export interface AnnotationStamp {
-  author: AnnotationAuthor;
-  createdAt: number;
-  updatedAt: number;
-}
-
 export type Annotation = z.infer<typeof annotationSchema>;
 export type AnnotateCanvasInput = z.infer<typeof annotateCanvasInputSchema>;
 

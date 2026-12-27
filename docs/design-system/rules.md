@@ -23,6 +23,7 @@ Lines are rare. These are the only places one belongs:
 - Agent-to-agent reports and instruction messages in project chats keep their hairline: it marks who is speaking.
 - A completed turn's "Worked for" fold sits on a `divider` hairline, which marks where the agent's work ends and its answer begins. A running turn's fold has none.
 - A transcript marker sits between two `divider` hairlines: where the context was compacted, where a fork's inherited history ends, and `New` in `caption` and `text-muted` above the first reply that arrived since the chat was last read. `New` shows when a chat with unread replies opens, stays put while it is open, and goes once the reader leaves the chat or writes in it.
+- In the bot's panel a hairline joins the steps of a job or a suggestion, and runs from a job's mark to the picture of what it made.
 - A dashed drop-target outline is an interaction cue, only while dragging.
 - A colour swatch keeps a hairline edge, because an arbitrary user colour must read on any surface.
 - Diff lines, gutter markers and the split between a diff's old and new sides encode data.
@@ -61,11 +62,9 @@ Leave surfaces that already work without lines alone.
 | Code, terminal | `code` | 12 / 18 mono | 400 | `text` or `text-secondary` |
 | Diff gutters, line numbers | `code-sm` | 11 / 16 mono | 400 | `text-muted` |
 
-`code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
+`code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design).
 
 Appearance sets text and spacing apart. The UI font size is the size of `body`, 13 by default. Titles and small text grow half as fast, so a larger size keeps its order: at 14, rows are 14 and section headers and times are still 12. `prose` has the chat font size, 14 by default. Font sizes never change a row, control or icon: Spacing does, in three steps, Compact, Comfortable (the sizes written here) and Roomy. Check a screen at 12, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
-
-Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the sizes above during the Mission Control redesign, when the aliases and this exception are removed.
 
 **Never use:**
 
@@ -280,6 +279,24 @@ The Library's project folders are the exception. A folder's colour says which pr
 - **A design system is whole.** Every colour has light and dark values, type sizes come with weights and line heights in fonts that load, the key tokens and each primitive carry a usage note, a cover poster carries its feel and a few demos show it applied. Every scale reads in order, smallest first, and the kit has one rules note.
 - **Documents name no author.** A design system document, its notes and an agent proposal never say who wrote or proposed them.
 
+## Phone
+
+DROIDEX also runs in a phone's browser through Remote. Below 640px, or on a phone turned to landscape, the same app takes its phone arrangement; a desktop window 640px and up stays exactly as it was.
+
+- **One phone condition.** Phone is `(max-width: 639px), (hover: none) and (max-height: 500px)`: narrow, or a short touch screen (a phone in landscape). It is the `phone:` variant in classes and `useViewportLayout().phone` in code (`src/hooks/useViewportLayout.ts`). No other viewport query, no other viewport hook.
+- **Touch is separate from width.** A narrow desktop window is a phone layout with a mouse. Touch behaviour keys off `(hover: none)` (`useViewportLayout().touch`), never off the width.
+- **Hover is never the only way in.** A hover-revealed control hides at rest only where hovering exists: `can-hover:opacity-0 group-hover:opacity-100`, so on touch it shows at rest. Hover fills stay; they simply never trigger.
+- **Desktop sizes, touch hit areas.** A phone keeps the desktop's control and type sizes. Single-line rows (`Row`, the sidebar's chats) grow to `control-touch`, since a list is what a thumb hits most. A control smaller than a finger gets the `touch-target` utility (`src/index.css`), an invisible `::before` that grows its hit area to `control-touch` (44px) on touch screens. It needs an element that does not clip, so truncate an inner span. Rows need none.
+- **Long press is the right-click.** Every menu that opens from a right-click also opens from a 450ms press (`useLongPress`), and it opens as a sheet.
+- **16px inputs.** Phones zoom into a field under 16px when it takes focus, so every text field, textarea and editor is 16px on a coarse pointer. `src/index.css` does it once for all of them; don't size fields per screen.
+- **Sheets, not floating layers.** Dialogs, menus, pickers and selects open as a bottom [Sheet](components/Sheet.md): `surface`, `radius-lg` top corners, a grab handle, `heading` title, up to `max-h-sheet`, over the `scrim` backdrop (the canvas at 60% on dark, a dark wash on light). Tooltips stay as they are; touch never shows them.
+- **Safe areas.** Whatever touches a screen edge clears the notch, rounded corners and home indicator with `pt-safe`, `pb-safe`, `pl-safe` and `pr-safe`. Content scrolls under them; controls never sit in them.
+- **Dynamic height.** Full-height layouts use `dvh` (`h-dvh`), which follows the browser's collapsing bars. `100vh` hides the bottom of the screen behind them.
+- **The keyboard has one owner.** In the phone layout only, `src/lib/visibleViewport.ts` sets `--app-height` on the root to the visible area above the on-screen keyboard, `data-keyboard` while it is open, which zeroes the bottom safe area, and `data-visible-viewport`, which makes body, moved back by however far iOS pans the page, the containing block of every fixed layer, so sheets fit above the keyboard. A tapped field announces the keyboard before the browser reports it, so what rides above the keyboard (`data-keyboard-motion`: `avoid` for a composer or sheet, `pin` for a transcript, `settle`) moves once, with it. A field taking focus is held off screen for a frame, so iOS has nothing to pan for and the header stays put, and once the keyboard is up the focused field scrolls into view in whatever scroller cuts it off. The desktop layout, touch tablets included, is never transformed, so anchored popovers keep their place. Components never add their own keyboard padding; an anchored menu may only re-measure its anchor when the visual viewport resizes.
+- **Contain scrolling.** Each scroller on a phone sets `overscroll-behavior: contain`, so reaching the end of a list or a sheet never drags the page behind it. Keep the native bounce.
+- **Motion stays on the compositor.** Animate only `transform` and `opacity`. On a phone, expand and collapse cross-fades instead of animating height, text swaps drop the blur, and layout morphs are skipped. Sheets and the drawer slide on `SPRING.panel` and close with a 90ms fade. Reduced motion is a cross-fade or nothing.
+- **No drag strip.** A phone has no window to drag: no drag regions, no traffic-light inset, no resize handles.
+
 ## Before shipping a screen
 
 - [ ] Only tokens, and only the sizes under [Sizes](#sizes).
@@ -293,5 +310,6 @@ The Library's project folders are the exception. A folder's colour says which pr
 - [ ] Nothing jumps between loading, empty, full and failed, or between one tab and several ([Keeping still](#keeping-still)).
 - [ ] Both themes checked, and every text pair reads (4.5:1).
 - [ ] Works at the smallest window size, with long names truncated rather than wrapping.
+- [ ] Works on a phone (390 × 844) by touch: 44px targets, nothing hover-only, sheets for layers.
 - [ ] Works with reduced motion on.
 - [ ] Usable with the keyboard alone.

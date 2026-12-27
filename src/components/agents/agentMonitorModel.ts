@@ -163,13 +163,10 @@ const latest = (rows: readonly AgentRow[], timeOf: (row: AgentRow) => number): n
 // workflow keeps its phases; everything else splits into Active and Done.
 export function agentListSections(rows: readonly AgentRow[]): AgentListSection[] {
   const working = (row: AgentRow) => isLiveAgentStatus(row.status);
-  const plain = rows.filter((row) => workflowOf(row.child) === undefined);
-  const workflows = [
-    ...groupRows(
-      rows.filter((row) => workflowOf(row.child) !== undefined),
-      (row) => workflowOf(row.child) ?? '',
-    ),
-  ];
+  const runs = groupRows(rows, (row) => workflowOf(row.child) ?? '');
+  const plain = runs.get('') ?? [];
+  runs.delete('');
+  const workflows = [...runs];
   // One workflow needs no name over each phase; several do, to tell them apart.
   const named = ([key, run]: [string, AgentRow[]]) => phaseSections(key, run, workflows.length > 1);
   const isLive = ([, run]: [string, AgentRow[]]) => run.some(working);

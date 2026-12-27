@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   harnessDefinition,
   PROVIDER_KINDS,
@@ -27,7 +28,7 @@ import {
 import { getAutomationManager } from '../automations/AutomationManager.js';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { CanvasWorkspace } from '../canvas/CanvasWorkspace.js';
-import { enabledDroidProfiles } from '../droidProfiles.js';
+import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { errMsg } from '../errors.js';
 import { sanitizeSegment } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
@@ -35,6 +36,7 @@ import { leadWords } from '../projects/leadWords.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDroidDelivery } from '../providers/droid/droidDeliveries.js';
+import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { droidRunsBot } from '../DroidRuntime.js';
 import { isSignedIn } from '../providers/providerProbes.js';
@@ -46,6 +48,7 @@ import type {
 } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
 import { transcriptEnding } from '../sidebar/transcriptEnding.js';
+import type { Suggestions } from '../suggestions/Suggestions.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
@@ -83,6 +86,9 @@ import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { recoverChildMessages } from './childMessages.js';
+import { QuietChildren } from './childQuiet.js';
+import { RestingChildren } from './childRest.js';
+import { AwakeWhileWorking } from './keepAwake.js';
 import { followChildSettings, startedChild, updateChildSettings } from './childSettings.js';
 import { latestSteps } from './childStatus.js';
 import { childToolHandlers } from './childTools.js';
@@ -96,8 +102,9 @@ import {
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint, openWork } from './homeCheckpoint.js';
-import { HomeReply, homePage } from './homeConversation.js';
+import { briefOf, HomeReply, homePage } from './homeConversation.js';
 import { heldUntil } from './homeHolds.js';
+import { followedPullRequests, handedOver, homeReply } from './homeSuggestions.js';
 import {
   BotHomeSwitch,
   homeCommand,
@@ -105,11 +112,11 @@ import {
   newHomeSegment,
   type HomeLoginStatus,
 } from './homeSwitch.js';
-import { designStarter, type StartDesign } from './designTool.js';
 import type { OpenProjects } from './projectTools.js';
 import { localTime, remindersAhead, type RemindersAhead } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { UserApprovals } from './userApprovals.js';
+import { userChatStarter, type StartUserChat } from './userChats.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** How far back a chat's last reply is looked for, and how much of its end Home reads. */
@@ -140,14 +147,16 @@ interface HomeKnows {
   work?: string;
 }
 
+type SuggestedTaskRef = NonNullable<Extract<BotCommand, { type: 'bot.home.send' }>['task']>;
+
 /** The sessions Home runs on, as SessionManager provides them. */
 export interface BotHomeHost {
   news: ChatNewsHost;
   projects: () => OpenProjects | undefined;
   /** What a Project's lead last told the user, as far as it can be read. */
   leadSaid: (appSessionId: string) => Promise<string>;
-  /** Opens a Design session of the user's own. */
-  startDesign: StartDesign;
+  /** Opens a chat or Design session of the user's own. */
+  startUserChat: StartUserChat;
   whenSessionsKnown: () => Promise<void>;
   catalog: () => Promise<readonly ProviderStatus[]>;
   /** Whether Bot chats can sign in to this ready harness, which may differ from the user's own chats. */
@@ -182,7 +191,7 @@ export interface BotHomeHost {
   resume: (appSessionId: string) => Promise<void>;
   /** This account's models and readiness, once its sign-in was checked; undefined when DROIDEX does not know the harness. */
   loginStatus: (login: BotLogin) => Promise<HomeLoginStatus | undefined>;
-  /** What a child could run on this Alt account, asked of Droid itself, or why it cannot be read. */
+  /** What Bot could run on this Alt account, asked of Droid itself, or why it cannot be read. */
   readAltLogin: (profile: DroidProfile) => Promise<BotLoginAvailability>;
   /** Moves an open chat to another model or effort; false when it closed before that applied. */
   updateSettings: (
@@ -200,6 +209,12 @@ export interface BotHomeHost {
   stop: (appSessionId: string) => Promise<void>;
   /** Ends a running turn so a message can go now. */
   interrupt: (appSessionId: string) => Promise<void>;
+  /** How many Stops the chat has had, the user's and Bot's, which shows whether one landed meanwhile. */
+  stopCount: (appSessionId: string) => number;
+  /** Keeps the computer from falling asleep on its own while it is on. */
+  keepAwake?: (isOn: boolean) => void;
+  /** The guess in Bot's composer and the tasks in its panel. */
+  suggestions?: Pick<Suggestions, 'botChanged' | 'botTasks'>;
   deliver: (
     appSessionId: string,
     prompt: string,
@@ -224,6 +239,13 @@ export interface BotHomeHost {
   ) => Promise<DeliveryReconciliation>;
 }
 
+/** How long a harness may take over a Stop. One that hangs never answers, and closing its chat ends it. */
+const STOP_WAIT_MS = 10_000;
+
+function tookStop(stop: Promise<void>): Promise<boolean> {
+  return Promise.race([stop.then(() => true), delay(STOP_WAIT_MS, false, { ref: false })]);
+}
+
 export function sessionManagerHomeHost(
   manager: SessionManager,
   projects: () => OpenProjects | undefined,
@@ -245,7 +267,7 @@ export function sessionManagerHomeHost(
     news: chatNewsHost(manager, () => projects()?.projects, { isWorking, chatSaid, leadSaid }),
     projects,
     leadSaid: async (id) => (await leadSaid(id)).slice(-LAST_REPLY_CHARS),
-    startDesign: designStarter(manager, canvases),
+    startUserChat: userChatStarter(manager, canvases),
     whenSessionsKnown: () => manager.whenSessionsKnown(),
     catalog: () => botCatalog(manager),
     canRunHome: (provider) => {
@@ -309,12 +331,23 @@ export function sessionManagerHomeHost(
     summary: (id) => manager.sessionSummary(id),
     stop: async (id) => {
       try {
-        await manager.lifecycle.interrupt(id);
+        await tookStop(manager.lifecycle.interrupt(id));
       } finally {
         await manager.lifecycle.close(id);
       }
     },
-    interrupt: (id) => manager.lifecycle.interrupt(id),
+    interrupt: async (id) => {
+      const live = manager.registry.getLive(id);
+      const isSame = () => manager.registry.getLive(id) === live;
+      if (!(await tookStop(manager.lifecycle.interrupt(id))) && isSame())
+        await manager.lifecycle.close(id);
+    },
+    stopCount: (id) => manager.lifecycle.stopCount(id),
+    // The desktop app holds it for as long as this process runs.
+    keepAwake: (isOn) => {
+      process.send?.({ type: 'bot.keepAwake', isOn });
+    },
+    suggestions: manager.suggestions,
     deliver: (id, prompt, isCurrent, deliveryId, prepare) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId, prepare }),
     steer: (id, prompt, isCurrent) =>
@@ -385,14 +418,12 @@ async function loginStatus(
   const status = (await harnessStatuses(manager)).find((item) => item.provider === provider);
   if (!status || !droidProfile) return status;
   if (!enabledDroidProfiles().includes(droidProfile)) return undefined;
-  const alt = manager.altCatalog(droidProfile);
   let { readiness } = status;
   // Main's sign-in says nothing about this account's.
   if (readiness === 'ready' || readiness === 'unauthenticated')
-    readiness = alt.renewableLogin ? 'ready' : 'unauthenticated';
+    readiness = hasDroidLogin(droidHome(droidProfile)) ? 'ready' : 'unauthenticated';
   // Empty until a chat is open on this account. Main's models say nothing about what it offers.
-  const { models, defaultModelId } = alt;
-  return { readiness, models, ...(defaultModelId && { defaultModelId }) };
+  return { readiness, models: manager.altModels(droidProfile) };
 }
 
 async function readAltLogin(
@@ -499,7 +530,12 @@ function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
     const heldUp = bot.holds.updates?.reason !== undefined && heldUntil(bot, 'updates') > now;
     const items = heldUp ? bot.inbox : bot.inbox.filter(isControlNotice);
-    const words = userTurn(bot.home.queued);
+    const words = userTurn(
+      bot.home.queued.map(({ messageId, text }) => {
+        const brief = briefOf(bot, messageId);
+        return { text: brief === undefined ? text : `${fromDroidex(brief)}\n\n${text}` };
+      }),
+    );
     return {
       messageIds: bot.home.queued.map(({ messageId }) => messageId),
       itemIds: items.map(({ id }) => id),
@@ -553,10 +589,13 @@ export class BotRuntime {
   private stopped = false;
   /** Ends the wait for a hand-over that may never come back. */
   private abandonHandOver?: () => void;
+  /** Ends the wait for a turn that may never end. */
+  private abandonTurn?: () => void;
   private readonly children: BotChildLauncher;
   private readonly decisions?: BotDecisions;
   private readonly userApprovals?: UserApprovals;
   private readonly watches: BotWatches;
+  private readonly resting: RestingChildren;
   private readonly homeSwitch: BotHomeSwitch;
   /** The user's own chats and Projects, as far as Bot hears of them. */
   readonly news: ChatNews;
@@ -564,6 +603,8 @@ export class BotRuntime {
   private readonly reply = new HomeReply();
   /** The chats whose page the user has taken. */
   private readonly takenPages = new Set<string>();
+  private readonly awake: AwakeWhileWorking;
+  private readonly quiet: QuietChildren;
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -575,6 +616,9 @@ export class BotRuntime {
     prWatch?: BotPrWatchService,
     watchOptions?: BotWatchOptions,
   ) {
+    this.resting = new RestingChildren(service, (chat) => host.isWorking(chat));
+    this.quiet = new QuietChildren(service, (chat) => host.isWorking(chat));
+    this.awake = new AwakeWhileWorking((isOn) => host.keepAwake?.(isOn));
     this.watches = new BotWatches(
       service,
       host,
@@ -597,10 +641,14 @@ export class BotRuntime {
     service.projections.projectHarnesses = (delegation) =>
       this.harnesses && harnessView(this.harnesses, delegation);
     if (interactions) {
-      this.decisions = new BotDecisions(service, interactions, this.runId, (subject, isCurrent) =>
-        this.watches.mergePr(subject, isCurrent),
+      this.decisions = new BotDecisions(
+        service,
+        interactions,
+        this.runId,
+        (subject, isCurrent) => this.watches.mergePr(subject, isCurrent),
+        watchOptions?.run,
       );
-      this.userApprovals = new UserApprovals(service, interactions);
+      this.userApprovals = new UserApprovals(service, interactions, watchOptions?.run);
     }
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
@@ -644,12 +692,25 @@ export class BotRuntime {
    * background item, even over the quota line. The user typed it, so what it says
    * about using an app from now on counts, once.
    */
-  async send(text: string, requestId?: string): Promise<string> {
-    const { messageId, isNew } = await this.service.queueHomeMessage(text, requestId);
-    if (isNew)
+  async send(text: string, requestId?: string, task?: SuggestedTaskRef): Promise<string> {
+    const tasks = this.host.suggestions?.botTasks;
+    const found = task && tasks?.find(task.workspace, task.key);
+    const handed = task && { ...task, brief: found && handedOver(task.workspace, found) };
+    const { messageId, isNew } = await this.service.queueHomeMessage(text, requestId, handed);
+    if (isNew) {
       this.interactions?.followUser(text, (change) => this.service.recordNewSetting(change));
+      if (task) tasks?.hide(task.workspace, task.key);
+    }
     this.wake();
+    if (isNew) await this.decisions?.freeHome();
     return messageId;
+  }
+
+  /** `bot.home.withdraw`: takes back a message no turn was given, and suggests the task it handed over again. */
+  async withdraw(messageId: string): Promise<number> {
+    const { seq, task } = await this.service.withdrawHomeMessage(messageId);
+    if (task) this.host.suggestions?.botTasks.restore(task.workspace, task.key);
+    return seq;
   }
 
   /** `bot.home.read`: the conversation across segments, one page at a time from the newest. */
@@ -691,10 +752,15 @@ export class BotRuntime {
     await this.start();
     const { delivery } = this.service.readRecord();
     const arrived = delivery && (await this.whatArrived(delivery));
-    const replaced = await this.service.restartHome(requestId, newHomeSegment, arrived);
+    const replaced = await this.service.restartHome(
+      requestId,
+      newHomeSegment,
+      () => this.homeSwitch.canRestart(),
+      arrived,
+    );
     if (replaced !== undefined) {
       if (this.turn?.segment === replaced) this.turn = undefined;
-      this.turnEnded = Promise.resolve();
+      this.abandonTurn?.();
       this.steered = Promise.resolve();
       // What it had half said goes with it.
       this.reply.finish();
@@ -830,6 +896,7 @@ export class BotRuntime {
   ): Promise<number> {
     const seq = await this.service.steerCommitment(commitmentId, revision, text, requestId);
     this.wake();
+    await this.decisions?.freeHome();
     return seq;
   }
 
@@ -902,6 +969,13 @@ export class BotRuntime {
     if (this.stopped) return;
     this.news.observe(event);
     this.observePage(event);
+    if (event.type === 'event.appended') this.quiet.heard(event.event.appSessionId);
+    if (event.type === 'session.child') this.quiet.heard(event.child.parentAppSessionId);
+    if (event.type === 'session.closed') this.resting.atRest(event.appSessionId);
+    if (event.type === 'session.updated' && !event.session.streaming)
+      this.resting.atRest(event.session.appSessionId);
+    if (['session.closed', 'session.updated', 'session.child'].includes(event.type))
+      this.noteWorking();
     if (!decisions) return;
     const failed = (error: unknown) => {
       console.error('Bot could not route a child request', error);
@@ -910,6 +984,7 @@ export class BotRuntime {
       case 'approval.requested': {
         const { appSessionId, requestId } = event.request;
         decisions.approvalRequested(appSessionId, requestId).catch(failed);
+        this.userApprovals?.allowWaiting(appSessionId, requestId).catch(failed);
         return;
       }
       case 'question.requested':
@@ -1025,10 +1100,29 @@ export class BotRuntime {
     if (this.recovered && !this.stopped) {
       this.watches.sync();
       this.userApprovals?.committed();
+      this.host.suggestions?.botChanged(this.service.peek(homeReply));
+      this.host.suggestions?.botTasks.follows(this.service.peek(followedPullRequests));
+      this.children.startDue(async (chat, reason) => {
+        if (!this.stopped) await this.service.lineBroke(chat, reason);
+      });
     }
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);
     });
+  }
+
+  private noteWorking(): void {
+    const { isWorking } = this.host;
+    this.awake.note(
+      this.service.peek(
+        ({ home, intents }) =>
+          (home.activeAppSessionId !== undefined && isWorking(home.activeAppSessionId)) ||
+          intents.some(
+            (intent) =>
+              intent.child && isActiveChildIntent(intent) && isWorking(intent.child.appSessionId),
+          ),
+      ),
+    );
   }
 
   /** At shutdown: no timer fires and nothing more is delivered. */
@@ -1036,7 +1130,11 @@ export class BotRuntime {
     this.stopped = true;
     this.timer.stop();
     this.watches.stop();
+    this.resting.stop();
+    this.awake.stop();
+    this.quiet.stop();
     this.news.stop();
+    this.decisions?.stop();
   }
 
   /** At shutdown, once Home's session closed: its last delivery has its receipt in the store. */
@@ -1138,6 +1236,7 @@ export class BotRuntime {
         service: this.service,
         library: this.library,
         watches: this.watches,
+        decisions: this.decisions,
         child,
         requireCurrent,
         checkWorkspace,
@@ -1318,7 +1417,7 @@ export class BotRuntime {
 
   private async deliverNext(): Promise<void> {
     if (!this.recovered) return;
-    await this.service.fireDue(Date.now());
+    await this.service.fireDue(Date.now(), this.host.isWorking);
     if (this.turn) {
       await this.steerTurn(this.turn);
       return;
@@ -1509,10 +1608,9 @@ export class BotRuntime {
   ): string {
     const told = this.host.isLive(segment) ? this.told.get(segment) : undefined;
     const isFirst =
-      bot.segments.length === 1 &&
       bot.commitments.length === 0 &&
       bot.memory.items.length === 0 &&
-      !this.host.exists(segment);
+      !bot.conversation.some(({ kind }) => kind === 'bot');
     return [
       fromDroidex(`It is ${localTime(Date.now())}.`),
       isFirst ? FIRST_MEETING : undefined,
@@ -1582,7 +1680,12 @@ export class BotRuntime {
         this.refusals = 0;
         this.told.set(segment, told);
         // Hooked first, so the turn's end frees Home even if the receipt write fails.
-        this.turnEnded = receipt.settled
+        this.turnEnded = Promise.race([
+          receipt.settled,
+          new Promise<void>((resolve) => {
+            this.abandonTurn = resolve;
+          }),
+        ])
           .catch(() => undefined)
           .then(async () => {
             // One that quitting cuts short stays open in the store, for the next start to go on with.

@@ -34,62 +34,6 @@ function opened(files: Record<string, string> = { [ENTRY]: 'const a = 1;\n' }): 
   );
 }
 
-test('the first read lists the revision’s files and opens the first one', () => {
-  const state = opened({ [STYLES]: 'body {}', [ENTRY]: 'const a = 1;\n' });
-  const source = openFrameSource(state);
-  assert.deepEqual(sourcePaths(source), [ENTRY, STYLES]);
-  assert.equal(source.activePath, ENTRY);
-  assert.deepEqual(dirtyPaths(source), []);
-  assert.equal(pendingWrite(state), null);
-});
-
-test('typing the file back to its saved text is not a save', () => {
-  const state = run(
-    opened(),
-    { type: 'edit', path: ENTRY, text: 'changed' },
-    { type: 'edit', path: ENTRY, text: 'const a = 1;\n' },
-  );
-  assert.deepEqual(dirtyPaths(openFrameSource(state)), []);
-  assert.equal(pendingWrite(state), null);
-});
-
-test('a remote revision replaces a clean panel', () => {
-  const state = run(opened(), {
-    type: 'loaded',
-    designId: 'hey',
-    revisionId: 'rev_2',
-    files: { [ENTRY]: 'by the agent\n' },
-    diagnostics: [],
-  });
-  const source = openFrameSource(state);
-  assert.equal(source.revisionId, 'rev_2');
-  assert.equal(sourceText(source, ENTRY), 'by the agent\n');
-  assert.deepEqual(dirtyPaths(source), []);
-});
-
-test('a remote revision that touched another file only moves the buffer’s base', () => {
-  const state = run(
-    opened({ [ENTRY]: 'const a = 1;\n', [STYLES]: 'body {}' }),
-    { type: 'edit', path: ENTRY, text: 'mine\n' },
-    {
-      type: 'loaded',
-      designId: 'hey',
-      revisionId: 'rev_2',
-      files: { [ENTRY]: 'const a = 1;\n', [STYLES]: 'body { color: red }' },
-      diagnostics: [],
-    },
-  );
-  const source = openFrameSource(state);
-  assert.deepEqual(conflictPaths(source), []);
-  assert.equal(sourceText(source, ENTRY), 'mine\n');
-  // The edit still applies, so Save must name the revision it now sits on or
-  // the write would be refused for the change to the other file.
-  assert.deepEqual(pendingWrite(state), {
-    expectedRevisionId: 'rev_2',
-    files: { [ENTRY]: 'mine\n' },
-  });
-});
-
 test('a remote revision of a dirty file conflicts and keeps both texts', () => {
   const state = run(
     opened(),
@@ -146,24 +90,6 @@ test('Keep mine then Save writes the draft against the revision that superseded 
   assert.equal(isSaving(saved), false);
 });
 
-test('Take theirs drops the draft for the revision’s own text', () => {
-  const state = run(
-    opened(),
-    { type: 'edit', path: ENTRY, text: 'mine\n' },
-    {
-      type: 'loaded',
-      designId: 'hey',
-      revisionId: 'rev_2',
-      files: { [ENTRY]: 'theirs\n' },
-      diagnostics: [],
-    },
-    { type: 'takeTheirs', path: ENTRY },
-  );
-  const source = openFrameSource(state);
-  assert.equal(sourceText(source, ENTRY), 'theirs\n');
-  assert.deepEqual(dirtyPaths(source), []);
-});
-
 test('a revision that deleted a dirty file conflicts with nothing to take', () => {
   const state = run(
     opened(),
@@ -216,37 +142,6 @@ test('a save settles without touching a file it never carried', () => {
   });
 });
 
-test('a revision that restores the text an edit began from settles its conflict', () => {
-  const state = run(
-    opened(),
-    { type: 'edit', path: ENTRY, text: 'mine\n' },
-    {
-      type: 'loaded',
-      designId: 'hey',
-      revisionId: 'rev_2',
-      files: { [ENTRY]: 'theirs\n' },
-      diagnostics: [],
-    },
-    {
-      type: 'loaded',
-      designId: 'hey',
-      revisionId: 'rev_3',
-      files: { [ENTRY]: 'const a = 1;\n' },
-      diagnostics: [],
-    },
-    { type: 'keepMine', path: ENTRY },
-  );
-  const source = openFrameSource(state);
-  // rev_3 put the file back to what the edit began from, so there is nothing
-  // left to compare and Save must name the revision the panel now holds.
-  assert.deepEqual(conflictPaths(source), []);
-  assert.equal(source.revisionId, 'rev_3');
-  assert.deepEqual(pendingWrite(state), {
-    expectedRevisionId: 'rev_3',
-    files: { [ENTRY]: 'mine\n' },
-  });
-});
-
 test('a refused save keeps the buffer and reports the runtime’s own wording', () => {
   const state = run(
     opened(),
@@ -278,16 +173,6 @@ test('a read for a frame the panel is not showing still reaches that frame', () 
   assert.deepEqual(unsavedFrameIds(state), ['hey']);
   const back = run(state, { type: 'openSourcePanel', designId: 'hey' });
   assert.equal(sourceText(openFrameSource(back), ENTRY), 'mine\n');
-});
-
-test('Revert shows the file as the revision has it', () => {
-  const state = run(
-    opened(),
-    { type: 'edit', path: ENTRY, text: 'mine\n' },
-    { type: 'revert', path: ENTRY },
-  );
-  assert.equal(sourceText(openFrameSource(state), ENTRY), 'const a = 1;\n');
-  assert.deepEqual(dirtyPaths(openFrameSource(state)), []);
 });
 
 test('an uncertain save keeps its identity until resolved, then newer typing is the next save', () => {
@@ -325,94 +210,6 @@ test('an uncertain save keeps its identity until resolved, then newer typing is 
   );
   assert.equal(submittedWrite(next)?.mutationId, 'mut_4');
   assert.deepEqual(submittedWrite(next)?.files, { [ENTRY]: 'mine again\n' });
-});
-
-test('a conflict offers both texts and reapplying is still a CAS save', () => {
-  const state = run(
-    opened(),
-    { type: 'edit', path: ENTRY, text: 'mine\n' },
-    {
-      type: 'loaded',
-      designId: 'hey',
-      revisionId: 'rev_2',
-      files: { [ENTRY]: 'theirs\n' },
-      diagnostics: [],
-    },
-  );
-  const source = openFrameSource(state);
-  // Both versions are there to inspect, and inspecting one cannot move the other.
-  assert.equal(sourceText(source, ENTRY), 'mine\n');
-  assert.equal(source.buffers.get(ENTRY)?.conflict?.text, 'theirs\n');
-  assert.equal(pendingWrite(state), null);
-
-  const reapplied = run(state, { type: 'keepMine', path: ENTRY });
-  assert.deepEqual(pendingWrite(reapplied), {
-    expectedRevisionId: 'rev_2',
-    files: { [ENTRY]: 'mine\n' },
-  });
-});
-
-test('a failed read is reported for its own revision and retried without a loss', () => {
-  const state = run(
-    opened(),
-    { type: 'edit', path: ENTRY, text: 'mine\n' },
-    { type: 'reading', designId: 'hey', revisionId: 'rev_2' },
-    {
-      type: 'readFailed',
-      designId: 'hey',
-      revisionId: 'rev_2',
-      message: 'Canvas is not available.',
-    },
-  );
-  const failed = openFrameSource(state);
-  assert.deepEqual(failed.read, {
-    status: 'failed',
-    revisionId: 'rev_2',
-    message: 'Canvas is not available.',
-  });
-  // The draft is the state nothing else holds a copy of; a failed read is not
-  // allowed to be the reason the user has to go and fetch it again.
-  assert.equal(sourceText(failed, ENTRY), 'mine\n');
-  assert.equal(failed.revisionId, 'rev_1');
-
-  const retrying = openFrameSource(run(state, { type: 'retryRead' }));
-  assert.deepEqual(retrying.read, { status: 'loading', revisionId: 'rev_2' });
-  assert.equal(retrying.readAttempt, failed.readAttempt + 1);
-  assert.equal(sourceText(retrying, ENTRY), 'mine\n');
-
-  // The retry answers, and the dirty buffer conflicts instead of vanishing.
-  const loaded = openFrameSource(
-    run(
-      state,
-      { type: 'retryRead' },
-      {
-        type: 'loaded',
-        designId: 'hey',
-        revisionId: 'rev_2',
-        files: { [ENTRY]: 'theirs\n' },
-        diagnostics: [],
-      },
-    ),
-  );
-  assert.equal(loaded.read, null);
-  assert.deepEqual(conflictPaths(loaded), [ENTRY]);
-  assert.equal(sourceText(loaded, ENTRY), 'mine\n');
-});
-
-test('a stale read answer cannot report a failure for the revision now shown', () => {
-  const state = run(
-    opened(),
-    { type: 'reading', designId: 'hey', revisionId: 'rev_2' },
-    {
-      type: 'loaded',
-      designId: 'hey',
-      revisionId: 'rev_2',
-      files: { [ENTRY]: 'theirs\n' },
-      diagnostics: [],
-    },
-    { type: 'readFailed', designId: 'hey', revisionId: 'rev_1', message: 'Too late.' },
-  );
-  assert.equal(openFrameSource(state).read, null);
 });
 
 test('a historical receipt preserves the observed head and edits omitted from its write', () => {

@@ -4,6 +4,7 @@ import { generatedImagePaths, imageSrc, imageThumbSrc } from '../../lib/localIma
 import { toolArgString } from '../../lib/tools';
 import { CopyImageButton } from './CopyImageButton';
 import { openFiles } from '../../lib/openedFiles';
+import './generatedImage.css';
 
 /**
  * An image the agent generated, as one square card in the assistant's column.

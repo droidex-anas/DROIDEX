@@ -10,7 +10,6 @@ import type {
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import type { NormalizedEvent } from '../../normalize.js';
-import { designSystemAppGuidance } from '../../sessionGuidance.js';
 import { mcpElicitation } from '../mcpElicitation.js';
 import type { ProviderModelSettings } from '../session.js';
 import {
@@ -37,14 +36,6 @@ import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from './acpS
 
 const CATEGORIES = { model: 'model', effort: 'thought_level' } as const;
 
-function acceptedInput(harness: AcpHarness, input: AcpSessionInput): AcpSessionInput {
-  if (input.botTools || input.projectRole)
-    throw new Error(`${harness.definition.name} cannot run Bot or Project work yet.`);
-  return harness.runtime.commandMcpServers || !input.mcpServers
-    ? input
-    : { ...input, mcpServers: input.mcpServers.filter((server) => !('command' in server)) };
-}
-
 /** Puts the harness's own request to leave planning the way every other harness asks it. */
 async function leavePlan(
   { sessionId, toolCallId, planContent }: PlanRequest,
@@ -66,7 +57,6 @@ export class AcpHarnessSession extends AcpSession {
   private currentAutonomy: Autonomy;
   private modes?: SessionModeState | null | undefined;
   private readonly ownedCalls = new Map<string, OwnedTool>();
-  private readonly skippedServers: readonly string[];
   private lostControl = false;
   /** What the harness called itself in its answer to `initialize`. */
   agentVersion?: string | undefined;
@@ -76,13 +66,8 @@ export class AcpHarnessSession extends AcpSession {
     input: AcpSessionInput,
   ) {
     const { provider, definition, runtime } = harness;
-    const designSystem = input.sessionPurpose === 'design' ? undefined : input.appDesignSystem;
-    const guidance = [
-      designSystem && designSystemAppGuidance(designSystem),
-      input.systemPromptAppend?.trim(),
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    if (input.botTools || input.projectRole)
+      throw new Error(`${definition.name} cannot run Bot or Project work yet.`);
     super(
       {
         provider,
@@ -101,11 +86,11 @@ export class AcpHarnessSession extends AcpSession {
           deduplicate: true,
         },
         mcpCheckCapabilities: true,
+        mcpUrlOnly: !runtime.commandMcpServers,
         mcpAliasOwned: true,
         deferSeedUntilAck: true,
-        ...(guidance ? { guidance } : {}),
       },
-      acceptedInput(harness, input),
+      input,
       (handlers) =>
         createHarnessClient(
           harness,
@@ -121,9 +106,6 @@ export class AcpHarnessSession extends AcpSession {
         ),
     );
     this.currentAutonomy = input.autonomy ?? 'low';
-    this.skippedServers = runtime.commandMcpServers
-      ? []
-      : (input.mcpServers ?? []).flatMap((server) => ('command' in server ? [server.name] : []));
     this.hooks = {
       afterInitialize: (initialized, abort) => {
         this.agentVersion = harnessVersion(initialized);
@@ -134,7 +116,6 @@ export class AcpHarnessSession extends AcpSession {
         await this.assertControls();
         return undefined;
       },
-      takeInitialBackgroundEvents: () => this.skippedServerNotice(),
       transformNotification: (notification) => this.readNotification(notification),
     };
   }
@@ -342,14 +323,5 @@ export class AcpHarnessSession extends AcpSession {
         ),
       );
     void this.interrupt().catch(() => this.close());
-  }
-
-  private skippedServerNotice(): NormalizedEvent[] {
-    if (!this.mapper || this.skippedServers.length === 0) return [];
-    return [
-      this.mapper.status(
-        `${this.config.label} takes MCP servers only by URL here, so these are off in this chat: ${this.skippedServers.join(', ')}.`,
-      ),
-    ];
   }
 }

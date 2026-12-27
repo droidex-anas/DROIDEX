@@ -7,6 +7,9 @@ export interface TranscriptReachState {
   committedQuery: string;
   matches: readonly TranscriptFindMatch[];
   activeIndex: number;
+  // Counts the reader's own searches and steps, each of which goes to the match
+  // even when it is the one already active. A reply growing the index is neither.
+  jumps: number;
   rangeSelecting: boolean;
   rangeStartKey: string | null;
   rangeEndKey: string | null;
@@ -22,8 +25,7 @@ export type TranscriptReachAction =
   | { type: 'beginRange' }
   | { type: 'cancelRange' }
   | { type: 'selectRangeRow'; itemKey: string }
-  | { type: 'setRangeBound'; bound: 'start' | 'end'; itemKey: string }
-  | { type: 'resetConversation' };
+  | { type: 'setRangeBound'; bound: 'start' | 'end'; itemKey: string };
 
 export const INITIAL_TRANSCRIPT_REACH_STATE: TranscriptReachState = {
   open: false,
@@ -31,6 +33,7 @@ export const INITIAL_TRANSCRIPT_REACH_STATE: TranscriptReachState = {
   committedQuery: '',
   matches: [],
   activeIndex: 0,
+  jumps: 0,
   rangeSelecting: false,
   rangeStartKey: null,
   rangeEndKey: null,
@@ -51,12 +54,17 @@ export function transcriptReachReducer(
       return applyMatches(state, action.query, action.matches);
     case 'next':
       if (state.matches.length === 0) return state;
-      return { ...state, activeIndex: cycleMatchIndex(state.activeIndex, state.matches.length, 1) };
+      return {
+        ...state,
+        activeIndex: cycleMatchIndex(state.activeIndex, state.matches.length, 1),
+        jumps: state.jumps + 1,
+      };
     case 'prev':
       if (state.matches.length === 0) return state;
       return {
         ...state,
         activeIndex: cycleMatchIndex(state.activeIndex, state.matches.length, -1),
+        jumps: state.jumps + 1,
       };
     case 'beginRange':
       return { ...state, open: true, rangeSelecting: true };
@@ -68,17 +76,7 @@ export function transcriptReachReducer(
       return action.bound === 'start'
         ? { ...state, rangeSelecting: true, rangeStartKey: action.itemKey }
         : { ...state, rangeSelecting: true, rangeEndKey: action.itemKey };
-    case 'resetConversation':
-      return { ...INITIAL_TRANSCRIPT_REACH_STATE };
   }
-}
-
-export function orderedRangeKeys(
-  startKey: string | null,
-  endKey: string | null,
-): { fromKey: string; toKey: string } | null {
-  if (!startKey || !endKey) return null;
-  return { fromKey: startKey, toKey: endKey };
 }
 
 function applyMatches(
@@ -95,6 +93,7 @@ function applyMatches(
     committedQuery: query,
     matches,
     activeIndex: kept >= 0 ? kept : 0,
+    jumps: query === state.committedQuery ? state.jumps : state.jumps + 1,
   };
 }
 

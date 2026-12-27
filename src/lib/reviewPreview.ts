@@ -6,7 +6,7 @@ import {
   readFilePreview,
 } from './desktop';
 import type { FilePreviewPayload } from './desktopContract';
-import { previewErrorMessage } from './filePreview';
+import { ipcErrorMessage } from './ipcError';
 import { comparablePath, normalizePath } from './pathComparison';
 import {
   isWorkspaceFilePath,
@@ -84,7 +84,7 @@ export function createReviewPreviewRequest({
           if (request === generation) onResult({ preview, root: null });
         } catch (error) {
           if (request === generation) {
-            onResult({ error: previewError(path, previewErrorMessage(error)) });
+            onResult({ error: previewError(path, ipcErrorMessage(error)) });
           }
         }
         return;
@@ -100,7 +100,7 @@ export function createReviewPreviewRequest({
           return;
         } catch (error) {
           if (request !== generation) return;
-          const message = error instanceof Error ? error.message : 'Could not preview this file.';
+          const message = ipcErrorMessage(error);
           if (isMissing(message) && index < roots.length - 1) continue;
           const found = isMissing(message)
             ? await findInWorkspace(roots, path, listWorkspaceFiles)
@@ -115,7 +115,7 @@ export function createReviewPreviewRequest({
               if (request === generation) onResult({ preview, root: found.root });
               return;
             } catch (retryError) {
-              failure = retryError instanceof Error ? retryError.message : failure;
+              failure = ipcErrorMessage(retryError);
             }
           }
           if (request === generation) onResult({ error: previewError(path, failure) });

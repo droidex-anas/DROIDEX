@@ -1,17 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import type {
   InitializeResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
   ResumeSessionResponse,
 } from '@agentclientprotocol/sdk/unstable';
+import { z } from 'zod';
 import { HARNESSES, type Autonomy, type SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
-import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { errMsg } from '../../errors.js';
-import { PROJECT_GUIDES } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
 import { asksFirst, type ProviderChildSession, type ProviderProcess } from '../session.js';
-import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
+import { SessionAutonomy } from '../sessionAutonomy.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
 import type { StartedAcpMcp } from '../acp/acpMcp.js';
@@ -22,16 +22,19 @@ import {
   type AcpSessionConfig,
   type AcpSessionInput,
 } from '../acp/acpSession.js';
+import { devinMcpOff } from './devinMcpOff.js';
 import { authenticateDevin } from './devinCredentials.js';
 import { devinPermission } from './devinPermissions.js';
 import { devinChildId, DevinSubagents } from './devinSubagents.js';
 import { DevinTerminals } from './devinTerminals.js';
 
-const MODES: Record<Autonomy, string> = {
+const NATIVE_MODE_ORDER = ['accept-edits', 'smart', 'bypass'] as const;
+const MODES: Record<Autonomy, (typeof NATIVE_MODE_ORDER)[number]> = {
   off: 'accept-edits',
   low: 'accept-edits',
   medium: 'smart',
   high: 'bypass',
+  bypass: 'bypass',
 };
 const DEVIN_SESSION_CONFIG: AcpSessionConfig = {
   provider: 'devin',
@@ -57,6 +60,8 @@ const DEVIN_SESSION_CONFIG: AcpSessionConfig = {
   },
 };
 
+const devinCompactionSchema = z.object({ sessionId: z.string(), status: z.string() });
+
 export function createDevinClient(
   executable: string,
   cwd: string,
@@ -64,12 +69,14 @@ export function createDevinClient(
   handlers: Pick<AcpClientHandlers, 'update' | 'permission'>,
   extraEnv?: Readonly<Record<string, string>>,
 ): AcpClient {
+  const env = childEnv();
+  const mcpOff = devinMcpOff(env);
   return new AcpClient({
     label: 'Devin',
     cwd,
     command: executable,
-    args: [...HARNESSES.devin.cli.launchArgs],
-    env: extraEnv ? { ...childEnv(), ...extraEnv } : childEnv(),
+    args: [...mcpOff.args, ...HARNESSES.devin.cli.launchArgs],
+    env: { ...env, ...extraEnv, ...mcpOff.env },
     clientCapabilities: {
       terminal: true,
       _meta: { 'cognition.ai/messageGrouping': true, 'cognition.ai/subagentSupport': true },
@@ -78,6 +85,18 @@ export function createDevinClient(
     permission: handlers.permission,
     configureApp: (app) => {
       app
+        // Devin reports a compaction its own way, often after the turn has ended.
+        .onNotification(
+          '_cognition.ai/compaction',
+          (params) => devinCompactionSchema.parse(params),
+          ({ params: { sessionId, status } }) => {
+            if (status !== 'completed') return;
+            handlers.update({
+              sessionId,
+              update: { sessionUpdate: 'compaction_update', compactionId: randomUUID(), status },
+            });
+          },
+        )
         .onRequest('terminal/create', ({ params }) => terminals.create(params))
         .onRequest('terminal/output', ({ params }) => terminals.output(params))
         .onRequest('terminal/wait_for_exit', ({ params }) => terminals.waitForExit(params))
@@ -95,18 +114,8 @@ export class DevinSession extends AcpSession {
 
   constructor(executable: string, input: AcpSessionInput, persistOnCreate = false) {
     const { cwd } = input;
-    // Devin tells its model a server's name, but not what the server is for.
-    const described = (input.ownedMcpServerNames ?? []).flatMap((name) => {
-      const description = MCP_SERVER_DESCRIPTIONS.get(name);
-      return description ? [{ name, description }] : [];
-    });
-    const guidance =
-      [input.systemPromptAppend?.trim(), described.length ? toolGuidance(described) : '']
-        .filter(Boolean)
-        .join('\n\n') || undefined;
     let terminals: DevinTerminals | undefined;
-    const projectGuidance = input.projectRole && PROJECT_GUIDES[input.projectRole];
-    super({ ...DEVIN_SESSION_CONFIG, guidance, projectGuidance }, input, (handlers) => {
+    super(DEVIN_SESSION_CONFIG, input, (handlers) => {
       terminals = new DevinTerminals(
         cwd,
         handlers.isActiveSession,
@@ -125,7 +134,9 @@ export class DevinSession extends AcpSession {
           return autonomy;
         }),
       isApplied: () => true,
-      isUnsafe: () => isAutonomyHigher(this.permissions.inForce, this.permissions.latestAutonomy),
+      isUnsafe: () =>
+        NATIVE_MODE_ORDER.indexOf(MODES[this.permissions.inForce]) >
+        NATIVE_MODE_ORDER.indexOf(MODES[this.permissions.latestAutonomy]),
       interrupt: () => this.interrupt(),
       close: () => this.close(),
       requireOpen: () => {
@@ -147,6 +158,9 @@ export class DevinSession extends AcpSession {
       },
       onTurnStart: () => {
         this.terminals.startTurn();
+      },
+      onTurnEnd: () => {
+        this.terminals.publishPending();
       },
       beforePrompt: async (autoFix, signal, canSend) => {
         // A revocation can queue while a failed Auto-fix restore is being repaired.
@@ -220,7 +234,10 @@ export class DevinSession extends AcpSession {
       const autonomy = this.permissions.latestAutonomy;
       if (
         this.interactionMode !== 'spec' &&
-        (autonomy === 'high' || this.permissions.inForce === 'high')
+        (autonomy === 'high' ||
+          autonomy === 'bypass' ||
+          this.permissions.inForce === 'high' ||
+          this.permissions.inForce === 'bypass')
       )
         await this.configureMode(this.interactionMode, autonomy, active);
       this.autoFix = active;
@@ -234,7 +251,10 @@ export class DevinSession extends AcpSession {
   ): Promise<void> {
     // Devin's own read-only mode. Its commands still ask, and DROIDEX refuses them.
     if (isReadOnlyBot(this.input.botTools)) return this.configure('mode', 'ask');
-    const level = asksFirst(this.input) || (autoFix && autonomy === 'high') ? 'low' : autonomy;
+    const level =
+      asksFirst(this.input) || (autoFix && (autonomy === 'high' || autonomy === 'bypass'))
+        ? 'low'
+        : autonomy;
     return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 

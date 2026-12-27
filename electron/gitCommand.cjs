@@ -4,6 +4,9 @@ const { execFile } = require('node:child_process');
 const { childEnv } = require('./childEnv.cjs');
 
 const DEFAULT_TIMEOUT = 6000;
+// Git runs the user's hooks here (linters, tests) and writes or deletes whole
+// checkouts, and killing it halfway leaves a checkout broken.
+const WRITE_TIMEOUT = 120000;
 const MAX_BUFFER = 16 * 1024 * 1024;
 
 // Resolve and reject on a non-zero exit so callers can try/catch.
@@ -63,4 +66,4 @@ function sanitizeGitError(message) {
   return String(message || '').replace(/(\w+:\/\/)[^\s/]+@/g, '$1');
 }
 
-module.exports = { run, runSoft, tryRun, sanitizeGitError };
+module.exports = { WRITE_TIMEOUT, run, runSoft, tryRun, sanitizeGitError };

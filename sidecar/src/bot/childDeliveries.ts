@@ -9,6 +9,9 @@ import type { BotIntent } from './botStore.js';
 /** Names Home's message to a child. */
 export const MESSAGE_ACTION = 'chat_message';
 
+/** When a child at work gets a message: in its running turn, once that ends, or at once by stopping it. */
+export const MESSAGE_TIMES = ['next-step', 'after-turn', 'now'] as const;
+
 /** Names a fix for the chat's own pull request, which DROIDEX hands over by itself. */
 export const FIX_ACTION = 'pr_fix';
 
@@ -40,6 +43,18 @@ export function lastDelivery(service: BotService, chat: string): BotIntent | und
         isDeliveryTo(intent, chat) ||
         (intent.state === 'queued' && started?.has(intent.actionId) && isMessageTo(intent, chat)),
     ),
+  );
+}
+
+/** Whether a message or fix, other than `actionId`, is on its way to `chat`, whose turn may end before it takes it. */
+export function hasOneOnItsWay(
+  intents: readonly BotIntent[],
+  chat: string,
+  actionId?: string,
+): boolean {
+  return intents.some(
+    (intent) =>
+      intent.state === 'queued' && intent.actionId !== actionId && isMessageTo(intent, chat),
   );
 }
 
@@ -84,14 +99,33 @@ export function isAnswered(
   );
 }
 
-/** The id of the question from `chat` that Bot has not answered: the last thing between them. */
+/** Whether `chat` reported done on the last thing Bot handed it. */
+export function isDone(intents: readonly BotIntent[], chat: string): boolean {
+  const last = intents.findLast((intent) => isDeliveryTo(intent, chat))?.actionId;
+  return intents.some(({ actionId, destination }) => {
+    const report = objectValue(destination);
+    return (
+      last !== undefined &&
+      actionId.startsWith(`child:${chat}:`) &&
+      report?.answers === last &&
+      report.done === true
+    );
+  });
+}
+
+/** The id of the question from `chat` that Bot has not answered, unless it went on and reported done without. */
 export function openQuestion(intents: readonly BotIntent[], chat: string): string | undefined {
   const native = `question:${chat}:`;
   const isAsk = (actionId: string) =>
     actionId.startsWith(`child:${chat}:`) && actionId.includes(':ask:');
+  const saysDone = ({ actionId, destination }: BotIntent) =>
+    actionId.startsWith(`child:${chat}:`) && objectValue(destination)?.done === true;
   const last = intents.findLast(
     (intent) =>
-      isDeliveryTo(intent, chat) || intent.actionId.startsWith(native) || isAsk(intent.actionId),
+      isDeliveryTo(intent, chat) ||
+      intent.actionId.startsWith(native) ||
+      isAsk(intent.actionId) ||
+      saysDone(intent),
   )?.actionId;
   if (last?.startsWith(native)) return last.slice(native.length);
   return last !== undefined && isAsk(last) ? askQuestionId(last) : undefined;

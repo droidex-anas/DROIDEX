@@ -14,7 +14,7 @@ import { openExternal } from '../../../lib/onboarding';
 import type { PrCheck, PullRequest } from '../../../types/vcs';
 import { displayLogin } from '../lib/prIdentity';
 import { REVIEWER_STATE_LABEL, mergeStateBadge, reviewerRows } from '../lib/prMeta';
-import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
+import { prAbsoluteTime, prRelativeTime, prTimeAgo } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
 import { Collapse } from '../../../components/ui/Collapse';
 import { SectionHeader } from '../../../components/ui/SectionHeader';
@@ -191,7 +191,7 @@ function Details({
   commitCount: number;
 }) {
   const mergeState = mergeStateBadge(pr);
-  const opened = prRelativeTime(pr.createdAt);
+  const opened = prTimeAgo(pr.createdAt);
   return (
     <dl>
       <Fact label="Files">
@@ -206,9 +206,7 @@ function Details({
       <Fact label="Comments">{commentCount}</Fact>
       {opened ? (
         <Fact label="Opened">
-          <span title={prAbsoluteTime(pr.createdAt)}>
-            {opened === 'now' ? 'now' : `${opened} ago`}
-          </span>
+          <span title={prAbsoluteTime(pr.createdAt)}>{opened}</span>
         </Fact>
       ) : null}
       {mergeState ? (
@@ -220,10 +218,6 @@ function Details({
   );
 }
 
-// The glanceable status of a pull request. Both groups sit in a rail beside
-// the conversation in a wide pane; a narrow pane puts the checks above the
-// description and the people and facts after the conversation (see
-// `.pr-summary-grid` in index.css).
 function ChecksState({
   badge,
   loading,
@@ -254,7 +248,7 @@ export function PrRailChecks({
 }) {
   const badge = checksBadge(checksSummary(checks));
   return (
-    <aside aria-label="Checks" className="pr-summary-checks">
+    <aside aria-label="Checks">
       <RailGroup
         title="Checks"
         meta={<ChecksState badge={badge} loading={loading} error={error} />}
@@ -276,7 +270,7 @@ export function PrRailFacts({
 }) {
   const reviewerCount = reviewerRows(pr).length;
   return (
-    <aside aria-label="Reviewers and details" className="pr-summary-facts flex flex-col gap-6">
+    <aside aria-label="Reviewers and details" className="flex flex-col gap-6">
       <RailGroup
         title="Reviewers"
         meta={reviewerCount > 0 ? <CountBadge size="sm">{reviewerCount}</CountBadge> : null}

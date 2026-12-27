@@ -11,10 +11,10 @@ import type {
   HarnessCliProvider,
   InstallChannel,
   LibraryAttachmentRef,
-  McpServerInput,
   NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
+  ProviderKind,
   ProviderMention,
   ResponseFormat,
   ChatOrganizationChange,
@@ -117,22 +117,19 @@ export const listSkills = (providerSessionId?: string) => {
 export const listMcpServers = (requestId: string, cwd?: string) => {
   bridge.send({ type: 'mcp.list', requestId, ...(cwd ? { cwd } : {}) });
 };
-export const addMcpServer = (requestId: string, server: McpServerInput, cwd?: string) => {
-  bridge.send({ type: 'mcp.add', requestId, server, ...(cwd ? { cwd } : {}) });
-};
-export const removeMcpServer = (requestId: string, serverName: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.remove', requestId, serverName, ...(cwd ? { cwd } : {}) });
-};
-export const toggleMcpServer = (
+export const listTaggableServers = (
   requestId: string,
-  serverName: string,
-  enabled: boolean,
-  cwd?: string,
+  taggableFor: ProviderKind,
+  appSessionId: string | null,
+  cwd: string | undefined,
 ) => {
-  bridge.send({ type: 'mcp.toggle', requestId, serverName, enabled, ...(cwd ? { cwd } : {}) });
-};
-export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
-  bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });
+  bridge.send({
+    type: 'mcp.list',
+    requestId,
+    taggableFor,
+    ...(cwd ? { cwd } : {}),
+    ...(appSessionId ? { appSessionId } : {}),
+  });
 };
 export const listFactoryDefaults = () => {
   bridge.send({ type: 'settings.defaults' });
@@ -223,22 +220,6 @@ export const withdrawSteer = (
   });
 };
 
-export const sendToChild = (
-  parentAppSessionId: string,
-  childSessionId: string,
-  text: string,
-  responseFormat?: ResponseFormat,
-) => {
-  requireAgentWorkAvailable();
-  bridge.send({
-    type: 'child.send',
-    parentAppSessionId,
-    childSessionId,
-    text,
-    ...(responseFormat ? { responseFormat } : {}),
-  });
-};
-
 export const respondPermission = (
   appSessionId: string,
   requestId: string,
@@ -281,37 +262,6 @@ export const stopVoice = (input: CommandInput<'voice.stop'>) => {
 // event for the same chat.
 export const requestVoices = (input: CommandInput<'voice.voices'>) => {
   bridge.send({ type: 'voice.voices', ...input });
-};
-
-const interruptChild = (parentAppSessionId: string, childSessionId: string) => {
-  bridge.send({
-    type: 'child.interrupt',
-    parentAppSessionId,
-    childSessionId,
-  });
-};
-
-export const interruptVisibleSession = (
-  parentAppSessionId: string,
-  childSessionId?: string | null,
-) => {
-  if (childSessionId) {
-    interruptChild(parentAppSessionId, childSessionId);
-  } else {
-    interruptSession(parentAppSessionId);
-  }
-};
-
-let childOpenRequestCounter = 0;
-export const newChildOpenRequestId = () =>
-  `child-open-${Date.now().toString(36)}-${(childOpenRequestCounter++).toString(36)}`;
-
-export const openChild = (
-  parentAppSessionId: string,
-  childSessionId: string,
-  requestId: string,
-) => {
-  bridge.send({ type: 'child.open', parentAppSessionId, childSessionId, requestId });
 };
 
 export const stopAgentProcess = (appSessionId: string, pid: number, managedId?: string) => {
@@ -374,73 +324,6 @@ export const exportSessionMarkdown = (appSessionId: string, title: string): Prom
   });
 };
 
-export const reanchorSessionsForWorktreeRemoval = (
-  fromCwd: string,
-  toCwd: string,
-): Promise<number> => {
-  const requestId = newClientRef();
-  return new Promise((resolve, reject) => {
-    const timeout = globalThis.setTimeout(() => {
-      unsubscribe();
-      reject(new Error('Timed out while updating sessions that used this worktree.'));
-    }, 10_000);
-    const unsubscribe = bridge.subscribe((event) => {
-      if (event.type !== 'sessions.cwdReanchored' || event.requestId !== requestId) return;
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      if (event.ok) resolve(event.count);
-      else reject(new Error(event.message ?? 'Could not update sessions that used this worktree.'));
-    });
-    if (!bridge.sendIfConnected({ type: 'sessions.reanchorCwd', requestId, fromCwd, toCwd })) {
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      reject(new Error('Reconnect to DROIDEX before removing a worktree.'));
-    }
-  });
-};
-
-export const removeUnusedTemporaryWorktree = (
-  fromCwd: string,
-  repositoryRoot: string,
-  signal?: AbortSignal,
-): Promise<'removed' | 'removedWithoutReanchor' | 'skipped' | 'failed'> => {
-  if (signal?.aborted) return Promise.resolve('skipped');
-  const requestId = newClientRef();
-  return new Promise((resolve) => {
-    const cancel = () => {
-      bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.cancel', requestId });
-    };
-    const cleanup = () => {
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      signal?.removeEventListener('abort', cancel);
-    };
-    const timeout = globalThis.setTimeout(() => {
-      cleanup();
-      cancel();
-      resolve('failed');
-    }, 20_000);
-    const unsubscribe = bridge.subscribe((event) => {
-      if (event.type !== 'sessions.worktreeRemoved' || event.requestId !== requestId) return;
-      cleanup();
-      resolve(event.result.status);
-    });
-    signal?.addEventListener('abort', cancel, { once: true });
-    if (
-      !bridge.sendIfConnected({
-        type: 'sessions.worktreeRemoval.remove',
-        requestId,
-        fromCwd,
-        repositoryRoot,
-        budgetMs: 10_000,
-      })
-    ) {
-      cleanup();
-      resolve('failed');
-    }
-  });
-};
-
 export const listSessions = (options?: CommandInput<'sessions.list'>) => {
   bridge.send({ type: 'sessions.list', ...options });
 };
@@ -499,14 +382,6 @@ export const setBackgroundWork = (
     focusedAppSessionId,
     visibleAppSessionIds,
   });
-};
-
-export const updateAgentSettings = (input: CommandInput<'settings.agent.update'>) => {
-  bridge.send({ type: 'settings.agent.update', ...input });
-};
-
-export const updateChildSettings = (input: CommandInput<'child.updateSettings'>) => {
-  bridge.send({ type: 'child.updateSettings', ...input });
 };
 
 export const updateCompactionSettings = (input: CommandInput<'settings.compaction.update'>) => {
@@ -659,6 +534,11 @@ export const dismissPrediction = (appSessionId: string) => {
 /** What the new chat screen shows now, so this too is not kept for later. */
 export const showSuggestedTasks = (cwd: string) => {
   bridge.sendIfConnected({ type: 'suggestions.showTasks', cwd });
+};
+
+/** The same for Bot's panel, from every repository. */
+export const showBotTasks = () => {
+  bridge.sendIfConnected({ type: 'suggestions.showBotTasks' });
 };
 
 export const hideSuggestedTask = (cwd: string, key: string) => {

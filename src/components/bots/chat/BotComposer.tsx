@@ -3,19 +3,25 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, X } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
+import { useBotTasks, useLookForBotTasks } from '../../../features/suggestions/useSuggestedTasks';
 import { markdownToPlainText } from '../../../lib/markdownText';
+import { workspaceName } from '../../../lib/workspaces';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
+import { usePromptPredictions } from '../../composer/usePromptPredictions';
+import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import { Button } from '../../ui/Button';
+import { isTextEntry } from '../../ui/openingFocus';
 import { reactBot } from '../botReactions';
 import { nameOf } from '../botView';
-import { attempt, settle } from './act';
-import { BOT_ID, cancelReply, setBotUi, useBotUi } from './botUi';
-import { CHAT_DRAFT, useDraft, type Said } from './draft';
+import { attempt, handOver, settle } from './act';
+import { BOT_ID, cancelReply, read, setBotUi, useBotUi } from './botUi';
+import { CHAT_DRAFT, isBlank, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
 import { useHoldsPage } from './pageControl';
 import { MessageField } from './MessageField';
-import { suggestionsFor } from './suggestions';
+import { bubblesFor, type Bubble } from './suggestions';
+import { TASK_ICONS } from './taskIcons';
 import { excerpt, takesAnswer, writeMessage, type ThreadEntry } from './thread';
 import { useBotEscape } from './useBotEscape';
 
@@ -58,26 +64,25 @@ export function BotComposer({
     (panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat);
   const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
-  const suggestions =
-    met && draft.text === '' && draft.files.length + draft.library.length === 0 && !answering
-      ? suggestionsFor(snapshot, entries)
-      : [];
+  const drafting = !isBlank(draft);
+  const { touch } = useViewportLayout();
+  const free = met && !answering;
+  const predictions = usePromptPredictions(ownChat ?? null, { drafting, free }, 'botPredictions');
+  useLookForBotTasks();
+  const { tasks } = useBotTasks();
+  const bubbles = free && !drafting ? bubblesFor(snapshot, entries, predictions, tasks) : [];
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
+  // A touch screen raises its keyboard only for a tap, so there the field
+  // takes focus only from a field that has one.
   useEffect(() => {
-    if (met && ready) field.current?.focus();
-  }, [met, ready]);
+    const active = document.activeElement;
+    if (met && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();
+  }, [met, ready, touch]);
   useBotEscape(cancelReply, answering !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
   }, [replyTo]);
-
-  // The calendar starts a text here for you to finish.
-  useEffect(() => {
-    if (draft.started === 0) return;
-    field.current?.select(Infinity);
-    field.current?.focus();
-  }, [draft.started]);
 
   const send = async (said: Said) => {
     cancelReply();
@@ -96,12 +101,13 @@ export function BotComposer({
       layout="position"
       layoutDependency={besidePanel}
       transition={SPRING.panel}
-      className="bot-measure shrink-0 pb-4"
+      data-keyboard-motion="avoid"
+      className="bot-measure relative z-20 col-start-1 row-start-2 pb-4"
     >
       {isHeld(snapshot) || holdsPage ? (
         <Held snapshot={snapshot} holdsPage={holdsPage} />
       ) : (
-        <Suggestions suggestions={suggestions} />
+        <Bubbles bubbles={bubbles} />
       )}
       <MessageField
         draftId={CHAT_DRAFT}
@@ -118,6 +124,9 @@ export function BotComposer({
         onReady={() => {
           setReady(true);
         }}
+        onOpenPaste={({ id, text }) => {
+          read({ text, pasteId: id });
+        }}
         onSend={send}
       />
       <p className="mt-2 select-none text-center text-caption text-muted">
@@ -127,14 +136,16 @@ export function BotComposer({
   );
 }
 
-function Suggestions({ suggestions }: { suggestions: string[] }) {
+/** What you might say next, sent with a press. */
+function Bubbles({ bubbles }: { bubbles: Bubble[] }) {
   const still = prefersReducedMotion();
   return (
     <div className="mb-2.5 flex min-h-control-sm flex-wrap justify-end gap-2">
       <AnimatePresence initial={false}>
-        {suggestions.map((suggestion, index) => (
+        {bubbles.map(({ text, task }, index) => (
           <motion.div
-            key={suggestion}
+            key={task ? `${task.workspace}:${task.key}` : text}
+            className="min-w-0 max-w-full"
             initial={still ? { opacity: 0 } : { opacity: 0, y: 6 }}
             animate={{
               opacity: 1,
@@ -146,11 +157,15 @@ function Suggestions({ suggestions }: { suggestions: string[] }) {
             <Button
               size="sm"
               shape="round"
-              onClick={() => {
-                void attempt(bot.sendHomeMessage(suggestion));
+              icon={task && TASK_ICONS[task.kind]}
+              title={task && `${workspaceName(task.workspace)} · ${task.why}`}
+              className="max-w-full"
+              onClick={(event) => {
+                if (event.detail > 1) return;
+                void (task ? handOver(task) : attempt(bot.sendHomeMessage(text)));
               }}
             >
-              {suggestion}
+              {text}
             </Button>
           </motion.div>
         ))}

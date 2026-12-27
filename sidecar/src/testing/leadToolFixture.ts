@@ -95,6 +95,7 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     userMessages: () => [{ id: 'm1', text: user }],
     limits: (provider) => limits.read(provider),
     availability: () => Promise.resolve(mapHarnesses(() => available)),
+    limit: () => Promise.resolve({ overLimit: false }),
     harness: () =>
       Promise.resolve({
         available: true,

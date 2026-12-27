@@ -3,10 +3,34 @@ import {
   claimProof,
   hostProof,
   isRecord,
+  MAX_WAITING_FRAMES,
   signIdentity,
   type Identity,
 } from '../../../packages/remote/src/index.js';
 
+const RELAY_UNREACHABLE = 'Can’t reach the relay. Check your connection and try again.';
+
+// A relay that cannot be reached, times out or fails is told apart from one
+// that answered and refused, so the caller can say which to fix.
+async function relayPost(url: string, body?: unknown): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      ...(body === undefined
+        ? {}
+        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    throw new Error(RELAY_UNREACHABLE);
+  }
+  if (response.status >= 500) throw new Error(RELAY_UNREACHABLE);
+  if (response.status === 429) throw new Error('The relay is busy. Wait a moment and try again.');
+  return response;
+}
+
+/** Registers `identity` as the owner of `handle`. The relay refuses a handle another key owns. */
 export async function claimHandle(
   origin: string,
   handle: string,
@@ -15,38 +39,34 @@ export async function claimHandle(
   const base = new URL(origin);
   base.protocol = base.protocol === 'wss:' ? 'https:' : 'http:';
   base.pathname = `/v1/handles/${handle}`;
-  const response = await fetch(`${base.href}/challenge`, {
-    method: 'POST',
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error('Relay unavailable. Check its address and try again');
-  const value: unknown = await response.json();
-  if (!isRecord(value) || typeof value.challenge !== 'string')
-    throw new Error('Invalid relay challenge');
+  const response = await relayPost(`${base.href}/challenge`);
+  const value: unknown = response.ok ? await response.json().catch(() => null) : null;
+  if (!isRecord(value) || typeof value.challenge !== 'string') throw new Error(RELAY_UNREACHABLE);
   const signature = await signIdentity(identity.privateKey, claimProof(handle, value.challenge));
-  const result = await fetch(`${base.href}/claim`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ publicKey: identity.publicKey, challenge: value.challenge, signature }),
-    signal: AbortSignal.timeout(8000),
+  const result = await relayPost(`${base.href}/claim`, {
+    publicKey: identity.publicKey,
+    challenge: value.challenge,
+    signature,
   });
-  if (!result.ok)
-    throw new Error(
-      'This username is unavailable. Choose another before setting up your authenticator',
-    );
+  if (!result.ok) throw new Error(`@${handle} is taken. Try another.`);
 }
 
-// The relay answers a raw 'ping' itself; two missed answers mean the socket
-// died without a close, as it does when the laptop sleeps or changes network.
-const HEARTBEAT_MS = 30_000;
-const SILENCE_LIMIT_MS = 65_000;
+// The relay answers a raw 'ping' itself. One still unanswered at the next means
+// the socket died without a close, as it does when the laptop changes network.
+const HEARTBEAT_MS = 10_000;
+// Eight browsers can each send a full burst when a stalled network comes back.
+const MAX_QUEUED_FRAMES = 8 * MAX_WAITING_FRAMES;
+const FIRST_RETRY_MS = 250;
+const LAST_RETRY_MS = 15_000;
 
 export class RelayConnection {
   private socket: WebSocket | null = null;
   private running = false;
   private generation = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
-  private backoff = 1000;
+  private backoff = FIRST_RETRY_MS;
+  /** Whether this is an older relay, which numbers the frames it forwards. */
+  countsFrames = false;
   constructor(
     private readonly credentials: () => { origin: string; handle: string; identity: Identity },
     private readonly handlers: {
@@ -81,8 +101,8 @@ export class RelayConnection {
   send(value: unknown): void {
     const socket = this.socket;
     if (socket?.readyState !== WebSocket.OPEN) return;
-    // Each browser's tunnel keeps at most four chunks in flight, so only a
-    // stalled socket grows past this.
+    // Each browser's tunnel keeps a small window in flight, so only a stalled
+    // socket grows past this.
     if (socket.bufferedAmount > 2 * 1024 * 1024) {
       socket.close(1013, 'slow connection');
       return;
@@ -100,7 +120,7 @@ export class RelayConnection {
       const socket = new WebSocket(url, { maxPayload: 65_536, handshakeTimeout: 8000 });
       this.socket = socket;
       let ready = false;
-      let lastReceivedAt = Date.now();
+      let awaitingAnswer = false;
       let heartbeat: ReturnType<typeof setInterval> | undefined;
       const readyTimeout = setTimeout(() => {
         socket.terminate();
@@ -110,10 +130,10 @@ export class RelayConnection {
       let queued = 0;
       socket.on('message', (raw) => {
         if (socket !== this.socket) return;
-        lastReceivedAt = Date.now();
+        awaitingAnswer = false;
         const text = rawText(raw);
         if (text === 'pong') return;
-        if (++queued > 32) {
+        if (++queued > MAX_QUEUED_FRAMES) {
           socket.close(1008, 'message limit');
           return;
         }
@@ -122,8 +142,11 @@ export class RelayConnection {
             if (socket !== this.socket) return;
             const value: unknown = JSON.parse(text);
             if (!isRecord(value)) throw new Error('Invalid relay frame');
-            if (value.type === 'forward' && typeof value.deliveryId === 'number')
+            if (value.type === 'relay-ready') this.countsFrames = false;
+            if (value.type === 'forward' && typeof value.deliveryId === 'number') {
+              this.countsFrames = true;
               socket.send(JSON.stringify({ type: 'received', deliveryId: value.deliveryId }));
+            }
             if (value.type === 'relay-ready' && typeof value.challenge === 'string') {
               const signature = await signIdentity(
                 identity.privateKey,
@@ -134,11 +157,15 @@ export class RelayConnection {
             } else if (value.type === 'host-ready') {
               clearTimeout(readyTimeout);
               ready = true;
-              this.backoff = 1000;
+              this.backoff = FIRST_RETRY_MS;
               this.handlers.status('connected');
               heartbeat = setInterval(() => {
-                if (Date.now() - lastReceivedAt > SILENCE_LIMIT_MS) socket.terminate();
-                else socket.send('ping');
+                if (awaitingAnswer) {
+                  socket.terminate();
+                  return;
+                }
+                awaitingAnswer = true;
+                socket.send('ping');
               }, HEARTBEAT_MS);
               heartbeat.unref();
             } else if (value.type === 'peer-open' && typeof value.peerId === 'string')
@@ -193,7 +220,7 @@ export class RelayConnection {
       this.backoff + Math.random() * 250,
     );
     this.retry.unref();
-    this.backoff = Math.min(this.backoff * 2, 30_000);
+    this.backoff = Math.min(this.backoff * 2, LAST_RETRY_MS);
   }
 }
 

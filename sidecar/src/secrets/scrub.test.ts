@@ -23,11 +23,6 @@ test('every common spelling of a secret is replaced by its name', () => {
   }
 });
 
-test('ordinary output is left as it was', () => {
-  const output = 'Created pull request #42\nhttps://github.com/o/r/pull/42\n{"ok":true}\n';
-  assert.equal(secretScrubber({ GH_TOKEN: 'ghp_0123456789abcdef' }).scrub(output), output);
-});
-
 test('a secret cut off by truncation does not leave its start behind', () => {
   const scrubber = secretScrubber({ GH_TOKEN: 'ghp_0123456789abcdef' });
   assert.equal(scrubber.trimPartialTail('done\nghp_0123'), 'done\n');

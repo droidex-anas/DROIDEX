@@ -23,6 +23,14 @@ A `size-1.5` dot in the row's icon column says what a line is before it is read.
 - The dot is never the only sign. A task's reason, such as "Blocked in Nightly build", shows on hover and on keyboard focus, in `warning` when it is stuck and `text-muted` otherwise.
 - Never fill the line, add a chip or draw a coloured edge.
 
+## In Bot's panel
+
+Bot's own suggestions are not these lines. They are the `Suggested` part of its Activity, above the work in progress, and it folds like the other parts (`ActivityGroup`).
+
+- A row has one `Lightbulb` in `text-muted`, whatever the task is about, then the title and one line below it with the repository and the reason. A round `Start` button at its end gives the task to Bot at once.
+- The row opens the task's page: what Bot would do in its own words, the steps in a card, the pages or chats it is about, and a full-width `Start task` at the bottom. "Don’t suggest again" stands below that, and its toast has `Undo`.
+- Rows hold still while they are pointed at or focused, as the lines do.
+
 ## Behaviour
 
 - A press puts the prompt in the composer and moves the keyboard there. A second press replaces the first prompt only if it was not edited.
