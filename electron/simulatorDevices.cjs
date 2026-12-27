@@ -5,7 +5,6 @@ const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { simulatorBodies } = require('./simulatorBody.cjs');
-const { lightenStart } = require('./simulatorLoad.cjs');
 
 const OLDEST_XCODE = 27;
 // A simulator's first start can take minutes.
@@ -179,9 +178,6 @@ function createSimulatorDevices({
     for (let hasFailed = false; ; hasFailed = true) {
       try {
         await simctl('boot', udid);
-        lightenStart(simctl, udid).catch((error) => {
-          console.error('[simulator] A start could not be made lighter:', error);
-        });
         return true;
       } catch (error) {
         if (error.cause?.code !== REFUSED) throw error;
