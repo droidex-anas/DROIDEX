@@ -44,6 +44,9 @@ const PRIMARY_RAW_NOTIFICATIONS = new Set([
   'child_session_available',
   'session_title_updated',
 ]);
+// The usage tally reaches the event flow through the stream while a turn runs;
+// one that lands after the stream ended arrives only here.
+const PRIMARY_IDLE_RAW_NOTIFICATION = 'session_token_usage_changed';
 
 export interface CompactionLimitRequest {
   modelId?: string;
@@ -163,7 +166,7 @@ export class SessionCompaction {
     const defaults = request.defaults ?? (await this.dependencies.getFactoryDefaults());
     return effectiveCompactionTriggerLimit({
       modelId: request.modelId,
-      ui: mergeLimitPatch(this.uiSettings, request.uiOverride),
+      ui: { ...this.uiSettings, ...limitPatch(request.uiOverride ?? {}) },
       exposed: request.exposed,
       defaults,
       maxContextTokens: this.dependencies.maxContextTokensForModel(request.modelId),
@@ -235,7 +238,11 @@ export class SessionCompaction {
       if (!this.isCurrent(target, epoch)) return;
       if (!liveSession.compacting) this.handleAutomaticNotification(target, note);
       const type = objectValue(extractNotification(note))?.type;
-      if (typeof type === 'string' && PRIMARY_RAW_NOTIFICATIONS.has(type))
+      if (
+        typeof type === 'string' &&
+        (PRIMARY_RAW_NOTIFICATIONS.has(type) ||
+          (!liveSession.turn.streaming && type === PRIMARY_IDLE_RAW_NOTIFICATION))
+      )
         this.dependencies.onPrimaryNotification(target, note);
     });
   }
@@ -482,19 +489,6 @@ function limitPatch(update: CompactionTokenLimitPatch): CompactionTokenLimitPatc
       ? {}
       : { compactionTokenLimitPerModel: update.compactionTokenLimitPerModel }),
   };
-}
-
-function mergeLimitPatch(
-  base: CompactionTokenLimitPatch,
-  override: CompactionTokenLimitPatch | undefined,
-): CompactionTokenLimitPatch {
-  if (!override) return base;
-  const merged = { ...base };
-  if (override.compactionTokenLimit !== undefined)
-    merged.compactionTokenLimit = override.compactionTokenLimit;
-  if (override.compactionTokenLimitPerModel !== undefined)
-    merged.compactionTokenLimitPerModel = override.compactionTokenLimitPerModel;
-  return merged;
 }
 
 function automaticCompactionActive(target: AutomaticCompactionTarget): boolean {

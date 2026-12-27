@@ -10,6 +10,7 @@
 
 import { memo, useCallback, useMemo, type ReactNode, type Ref } from 'react';
 import { ChevronRight } from '@droidex/icons';
+import { pathFileName } from '../../lib/pathDisplay';
 import type { HistoryStep } from './boardHistory';
 import { historyStep, isBoardEditor } from './boardKeys';
 import { ColourField } from './ColourField';
@@ -305,7 +306,7 @@ export const ElementPanel = memo(function ElementPanel({
         </h2>
         <p className="mt-0.5 flex min-w-0 items-baseline gap-2 text-caption text-muted">
           <span className="truncate" title={draft.site.file}>
-            {fileName(draft.site.file)}
+            {pathFileName(draft.site.file)}
           </span>
           <span className="ml-auto shrink-0 tabular-nums">{sizeText(shown.rect)}</span>
         </p>
@@ -527,8 +528,4 @@ function agentRoute(editability: SourceElement['editability']): string {
 function sizeText(rect: FrameRect): string {
   if (!isDrawn(rect)) return 'Hidden';
   return `${String(Math.round(rect.width))} × ${String(Math.round(rect.height))}`;
-}
-
-function fileName(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1);
 }

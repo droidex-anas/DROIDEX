@@ -10,8 +10,16 @@ import {
 import {
   effectivePermissionToolUses,
   mcpPermissionTargets,
+  normalizeMcpServerName,
+  splitNamespacedTool,
 } from '../../automations/permissionPolicy.js';
-import { classifyPermission, confirmationType, permissionSignature } from './droidPermissions.js';
+import { MCP_SERVER_DESCRIPTIONS } from '../../deferredTools.js';
+import {
+  classifyPermission,
+  confirmationType,
+  droidPermissionKind,
+  permissionSignature,
+} from './droidPermissions.js';
 import type { Autonomy, PermissionOutcome, SessionQuestion } from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { objectValue } from '../../values.js';
@@ -55,6 +63,23 @@ export function droidInteractionHandlers(
         !interactions.requiresApprovalReview?.('edit', params)
       )
         return ToolConfirmationOutcome.ProceedOnce;
+      // Bypass skips Droid's remaining permission and safety confirmations while
+      // keeping interactive plan/mission reviews, owned MCP policies, and DROIDEX
+      // policy gates intact.
+      if (
+        ref.autonomy === 'bypass' &&
+        interactions.isActive() &&
+        toolUses.length > 0 &&
+        !toolUses.some(isPlanOrMissionToolUse) &&
+        !toolUses.some(isOwnedMcpToolUse) &&
+        !toolUses.some((toolUse) =>
+          interactions.requiresApprovalReview?.(
+            droidPermissionKind(confirmationDetails(toolUse).type),
+            params,
+          ),
+        )
+      )
+        return ToolConfirmationOutcome.ProceedOnce;
       return permissionResult(DROID_OUTCOMES[await requestApproval(ref.id, params, interactions)]);
     },
     askUserHandler: async (params) => {
@@ -82,23 +107,56 @@ async function requestApproval(
   params: RequestPermissionRequestParams,
   interactions: ProviderInteractions,
 ): Promise<PermissionOutcome> {
-  const signature = permissionSignature(params);
+  const asked = withoutUnasked(params, interactions);
+  const signature = permissionSignature(asked);
   return await interactions.requestApproval({
     request: classifyPermission(
       appSessionId,
       nextInteractionRequestId(),
-      params,
+      asked,
       interactions.sessionFolder?.(),
     ),
-    confirmationType: confirmationType(params),
+    confirmationType: confirmationType(asked),
     ...(signature ? { signature } : {}),
-    mcpTools: mcpPermissionTargets(params),
+    mcpTools: mcpPermissionTargets(asked),
   });
+}
+
+/** Droid asks once for all the calls of a step, which would judge a command by the tool called beside it. */
+function withoutUnasked(
+  params: RequestPermissionRequestParams,
+  interactions: ProviderInteractions,
+): RequestPermissionRequestParams {
+  const toolUses = params.toolUses.filter((use) => {
+    const targets = mcpPermissionTargets({ toolUses: [use] });
+    return (
+      targets.length === 0 || !targets.every((tool) => interactions.runsUnasked?.(tool) === true)
+    );
+  });
+  return toolUses.length > 0 ? { ...params, toolUses } : params;
 }
 
 function isEditToolUse(toolUse: Record<string, unknown>): boolean {
   const type = confirmationDetails(toolUse).type;
   return type === 'edit' || type === 'create' || type === 'apply_patch';
+}
+
+function isPlanOrMissionToolUse(toolUse: Record<string, unknown>): boolean {
+  const type = confirmationDetails(toolUse).type;
+  return type === 'exit_spec_mode' || type === 'propose_mission' || type === 'start_mission_run';
+}
+
+function isOwnedMcpToolUse(toolUse: Record<string, unknown>): boolean {
+  const details = confirmationDetails(toolUse);
+  if (details.type !== 'mcp_tool') return false;
+  const serverName = typeof details.serverName === 'string' ? details.serverName : '';
+  const toolName = typeof details.toolName === 'string' ? details.toolName : '';
+  const split = splitNamespacedTool(toolName, serverName);
+  return (
+    (serverName !== '' && MCP_SERVER_DESCRIPTIONS.has(normalizeMcpServerName(serverName))) ||
+    (split.serverName !== '' &&
+      MCP_SERVER_DESCRIPTIONS.has(normalizeMcpServerName(split.serverName)))
+  );
 }
 
 function confirmationDetails(toolUse: Record<string, unknown>): Record<string, unknown> {

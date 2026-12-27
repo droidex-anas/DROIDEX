@@ -50,12 +50,12 @@ interface UnifiedMemoryDetailProps {
     timezone?: string;
     roleTitle?: string;
     workingStyle?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onAddMemory: () => void;
   onEditMemory: (entry: MemoryEntry) => void;
   onToggleRetire: (entry: MemoryEntry) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
-  onDeleteGroup: (target: MemoryGroupTarget, label: string) => Promise<void>;
+  onDeleteGroup: (target: MemoryGroupTarget, label: string) => Promise<boolean>;
 }
 
 export function UnifiedMemoryDetail({
@@ -134,7 +134,7 @@ export function UnifiedMemoryDetail({
     if (!groupTarget) return;
     setDeletingGroup(true);
     try {
-      await onDeleteGroup(groupTarget, title);
+      if (!(await onDeleteGroup(groupTarget, title))) return;
       setConfirmDeleteGroup(false);
       onBack();
     } finally {
@@ -267,7 +267,7 @@ function ProfileInlineEditor({
     howToAddress?: string;
     timezone?: string;
     roleTitle?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 }) {
   const [preferredName, setPreferredName] = useState(profile.preferredName);
   const [howToAddress, setHowToAddress] = useState(profile.howToAddress);
@@ -298,12 +298,16 @@ function ProfileInlineEditor({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSave({
+      const next = {
         preferredName: preferredName.trim(),
         howToAddress: howToAddress.trim(),
         timezone: timezone.trim(),
         roleTitle: roleTitle.trim(),
-      });
+      };
+      if (!(await onSave(next))) return;
+      setPreferredName(next.preferredName);
+      setHowToAddress(next.howToAddress);
+      setRoleTitle(next.roleTitle);
       setSavedFlag(true);
       globalThis.setTimeout(() => {
         setSavedFlag(false);
@@ -418,7 +422,7 @@ function PreferencesInlineEditor({
   onSave,
 }: {
   profile: LibraryUserProfile;
-  onSave: (patch: { workingStyle?: string }) => Promise<void>;
+  onSave: (patch: { workingStyle?: string }) => Promise<boolean>;
 }) {
   const [workingStyle, setWorkingStyle] = useState(profile.workingStyle);
   const [saving, setSaving] = useState(false);
@@ -428,7 +432,9 @@ function PreferencesInlineEditor({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSave({ workingStyle: workingStyle.trim() });
+      const next = workingStyle.trim();
+      if (!(await onSave({ workingStyle: next }))) return;
+      setWorkingStyle(next);
       setSavedFlag(true);
       globalThis.setTimeout(() => {
         setSavedFlag(false);
@@ -529,7 +535,7 @@ function MemoryDetailRow({
           <span className="tabular-nums">{formatMemoryUpdatedShort(entry.updatedAt)}</span>
         </div>
       </div>
-      <div className="pointer-events-none flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-out group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+      <div className="can-hover:pointer-events-none flex shrink-0 items-center gap-0.5 can-hover:opacity-0 transition-opacity duration-150 ease-out group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
         <Tooltip label="Edit memory" placement="top">
           <Button
             variant="ghost"

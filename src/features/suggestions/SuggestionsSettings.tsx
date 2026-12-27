@@ -43,6 +43,7 @@ export function SuggestionsSettings() {
       ),
     ),
   );
+  const predicts = settings !== null && (settings.predictions || settings.botPredictions);
   const reads = settings?.tasks && settings.taskSearch !== 'off';
   return (
     <>
@@ -69,6 +70,19 @@ export function SuggestionsSettings() {
           />
         </SettingRow>
         <SettingRow
+          label="Predictions in Bot’s chat"
+          description="Two or three answers over the field to send with a press, made from what Bot said last and how its latest jobs stand. Each time is a small request on your plan."
+        >
+          <Switch
+            label="Predictions in Bot’s chat"
+            checked={settings?.botPredictions ?? false}
+            disabled={!settings}
+            onChange={(botPredictions) => {
+              configureSuggestions({ botPredictions });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
           label="Prediction model"
           description={
             <>
@@ -76,7 +90,7 @@ export function SuggestionsSettings() {
               comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every
               other chat goes to whichever of the two you are signed in to, so to Anthropic or
               OpenAI. High reasoning makes a guess slower.
-              {settings?.predictions &&
+              {predicts &&
                 (lacksAutomatic && !settings.predictionModel ? <NoAutomatic /> : <LastGuessLine />)}
             </>
           }
@@ -84,7 +98,7 @@ export function SuggestionsSettings() {
           <SuggestionModelPicker
             label="Prediction model"
             chosen={settings?.predictionModel ?? null}
-            disabled={!settings?.predictions}
+            disabled={!predicts}
             onChoose={(predictionModel) => {
               configureSuggestions({ predictionModel });
             }}
@@ -97,16 +111,16 @@ export function SuggestionsSettings() {
           <Switch
             label="Learn your habits"
             checked={settings?.learnHabits ?? false}
-            disabled={!settings?.predictions}
+            disabled={!predicts}
             onChange={(learnHabits) => {
               configureSuggestions({ learnHabits });
             }}
           />
         </SettingRow>
-        {settings?.predictions && settings.learnHabits && <LearnedHabits />}
+        {predicts && settings.learnHabits && <LearnedHabits />}
         <SettingRow
           label="Suggested tasks"
-          description="A new chat shows work earlier chats left open in that repository. Agents write each one up as they find it, which adds a little to their replies. Applies to agents started after you change it."
+          description="A new chat shows work earlier chats left open in that repository. Agents write it up as they find it, which adds a little to their replies. Bot’s panel shows what Bot could take on: failing checks, waiting pull requests, security alerts and failed automations. Applies to agents started after you change it."
         >
           <Switch
             label="Suggested tasks"
@@ -119,7 +133,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Find forgotten ideas"
-          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up, or more with high reasoning. The first one goes back two weeks."
+          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up, or more with high reasoning. The first one goes back two weeks."
         >
           <SegmentedControl
             size="md"

@@ -36,7 +36,6 @@ export function useNativeSessionImport(
         dispatch({ type: 'SESSION_UPDATED', session });
         if (wantedRef.current) {
           dispatch({ type: 'SET_ACTIVE_SESSION', id: session.appSessionId });
-          dispatch({ type: 'SELECT_CHILD', selection: null });
           onOpened();
         }
         if (!alreadyImported) toast.success(`Imported "${session.title}"`);

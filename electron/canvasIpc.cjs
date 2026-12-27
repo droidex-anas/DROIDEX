@@ -1,4 +1,4 @@
-const { app, dialog, ipcMain } = require('electron');
+const { app, ipcMain } = require('electron');
 const { randomUUID } = require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -18,6 +18,7 @@ const {
 } = require('./canvasSourceExport.cjs');
 const { kitStoreRoot } = require('./appProtocols.cjs');
 const { getMainWindow, assertMainRenderer } = require('./mainWindow.cjs');
+const { showOpenDialog } = require('./openDialog.cjs');
 
 function registerCanvasIpc({
   sidecarSupervisor,
@@ -28,7 +29,7 @@ function registerCanvasIpc({
 }) {
   const exportHost = (chooserOptions) => ({
     chooseDirectory: () =>
-      dialog.showOpenDialog(getMainWindow(), { buttonLabel: 'Export here', ...chooserOptions }),
+      showOpenDialog(getMainWindow(), { buttonLabel: 'Export here', ...chooserOptions }),
     getBridgeInfo: () => sidecarSupervisor.getBridgeInfo(),
     exportToken: () => sidecarSupervisor.canvasExportToken(),
     fetchRequest: fetch,
@@ -47,7 +48,7 @@ function registerCanvasIpc({
     }),
   );
   const pickImage = async (owner) => {
-    const result = await dialog.showOpenDialog(getMainWindow(), {
+    const result = await showOpenDialog(getMainWindow(), {
       properties: ['openFile'],
       filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] }],
     });

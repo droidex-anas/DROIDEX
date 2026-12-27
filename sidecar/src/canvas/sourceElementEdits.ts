@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { attribute, attributeValue, isLiteral } from './jsxAttributes.js';
 import type { KitTheme } from './kitTailwindTheme.js';
 import type { ElementEdit, ElementRef, SourceElement, SourceFiles } from '@droidex/protocol';
-import { SourceElementError } from './sourceElementError.js';
+import { SourceElementError, staleReference } from './sourceElementError.js';
 import { ambiguous, sourceSites, type ElementNode } from './sourceElements.js';
 import { styleReplacements, type ResolvedStyle } from './sourceStyles.js';
 
@@ -137,12 +137,6 @@ function replacePath(
   return { start: written.getStart(source), end: written.end, replacement: JSON.stringify(d) };
 }
 
-function staleReference(): SourceElementError {
-  return new SourceElementError(
-    'stale_reference',
-    'This selection belongs to different source. Reselect the element in the current revision.',
-  );
-}
 function escapeJsxText(text: string): string {
   let escaped = '';
   for (const char of text) {

@@ -1,7 +1,7 @@
 // A Figma frame drawn as the design's own JSX: auto layout becomes flex, other
 // frames place their children by their constraints, and every value is a
 // Tailwind class so an agent can move it onto the design system's tokens.
-// figmaSchema already checked colours and font names to characters an
+// The seed's schema already checked colours and font names to characters an
 // arbitrary value can carry.
 //
 // A canvas frame is a viewport the user resizes, so the drawing is fluid: at
@@ -335,8 +335,7 @@ function autoLayout(figma: FigmaBox, layout: FigmaAutoLayout): string[] {
     if (spacing >= 1) classes.push(`gap-x-[${px(Math.min(spacing, 16))}]`);
   }
   classes.push(...padding(layout.padding));
-  if (layout.justify !== 'start')
-    classes.push(layout.justify === 'between' ? 'justify-between' : `justify-${layout.justify}`);
+  if (layout.justify !== 'start') classes.push(`justify-${layout.justify}`);
   // Flex stretches by default, where Figma starts.
   classes.push(`items-${layout.align}`);
   return classes;
@@ -527,6 +526,5 @@ function percent(position: number): string {
 }
 
 function number(value: number): string {
-  const rounded = Math.round(value * 100) / 100;
-  return String(Object.is(rounded, -0) ? 0 : rounded);
+  return String(Math.round(value * 100) / 100);
 }

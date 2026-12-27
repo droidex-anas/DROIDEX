@@ -3,8 +3,7 @@
 // so a kit token is written in the arbitrary-value form kits use
 // (`p-[var(--ds-space-4)]`), and a raw value as the stock class whose value
 // equals it (`p-4` for 16px) or, without one or where the kit's theme gives
-// that key its own value, not as a class at all. tailwindStyles.test.ts
-// compiles every class this module can write with Tailwind itself.
+// that key its own value, not as a class at all.
 
 import { isNamedColor } from './cssColors.js';
 import { classRules, type KitTheme, type ThemeNamespace } from './kitTailwindTheme.js';
@@ -28,6 +27,7 @@ import {
   TRACKING,
   type Scale,
 } from './tailwindStock.js';
+import { splitOutside } from './tailwindClasses.js';
 
 /** What one class sets, as far as a style edit is concerned. */
 export interface ClassStyle {
@@ -453,24 +453,6 @@ function scaleKey(scale: Scale, value: string): string | null {
 
 function stockClass(prefix: string, key: string): string {
   return key === '' ? prefix : `${prefix}-${key}`;
-}
-
-/** Splits at `separator` outside brackets, so `hover:[&>*]:p-4` keeps its arbitrary variant. */
-export function splitOutside(text: string, separator: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    if (character === '[') depth += 1;
-    else if (character === ']') depth -= 1;
-    else if (character === separator && depth === 0) {
-      parts.push(text.slice(start, index));
-      start = index + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts;
 }
 
 function camelCase(property: string): string {

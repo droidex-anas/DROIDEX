@@ -75,7 +75,7 @@ test('Devin session info updates name the chat during and between turns', async 
     { sessionTitle: 'Devin generated title' },
   );
   await session.setModel({ modelId: 'swe-high' });
-  assert.deepEqual(background, [{ sessionTitle: 'Devin refined title' }]);
+  assert.deepEqual(background, [{ failedMcpServers: [] }, { sessionTitle: 'Devin refined title' }]);
 });
 
 test('Devin context-only and malformed counters preserve known spend across turns', async (t) => {
@@ -299,14 +299,15 @@ test('Devin maps streamed text, reasoning, tools and context without leaking chi
 
 test('Devin resumes without replaying load history and applies live mode and model selections', async (t) => {
   const h = await fixture(t);
-  const created = await h.create();
-  await created.close();
+  await (await h.create()).close();
   const session = await h.provider.resume('devin-one', { ...h.input, modelId: 'swe-high' });
   h.sessions.push(session);
   const raised = session.setAutonomy('high');
   assert.equal(session.autonomy, 'low');
   await raised;
   assert.equal(session.autonomy, 'high');
+  await session.setAutonomy('bypass');
+  assert.equal(session.autonomy, 'bypass');
   await session.setInteractionMode('spec');
   const lowered = session.setAutonomy('medium');
   assert.equal(session.autonomy, 'medium');
@@ -316,12 +317,10 @@ test('Devin resumes without replaying load history and applies live mode and mod
   assert.equal(session.autonomy, 'medium');
   assert.deepEqual(await collect(session.stream('empty')), [{ done: true }]);
   assert.equal(await session.steer(), false);
-  const settings = (await h.requests()).filter(
-    (request) => request.method === 'session/set_config_option',
-  );
+  const settings = (await h.requests()).filter((r) => r.method === 'session/set_config_option');
   assert.deepEqual(
     settings.map((request) => request.params?.value),
-    ['accept-edits', 'accept-edits', 'swe-high', 'bypass', 'plan', 'plan', 'smart'],
+    ['accept-edits', 'accept-edits', 'swe-high', 'bypass', 'bypass', 'plan', 'plan', 'smart'],
   );
 });
 
@@ -739,8 +738,8 @@ test('Devin prefers an advertised native whole-session fork without seeding it',
     cwd: h.cwd,
     mcpServers: [],
   });
-  const sent = requests.find(({ method }) => method === 'session/prompt')?.params?.prompt;
-  assert.deepEqual(sent, [{ type: 'text', text: 'First native request' }]);
+  const sent = JSON.stringify(requests.find(({ method }) => method === 'session/prompt')?.params);
+  assert.ok(sent.includes('has no DROIDEX tools now') && !sent.includes('Must not be sent'));
 });
 
 test('Stop before a seeded Devin prompt is dispatched preserves the pending seed', async (t) => {

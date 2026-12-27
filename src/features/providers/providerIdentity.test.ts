@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProviderStatus } from '@droidex/protocol';
+import { stepModel } from '../../components/ModelCatalogList';
 import { harnessChoice, providerDefaultModel, providerModelSelection } from './providerIdentity';
 
 test("a provider default can come from the catalog's default row", () => {
@@ -43,6 +44,21 @@ test('a Claude model saved before exact versions selects the version it runs', (
   assert.equal(selected('claude-opus-4-6[1m]'), 'claude-opus-4-6');
   assert.equal(selected('claude-opus-4-6-20260205[1m]'), 'claude-opus-4-6');
   assert.equal(selected('sonnet'), undefined);
+});
+
+test('a model the account cannot run is neither a saved pick nor an arrow step', () => {
+  const models = ['a', 'locked', 'b'].map((id) => ({
+    id,
+    displayName: id,
+    isCustom: false,
+    ...(id === 'locked' && { unavailableReason: 'Paid plan' }),
+  }));
+  const statuses: ProviderStatus[] = [{ provider: 'copilot', readiness: 'ready', models }];
+  assert.equal(providerModelSelection('copilot', 'locked', models, statuses), undefined);
+  assert.equal(stepModel(models, 'a', true), 'b');
+  assert.equal(stepModel(models, 'b', false), 'a');
+  assert.equal(stepModel(models, 'b', true), undefined);
+  assert.equal(stepModel(models.slice(1), 'elsewhere', true), 'b');
 });
 
 test('an empty catalog drops a saved pin once its provider has answered, except for ready Droid', () => {

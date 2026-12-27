@@ -46,6 +46,10 @@ function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
+function textsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.flatMap((item) => textOf(item) ?? []) : [];
+}
+
 function clockTime(value: unknown): string | undefined {
   const at = typeof value === 'string' ? new Date(value) : undefined;
   return at && !Number.isNaN(at.getTime())
@@ -522,9 +526,7 @@ function PlanPreview({ args, ids }: { args: Fields; ids: boolean }) {
 
 // A brief heads with who takes it: outside a Project its role, in one the task's name.
 function BriefPreview({ args, who }: { args: Fields; who: string | undefined }) {
-  const may = Array.isArray(args.may_touch)
-    ? args.may_touch.flatMap((glob) => textOf(glob) ?? [])
-    : [];
+  const may = textsOf(args.may_touch);
   return (
     <div className="space-y-2">
       <MetaLine parts={[who, harnessName(args.harness), textOf(args.model)]} />
@@ -586,9 +588,7 @@ function ReportPreview({ args }: { args: Fields }) {
 
 // The question as it was put to the user, with its choices.
 function QuestionPreview({ args }: { args: Fields }) {
-  const options = Array.isArray(args.options)
-    ? args.options.flatMap((option) => textOf(option) ?? [])
-    : [];
+  const options = textsOf(args.options);
   return (
     <div className="space-y-2">
       <p className="text-body-strong text-primary">{textOf(args.question)}</p>
@@ -1032,12 +1032,8 @@ function chatPreview(
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   switch (tool) {
     case 'session_send': {
-      const answers = Array.isArray(args.answers)
-        ? args.answers.flatMap((a) => textOf(a) ?? [])
-        : [];
-      const images = Array.isArray(args.images)
-        ? args.images.flatMap((path) => textOf(path) ?? [])
-        : [];
+      const answers = textsOf(args.answers);
+      const images = textsOf(args.images);
       return (
         <div className="space-y-2">
           {answers.length > 0 && <p className="text-secondary">Answered {answers.join(', ')}</p>}

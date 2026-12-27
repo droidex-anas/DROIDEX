@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useOnboarding } from '../hooks/useOnboarding';
-import { useStoreSelector } from '../hooks/useStore';
-import { getAppVersion, type AppUpdateInfo } from '../lib/onboarding';
-import { refreshAppUpdate, requestAppUpdate } from '../lib/appUpdate';
-import { hasActiveSessionWork } from '../lib/sessions';
+import { isRemoteClient } from '../lib/desktop';
+import { getAppVersion } from '../lib/onboarding';
+import {
+  appUpdateLabel,
+  checkForAppUpdate,
+  useAppUpdate,
+  type AppUpdateCheckResult,
+} from '../lib/appUpdate';
+import { AppUpdateButton } from './AppUpdateButton';
 import { Switch } from './Switch';
 import { HarnessCliSettings } from './HarnessCliSettings';
 import { SettingRow } from './settingsKit';
@@ -16,9 +21,9 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
   const onboard = useOnboarding();
   const { env, onboarding, installing } = onboard;
   const [appVersion, setAppVersion] = useState('');
-  const [update, setUpdate] = useState<AppUpdateInfo | null>(null);
+  const update = useAppUpdate();
+  const [checkResult, setCheckResult] = useState<AppUpdateCheckResult | null>(null);
   const [checking, setChecking] = useState(false);
-  const hasActiveWork = useStoreSelector(hasActiveSessionWork);
 
   useEffect(() => {
     void getAppVersion().then(setAppVersion);
@@ -30,30 +35,25 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
 
   const runCheck = async () => {
     setChecking(true);
-    // Publish to the shared store so a found update also lights up the sidebar
-    // pill, while keeping the full result locally for the up-to-date/error text.
-    const info = await refreshAppUpdate({ interactive: true, automaticChecks: appAuto });
-    setUpdate(info);
+    setCheckResult(await checkForAppUpdate(appAuto));
     setChecking(false);
   };
 
-  // Sparkle owns its asynchronous result window. electron-updater returns the
-  // manifest version directly, including an empty value when its fetch fails.
-  const updateStatus = !update
-    ? `Installed v${appVersion}`
-    : update.installMode === 'sparkle'
-      ? 'Update window opened'
-      : update.updateAvailable
-        ? `${update.latest} available`
-        : update.latest
-          ? 'Up to date'
-          : "Couldn't check for updates";
+  const hasUpdate = update !== null && update.status !== 'idle';
+  let updateStatus = `Installed v${appVersion}`;
+  if (hasUpdate) {
+    updateStatus = appUpdateLabel(update);
+    if (update.status === 'available') updateStatus = `${update.version} is available`;
+    else if (update.status === 'downloading') updateStatus += `, ${String(update.percent)}%`;
+    else if (update.status === 'failed') updateStatus += `. ${update.error}`;
+  } else if (checkResult === 'failed') updateStatus = "Couldn't check for updates";
+  else if (checkResult === 'current') updateStatus = `v${appVersion} is up to date`;
 
   return (
     <div>
       <PageHeader
         title="Setup & updates"
-        description="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
+        description="Manage your agent CLIs, your sign-in, and app updates."
       />
 
       <SectionHeader title="Droid CLI" />
@@ -77,7 +77,11 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             </Button>
           </div>
         </SettingRow>
-        <SettingRow label="Keep the CLI up to date" description="Updates silently on launch.">
+        <SettingRow
+          switchControl
+          label="Keep the CLI up to date"
+          description="Updates silently on launch."
+        >
           <Switch
             label="Keep the CLI up to date"
             checked={cliAuto}
@@ -115,8 +119,13 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
 
       <SectionHeader title="DROIDEX app" />
       <Card className="mb-8">
-        <SettingRow label="Current version" description={updateStatus}>
-          <div className="flex items-center gap-2">
+        <SettingRow
+          label={hasUpdate ? 'New version' : 'Current version'}
+          description={updateStatus}
+        >
+          {hasUpdate && <AppUpdateButton update={update} />}
+          {/* A phone shows the laptop's version, and only the laptop can update it. */}
+          {!hasUpdate && !isRemoteClient() && (
             <Button
               size="sm"
               onClick={() => {
@@ -126,25 +135,15 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             >
               {checking ? 'Checking…' : 'Check for updates'}
             </Button>
-            {update?.updateAvailable && update.installMode !== 'sparkle' && (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  void requestAppUpdate(update, hasActiveWork);
-                }}
-              >
-                Download update…
-              </Button>
-            )}
-          </div>
+          )}
         </SettingRow>
         <SettingRow
-          label="Check for DROIDEX updates"
-          description="Checks automatically. Installation always requires your approval."
+          switchControl
+          label="Keep DROIDEX up to date"
+          description="Downloads new versions in the background. They install when you restart or quit."
         >
           <Switch
-            label="Check for DROIDEX updates"
+            label="Keep DROIDEX up to date"
             checked={appAuto}
             onChange={(v) => void onboard.patch({ appAutoUpdate: v })}
           />

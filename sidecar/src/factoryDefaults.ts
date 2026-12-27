@@ -1,5 +1,8 @@
 import type { FactoryDefaultSettings, ModelInfo, ReasoningEffort } from '@droidex/protocol';
-import { normalizeCompactionTokenLimit } from './compaction.js';
+import {
+  normalizeCompactionTokenLimit,
+  normalizeCompactionTokenLimitPerModel,
+} from './compaction.js';
 
 export function startupFactoryDefaults(
   defaults: FactoryDefaultSettings,
@@ -10,7 +13,7 @@ export function startupFactoryDefaults(
     autonomy: defaults.autonomy,
     interactionMode: defaults.interactionMode,
     compactionTokenLimit: normalizeCompactionTokenLimit(defaults.compactionTokenLimit),
-    compactionTokenLimitPerModel: validCompactionTokenLimitRecord(
+    compactionTokenLimitPerModel: normalizeCompactionTokenLimitPerModel(
       defaults.compactionTokenLimitPerModel,
     ),
   };
@@ -20,8 +23,9 @@ export function startupFactoryDefaults(
 
 export function validateFactoryDefaults(
   defaults: FactoryDefaultSettings,
-  models: ModelInfo[],
+  catalog: ModelInfo[],
 ): FactoryDefaultSettings {
+  const models = catalog.filter((model) => !model.unavailableReason);
   const firstModel = models.at(0);
   if (!firstModel) return runtimeFactoryDefaultsWithoutCatalog(defaults);
   const cliDefault =
@@ -38,25 +42,13 @@ export function validateFactoryDefaults(
     compactionTokenLimit: normalizeCompactionTokenLimit(defaults.compactionTokenLimit),
     compactionTokenLimitPerModel: validCompactionTokenLimitPerModel(
       defaults.compactionTokenLimitPerModel,
-      models,
+      catalog,
     ),
     specModelId:
       validModelId(defaults.specModelId, models) ??
       validModelId(defaults.modelId, models) ??
       cliDefault.id,
     specReasoningEffort: validReasoning(defaults.specModelId, defaults.specReasoningEffort, models),
-    workerModelId: validModelId(defaults.workerModelId, models) ?? cliDefault.id,
-    workerReasoningEffort: validReasoning(
-      defaults.workerModelId,
-      defaults.workerReasoningEffort,
-      models,
-    ),
-    validatorModelId: validModelId(defaults.validatorModelId, models) ?? cliDefault.id,
-    validatorReasoningEffort: validReasoning(
-      defaults.validatorModelId,
-      defaults.validatorReasoningEffort,
-      models,
-    ),
   };
 }
 
@@ -66,7 +58,7 @@ function runtimeFactoryDefaultsWithoutCatalog(
   return {
     ...defaults,
     compactionTokenLimit: normalizeCompactionTokenLimit(defaults.compactionTokenLimit),
-    compactionTokenLimitPerModel: validCompactionTokenLimitRecord(
+    compactionTokenLimitPerModel: normalizeCompactionTokenLimitPerModel(
       defaults.compactionTokenLimitPerModel,
     ),
   };
@@ -93,24 +85,12 @@ function validCompactionModel(modelId: string | undefined, models: ModelInfo[]):
   return validModelId(modelId, models) ?? 'current-model';
 }
 
-function validCompactionTokenLimitRecord(
-  limits: Record<string, number> | undefined,
-): Record<string, number> | undefined {
-  if (!limits) return undefined;
-  const entries = Object.entries(limits)
-    .map(([modelId, limit]) => [modelId, normalizeCompactionTokenLimit(limit)] as const)
-    .filter((entry): entry is [string, number] => Boolean(entry[0]) && entry[1] !== undefined);
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-}
-
 function validCompactionTokenLimitPerModel(
   limits: Record<string, number> | undefined,
   models: ModelInfo[],
 ): Record<string, number> | undefined {
-  if (!limits) return undefined;
   const modelIds = new Set(models.map((model) => model.id));
-  const entries = Object.entries(limits)
-    .map(([modelId, limit]) => [modelId, normalizeCompactionTokenLimit(limit)] as const)
-    .filter((entry): entry is [string, number] => modelIds.has(entry[0]) && entry[1] !== undefined);
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+  return normalizeCompactionTokenLimitPerModel(
+    Object.fromEntries(Object.entries(limits ?? {}).filter(([modelId]) => modelIds.has(modelId))),
+  );
 }

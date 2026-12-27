@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { autoFixPrompt } from '@droidex/protocol';
+import { autoFixPrompt, BOT_DEFAULT_NAME } from '@droidex/protocol';
 
 /* DROIDEX writes prompts of its own into conversations: the first turn of a
    chat another chat or an outside agent started, a message sent from one,
@@ -16,6 +16,11 @@ const MESSAGE_PREFIXES = [
   'From DROIDEX, not the user: an agent outside DROIDEX sent you a message.',
 ];
 const BOT_MESSAGE_PREFIX = "From DROIDEX, not the user: the user's Bot sent you a message.";
+// Written by the sidecar's botGuidance.ts to an agent of a job: its brief, and what Bot writes it later.
+const BOT_BRIEF =
+  /^<droidex>\nBot assignment\n[\s\S]*?\nTask: ([\s\S]+)\nStop when: [\s\S]*\n<\/droidex>$/;
+const BOT_WORDS =
+  /^<droidex>\n(?:Message from Bot|Bot answers your question [^\n]+):\n([\s\S]+)\n\nEnd with report once this is done too, or with ask\.\n<\/droidex>$/;
 export const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 const PROJECT_WAKE_HEAD = /^(.+?) \(wake ([0-9a-f]{8}-[0-9a-f-]{27})\):$/;
 const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
@@ -50,6 +55,8 @@ const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
 const REPORT_HEAD =
   /^(.+) \(chat [^)]+\) (finished|failed)(?:, co-piloted by the user)?, (\d+) lines?:$/;
 const CHAT_ID = / \(chat [^)]+\)$/;
+// What follows the name of any starter but the user's Bot, which has its name alone.
+const OTHER_STARTER = / \(chat [^)]+\)$| outside DROIDEX$/;
 
 export interface ChatNotice {
   /** Who spoke, or who set this conversation going; empty when the user's own bubble says it. */
@@ -107,8 +114,10 @@ export function chatNotices(
   const started = STARTED.exec(text);
   if (started) {
     const body = text.slice(started[0].length).trim();
-    return body ? [{ lead: `Started by ${started[1].replace(CHAT_ID, '')}`, body }] : null;
+    return body ? [startedNotice(started[1], body)] : null;
   }
+  const toItsAgent = (BOT_BRIEF.exec(text) ?? BOT_WORDS.exec(text))?.[1];
+  if (toItsAgent) return [{ lead: BOT_DEFAULT_NAME, body: unescaped(toItsAgent), from: 'bot' }];
   if (text.startsWith(REPORT_PREFIX)) return reports(text);
   const autoFix = autoFixPrompt.exec(text);
   if (autoFix) return [{ lead: `Auto-fix on PR #${autoFix[2]}`, body: '', preview: autoFix[3] }];
@@ -131,6 +140,17 @@ export function chatNotices(
     return wakes(text, MESSAGE_HEAD, describeWake);
   const brief = legacyBrief(text);
   return brief ? [brief] : null;
+}
+
+function startedNotice(starter: string, body: string): ChatNotice {
+  return OTHER_STARTER.test(starter)
+    ? { lead: `Started by ${starter.replace(CHAT_ID, '')}`, body }
+    : { lead: starter, body, from: 'bot' };
+}
+
+/** Undoes what the sidecar's fromDroidex writes for `&` and `<`. */
+function unescaped(text: string): string {
+  return text.replaceAll('&lt;', '<').replaceAll('&amp;', '&');
 }
 
 // Each report's head counts its lines, so the lines are taken whole.

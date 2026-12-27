@@ -5,7 +5,7 @@ DROIDEX's in-app session tools. On Droid, Claude Code, Devin and OpenCode,
 `droidex-sessions` carries them on one listener per session, beside the secret
 tools. Codex receives the same tools as deferred dynamic tools in the
 `droidex_sessions` namespace, with no local MCP listener. Unattended automation
-runs, missions and design sessions never get it, since none of them may call
+runs and design sessions never get it, since none of them may call
 its tools, and nothing in it runs until a tool is called.
 
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
@@ -16,7 +16,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
-| `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. | runs | never asks |
+| `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder, a summary and the steps required, and where tasks are off it is there and says so. | runs | never asks |
 | `task_withdraw` | Takes back a suggested task by its title | runs | never asks |
 | `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login | runs | never asks |
 
@@ -61,14 +61,17 @@ chat it is still starting.
 
 ## What the session tools read
 
-Only an ordinary chat and Bot itself can call them. A mission or a design
-session is refused, and so is an agent Bot started.
+Only an ordinary chat and Bot itself can call them. A design session
+is refused, and so is an agent Bot started.
 
 Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
 `session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
 and `check_limits`, for every sidebar chat whatever that chat's autonomy, and the
-secret tools. It starts agents with its own `chat_start`, so `session_start` is
-left out, and no call asks. Its secret cards show where those of agents outside
+secret tools, and no call asks. Its `session_start` is on its own server, with
+the accounts and folders the user gave it; its agents start with `chat_start`.
+There `worktree` takes a `branch` name and an optional `from`, the branch to
+start at, fetched from origin first. The repository's hooks do not run while the
+checkout is made, as for the agents of its jobs. Its secret cards show where those of agents outside
 DROIDEX do, under Bot's name, since no window lists Bot's own chat, and end
 with its turn when the user stops it; each `secret_run` names its folder. Bot
 can read, message, stop and mark the user's Design sessions too, which other
@@ -185,8 +188,21 @@ now. Otherwise it starts a turn, loading a released chat only while fewer than
 eight are loaded. The tool never waits for the turn and reports `started`,
 `steered`, `answered` or `already-answered`. The chat reads the message as from
 another chat, never the user, and once taken in the window shows it as a notice
-led by "Message from" and that chat's name. A message from the user's Bot says
-so in its first line, and the window shows it as a text from the Bot.
+led by "Message from" and that chat's name.
+
+A message from the user's Bot (`sidecar/src/sidebar/botMessage.ts`), its first one
+in a chat it opened included, says so in its first line, and the window shows it
+as a text from the Bot, as it does what the Bot writes to the agents of its jobs.
+That line also tells the agent to follow Bot as it would
+the user: change files, commit, push its branch, open pull requests. A merge or
+push to the default branch, a deploy, publishing, spending, sending something to
+others and deleting what Git cannot bring back still need the user's own words.
+Bot passes those on in `userSaid`: DROIDEX looks for them in what the user wrote
+to Bot or chose on its cards, never in what they pasted or attached. It sends
+nothing when they are not there, and otherwise quotes the newest such message
+whole on the first line, with its time and what it answered. Bot's own text
+starts below, so nothing in it can pass for the user's. No approval changes
+hands: a step that asks in the window still asks.
 
 `images` are PNG, JPEG, GIF or WebP files of at most 40 MB. The chat opens each
 where it is, so one moved or deleted later no longer shows. An agent outside
@@ -201,6 +217,99 @@ approval rules as the other harnesses and the Always allow scopes above.
 Typed and spoken turns share the thread and its tools. Codex restores the
 declarations on resume, but cannot add them to a thread started before this
 feature; that chat keeps working without in-app tools. Start a new Codex chat to use them.
+
+## What a chat is told about its tools
+
+Every chat reads one short guide, written by `toolGuide.ts` from the DROIDEX
+servers the chat was given. It names each server, what it is for, and a few rules
+for using them, such as starting a sidebar chat rather than a subagent. A server
+that is switched off is not in the guide.
+
+The guide is the same on every harness, and a harness needs no code of its own
+for it beyond passing `systemPromptAppend` to its model:
+
+- Claude Code and Codex get it with their instructions each time the chat opens.
+- Droid keeps it in the chat's saved prompt, where a new guide replaces the old one.
+- Devin and OpenCode have no system prompt to add to, so it goes in the
+  conversation once, and again after a compaction. When a chat opens again with
+  other tools, it is given the new list and told that it replaces the earlier
+  one, or that no DROIDEX tools are left. Both report a compaction to DROIDEX:
+  OpenCode with ACP's `compaction_update`, Devin with `_cognition.ai/compaction`.
+
+Project chats have their `droidex-project` tools in view from the start, described
+for their role. Other DROIDEX tools wait until the model looks them up.
+
+### Servers that do not start
+
+The window names these in a "Didn't start" notice:
+
+- Claude Code, Codex and Droid: servers the harness says failed. Claude Code
+  reports them as each turn opens. Droid can report one between turns, and the
+  notice then waits for the next turn. One that fails before DROIDEX starts
+  listening to Droid may be missed.
+- Devin and OpenCode: servers DROIDEX had to leave out, because the harness does
+  not take their kind or their name was already used. The guide leaves them out
+  too. Neither harness says which server failed to connect afterwards.
+
+None of these stops an ordinary chat from opening. A Project or Bot chat does not
+open without its own server. No chat opens when one of DROIDEX's own local
+listeners cannot start (`SessionToolServers.ts`), except on Codex, which has none.
+
+## Switching MCP servers off
+
+Settings > MCP servers reads Claude Code, Codex, OpenCode and Droid configuration
+files, Devin's `mcp list` metadata and DROIDEX's local tool definitions. Opening
+the page never starts a chat or connects to an MCP server; Refresh asks only the
+connectors for their tools.
+Account, plugin and managed servers available only in a live chat can be absent.
+
+Each switch in `mcp-switches.json` names the consuming harness, the owner
+(DROIDEX, shared or native), the server and its project and plugin when applicable.
+A shared server comes from Droid's settings and can also be supplied to Claude
+Code, Devin and OpenCode. The top switch covers all the places that load that
+definition and any other verified matches for its connection. Only the sidecar
+compares connection details. Matching labels alone never link two switches.
+Switching leaves harness configuration files unchanged. Add and Remove are
+separate actions. Remove applies only to user-defined Droid servers. Every shared
+remote server offers Sign in, because the page does not connect to find out
+whether one needs it.
+
+A server that is off does not start in a DROIDEX chat, and the model gets none
+of its tools, its name or its instructions:
+
+| Harness | How a chat goes without a server |
+| --- | --- |
+| Claude Code | `deniedMcpServers` in the chat's settings, by exact server name. Another server at the same address, such as one from a plugin or the account, is separate and can still load |
+| Codex | `enabled: false` in the thread's config; `features.apps` for the ChatGPT apps |
+| Droid | a settings file of DROIDEX's own, passed for the one session |
+| OpenCode | a disabled entry in the config passed to its server |
+| Devin | a config folder of DROIDEX's own that links to the user's and has its own copy of the servers file. Servers from a project's `.mcp.json` or `.devin` files have no switch |
+
+DROIDEX leaves its own servers and the [connectors](connectors.md) out itself. A Canvas chat keeps Canvas, a Project
+its Project tools and Bot its whole set. Without the Library a chat gets no
+memory header, and without Canvas no design system note.
+
+A change applies to new chats. The page counts open chats still using their
+old servers. A project's server only counts chats in that folder or below it.
+Restart schedules them to reopen with their history on the next typed or spoken
+turn. They stay in the count until they reopen. Codex keeps
+DROIDEX's original tool declarations on resume, so changing these tools only
+affects new Codex chats and does not schedule a restart.
+
+Each harness implements one contract, `HarnessMcp` in `providers/mcpListing.ts`:
+how to list its servers, what a chat is sent of one at its start, and whether it
+takes the shared ones. `providers/mcpHarnesses.ts` holds them, and the switches,
+the totals and the page work from that alone. DROIDEX leaves its own and the
+shared servers out before a harness is given any, so a new harness, or one that
+speaks ACP, only leaves out what it loads by itself: the servers in
+`mcpSwitches.offFor(kind)`. One it cannot leave out it lists with the reason,
+and the page then shows that in place of a switch.
+
+The token figures estimate what a server adds before the model asks for a
+tool. A + marks missing sizes independently for the current and previous totals.
+The baseline excludes servers already disabled in the harness.
+
+[Skills](skills.md) are switched off per chat in the same way.
 
 ## Known gaps
 

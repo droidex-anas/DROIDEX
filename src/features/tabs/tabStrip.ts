@@ -45,13 +45,14 @@ export type TabPage =
   | { kind: 'pull-requests' }
   | { kind: 'automations' }
   | { kind: 'project'; projectId: string }
-  | { kind: 'library' };
+  | { kind: 'library' }
+  | { kind: 'profile' };
 
 // What a tab puts in front: its page, or its focused tile's when it is split.
 export type FocusedPage = Exclude<TabPage, { kind: 'tiles' }>;
 export type ViewPage = Extract<
   TabPage,
-  { kind: 'pull-requests' | 'automations' | 'project' | 'library' }
+  { kind: 'pull-requests' | 'automations' | 'project' | 'library' | 'profile' }
 >;
 
 export interface Tab {
@@ -118,6 +119,7 @@ function liveFocusedPage(state: LivePageSource): FocusedPage {
     case 'pull-requests':
     case 'automations':
     case 'library':
+    case 'profile':
       return { kind: state.mainView };
     case 'project':
       if (state.activeProjectId) return { kind: 'project', projectId: state.activeProjectId };
@@ -201,14 +203,9 @@ export function activeProduct(state: ProductSource): ProductMode {
   return pageProduct(liveFocusedPage(state), state);
 }
 
-// Mission Control owns the whole content area, and a design shares it only
-// with its board, so neither ever shares a tab.
+// A design shares the content area only with its board, never with another tab.
 export function fillsTab(state: TabStripSource, appSessionId: string): boolean {
-  const sessions: Partial<AppState['sessions']> = state.sessions;
-  return (
-    sessions[appSessionId]?.sessionPurpose === 'mission-control' ||
-    isDesignChat(state.chatMetadata[appSessionId])
-  );
+  return isDesignChat(state.chatMetadata[appSessionId]);
 }
 
 export function tabPage(strip: TabStrip, tab: Tab, live: TabPage): TabPage {

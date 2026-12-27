@@ -51,6 +51,7 @@ const { createPowerTier } = require('./powerTier.cjs');
 const { createRootAccessRegistry } = require('./filesPathSecurity.cjs');
 const localImages = require('./localImages.cjs');
 const favicons = require('./favicons.cjs');
+const { createKeepAwake } = require('./keepAwake.cjs');
 const { createLinkPreviews } = require('./linkPreviews.cjs');
 const canvasPreview = require('./canvasPreview.cjs');
 const { createCanvasPreviewHosts } = require('./canvasPreviewHosts.cjs');
@@ -70,6 +71,8 @@ const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
 const { createAgentSecrets } = require('./agentSecrets.cjs');
 const { registerAgentSecretsIpc } = require('./agentSecretsIpc.cjs');
+const { createBrowserSignInImport } = require('./browserSignInImport.cjs');
+const { registerBrowserSignInsIpc } = require('./browserSignInsIpc.cjs');
 const { createMacPermissions, registerMacPermissionsIpc } = require('./macPermissions.cjs');
 const { createDesktopIpc } = require('./desktopIpc.cjs');
 const { createRemoteDesktop } = require('./remoteDesktop.cjs');
@@ -170,6 +173,7 @@ const agentSecrets = createAgentSecrets({
   notifyChanged: () => {
     if (isWindowUsable(getMainWindow())) getMainWindow().webContents.send('secrets-changed');
   },
+  browserLogins: () => nativeBrowserManager.logins,
 });
 const macPermissions = createMacPermissions({
   app,
@@ -179,6 +183,7 @@ const macPermissions = createMacPermissions({
   isSignedRelease: buildMetadata.isSignedRelease,
   logError: (message, error) => console.error('[permissions] %s:', message, error),
 });
+const keepAwakeForBot = createKeepAwake(powerSaveBlocker);
 const sidecarSupervisor = createSidecarSupervisor({
   initialEnvReady: loadLoginPath(),
   entryPath: sidecarEntry,
@@ -190,6 +195,10 @@ const sidecarSupervisor = createSidecarSupervisor({
   readFactoryApiKey: getApiKey,
   onUnexpectedExit: (error) => diagnostics.captureException(error, { process: 'sidecar' }),
   onMessage: (message, reply, runEnded) => {
+    if (message?.type === 'bot.keepAwake') {
+      keepAwakeForBot(message.isOn === true && !runEnded());
+      return;
+    }
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
@@ -198,6 +207,8 @@ const sidecarSupervisor = createSidecarSupervisor({
 const importCanvasImage = createCanvasImageImporter(nativeImage, sidecarSupervisor);
 const projectImageRequests = createProjectImageRequests(importCanvasImage, sidecarSupervisor);
 sidecarSupervisor.subscribe((status) => {
+  // Bot's work ends with its process, and the next one says when it starts again.
+  if (!status.processAlive) keepAwakeForBot(false);
   const mainWindow = getMainWindow();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('sidecar-status', status);
@@ -210,10 +221,12 @@ const appUpdater = createAppUpdater({
   installMode: buildMetadata.updateInstallMode,
   sparkleFeedUrl: buildMetadata.sparkleFeedUrl,
   sparkleUpdater: () => require('@droidex/sparkle-updater'),
-  prepareToInstall: async () => {
-    await saveDocuments();
-    await sidecarSupervisor.stop();
+  onState: (state) => {
+    const window = getMainWindow();
+    if (isWindowUsable(window)) window.webContents.send('app-update-changed', state);
   },
+  ask: askAboutUpdate,
+  confirmRestart: () => appQuit.confirmRestart(),
   logError: (message, error) => console.error('[update] %s:', message, error),
 });
 const canvasPreviewHosts = createCanvasPreviewHosts({
@@ -407,6 +420,14 @@ app.whenReady().then(async () => {
   });
   remoteAccess.registerIpc(desktopIpc);
   registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
+  void agentSecrets.startConnections();
+  registerBrowserSignInsIpc({
+    ipcMain,
+    assertRenderer: assertMainRenderer,
+    logins: nativeBrowserManager.logins,
+    profiles: nativeBrowserManager.profiles,
+    signInImport: createBrowserSignInImport({ cookieStore: nativeBrowserManager.cookieStore }),
+  });
   if (process.platform === 'darwin') {
     registerMacPermissionsIpc({ ipcMain, assertRenderer: assertMainRenderer, macPermissions });
     void macPermissions.removeOutdatedEntries();
@@ -496,8 +517,10 @@ app.on('window-all-closed', () => {
 });
 
 const DOCUMENT_SAVE_MS = 2000;
+// The page's own timer can run a second late in a window that is not visible.
+const DOCUMENT_ANSWER_MS = DOCUMENT_SAVE_MS + 1500;
 
-installAppQuit({
+const appQuit = installAppQuit({
   app,
   dialog,
   platform: process.platform,
@@ -511,8 +534,10 @@ installAppQuit({
       if (!window.isDestroyed() && window.isVisible()) window.hide();
     }
   },
+  isRestartConfirmed: isRestartingToUpdate,
   saveDocuments,
   closeServices: () => {
+    if (isRestartingToUpdate()) quitReason = 'restarting into an update';
     logExit(quitReason ?? 'Quit from the app menu, the Dock, or a signal logged above');
     void remoteAccess.close().catch(() => console.error('[remote] Could not flush local state'));
     githubVcs.cancelSetup();
@@ -562,14 +587,41 @@ function logExit(reason) {
   );
 }
 
+// Answers the titles of the documents that could not be saved.
 async function saveDocuments() {
   const window = getMainWindow();
-  if (!isWindowUsable(window)) return;
-  const saved = window.webContents.executeJavaScript('window.droidexSaveDocuments?.()');
-  // A page that cannot answer must not keep the app from quitting.
-  await Promise.race([saved, delay(DOCUMENT_SAVE_MS)]).catch((error) => {
+  if (!isWindowUsable(window)) return [];
+  const unsaved = window.webContents.executeJavaScript(
+    `window.droidexSaveDocuments?.(${DOCUMENT_SAVE_MS})`,
+  );
+  try {
+    // A page that cannot answer must not keep the app from quitting.
+    return (await Promise.race([unsaved, delay(DOCUMENT_ANSWER_MS)])) ?? [];
+  } catch (error) {
     console.error('[quit] Could not save open documents', error);
-  });
+    return [];
+  }
+}
+
+function isRestartingToUpdate() {
+  return appUpdater.state().status === 'restarting';
+}
+
+// A sheet on the main window, so it cannot slip behind another app.
+async function askAboutUpdate({ message, detail, action }) {
+  const options = {
+    type: 'info',
+    message,
+    detail,
+    buttons: action ? [action, 'Not Now'] : ['OK'],
+    defaultId: 0,
+    cancelId: action ? 1 : 0,
+  };
+  const window = getMainWindow();
+  const { response } = isWindowUsable(window)
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  return Boolean(action) && response === 0;
 }
 
 function relaunchApp() {

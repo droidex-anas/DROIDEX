@@ -8,14 +8,14 @@
 // this canvas goes with it.
 
 import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { open, readdir, rename, rm } from 'node:fs/promises';
+import { readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CanvasBuilds } from './CanvasBuilds.js';
 import type { CanvasCommits } from './canvasCommits.js';
 import { canvasError, storageFailure } from './canvasError.js';
 import { exportReadsSettled } from './canvasExport.js';
 import { UNREADABLE_CANVAS, type CanvasHeads } from './canvasHeads.js';
+import { hasCode, syncDirectory } from './fileSystem.js';
 import type { CanvasScopes } from './canvasScopes.js';
 import type { CanvasWatches } from './canvasWatches.js';
 import type { CanvasWorkspace } from './CanvasWorkspace.js';
@@ -94,7 +94,7 @@ export async function discardRemovedCanvases(
   try {
     names = await readdir(root);
   } catch (error) {
-    if (isCode(error, 'ENOENT')) return;
+    if (hasCode(error, 'ENOENT')) return;
     throw storageFailure(REMOVE_RECOVERY, error);
   }
   for (const name of names) {
@@ -184,7 +184,7 @@ async function moveOut(root: string, canvasId: string): Promise<string | null> {
     await rename(join(root, canvasId), removed);
     await syncDirectory(root);
   } catch (error) {
-    if (isCode(error, 'ENOENT')) return null;
+    if (hasCode(error, 'ENOENT')) return null;
     throw storageFailure(REMOVE_RECOVERY, error);
   }
   return removed;
@@ -196,23 +196,7 @@ async function discard(path: string): Promise<void> {
     console.error('A deleted canvas was not cleaned up yet:', error);
   });
 }
-
-// The root belongs to the user's profile and may legitimately be a link.
-async function syncDirectory(path: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  const directory = await open(path, constants.O_RDONLY);
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
-}
-
 function sameMembers(left: readonly string[], right: readonly string[]): boolean {
   const members = new Set(left);
   return members.size === new Set(right).size && right.every((entry) => members.has(entry));
-}
-
-function isCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }

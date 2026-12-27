@@ -8,6 +8,12 @@ export function prRelativeTime(iso: string | null | undefined): string {
   return Number.isFinite(ts) ? formatRelativeTime(ts) : '';
 }
 
+// Only an age reads as "ago"; "now" stands alone.
+export function prTimeAgo(iso: string | null | undefined): string {
+  const time = prRelativeTime(iso);
+  return time && time !== 'now' ? `${time} ago` : time;
+}
+
 export function prAbsoluteTime(iso: string | null | undefined): string | undefined {
   if (!iso) return undefined;
   const ts = Date.parse(iso);

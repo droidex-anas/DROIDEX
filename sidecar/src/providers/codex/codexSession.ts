@@ -6,15 +6,16 @@ import { isDeepStrictEqual } from 'node:util';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
-import type {
-  Autonomy,
-  BotToolRole,
-  BotToolSet,
-  DesignSystemRef,
-  SessionPurpose,
-  SessionSummary,
-  ProviderMention,
-  SkillInfo,
+import {
+  isRecord,
+  type Autonomy,
+  type BotToolRole,
+  type BotToolSet,
+  type DesignSystemRef,
+  type SessionPurpose,
+  type SessionSummary,
+  type ProviderMention,
+  type SkillInfo,
 } from '@droidex/protocol';
 
 import type { ProviderInteractions } from '../interactions.js';
@@ -31,6 +32,7 @@ import {
   effectiveConfig,
   executionRuleFiles,
   outsideServersOff,
+  skillsOff,
   type AppServerClient,
   type CodexConfig,
 } from './appServer.js';
@@ -58,7 +60,6 @@ import { canApproveWorkspaceEdits } from './codexEditPermissions.js';
 import {
   CodexEventMapper,
   errorOf,
-  isObject,
   MAPPED_NOTIFICATIONS,
   mcpServerStatus,
   turnOf,
@@ -370,7 +371,8 @@ export class CodexSession implements ProviderSession {
     const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.role);
     // Given again on resume too: Codex applies config overrides per load.
     const threadConfig = {
-      ...outsideServersOff(config, contained).config,
+      ...outsideServersOff(config, contained, this.cwd).config,
+      ...skillsOff(this.cwd),
       ...(botRole ? BOT_THREAD_CONFIG : {}),
     };
     const settings = {
@@ -417,8 +419,7 @@ export class CodexSession implements ProviderSession {
         .request('thread/memoryMode/set', { threadId: this.threadId, mode: 'disabled' })
         .catch(() => undefined);
     }
-    this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
-    this.childThreads.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
+    this.publishModel();
     this.catalog ??= new CodexCatalog(this.client, [this.cwd]);
     // Never awaited: the limits only add detail to a later refusal.
     void this.usage.read().catch(() => undefined);
@@ -432,8 +433,8 @@ export class CodexSession implements ProviderSession {
   ): string | undefined {
     // Codex keeps the tools a thread started with, so a thread an earlier
     // DROIDEX started can lack tools named here or list ones it no longer answers.
-    const staleTools = resuming && this.tools.instructions ? STALE_TOOLS_NOTE : undefined;
-    const note = [this.tools.instructions, this.guidance, staleTools].filter(Boolean).join('\n\n');
+    const staleTools = resuming && this.tools.declarations.length ? STALE_TOOLS_NOTE : undefined;
+    const note = [this.guidance, staleTools].filter(Boolean).join('\n\n');
     if (!note) return undefined;
     return [config?.developer_instructions, note].filter(Boolean).join('\n\n');
   }
@@ -598,11 +599,17 @@ export class CodexSession implements ProviderSession {
     )
       runningAutonomy = ceiling;
     const latest = this.permissions.latestAutonomy;
+    const runningPolicy =
+      runningAutonomy === undefined ? undefined : codexAutonomy(runningAutonomy, this.role);
+    const latestPolicy = codexAutonomy(latest, this.role);
     if (
       turnId === this.stoppedTurnId ||
       runningAutonomy === undefined ||
+      runningPolicy === undefined ||
       !isAutonomyHigher(runningAutonomy, latest) ||
-      codexAutonomy(runningAutonomy).approvalPolicy === 'untrusted'
+      runningPolicy.approvalPolicy === 'untrusted' ||
+      (runningPolicy.approvalPolicy === latestPolicy.approvalPolicy &&
+        runningPolicy.sandbox === latestPolicy.sandbox)
     )
       return;
     // Thread settings cannot revoke a turn whose tools bypass host callbacks.
@@ -644,11 +651,7 @@ export class CodexSession implements ProviderSession {
       if (settings.fastMode !== undefined) model.fastMode = settings.fastMode;
       const previous = this.model;
       this.model = model;
-      this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
-      this.childThreads.setModel({
-        ...this.model,
-        modelId: this.model.modelId ?? this.threadModel,
-      });
+      this.publishModel();
       try {
         // Not swallowed: a turn Codex starts for a spoken request runs on what
         // the thread has, so a rejected write means the selection the chat shows
@@ -657,14 +660,16 @@ export class CodexSession implements ProviderSession {
       } catch (error) {
         this.model = previous;
         this.effortCleared = previousEffortCleared;
-        this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
-        this.childThreads.setModel({
-          ...this.model,
-          modelId: this.model.modelId ?? this.threadModel,
-        });
+        this.publishModel();
         throw error;
       }
     });
+  }
+
+  private publishModel(): void {
+    const model = { ...this.model, modelId: this.model.modelId ?? this.threadModel };
+    this.mapper.setModel(model);
+    this.childThreads.setModel(model);
   }
 
   private changeThreadSettings<T>(change: () => Promise<T>): Promise<T> {
@@ -857,7 +862,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private isForAnotherThread(params: unknown): boolean {
-    if (!this.threadId || !isObject(params)) return false;
+    if (!this.threadId || !isRecord(params)) return false;
     const { threadId } = params as { threadId?: unknown };
     return typeof threadId === 'string' && threadId !== this.threadId;
   }
@@ -947,7 +952,7 @@ export class CodexSession implements ProviderSession {
         // Typed and steered root prompts are already owned by the timeline.
         if (
           method === 'item/completed' &&
-          isObject(params) &&
+          isRecord(params) &&
           threadItem(params).type === 'userMessage'
         )
           return;
@@ -1005,7 +1010,7 @@ export class CodexSession implements ProviderSession {
       // A retrying error is a hiccup the turn recovers from on its own.
       if (failure.willRetry) return;
       const activeTurnId = this.turn ? this.turnId : this.delegatedTurnId;
-      if (isObject(params) && typeof params.turnId === 'string' && params.turnId !== activeTurnId)
+      if (isRecord(params) && typeof params.turnId === 'string' && params.turnId !== activeTurnId)
         return;
       // Resetting the queue must not let another steer reuse the failed turn.
       this.failedTurnId = activeTurnId;
@@ -1046,7 +1051,7 @@ export class CodexSession implements ProviderSession {
           return false;
         // A Bot session's escalations are decided, never accepted on its autonomy.
         if (isBotRole(this.role)) return false;
-        if (this.autonomy === 'high') return true;
+        if (this.autonomy === 'high' || this.autonomy === 'bypass') return true;
         // Auto still asks for command escalations; only verified workspace
         // edits can bypass an approval without Full access.
         return (
@@ -1098,7 +1103,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private settleDeliveredSteer(params: unknown): void {
-    if (!isObject(params) || !isObject(params.item)) return;
+    if (!isRecord(params) || !isRecord(params.item)) return;
     const { type, clientId } = params.item;
     if (type !== 'userMessage' || typeof clientId !== 'string') return;
     const resolve = this.steers.get(clientId);

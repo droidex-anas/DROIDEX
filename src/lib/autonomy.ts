@@ -1,20 +1,21 @@
 import { harnessDefinition, type Autonomy, type ProviderKind } from '@droidex/protocol';
 import { getLocalStorage } from './localStorage';
 
-// The four autonomy levels are the app's four permission modes, in one
+// The five autonomy levels are the app's permission modes, in one
 // vocabulary every harness speaks. The persisted app default lives in
 // localStorage, initializes on first run, and is edited only from Settings;
 // per-draft and per-session values never rewrite it.
 
-export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
+export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high', 'bypass'];
 
-export const FIRST_RUN_DEFAULT_AUTONOMY: Autonomy = 'medium';
+const FIRST_RUN_DEFAULT_AUTONOMY: Autonomy = 'medium';
 
 export const AUTONOMY_LABELS: Record<Autonomy, string> = {
   off: 'Supervised',
   low: 'Auto-accept edits',
   medium: 'Auto',
   high: 'Full access',
+  bypass: 'Bypass permissions',
 };
 
 export const AUTONOMY_DESCRIPTIONS: Record<Autonomy, string> = {
@@ -22,6 +23,7 @@ export const AUTONOMY_DESCRIPTIONS: Record<Autonomy, string> = {
   low: 'Auto-approve edits, ask before other actions.',
   medium: 'Supported providers approve routine actions; others still ask.',
   high: 'Allow commands and edits without prompts.',
+  bypass: 'Skip what the harness allows; some actions still ask.',
 };
 
 // What the chosen mode means on the chat's own harness, where the harness
@@ -37,7 +39,14 @@ export function autonomyConsequence(
 const DEFAULT_AUTONOMY_STORAGE_KEY = 'droid-default-autonomy';
 
 export function normalizeAutonomy(value: unknown): Autonomy | undefined {
-  if (value === 'off' || value === 'low' || value === 'medium' || value === 'high') return value;
+  if (
+    value === 'off' ||
+    value === 'low' ||
+    value === 'medium' ||
+    value === 'high' ||
+    value === 'bypass'
+  )
+    return value;
   return undefined;
 }
 
@@ -58,10 +67,4 @@ export function saveDefaultAutonomy(level: Autonomy): void {
   } catch {
     /* ignore */
   }
-}
-
-// Missions drive the product's most autonomous behavior, so starting one
-// requires High autonomy; anything lower is an explicit user choice to make.
-export function missionStartAllowed(level: Autonomy): boolean {
-  return level === 'high';
 }

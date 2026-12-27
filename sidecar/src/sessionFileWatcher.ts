@@ -88,7 +88,7 @@ function watchSessionDirectory(
 // Session files are named <providerSessionId>.jsonl inside per-cwd
 // directories. Anything else (directory events, unknown names) returns
 // undefined and is treated as an external change.
-export function sessionIdFromSessionFileName(filename: string | null): string | undefined {
+function sessionIdFromSessionFileName(filename: string | null): string | undefined {
   if (!filename) return undefined;
   const base = filename.split(/[\\/]/).pop() ?? '';
   if (!base.endsWith(SESSION_FILE_SUFFIX)) return undefined;

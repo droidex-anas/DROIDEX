@@ -10,7 +10,6 @@ export default function SuggestionsAnnouncement({ onClose }: { onClose: () => vo
       name="Suggestions, in beta"
       title="Your next prompt, already written"
       lead="Press Tab to use the one that appears after a reply. New chats bring back work you left for later."
-      sky="blue"
       art={<SuggestionsFilm />}
       action={
         <Button

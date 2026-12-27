@@ -6,6 +6,7 @@ import type { ServerEvent } from '@droidex/protocol';
 
 import { git } from '../gitWorktrees.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
+import type { GhRunner } from '../pullRequests/prSnapshot.js';
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession, fakeProviderSession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
@@ -46,6 +47,8 @@ async function gateWorker(t: test.TestContext) {
     runtime.answerGate(id, record().waiting[0].id, decision);
   const worktree = h.manager.sessionSummary(appSessionId)?.cwd;
   assert.ok(worktree);
+  const github = runtime as unknown as { gh: GhRunner };
+  const gh = t.mock.method(github, 'gh', () => Promise.reject(new Error('No GitHub here.')));
   const openGate = (command = 'vercel --prod', refusal?: RegExp) =>
     toolCaller(server)(
       'request_gate',
@@ -68,6 +71,7 @@ async function gateWorker(t: test.TestContext) {
     requestGate,
     openGate,
     worktree,
+    gh,
   };
 }
 
@@ -92,17 +96,13 @@ test('a worker step no gate holds runs once without waking the lead', async (t) 
 });
 
 test('a worker merges into a non-default branch on its own but a merge into the default branch waits', async (t) => {
-  const { runtime, record, ask, flush, worktree } = await gateWorker(t);
-  const bases: Record<string, string> = { '7': 'project/integration', '8': 'trunk' };
-  t.mock.method(runtime['pullRequests'], 'view', (target: string) =>
-    Promise.resolve({
-      status: 'ok',
-      state: 'OPEN',
-      checks: 'passed',
-      review: '',
-      baseRefName: bases[target],
-    }),
-  );
+  const { record, ask, flush, worktree, gh } = await gateWorker(t);
+  gh.mock.mockImplementation((args) => {
+    const [pr] = /\d+$/.exec(args.at(-1) ?? '') ?? [];
+    if (args[0] === 'pr') return Promise.resolve(`https://github.com/o/r/pull/${String(pr)}`);
+    const base = args.includes('repos/o/r/pulls/7') ? 'project/integration' : 'trunk';
+    return Promise.resolve(JSON.stringify([base, 'trunk', 'task']));
+  });
   const integration = ask(
     'integration',
     `cd ${worktree} && gh pr merge 7 --squash && gh pr view 7`,
@@ -185,7 +185,7 @@ test('the strip answers both kinds of gate through project.answer, never through
 test('overlapping prompts wait in order and one tap resolves only one request', async (t) => {
   const { ask, record, flush, answer } = await gateWorker(t);
   const first = ask('first', 'vercel --prod');
-  const second = ask('second', 'gh pr merge');
+  const second = ask('second', 'git push origin main');
   await flush();
   assert.equal(record().waiting.length, 1);
   assert.match(record().waiting[0].text, /vercel --prod/);
@@ -194,7 +194,7 @@ test('overlapping prompts wait in order and one tap resolves only one request', 
   await flush();
   assert.equal(record().tasks[0].state, 'waiting on you');
   assert.equal(record().waiting.length, 1);
-  assert.match(record().waiting[0].text, /gh pr merge/);
+  assert.match(record().waiting[0].text, /git push origin main/);
   await answer('Deny');
   assert.equal(await second, 'refuse');
   assert.equal(record().tasks[0].state, 'working');
@@ -204,7 +204,7 @@ test('inline answers, cancellation and close retire only their own prompt gates'
   const { h, id, projects, runtime, appSessionId, record, ask, flush, interactions } =
     await gateWorker(t);
   const question = await projects.askQuestion(id, 'Where?', ['A', 'B'], 'T1', () => undefined);
-  const inline = ask('inline', 'gh pr merge');
+  const inline = ask('inline', 'git push origin main');
   await flush();
   const gate = record().waiting[0];
   assert.equal(gate.kind, 'gate');
@@ -268,27 +268,27 @@ test('a gate approves one exact command before any card or wake and never an ent
   assert.equal(await ask('after-cancel', 'vercel --prod'), 'proceed_once');
 });
 
-for (const [mismatch, approved, command] of [
-  ['quoted spaces', 'vercel "two  spaces"', 'vercel "two spaces"'],
-  ['cwd', 'vercel --prod', 'vercel --prod'],
-  ['trailing space', 'vercel --prod ', 'vercel --prod'],
-  ['leading space', 'vercel --prod', ' vercel --prod'],
-]) {
-  test(`changing ${mismatch} cannot spend the approved command`, async (t) => {
-    const { requestGate, ask, flush, record, answer, worktree } = await gateWorker(t);
+test('changing the cwd or any space cannot spend the approved command', async (t) => {
+  const { requestGate, ask, flush, record, answer, worktree } = await gateWorker(t);
+  for (const [mismatch, approved, command] of [
+    ['quoted spaces', 'vercel "two  spaces"', 'vercel "two spaces"'],
+    ['cwd', 'vercel --prod', 'vercel --prod'],
+    ['trailing space', 'vercel --prod ', 'vercel --prod'],
+    ['leading space', 'vercel --prod', ' vercel --prod'],
+  ]) {
     await requestGate('Approve', approved);
     const cwd = mismatch === 'cwd' ? join(worktree, 'sub') : worktree;
-    const pending = ask('different', command, { command, cwd });
+    const pending = ask(`different ${mismatch}`, command, { command, cwd });
     await flush();
-    assert.equal(record().waiting[0]?.kind, 'gate');
+    assert.equal(record().waiting[0]?.kind, 'gate', mismatch);
     await answer('Deny');
     assert.equal(await pending, 'refuse');
     assert.equal(
-      await ask('same', approved, { command: approved, cwd: `${worktree}/.` }),
+      await ask(`same ${mismatch}`, approved, { command: approved, cwd: `${worktree}/.` }),
       'proceed_once',
     );
-  });
-}
+  }
+});
 
 test('only shells bound to the session worktree can spend a grant without a cwd', async (t) => {
   const { h, requestGate, ask, record, appSessionId, flush, answer, worktree } =
@@ -333,10 +333,7 @@ test('implicit pushes use the checkout selected by the prompt or git -C', async 
     await answer('Deny');
     assert.equal(await pending, 'refuse');
   }
-});
-
-test('an implicit push uses the branch now checked out in the worker worktree', async (t) => {
-  const { ask, flush, record, answer, worktree } = await gateWorker(t);
+  // Without a cwd, the branch now checked out in the worker's worktree decides.
   await git(worktree, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   const pending = ask('push', 'git push');
   await flush();
@@ -645,7 +642,7 @@ test('a persistent save failure cancels the native approval and reports the erro
 test('an unused grant survives unrelated settlement and restart, but not consumption', async (t) => {
   const { h, runtime, id, requestGate, ask, answer, flush, worktree } = await gateWorker(t);
   await requestGate('Approve');
-  const unrelated = ask('unrelated', 'gh pr merge');
+  const unrelated = ask('unrelated', 'git push origin main');
   await flush();
   await answer('Deny');
   assert.equal(await unrelated, 'refuse');

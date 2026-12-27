@@ -1,7 +1,4 @@
-import {
-  PROVIDER_LABELS,
-  providerUnavailableReason,
-} from '../../features/providers/providerIdentity';
+import { providerUnavailableReason } from '../../features/providers/providerIdentity';
 import {
   HARNESSES,
   PROVIDER_KINDS,
@@ -12,6 +9,8 @@ import {
   type ProviderKind,
   type ProviderStatus,
 } from '@droidex/protocol';
+
+export type FlowStep = 'welcome' | 'agents' | 'defaults' | 'remote';
 
 // The agents setup offers, in the order it lists them.
 export const AGENTS = PROVIDER_KINDS;
@@ -101,19 +100,6 @@ export function chosenAgents(picks: AgentPicks, statuses: AgentStatuses): Provid
   );
 }
 
-// The next chosen agent after `after` that still needs installing or signing
-// in, wrapping round, so setup walks through them one at a time.
-export function nextToSetUp(
-  chosen: readonly ProviderKind[],
-  statuses: AgentStatuses,
-  after: ProviderKind | null,
-  skipped: readonly ProviderKind[],
-): ProviderKind | null {
-  const start = after === null ? 0 : chosen.indexOf(after) + 1;
-  const rotated = [...chosen.slice(start), ...chosen.slice(0, start)];
-  return rotated.find((agent) => needsSetup(statuses[agent]) && !skipped.includes(agent)) ?? null;
-}
-
 // New chats need an agent that can run now: the preference if it can, else
 // the first chosen agent that can. With none, the preference stands.
 export function startingAgent(
@@ -156,12 +142,4 @@ export function installOptionFor(
   picked: InstallChannel | undefined,
 ): InstallOption | null {
   return options.find((option) => option.channel === picked) ?? options.at(0) ?? null;
-}
-
-/** "Droid", "Droid and Codex", "Droid, Claude Code and Codex". */
-export function joinNames(agents: readonly ProviderKind[]): string {
-  const names = agents.map((agent) => PROVIDER_LABELS[agent]);
-  const last = names.pop();
-  if (last === undefined) return '';
-  return names.length === 0 ? last : `${names.join(', ')} and ${last}`;
 }

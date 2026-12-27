@@ -35,7 +35,6 @@ import {
   type ClientAskUserHandler,
   type ClientPermissionHandler,
   type DaemonAuthenticationCredential,
-  type DecompSessionType,
   type DroidStreamEvent,
   type InitializeSessionRequestParams,
   type McpServerConfig,
@@ -53,6 +52,8 @@ import type {
   SessionInteractionMode,
 } from '@droidex/protocol';
 import { droidHome } from './droidProfiles.js';
+import { droidOffSettings } from './providers/droid/droidOff.js';
+import { mergeGuidance } from './toolGuide.js';
 import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
@@ -77,6 +78,7 @@ import {
 } from './DroidRuntimeSession.js';
 import type { SteerOutcome } from './providers/session.js';
 
+const EXIT_AFTER_DISCONNECT_MS = 20;
 const ignoreError = (): void => undefined;
 
 export interface RuntimeHandlers {
@@ -108,12 +110,6 @@ export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   specModeModelId?: string;
   specModeReasoningEffort?: ReasoningEffort;
   autonomyLevel?: Autonomy;
-  decompSessionType?: DecompSessionType;
-  missionId?: string;
-  workerModelId?: string;
-  workerReasoningEffort?: ReasoningEffort;
-  validatorModelId?: string;
-  validatorReasoningEffort?: ReasoningEffort;
   /** Makes this a session for one question, with no tools and only these instructions. */
   question?: { instructions: string; settingsPath: string };
 }
@@ -176,6 +172,15 @@ interface RegisteredSession {
   askUserHandler?: ClientAskUserHandler;
   exit?: { readonly error: Error; readonly cleanExit: boolean };
   readonly exitListeners: Set<(error: Error, cleanExit: boolean) => void>;
+}
+
+function registeredSession(handlers: RuntimeHandlers): RegisteredSession {
+  return {
+    interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
+    permissionHandler: handlers.permissionHandler,
+    askUserHandler: handlers.askUserHandler,
+    exitListeners: new Set(),
+  };
 }
 
 // Multiple handles for one provider session ID can overlap (for example a
@@ -483,9 +488,14 @@ class DaemonHost {
 
   private readonly handleDisconnected = (code: number, reason: string, final: boolean) => {
     if (!final || this.closed) return;
-    this.handleCrash(
-      new Error(`Droid daemon disconnected (${String(code)}): ${reason || 'closed'}`),
-    );
+    // A daemon that crashed reports its exit within 2 ms of closing its channel,
+    // and only the exit carries the reason. One told to quit lives on for a second
+    // without a channel, so waiting longer would send it work it cannot take.
+    setTimeout(() => {
+      this.handleCrash(
+        new Error(`Droid daemon disconnected (${String(code)}): ${reason || 'closed'}`),
+      );
+    }, EXIT_AFTER_DISCONNECT_MS);
   };
 
   private readonly handleNotification = ({
@@ -868,12 +878,13 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   // Asked of a daemon of its own: a chat's may have connected on an earlier
-  // login, and a scratch session would leave a transcript. Its environment is
-  // what keeps it apart from the chats' and closes it once it has answered.
+  // login, and a scratch session would leave a transcript. Droid never reads the
+  // variable: an environment of its own is what keeps this daemon apart from the
+  // chats' and closes it once it has answered.
   // Only the daemon knows Factory's default Core model and which models the
   // login's organization turned off.
   private async listLoginModels(droidProfile: DroidProfile, login: string): Promise<LoginModels> {
-    const host = await this.getDaemon(droidProfile, { FACTORY_REQUIRE_FOLDER_TRUST: '1' });
+    const host = await this.getDaemon(droidProfile, { DROIDEX_LOGIN_READ: '1' });
     try {
       const settings = await host.controller.getDefaultSettings();
       if (loginState(host.home, await readDroidLogin(host.home)) !== login)
@@ -952,12 +963,7 @@ export class DroidRuntime implements FactoryRuntime {
     const params = createInitializeSessionParams(options);
     const host = await this.acquireHostForSession(options);
     const sessionId = randomUUID();
-    const entry: RegisteredSession = {
-      interactive: Boolean(options.permissionHandler ?? options.askUserHandler),
-      permissionHandler: options.permissionHandler,
-      askUserHandler: options.askUserHandler,
-      exitListeners: new Set(),
-    };
+    const entry = registeredSession(options);
     const isFirstHandle = host.register(sessionId, entry);
     host.endAdmission();
 
@@ -981,32 +987,18 @@ export class DroidRuntime implements FactoryRuntime {
 
       return this.attachSession(host, entry, actualSessionId, init, options.droidProfile);
     } catch (err) {
-      if (host.unregister(sessionId, entry) && !host.closed) {
-        void host
-          .closeRemoteSession(sessionId)
-          .catch(ignoreError)
-          .finally(() => {
-            this.retireHostIfEmpty(host);
-          });
-      } else {
-        this.retireHostIfEmpty(host);
-      }
+      this.abandonHandle(host, sessionId, entry);
       throw explainInitFailure(err);
     }
   }
 
   async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
     const host = await this.acquireHostForSession(handlers, sessionId);
-    const entry: RegisteredSession = {
-      interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
-      permissionHandler: handlers.permissionHandler,
-      askUserHandler: handlers.askUserHandler,
-      exitListeners: new Set(),
-    };
+    const entry = registeredSession(handlers);
     let isFirstHandle = false;
     try {
       isFirstHandle = await host.prepareLoad(sessionId, entry, () => {
-        if (handlers.systemPromptAppend && !host.hasInteractiveHandle(sessionId)) {
+        if (handlers.systemPromptAppend !== undefined && !host.hasInteractiveHandle(sessionId)) {
           ensurePersistedSystemPromptAppend(host.home, sessionId, handlers.systemPromptAppend);
         }
       });
@@ -1022,6 +1014,7 @@ export class DroidRuntime implements FactoryRuntime {
       const init = (await host.controller.loadSession({
         sessionId,
         ...(handlers.mcpServers?.length ? { mcpServers: handlers.mcpServers } : {}),
+        ...droidOff(handlers),
         sessionSource: {
           platform: SessionPlatform.Api,
           delegationSessionId: sessionId,
@@ -1031,17 +1024,21 @@ export class DroidRuntime implements FactoryRuntime {
       host.markOpened(sessionId);
       return this.attachSession(host, entry, sessionId, init, handlers.droidProfile);
     } catch (err) {
-      if (host.unregister(sessionId, entry) && !host.closed) {
-        void host
-          .closeRemoteSession(sessionId)
-          .catch(ignoreError)
-          .finally(() => {
-            this.retireHostIfEmpty(host);
-          });
-      } else {
-        this.retireHostIfEmpty(host);
-      }
+      this.abandonHandle(host, sessionId, entry);
       throw explainInitFailure(explainLoadFailure(sessionId, err));
+    }
+  }
+
+  private abandonHandle(host: DaemonHost, sessionId: string, entry: RegisteredSession): void {
+    if (host.unregister(sessionId, entry) && !host.closed) {
+      void host
+        .closeRemoteSession(sessionId)
+        .catch(ignoreError)
+        .finally(() => {
+          this.retireHostIfEmpty(host);
+        });
+    } else {
+      this.retireHostIfEmpty(host);
     }
   }
 
@@ -1382,11 +1379,8 @@ export function createInitializeSessionParams(
   if (options.specModeReasoningEffort)
     params.specModeReasoningEffort = factoryReasoningEffort(options.specModeReasoningEffort);
   if (options.autonomyLevel) params.autonomyLevel = mapAutonomy(options.autonomyLevel);
-  if (options.decompSessionType) params.decompSessionType = options.decompSessionType;
-  if (options.missionId) params.decompMissionId = options.missionId;
   if (options.mcpServers?.length) params.mcpServers = options.mcpServers;
-  const missionSettings = missionSettingsFor(options);
-  if (missionSettings) params.missionSettings = missionSettings;
+  Object.assign(params, droidOff(options));
   if (options.question) {
     params.systemPrompt = options.question.instructions;
     params.runtimeSettingsPath = options.question.settingsPath;
@@ -1398,15 +1392,23 @@ export function createInitializeSessionParams(
   return params;
 }
 
+// Only a chat answers permission requests. The session the settings page lists
+// servers through does not, and it must see the ones that are off. A Bot
+// session's own Factory home has none of the user's servers.
+function droidOff(options: RuntimeHandlers): { runtimeSettingsPath?: string } {
+  if (!options.permissionHandler || options.fencedFolder) return {};
+  const runtimeSettingsPath = droidOffSettings(options.cwd);
+  return runtimeSettingsPath ? { runtimeSettingsPath } : {};
+}
+
 export function mapInteractionMode(mode: SessionInteractionMode): DroidInteractionMode {
   if (mode === 'spec') return DroidInteractionMode.Spec;
-  if (mode === 'agi') return DroidInteractionMode.Mission;
   return DroidInteractionMode.Auto;
 }
 
 export function mapAutonomy(autonomy: Autonomy): AutonomyLevel {
   if (autonomy === 'off' || autonomy === 'low') return AutonomyLevel.Off;
-  if (autonomy === 'high') return AutonomyLevel.High;
+  if (autonomy === 'high' || autonomy === 'bypass') return AutonomyLevel.High;
   return AutonomyLevel.Medium;
 }
 
@@ -1440,40 +1442,11 @@ export function factoryReasoningEffort(reasoning: ReasoningEffort): SdkReasoning
 }
 
 function tagsFor(options: CreateRuntimeSessionOptions): InitializeSessionRequestParams['tags'] {
-  let kind = 'chat';
-  if (options.interactionMode === 'agi') kind = 'mission_orchestrator';
-  else if (options.interactionMode === 'spec') kind = 'spec';
+  const kind = options.interactionMode === 'spec' ? 'spec' : 'chat';
   return [
     { name: DROIDEX_SESSION_TAG, metadata: { source: DROIDEX_SESSION_TAG } },
     { name: 'kind', metadata: { kind } },
-    ...(options.missionId
-      ? [{ name: 'missionId', metadata: { missionId: options.missionId } }]
-      : []),
   ];
-}
-
-function missionSettingsFor(
-  options: CreateRuntimeSessionOptions,
-): Record<string, unknown> | undefined {
-  if (
-    !options.workerModelId &&
-    !options.workerReasoningEffort &&
-    !options.validatorModelId &&
-    !options.validatorReasoningEffort
-  )
-    return undefined;
-  return {
-    ...(options.workerModelId ? { workerModel: options.workerModelId } : {}),
-    ...(options.workerReasoningEffort
-      ? { workerReasoningEffort: factoryReasoningEffort(options.workerReasoningEffort) }
-      : {}),
-    ...(options.validatorModelId ? { validationWorkerModel: options.validatorModelId } : {}),
-    ...(options.validatorReasoningEffort
-      ? {
-          validationWorkerReasoningEffort: factoryReasoningEffort(options.validatorReasoningEffort),
-        }
-      : {}),
-  };
 }
 
 function publicPermissionOptions(
@@ -1610,9 +1583,11 @@ function findProfileSessionFile(sessionsRoot: string, sessionId: string): string
 }
 
 function mergeSystemPromptAppend(existing: unknown, append: string): unknown {
-  if (existing === undefined) return { type: 'preset', preset: 'droid', append };
+  if (existing === undefined)
+    return append ? { type: 'preset', preset: 'droid', append } : undefined;
   if (typeof existing === 'string') {
-    return existing.includes(append) ? undefined : `${existing}\n\n${append}`;
+    const merged = mergeGuidance(existing, append);
+    return merged === existing ? undefined : merged;
   }
   if (
     existing &&
@@ -1625,9 +1600,8 @@ function mergeSystemPromptAppend(existing: unknown, append: string): unknown {
     'append' in existing &&
     typeof existing.append === 'string'
   ) {
-    return existing.append.includes(append)
-      ? undefined
-      : { ...existing, append: `${existing.append}\n\n${append}` };
+    const merged = mergeGuidance(existing.append, append);
+    return merged === existing.append ? undefined : { ...existing, append: merged };
   }
   return undefined;
 }

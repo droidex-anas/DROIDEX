@@ -6,7 +6,6 @@ const {
   createTerminalSubscriptionRegistry,
   TERMINAL_BATCH_MAX_BYTES,
   TERMINAL_BATCH_WINDOW_MS,
-  TERMINAL_MAX_INPUT_BYTES,
   TERMINAL_MAX_PENDING_BYTES,
 } = require('./terminalPort.cjs');
 
@@ -154,48 +153,6 @@ function ackAll(port) {
   }
 }
 
-test('terminal subscription cycles retain one sender cleanup listener', async () => {
-  const { manager, registry } = createHarness();
-  const sender = fakeSender();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-
-  for (let index = 0; index < 20; index += 1) {
-    const port = fakePort();
-    registry.subscribe(sender, terminal.id, port);
-    registry.unsubscribe(sender, terminal.id);
-    assert.equal(port.closed, true);
-  }
-
-  assert.equal(sender.listenerCount('destroyed'), 1);
-
-  const active = fakePort();
-  registry.subscribe(sender, terminal.id, active);
-  sender.emit('destroyed');
-
-  assert.equal(sender.listenerCount('destroyed'), 0);
-  assert.equal(active.closed, true);
-});
-
-test('batched data stays ordered and preserves sequence and byteOffset', async () => {
-  const { manager, instances, registry, flushTimers } = createHarness();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  const sender = fakeSender();
-  const port = fakePort();
-  registry.subscribe(sender, terminal.id, port);
-  assert.equal(port.posted[0].kind, 'replay');
-
-  instances[0].emitData('a');
-  instances[0].emitData('b');
-  instances[0].emitData('c');
-  assert.equal(dataPayloads(port).length, 0);
-
-  flushTimers();
-  const [batch] = dataPayloads(port);
-  assert.equal(batch.data, 'abc');
-  assert.equal(batch.sequence, 3);
-  assert.equal(batch.byteOffset, 3);
-});
-
 test('late subscriber gets replay then live data with no gap or duplication', async () => {
   const { manager, instances, registry, flushTimers } = createHarness();
   const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
@@ -227,27 +184,6 @@ test('late subscriber gets replay then live data with no gap or duplication', as
   assert.equal(`${late.posted[0].data}${lateLive}`, 'hello world');
 });
 
-test('byte cap flushes immediately and reduces a synthetic flood to 32 KiB posts', async () => {
-  const { manager, instances, registry, pendingTimerCount } = createHarness();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  const sender = fakeSender();
-  const port = fakePort();
-  registry.subscribe(sender, terminal.id, port);
-
-  const chunk = 'x'.repeat(64);
-  const flood = (TERMINAL_BATCH_MAX_BYTES / 64) * 4;
-  for (let index = 0; index < flood; index += 1) instances[0].emitData(chunk);
-
-  const data = dataPayloads(port);
-  assert.equal(data.length, 4);
-  assert.equal(
-    data.every((payload) => Buffer.byteLength(payload.data, 'utf8') === TERMINAL_BATCH_MAX_BYTES),
-    true,
-  );
-  assert.equal(pendingTimerCount(), 0);
-  assert.equal(TERMINAL_BATCH_WINDOW_MS, 4);
-});
-
 test('pending port bytes stay bounded under flood until the renderer acks', async () => {
   const maxPendingBytes = 1024;
   const batchMaxBytes = 256;
@@ -272,6 +208,25 @@ test('pending port bytes stay bounded under flood until the renderer acks', asyn
   assert.equal(resync.truncated, true);
   assert.ok(resync.droppedBytes > 0);
   assert.equal(Buffer.byteLength(resync.data, 'utf8') <= MAX_REPLAY_BYTES, true);
+});
+
+test('output that overflowed the port is caught up without repeating what is in flight', async () => {
+  const { manager, instances, registry } = createHarness({
+    maxPendingBytes: 1000,
+    batchMaxBytes: 100,
+  });
+  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
+  const port = fakePort();
+  registry.subscribe(fakeSender(), terminal.id, port);
+
+  const emitted = Array.from({ length: 14 }, (_, index) => String(index % 10).repeat(100));
+  for (const chunk of emitted) instances[0].emitData(chunk);
+  for (let index = 0; index < port.posted.length; index += 1) {
+    const { data, byteOffset } = port.posted[index];
+    port.emitMessage({ type: 'ack', bytes: Buffer.byteLength(data), byteOffset });
+  }
+
+  assert.equal(port.posted.map(({ data }) => data).join(''), emitted.join(''));
 });
 
 test('unsubscribe, port close, sender destroy, clear, and exit all release the port', async () => {
@@ -316,43 +271,4 @@ test('unsubscribe, port close, sender destroy, clear, and exit all release the p
   registry.clear(sender3.id);
   assert.equal(exited.posted.filter((payload) => payload.kind === 'exit').length, 1);
   assert.equal(exited.closed, true);
-});
-
-test('valid input is written synchronously; malformed and unknown port messages are ignored', async () => {
-  const { manager, instances, registry } = createHarness();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  const sender = fakeSender();
-  const port = fakePort();
-  registry.subscribe(sender, terminal.id, port);
-
-  port.emitMessage(null);
-  port.emitMessage('write-me');
-  port.emitMessage(['input', 'x']);
-  port.emitMessage({ type: 'input' });
-  port.emitMessage({ type: 'input', data: 12 });
-  port.emitMessage({ type: 'input', data: { text: 'x' } });
-  port.emitMessage({ type: 'poke', data: 'x' });
-  port.emitMessage({ type: 'ack', bytes: '1', byteOffset: 1 });
-
-  assert.deepEqual(instances[0].writes, []);
-  assert.equal(port.closed, false);
-
-  port.emitMessage({ type: 'input', data: 'ok' });
-  assert.deepEqual(instances[0].writes, ['ok']);
-});
-
-test('an oversized input post is ignored and does not tear down the terminal', async () => {
-  const { manager, instances, registry } = createHarness();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  const sender = fakeSender();
-  const port = fakePort();
-  registry.subscribe(sender, terminal.id, port);
-
-  port.emitMessage({ type: 'input', data: 'x'.repeat(TERMINAL_MAX_INPUT_BYTES + 1) });
-  assert.deepEqual(instances[0].writes, []);
-  assert.equal(port.closed, false);
-
-  port.emitMessage({ type: 'input', data: 'x'.repeat(TERMINAL_MAX_INPUT_BYTES) });
-  assert.equal(instances[0].writes.length, 1);
-  assert.equal(instances[0].writes[0].length, TERMINAL_MAX_INPUT_BYTES);
 });

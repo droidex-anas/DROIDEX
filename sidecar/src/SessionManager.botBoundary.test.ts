@@ -220,6 +220,17 @@ test('a live chat the Bot claims leaves the runtime snapshot and every ordinary 
   for (const command of ordinaryCommands(providerSessionId))
     await assert.rejects(refused(h, command), /^Error: Bot manages this chat\./, command.type);
   assert.equal(h.calls.length, calls);
+
+  // Its composer shows guesses as any other does, and that the user looks at it counts for those alone.
+  await refused(h, { type: 'suggestions.drafting', appSessionId, drafting: true });
+  await refused(h, { type: 'suggestions.dismissPrediction', appSessionId });
+  await h.handle({
+    type: 'app.backgroundWork',
+    tier: 'interactive',
+    focusedAppSessionId: appSessionId,
+    visibleAppSessionIds: [appSessionId],
+  });
+  assert.equal(h.manager.isSeen(appSessionId), false);
 });
 
 test('an ordinary message waiting behind a compaction is dropped once the Bot claims its chat', async (t) => {
@@ -256,6 +267,7 @@ test('a window sees a Bot chat only through the events of Bot, and lists without
       access: 'history',
     },
     { type: 'question.answered', appSessionId: 'bot', requestId: 'r' },
+    { type: 'catalog.updated', catalog: 'skills', items: [], providerSessionId: 'bot' },
   ] satisfies ServerEvent[])
     assert.equal(shown(event), undefined, event.type);
   assert.deepEqual(shown({ type: 'session.updated', session: summary('bot') }), {
@@ -265,6 +277,13 @@ test('a window sees a Bot chat only through the events of Bot, and lists without
   });
   const ordinary: ServerEvent = { type: 'session.updated', session: summary('chat') };
   assert.equal(shown(ordinary), ordinary);
+  const globalSkills: ServerEvent = {
+    type: 'catalog.updated',
+    catalog: 'skills',
+    items: [],
+    providerSessionId: null,
+  };
+  assert.equal(shown(globalSkills), globalSkills);
 
   // The app's one browser shows a Bot chat's page, marked as no list names its chat.
   const page = (appSessionId: string) => ({
@@ -279,8 +298,11 @@ test('a window sees a Bot chat only through the events of Bot, and lists without
     type: 'browser.updated',
     state: { ...page('bot'), bot: true },
   });
-  const closed: ServerEvent = { type: 'browser.closed', appSessionId: 'bot' };
-  assert.equal(shown(closed), closed);
+  for (const event of [
+    { type: 'browser.closed', appSessionId: 'bot' },
+    { type: 'suggestions.prediction', appSessionId: 'bot', prediction: 'Merge it.' },
+  ] satisfies ServerEvent[])
+    assert.equal(shown(event), event);
 
   const processes = shown({ type: 'sessions.processes', processes: { bot: [], chat: [] } });
   assert.deepEqual(processes, { type: 'sessions.processes', processes: { chat: [] } });
@@ -396,28 +418,6 @@ test('a restored Bot transcript with a path but no display summary is omitted fr
       /^Error: Bot manages this chat\./,
     );
   }
-});
-
-test('windowEvent drops Bot-scoped skill catalog updates', () => {
-  const isBot = (id: string) => id === 'bot';
-  const shown = (event: ServerEvent) => windowEvent(event, isBot);
-
-  assert.equal(
-    shown({
-      type: 'catalog.updated',
-      catalog: 'skills',
-      items: [],
-      providerSessionId: 'bot',
-    }),
-    undefined,
-  );
-  const globalSkills: ServerEvent = {
-    type: 'catalog.updated',
-    catalog: 'skills',
-    items: [],
-    providerSessionId: null,
-  };
-  assert.equal(shown(globalSkills), globalSkills);
 });
 
 test('a live Bot session neither emits Bot-scoped skill updates nor lends its runtime to global catalog.skills', async (t) => {

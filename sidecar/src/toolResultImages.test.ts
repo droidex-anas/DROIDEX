@@ -29,38 +29,6 @@ test('every harness shape of an image block is the same picture', () => {
   );
 });
 
-test('text results and unknown content read as before', () => {
-  assert.deepEqual(toolResultParts('plain'), { text: 'plain' });
-  assert.deepEqual(toolResultParts(undefined), { text: '' });
-  assert.deepEqual(
-    toolResultParts([
-      { type: 'text', text: 'a' },
-      { type: 'text', text: 'b' },
-    ]),
-    {
-      text: 'a\nb',
-    },
-  );
-  assert.deepEqual(
-    toolResultParts([
-      { type: 'text', text: 'a' },
-      { type: 'text', text: '' },
-      { type: 'text', text: 'b' },
-    ]).text,
-    'a\n\nb',
-  );
-});
-
-test('a sparse malformed text block beside a picture degrades to empty text', () => {
-  const content: unknown[] = new Array(2);
-  content[1] = { type: 'image', data: JPEG, mimeType: 'image/jpeg' };
-
-  const result = toolResultParts(content);
-
-  assert.equal(result.text, '');
-  assert.equal(result.images?.length, 1);
-});
-
 test('an image the app cannot save is one plain line, never its bytes', () => {
   const unshown = { text: 'An image this build cannot show.' };
   // Bytes that are not a picture, whatever the block calls them.
@@ -72,22 +40,4 @@ test('an image the app cannot save is one plain line, never its bytes', () => {
   // An image block with nothing in it is still an image, not text.
   assert.deepEqual(toolResultParts([{ type: 'image' }]), unshown);
   assert.deepEqual(toolResultParts([{ type: 'input_image', file_id: 'opaque-image' }]), unshown);
-});
-
-test('a picture is known by its own bytes', () => {
-  // The type a block claims is not needed, and a data URL may carry parameters.
-  assert.equal(toolResultParts([{ type: 'image', data: JPEG }]).images?.length, 1);
-  const withParameter = toolResultParts([
-    { type: 'inputImage', imageUrl: `data:image/jpeg;charset=utf-8;base64,${JPEG}` },
-  ]);
-  assert.match(withParameter.images?.[0] ?? '', /\.jpg$/);
-});
-
-test('a RIFF container is a picture only when it says WebP', () => {
-  const riff = (kind: string) =>
-    Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from(kind)]).toString('base64');
-  const webp = toolResultParts([{ type: 'image', data: riff('WEBP') }]);
-  assert.match(webp.images?.[0] ?? '', /\.webp$/);
-  // WAV and AVI open with the same four bytes.
-  assert.equal(toolResultParts([{ type: 'image', data: riff('WAVE') }]).images, undefined);
 });

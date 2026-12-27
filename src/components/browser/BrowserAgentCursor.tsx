@@ -34,18 +34,6 @@ export function BrowserAgentCursor({
 }) {
   const [point, setPoint] = useState<NativeBrowserAgentPoint | null>(null);
   const [resting, setResting] = useState(false);
-  const bot = useBotStatus();
-  const name = useStoreSelector(({ browsers, sessions }) => {
-    const its = bot.chat && bot.chat in browsers ? browsers[bot.chat] : undefined;
-    if (its?.browserSessionId === browserSessionId) return bot.name;
-    const chat = Object.values(sessions).find(
-      ({ appSessionId: id }) =>
-        id in browsers && browsers[id].browserSessionId === browserSessionId,
-    );
-    return chat
-      ? agentName(chat, Object.values(sessions), PROVIDER_LABELS[chat.provider])
-      : 'Agent';
-  });
 
   useEffect(() => {
     let rest: ReturnType<typeof setTimeout> | undefined;
@@ -72,13 +60,38 @@ export function BrowserAgentCursor({
       data-resting={resting}
     >
       <AgentTouch browserSessionId={browserSessionId} scale={scale} />
-      <AgentCursor
-        x={px(point.x * scale)}
-        y={px(point.y * scale)}
-        look={point.look ?? 'droidex'}
-        name={name}
-      />
+      <NamedCursor browserSessionId={browserSessionId} point={point} scale={scale} />
     </div>
+  );
+}
+
+function NamedCursor({
+  browserSessionId,
+  point,
+  scale,
+}: {
+  browserSessionId: string;
+  point: NativeBrowserAgentPoint;
+  scale: number;
+}) {
+  const bot = useBotStatus();
+  const name = useStoreSelector(({ browsers, sessions }) => {
+    const its = bot.chat && bot.chat in browsers ? browsers[bot.chat] : undefined;
+    if (its?.browserSessionId === browserSessionId) return bot.name;
+    const chats = Object.values(sessions);
+    const chat = chats.find(
+      ({ appSessionId: id }) =>
+        id in browsers && browsers[id].browserSessionId === browserSessionId,
+    );
+    return chat ? agentName(chat, chats, PROVIDER_LABELS[chat.provider]) : 'Agent';
+  });
+  return (
+    <AgentCursor
+      x={px(point.x * scale)}
+      y={px(point.y * scale)}
+      look={point.look ?? 'droidex'}
+      name={name}
+    />
   );
 }
 

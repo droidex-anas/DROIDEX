@@ -1,6 +1,11 @@
 // What the chat shows, worked out from what Bot's backend holds.
 
-import type { BotActivityRow, BotDecisionView, BotHomeMessage } from '@droidex/protocol';
+import type {
+  BotActivityRow,
+  BotDecisionView,
+  BotHomeMessage,
+  BotHomeSettings,
+} from '@droidex/protocol';
 import {
   extractLibraryArtifactTags,
   libraryArtifactTag,
@@ -9,6 +14,7 @@ import {
 import { composePrompt } from '../../../lib/composePrompt';
 import { isImagePath } from '../../../lib/localImage';
 import { markdownToPlainText } from '../../../lib/markdownText';
+import { splitPastedTexts, withPastedTexts } from '../../../lib/pastedText';
 import { userMessageAttachments } from '../../../lib/promptMentions';
 import { loginKey } from '../accounts';
 import { isOpen, type Doing } from './doing';
@@ -28,6 +34,8 @@ export type ThreadEntry =
   | { kind: 'decision'; id: string; at: number; decision: BotDecisionView }
   /** The page it went to, for as long as it is open. */
   | { kind: 'page'; id: string; at: number; chat: string }
+  /** The app on your Mac it worked in last. */
+  | { kind: 'app'; id: string; at: number }
   | { kind: 'doing'; id: 'doing'; at: null; doing: Doing };
 
 function messageEntry(message: BotHomeMessage): ThreadEntry {
@@ -42,12 +50,15 @@ function messageEntry(message: BotHomeMessage): ThreadEntry {
 export const takesAnswer = ({ subject, awaitsUser, settlement }: BotDecisionView) =>
   subject.kind === 'user-choice' && awaitsUser && !settlement;
 
+const modelKey = ({ login, modelId }: BotHomeSettings) => `${loginKey(login)} ${modelId}`;
+
 export function threadEntries({
   messages,
   jobs,
   decisions,
   settled,
   page,
+  app,
   doing,
 }: {
   messages: readonly BotHomeMessage[];
@@ -58,6 +69,8 @@ export function threadEntries({
   settled: readonly BotDecisionView[];
   /** The chat whose page is open, and since when the bot has been at it. */
   page: { chat: string; since: number } | null;
+  /** Since when the bot has been in an app. */
+  app: number | null;
   doing: Doing | null;
 }): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
@@ -65,9 +78,10 @@ export function threadEntries({
   for (const message of messages) {
     if (message.kind === 'divider') {
       // A new name or personality starts a new chat too; only a move is news.
-      const { login, modelId } = message.settings;
-      const before = runsOn;
-      runsOn = `${loginKey(login)} ${modelId}`;
+      const { settings, previous } = message;
+      // The one before it may be on a page that is not loaded.
+      const before = previous ? modelKey(previous) : runsOn;
+      runsOn = modelKey(settings);
       if (before === undefined || before === runsOn) continue;
     }
     entries.push(messageEntry(message));
@@ -81,6 +95,7 @@ export function threadEntries({
   };
   if (page)
     place({ kind: 'page', id: `page:${String(page.since)}`, at: page.since, chat: page.chat });
+  if (app !== null) place({ kind: 'app', id: `app:${String(app)}`, at: app });
   const waiting = decisions.filter(({ id }) => !settled.some((answered) => answered.id === id));
   for (const decision of [...waiting.filter((one) => !isOpen(one)), ...settled]) {
     const at = decision.settlement?.at ?? decision.createdAt;
@@ -122,10 +137,11 @@ export function excerpt(message: string): string {
 
 /** What a message says; one without words says what it brought. */
 export function wordsOf(message: string): string {
-  const { text, files, library } = readMessage(message);
+  const { text, pasted, files, library } = readMessage(message);
   // A job's timeline keeps only the start of a long message, which may end inside a tag.
-  const words = text.replace(/\s*<library-artifact [^]*$/, '');
+  const words = text.replace(/\s*<(?:library-artifact |pasted-content)[^]*$/, '');
   if (words) return words;
+  if (pasted.length > 0 || text.startsWith('<pasted-content')) return 'Pasted text';
   if (files.length + library.length > 1) return `${String(files.length + library.length)} files`;
   if (library.length > 0) return library[0].title;
   return files.some(isImagePath) ? 'Photo' : 'File';
@@ -133,10 +149,13 @@ export function wordsOf(message: string): string {
 
 /**
  * Home's messages are text alone: a reply quotes what it answers first, and
- * what comes along goes last, library items as tags and then files by path.
+ * what comes along goes last: what you pasted, library items as tags and then
+ * files by path.
  */
-export function writeMessage({ text, files, library }: Said, quoted?: string): string {
-  const words = [text, ...library.map(libraryArtifactTag)].filter(Boolean).join('\n\n');
+export function writeMessage({ text, pasted, files, library }: Said, quoted?: string): string {
+  const words = [withPastedTexts(text, pasted), ...library.map(libraryArtifactTag)]
+    .filter(Boolean)
+    .join('\n\n');
   const said = composePrompt(words, [], [...files]);
   return quoted === undefined ? said : `> ${excerpt(quoted)}\n\n${said}`;
 }
@@ -148,16 +167,19 @@ const ABOUT_A_JOB = /^About "(.+?)" \(c_[\w-]+\): ([\s\S]+)$/;
 export function readMessage(message: string): {
   quote: string | null;
   text: string;
+  pasted: string[];
   files: string[];
   library: ParsedLibraryArtifactRef[];
 } {
   const [, quote, said] = QUOTED.exec(message) ?? ABOUT_A_JOB.exec(message) ?? [];
   const quoted = quote && said;
-  const { text, files } = userMessageAttachments(quoted ? said : message, undefined);
+  const { text: words, pastedTexts } = splitPastedTexts(quoted ? said : message);
+  const { text, files } = userMessageAttachments(words, undefined);
   const { artifacts, cleanText } = extractLibraryArtifactTags(text);
   return {
     quote: quoted ? markdownToPlainText(quote) : null,
     text: cleanText,
+    pasted: pastedTexts.map((paste) => paste.text),
     files,
     library: artifacts,
   };

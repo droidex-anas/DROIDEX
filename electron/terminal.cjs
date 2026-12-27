@@ -63,9 +63,8 @@ function defaultShell(platform, env) {
 // app's own private variables, and pin TERM/COLORTERM so shells always emit
 // 256-color + truecolor escapes. This shell is one the user types in, so it
 // must start from the environment their login shell would have had.
-function buildPtyEnv(platform, env) {
-  void platform;
-  return { ...childEnv(env || process.env), TERM, COLORTERM };
+function buildPtyEnv(env) {
+  return { ...childEnv(env), TERM, COLORTERM };
 }
 
 // pgrep -P lists direct children of the shell; exit 1 means none. Any other
@@ -118,21 +117,14 @@ function resolveDimension(value, fallback, maximum) {
   return Math.min(n, maximum);
 }
 
-function defaultRandomId() {
-  // crypto.randomUUID exists on Node 14.17+ and is always available in the
-  // Electron main process (Node 20+), but guard for the rare older runtime.
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  return crypto.randomBytes(16).toString('hex');
-}
-
 // Build a manager. All side-effecting dependencies can be injected via `opts`
 // so the manager can be tested without node-pty, the filesystem, or the OS.
 function createTerminalManager(opts) {
   const config = opts || {};
   const platform = config.platform || process.platform;
-  const idGen = config.randomId || defaultRandomId;
+  const idGen = config.randomId || crypto.randomUUID;
   const shellResolver = config.resolveShell || ((p, e) => defaultShell(p || platform, e));
-  const envBuilder = config.buildEnv || ((p, e) => buildPtyEnv(p || platform, e));
+  const envBuilder = config.buildEnv || buildPtyEnv;
   const fspLib = config.fsp || fsp;
   const scheduleTimeout = config.setTimeout || setTimeout;
   const cancelTimeout = config.clearTimeout || clearTimeout;
@@ -141,19 +133,8 @@ function createTerminalManager(opts) {
   const listChildPids = config.listChildPids || defaultListChildPids;
   const acquireAdmission =
     config.acquireAdmission || (async () => ({ requireCurrent() {}, release() {} }));
-  // Lazy-load node-pty only when the first PTY is spawned. require()ing this
-  // module must never throw if node-pty has not been added to package.json.
-  const loadPty =
-    config.loadPty ||
-    (() => {
-      try {
-        return require('node-pty');
-      } catch {
-        throw new Error(
-          'node-pty is not installed. Add it to package.json dependencies before spawning terminals.',
-        );
-      }
-    });
+  // Lazy-load node-pty only when the first PTY is spawned.
+  const loadPty = config.loadPty || (() => require('node-pty'));
 
   // id -> entry
   const terminals = new Map();
@@ -181,7 +162,6 @@ function createTerminalManager(opts) {
       droppedBytes: 0, // bytes trimmed from the front of the buffer
       sequence: 0, // monotonic event counter
       subscribers: new Set(), // (payload) => void, fired for replay/data/exit
-      exitSubscribers: new Set(), // (payload) => void, fired once on exit
       exited: false,
       exitCode: null,
       signal: null,
@@ -216,7 +196,7 @@ function createTerminalManager(opts) {
     const file =
       typeof args.shell === 'string' && args.shell.length > 0 ? args.shell : resolved.file;
     const fileArgs = Array.isArray(args.args) && args.args.length > 0 ? args.args : resolved.args;
-    const finalEnv = envBuilder(platform, args.env || process.env);
+    const finalEnv = envBuilder(args.env || process.env);
     const dims = {
       cols: resolveDimension(args.cols, DEFAULT_COLS, MAX_COLS),
       rows: resolveDimension(args.rows, DEFAULT_ROWS, MAX_ROWS),
@@ -323,17 +303,9 @@ function createTerminalManager(opts) {
           // swallow subscriber errors
         }
       }
-      for (const cb of entry.exitSubscribers) {
-        try {
-          cb(payload);
-        } catch {
-          // swallow subscriber errors
-        }
-      }
       entry.cleanupTimer = scheduleTimeout(() => {
         if (terminals.get(id) !== entry || !entry.exited) return;
         entry.subscribers.clear();
-        entry.exitSubscribers.clear();
         terminals.delete(id);
       }, exitRetentionMs);
       entry.cleanupTimer?.unref?.();
@@ -439,28 +411,6 @@ function createTerminalManager(opts) {
     };
   }
 
-  // Register a one-shot subscriber for the PTY's exit event. If the PTY has
-  // already exited the callback fires synchronously. Returns an unsubscribe
-  // function.
-  function onExit(id, callback) {
-    const e = requireEntry(id);
-    if (typeof callback !== 'function') {
-      throw new Error('onExit() callback must be a function');
-    }
-    if (e.exited) {
-      try {
-        callback({ exitCode: e.exitCode, signal: e.signal, sequence: e.sequence });
-      } catch {
-        // swallow subscriber errors
-      }
-      return () => {};
-    }
-    e.exitSubscribers.add(callback);
-    return () => {
-      e.exitSubscribers.delete(callback);
-    };
-  }
-
   // Kill a single PTY and remove its entry. Idempotent: a missing id is a
   // no-op. Clearing subscribers before kill() guarantees no exit event is
   // delivered to a renderer that has already torn down its listener.
@@ -470,7 +420,6 @@ function createTerminalManager(opts) {
     e.disposed = true;
     if (e.cleanupTimer) cancelTimeout(e.cleanupTimer);
     e.subscribers.clear();
-    e.exitSubscribers.clear();
     if (e.pty) {
       try {
         e.pty.kill();
@@ -539,14 +488,6 @@ function createTerminalManager(opts) {
     return { closed: ids.length };
   }
 
-  function limits() {
-    return {
-      maxPerSession: MAX_TERMINALS_PER_SESSION,
-      maxGlobal: MAX_GLOBAL_TERMINALS,
-      maxReplayBytes: MAX_REPLAY_BYTES,
-    };
-  }
-
   // Perf phase 0 gauge: live PTYs held by this host (exited-but-retained
   // entries still hold replay buffers, so they count until reaped).
   function count() {
@@ -591,13 +532,11 @@ function createTerminalManager(opts) {
     resize,
     subscribe,
     replaySince,
-    onExit,
     kill,
     summary,
     hasChildren,
     list,
     closeAll,
-    limits,
     count,
     countRetained,
     trimReplay,
@@ -610,6 +549,4 @@ module.exports = {
   defaultShell,
   buildPtyEnv,
   MAX_REPLAY_BYTES,
-  MAX_COLS,
-  MAX_ROWS,
 };

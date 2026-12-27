@@ -4,10 +4,12 @@ import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
 import type { PermissionOutcome, ServerEvent, SessionSummary } from '@droidex/protocol';
+import { projectToolSet } from './projects/projectSessionTools.js';
 import type { ProviderQuestionAnswers } from './providers/interactions.js';
 import { SessionCompaction } from './SessionCompaction.js';
 import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionSummaryPatch } from './SessionRegistry.js';
+import { PROJECT_GUIDES } from './sessionGuidance.js';
 import { createCompactionTestLiveSession } from './testing/compactionTestSupport.js';
 import {
   FakeFactoryRuntime,
@@ -94,10 +96,8 @@ class TestRegistry {
   }
 }
 
-function createHarness(options: { adoptSucceeds?: boolean; adopt?: () => Promise<boolean> } = {}) {
+function createHarness() {
   const calls: RecordedCall[] = [];
-  const untracked: number[] = [];
-  const tracked = new Map<number, string>();
   const errors: CompactionError[] = [];
   const preserved: { appSessionId: string; tokensIn: number; tokensOut: number }[] = [];
   const refreshed: string[] = [];
@@ -138,17 +138,6 @@ function createHarness(options: { adoptSucceeds?: boolean; adopt?: () => Promise
     },
     runtime,
     canvasTurns: new CanvasTurns(new CanvasScopes(), () => null),
-    agentProcesses: {
-      track: (_appSessionId, pid, _isAlive, options) => {
-        tracked.set(pid, options?.kind ?? 'provider');
-      },
-      untrack: (pid) => {
-        untracked.push(pid);
-        tracked.delete(pid);
-      },
-      adoptDescendantsAsRoots: () =>
-        options.adopt?.() ?? Promise.resolve(options.adoptSucceeds ?? true),
-    },
     interactionsFor: () => ({
       requestApproval: () => new Promise<PermissionOutcome>(() => undefined),
       requestQuestion: () => new Promise<ProviderQuestionAnswers>(() => undefined),
@@ -168,8 +157,6 @@ function createHarness(options: { adoptSucceeds?: boolean; adopt?: () => Promise
   });
   return {
     calls,
-    untracked,
-    tracked,
     compaction,
     errors,
     preserved,
@@ -258,10 +245,33 @@ test('Design compaction keeps native guidance on live replacement', async () => 
   assert.equal(live.summary.sessionPurpose, 'design');
 });
 
+test('a compacted Project lead keeps its guidance and still has no built-in tools', async () => {
+  const h = createHarness();
+  const { live, session } = addLive(h);
+  live.summary.projectTools = projectToolSet('lead');
+  Object.assign(live, { told: { systemPromptAppend: 'The tools this chat has.' } });
+  const replacement = new FakeFactorySession('lead-compacted', {}, h.calls);
+  const listed = (id: string, source: string) => ({ id, source });
+  replacement.nextTools = [
+    listed('Execute', 'builtin'),
+    listed('droidex-project___start_agent', 'mcp'),
+  ] as typeof replacement.nextTools;
+  h.runtime.loadQueue.set('lead-compacted', [replacement]);
+  session.nextCompactResult = { newSessionId: 'lead-compacted', removedCount: 1 };
+  await h.compaction.compact(live.summary.appSessionId);
+  assert.equal(live.droid, replacement);
+  assert.deepEqual(
+    replacement.settings.flatMap(({ disabledToolIds }) => disabledToolIds ?? []),
+    ['Execute'],
+  );
+  const append = h.runtime.loadCalls.at(-1)?.handlers.systemPromptAppend ?? '';
+  assert.ok(append.startsWith(PROJECT_GUIDES.lead));
+  assert.ok(append.endsWith('The tools this chat has.'));
+});
+
 test('a failed provider close retains ownership until a successful retry', async () => {
   const h = createHarness();
   const { live, session: original } = addLive(h);
-  h.runtime.processIds.set('provider-1', 600);
   original.nextCompactResult = { newSessionId: 'provider-2', removedCount: 1 };
   original.nextCloseError = new Error('provider close failed');
   const failedReplacement = new FakeFactorySession('provider-2', {}, h.calls);
@@ -273,59 +283,7 @@ test('a failed provider close retains ownership until a successful retry', async
   assert.equal(live.droid, replacement);
   assert.equal(closeCount(h.calls, 'provider-1'), 2);
   assert.equal(closeCount(h.calls, 'provider-2'), 1);
-  assert.deepEqual(h.untracked, [600]);
   assert.ok(h.errors.some((error) => error.message.includes('provider close failed')));
-});
-
-test('failed descendant adoption keeps the old provider alive for lifecycle cleanup', async () => {
-  // Provisional replacements that close cleanly are released.
-  const released = createHarness({ adoptSucceeds: false });
-  const { live: releasedLive, session: releasedOriginal } = addLive(released);
-  released.runtime.processIds.set('provider-1', 600);
-  releasedOriginal.nextCompactResult = { newSessionId: 'provider-2', removedCount: 1 };
-  released.runtime.loadQueue.set('provider-2', [
-    new FakeFactorySession('provider-2', {}, released.calls),
-    new FakeFactorySession('provider-2', {}, released.calls),
-  ]);
-  assert.equal((await released.compaction.compact('app-1')).kind, 'close-and-resume');
-  assert.equal(releasedLive.droid, releasedOriginal);
-  assert.deepEqual(released.untracked, []);
-  assert.equal(closeCount(released.calls, 'provider-1'), 0);
-  assert.equal(closeCount(released.calls, 'provider-2'), 2);
-
-  // Provisional replacements that fail to close keep their pids owned, and the
-  // adoption error is what the caller reports.
-  const h = createHarness({ adoptSucceeds: false });
-  const { live, session: original } = addLive(h);
-  original.nextCompactResult = { newSessionId: 'provider-2', removedCount: 1 };
-  const first = new FakeFactorySession('provider-2', {}, h.calls);
-  const second = new FakeFactorySession('provider-2', {}, h.calls);
-  first.nextCloseError = new Error('replacement close failed');
-  second.nextCloseError = new Error('replacement close failed');
-  const pids = new Map([
-    [original, 600],
-    [first, 610],
-    [second, 620],
-  ]);
-  h.runtime.processIdOf = (session) => {
-    for (const [provider, pid] of pids) if (session === provider) return pid;
-    return undefined;
-  };
-  h.runtime.loadQueue.set('provider-2', [first, second]);
-  const result = await h.compaction.compact('app-1');
-  assert.equal(result.kind, 'close-and-resume');
-  if (result.kind === 'close-and-resume')
-    assert.match(result.reloadError, /Could not preserve processes/);
-  assert.equal(live.droid, original);
-  assert.deepEqual(
-    [...h.tracked],
-    [
-      [610, 'provisional'],
-      [620, 'provisional'],
-    ],
-  );
-  assert.deepEqual(h.untracked, []);
-  assert.equal(closeCount(h.calls, 'provider-1'), 0);
 });
 
 test('provider load completing after close cannot replace a reopened session', async () => {
@@ -346,37 +304,6 @@ test('provider load completing after close cannot replace a reopened session', a
   assert.equal(reopened.summary.providerSessionId, 'reopened');
   assert.equal(live.droid, original);
   assert.equal(closeCount(h.calls, 'provider-2'), 1);
-  assert.deepEqual(h.preserved, []);
-});
-
-test('provider adoption completing after close leaves cleanup to lifecycle', async () => {
-  let finishAdoption: (adopted: boolean) => void = () => {};
-  let adoptionStarted: () => void = () => {};
-  const started = new Promise<void>((resolve) => {
-    adoptionStarted = resolve;
-  });
-  const h = createHarness({
-    adopt: () => {
-      adoptionStarted();
-      return new Promise((resolve) => {
-        finishAdoption = resolve;
-      });
-    },
-  });
-  const { live, session: original } = addLive(h);
-  h.runtime.processIds.set('provider-1', 600);
-  original.nextCompactResult = { newSessionId: 'provider-2', removedCount: 1 };
-  h.runtime.loadQueue.set('provider-2', [new FakeFactorySession('provider-2', {}, h.calls)]);
-  const compacting = h.compaction.compact('app-1');
-  await started;
-  live.turn.beginClose('discard-pending');
-  finishAdoption(false);
-  await compacting;
-
-  assert.equal(live.droid, original);
-  assert.equal(closeCount(h.calls, 'provider-1'), 0);
-  assert.equal(closeCount(h.calls, 'provider-2'), 1);
-  assert.deepEqual(h.untracked, []);
   assert.deepEqual(h.preserved, []);
 });
 

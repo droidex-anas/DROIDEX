@@ -1,7 +1,8 @@
-import { useState, type ReactNode, type SyntheticEvent } from 'react';
-import { Button } from '../../src/components/ui/Button';
-import { CodeField } from './CodeField';
-import { GateScreen } from './GateLayout';
+import { useState } from 'react';
+import { ClipboardPaste } from '@droidex/icons';
+import { CODE_LENGTH, CodeField } from '../../src/components/ui/CodeField';
+import { useViewportLayout } from '../../src/hooks/useViewportLayout';
+import { GateButton, GateScreen } from './GateLayout';
 import type { ConnectionStatus } from './remoteConnection';
 
 /** Asks for a fresh authenticator code before this browser may request the laptop's approval. */
@@ -9,18 +10,17 @@ export function UnlockScreen({
   status,
   expired,
   authenticate,
-  children,
 }: {
   status: Extract<ConnectionStatus, { kind: 'code' }>;
   /** This browser was trusted before and its trust ran out. */
   expired: boolean;
   authenticate: (code: string) => Promise<void>;
-  /** Shown under the form, such as a way to forget this browser. */
-  children?: ReactNode;
 }) {
+  const { touch } = useViewportLayout();
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(status.feedback);
+  const [pasteHint, setPasteHint] = useState('');
   // A rejected code comes back as a new code status, not as a failed authenticate().
   const [attempt, setAttempt] = useState(status);
   if (attempt !== status) {
@@ -40,51 +40,70 @@ export function UnlockScreen({
       setError(reason instanceof Error ? reason.message : 'Unable to unlock. Try again.');
     });
   };
+  const change = (value: string) => {
+    setCode(value);
+    setPasteHint('');
+    if (error) setError('');
+  };
+  // Called from the tap itself: browsers read the clipboard only in a gesture.
+  const paste = () => {
+    navigator.clipboard.readText().then(
+      (text) => {
+        const digits = text.replace(/\D/g, '');
+        if (digits.length !== CODE_LENGTH) {
+          setPasteHint('There’s no 6-digit code on the clipboard.');
+          return;
+        }
+        change(digits);
+        unlock(digits);
+      },
+      () => {
+        setPasteHint('Your browser kept the clipboard private. Type the code instead.');
+      },
+    );
+  };
+
+  let line = expired
+    ? 'It’s been a while. Enter a fresh code from your authenticator app.'
+    : 'Paste or type the 6 digits from your authenticator app.';
+  if (submitting) line = 'Checking your code…';
+  if (pasteHint) line = pasteHint;
+  if (error) line = error;
 
   return (
     <GateScreen
-      title={expired ? 'Welcome back' : 'Unlock this browser'}
+      title={expired ? 'Welcome back' : 'Enter your code'}
+      // A problem takes the instruction's place and its room, so nothing moves.
       line={
-        expired
-          ? 'This browser’s trust ran out. Enter the current code from your authenticator to ask your laptop again.'
-          : 'Enter the current 6-digit code from your authenticator app.'
+        <span
+          role={error ? 'alert' : 'status'}
+          className={`remote-code-line ${error ? 'text-danger' : ''}`}
+        >
+          {line}
+        </span>
       }
     >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event: SyntheticEvent<HTMLFormElement>) => {
-          event.preventDefault();
-          if (code.length === 6) unlock(code);
-        }}
-      >
-        <CodeField
-          value={code}
-          onChange={(value) => {
-            setCode(value);
-            if (error) setError('');
+      <CodeField
+        size="lg"
+        value={code}
+        onChange={change}
+        onComplete={unlock}
+        busy={submitting}
+        invalid={error !== ''}
+      />
+      {touch && (
+        <GateButton
+          icon={ClipboardPaste}
+          disabled={submitting}
+          // Keeps the focus, and with it the keyboard, in the code.
+          onMouseDown={(event) => {
+            event.preventDefault();
           }}
-          onComplete={unlock}
-          busy={submitting}
-          invalid={error !== ''}
-        />
-        {error && (
-          <p role="alert" className="text-body text-danger">
-            {error}
-          </p>
-        )}
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          className="mt-1 w-full"
-          loading={submitting}
-          disabled={submitting || code.length !== 6}
+          onClick={paste}
         >
-          Unlock
-        </Button>
-        <p className="text-caption text-muted">Next, approve this browser on your laptop.</p>
-      </form>
-      {children}
+          Paste code
+        </GateButton>
+      )}
     </GateScreen>
   );
 }

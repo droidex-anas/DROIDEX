@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 export const EDITOR_OPTIONS = [
   { id: 'vscode', label: 'VS Code' },
   { id: 'cursor', label: 'Cursor' },
@@ -31,4 +33,19 @@ export function getDefaultEditor(): EditorId {
 export function setDefaultEditor(editor: EditorId): void {
   if (typeof localStorage === 'undefined') return;
   localStorage.setItem(DEFAULT_EDITOR_STORAGE_KEY, editor);
+  for (const listener of listeners) listener();
+}
+
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** The default editor, kept the same in every menu that shows it. */
+export function useDefaultEditor(): EditorId {
+  return useSyncExternalStore(subscribe, getDefaultEditor, getDefaultEditor);
 }

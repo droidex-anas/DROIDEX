@@ -135,8 +135,7 @@ export function LookRadios({
   // A radio group: the arrows move the choice and the focus together.
   const onKeyDown = (event: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    const onRadio = event.target instanceof HTMLElement && event.target.role === 'radio';
-    if (step === undefined || !onRadio) return;
+    if (step === undefined) return;
     event.preventDefault();
     const next = (Math.max(0, picked) + step + looks.length) % looks.length;
     onPick(looks[next]);

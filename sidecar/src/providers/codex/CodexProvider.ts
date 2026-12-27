@@ -18,7 +18,7 @@ import type {
   UsageMetersListener,
   UsageReading,
 } from '../session.js';
-import { AppServerClient, effectiveConfig, outsideServersOff } from './appServer.js';
+import { AppServerClient, effectiveConfig, outsideServersOff, skillsOff } from './appServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { botCodexHome } from './botCodexHome.js';
 import { codexHome } from './codexHarnessProcesses.js';
@@ -116,10 +116,14 @@ export class CodexProvider implements Provider {
     try {
       await initialize(client);
       const config = await effectiveConfig(client, cwd ?? tmpdir());
+      const overrides = {
+        ...outsideServersOff(config, false, cwd ?? tmpdir()).config,
+        ...skillsOff(cwd),
+      };
       const response = await client.request<{ thread: { id: string } }>('thread/fork', {
         threadId: resumeId,
         excludeTurns: true,
-        ...outsideServersOff(config),
+        ...(Object.keys(overrides).length ? { config: overrides } : {}),
         ...(forkPointId ? { lastTurnId: forkPointId } : {}),
       });
       const providerSessionId = randomUUID();
@@ -273,9 +277,6 @@ export async function codexBotSignedIn(): Promise<boolean> {
   }
 }
 
-// The gate comes first: an unsupported CLI is reported as such, not as
-// whatever its account call happens to say about a protocol this build does
-// not speak.
 function requireCodexExecutable(): string {
   const executable = resolveCodexPath();
   if (!executable) throw new Error(INSTALL_HINT);

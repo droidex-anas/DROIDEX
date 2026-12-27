@@ -7,12 +7,12 @@ import type {
   SessionConfigOption,
   SessionModeState,
   SessionNotification,
+  ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable';
-import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import type { Autonomy, ReasoningEffort, SessionInteractionMode } from '@droidex/protocol';
 import type { NormalizedEvent } from '../../normalize.js';
-import { designSystemAppGuidance } from '../../sessionGuidance.js';
 import { mcpElicitation } from '../mcpElicitation.js';
-import type { ProviderModelSettings } from '../session.js';
+import { selectValues } from './acpModels.js';
 import {
   acceptHarness,
   createHarnessClient,
@@ -24,26 +24,12 @@ import {
   type PlanRequest,
 } from './acpHarness.js';
 import { harnessPermission } from './acpHarnessPermissions.js';
-import {
-  dispatchedTool,
-  editedFile,
-  harnessToolName,
-  ownedTool,
-  type OwnedTool,
-} from './acpHarnessTools.js';
+import { callInput, harnessCall, harnessToolName, type HarnessCall } from './acpHarnessTools.js';
 import type { StartedAcpMcp } from './acpMcp.js';
 import { ACP_CANCELLED_PERMISSION } from './acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from './acpSession.js';
 
 const CATEGORIES = { model: 'model', effort: 'thought_level' } as const;
-
-function acceptedInput(harness: AcpHarness, input: AcpSessionInput): AcpSessionInput {
-  if (input.botTools || input.projectRole)
-    throw new Error(`${harness.definition.name} cannot run Bot or Project work yet.`);
-  return harness.runtime.commandMcpServers || !input.mcpServers
-    ? input
-    : { ...input, mcpServers: input.mcpServers.filter((server) => !('command' in server)) };
-}
 
 /** Puts the harness's own request to leave planning the way every other harness asks it. */
 async function leavePlan(
@@ -65,8 +51,7 @@ async function leavePlan(
 export class AcpHarnessSession extends AcpSession {
   private currentAutonomy: Autonomy;
   private modes?: SessionModeState | null | undefined;
-  private readonly ownedCalls = new Map<string, OwnedTool>();
-  private readonly skippedServers: readonly string[];
+  private readonly calls = new Map<string, HarnessCall>();
   private lostControl = false;
   /** What the harness called itself in its answer to `initialize`. */
   agentVersion?: string | undefined;
@@ -76,13 +61,8 @@ export class AcpHarnessSession extends AcpSession {
     input: AcpSessionInput,
   ) {
     const { provider, definition, runtime } = harness;
-    const designSystem = input.sessionPurpose === 'design' ? undefined : input.appDesignSystem;
-    const guidance = [
-      designSystem && designSystemAppGuidance(designSystem),
-      input.systemPromptAppend?.trim(),
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    if (input.botTools || input.projectRole)
+      throw new Error(`${definition.name} cannot run Bot or Project work yet.`);
     super(
       {
         provider,
@@ -101,11 +81,12 @@ export class AcpHarnessSession extends AcpSession {
           deduplicate: true,
         },
         mcpCheckCapabilities: true,
+        mcpUrlOnly: !runtime.commandMcpServers,
         mcpAliasOwned: true,
         deferSeedUntilAck: true,
-        ...(guidance ? { guidance } : {}),
+        guidanceAfterPrompt: true,
       },
-      acceptedInput(harness, input),
+      input,
       (handlers) =>
         createHarnessClient(
           harness,
@@ -113,17 +94,17 @@ export class AcpHarnessSession extends AcpSession {
           {
             ...handlers,
             leavePlan: (request) => leavePlan(request, handlers),
-            elicitation: (request, signal) =>
-              handlers.isClosed()
-                ? Promise.resolve({ action: 'cancel' })
-                : mcpElicitation(request, input.interactions, signal),
+            elicitation: (request, requestSignal) => {
+              const turnSignal = handlers.turnSignal();
+              if (handlers.isClosed() || !turnSignal || turnSignal.aborted)
+                return Promise.resolve({ action: 'cancel' });
+              const signal = AbortSignal.any([requestSignal, turnSignal]);
+              return mcpElicitation(request, input.interactions, signal);
+            },
           },
         ),
     );
     this.currentAutonomy = input.autonomy ?? 'low';
-    this.skippedServers = runtime.commandMcpServers
-      ? []
-      : (input.mcpServers ?? []).flatMap((server) => ('command' in server ? [server.name] : []));
     this.hooks = {
       afterInitialize: (initialized, abort) => {
         this.agentVersion = harnessVersion(initialized);
@@ -134,7 +115,6 @@ export class AcpHarnessSession extends AcpSession {
         await this.assertControls();
         return undefined;
       },
-      takeInitialBackgroundEvents: () => this.skippedServerNotice(),
       transformNotification: (notification) => this.readNotification(notification),
     };
   }
@@ -143,9 +123,12 @@ export class AcpHarnessSession extends AcpSession {
     return this.currentAutonomy;
   }
 
-  /** The effort is fixed at launch when the harness offers no option to change it. */
-  get effortNeedsRestart(): boolean {
-    return this.harness.runtime.launchEffort !== null && !this.optionFor('effort');
+  /** The effort is fixed at launch when the harness offers no option for it. */
+  effortNeedsRestart(effort: ReasoningEffort | null): boolean {
+    const { launchEffort } = this.harness.runtime;
+    const option = this.optionFor('effort');
+    if (!launchEffort || effort === null) return launchEffort !== null && !option;
+    return launchEffort.levels.includes(effort) && !selectValues(option).includes(effort);
   }
 
   setAutonomy(autonomy: Autonomy): Promise<void> {
@@ -160,10 +143,9 @@ export class AcpHarnessSession extends AcpSession {
     });
   }
 
-  override setModel(settings: ProviderModelSettings): Promise<void> {
-    return super.setModel(
-      this.effortNeedsRestart ? { ...settings, reasoningEffort: undefined } : settings,
-    );
+  // Launched with an effort, a harness may still offer an option that lacks it.
+  protected override skipsUnlistedEffort(): boolean {
+    return this.harness.runtime.launchEffort !== null;
   }
 
   override async *stream(
@@ -219,22 +201,21 @@ export class AcpHarnessSession extends AcpSession {
   protected override handlePermission(
     request: RequestPermissionRequest,
   ): Promise<RequestPermissionResponse> {
-    if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId)
+    const signal = this.promptSignal;
+    if (this.isClosed || this.lostControl || request.sessionId !== this.sessionId || !signal)
       return Promise.resolve(ACP_CANCELLED_PERMISSION);
-    const toolCall = dispatchedTool(request.toolCall, this.harness.runtime);
-    return harnessPermission(
-      { ...request, toolCall },
-      {
-        provider: this.provider,
-        appSessionId: this.input.appSessionId ?? this.providerSessionId,
-        autonomy: this.currentAutonomy,
-        interactionMode: this.interactionMode,
-        announced: this.mapper?.toolCall(toolCall.toolCallId),
-        owned: this.ownedCalls.get(toolCall.toolCallId) ?? this.ownedTool(toolCall),
-        interactions: this.input.interactions,
-        signal: this.permissionAbort.signal,
-      },
-    );
+    const call = this.callOf(request.toolCall);
+    // The feed learns what a dispatcher calls from the request, when that says it first.
+    if (call.target) this.calls.set(request.toolCall.toolCallId, call);
+    return harnessPermission(request, {
+      provider: this.provider,
+      appSessionId: this.input.appSessionId ?? this.providerSessionId,
+      autonomy: this.currentAutonomy,
+      interactionMode: this.interactionMode,
+      call,
+      interactions: this.input.interactions,
+      signal,
+    });
   }
 
   private optionFor(option: 'model' | 'effort'): SessionConfigOption | undefined {
@@ -282,12 +263,27 @@ export class AcpHarnessSession extends AcpSession {
     this.modes = { availableModes: this.modes?.availableModes ?? [], currentModeId: selected };
   }
 
-  private ownedTool(tool: RequestPermissionRequest['toolCall']): OwnedTool | undefined {
-    return ownedTool(tool, this.ownedServerAliases, this.harness.runtime.toolNameMeta);
+  private callOf(tool: ToolCallUpdate): HarnessCall {
+    const before = this.calls.get(tool.toolCallId);
+    return harnessCall(tool, before, this.harness.runtime, this.ownedServerAliases);
+  }
+
+  /** Copilot first names a chat after all the text it was sent, DROIDEX's guidance included. */
+  private titleOf(title: string): string {
+    const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+    for (const guidance of [this.sentGuidance, this.wholeGuidance]) {
+      const opening = guidance?.split('\n')[0].trim();
+      if (!guidance || !opening) continue;
+      // The user can write the same words, so only what runs on as the guidance does is cut.
+      for (let at = title.indexOf(opening); at !== -1; at = title.indexOf(opening, at + 1))
+        if (flat(guidance).startsWith(flat(title.slice(at).replace(/(?:…|\.{3})\s*$/, ''))))
+          return title.slice(0, at).trim();
+    }
+    return title.trim();
   }
 
   private readNotification(notification: SessionNotification): SessionNotification {
-    let { update } = notification;
+    const { update } = notification;
     if (update.sessionUpdate === 'current_mode_update')
       this.modes = {
         availableModes: this.modes?.availableModes ?? [],
@@ -298,27 +294,23 @@ export class AcpHarnessSession extends AcpSession {
       update.sessionUpdate === 'config_option_update'
     )
       this.stopIfControlWasLost();
+    if (update.sessionUpdate === 'session_info_update' && update.title)
+      return { ...notification, update: { ...update, title: this.titleOf(update.title) } };
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
       return notification;
-    update = dispatchedTool(update, this.harness.runtime);
-    const announced = this.mapper?.toolCall(update.toolCallId);
-    // Some harnesses announce a call before they know its kind, then say it.
-    const isRefined = !announced || (update.kind ?? announced.kind) !== announced.kind;
-    const owned = isRefined ? this.ownedTool(update) : undefined;
-    if (owned) this.ownedCalls.set(update.toolCallId, owned);
-    const name =
-      (isRefined ? harnessToolName(update, owned, this.harness.runtime.toolNameMeta) : undefined) ??
-      announced?.name;
-    const edited =
-      (update.kind ?? announced?.kind) === 'edit' && typeof announced?.rawInput !== 'string'
-        ? editedFile(update)
-        : undefined;
+    const call = this.callOf(update);
+    if (update.status === 'completed' || update.status === 'failed')
+      this.calls.delete(update.toolCallId);
+    else this.calls.set(update.toolCallId, call);
+    const name = harnessToolName(call);
     return {
       ...notification,
       update: {
         ...update,
         ...(name ? { name } : {}),
-        ...(edited ? { rawInput: edited } : {}),
+        ...(call.kind ? { kind: call.kind } : {}),
+        ...(call.title ? { title: call.title } : {}),
+        rawInput: call.change ?? callInput(call) ?? call.input,
       },
     };
   }
@@ -342,14 +334,5 @@ export class AcpHarnessSession extends AcpSession {
         ),
       );
     void this.interrupt().catch(() => this.close());
-  }
-
-  private skippedServerNotice(): NormalizedEvent[] {
-    if (!this.mapper || this.skippedServers.length === 0) return [];
-    return [
-      this.mapper.status(
-        `${this.config.label} takes MCP servers only by URL here, so these are off in this chat: ${this.skippedServers.join(', ')}.`,
-      ),
-    ];
   }
 }

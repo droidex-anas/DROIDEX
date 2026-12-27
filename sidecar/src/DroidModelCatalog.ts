@@ -205,6 +205,7 @@ function sameModelCatalog(left: readonly ModelInfo[], right: readonly ModelInfo[
         model.supportsFastMode === other.supportsFastMode &&
         model.costTier === other.costTier &&
         model.costSummary === other.costSummary &&
+        model.unavailableReason === other.unavailableReason &&
         sameReasoningEfforts(model.supportedReasoningEfforts, other.supportedReasoningEfforts)
       );
     })

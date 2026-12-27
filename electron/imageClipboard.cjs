@@ -55,7 +55,7 @@ function originalImageUrl(url) {
   }
 }
 
-async function copyImageToClipboard(url, { nativeImage, clipboard, sessionFetch }) {
+async function copyImageToClipboard(url, { nativeImage, clipboard, ClipboardItem, sessionFetch }) {
   const protocol = imageSave.saveableImageProtocol(url);
   const originalUrl = originalImageUrl(url);
   const signal = AbortSignal.timeout(30_000);
@@ -65,7 +65,8 @@ async function copyImageToClipboard(url, { nativeImage, clipboard, sessionFetch 
       : await sessionFetch(originalUrl, { signal });
   const { data, mime } = await imageSave.readImageResponse(response);
   const image = await clipboardImageFromBytes(data, nativeImage, mime);
-  clipboard.writeImage(image);
+  const png = new Blob([image.toPNG()], { type: 'image/png' });
+  await clipboard.write([new ClipboardItem({ 'image/png': png })]);
 }
 
 module.exports = { clipboardImageFromBytes, copyImageToClipboard };

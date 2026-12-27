@@ -121,6 +121,15 @@ test('Home hears once that a PR is ready, and that it merged, never while a requ
   await h.prWatch.check();
   await h.waitFor(() => h.events().length === 1);
   await h.prWatch.check();
+  const { url: pr, number, title, baseRefName: base, headRefOid: head } = h.view;
+  await h.service.openDecision(
+    {
+      id: 'd_merge',
+      commitmentId: 'c_1',
+      subject: { kind: 'merge', pr, number, title, base, head },
+    },
+    () => undefined,
+  );
   // Another commit went in just before the merge, and nobody read its checks.
   Object.assign(h.view, { state: 'MERGED', headRefOid: 'bbbb2222' });
   await h.prWatch.check();
@@ -131,9 +140,11 @@ test('Home hears once that a PR is ready, and that it merged, never while a requ
   ]);
   const { endedReason, lastHead, lastCheckStatus } = h.watch() ?? {};
   assert.deepEqual([endedReason, lastHead, lastCheckStatus], ['merged', 'bbbb2222', undefined]);
+  // Nobody can approve that merge any more.
+  assert.deepEqual(h.service.snapshot().decisions, []);
 });
 
-test('Home looks at a pull request that has not moved for hours, once per state of it', async (t) => {
+test('Home looks at a pull request that has not moved for hours, and again after a longer wait', async (t) => {
   const h = await setup(t);
   h.github.checks();
   await h.opened();
@@ -147,7 +158,7 @@ test('Home looks at a pull request that has not moved for hours, once per state 
   const toldAfter = (hours: number) => {
     const before = bot.inbox.length;
     now += hours * HOUR;
-    tellStandstills(bot, now);
+    tellStandstills(bot, now, () => false);
     noteStandstills(bot, now);
     return bot.inbox.length - before;
   };
@@ -155,7 +166,9 @@ test('Home looks at a pull request that has not moved for hours, once per state 
   assert.equal(toldAfter(2), 0);
   assert.equal(toldAfter(2), 1);
   bot.inbox = [];
-  assert.equal(toldAfter(9), 0);
+  assert.equal(toldAfter(5), 0);
+  assert.equal(toldAfter(2), 1);
+  bot.inbox = [];
   pr.lastHead = 'bbbb2222';
   assert.equal(toldAfter(0), 0);
   assert.equal(toldAfter(4), 1);
@@ -215,8 +228,8 @@ test('Home hears of a fix whose turn fails before its receipt is saved', async (
   const h = await setup(t);
   h.host.host.isWorking = () => false;
   const { deliver } = h.host.host;
-  h.host.host.deliver = (chat, ...handover) => {
-    const receipt = deliver(chat, ...handover);
+  h.host.host.deliver = async (chat, ...handover) => {
+    const receipt = await deliver(chat, ...handover);
     if (chat === WRITER_CHAT) h.runtime.chatTurnEnded(chat, '', 'The model is overloaded.');
     return receipt;
   };
@@ -301,8 +314,9 @@ test('a pull request the writer opened in its shell is found, unless its watch w
   const OTHER = 'https://github.com/o/r/pull/9';
   const run = (args: string[]) => {
     if (args[1] === 'list') {
-      const fork = { url: OTHER, isCrossRepository: true };
-      return Promise.resolve(JSON.stringify([fork, { url: h.prUrl, isCrossRepository: false }]));
+      const fork = { url: OTHER, state: 'OPEN', isCrossRepository: true };
+      const own = { url: h.prUrl, state: 'OPEN', isCrossRepository: false };
+      return Promise.resolve(JSON.stringify([fork, own]));
     }
     return args.includes('--jq') ? Promise.resolve(`${OTHER}\n`) : h.ghRun(args);
   };
@@ -319,6 +333,28 @@ test('a pull request the writer opened in its shell is found, unless its watch w
   await watches.cancelWatch({ watchId: h.watch()?.watchId ?? '' }, now);
   await watches.findPr(child);
   assert.equal(h.watch()?.state, 'cancelled');
+});
+
+test('a pull request its writer merged before it reported is found once, though not on a branch it continues', async (t) => {
+  const h = await setup(t);
+  h.view.state = 'MERGED';
+  const merged = { url: h.prUrl, state: 'MERGED', isCrossRepository: false };
+  const run = (args: string[]) =>
+    args[1] === 'list' ? Promise.resolve(JSON.stringify([merged])) : h.ghRun(args);
+  const watches = new BotWatches(h.service, h.host.host, h.prWatch, now, { run });
+  const child = activeChild(h.service.readRecord(), WRITER_CHAT);
+  assert.ok(child);
+  await watches.findPr({ ...child, continues: BRANCH });
+  assert.equal(h.watch(), undefined);
+
+  await watches.findPr(child);
+  await h.waitFor(() => h.watch()?.state === 'ended');
+  await watches.findPr(child);
+  assert.deepEqual(
+    h.service.readRecord().watches.map((watch) => watch.kind === 'pr' && watch.endedReason),
+    ['merged'],
+  );
+  assert.deepEqual(h.events(), ['PR #42 was merged.']);
 });
 
 test('a watch ends when its PR no longer belongs to the writer, and Home hears why', async (t) => {

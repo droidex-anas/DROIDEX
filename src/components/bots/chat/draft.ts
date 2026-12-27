@@ -3,12 +3,13 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ArtifactRecord } from '@droidex/protocol';
+import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
 import { readLibraryArtifact } from '../../../features/library/libraryClient';
 import { useStoreSelector } from '../../../hooks/useStore';
 import { discardAttachment, pathForFile, saveAttachment, saveImage } from '../../../lib/desktop';
 import { isDurableAttachmentPath } from '../../../lib/fileKind';
 import { blobToDataUrl, processImage } from '../../../lib/imageFiles';
-import type { ImagePasteQuality } from '../../../lib/images';
+import { isDrawableImage, type ImagePasteQuality } from '../../../lib/images';
 import { toast } from '../../../lib/toast';
 
 export interface LibraryItem {
@@ -20,10 +21,16 @@ export interface LibraryItem {
 /** What one message says and brings along. */
 export interface Said {
   text: string;
+  /** Long texts you pasted, kept out of the field. */
+  pasted: readonly ComposerDraftPastedText[];
   /** Their paths, in the order you added them. */
   files: readonly string[];
   library: readonly LibraryItem[];
 }
+
+/** Nothing in it to send. */
+export const isBlank = ({ text, pasted, files, library }: Said) =>
+  !text.trim() && pasted.length + files.length + library.length === 0;
 
 interface Draft extends Said {
   /** How many are still being saved, which sending waits for. */
@@ -35,7 +42,7 @@ interface Draft extends Said {
 /** The chat's own draft; a job's goes by the job's id. */
 export const CHAT_DRAFT = 'chat';
 
-const EMPTY: Draft = { text: '', files: [], library: [], saving: 0, started: 0 };
+const EMPTY: Draft = { text: '', pasted: [], files: [], library: [], saving: 0, started: 0 };
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 
@@ -51,14 +58,21 @@ export function editDraft(id: string, change: Partial<Draft>): void {
 }
 
 /** Puts back what didn't go, before anything you wrote since. */
-export function restoreDraft(id: string, { text, files, library }: Said): void {
+export function restoreDraft(id: string, { text, pasted, files, library }: Said): void {
   const next = readDraft(id);
   const added = new Set(next.library.map(({ artifact }) => artifact.id));
   editDraft(id, {
     text: [text, next.text].filter(Boolean).join('\n'),
+    pasted: [...pasted, ...next.pasted],
     files: [...new Set([...files, ...next.files])],
     library: [...library.filter(({ artifact }) => !added.has(artifact.id)), ...next.library],
   });
+}
+
+/** Puts a paste among your words, to change it there. */
+export function unpackPaste(id: string, { id: pasteId, text }: ComposerDraftPastedText): void {
+  removePaste(id, pasteId);
+  appendToDraft(id, text);
 }
 
 /** Starts a text for you to finish, after what you already wrote. */
@@ -77,6 +91,15 @@ function subscribe(listener: () => void): () => void {
 
 export function useDraft(id: string): Draft {
   return useSyncExternalStore(subscribe, () => readDraft(id));
+}
+
+export function addPaste(id: string, pasted: string): void {
+  const text = pasted.replace(/\r\n?/g, '\n');
+  editDraft(id, { pasted: [...readDraft(id).pasted, { id: crypto.randomUUID(), text }] });
+}
+
+export function removePaste(id: string, pasteId: string): void {
+  editDraft(id, { pasted: readDraft(id).pasted.filter((paste) => paste.id !== pasteId) });
 }
 
 export function addPaths(id: string, paths: readonly string[]): void {
@@ -108,7 +131,7 @@ export function removeFromLibrary(id: string, artifactId: string): void {
 
 /** A picture is copied, as a screenshot's own file may not last; another file stays where it is. */
 async function keep(file: File, quality: ImagePasteQuality): Promise<string> {
-  if (file.type.startsWith('image/'))
+  if (isDrawableImage(file))
     return saveImage(await processImage(await blobToDataUrl(file), quality));
   return pathForFile(file) || saveAttachment(file.name, await blobToDataUrl(file));
 }

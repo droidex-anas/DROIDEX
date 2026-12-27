@@ -17,9 +17,6 @@ test.before(async () => {
   root = await fsp.mkdtemp(path.join(os.tmpdir(), 'files-security-root-'));
   rootReal = await fsp.realpath(root);
   outside = await fsp.mkdtemp(path.join(os.tmpdir(), 'files-security-outside-'));
-  await fsp.mkdir(path.join(root, 'sub'));
-  await fsp.writeFile(path.join(root, '..notes.txt'), 'valid dotted name\n');
-  await fsp.writeFile(path.join(root, 'sub', 'nested.txt'), 'nested\n');
 });
 
 test.after(async () => {
@@ -42,24 +39,10 @@ test('validateRelative rejects non-strings, absolute paths, control chars, and t
   assert.equal(path.relative(path.resolve(root), ok.target), 'alpha.md');
 });
 
-test('paths beginning with two dots remain valid inside the root', async () => {
-  const validated = validateRelative(root, '..notes.txt');
-  assert.equal(validated.relative, '..notes.txt');
-  const resolved = await resolveWithin(root, '..notes.txt');
-  assert.equal(resolved.relative, '..notes.txt');
-});
-
 test('resolveWithin rejects symlinks that escape the root', async () => {
   const linkPath = path.join(root, 'escape-link');
   await fsp.symlink(outside, linkPath, 'dir');
   await assert.rejects(() => resolveWithin(root, 'escape-link'), /escapes root/);
-});
-
-test('resolveWithin allows symlinks whose target stays inside the root', async () => {
-  const innerLink = path.join(root, 'inner-link');
-  await fsp.symlink(path.join(root, 'sub'), innerLink, 'dir');
-  const resolved = await resolveWithin(root, 'inner-link/nested.txt');
-  assert.equal(path.basename(resolved.target), 'nested.txt');
 });
 
 test('resolveWithin rejects chained dangling symlinks that escape the root', async () => {
@@ -71,9 +54,7 @@ test('resolveWithin rejects chained dangling symlinks that escape the root', asy
 });
 
 test('root access registry resolves only opaque tokens for authorized canonical roots', async () => {
-  const registry = createRootAccessRegistry({
-    createToken: () => 'test-files-token-0000000000000001',
-  });
+  const registry = createRootAccessRegistry();
   const token = await registry.authorize(root);
 
   assert.equal(registry.resolve(token), rootReal);

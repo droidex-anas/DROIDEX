@@ -51,7 +51,7 @@ export class ChildHistoryWatch {
 
   set(owner: object, command: WatchCommand): void {
     if (!command.target) {
-      if (this.selections.get(owner)?.requestId === command.requestId) this.remove(owner);
+      if (this.selections.get(owner)?.requestId === command.requestId) this.clearOwner(owner);
       return;
     }
     const { parentAppSessionId, childSessionId, limit } = command.target;
@@ -67,12 +67,8 @@ export class ChildHistoryWatch {
     this.bindSource(selection);
   }
 
-  clearOwner(owner: object): void {
-    this.remove(owner);
-  }
-
   clearParent(parentAppSessionId: string): void {
-    for (const selection of this.selectionsOf(parentAppSessionId)) this.remove(selection.owner);
+    for (const selection of this.selectionsOf(parentAppSessionId)) this.clearOwner(selection.owner);
   }
 
   // Retirement and restarts close the runtime under an open pane, which never
@@ -83,13 +79,13 @@ export class ChildHistoryWatch {
   }
 
   close(): void {
-    for (const owner of [...this.selections.keys()]) this.remove(owner);
+    for (const owner of [...this.selections.keys()]) this.clearOwner(owner);
   }
 
   parentAttached(parentAppSessionId: string): void {
     for (const selection of this.selectionsOf(parentAppSessionId)) {
       if (!selection.source) this.bindSource(selection);
-      else if (!selection.source.isCurrent()) this.remove(selection.owner);
+      else if (!selection.source.isCurrent()) this.clearOwner(selection.owner);
     }
   }
 
@@ -101,7 +97,7 @@ export class ChildHistoryWatch {
         continue;
       }
       if (!source.isCurrent()) {
-        this.remove(selection.owner);
+        this.clearOwner(selection.owner);
         continue;
       }
       if (
@@ -136,7 +132,7 @@ export class ChildHistoryWatch {
     this.selections.set(selection.owner, selection);
   }
 
-  private remove(owner: object): void {
+  clearOwner(owner: object): void {
     clearTimeout(this.selections.get(owner)?.writeTimer);
     this.selections.delete(owner);
   }

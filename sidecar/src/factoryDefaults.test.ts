@@ -32,7 +32,6 @@ test('Factory defaults keep model ids only once a catalog validates them', () =>
         compactionTokenLimitPerModel: { 'missing-model': 150_000 },
         autonomy: 'high',
         interactionMode: 'auto',
-        workerModelId: 'missing-worker',
       },
       [],
     ),
@@ -53,9 +52,6 @@ test('Factory defaults keep model ids only once a catalog validates them', () =>
         compactionTokenLimitPerModel: { 'model-b': 150_000, missing: 90_000 },
         specModelId: 'model-b',
         specReasoningEffort: 'low',
-        workerModelId: 'model-b',
-        workerReasoningEffort: 'medium',
-        validatorModelId: 'missing-validator',
       },
       models,
     ),
@@ -67,19 +63,17 @@ test('Factory defaults keep model ids only once a catalog validates them', () =>
       compactionTokenLimitPerModel: { 'model-b': 150_000 },
       specModelId: 'model-b',
       specReasoningEffort: 'high',
-      workerModelId: 'model-b',
-      workerReasoningEffort: 'high',
-      validatorModelId: 'model-a',
-      validatorReasoningEffort: undefined,
     },
   );
+  const locked = models.map((model) =>
+    model.id === 'model-b' ? { ...model, unavailableReason: 'Organization policy' } : model,
+  );
+  assert.equal(validateFactoryDefaults({ modelId: 'model-b' }, locked).modelId, 'model-a');
   // Saved defaults remain intact while the catalog is unavailable.
   const saved = {
     modelId: 'saved-model',
     reasoningEffort: 'high',
     specModelId: 'saved-spec-model',
-    workerModelId: 'saved-worker',
-    validatorModelId: 'saved-validator',
     compactionModel: 'saved-compaction-model',
   } as const;
   assert.deepEqual(

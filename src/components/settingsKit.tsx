@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { cn } from './ui/cn';
 import { Collapse, FoldChevron } from './ui/Collapse';
+import { useFound } from './ui/found';
 import { PickedMark } from './ui/PickedMark';
 import { Popover } from './ui/Popover';
 import { ITEM_HIGHLIGHT, ITEM_ROW } from './ui/Menu';
@@ -15,29 +16,35 @@ export function SettingRow({
   icon,
   label,
   description,
-  highlighted = false,
+  switchControl = false,
   children,
 }: {
   /** What the row is about, such as an app's own icon. */
   icon?: React.ReactNode;
   label: React.ReactNode;
   description?: React.ReactNode;
-  /** The settings search found this row. */
-  highlighted?: boolean;
+  /** The control is a `Switch`: it stays beside the text on a phone. */
+  switchControl?: boolean;
   children?: React.ReactNode;
 }) {
+  const [ref, found] = useFound(label);
+  // On a phone only a switch is narrow enough to sit beside the text; every
+  // wider control drops under it, whatever the description's length.
   return (
     <div
+      ref={ref}
       className={cn(
         'flex flex-wrap items-center justify-end gap-x-4 gap-y-3 px-4 py-3.5 transition-colors',
-        highlighted && 'bg-elevated',
+        found && 'bg-elevated/70',
+        switchControl ? 'flex-nowrap' : 'phone:flex-col phone:items-stretch',
       )}
     >
       {/* The control drops under the text before it squeezes it into a thin column. */}
       <div
         className={cn(
           'flex min-w-0 flex-1 items-center gap-3',
-          description ? 'basis-48' : undefined,
+          Boolean(description) && 'basis-48',
+          !switchControl && 'phone:flex-none',
         )}
       >
         {icon}
@@ -120,11 +127,15 @@ export function PreviewCard({
   );
 }
 
+const ENABLED_OPTION = '[role="option"]:not([aria-disabled="true"])';
+
 /* ── generic in-app dropdown (replaces native <select>) ── */
 export interface DropdownOption {
   value: string;
   label: React.ReactNode;
   icon?: React.ReactNode;
+  /** Why it cannot be chosen. It stays in the list, dimmed. */
+  disabledReason?: string | undefined;
 }
 
 export function Dropdown({
@@ -159,7 +170,7 @@ export function Dropdown({
     const list = listRef.current;
     const selected =
       list?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]') ??
-      list?.querySelector<HTMLElement>('[role="option"]');
+      list?.querySelector<HTMLElement>(ENABLED_OPTION);
     if (!list || !selected) return;
     selected.focus({ preventScroll: true });
     // The popover's position pass sizes the list after this effect runs, so
@@ -177,9 +188,7 @@ export function Dropdown({
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = Array.from(
-      listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
-    );
+    const items = Array.from(listRef.current?.querySelectorAll<HTMLElement>(ENABLED_OPTION) ?? []);
     if (items.length === 0) return;
     event.preventDefault();
     const index = items.indexOf(document.activeElement as HTMLElement);
@@ -240,11 +249,18 @@ export function Dropdown({
                 type="button"
                 role="option"
                 aria-selected={active}
+                aria-disabled={o.disabledReason !== undefined}
+                title={o.disabledReason}
                 onClick={() => {
+                  if (o.disabledReason) return;
                   onChange(o.value);
                   close();
                 }}
-                className={cn(ITEM_ROW, 'text-primary', ITEM_HIGHLIGHT.pointer)}
+                className={cn(
+                  ITEM_ROW,
+                  'text-primary',
+                  !o.disabledReason && ITEM_HIGHLIGHT.pointer,
+                )}
               >
                 {o.icon}
                 <span className="min-w-0 flex-1 truncate">{o.label}</span>

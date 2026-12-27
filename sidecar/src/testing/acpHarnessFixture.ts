@@ -12,6 +12,8 @@ interface Select {
   category?: string;
   currentValue: string;
   values: string[];
+  /** What it says of a value in `_meta`. */
+  meta?: Record<string, unknown>;
 }
 
 /** How a fake CLI answers, taken from what the real one was seen or documented to send. */
@@ -24,11 +26,17 @@ export interface FakeHarness {
   signedOut?: boolean;
   resume?: boolean;
   options?: Select[];
+  /** What a permission offers, in place of the usual three and one that stops asking. */
+  approvals?: { optionId: string; kind: string; name: string }[];
   modes?: { currentModeId: string; availableModes: { id: string; name: string }[] };
   /** The method a turn asks to leave planning with, instead of a permission. */
   planRequest?: string;
   /** How a DROIDEX tool call is titled or named, from its server's alias and its tool. */
   ownTool?: (alias: string, tool: string) => Record<string, unknown>;
+  /** Whether a permission for that call repeats it whole, instead of only pointing at it. */
+  repeatsCall?: boolean;
+  /** What a 'say' turn sends of its calls, word for word. One with `asks` is a permission. */
+  says?: (alias: string) => ({ asks?: true } & Record<string, unknown>)[];
 }
 
 // The prompt's first word picks what a turn does; every message it gets is logged.
@@ -45,21 +53,28 @@ let mcpServers=[],held,next=1;
 const pending=new Map();
 const send=(value)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\\n');
 const ask=(method,params)=>new Promise((done)=>{const id=next++;pending.set(id,done);send({id,method,params})});
-const configOptions=()=>profile.options?options.map(({values,...option})=>({type:'select',name:option.id,...option,options:values.map((value)=>({value,name:value}))})):undefined;
-const OPTIONS=[{optionId:'enable-always-approve',kind:'allow_once',name:'Yes, and stop asking'},...['allow_once','allow_always','reject_once'].map((kind)=>({optionId:kind,kind,name:kind}))];
+const configOptions=()=>profile.options?options.map(({values,meta,...option})=>({type:'select',name:option.id,...option,options:values.map((value)=>({value,name:value,_meta:meta?.[value]}))})):undefined;
+const OPTIONS=profile.approvals??[{optionId:'enable-always-approve',kind:'allow_once',name:'Yes, and stop asking'},...['allow_once','allow_always','reject_once'].map((kind)=>({optionId:kind,kind,name:kind}))];
+const allowed=({optionId})=>OPTIONS.some((option)=>option.optionId===optionId&&option.kind==='allow_once');
 async function turn(id,{sessionId,prompt}){
- const text=prompt.map((block)=>block.text??'').join('\\n');
+ const text=prompt.filter((block)=>!block.annotations).map((block)=>block.text??'').join('\\n');
  const word=text.trim().split(/\\s+/).at(-1);
  const update=(update)=>send({method:'session/update',params:{sessionId,update}});
  const permission=async(toolCall,options=OPTIONS)=>(await ask('session/request_permission',{sessionId,toolCall,options})).outcome;
  update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'working'}});
+ if(word==='title')update({sessionUpdate:'session_info_update',title:prompt.map((block)=>block.text).join(' ')});
  if(word==='hold'){held={id,sessionId};return}
  if(word==='unpin'){held={id,sessionId};options.find((option)=>option.id==='allow_all').currentValue='on';update({sessionUpdate:'config_option_update',configOptions:configOptions()});return}
  const call=word+'-'+id;
  if(word==='run'){
   update({sessionUpdate:'tool_call',toolCallId:call,title:'Print a word',kind:'execute',status:'pending',rawInput:{command:'echo hi',description:'Print a word'}});
   const outcome=await permission({toolCallId:call,title:'Print a word',kind:'execute',status:'pending',rawInput:{command:'echo hi'}});
-  update({sessionUpdate:'tool_call_update',toolCallId:call,status:outcome.optionId==='allow_once'?'completed':'failed',rawOutput:outcome.optionId==='allow_once'?'hi':{message:'The user rejected this tool call.',code:'rejected'}});
+  update({sessionUpdate:'tool_call_update',toolCallId:call,status:allowed(outcome)?'completed':'failed',rawOutput:allowed(outcome)?'hi':{message:'The user rejected this tool call.',code:'rejected'}});
+ }
+ if(word==='say')for(const {asks,...said} of says(mcpServers[0]?.name)){
+  const message={toolCallId:call,...said};
+  if(asks)await permission(message);
+  else update({sessionUpdate:message.title?'tool_call':'tool_call_update',...message});
  }
  if(word==='refine'){
   const _meta={'acme/tool':{name:'run_shell'}};
@@ -71,13 +86,14 @@ async function turn(id,{sessionId,prompt}){
   const patch=word==='edit'?'*** Begin Patch\\n*** Add File: a.txt\\n+kiwi\\n*** End Patch\\n':'*** Begin Patch\\n*** Delete File: a.txt\\n*** End Patch\\n';
   update({sessionUpdate:'tool_call',toolCallId:call,title:'apply_patch',kind:'edit',status:'pending',rawInput:patch});
   const outcome=await permission({toolCallId:call,title:'Change file',kind:'edit',status:'pending',rawInput:{fileName:'/work/a.txt',diff:word==='edit'?'+++ b/work/a.txt':'deleted file mode 100644'}});
-  update({sessionUpdate:'tool_call_update',toolCallId:call,status:outcome.optionId==='allow_once'?'completed':'failed',content:[{type:'diff',path:'/work/a.txt',oldText:'',newText:'kiwi\\n'}]});
+  update({sessionUpdate:'tool_call_update',toolCallId:call,status:allowed(outcome)?'completed':'failed',content:[{type:'diff',path:'/work/a.txt',oldText:'',newText:'kiwi\\n'}]});
  }
  if(word==='replace')for(const status of ['pending','completed'])update({sessionUpdate:status==='pending'?'tool_call':'tool_call_update',toolCallId:call,title:'Edit a.txt',kind:'edit',status,rawInput:{target:'a.txt'},...(status==='completed'?{content:[{type:'diff',path:'/work/a.txt',oldText:'one',newText:'two'}]}:{})});
  if(word==='own'){
   const own={toolCallId:call,kind:'other',status:'pending',rawInput:{title:'Next'}};
-  update({sessionUpdate:'tool_call',...own,...ownTool(mcpServers[0].name,'session_start')});
-  await permission({...own,title:'session_start'});
+  const announced={...own,...ownTool(mcpServers[0].name,'session_start')};
+  update({sessionUpdate:'tool_call',...announced});
+  await permission(profile.repeatsCall?announced:{...own,title:'session_start'});
   update({sessionUpdate:'tool_call_update',toolCallId:call,status:'completed',rawOutput:'started'});
  }
  if(word==='leave-plan'&&profile.planRequest)await ask(profile.planRequest,{sessionId,toolCallId:call,planContent:'1. Do it'});
@@ -124,7 +140,7 @@ after(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, fo
 export async function fakeHarness(
   t: TestContext,
   definition: HarnessDefinition,
-  { ownTool, ...profile }: FakeHarness,
+  { ownTool, says = () => [], ...profile }: FakeHarness,
 ) {
   const cwd = await mkdtemp(join(tmpdir(), 'acp-harness-'));
   folders.push(cwd);
@@ -132,7 +148,7 @@ export async function fakeHarness(
   const name = ownTool ?? ((alias: string, tool: string) => ({ title: `${alias}-${tool}` }));
   await writeFile(
     executable,
-    `#!/usr/bin/env node\nconst profile=${JSON.stringify({ version: '9.0.0', ...profile })};const ownTool=${name.toString()};${SOURCE}`,
+    `#!/usr/bin/env node\nconst profile=${JSON.stringify({ version: '9.0.0', ...profile })};const ownTool=${name.toString()};const says=${says.toString()};${SOURCE}`,
     { mode: 0o755 },
   );
   const { pathEnv } = definition.cli;

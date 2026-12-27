@@ -120,7 +120,7 @@ export function assertBotMayRun({
   autonomy,
   target,
 }: Pick<AutomationInput, 'autonomy' | 'target'>): void {
-  if (autonomy === 'high' || target?.kind === 'existing-session')
+  if (autonomy === 'high' || autonomy === 'bypass' || target?.kind === 'existing-session')
     throw new Error(
       'Only the user can set, change or start an automation that runs at High or writes into an existing chat, in Automations.',
     );
@@ -159,7 +159,13 @@ export function isReasoningEffort(value: unknown): value is AutomationReasoningE
 }
 
 export function isAutonomy(value: unknown): value is AutomationAutonomy {
-  return value === 'off' || value === 'low' || value === 'medium' || value === 'high';
+  return (
+    value === 'off' ||
+    value === 'low' ||
+    value === 'medium' ||
+    value === 'high' ||
+    value === 'bypass'
+  );
 }
 
 export function trimmedOrNull(value: string | null | undefined): string | null {

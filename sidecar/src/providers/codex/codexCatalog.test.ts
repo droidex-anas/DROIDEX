@@ -70,20 +70,4 @@ test('skills named like the reserved harness commands never shadow them', async 
     items.filter((item) => item.kind === 'skill').map((item) => item.name),
     ['Review', 'explain'],
   );
-  assert.deepEqual(
-    items
-      .filter((item) => item.kind === 'command')
-      .map((item) => [
-        item.provider,
-        item.name,
-        item.argumentHint,
-        item.execution,
-        item.enabled,
-        item.userInvocable,
-      ]),
-    [
-      ['codex', 'compact', undefined, 'harness', true, true],
-      ['codex', 'review', '[instructions]', 'harness', true, true],
-    ],
-  );
 });

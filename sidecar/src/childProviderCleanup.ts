@@ -9,7 +9,6 @@ const RETRY_MS = 5_000;
 interface PendingClose {
   parent: ParentChildSessions;
   session: FactorySession;
-  pid: number | undefined;
   releaseProcesses?: (() => void) | undefined;
   ready: Promise<void>;
   closing?: Promise<boolean>;
@@ -17,7 +16,7 @@ interface PendingClose {
 }
 
 // Retired runtimes no longer accept child work, but still own their provider
-// until descendants are adopted and the provider has actually closed.
+// until it has actually closed.
 export class ChildProviderCleanup {
   private readonly pending = new Map<FactorySession, PendingClose>();
   private stopped = false;
@@ -28,7 +27,7 @@ export class ChildProviderCleanup {
   });
 
   constructor(
-    private readonly d: Pick<ChildSessionsDependencies, 'runtime' | 'agentProcesses' | 'now'>,
+    private readonly d: Pick<ChildSessionsDependencies, 'now'>,
     private readonly onCapacityAvailable: (parentAppSessionId: string) => void,
   ) {}
 
@@ -47,13 +46,7 @@ export class ChildProviderCleanup {
   ): Promise<void> {
     let entry = this.pending.get(session);
     if (!entry) {
-      entry = {
-        parent,
-        session,
-        pid: this.d.runtime.processIdOf(session),
-        releaseProcesses,
-        ready,
-      };
+      entry = { parent, session, releaseProcesses, ready };
       this.pending.set(session, entry);
     }
     await this.attempt(entry);
@@ -89,24 +82,7 @@ export class ChildProviderCleanup {
 
   private async closeProvider(entry: PendingClose): Promise<boolean> {
     try {
-      if (
-        entry.pid !== undefined &&
-        !entry.parent.closing &&
-        this.d.runtime.isProcessAlive(entry.session)
-      ) {
-        const adopted = await this.d.agentProcesses.adoptDescendantsAsRoots(
-          entry.parent.parentAppSessionId,
-          entry.pid,
-          () => !entry.parent.closing && !entry.parent.lease.turn.closeMode,
-        );
-        // Parent closure follows its kill pass; an exited provider cannot adopt.
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Parent closure can begin during the adoption await.
-        if (!adopted && !entry.parent.closing && this.d.runtime.isProcessAlive(entry.session))
-          throw new Error('Could not preserve child processes before retiring their provider.');
-      }
       await entry.session.close();
-      if (entry.pid !== undefined)
-        this.d.agentProcesses.untrack(entry.pid, entry.parent.parentAppSessionId);
       entry.releaseProcesses?.();
       this.pending.delete(entry.session);
       return true;

@@ -147,15 +147,16 @@ export class AcpHarnessProvider implements ProbedProvider {
           ...(initialEffort ? { reasoningEffort: initialEffort } : {}),
         })
         .catch(() => undefined);
-    const catalog = configModelCatalog(model, efforts);
-    const { launchEffort } = this.runtime;
-    if (!launchEffort || !session.effortNeedsRestart) return catalog;
+    const { launchEffort, modelAccessMeta } = this.runtime;
+    const catalog = configModelCatalog(model, efforts, modelAccessMeta);
+    if (!launchEffort || !session.effortNeedsRestart(null)) return catalog;
     return {
       ...catalog,
-      models: catalog.models.map((row) => ({
-        ...row,
-        supportedReasoningEfforts: [...launchEffort.levels],
-      })),
+      models: catalog.models.map((row) =>
+        row.supportedReasoningEfforts?.length
+          ? row
+          : { ...row, supportedReasoningEfforts: [...launchEffort.levels] },
+      ),
     };
   }
 

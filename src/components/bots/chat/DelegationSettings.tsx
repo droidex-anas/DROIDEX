@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { BOT_HARNESSES, type BotSnapshot } from '@droidex/protocol';
+import { bot } from '../../../features/bot/bot';
 import { PROVIDER_MARKS } from '../../../features/providers/providerIdentity';
 import { ModelIcon } from '../../ModelIcon';
 import { Switch } from '../../Switch';
@@ -82,10 +83,21 @@ export function ShareControl({ quotaShare }: { quotaShare: number }) {
   // Follows your hand, and is saved once you let go.
   const [dragged, setDragged] = useState<number | null>(null);
   const share = dragged ?? quotaShare;
+  const letGoAt = useRef<number | null>(null);
   const settle = async () => {
     if (dragged === null) return;
-    if (dragged !== quotaShare) await attempt(saveDelegation({ quotaShare: dragged }));
-    setDragged(null);
+    const saving = letGoAt.current !== null;
+    letGoAt.current = dragged;
+    // A second save over the same revision would be refused, so the one under way takes it on.
+    if (saving) return;
+    let saved: number;
+    do {
+      saved = letGoAt.current;
+      if (saved !== bot.getState().snapshot?.delegation.quotaShare)
+        await attempt(saveDelegation({ quotaShare: saved }));
+    } while (saved !== letGoAt.current);
+    letGoAt.current = null;
+    setDragged((current) => (current === saved ? null : current));
   };
   return (
     <>

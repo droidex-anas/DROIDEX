@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Markdown } from '../../../components/Markdown';
 import type { PrCommentBlock } from '../lib/prCommentBody';
 import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
+import './pullRequest.css';
 
 // Review bots hide their machine-readable prompts behind a disclosure on
 // GitHub; the workspace keeps that contract instead of inlining the payload.

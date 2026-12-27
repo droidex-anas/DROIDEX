@@ -20,7 +20,7 @@ import {
   type Extension,
   type Range,
 } from '@codemirror/state';
-import { insertNewline } from '@codemirror/commands';
+import { insertNewline, selectAll } from '@codemirror/commands';
 import {
   Decoration,
   type DecorationSet,
@@ -80,7 +80,6 @@ export interface MarkdownEditorProps {
   maxHeightPx?: number;
   maxChars?: number;
   extraExtensions?: Extension[];
-  className?: string;
   editorClassName?: string;
   /** Invoked on Mod-Enter. */
   onCommit?: (value: string) => void;
@@ -91,48 +90,30 @@ export interface MarkdownEditorProps {
 }
 
 interface ActiveMarks {
-  heading1: boolean;
-  heading2: boolean;
-  heading3: boolean;
   bulletList: boolean;
   numberedList: boolean;
   taskList: boolean;
-  quote: boolean;
 }
 
 const EMPTY_MARKS: ActiveMarks = {
-  heading1: false,
-  heading2: false,
-  heading3: false,
   bulletList: false,
   numberedList: false,
   taskList: false,
-  quote: false,
 };
 
 function detectActiveMarks(state: EditorState): ActiveMarks {
   const line = state.doc.lineAt(state.selection.main.head).text;
   const isTask = /^- \[[ xX]\] /.test(line);
   return {
-    heading1: line.startsWith('# '),
-    heading2: line.startsWith('## '),
-    heading3: line.startsWith('### '),
     taskList: isTask,
     bulletList: line.startsWith('- ') && !isTask,
     numberedList: /^\d+\. /.test(line),
-    quote: line.startsWith('> '),
   };
 }
 
 function sameMarks(a: ActiveMarks, b: ActiveMarks): boolean {
   return (
-    a.heading1 === b.heading1 &&
-    a.heading2 === b.heading2 &&
-    a.heading3 === b.heading3 &&
-    a.bulletList === b.bulletList &&
-    a.numberedList === b.numberedList &&
-    a.taskList === b.taskList &&
-    a.quote === b.quote
+    a.bulletList === b.bulletList && a.numberedList === b.numberedList && a.taskList === b.taskList
   );
 }
 
@@ -307,6 +288,26 @@ function dispatchFormat(view: EditorView, action: DraftFormatAction): boolean {
   return true;
 }
 
+// Text that is only read still takes the focus, or its keys and Select All go
+// to the whole window.
+function accessOf(readOnly: boolean, disabled: boolean): Extension {
+  if (!readOnly && !disabled) return [];
+  return [
+    EditorState.readOnly.of(true),
+    EditorView.editable.of(false),
+    // The Markdown keys, such as Enter in a list, do not look at readOnly.
+    EditorState.transactionFilter.of((tr) =>
+      tr.docChanged && !tr.annotation(newerCopy) ? [] : tr,
+    ),
+    disabled
+      ? []
+      : [
+          EditorView.contentAttributes.of({ tabindex: '0', 'aria-readonly': 'true' }),
+          keymap.of([{ key: 'Mod-a', run: selectAll }]),
+        ],
+  ];
+}
+
 interface ToolbarItem {
   action: DraftFormatAction;
   icon: IconComponent;
@@ -352,7 +353,6 @@ export function MarkdownEditor({
   maxHeightPx,
   maxChars,
   extraExtensions,
-  className,
   editorClassName,
   onCommit,
   onSave,
@@ -438,10 +438,7 @@ export function MarkdownEditor({
           EditorView.lineWrapping,
           placeholderComp.current.of(cmPlaceholder(placeholder)),
           labelComp.current.of(EditorView.contentAttributes.of({ 'aria-label': label })),
-          readOnlyComp.current.of([
-            EditorState.readOnly.of(effectiveReadOnly),
-            EditorView.editable.of(!effectiveReadOnly),
-          ]),
+          readOnlyComp.current.of(accessOf(readOnly, disabled)),
           EditorView.contentAttributes.of({ 'aria-multiline': 'true', spellcheck: 'true' }),
           keymap.of([
             {
@@ -535,12 +532,9 @@ export function MarkdownEditor({
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: readOnlyComp.current.reconfigure([
-        EditorState.readOnly.of(effectiveReadOnly),
-        EditorView.editable.of(!effectiveReadOnly),
-      ]),
+      effects: readOnlyComp.current.reconfigure(accessOf(readOnly, disabled)),
     });
-  }, [effectiveReadOnly]);
+  }, [readOnly, disabled]);
 
   useEffect(() => {
     viewRef.current?.dispatch({
@@ -558,12 +552,11 @@ export function MarkdownEditor({
 
   const shellClass =
     variant === 'bare' || variant === 'editorial'
-      ? cn('relative flex flex-col', className)
+      ? 'relative flex flex-col'
       : cn(
           'relative flex flex-col overflow-clip rounded-lg bg-field transition-colors duration-150 ease-out',
           disabled && 'cursor-not-allowed opacity-50',
           focused && 'bg-active/60',
-          className,
         );
 
   return (

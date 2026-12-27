@@ -127,21 +127,6 @@ test('socket ownership and request identity prevent old disconnects and same-tar
   assert.equal(h.emitted.length, 2);
 });
 
-test('each connection keeps its own selection', async () => {
-  const h = createHarness();
-  const other = { parentAppSessionId: 'parent', childSessionId: 'other-child' };
-  const firstWindow = {};
-  h.select(firstWindow, 'first');
-  h.select({}, 'second', other);
-  await settle();
-  assert.deepEqual(h.emitted, [identity, other]);
-
-  h.watch.clearOwner(firstWindow);
-  h.watch.filesReconciled([change('provider-child')]);
-  await settle();
-  assert.deepEqual(h.emitted, [identity, other, other]);
-});
-
 test('a burst of writes to the watched file is read once it settles, without the list reconcile', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = createHarness();

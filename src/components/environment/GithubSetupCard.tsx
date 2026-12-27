@@ -15,7 +15,7 @@ import { useGithubAuthCodeCopy } from '../../hooks/useGithubAuthCodeCopy';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 
-export interface GithubSetupCardProps {
+interface GithubSetupCardProps {
   availability: GithubAvailability | null;
   action: GithubSetupAction;
   error: string | null;

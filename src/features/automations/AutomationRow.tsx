@@ -108,7 +108,9 @@ export function AutomationRow({
                   : 'Choose reasoning'}
               </span>
               <span aria-hidden>·</span>
-              <span>{AUTONOMY_LABELS[automation.autonomy]}</span>
+              <span className={automation.autonomy === 'bypass' ? 'text-danger' : undefined}>
+                {AUTONOMY_LABELS[automation.autonomy]}
+              </span>
             </>
           )}
         </div>

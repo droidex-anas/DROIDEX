@@ -39,8 +39,7 @@ npm run docs:check
 npm run typecheck
 npm run sidecar:typecheck
 npm run electron:check
-npm run test
-npm --prefix sidecar run test
+npm run test:all
 npm run quality:file-size
 npm run quality:tech-debt
 npm run quality:boundaries
@@ -234,7 +233,32 @@ The permanent website download links are:
 
 Those URLs do not change between versions.
 
-## 4. Manual recovery path
+## 4. The phone app
+
+The phone runs the desktop's own interface in a browser, so there is no second
+app to build. `.github/workflows/deploy-remote.yml` ships it:
+
+| What | When it deploys | By hand |
+| --- | --- | --- |
+| Browser client | A release was published, from the same commit | `npm run remote:deploy` |
+| Relay | A change to code the relay runs reached `main` | `npm run relay:deploy` |
+
+The client goes with releases rather than every merge because it must speak the
+bridge version of the laptops it connects to. To send an interface fix to phones
+between releases, run the workflow by hand (**Actions → Deploy Remote**, target
+`client`); that is safe as long as `BRIDGE_PROTOCOL_VERSION` has not changed since
+the last release.
+
+Set it up once: create the GitHub environment `remote-production`, limited to
+`main`, with the secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (the
+`droidex-remote` project) and `CLOUDFLARE_API_TOKEN`. Until then the workflow
+fails at its first step and names what is missing. After adding them, run it once
+by hand with target `both`.
+
+`tests/integration/phone.spec.ts` opens the main screens at phone sizes on every
+pull request, so a desktop change that breaks the phone fails CI.
+
+## 5. Manual recovery path
 
 Use this only if the tag workflow cannot run and the release owner has approved
 a manual publication. Build and pass the unsigned preflight first, then create
@@ -314,18 +338,22 @@ for asset in \
 done
 ```
 
-## 5. Prove the update works
+## 6. Prove the update works
 
 Release work is not complete until the public files work end to end:
 
 1. Install the previous public version on a clean test account.
 2. Use **DROIDEX → Check for Updates…**.
 3. Confirm Sparkle finds the new architecture-matched version.
-4. Approve the download, then choose **Install and Relaunch**. When the
-   previous version has a delta, the download should be far smaller than the
-   ZIP.
+4. Follow the percentage above the profile in the sidebar (choose **Download**
+   first if it is offered), then choose **Restart to update**. DROIDEX should
+   close and reopen by itself.
+   The installed version runs the update, so 1.8.1 and earlier still show
+   Sparkle's own window instead.
+   When the previous version has a delta, the download should be far smaller
+   than the ZIP.
 5. Confirm the installed app reports the new version.
-6. Confirm the Sidebar update icon is absent when the installed version is
+6. Confirm the sidebar update line is absent when the installed version is
    current.
 7. Launch a session and submit a private test feedback report. Record its
    `RPT-…` ID without copying private report contents into GitHub.
@@ -338,7 +366,7 @@ publish a higher patch version.
 When the project joins the Apple Developer Program, update the one canonical
 `.github/workflows/release-macos.yml` publisher to use `DROIDEX_RELEASE_BUILD=1`,
 Developer ID credentials, notarization, and electron-updater metadata. Before
-tagging, run `npm run release:preflight`; then create and push the annotated
+tagging, run `APPLE_TEAM_ID=<team> npm run release:preflight`; then create and push the annotated
 `v<package-version>` tag from merged `main`. That future path publishes
 `latest-mac.yml` and blockmaps instead of Sparkle appcasts. Do not run both
 distribution paths for one release.

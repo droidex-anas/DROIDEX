@@ -24,8 +24,7 @@ export const PROVIDER_MARKS = mapHarnesses<keyof typeof MARK_PATHS>(
 );
 
 // A provider whose sessions can plan before they act, so the composer offers
-// the Spec toggle for a chat on it. Mission Control and compaction remain
-// Droid's own subsystems.
+// the Spec toggle for a chat on it.
 export function supportsSpecMode(provider: ProviderKind): boolean {
   return HARNESSES[provider].autonomy.specMode;
 }
@@ -115,7 +114,8 @@ export function providerDefaultModel(
   return catalog.find((model) => model.isDefault && !model.isCustom);
 }
 
-// A model that is not in this provider's catalog is not a selection here — a
+// A model that is not in this provider's catalog, or that the account cannot run,
+// is not a selection here — a
 // stale pick, or one belonging to another provider — so it reads as "no
 // selection" and the provider's own default is used instead. The stored
 // preference is left alone; only what is sent is narrowed. An empty catalog is
@@ -135,7 +135,8 @@ export function providerModelSelection(
   // means the id is not theirs.
   if (catalog.length === 0)
     return !status || (provider === 'droid' && status.readiness === 'ready') ? modelId : undefined;
-  return catalogModel(catalog, modelId)?.id;
+  const model = catalogModel(catalog, modelId);
+  return model?.unavailableReason ? undefined : model?.id;
 }
 
 /** The id the harness's own CLI picks a conversation back up by. */

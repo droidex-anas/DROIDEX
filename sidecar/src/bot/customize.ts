@@ -37,8 +37,6 @@ import {
 
 /** How long a login's usage may hold up Customize. One that takes longer shows what was last known. */
 const QUOTA_READ_MS = 4_000;
-/** How long an Alt login may take to list its models before a save is refused, within the app's wait for an answer. */
-const ALT_READ_MS = 10_000;
 
 interface Account {
   login: BotLogin;
@@ -354,10 +352,7 @@ async function requireOffered(
 }
 
 async function readAlt(host: Pick<BotHomeHost, 'readAltLogin'>, droidProfile: DroidProfile) {
-  const { models, message } = (await within(host.readAltLogin(droidProfile), ALT_READ_MS)) ?? {
-    models: [],
-    message: 'Droid is still starting on it. Try again in a moment.',
-  };
+  const { models, message } = await host.readAltLogin(droidProfile);
   const label = labelForLogin({ provider: 'droid', droidProfile }, true);
   return { models, unread: message && `${label} is unavailable: ${message}` };
 }

@@ -4,7 +4,7 @@ A harness is an id in `PROVIDER_KINDS` and one entry in `HARNESSES`, both in
 [`packages/protocol/src/harnesses.ts`](../packages/protocol/src/harnesses.ts).
 The pickers, Settings, onboarding, Bot, Library, Projects, the CLI installer and
 the sidecar all read it. A CLI that speaks ACP over stdio needs that entry, an
-icon and a test. Nothing else changes.
+icon, its skills and MCP servers, and a test. Nothing else changes.
 
 ## Steps
 
@@ -24,12 +24,16 @@ icon and a test. Nothing else changes.
 4. **Add the icon.** `mark` is a key of `MARK_PATHS` in
    [`ModelIcon.tsx`](../src/components/ModelIcon.tsx). A mark that is not there
    is a type error.
-5. **Add a test** in `sidecar/src/providers/<id>/`. `fakeHarness` in
+5. **Say where it keeps skills and MCP servers.** Add a line to
+   [`skillHarnesses.ts`](../sidecar/src/providers/skillHarnesses.ts) and
+   [`mcpHarnesses.ts`](../sidecar/src/providers/mcpHarnesses.ts), which the Skills
+   and MCP servers pages read. The compiler asks for both.
+6. **Add a test** in `sidecar/src/providers/<id>/`. `fakeHarness` in
    [`acpHarnessFixture.ts`](../sidecar/src/testing/acpHarnessFixture.ts) starts a
    CLI that answers what you recorded in step 1. Test only what is particular to
    this harness. The shared behaviour is tested once, in
    `AcpHarnessProvider.test.ts`.
-6. **Try the real CLI**: signed out, send, stream, stop, approve, deny, edit a
+7. **Try the real CLI**: signed out, send, stream, stop, approve, deny, edit a
    file, resume after a restart, and one of DROIDEX's own tools.
 
 ## The ACP runtime
@@ -49,6 +53,7 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 | `commandMcpServers` | It runs MCP servers given as commands. |
 | `clearedEnv` | A variable in the user's environment turns the CLI's approvals off. |
 | `toolNameMeta` | A tool's real name is only in `_meta`. |
+| `modelAccessMeta` | It lists models the account cannot run, and says so in `_meta`. |
 | `mcpDispatcher` | The model calls MCP tools through one tool of the CLI's. |
 | `planRequest` | The CLI asks to leave planning with a request of its own. |
 | `hiddenCommands` | A slash command changes approvals or mode. |

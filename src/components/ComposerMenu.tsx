@@ -38,6 +38,11 @@ function basename(p: string): string {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
+function dirname(p: string): string {
+  const i = p.lastIndexOf('/');
+  return i > 0 ? p.slice(0, i) : '';
+}
+
 // A plugin's skills sit under its name and mark, so the rows themselves can keep
 // the skill glyph and still read as the plugin's.
 function GroupHeading({ text, plugin }: { text: string; plugin: SkillInfo | null }) {
@@ -123,7 +128,8 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     return (
       <>
         <FileText className={ICON} />
-        <Menu.Text description={staged ? `Attached · ${item.path}` : item.path}>
+        {/* The folder, not the path again: a root file's name would show twice. */}
+        <Menu.Text description={staged ? `Attached · ${item.path}` : dirname(item.path)}>
           <Name>{basename(item.path)}</Name>
         </Menu.Text>
       </>
@@ -327,18 +333,31 @@ export default function ComposerMenu({
           : next,
       );
     };
+    let frame = 0;
+    const scheduleMeasure = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
     measure();
     // Typing a multiline draft or resizing a split tile moves or grows the
     // editor while the menu stays open; follow both and any ancestor scroll.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(anchor);
     if (inner) observer?.observe(inner);
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
+    // A phone keyboard resizes only the visual viewport on iOS, and the
+    // composer moves up above it without changing size.
+    window.addEventListener('resize', scheduleMeasure);
+    window.addEventListener('scroll', scheduleMeasure, true);
+    window.visualViewport?.addEventListener('resize', scheduleMeasure);
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
+      window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('scroll', scheduleMeasure, true);
+      window.visualViewport?.removeEventListener('resize', scheduleMeasure);
     };
   }, [open, anchorRef, entries.length]);
 

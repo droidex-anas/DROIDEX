@@ -172,7 +172,12 @@ test('skips above 80% over five hours or at 90% weekly even when preferred, citi
     },
   );
   assert.deepEqual(result.options, []);
-  const reset = new Date(early).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const reset = new Date(early).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
   assert.deepEqual(result.skipped, [
     { harness: 'codex', reason: `Codex (81% used, resets ${reset})` },
     { harness: 'claude', reason: 'Claude Code (90% used)' },

@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 
 import {
   attachSessionTurnOutline,
-  hydrateHistoricalSession,
   loadSessionHistory,
   loadOpenTranscriptWindow,
   loadSessionTranscriptWindow,
@@ -12,7 +11,6 @@ import {
 import type {
   QuestionAnswer,
   ChildSessionSummary,
-  ProgressEntry,
   ProviderKind,
   ServerEvent,
   SessionRole,
@@ -31,6 +29,7 @@ import { answeredByOf } from './bot/answeredBy.js';
 import { DEFAULT_HISTORY_WINDOW, type TranscriptWindow } from './historyTranscriptWindow.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
+import { uniqueStrings } from './values.js';
 
 interface TimelineHistory {
   recordEvent(event: TranscriptEvent): void;
@@ -41,7 +40,6 @@ type TimelineError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface SessionTimelineLoaders {
   list: typeof loadSessionHistory;
-  hydrateMission: typeof hydrateHistoricalSession;
   resolveChain: typeof resolveSessionChain;
   transcriptWindow: typeof loadSessionTranscriptWindow;
   attachTurnOutline?: typeof attachSessionTurnOutline;
@@ -74,15 +72,11 @@ export interface SessionTimelineDependencies {
   // Streaming deltas buffered longer than this are flushed as one event.
   // 0 disables coalescing (every delta records and emits immediately).
   streamingCoalesceMs?: number;
-  // Serialized payload budget for one coalesced run. Crossing it flushes early
-  // and starts another run; content is never truncated or dropped.
-  streamingCoalesceMaxBytes?: number;
 }
 
 interface SessionHistoryPage {
   appSessionId: string;
   childSessionId?: string;
-  progress: ProgressEntry[];
   transcripts: TranscriptEvent[];
   childSessions?: ChildSessionSummary[];
   mode: 'replace' | 'prepend' | 'refresh' | 'slice';
@@ -96,16 +90,14 @@ interface SessionHistoryPage {
 // this ceiling also permits one bounded recent-tail repair after local release.
 const MAX_HISTORY_PAGE_EVENTS = 1_600;
 
-// Preserve the existing enumerable `cursor: undefined` loader boundary while
-// keeping the extracted module clean under exactOptionalPropertyTypes. Limits
-// tune only local disk/bridge page size; they never change provider traffic.
+// Limits tune only local disk/bridge page size; they never change provider traffic.
 function historyWindowOptions(
   cursor: string | undefined,
   limit: number | undefined,
   role?: SessionRole,
 ): { cursor?: string; limit?: number; role?: SessionRole } {
   const options: { cursor?: string; limit?: number; role?: SessionRole } = {};
-  Object.defineProperty(options, 'cursor', { enumerable: true, value: cursor });
+  if (cursor !== undefined) options.cursor = cursor;
   if (limit !== undefined && Number.isFinite(limit)) {
     options.limit = Math.min(MAX_HISTORY_PAGE_EVENTS, Math.max(1, Math.floor(limit)));
   }
@@ -132,15 +124,11 @@ function recordWindow(
 }
 
 const DEFAULT_STREAMING_COALESCE_MS = 40;
-const DEFAULT_STREAMING_COALESCE_MAX_BYTES = 64 * 1024;
-
-function dedupeProviderSessionIds(providerSessionIds: readonly string[]): string[] {
-  return [...new Set(providerSessionIds.filter(Boolean))];
-}
+// Serialized payload budget for one coalesced run. Crossing it flushes early
+// and starts another run; content is never truncated or dropped.
+const STREAMING_COALESCE_MAX_BYTES = 64 * 1024;
 
 export class StreamingTranscriptPersistenceError extends Error {
-  readonly isReported = true;
-
   constructor(
     readonly appSessionId: string,
     readonly sourceSessionId: string,
@@ -154,7 +142,7 @@ export class StreamingTranscriptPersistenceError extends Error {
 export function isReportedStreamingTranscriptError(
   error: unknown,
 ): error is StreamingTranscriptPersistenceError {
-  return error instanceof StreamingTranscriptPersistenceError && error.isReported;
+  return error instanceof StreamingTranscriptPersistenceError;
 }
 
 function streamingSourceKey(appSessionId: string, sourceSessionId: string): string {
@@ -193,7 +181,6 @@ export class SessionTimeline {
   constructor(private readonly dependencies: SessionTimelineDependencies) {
     this.loaders = dependencies.loaders ?? {
       list: loadSessionHistory,
-      hydrateMission: hydrateHistoricalSession,
       resolveChain: resolveSessionChain,
       transcriptWindow: loadSessionTranscriptWindow,
       attachTurnOutline: attachSessionTurnOutline,
@@ -202,7 +189,7 @@ export class SessionTimeline {
     };
     this.streaming = new StreamingDeltaCoalescer({
       windowMs: dependencies.streamingCoalesceMs ?? DEFAULT_STREAMING_COALESCE_MS,
-      maxBytes: dependencies.streamingCoalesceMaxBytes ?? DEFAULT_STREAMING_COALESCE_MAX_BYTES,
+      maxBytes: STREAMING_COALESCE_MAX_BYTES,
       deliver: (event) => {
         this.deliverStreamingRun(event);
       },
@@ -269,25 +256,15 @@ export class SessionTimeline {
         this.record(transcripts);
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts,
           mode: 'slice',
           turnRange: slice.turnRange,
         });
         return;
       }
-      const history: {
-        progress: ProgressEntry[];
-        transcripts: TranscriptEvent[];
-        olderCursor?: string;
-        turnOutline?: TranscriptTurnOutline[];
-        pullRequestUpdates?: TimedPullRequestUpdate[];
-      } =
-        summary?.sessionPurpose === 'mission-control'
-          ? await this.loaders.hydrateMission(appSessionId, historyWindowOptions(cursor, limit))
-          : await this.loadStandard(appSessionId, providerSessionId, cursor, limit, {
-              includePullRequestUpdates: !cursor && summary?.provider === 'droid',
-            });
+      const history = await this.loadStandard(appSessionId, providerSessionId, cursor, limit, {
+        includePullRequestUpdates: !cursor && summary?.provider === 'droid',
+      });
       // Parser events already carry this session's identity; only a loader
       // row stamped otherwise (never the transcript chain) needs the copy.
       const transcripts = history.transcripts.map((event) =>
@@ -297,7 +274,6 @@ export class SessionTimeline {
       if (cursor) {
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts,
           mode: 'prepend',
           ...(history.olderCursor ? { olderCursor: history.olderCursor } : {}),
@@ -306,7 +282,6 @@ export class SessionTimeline {
       }
       this.emitHistory({
         appSessionId,
-        progress: history.progress,
         transcripts,
         childSessions: this.dependencies.getChildSessions(appSessionId),
         mode: 'replace',
@@ -329,7 +304,6 @@ export class SessionTimeline {
       if (cursor) {
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts: [],
           mode: 'prepend',
         });
@@ -338,7 +312,6 @@ export class SessionTimeline {
       if (this.dependencies.registry.getLive(appSessionId)) {
         this.emitHistory({
           appSessionId,
-          progress: [],
           transcripts: [],
           childSessions: this.dependencies.getChildSessions(appSessionId),
           mode: 'replace',
@@ -376,7 +349,7 @@ export class SessionTimeline {
     currentProviderSessionId: string,
   ): string[] {
     const discovered = this.loaders.resolveChain(childSessionId, currentProviderSessionId);
-    return dedupeProviderSessionIds([
+    return uniqueStrings([
       ...childProviderSessionIds.slice(0, -1),
       ...discovered.filter((id) => id !== currentProviderSessionId),
       currentProviderSessionId,
@@ -440,20 +413,17 @@ export class SessionTimeline {
         role,
       }));
       let fingerprintedWindow: { key: string; fingerprint: string } | undefined;
-      if (!cursor) {
+      if (!cursor && mode === 'refresh') {
         const fingerprint = createHash('sha256')
           .update(JSON.stringify({ transcripts, olderCursor: window.olderCursor }))
           .digest('hex');
         const key = `${appSessionId}\u0000${childSessionId}`;
-        if (mode === 'refresh') {
-          if (this.childWindowFingerprints.get(key) === fingerprint) return;
-          fingerprintedWindow = { key, fingerprint };
-        }
+        if (this.childWindowFingerprints.get(key) === fingerprint) return;
+        fingerprintedWindow = { key, fingerprint };
       }
       this.emitHistory({
         appSessionId,
         childSessionId,
-        progress: [],
         transcripts,
         mode: mode ?? (cursor ? 'prepend' : 'replace'),
         ...(window.olderCursor ? { olderCursor: window.olderCursor } : {}),
@@ -841,8 +811,7 @@ export class SessionTimeline {
     role: SessionRole = 'primary',
     summaryId?: string,
   ): void {
-    const now = this.dependencies.now ?? Date.now;
-    const ts = now();
+    const ts = this.clock();
     this.append({
       id: summaryId
         ? `compaction-${sourceSessionId}-${summaryId}`
@@ -864,7 +833,6 @@ export class SessionTimeline {
     limit?: number,
     { includePullRequestUpdates }: { includePullRequestUpdates?: boolean } = {},
   ): Promise<{
-    progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
     olderCursor?: string;
     turnOutline?: TranscriptTurnOutline[];
@@ -888,7 +856,6 @@ export class SessionTimeline {
         );
         return {
           ...news,
-          progress: [],
           transcripts: outlined.events,
           ...(outlined.olderCursor ? { olderCursor: outlined.olderCursor } : {}),
           ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
@@ -899,7 +866,6 @@ export class SessionTimeline {
     }
     return {
       ...news,
-      progress: [],
       transcripts: window.events,
       ...(window.olderCursor ? { olderCursor: window.olderCursor } : {}),
     };
@@ -925,7 +891,6 @@ export class SessionTimeline {
       type: 'session.history',
       appSessionId: page.appSessionId,
       ...(page.childSessionId ? { childSessionId: page.childSessionId } : {}),
-      progress: page.progress,
       transcripts: page.transcripts,
       ...(page.childSessions ? { childSessions: page.childSessions } : {}),
       mode: page.mode,

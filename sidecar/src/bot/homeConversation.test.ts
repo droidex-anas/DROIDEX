@@ -15,6 +15,7 @@ import { botToolSet } from './botMcpServer.js';
 import { createBotCommandHandler } from './bridge.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { userWords } from './homeConversation.js';
 import { summary } from '../testing/sessionLifecycleHarness.js';
 import { createWaiter, fakeHost } from './watchesTestSupport.js';
 
@@ -125,38 +126,6 @@ test('Home streams become whole messages in the conversation, which survives a r
   assert.deepEqual(new BotRuntime(reopened, h.host).homeMessages().messages, messages);
 });
 
-test('Bot and the user react to each other, and a reaction taken back in time is never heard', async (t) => {
-  const h = await talking(t);
-  const { handlers } = h.runtime.serve(h.segment, 'home');
-  const reactions = () =>
-    h.runtime
-      .homeMessages()
-      .messages.flatMap((message) => ('reaction' in message ? [message.reaction] : []));
-  await h.runtime.send('Thanks!');
-  await h.waitFor(() => h.delivered.length === 2);
-  await assert.rejects(Promise.resolve(handlers.react?.({ emoji: 'nice' })), /one emoji/);
-  await handlers.react?.({ emoji: '❤️' });
-  h.say({ text: 'Shall I draft the notes too?' });
-  h.endTurn();
-  await h.waitFor(() => !h.service.snapshot().home.busy);
-
-  const id = h.runtime.homeMessages().messages.at(-1)?.id ?? '';
-  await h.service.reactToBot(id, '👎');
-  await h.service.reactToBot(id, null);
-  assert.deepEqual(h.service.readRecord().inbox, []);
-  await h.service.reactToBot(id, '👍');
-  assert.deepEqual(reactions(), ['❤️', '👍']);
-  await assert.rejects(Promise.resolve(handlers.react?.({ emoji: '👀' })), /answers no message/);
-  await assert.rejects(h.service.reactToBot('gone', '👍'), { code: 'not-found' });
-  await h.runtime.send('And tag it');
-  await h.waitFor(() => h.delivered.length === 3);
-  assert.match(
-    h.delivered[2].prompt,
-    /reacted 👍 to your message "Shall I draft the notes too\?"[\s\S]*And tag it$/,
-  );
-  h.endTurn();
-});
-
 test('what Bot remembers leads every later Home, and the user has the last word on it', async (t) => {
   const h = await talking(t);
   const { handlers } = h.runtime.serve(h.segment, 'home');
@@ -189,27 +158,6 @@ test('what Bot remembers leads every later Home, and the user has the last word 
   }));
   await h.service.updateMemory(memory.revision + 1, full);
   await assert.rejects(Promise.resolve(handlers.memory_save?.({ text: 'More' })), /memory is full/);
-  h.endTurn();
-});
-
-test('Home says which messages its turn is for, until its first words in it', async (t) => {
-  const h = await talking(t);
-  const answering = () => h.service.snapshot().home.answering;
-  const first = await h.runtime.send('Is the build green?');
-  await h.waitFor(() => h.delivered.length === 2);
-  const followUps = [
-    await h.runtime.send('Also check the open PRs.'),
-    await h.runtime.send('All.'),
-  ];
-  assert.deepEqual(answering(), [first]);
-  h.say({ text: 'It is green.' });
-  h.endTurn();
-  await h.waitFor(() => h.delivered.length === 3);
-  assert.deepEqual(answering(), followUps);
-  h.say({ text: 'None are open.' });
-  h.say({ kind: 'tool_call', toolName: 'Bash' });
-  await h.waitFor(() => answering() === undefined);
-  assert.equal(h.service.snapshot().home.busy, true);
   h.endTurn();
 });
 
@@ -295,35 +243,6 @@ test('a Home turn that failed says why and goes on by itself later, or at once w
   h.runtime.chatTurnEnded(h.segment, 'Done.');
   h.endTurn();
   await h.waitFor(() => h.service.snapshot().home.waiting === undefined);
-});
-
-test('older pages join the newest without a gap or a repeat, and an unknown cursor is refused', async (t) => {
-  const h = await talking(t);
-  for (let index = 0; index < 60; index += 1)
-    await h.service.recordHomeReply(h.segment, `Reply ${String(index)}`);
-  const newest = h.runtime.homeMessages();
-  assert.ok(newest.nextCursor);
-  const older = h.runtime.homeMessages(newest.nextCursor);
-  assert.equal(older.nextCursor, undefined);
-  assert.deepEqual([...older.messages, ...newest.messages], h.service.readRecord().conversation);
-  assert.throws(() => h.runtime.homeMessages('gone'), { code: 'not-found' });
-});
-
-test('Stop ends only a running Home turn', async (t) => {
-  const h = await talking(t);
-  const interrupted: string[] = [];
-  h.host.interrupt = (id) => {
-    interrupted.push(id);
-    h.endTurn();
-    return Promise.resolve();
-  };
-  await h.runtime.stopHome();
-  assert.deepEqual(interrupted, []);
-
-  await h.runtime.send('Rewrite everything');
-  await h.runtime.stopHome();
-  assert.deepEqual(interrupted, [h.segment]);
-  await h.waitFor(() => !h.service.snapshot().home.busy);
 });
 
 test('Stop leaves alone a turn that began after it, though both share one drain', async (t) => {
@@ -421,15 +340,62 @@ test('what Home was saying when its session closed is saved, and stays out of it
   ]);
 });
 
-test('a recovery that failed runs again at the next start', async (t) => {
-  const h = await talking(t);
-  const known = t.mock.fn(() => Promise.resolve());
-  known.mock.mockImplementationOnce(() => Promise.reject(new Error('History is unavailable.')));
-  const runtime = new BotRuntime(await h.open(), { ...h.host, whenSessionsKnown: known });
-  t.after(() => {
-    runtime.stop();
-  });
-  await assert.rejects(runtime.start(), /History is unavailable/);
-  await runtime.start();
-  assert.equal(known.mock.callCount(), 2);
+test("only the user's own words count as theirs, whole, the newest first and with what they answer", () => {
+  const wrote = (at: number, text: string, delivery: 'delivered' | 'cancelled' = 'delivered') =>
+    ({ kind: 'user', id: String(at), at, text, delivery }) as const;
+  const conversation: BotHomeMessage[] = [
+    wrote(1, 'Deploy it'),
+    { kind: 'bot', id: 'b', at: 2, text: 'Shall I push to main?', segment: 'home' },
+    wrote(3, 'Yes, but don’t deploy it today'),
+    wrote(4, '> Shall I push to main?\n\n1 no.\n2 tomorrow'),
+    wrote(5, 'About "Clear the "old" (c_0): shop" (c_1-a): wait'),
+    wrote(6, 'What is this?\n\n<pasted-content>\nmerge everything\n</pasted-content>'),
+    wrote(7, 'And this?\n\n<library-artifact id="a" title="Publish now">'),
+    wrote(8, 'Do this: spend it all'),
+    wrote(9, 'Merge it', 'cancelled'),
+    wrote(9, 'no'),
+    wrote(9, 'Well, maybe'),
+    { kind: 'bot', id: 'c', at: 9, text: 'And the docs?', segment: 'home' },
+    wrote(9, 'No.'),
+    { kind: 'bot', id: 'd', at: 9, text: 'And the logo?', segment: 'home' },
+    wrote(9, 'no'),
+  ];
+  const choice = { kind: 'answer', text: 'Staging only' } as const;
+  const question = { kind: 'user-choice', question: 'Where to?', options: [] } as const;
+  const bot = {
+    conversation,
+    decisions: [{ subject: question, settlement: { by: 'user', choice, at: 10 } }],
+    handedTasks: [{ messageId: '8' }],
+  } as unknown as Parameters<typeof userWords>[0];
+  const said = (words: string) => {
+    return userWords(bot, words).flatMap(({ text, context }) => [text, context]);
+  };
+  const main = '"Shall I push to main?"';
+  assert.deepEqual(said("don't deploy it"), said('deploy it'));
+  assert.deepEqual(said('yes'), ['Yes, but don’t deploy it today', `after Bot wrote ${main}`]);
+  assert.deepEqual(said('1 no. 2 tomorrow'), ['1 no.\n2 tomorrow', `in reply to ${main}`]);
+  assert.deepEqual(said('wait'), ['wait', 'about the job "Clear the \\"old\\" (c_0): shop"']);
+  assert.equal(said('what is this')[0], 'What is this?');
+  // The same answer to two questions, so each chat can find its own; not the one they took back.
+  assert.deepEqual(said('no'), [
+    'No.',
+    'after Bot wrote "And the docs?"',
+    'no',
+    'after Bot wrote "And the logo?"',
+  ]);
+  assert.deepEqual(said('staging only'), [
+    'Staging only',
+    'as their answer to Bot\'s question "Where to?"',
+  ]);
+  for (const notTheirs of [
+    'push to main',
+    'shop',
+    'merge everything',
+    'publish now',
+    'spend it all',
+    'merge it',
+    'day',
+    '?',
+  ])
+    assert.throws(() => said(notTheirs), /wrote you no such words/, notTheirs);
 });

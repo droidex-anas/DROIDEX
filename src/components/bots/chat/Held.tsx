@@ -36,9 +36,9 @@ export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage
   const reached = shareReached(snapshot);
   const news = home.waiting?.what === 'updates' && home.waiting;
   // Its last turn failed: the chat ends with why, and it tries again by itself.
-  const failed = useBot(({ homeMessages }) => {
+  const failure = useBot(({ homeMessages }) => {
     const last = homeMessages.at(-1);
-    return news && last?.kind === 'notice' && last.text === news.reason;
+    return news && last?.kind === 'notice' && last.text === news.reason ? last : null;
   });
   let notice: ReactNode = null;
   if (holdsPage)
@@ -62,7 +62,11 @@ export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage
     );
   else if (paused)
     notice = (
-      <Notice key="paused" title={`${name} is paused`} detail="It still answers you.">
+      <Notice
+        key="paused"
+        title={`${name} is paused`}
+        detail={home.waiting?.what === 'all' ? 'Its own work is on hold.' : 'It still answers you.'}
+      >
         <Button
           variant="raised"
           shape="round"
@@ -89,7 +93,16 @@ export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage
       </Notice>
     );
   } else if (isAlone(snapshot)) notice = <NobodyToThinkWith key="alone" name={name} />;
-  else if (news && failed)
+  // Asking again would only meet the same limit.
+  else if (news && failure?.limit)
+    notice = (
+      <Notice
+        key="limit"
+        title={`${name} is out of usage for now`}
+        detail={`It goes on ${resetsWhen(news.until, Date.now())}.`}
+      />
+    );
+  else if (news && failure)
     notice = (
       <Notice
         key="failed"
@@ -198,8 +211,8 @@ function Notice({
   icon?: ReactNode;
   title: string;
   detail: string;
-  /** The way on. */
-  children: ReactNode;
+  /** The way on, unless it goes on by itself. */
+  children?: ReactNode;
 }) {
   return (
     <motion.div

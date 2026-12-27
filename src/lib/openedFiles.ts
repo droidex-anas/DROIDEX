@@ -46,7 +46,7 @@ export function onOpenFiles(open: OpenFiles): () => void {
   };
 }
 
-/** Opens a file or pictures to look at, beside the chat where there is one. */
+/** Opens pictures over the page, or a file beside the chat where there is one. */
 export function openFiles(files: FilesToOpen): void {
   host?.({ ...files, opening: nextOpening() });
 }

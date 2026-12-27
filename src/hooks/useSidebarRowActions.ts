@@ -29,7 +29,7 @@ function copyChatAsMarkdown(appSessionId: string, title: string): void {
 // Nullable on purpose: the menu's target session can vanish between the click
 // and render (archive from another surface); a cleanup effect in the component
 // closes the menu a frame later.
-export function rowMenuTarget(
+function rowMenuTarget(
   sessions: Record<string, SessionSummary>,
   rowMenu: { appSessionId: string } | null,
   metadata: ChatMetadataMap,

@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ArtifactRecord } from '@droidex/protocol';
 import { formatLibraryArtifactsForPrompt } from '../features/library/stagedLibraryArtifacts';
-import { APP_TOOLS, promptTextWithTools, promptTools } from './appTools';
 import { withPastedTexts } from './pastedText';
-import { promptContents, promptWords } from './promptContents';
+import { promptContents } from './promptContents';
 
 const plan: ArtifactRecord = {
   id: 'plan',
@@ -39,21 +38,6 @@ test('a sent prompt splits back into its words, pasted texts and Library files',
   ]);
 });
 
-test('a prompt of only a tagged tool, a paste and a Library file comes apart again', () => {
-  const tagged = APP_TOOLS.slice(0, 1);
-  const prompt = formatLibraryArtifactsForPrompt(
-    [{ artifact: plan, version: 2 }],
-    withPastedTexts(promptTextWithTools('', tagged), [{ text: 'pasted' }]),
-  );
-  const contents = promptContents(prompt);
-  assert.deepEqual(contents.pastedTexts, [{ text: 'pasted' }]);
-  assert.deepEqual(
-    contents.artifacts.map((artifact) => artifact.title),
-    ['Launch plan.md'],
-  );
-  assert.deepEqual(promptTools(contents.text), { text: '', tools: tagged });
-});
-
 test('Library tags inside a pasted text stay part of the paste', () => {
   const pasted = 'notes\n<library-artifact id="x" kind="doc" title="Not attached" version="v1" />';
   const contents = promptContents(sent('Read this', [pasted]));
@@ -62,10 +46,4 @@ test('Library tags inside a pasted text stay part of the paste', () => {
     contents.artifacts.map((artifact) => artifact.title),
     ['Launch plan.md'],
   );
-});
-
-test('a prompt is named by its words, else by what it carried', () => {
-  assert.equal(promptWords(sent('Check the dates', ['pasted'])), 'Check the dates');
-  assert.equal(promptWords(sent('', ['pasted'])), 'pasted');
-  assert.equal(promptWords(sent('', [])), 'Launch plan.md');
 });

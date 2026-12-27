@@ -1,9 +1,10 @@
 import { useEffect, useState, type DOMAttributes } from 'react';
-import type { SuggestedTask } from '@droidex/protocol';
+import type { BotSuggestedTask, SuggestedTask } from '@droidex/protocol';
+import { startFocusedPoll } from '../../hooks/useDocumentVisible';
 import { useStoreSelector } from '../../hooks/useStore';
-import { showSuggestedTasks } from '../../lib/commands';
+import { showBotTasks, showSuggestedTasks } from '../../lib/commands';
 
-const NONE: readonly SuggestedTask[] = [];
+const NONE: readonly never[] = [];
 
 /**
  * The work left open in the folder a new chat starts in, and what the element
@@ -22,6 +23,35 @@ export function useSuggestedTasks(cwd: string | null): {
   }, [cwd, isOn, forgottenAt]);
   const [shown, still] = useStill(tasks ?? NONE, `${String(forgottenAt)}:${cwd ?? ''}`);
   return { tasks: shown, still };
+}
+
+const LOOK_AGAIN_MS = 5 * 60 * 1_000;
+
+/** Has DROIDEX look for what Bot could take on, now and while Bot's chat is in view. */
+export function useLookForBotTasks(): void {
+  // Announced anew after a reconnect and when the tasks are forgotten, which both take asking again.
+  const settings = useStoreSelector((state) => state.suggestionSettings);
+  useEffect(() => {
+    if (!settings?.tasks) return;
+    showBotTasks();
+    return startFocusedPoll(LOOK_AGAIN_MS, 1, showBotTasks);
+  }, [settings]);
+}
+
+/** What it found, best first. `isOn` is absent until the sidecar says. */
+export function useBotTasks(): {
+  isOn: boolean | undefined;
+  tasks: readonly BotSuggestedTask[];
+  still: DOMAttributes<HTMLElement>;
+} {
+  const settings = useStoreSelector((state) => state.suggestionSettings);
+  const tasks = useStoreSelector((state) => state.botTasks);
+  const isOn = settings?.tasks;
+  const [shown, still] = useStill(
+    isOn ? tasks : NONE,
+    `${String(isOn)}:${String(settings?.tasksForgottenAt)}`,
+  );
+  return { isOn, tasks: shown, still };
 }
 
 /**

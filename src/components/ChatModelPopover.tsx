@@ -3,11 +3,10 @@ import useModelPicker from './useModelPicker';
 
 /**
  * The composer's model picker for one chat: the harness while the chat is new,
- * then that harness's models. Effort has its own chip beside the model chip;
- * Mission Control and exact-child editors keep ModelSelectorPopover.
+ * then that harness's models. Effort has its own chip beside the model chip.
  */
 export default function ChatModelPopover({ appSessionId }: { appSessionId: string | null }) {
-  const picker = useModelPicker({ appSessionId, singleAgent: true });
+  const picker = useModelPicker({ appSessionId });
   return (
     <ModelPicker
       provider={picker.provider}

@@ -6,7 +6,7 @@
 // repeats the whole message, so re-emitting it would double every sentence. The
 // completed item backfills one case, a message that streamed nothing at all.
 import type { NormalizedEvent } from '../../normalize.js';
-import type { TranscriptEvent } from '@droidex/protocol';
+import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 import type { ChildSessionSignal } from '../childSessionSignal.js';
 import type { ProviderModelSettings } from '../session.js';
 import { reasoningValue } from '../../modelCatalog.js';
@@ -39,12 +39,8 @@ export interface CodexTurn {
   error?: Error;
 }
 
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 export function turnOf(params: unknown, rateLimits: CodexRateLimits): CodexTurn | undefined {
-  if (!isObject(params) || !isObject(params.turn)) return undefined;
+  if (!isRecord(params) || !isRecord(params.turn)) return undefined;
   const { id, status } = params.turn;
   if (typeof id !== 'string') return undefined;
   const error = turnError(params.turn.error, rateLimits);
@@ -59,7 +55,7 @@ export function errorOf(
   params: unknown,
   rateLimits: CodexRateLimits,
 ): { error: Error; willRetry: boolean } | undefined {
-  if (!isObject(params)) return undefined;
+  if (!isRecord(params)) return undefined;
   const error = turnError(params.error, rateLimits);
   return error ? { error, willRetry: params.willRetry === true } : undefined;
 }
@@ -74,7 +70,7 @@ export interface McpServerStatus {
 }
 
 export function mcpServerStatus(params: unknown): McpServerStatus | undefined {
-  if (!isObject(params)) return undefined;
+  if (!isRecord(params)) return undefined;
   // The whole name: it is the key that reports a server once.
   const name = typeof params.name === 'string' ? params.name.trim() : '';
   const status = MCP_STARTUP_STATES.find((state) => state === params.status);
@@ -84,7 +80,7 @@ export function mcpServerStatus(params: unknown): McpServerStatus | undefined {
 // Only the account's usage limit fails a turn on quota. `rateLimitExceeded` is
 // a throughput limit that Codex often retries by itself.
 function turnError(value: unknown, rateLimits: CodexRateLimits): Error | undefined {
-  if (!isObject(value) || typeof value.message !== 'string') return undefined;
+  if (!isRecord(value) || typeof value.message !== 'string') return undefined;
   return value.codexErrorInfo === 'usageLimitExceeded'
     ? rateLimits.usageLimitError(value.message)
     : new Error(value.message);
@@ -128,7 +124,7 @@ function patchOf(params: Record<string, unknown>): PatchParams | undefined {
 
 function tokenUsageOf(params: Record<string, unknown>): ThreadTokenUsage | undefined {
   const usage = params.tokenUsage;
-  if (!isObject(usage) || !isObject(usage.total) || !isObject(usage.last)) return undefined;
+  if (!isRecord(usage) || !isRecord(usage.total) || !isRecord(usage.last)) return undefined;
   return usage as unknown as ThreadTokenUsage;
 }
 
@@ -192,7 +188,7 @@ export class CodexEventMapper {
   // this build does not recognize: a notification is not worth throwing out of
   // the transport's synchronous stdout listener.
   map(method: string, params: unknown, activeTurnId?: string): NormalizedEvent[] {
-    if (!isObject(params)) return [];
+    if (!isRecord(params)) return [];
     // The turn an item belongs to is where a fork of its answer cuts.
     const forkPointId = typeof params.turnId === 'string' ? params.turnId : undefined;
     switch (method) {
@@ -229,7 +225,7 @@ export class CodexEventMapper {
   }
 
   childThreadStarted(params: unknown, parentThreadId: string | undefined): NormalizedEvent[] {
-    if (!parentThreadId || !isObject(params) || !isObject(params.thread)) return [];
+    if (!parentThreadId || !isRecord(params) || !isRecord(params.thread)) return [];
     const {
       id,
       parentThreadId: parent,
@@ -353,7 +349,7 @@ export class CodexEventMapper {
   // plan call every harness shares, answered at once because nothing runs.
   private planUpdate(plan: unknown[]): NormalizedEvent[] {
     const todos = plan.flatMap((step) =>
-      isObject(step) ? [{ content: step.step, status: step.status }] : [],
+      isRecord(step) ? [{ content: step.step, status: step.status }] : [],
     );
     const toolUseId = nextId();
     return [
@@ -414,7 +410,7 @@ export class CodexEventMapper {
     if (item.type === 'userMessage') {
       const text = item.content
         .flatMap((value) => {
-          if (!isObject(value) || value.type !== 'text' || typeof value.text !== 'string')
+          if (!isRecord(value) || value.type !== 'text' || typeof value.text !== 'string')
             return [];
           return [value.text];
         })

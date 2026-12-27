@@ -67,25 +67,18 @@ export function forkOffer(
   return forkPointId ? { forkPointId } : undefined;
 }
 
+// The live set is at most one key; reuse the previous reference when its
+// content is unchanged so chunk memoization can compare it by identity.
 function reuseLiveKeys(
   previous: FinalResponseKeyState | null,
   identity: string,
   next: ReadonlySet<string>,
 ): ReadonlySet<string> {
-  return previous?.identity === identity ? stableLiveKeys(previous.liveKeys, next) : next;
-}
-
-// The live set is at most one key; reuse the previous reference when its
-// content is unchanged so chunk memoization can compare it by identity.
-function stableLiveKeys(
-  previous: ReadonlySet<string>,
-  next: ReadonlySet<string>,
-): ReadonlySet<string> {
-  if (previous.size !== next.size) return next;
+  if (previous?.identity !== identity || previous.liveKeys.size !== next.size) return next;
   for (const key of next) {
-    if (!previous.has(key)) return next;
+    if (!previous.liveKeys.has(key)) return next;
   }
-  return previous;
+  return previous.liveKeys;
 }
 
 function finalResponseKeysInRange(items: FeedItem[], start: number): ReadonlySet<string> {

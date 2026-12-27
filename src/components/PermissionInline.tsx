@@ -33,7 +33,6 @@ const KIND_PROMPT: Record<PermissionKind, string> = {
   apply_patch: 'wants to change files',
   mcp: 'wants to use a tool',
   spec: 'wants to finish planning',
-  mission_plan: 'proposed a mission plan',
   other: 'asks for your permission',
 };
 
@@ -83,8 +82,10 @@ function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
 /** What Always allow covers. Codex holds it to the request, for the chat, and on the
     shared ACP runtime DROIDEX does so itself; the other harnesses keep rules of
     their own, so nothing narrower is promised. */
-function alwaysMeans({ app, kind }: PermissionRequest, provider: ProviderKind): string {
+function alwaysMeans({ app, connector, kind }: PermissionRequest, provider: ProviderKind): string {
   if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
+  // DROIDEX keeps this one itself, whatever the harness.
+  if (connector) return 'Stop asking about this tool in this chat.';
   if (harnessDefinition(provider).runtime.kind === 'acp')
     return 'Stop asking about this exact request in this chat.';
   if (provider !== 'codex')
@@ -170,8 +171,8 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
       provider: sessions[appSessionId]?.provider,
     };
   }, shallowEqual);
-  // Spec/mission plans use the dedicated approval bar (<PlanApprovalInline />).
-  const plan = request?.kind === 'spec' || request?.kind === 'mission_plan';
+  // Spec plans use the dedicated approval bar (<PlanApprovalInline />).
+  const plan = request?.kind === 'spec';
 
   return (
     <AnimatePresence mode="wait">
@@ -194,7 +195,7 @@ function PermissionCard({
   waiting: number;
 }) {
   const dispatch = useStoreDispatch();
-  const { access, app, appSessionId, kind, requestId } = request;
+  const { access, app, appSessionId, connector, kind, requestId } = request;
   const agent = PROVIDER_LABELS[provider];
   const detail = cleanDetail(request);
   const title = readableTitle(request.title);
@@ -226,7 +227,7 @@ function PermissionCard({
     );
   return (
     <Approval
-      asks={`${agent} ${KIND_PROMPT[kind]}`}
+      asks={`${agent} ${connector ? `wants to make a change in ${connector}` : KIND_PROMPT[kind]}`}
       why={
         (title || file) && (
           <>

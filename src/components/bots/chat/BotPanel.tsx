@@ -28,6 +28,7 @@ import { BrowserPage } from './BrowserPage';
 import { CustomizeTab } from './CustomizeTab';
 import { FilesTab } from './FilesTab';
 import { JobPage } from './JobPage';
+import { SuggestionPage } from './SuggestionPage';
 import { useBotEscape } from './useBotEscape';
 
 const TABS = [
@@ -42,6 +43,7 @@ const PANEL_ID = 'bot-panel-body';
 const PAGE_TITLE: Record<PanelPage['kind'], string | undefined> = {
   about: undefined,
   job: 'Job',
+  suggestion: 'Suggested',
   agent: 'Agent',
   browser: 'Browser',
 };
@@ -129,6 +131,8 @@ function Page({ page, snapshot }: { page: PanelPage; snapshot: BotSnapshot }) {
       return <About snapshot={snapshot} />;
     case 'job':
       return <JobPage id={page.id} snapshot={snapshot} />;
+    case 'suggestion':
+      return <SuggestionPage workspace={page.workspace} taskKey={page.key} />;
     case 'agent':
       return <AgentPage id={page.id} chat={page.chat} snapshot={snapshot} />;
     case 'browser':

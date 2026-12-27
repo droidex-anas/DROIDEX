@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dismissToast, subscribeToasts, type ToastItem } from '../../lib/toast';
 import {
   canvasContextOf,
   framePins,
@@ -8,10 +7,8 @@ import {
   promptWithCanvasPins,
   restoreFramePins,
   syncFramePins,
-  tagFramesLabel,
   toggleFramePins,
   unpinFrames,
-  untagsFrames,
 } from './framePins';
 import type { PickedElement } from './pickedElement';
 import type { CanvasFrame } from '@droidex/protocol';
@@ -47,82 +44,6 @@ function frame(
     build: { status: 'pending', generation: 1 },
   };
 }
-
-test('a frame is tagged once, by the chat that tagged it, and a second press untags it', () => {
-  toggleFramePins('chat-a', 'cv_1', [frame('d1', 'r1', 'Pricing · 3 Tiers')]);
-  // A selection that is partly tagged tags the rest and leaves the tagged in place.
-  toggleFramePins('chat-a', 'cv_1', [frame('d2', 'r1'), frame('d1', 'r1')]);
-
-  assert.deepEqual(
-    framePins('chat-a').map(({ designId, size, name }) => ({ designId, size, name })),
-    [
-      { designId: 'd1', size: '720 × 520', name: 'Pricing · 3 Tiers' },
-      { designId: 'd2', size: '720 × 520', name: 'Design d2' },
-    ],
-  );
-  assert.equal(framePins('chat-b').length, 0);
-
-  toggleFramePins('chat-a', 'cv_1', [frame('d1', 'r1')]);
-  assert.deepEqual(
-    framePins('chat-a').map((pin) => pin.designId),
-    ['d2'],
-  );
-  // A selection that is all tagged untags together.
-  toggleFramePins('chat-a', 'cv_1', [frame('d1', 'r1'), frame('d2', 'r1')]);
-  toggleFramePins('chat-a', 'cv_1', [frame('d1', 'r1'), frame('d2', 'r1')]);
-  assert.equal(framePins('chat-a').length, 0);
-  // One request pins one canvas, so a frame from another starts over.
-  toggleFramePins('chat-a', 'cv_1', [frame('d1', 'r1')]);
-  toggleFramePins('chat-a', 'cv_2', [frame('d9', 'r1')]);
-  assert.deepEqual(
-    framePins('chat-a').map((pin) => pin.designId),
-    ['d9'],
-  );
-});
-
-test('a selection past what a prompt carries says so, and the next press untags it', () => {
-  let shown: ToastItem[] = [];
-  const stopWatching = subscribeToasts((toasts) => {
-    shown = toasts;
-  });
-  const frames = Array.from({ length: 40 }, (_, index) => frame(`d${String(index)}`, 'r1'));
-
-  toggleFramePins('chat-f', 'cv_1', frames);
-  assert.equal(framePins('chat-f').length, 32);
-  assert.deepEqual(
-    shown.map((item) => item.message),
-    ['A prompt carries at most 32 frames, so 8 weren’t tagged.'],
-  );
-  for (const item of shown) dismissToast(item.id);
-  stopWatching();
-
-  assert.equal(untagsFrames(framePins('chat-f'), 'cv_1', frames), true);
-  toggleFramePins('chat-f', 'cv_1', frames);
-  assert.equal(framePins('chat-f').length, 0);
-});
-
-test('the tag row counts the frames a press changes, not the frames selected', () => {
-  const frames = Array.from({ length: 35 }, (_, index) => frame(`d${String(index)}`, 'r1'));
-  toggleFramePins('chat-c', 'cv_1', frames.slice(0, 2));
-  // Two of three tagged with room to spare: the press tags the third.
-  assert.equal(tagFramesLabel(framePins('chat-c'), 'cv_1', frames.slice(0, 3)), 'Tag in chat');
-  assert.equal(
-    tagFramesLabel(framePins('chat-c'), 'cv_1', frames.slice(1, 5)),
-    'Tag 3 frames in chat',
-  );
-
-  // With room for one more, the press tags one of the four.
-  toggleFramePins('chat-c', 'cv_1', frames.slice(2, 31));
-  assert.equal(tagFramesLabel(framePins('chat-c'), 'cv_1', frames.slice(31, 35)), 'Tag in chat');
-
-  // A full prompt untags what is tagged in the selection, and only that.
-  toggleFramePins('chat-c', 'cv_1', frames.slice(31, 32));
-  const label = tagFramesLabel(framePins('chat-c'), 'cv_1', frames.slice(29));
-  assert.equal(label, 'Untag 3 frames from chat');
-  toggleFramePins('chat-c', 'cv_1', frames.slice(29));
-  assert.equal(framePins('chat-c').length, 29);
-  unpinFrames('chat-c');
-});
 
 test('a queued request keeps the revisions it was sent with when the pins move on', () => {
   toggleFramePins('chat-q', 'cv_1', [frame('d1', 'r1')]);

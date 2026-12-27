@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
 import type { BrowserViewportMode } from '@droidex/protocol';
 import type { BrowserState, StoredDesignReference } from './types.js';
-import { BROWSER_MCP_SERVER_NAME } from './browserMcpName.js';
+import { BROWSER_MCP_SERVER_NAME, FILL_LOGIN_TOOL } from './browserMcpName.js';
+import { browserSignIn, type SignInHost } from './browserSignIn.js';
 import { redactBrowserUrl } from './browserUrl.js';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import {
@@ -41,6 +42,7 @@ export function createBrowserMcpServer(
   manager: BrowserSessionManager,
   appSessionIdForTool: () => string | undefined,
   projectFolder: (appSessionId: string) => string | null,
+  signInHost: SignInHost | undefined,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();
@@ -48,6 +50,7 @@ export function createBrowserMcpServer(
     return id;
   };
   const { step, batch } = browserActs(manager, projectFolder);
+  const signIn = browserSignIn(manager, signInHost);
 
   // What browser_viewport says once a size is in place.
   async function useSize(size: BrowserViewportMode): Promise<string> {
@@ -74,6 +77,7 @@ export function createBrowserMcpServer(
           'Do not ask the user for a URL they already named.',
           'Do not use Read, FetchUrl, curl, or agent-browser as a substitute for browser work.',
           'Then call browser_read_page to see the page and get refs.',
+          `When a site wants a sign-in, call ${FILL_LOGIN_TOOL}; never ask for a username or password in the chat.`,
         ].join(' '),
         {
           url: z
@@ -339,20 +343,16 @@ export function createBrowserMcpServer(
         safeTool(async (input) => (await manager.evaluate(appSessionId(), input.script)).text),
       ),
       tool(
-        'browser_fill_login',
+        FILL_LOGIN_TOOL,
         [
-          'Fill the saved login for the current site in the live DROIDEX browser.',
-          'You never see the username or password: the app writes them into the form, and every read masks them. This lets you authorize a sign-in without reading the secret.',
-          'Saved logins are strictly opt-in. Use only when a sign-in form is visible and the user has enabled saved logins and saved one for this site.',
-          'Returns an error if saved logins are off or none is saved; then ask the user to sign in once and accept the save-login prompt. After filling, submit with browser_click or browser_press.',
+          'Sign in to the site open in the live DROIDEX browser, when its sign-in form is showing.',
+          'The user is asked on a card and picks a saved login, types one, brings their sign-in from another browser, or signs in themselves. Never ask for a username or password in the chat, and never type one with browser_type or browser_fill.',
+          'You never see the login: the app writes it into the form, and page reads mask it. Afterwards submit with browser_click or browser_press. A site that asks for the username first and the password next needs a second call on the password step; the user is not asked again.',
+          'For a one-time code or a CAPTCHA, ask the user to finish it in the Browser pane.',
+          'If it says it is still waiting for the user, call it again to keep waiting.',
         ].join(' '),
         {},
-        safeTool(async () =>
-          said({
-            done: 'Filled the saved login.',
-            outcome: await manager.fillCredentials(appSessionId()),
-          }),
-        ),
+        safeTool(async () => signIn(appSessionId())),
       ),
       tool(
         'design-mode',

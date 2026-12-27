@@ -18,10 +18,12 @@ const BAR_CLASS =
 export type SaveState =
   | { status: 'idle' }
   | { status: 'saving' }
-  | { status: 'conflict'; latestVersion: number };
+  | { status: 'conflict'; baseVersion: number; latestVersion: number };
 
-export function useSaveDraft(id: string) {
-  const [state, setState] = useState<SaveState>({ status: 'idle' });
+const IDLE: SaveState = { status: 'idle' };
+
+export function useSaveDraft(id: string, shown: DocumentDraft | null) {
+  const [state, setState] = useState<SaveState>(IDLE);
   const savingRef = useRef(false);
   // A retry after a lost answer reuses the mutation ID, so it finds the version
   // already saved instead of conflicting with it.
@@ -37,7 +39,7 @@ export function useSaveDraft(id: string) {
   const save = async () => {
     const draft = currentDraft(id);
     if (!draft || savingRef.current) return;
-    const baseVersion = state.status === 'conflict' ? state.latestVersion : draft.base.version;
+    const baseVersion = conflicts(state, draft) ? state.latestVersion : draft.base.version;
     const attempt = attemptRef.current;
     const mutationId =
       attempt?.draft === draft && attempt.onto === baseVersion
@@ -55,11 +57,15 @@ export function useSaveDraft(id: string) {
       attemptRef.current = null;
       // An edit made while saving stays, as a draft on the version it began from.
       if (currentDraft(id) === draft) discardDraft(id);
-      setState({ status: 'idle' });
+      setState(IDLE);
     } catch (error) {
       if (error instanceof CanvasRequestError) attemptRef.current = null;
       const latestVersion = conflictVersion(error);
-      setState(latestVersion === null ? { status: 'idle' } : { status: 'conflict', latestVersion });
+      setState(
+        latestVersion === null
+          ? IDLE
+          : { status: 'conflict', baseVersion: draft.base.version, latestVersion },
+      );
       if (latestVersion === null) pushToast(canvasMessage(error), 'error');
     } finally {
       savingRef.current = false;
@@ -68,10 +74,19 @@ export function useSaveDraft(id: string) {
 
   const discard = () => {
     discardDraft(id);
-    setState({ status: 'idle' });
+    setState(IDLE);
   };
 
-  return { state, save, discard };
+  // A draft begun after the conflicting one ended has nothing to save over.
+  const isPast = state.status === 'conflict' && !conflicts(state, shown);
+  return { state: isPast ? IDLE : state, save, discard };
+}
+
+function conflicts(
+  state: SaveState,
+  draft: DocumentDraft | null,
+): state is Extract<SaveState, { status: 'conflict' }> {
+  return state.status === 'conflict' && state.baseVersion === draft?.base.version;
 }
 
 /** The newest version, when a save was refused because it is no longer the draft's base. */

@@ -180,6 +180,8 @@ const botDelegationInputSchema = z
       z.object({ login: botLoginSchema, depth: z.enum(BOT_DEPTHS), modelId: wireId }).strict(),
     ),
     workspaces: z.array(absolutePath),
+    /** Bot need not ask before it works in another folder. An update without it leaves it as it is. */
+    anyFolder: z.boolean().optional(),
     /** Harnesses with no usage meters may run unattended work. */
     unmetered: z.boolean(),
     /** Paid extra usage past a plan's limit may be spent. */
@@ -357,7 +359,10 @@ const botCriterionSchema = z.object({
   text: z.string(),
   evidence: z.enum(BOT_EVIDENCE_KINDS),
   state: z.enum(BOT_EVIDENCE_STATES),
-  /** The fact the sidecar read and what it is bound to: a head SHA, `artifactId@version` or a decision id. */
+  /**
+   * The fact the sidecar read and what it is bound to: a head SHA, `artifactId@version` or a decision
+   * id. `own-check` is what Bot saw when it checked the result itself, in its words.
+   */
   fact: z
     .object({ evidenceId: wireId, boundTo: z.string(), summary: z.string(), readAt: at })
     .optional(),
@@ -386,6 +391,8 @@ export const botActivityRowSchema = z.object({
   title: z.string(),
   sourceMessageId: wireId,
   status: z.enum(BOT_COMMITMENT_STATUSES),
+  /** An agent works on it now, while `running` only says that its work has begun. */
+  working: z.boolean().optional(),
   /** Written by the sidecar from events, never by the model. */
   preview: z.string(),
   criteria: z.array(botCriterionSchema),
@@ -410,7 +417,14 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
   scope: z.string(),
   source: z.object({ text: z.string(), at }),
   timeline: z.array(
-    z.object({ at, kind: z.enum(BOT_TIMELINE_KINDS), text: z.string(), chat: chat.optional() }),
+    z.object({
+      at,
+      kind: z.enum(BOT_TIMELINE_KINDS),
+      text: z.string(),
+      /** What a `decision` would run, in full: a command, or the step as its harness words it. */
+      command: z.string().optional(),
+      chat: chat.optional(),
+    }),
   ),
   children: z.array(
     childSettingsSchema.extend({
@@ -423,10 +437,16 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       /** What was asked for and it takes with its next message. */
       pending: childSettingsSchema.optional(),
       state: z.enum(BOT_CHILD_STATES),
+      /** It handed in the last thing it was given. An `idle` one without it has work left. */
+      done: z.literal(true).optional(),
       title: z.string(),
       branch: nonEmptyStr.optional(),
     }),
   ),
+  /** The children lined up for it. Each starts by itself once those in `after` are done, and is in `children` from then on. */
+  planned: z
+    .array(z.object({ chat, title: z.string(), kind: childKindSchema, after: z.array(chat) }))
+    .optional(),
   pullRequests: z.array(
     z.object({
       url: z.string().regex(githubPrUrl),
@@ -487,13 +507,15 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     /** Set when the account ran out, and when it has room again. */
     limit: usageLimitSchema.optional(),
   }),
-  /** Where a new Home segment begins, with the settings it started on. */
+  /** Where a new Home segment or model begins, with the settings it runs on from there. */
   z.object({
     kind: z.literal('divider'),
     id: wireId,
     at,
     segment: chat,
     settings: botHomeSettingsSchema,
+    /** What Home ran on until then. Absent at the start, and on dividers 1.8.1 and earlier saved. */
+    previous: botHomeSettingsSchema.optional(),
   }),
 ]);
 
@@ -552,7 +574,16 @@ export const botCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bot.snapshot'), ...request }).strict(),
   z.object({ type: z.literal('bot.home.read'), ...request, before: wireId.optional() }).strict(),
   z
-    .object({ type: z.literal('bot.home.send'), ...request, text: text(BOT_MESSAGE_LIMIT) })
+    .object({
+      type: z.literal('bot.home.send'),
+      ...request,
+      text: text(BOT_MESSAGE_LIMIT),
+      /** The suggested task this message hands to Bot, which reads its brief too. */
+      task: z
+        .object({ workspace: absolutePath, key: text(64) })
+        .strict()
+        .optional(),
+    })
     .strict(),
   /** Takes back a message Home has not been given yet. */
   z.object({ type: z.literal('bot.home.withdraw'), ...request, messageId: wireId }).strict(),
@@ -819,20 +850,3 @@ export const botServerEventTable = {
   'bot.batch': botBatchSchema,
   'bot.chat.live': botChatLiveSchema,
 };
-
-export const botServerEventSchema = z.union([
-  botServerEventTable['bot.snapshot'],
-  botServerEventTable['bot.home.page'],
-  botServerEventTable['bot.home.queued'],
-  botServerEventTable['bot.home.settings'],
-  botServerEventTable['bot.activity.rows'],
-  botServerEventTable['bot.activity.detail'],
-  botServerEventTable['bot.files.rows'],
-  botServerEventTable['bot.files.opened'],
-  botServerEventTable['bot.chat.page'],
-  botServerEventTable['bot.chat.settings'],
-  botServerEventTable['bot.decision.settled'],
-  botServerEventTable['bot.result'],
-  botServerEventTable['bot.batch'],
-  botServerEventTable['bot.chat.live'],
-]);

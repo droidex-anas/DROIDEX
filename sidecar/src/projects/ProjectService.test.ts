@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import fs, { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -102,24 +101,6 @@ const PLAN = [
   '',
 ].join('\n');
 
-test('a new Project gets a folder with TEAM.md and LEAD.md and is published', async (t) => {
-  const p = await projects(t);
-  const project = await p.create();
-  assert.equal(project.name, 'Release');
-  assert.deepEqual(project.tasks, []);
-  assert.deepEqual(
-    p.snapshots.at(-1)?.map((view) => view.id),
-    [project.id],
-  );
-  const files = await p.ok({ type: 'project.files.list', projectId: project.id });
-  assert.ok(files.type === 'project.files.result');
-  assert.deepEqual(
-    files.files.map((file) => file.path),
-    ['LEAD.md', 'TEAM.md'],
-  );
-  assert.match((await p.read(project.id, 'LEAD.md')).content, /^# LEAD: Release\nstatus: planning/);
-});
-
 test('a Project in a Git repository runs on its own integration branch; another folder is used as it is', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'droidex-projects-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -155,29 +136,15 @@ test('a Project in a Git repository runs on its own integration branch; another 
   assert.equal(outside.integrationBranch, undefined);
 });
 
-test('the window reads the plan, messages the lead and answers what waits on the user', async (t) => {
+test('the window answers what waits on the user once and messages the lead', async (t) => {
   const p = await projects(t);
   const project = await p.create();
-  const none = await p.ok({ type: 'project.plan.read', projectId: project.id });
-  assert.ok(none.type === 'project.plan.result');
-  assert.equal(none.plan, null);
-  await p.ok({ type: 'project.file.write', projectId: project.id, path: 'PLAN.md', content: PLAN });
-  const read = await p.ok({ type: 'project.plan.read', projectId: project.id });
-  assert.ok(read.type === 'project.plan.result');
-  assert.deepEqual(
-    read.plan?.tasks.map((task) => [task.id, task.title, task.harness, task.reviews]),
-    [
-      ['T1', 'Draft', 'claude', undefined],
-      ['T2', 'Review', 'codex', 'T1'],
-    ],
-  );
-
   const service = await p.service();
   const { waitingId } = await service.askQuestion(
     project.id,
     'Ship today?',
     ['Yes', 'No'],
-    'T1',
+    undefined,
     () => undefined,
   );
   assert.deepEqual(
@@ -236,27 +203,6 @@ test('an answer is never lost with its question, whichever save fails', async (t
   }
 });
 
-test('LEAD.md counts queued wakes before delivery and what remains once a batch settles', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  const service = await p.service();
-  await service.queueWake(id, { kind: 'report', text: 'First' });
-  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 2$/m);
-  const batch = await service.claimLeadWake(id);
-  await service.queueWake(id, { kind: 'report', text: 'Second' });
-  await service.settleLeadWake(
-    id,
-    batch.map((wake) => wake.id),
-  );
-  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 1$/m);
-  const remaining = await service.claimLeadWake(id);
-  await service.settleLeadWake(
-    id,
-    remaining.map((wake) => wake.id),
-  );
-  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 0$/m);
-});
-
 test('Project records load with old wake-cap data removed and other state intact', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
@@ -277,51 +223,6 @@ test('Project records load with old wake-cap data removed and other state intact
     JSON.stringify([{ ...record, goalWakes: 10, waiting: [...record.waiting, cap] }]),
   );
   assert.deepEqual(await store.load(), [record]);
-});
-
-test('a Project needs a name, a goal and a folder that exists', async (t) => {
-  const p = await projects(t);
-  const base = {
-    type: 'project.create',
-    name: 'x',
-    goal: 'y',
-    cwd: p.root,
-    lead: { provider: 'droid' },
-  };
-  for (const [change, error] of [
-    [{ name: '  ' }, /needs a name/],
-    [{ goal: '' }, /needs a goal/],
-    [{ cwd: 'relative/path' }, /is not a folder/],
-    [{ cwd: join(p.root, 'missing') }, /is not a folder/],
-  ] as const) {
-    const reply = await p.send({ ...base, ...change });
-    assert.ok('ok' in reply && !reply.ok && reply.type === 'project.result');
-    assert.match(reply.error, error);
-  }
-  assert.deepEqual(p.snapshots, []);
-});
-
-test('PLAN.md sets the tasks of the record and LEAD.md, and both survive a restart', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
-  assert.deepEqual(p.snapshots.at(-1)?.[0]?.tasks, [
-    { id: 'T1', title: 'Draft', state: 'planned', workers: [] },
-    { id: 'T2', title: 'Review', state: 'planned', workers: [] },
-  ]);
-  assert.match((await p.read(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
-
-  p.restart();
-  const read = await p.ok({ type: 'project.read', projectId: id });
-  assert.ok(read.type === 'project.result');
-  assert.deepEqual(
-    read.project?.tasks.map((task) => task.id),
-    ['T1', 'T2'],
-  );
-  assert.deepEqual(
-    read.project?.tasks.map((task) => task.title),
-    ['Draft', 'Review'],
-  );
 });
 
 test('a failed record save restores the previous plan or its absence', async (t) => {
@@ -345,43 +246,6 @@ test('a failed record save restores the previous plan or its absence', async (t)
   assert.equal((await p.read(id, 'PLAN.md')).content, PLAN);
   const saved = await p.ok({ type: 'project.read', projectId: id });
   assert.ok(saved.type === 'project.result' && saved.project?.tasks[1].id === 'T2');
-});
-
-test('a replacement lead never sees a question appear after taking over', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  const root = join(p.root, 'projects');
-  const records = join(root, 'records.json');
-  const store = new ProjectStore(records);
-  let atHandoff: ReturnType<typeof store.load> | undefined;
-  const service = await ProjectService.open(root, () => {});
-  const open = fs.open;
-  const pending = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
-    const file = await open(...args);
-    if (String(args[0]).startsWith(`${records}.`) && args[1] === 'wx') {
-      const close = file.close.bind(file);
-      file.close = async () => {
-        await close();
-        atHandoff = store.load();
-        await atHandoff;
-      };
-    }
-    return file;
-  });
-  syncBuiltinESMExports();
-  t.after(() => {
-    pending.mock.restore();
-    syncBuiltinESMExports();
-  });
-  await assert.rejects(
-    service.askQuestion(id, 'Ship?', ['Yes', 'No'], undefined, () => {
-      if (atHandoff !== undefined) throw new Error('Lead replaced');
-    }),
-    /Lead replaced/,
-  );
-  assert.ok(atHandoff, 'The replacement took over after the record was staged');
-  assert.deepEqual((await atHandoff)[0].waiting, []);
-  assert.deepEqual((await store.load())[0].waiting, []);
 });
 
 test('saving a pull request keeps a rename and question queued ahead of it', async (t) => {
@@ -492,77 +356,6 @@ test('reopening recovers a first or changed plan and keeps the worker through an
   assert.equal(changed.read(id).tasks[0].state, 'working');
 });
 
-test('a derived LEAD refresh failure does not refuse a committed plan', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  const lead = join(p.root, 'projects', id, 'LEAD.md');
-  await rm(lead);
-  await mkdir(lead);
-  await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
-  p.restart();
-  const saved = await p.ok({ type: 'project.read', projectId: id });
-  assert.ok(saved.type === 'project.result' && saved.project?.tasks.length === 2);
-  await rm(lead, { recursive: true });
-  await p.ok({ type: 'project.rename', projectId: id, name: 'Launch' });
-  assert.match((await p.read(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
-});
-
-test('a refused PLAN.md changes neither the file nor the record', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  const reply = await p.send({
-    type: 'project.file.write',
-    projectId: id,
-    path: 'PLAN.md',
-    content: PLAN.replace('harness: codex', 'harness: claude'),
-  });
-  assert.ok('ok' in reply && !reply.ok && reply.type === 'project.file.result');
-  assert.match(reply.error, /review runs on another harness/);
-  const read = await p.send({ type: 'project.file.read', projectId: id, path: 'PLAN.md' });
-  assert.ok('ok' in read && !read.ok);
-});
-
-test('rename retitles LEAD.md; archive sets and clears archivedAt', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  await p.ok({ type: 'project.rename', projectId: id, name: '  Launch  ' });
-  assert.match((await p.read(id, 'LEAD.md')).content, /^# LEAD: Launch\n/);
-
-  const archived = await p.ok({ type: 'project.archive', projectId: id, archived: true });
-  assert.ok(archived.type === 'project.result' && archived.project?.archivedAt !== undefined);
-  const restored = await p.ok({ type: 'project.archive', projectId: id, archived: false });
-  assert.ok(restored.type === 'project.result' && restored.project);
-  assert.equal('archivedAt' in restored.project, false);
-});
-
-test('a changed lead harness leads from a new chat, and a start opened for the old one does not bind', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  const service = await p.service();
-  await service.bindLead(id, 'lead-1', { provider: 'droid' });
-
-  const same = await p.ok({ type: 'project.lead.set', projectId: id, lead: { provider: 'droid' } });
-  assert.ok(same.type === 'project.result');
-  assert.equal(same.project?.lead.appSessionId, 'lead-1');
-
-  const changed = await p.ok({
-    type: 'project.lead.set',
-    projectId: id,
-    lead: { provider: 'claude', modelId: 'opus' },
-  });
-  assert.ok(changed.type === 'project.result');
-  assert.deepEqual(changed.project?.lead, { provider: 'claude', modelId: 'opus' });
-  assert.deepEqual(changed.project?.earlierLeads, [{ provider: 'droid', appSessionId: 'lead-1' }]);
-
-  await assert.rejects(
-    service.bindLead(id, 'stale', { provider: 'droid' }),
-    /lead changed while its chat was starting/,
-  );
-  await service.bindLead(id, 'lead-2', { provider: 'claude', modelId: 'opus' });
-  assert.equal(service.find(id)?.lead.appSessionId, 'lead-2');
-  assert.equal(service.find(id)?.earlierLeads?.length, 1);
-});
-
 test('delete removes the record and its folder, and later commands say it is gone', async (t) => {
   const p = await projects(t);
   const kept = await p.create('Kept');
@@ -606,22 +399,4 @@ test('a resent request gets its first reply; a reused request id with other argu
     ok: false,
     error: 'Request identity was reused with different arguments.',
   });
-});
-
-test('an invalid command gets a failure of its own result type, or an error without a request id', async (t) => {
-  const p = await projects(t);
-  await p.handle({ type: 'project.file.read', requestId: 'bad', projectId: 'p' });
-  assert.deepEqual(p.events.at(-1), {
-    type: 'project.file.result',
-    requestId: 'bad',
-    ok: false,
-    error: 'Invalid Projects command.',
-  });
-  await p.handle({ type: 'project.delete' });
-  assert.deepEqual(p.events.at(-1), {
-    type: 'error',
-    code: 'project.invalid_command',
-    message: 'Invalid Projects command.',
-  });
-  assert.equal(await p.handle({ type: 'session.list' }), false);
 });

@@ -12,6 +12,7 @@ export * from './computerUse.js';
 export * from './suggestions.js';
 export * from './events.js';
 export * from './mcp.js';
+export * from './skills.js';
 export * from './secrets.js';
 export * from './catalog.js';
 export * from './sidebar.js';

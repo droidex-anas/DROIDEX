@@ -17,6 +17,7 @@ import { childRole } from './botRoles.js';
 import {
   isActiveChildIntent,
   isOpenCommitment,
+  isPaused,
   type BotChildLaunch,
   type BotCommitment,
   type BotIntent,
@@ -25,8 +26,11 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { isWaiting } from './childSupervision.js';
+import { awaitedDelivery, isDone } from './childDeliveries.js';
+import { hasStopped, isWaiting } from './childSupervision.js';
+import { childrenOf } from './commitments.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
+import { stillAhead } from './lineup.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
 
 // Activity and Files (docs/internal/bot-architecture.md 5.5), read from one
@@ -51,8 +55,18 @@ type OpenedFile =
 
 export function activityRow(bot: Bot, item: BotCommitment): BotActivityRow {
   const { commitmentId, revision, status } = item;
+  // Read from the record alone, since a commit shows each row as the record has it.
+  const agents = isOpenCommitment(item)
+    ? childrenOf(bot, commitmentId).map(({ child }) => ({
+        chat: child.appSessionId,
+        epoch: child.epoch,
+        owes: owesReport(bot, child),
+        waits: isWaiting(bot, child.appSessionId),
+      }))
+    : [];
   return {
     status,
+    working: !isPaused(bot, commitmentId) && agents.some(({ owes, waits }) => owes && !waits),
     commitmentId,
     revision,
     title: item.title,
@@ -66,12 +80,17 @@ export function activityRow(bot: Bot, item: BotCommitment): BotActivityRow {
       ...(isOpenCommitment(item)
         ? ([
             { command: 'bot.commitment.cancel', commitmentId, revision },
-            {
-              command: status === 'paused' ? 'bot.commitment.resume' : 'bot.commitment.pause',
-              commitmentId,
-              revision,
-            },
+            ...pauseActions(
+              bot,
+              item,
+              agents.some(({ owes, waits }) => owes || waits),
+            ),
             { command: 'bot.commitment.steer', commitmentId, revision },
+            ...agents.map(({ chat, epoch }) => ({
+              command: 'bot.chat.stop' as const,
+              chat,
+              epoch,
+            })),
           ] as const)
         : []),
       ...openDecisions(bot, commitmentId).map((decision) => ({
@@ -79,19 +98,31 @@ export function activityRow(bot: Bot, item: BotCommitment): BotActivityRow {
         decisionId: decision.id,
         revision: decision.revision,
       })),
-      ...bot.intents.flatMap((intent) =>
-        intent.child?.commitmentId === commitmentId && isActiveChildIntent(intent)
-          ? [
-              {
-                command: 'bot.chat.stop' as const,
-                chat: intent.child.appSessionId,
-                epoch: intent.child.epoch,
-              },
-            ]
-          : [],
-      ),
     ],
   };
+}
+
+/** Whether an agent has work it did not report on, unless it stopped and Home was told so. */
+export function owesReport(bot: Bot, { appSessionId }: BotChildLaunch): boolean {
+  const awaited = awaitedDelivery(bot.intents, appSessionId);
+  return awaited !== undefined && !hasStopped(bot, awaited.actionId);
+}
+
+/** Resume for a paused commitment, and Pause while something is under way that it would hold. */
+function pauseActions(
+  bot: Bot,
+  { commitmentId, revision, status }: BotCommitment,
+  hasBusyAgent: boolean,
+): BotActivityRow['actions'] {
+  if (status === 'paused') return [{ command: 'bot.commitment.resume', commitmentId, revision }];
+  const isOwn = (other: { commitmentId?: string }) => other.commitmentId === commitmentId;
+  const isUnderWay =
+    hasBusyAgent ||
+    bot.lineup.some(({ input }) => isOwn(input)) ||
+    bot.watches.some((watch) => isOwn(watch) && watch.state === 'active') ||
+    bot.chatWatches.some(isOwn) ||
+    openDecisions(bot, commitmentId).length > 0;
+  return isUnderWay ? [{ command: 'bot.commitment.pause', commitmentId, revision }] : [];
 }
 
 /** One row per commitment, the latest change first. */
@@ -115,6 +146,14 @@ export function activityDetail(
   const chats = bot.chatWatches
     .filter((watch) => watch.commitmentId === commitmentId)
     .map(({ chat, handled }) => ({ chat, ...(handled && { handled }) }));
+  const planned = bot.lineup
+    .filter(({ input }) => input.commitmentId === commitmentId)
+    .map(({ chat, input, after }) => ({
+      chat,
+      title: input.title,
+      kind: input.kind,
+      after: stillAhead(bot, after),
+    }));
   return {
     ...activityRow(bot, item),
     goal: item.goal,
@@ -137,11 +176,13 @@ export function activityDetail(
           settingsRevision,
           ...(pending && { pending: childSettings(pending) }),
           state: childState(bot, intent, child.appSessionId, isWorking),
+          ...(isDone(bot.intents, child.appSessionId) && { done: true as const }),
           title: child.title,
           branch: pushBranch(child),
         },
       ];
     }),
+    ...(planned.length > 0 && { planned }),
     pullRequests: pullRequests(bot, commitmentId),
     ...(chats.length > 0 && { chats }),
     decisions: openDecisions(bot, commitmentId).map((decision) =>
@@ -169,7 +210,7 @@ export function childState(
   isWorking: (chat: string) => boolean,
 ): ChildState {
   if (intent.state === 'queued') return 'starting';
-  if (intent.state === 'cancelled') return 'stopped';
+  if (intent.state === 'cancelled') return isDone(bot.intents, chat) ? 'finished' : 'stopped';
   if (!isActiveChildIntent(intent)) return 'failed';
   if (isWaiting(bot, chat)) return 'waiting';
   return isWorking(chat) ? 'running' : 'idle';
@@ -184,9 +225,8 @@ function timeline(bot: Bot, { commitmentId, criteria }: BotCommitment): Timeline
     if (decision.commitmentId !== commitmentId) return [];
     const { subject, settlement } = decision;
     const chat = 'chat' in subject ? { chat: subject.chat } : {};
-    const question = asked(decision);
     return [
-      { at: decision.createdAt, kind: 'decision', text: question, ...chat },
+      { at: decision.createdAt, kind: 'decision', ...request(decision), ...chat },
       ...(settlement
         ? [{ at: settlement.at, kind: 'decision' as const, text: settled(settlement), ...chat }]
         : []),
@@ -196,6 +236,21 @@ function timeline(bot: Bot, { commitmentId, criteria }: BotCommitment): Timeline
     fact ? [{ at: fact.readAt, kind: 'evidence', text: `${text}: ${fact.summary}` }] : [],
   );
   return [...events, ...decisions, ...evidence].sort((left, right) => left.at - right.at);
+}
+
+/** What was asked for, in a line, with its command apart. */
+function request(
+  decision: BotRecord['decisions'][number],
+): Pick<TimelineEntry, 'text' | 'command'> {
+  const { subject } = decision;
+  if (subject.kind === 'native-permission')
+    return {
+      text: `An agent asks ${decision.command ? 'to run a command' : 'for your OK'}`,
+      command: subject.target,
+    };
+  if (subject.kind === 'gate-request' && subject.command)
+    return { text: `An agent asks to ${subject.action}`, command: subject.command };
+  return { text: asked(decision) };
 }
 
 function settled({ by, choice }: NonNullable<BotRecord['decisions'][number]['settlement']>) {

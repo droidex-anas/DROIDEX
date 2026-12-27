@@ -17,11 +17,10 @@ import {
   SlidersHorizontal,
   TypeScript,
 } from '@droidex/icons';
-import type { AriaAttributes } from 'react';
 import { FileMark } from './files/FileMark';
 import { resolveFilePresentation, type FilePresentationKind } from '../lib/filePresentation';
 
-interface FileTypeIconProps extends Pick<AriaAttributes, 'aria-hidden' | 'aria-label'> {
+interface FileTypeIconProps {
   filename: string;
   isDirectory?: boolean;
   expanded?: boolean;
@@ -52,19 +51,12 @@ export function FileTypeIcon({
   isDirectory = false,
   expanded = false,
   className,
-  'aria-hidden': ariaHidden = true,
-  'aria-label': ariaLabel,
 }: FileTypeIconProps) {
   const [Icon, tone] = isDirectory
     ? [expanded ? FolderOpen : Folder, 'text-muted']
     : (LANGUAGES[resolveFilePresentation(filename).kind] ?? [null, '']);
   const classes = `${className ?? 'size-icon-md'} shrink-0 ${tone}`;
-  const label = {
-    'aria-hidden': ariaHidden,
-    'aria-label': ariaHidden ? undefined : (ariaLabel ?? filename),
-    role: ariaHidden ? undefined : 'img',
-  };
-  if (!Icon) return <FileMark name={filename} className={classes} {...label} />;
+  if (!Icon) return <FileMark name={filename} className={classes} aria-hidden />;
 
-  return <Icon className={classes} {...label} />;
+  return <Icon className={classes} aria-hidden />;
 }

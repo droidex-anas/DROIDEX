@@ -8,6 +8,7 @@ import {
   profileShareProof,
   publicKey,
   randomNonce,
+  readBoundedJson,
   signIdentity,
   verifyPublishedProfile,
   type Identity,
@@ -35,22 +36,29 @@ export async function readPublishedProfile(
   );
 }
 
+/**
+ * Publishes over exactly the publication the caller last saw (null for none),
+ * so a revoke or update it has not seen makes the relay refuse instead of
+ * being silently overwritten.
+ */
 export async function publishProfile(
   relayUrl: string,
   username: string,
   identity: Identity,
+  currentPayload: unknown,
   payload: unknown,
 ): Promise<PublishedProfile> {
   const encodedPayload = typeof payload === 'string' ? payload : '';
   const profile = decodeProfilePayload(encodedPayload);
   if (profile?.username !== username) throw new Error('Invalid public profile payload');
-  const current = await readPublishedProfile(relayUrl, username, identity);
+  if (currentPayload !== null && typeof currentPayload !== 'string')
+    throw new Error('Invalid public profile payload');
   const challenge = await requestProfileChallenge(relayUrl, username, identity);
   const [signature, authorization] = await Promise.all([
     signIdentity(identity.privateKey, profileShareProof(username, encodedPayload)),
     signIdentity(
       identity.privateKey,
-      profilePublishProof(username, challenge, current?.payload ?? null, encodedPayload),
+      profilePublishProof(username, challenge, currentPayload, encodedPayload),
     ),
   ]);
   const response = await fetch(profileUrl(relayUrl, username), {
@@ -58,7 +66,7 @@ export async function publishProfile(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       challenge,
-      currentPayload: current?.payload ?? null,
+      currentPayload,
       payload: encodedPayload,
       signature,
       authorization,
@@ -157,34 +165,14 @@ function profileBaseUrl(relayUrl: string, username: string): string {
   return url.href.replace(/\/$/, '');
 }
 
+const JSON_ERRORS = {
+  'too-large': 'The relay response was too large',
+  empty: 'The relay returned an empty response',
+  'invalid-json': 'The relay returned invalid JSON',
+} as const;
+
 async function boundedJson(response: Response, maxBytes: number): Promise<unknown> {
-  const declaredLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw new Error('The relay response was too large');
-  }
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('The relay returned an empty response');
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    length += next.value.byteLength;
-    if (length > maxBytes) {
-      await reader.cancel();
-      throw new Error('The relay response was too large');
-    }
-    chunks.push(next.value);
-  }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw new Error('The relay returned invalid JSON');
-  }
+  const result = await readBoundedJson(response, maxBytes);
+  if (!result.ok) throw new Error(JSON_ERRORS[result.reason]);
+  return result.value;
 }

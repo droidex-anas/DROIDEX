@@ -2,8 +2,9 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/provid
 import { BrandMark } from '../BrandMark';
 import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/Button';
-import { SetupTitle } from './SetupTitle';
+import { Tooltip } from '../ui/Tooltip';
 import { AGENTS } from './agents';
+import { SetupTitle } from './SetupTitle';
 
 export function Welcome({
   finishing,
@@ -24,14 +25,17 @@ export function Welcome({
         className="droid-rise mt-5 max-w-sm text-body-lg text-secondary"
         style={{ animationDelay: '80ms' }}
       >
-        One desktop for your coding agents. Run them side by side, each in its own chats.
+        Every coding agent you use, side by side on one desktop.
       </p>
-      <div className="droid-rise mt-9 flex w-80 flex-col gap-2" style={{ animationDelay: '160ms' }}>
+      <div
+        className="droid-rise mt-9 flex w-80 phone:w-full flex-col gap-2"
+        style={{ animationDelay: '160ms' }}
+      >
         <Button variant="primary" data-primary className="w-full" onClick={onStart}>
           Get started
         </Button>
         <Button
-          variant="secondary"
+          variant="ghost"
           className="w-full"
           loading={finishing}
           disabled={finishing}
@@ -45,15 +49,13 @@ export function Welcome({
         style={{ animationDelay: '240ms' }}
       >
         <span className="whitespace-nowrap text-quiet">Works with</span>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
+        <div className="flex items-center gap-4 text-muted">
           {AGENTS.map((agent) => (
-            <span
-              key={agent}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
-            >
-              <ModelIcon provider={PROVIDER_MARKS[agent]} size={14} />
-              {PROVIDER_LABELS[agent]}
-            </span>
+            <Tooltip key={agent} label={PROVIDER_LABELS[agent]}>
+              <span role="img" aria-label={PROVIDER_LABELS[agent]} className="flex shrink-0">
+                <ModelIcon provider={PROVIDER_MARKS[agent]} size={20} />
+              </span>
+            </Tooltip>
           ))}
         </div>
       </div>

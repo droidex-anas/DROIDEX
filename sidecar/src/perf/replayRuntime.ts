@@ -139,8 +139,6 @@ export class ReplayFactorySession implements FactorySession {
   readonly addMcpServer: FactorySession['addMcpServer'] = () => Promise.resolve({ success: true });
   readonly removeMcpServer: FactorySession['removeMcpServer'] = () =>
     Promise.resolve({ success: true });
-  readonly toggleMcpServer: FactorySession['toggleMcpServer'] = () =>
-    Promise.resolve({ success: true });
   readonly authenticateMcpServer: FactorySession['authenticateMcpServer'] = () =>
     Promise.resolve({ success: true });
 }
@@ -235,10 +233,6 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
 
   onProcessExit(): void {
     // Scripted sessions have no process to lose.
-  }
-
-  sessionByIndex(index: number): ReplayFactorySession | undefined {
-    return this.sessions[index];
   }
 
   private addSession(

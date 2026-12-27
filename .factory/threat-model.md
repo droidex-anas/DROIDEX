@@ -12,7 +12,7 @@
 
 ### Architecture Description
 
-DROIDEX is an Electron desktop application that allows users to run Factory Droid AI agent sessions, manage mission workspaces, and connect the React UI to a local Droid sidecar process. PR #55 introduced a mission-scoped utility pane that bundles four tools per mission: Review (git diff/PR), Browser (native embedded browser automation), Files (root-confined file browser with preview), and Terminal (PTY-backed xterm.js workspace). The system is built using Electron 39, React 19, TypeScript, Vite, and a Node.js sidecar, and consists of five main components:
+DROIDEX is an Electron desktop application that allows users to run Factory Droid AI agent sessions, manage mission workspaces, and connect the React UI to a local Droid sidecar process. PR #55 introduced a mission-scoped utility pane that bundles four tools per mission: Review (git diff/PR), Browser (native embedded browser automation), Files (root-confined file browser with preview), and Terminal (PTY-backed xterm.js workspace). The system is built using Electron 45, React 19, TypeScript, Vite, and a Node.js sidecar, and consists of five main components:
 
 1. **React Renderer** (`src/`) - The user-facing UI rendered in the Electron BrowserWindow. Contains the conversation view, mission management, onboarding, and the mission-scoped utility pane (Review/Browser/Files/Terminal tabs). Communicates with the main process exclusively through the preload bridge and with the sidecar over a loopback WebSocket.
 
@@ -142,8 +142,8 @@ the authorized renderer, nor does it impose file-root confinement.
   - **Risk:** An authorized caller supplies free-text PR content
 - **`open-external`** - Opens URL in OS default browser
   - **Validation:** `http(s)` scheme gate. **Safe.**
-- **`app-download-update`** - Downloads app update from renderer-supplied URL
-  - **Validation:** `assertTrustedDmgUrl` HTTPS + host whitelist. **Safe.**
+- **`app-update-*` (4 channels)** - Reads, checks, downloads and restarts into an app update
+  - **Validation:** Takes no renderer input. The feed URL is built in, and Sparkle verifies the feed and archive signatures. **Safe.**
 - **`files-*` (4 channels)** - Token-gated root-confined file operations
   - **Validation:** `assertMainRenderer` + token gate + multi-layer path confinement. **Strong.**
 - **`terminal-*` (8 channels)** - PTY lifecycle and I/O

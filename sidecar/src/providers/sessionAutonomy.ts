@@ -1,6 +1,6 @@
 import type { Autonomy } from '@droidex/protocol';
 
-export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
+export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high', 'bypass'];
 
 export function isAutonomyHigher(a: Autonomy, b: Autonomy): boolean {
   return AUTONOMY_LEVELS.indexOf(a) > AUTONOMY_LEVELS.indexOf(b);

@@ -13,6 +13,7 @@ export const PROVIDER_KINDS = [
   'opencode',
   'copilot',
   'grok',
+  'antigravity',
 ] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
@@ -71,8 +72,16 @@ export interface AcpRuntime {
   clearedEnv: readonly string[];
   /** Where a tool call's `_meta` keeps the tool's own name. Null when it sends none. */
   toolNameMeta: readonly string[] | null;
-  /** The tool that calls every MCP tool for the model, and where its input names the one it calls. */
-  mcpDispatcher: { name: string; tool: string; input: string } | null;
+  /**
+   * Where a model's `_meta` says whether the account can run it, and the value for
+   * yes. Null when it does not say, or lists only the models that can run.
+   */
+  modelAccessMeta: { key: string; usable: string } | null;
+  /**
+   * The tool that calls every MCP tool for the model, and where its input names the
+   * one it calls. `server` is null when `tool` already carries the server's name.
+   */
+  mcpDispatcher: { name: string; server: string | null; tool: string; input: string } | null;
   /**
    * A request of its own that asks to leave planning, for a harness that does not
    * use `session/request_permission`. It carries `planContent` and takes the
@@ -210,7 +219,10 @@ export const HARNESSES = {
     autonomy: {
       asksBeforeEdits: true,
       specMode: true,
-      notes: { high: "Droid's safety checks can still ask." },
+      notes: {
+        high: "Droid's safety checks can still ask.",
+        bypass: "Skips Droid's permission and safety checks; plans still ask.",
+      },
     },
     answersQuestions: true,
     voice: false,
@@ -332,6 +344,7 @@ export const HARNESSES = {
         low: 'Approvals update now; native sandbox changes on the next turn.',
         medium: 'Approvals update now; native sandbox changes on the next turn.',
         high: 'Approvals update now; native sandbox changes on the next turn.',
+        bypass: 'Approvals update now; native sandbox changes on the next turn.',
       },
     },
     answersQuestions: true,
@@ -467,6 +480,8 @@ export const HARNESSES = {
         low: 'OpenCode auto-approves file edits; commands and other actions still ask.',
         medium: 'OpenCode auto-approves file edits; commands and other actions still ask.',
         high: 'OpenCode auto-approves file edits and commands; mode switches still ask.',
+        bypass:
+          'OpenCode auto-approves file edits, commands, and other tool calls; mode switches still ask.',
       },
     },
     answersQuestions: true,
@@ -556,6 +571,7 @@ export const HARNESSES = {
       // The same as launching with --allow-all, which turning allow_all off leaves in place.
       clearedEnv: ['COPILOT_ALLOW_ALL'],
       toolNameMeta: null,
+      modelAccessMeta: { key: 'copilotEnablement', usable: 'enabled' },
       mcpDispatcher: null,
       planRequest: null,
       hiddenCommands: [
@@ -601,7 +617,16 @@ export const HARNESSES = {
     },
     usage: { url: 'https://console.x.ai/', planLimits: false },
     models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
-    autonomy: { asksBeforeEdits: true, specMode: true, notes: {} },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: true,
+      notes: {
+        off: 'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+        low: 'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+        medium:
+          'Grok Build also runs what your own Grok or Claude Code settings allow, without asking.',
+      },
+    },
     answersQuestions: false,
     voice: false,
     defersTools: false,
@@ -624,10 +649,92 @@ export const HARNESSES = {
       commandMcpServers: true,
       clearedEnv: ['GROK_SANDBOX_AUTO_ALLOW_BASH', 'GROK_DEFAULT_PERMISSION_MODE'],
       toolNameMeta: ['x.ai/tool', 'name'],
-      mcpDispatcher: { name: 'use_tool', tool: 'tool_name', input: 'tool_input' },
+      modelAccessMeta: null,
+      mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
       // Grok cancels the turn when a client does not know it.
       planRequest: '_x.ai/exit_plan_mode',
       hiddenCommands: ['always-approve', 'yolo', 'auto', 'plan'],
+    },
+  },
+  antigravity: {
+    name: 'Antigravity',
+    shortName: 'Antigravity',
+    maker: 'Google',
+    mark: 'antigravity',
+    artColor: '#4285f4',
+    listOrder: 8,
+    cli: {
+      command: 'agy',
+      pathEnv: 'AGY_PATH',
+      homeBins: [],
+      launchArgs: ['acp'],
+      updateArgs: ['update'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Official installer',
+          url: 'https://antigravity.google/cli/install.sh',
+          shell: 'bash',
+        },
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask antigravity-cli' },
+      ],
+      resume: 'agy --conversation ',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'agy login',
+      account: 'your Google account',
+      reportsAccount: false,
+      // It can also be ready on a Gemini API key.
+      readyAccount: null,
+    },
+    usage: { url: 'https://antigravity.google/docs/plans/', planLimits: false },
+    models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
+    autonomy: {
+      asksBeforeEdits: true,
+      specMode: true,
+      notes: {
+        off: 'Antigravity also runs what your own Antigravity settings allow, without asking.',
+        low: 'Antigravity also runs what your own Antigravity settings allow, without asking.',
+        medium: 'Antigravity also runs what your own Antigravity settings allow, without asking.',
+      },
+    },
+    answersQuestions: false,
+    voice: false,
+    defersTools: true,
+    designGuidance: 'launch',
+    seedsForks: true,
+    restartsUsage: true,
+    library: null,
+    sessionImport: null,
+    bot: null,
+    projects: null,
+    // Google's terms allow another UI over the unmodified CLI's own ACP server, and
+    // forbid using its login anywhere else. So DROIDEX only starts `agy`, and never
+    // reads its credentials or calls its models itself.
+    runtime: {
+      kind: 'acp',
+      // Before it, `agy acp` ignored the deny rules in the user's own settings.
+      minimumVersion: '1.5.30',
+      // A session starts in `auto`, which approves edits and commands by itself.
+      modes: { auto: 'default', spec: 'plan' },
+      pinnedOptions: {},
+      sessionMeta: null,
+      launchEffort: null,
+      // It uses the login `agy` already has. Each method it offers would replace that one.
+      storedLogins: [],
+      commandMcpServers: true,
+      clearedEnv: [],
+      toolNameMeta: null,
+      modelAccessMeta: null,
+      mcpDispatcher: {
+        name: 'call_mcp_tool',
+        server: 'ServerName',
+        tool: 'ToolName',
+        input: 'Arguments',
+      },
+      planRequest: null,
+      hiddenCommands: ['plan', 'permissions', 'config', 'settings'],
     },
   },
 } as const satisfies Record<ProviderKind, HarnessDefinition>;

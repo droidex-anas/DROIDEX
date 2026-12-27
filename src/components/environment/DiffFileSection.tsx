@@ -17,6 +17,7 @@ import type { FileDiffEntry } from '../../hooks/useReviewFileDiffs';
 import { useVisibleOnce } from '../../hooks/useVisibleOnce';
 import type { DiffFile } from '../../types/vcs';
 import { FileTypeIcon } from '../FileTypeIcon';
+import { LineCounts } from './ChangedFileRow';
 import { FilePreviewPane } from '../files/FilePreviewPane';
 import { authorizeFilesRoot } from '../../lib/desktop';
 import { displayPath, relativeWorkspaceFilePath } from '../../lib/pathDisplay';
@@ -286,14 +287,7 @@ export const DiffFileSection = memo(function DiffFileSection({
           {entry?.loading && (
             <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-muted" />
           )}
-          <span className="shrink-0 text-caption tabular-nums">
-            {file.additions > 0 && (
-              <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
-            )}{' '}
-            {file.deletions > 0 && (
-              <span style={{ color: 'var(--diff-del-fg)' }}>−{file.deletions}</span>
-            )}
-          </span>
+          <LineCounts file={file} />
         </button>
         {onPreview && file.status !== 'deleted' && (
           <button
@@ -304,7 +298,7 @@ export const DiffFileSection = memo(function DiffFileSection({
               event.stopPropagation();
               onPreview(path);
             }}
-            className="pointer-events-none mr-2 flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted opacity-0 transition-opacity hover:bg-active hover:text-primary group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+            className="mr-2 flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-opacity can-hover:pointer-events-none can-hover:opacity-0 hover:bg-active hover:text-primary group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
           >
             <Eye className="size-icon-sm" />
           </button>

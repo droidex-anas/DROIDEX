@@ -2,6 +2,7 @@ import { PrimaryTurnState } from '../PrimaryTurnState.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { projectToolSet } from '../projects/projectSessionTools.js';
 import type { LiveSession } from '../SessionLifecycle.js';
 import { fixture as devinFixture } from '../testing/devinProviderFixture.js';
 import { runPrimaryTurn, type PrimaryTurnDependencies } from './primaryTurn.js';
@@ -93,6 +94,23 @@ test('Auto-fix regains its restrictions after a delegated turn finishes during s
   await turn;
   assert.equal(restricted, true);
   assert.equal(typed.autoFix, false);
+});
+
+test('a turn never gives a Project lead or rescue its removed tools back', async () => {
+  for (const role of ['lead', 'rescue', 'worker'] as const) {
+    const { liveSession, dependencies, storePrompt } = turnUnderTest();
+    liveSession.summary = { ...liveSession.summary, projectTools: projectToolSet(role) };
+    liveSession.turn.beginTypedTurn();
+    let applied = false;
+    dependencies.applyDesignToolPolicy = () => Promise.resolve((applied = true));
+    const turn = runPrimaryTurn(dependencies, liveSession, {
+      prompt: 'Go on',
+      refuseTurn: () => false,
+    });
+    storePrompt();
+    await turn;
+    assert.equal(applied, role === 'worker', role);
+  }
 });
 
 for (const scheduled of [true, false]) {

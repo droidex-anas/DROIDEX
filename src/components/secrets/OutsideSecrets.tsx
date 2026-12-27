@@ -1,8 +1,7 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import type { OutsideSecretCard } from '@droidex/protocol';
 import { useStoreApi, useStoreSelector } from '../../hooks/useStore';
-import { notify } from '../../lib/desktop';
+import { isRemoteClient, notify } from '../../lib/desktop';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../../lib/secrets';
 
 /* Cards from agents outside DROIDEX: a Claude Code or Codex CLI in the user's
@@ -14,17 +13,15 @@ const OutsideSecretsSheet = lazy(() => import('./OutsideSecretsSheet'));
 /** Raises the banners, and loads the sheet only once a card is open in it. */
 export function OutsideSecrets() {
   const shown = useStoreSelector(
-    (state) => state.outsideSecretsShown && state.outsideSecrets.length > 0,
+    // A paired browser has no vault, so its cards could never be answered there.
+    (state) => state.outsideSecretsShown && state.outsideSecrets.length > 0 && !isRemoteClient(),
   );
   useOutsideSecretNotifications();
+  if (!shown) return null;
   return (
-    <AnimatePresence>
-      {shown && (
-        <Suspense key="outside-secrets" fallback={null}>
-          <OutsideSecretsSheet />
-        </Suspense>
-      )}
-    </AnimatePresence>
+    <Suspense fallback={null}>
+      <OutsideSecretsSheet />
+    </Suspense>
   );
 }
 
@@ -57,6 +54,7 @@ function useOutsideSecretNotifications() {
 // repository names or paths onto a lock screen.
 function bannerText(card: OutsideSecretCard): string {
   if (card.kind === 'request') return `It asks for ${card.name}.`;
+  if (card.kind === 'connection') return `It wants to use ${card.name} with ${card.host}.`;
   const names = [...card.secrets, ...(card.stdin ? [card.stdin] : [])];
   return `It wants to run a command with ${names.join(', ')}.`;
 }

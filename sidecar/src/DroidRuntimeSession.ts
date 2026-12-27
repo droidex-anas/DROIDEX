@@ -17,7 +17,6 @@ import {
   type ListSkillsResult,
   type LoadResult,
   type MessageOptions,
-  type MissionFeature,
   type TokenUsage,
   type ToolInfo,
   type UpdateSessionSettingsOptions,
@@ -47,7 +46,6 @@ export interface SessionInitResult {
   session?:
     | {
         decompSessionType?: unknown;
-        decompMissionId?: unknown;
         cwd?: unknown;
         title?: unknown;
         sessionTitle?: unknown;
@@ -65,7 +63,6 @@ export interface SessionInitResult {
         autonomyLevel?: string | undefined;
       }
     | undefined;
-  mission?: { state?: string | undefined; features?: MissionFeature[] | undefined } | undefined;
   backgroundProcesses?: BackgroundProcessesSnapshot | undefined;
 }
 
@@ -77,7 +74,6 @@ type ListMcpToolsResult = Awaited<ReturnType<DaemonSessionController['listMcpToo
 type ListCommandsResult = Awaited<ReturnType<DaemonSessionController['listCommands']>>;
 type AddMcpServerResult = Awaited<ReturnType<DaemonSessionController['addMcpServer']>>;
 type RemoveMcpServerResult = Awaited<ReturnType<DaemonSessionController['removeMcpServer']>>;
-type ToggleMcpServerResult = Awaited<ReturnType<DaemonSessionController['toggleMcpServer']>>;
 type AuthenticateMcpServerResult = Awaited<
   ReturnType<DaemonSessionController['authenticateMcpServer']>
 >;
@@ -138,9 +134,6 @@ export interface FactorySession {
   removeMcpServer(
     params: Omit<Parameters<DaemonSessionController['removeMcpServer']>[0], 'sessionId'>,
   ): Promise<RemoveMcpServerResult>;
-  toggleMcpServer(
-    params: Omit<Parameters<DaemonSessionController['toggleMcpServer']>[0], 'sessionId'>,
-  ): Promise<ToggleMcpServerResult>;
   authenticateMcpServer(
     params: Omit<Parameters<DaemonSessionController['authenticateMcpServer']>[0], 'sessionId'>,
   ): Promise<unknown>;
@@ -151,35 +144,17 @@ export interface SessionTermination {
   readonly cleanExit: boolean;
 }
 
+const SESSION_TERMINATIONS = new Map<unknown, SessionTermination>([
+  ['session_process_exited', { message: 'Droid session process exited', cleanExit: false }],
+  ['session_inactivity', { message: 'Droid session timed out due to inactivity', cleanExit: true }],
+  ['session_closed', { message: 'Droid session closed', cleanExit: false }],
+]);
+
 export function sessionTermination(raw: Record<string, unknown>): SessionTermination | undefined {
-  switch (raw.type) {
-    case 'session_process_exited':
-      return {
-        message:
-          typeof raw.message === 'string' && raw.message.trim()
-            ? raw.message.trim()
-            : 'Droid session process exited',
-        cleanExit: false,
-      };
-    case 'session_inactivity':
-      return {
-        message:
-          typeof raw.message === 'string' && raw.message.trim()
-            ? raw.message.trim()
-            : 'Droid session timed out due to inactivity',
-        cleanExit: true,
-      };
-    case 'session_closed':
-      return {
-        message:
-          typeof raw.message === 'string' && raw.message.trim()
-            ? raw.message.trim()
-            : 'Droid session closed',
-        cleanExit: false,
-      };
-    default:
-      return undefined;
-  }
+  const termination = SESSION_TERMINATIONS.get(raw.type);
+  if (!termination) return undefined;
+  const message = typeof raw.message === 'string' ? raw.message.trim() : '';
+  return message ? { ...termination, message } : termination;
 }
 
 export function extractBackgroundProcessesSnapshot(
@@ -576,12 +551,6 @@ export class RuntimeDroidSession implements FactorySession {
     params: Omit<Parameters<DaemonSessionController['removeMcpServer']>[0], 'sessionId'>,
   ): Promise<RemoveMcpServerResult> {
     return this.controller.removeMcpServer({ ...params, sessionId: this.sessionId });
-  }
-
-  toggleMcpServer(
-    params: Omit<Parameters<DaemonSessionController['toggleMcpServer']>[0], 'sessionId'>,
-  ): Promise<ToggleMcpServerResult> {
-    return this.controller.toggleMcpServer({ ...params, sessionId: this.sessionId });
   }
 
   authenticateMcpServer(

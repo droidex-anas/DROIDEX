@@ -2,12 +2,14 @@ import { ChevronDown, Plus, X } from '@droidex/icons';
 import { memo, useCallback, useRef, useState } from 'react';
 import type { ModelInfo } from '@droidex/protocol';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import type { DiffStyle } from '../hooks/persistedThemePreferences';
 import { diffPaletteForTheme } from '../lib/diffTheme';
 import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
 import { Dropdown, PreviewCard, SettingRow } from './settingsKit';
+import { cn } from './ui/cn';
 import { Select, type SelectOption } from './ui/Select';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
 import { Button } from './ui/Button';
@@ -34,10 +36,7 @@ const TOKEN_PRESETS = [
 const RECOMMENDED_LIMIT = 250_000;
 
 /* ── voice ── */
-// The voices Codex's realtime thread speaks with. A voice session publishes the
-// harness's own list when it opens; this picker only has to name them, and the
-// empty value leaves the choice to the harness.
-// The harness names its own voices, and it only answers while a chat is live,
+// Codex names its own realtime voices, and it only answers while a chat is live,
 // so Settings offers the ones it last reported. A voice chosen before, and no
 // longer offered, stays in the list rather than reading as no choice at all.
 function voiceOptions(known: string[], chosen: string): SelectOption<string>[] {
@@ -102,13 +101,16 @@ const CompactionModelOption = memo(function CompactionModelOption({
   model?: ModelInfo;
   onSelect: (id: string) => void;
 }) {
+  const unavailableReason = model?.unavailableReason;
   return (
     <button
       type="button"
+      aria-disabled={unavailableReason !== undefined}
+      title={unavailableReason}
       onClick={() => {
-        onSelect(id);
+        if (!unavailableReason) onSelect(id);
       }}
-      className={`${ITEM_ROW} ${ITEM_HIGHLIGHT.pointer}`}
+      className={cn(ITEM_ROW, !unavailableReason && ITEM_HIGHLIGHT.pointer)}
     >
       {model && <ModelIcon provider={providerOf(model, id)} size={16} />}
       <div className="min-w-0 flex-1">
@@ -324,6 +326,7 @@ export function GeneralSettingsSection() {
     shallowEqual,
   );
   const selected = state.compactionModel || 'current-model';
+  const { touch } = useViewportLayout();
 
   const setCompaction = (value: string) => {
     dispatch({ type: 'SET_COMPACTION_MODEL_GLOBAL', compactionModel: value });
@@ -349,16 +352,15 @@ export function GeneralSettingsSection() {
 
   return (
     <div>
-      <PageHeader
-        title="General"
-        description="Defaults that apply across chats and Mission Control sessions."
-      />
+      <PageHeader title="General" description="Defaults that apply across chats." />
 
       <SectionHeader title="Composer" />
       <Card className="mb-8">
         <SettingRow
           label="Enter while working"
-          description="What Enter does while the agent works. Steer hands the message to the agent at its next step; Queue sends it after the turn. Cmd/Ctrl+Enter does the other."
+          description={`What Enter does while the agent works. Steer hands the message to the agent at its next step; Queue sends it after the turn. ${
+            touch ? 'Press and hold Send for the other.' : 'Cmd/Ctrl+Enter does the other.'
+          }`}
         >
           <Select
             label="Enter while working"
@@ -391,7 +393,7 @@ export function GeneralSettingsSection() {
         </SettingRow>
       </Card>
 
-      <SectionHeader title="Voice" />
+      <SectionHeader title="Voice mode" />
       <Card className="mb-8">
         <SettingRow
           label="Voice"

@@ -10,8 +10,10 @@ import {
 } from '@droidex/icons';
 import { ModelIcon } from '../ModelIcon';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
-import { isAppTool } from '../../lib/appTools';
+import { ConnectorMark } from '../../features/mcp-servers/connectors/ConnectorMark';
+import { isAppTool, taggedConnector } from '../../lib/appTools';
 import { faviconUrl } from '../../lib/linkPresentation';
+import { useToolSourceMark } from '../transcript/toolSourceMark';
 import type { SkillInfo } from '@droidex/protocol';
 
 // Icons come from the desktop app's main process (the favicon protocol for a
@@ -26,7 +28,7 @@ const missingIcons = new Set<string>();
 const SLOT = 'h-4 w-4 shrink-0';
 
 /** The marks of DROIDEX's own tools, the ones they have everywhere else in the app. */
-export const APP_TOOL_ICONS: Record<string, IconComponent> = {
+const APP_TOOL_ICONS: Record<string, IconComponent> = {
   Computer: ComputerUse,
   Browser,
   Canvas: DesignCanvas,
@@ -51,6 +53,13 @@ export function CatalogRowIcon({
   const [missing, setMissing] = useState(
     () => !canLoadIcons || (src !== null && missingIcons.has(src)),
   );
+
+  const connector = taggedConnector(item);
+  const iconHost = item.icon && 'host' in item.icon ? item.icon.host : undefined;
+  // A sent prompt names the service but not its address.
+  const mark = useToolSourceMark(connector !== null && !iconHost ? connector : undefined);
+  if (connector !== null)
+    return <ConnectorMark host={iconHost ?? mark?.host} className={className} />;
 
   if (src !== null && !missing) {
     return (

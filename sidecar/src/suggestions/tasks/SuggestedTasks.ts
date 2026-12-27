@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type {
   ChatOrganization,
   PrWatch,
@@ -10,6 +11,7 @@ import { errMsg } from '../../errors.js';
 import type { HistoryPersistence } from '../../HistoryPersistence.js';
 import { repositoryHome } from '../../repositoryHome.js';
 import type { SessionFileChange } from '../../sessionFileCache.js';
+import { isBotSummary } from '../../ownedSession.js';
 import { isHidden } from '../../sidebar/chatOrganization.js';
 import { failingPullRequestTasks } from './pullRequestTasks.js';
 import { recentCommits } from './recentCommits.js';
@@ -37,6 +39,8 @@ export interface SuggestedTasksHost {
   isOwnChat: (chat: SessionSummary) => boolean;
   pullRequests: () => PrWatch[];
   liveSessionFile: (providerSessionId: string) => string | undefined;
+  /** Something was written, hidden or settled, in any repository. */
+  changed: () => void;
 }
 
 const SHOWN = 3;
@@ -56,7 +60,7 @@ export function workspaceOf(cwd: string): string {
   }
 }
 
-/** The first three, from as many chats as there are: one with ten leftovers does not crowd out the rest. */
+/** The first few, from as many chats as there are: one with ten leftovers does not crowd out the rest. */
 export function topTasks<Task>(tasks: readonly Task[], chatOf: (task: Task) => string): Task[] {
   const firstOfEachChat = new Map<string, Task>();
   for (const task of tasks)
@@ -99,21 +103,44 @@ export class SuggestedTasks implements TaskSuggester {
   show(cwd: string): void {
     const workspace = workspaceOf(cwd);
     this.asked.set(cwd, workspace);
-    this.publish(workspace);
+    this.publishTo(workspace);
     if (!this.isFresh(workspace)) this.read(workspace);
   }
 
-  suggest(appSessionId: string, { title, prompt }: WrittenBrief): object {
-    const workspace = this.workspaceFor(appSessionId);
+  /** What Bot wrote down and is still open, in every repository. */
+  writtenByBot(): { workspace: string; task: WrittenTask }[] {
+    return this.store
+      .workspaces()
+      .filter((workspace) => this.host.wants(workspace) && existsSync(workspace))
+      .flatMap((workspace) =>
+        this.standing(workspace)
+          .filter(({ prompt, chat }) => prompt && this.isBot(chat))
+          .map((task) => ({ workspace, task })),
+      );
+  }
+
+  /** Commits and chats may have settled some of it. */
+  readForBot(): void {
+    for (const workspace of new Set(this.writtenByBot().map((written) => written.workspace)))
+      if (!this.isFresh(workspace)) this.read(workspace);
+  }
+
+  suggest(
+    appSessionId: string,
+    { title, prompt, outline }: WrittenBrief,
+    folder = this.host.chat(appSessionId)?.cwd,
+  ): object {
+    const workspace = this.wantedWorkspace(folder);
     const terms = termsOf(title);
     if (terms.length < 2) throw new Error('title: name the work in a few words.');
-    if (holdsKey(prompt) || holdsKey(title))
+    if (holdsKey([title, prompt, outline?.summary, ...(outline?.steps ?? [])].join('\n')))
       throw new Error('This holds what looks like a key. Leave it out and say where it is kept.');
     if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms }))
       throw new Error('The user chose not to be suggested this again.');
     this.store.write(workspace, {
       title,
       prompt,
+      outline: outline ?? null,
       chat: appSessionId,
       ts: Date.now(),
       said: null,
@@ -123,8 +150,12 @@ export class SuggestedTasks implements TaskSuggester {
     return { suggested: title };
   }
 
-  withdraw(appSessionId: string, title: string): object {
-    const workspace = this.workspaceFor(appSessionId);
+  withdraw(
+    appSessionId: string,
+    title: string,
+    folder = this.host.chat(appSessionId)?.cwd,
+  ): object {
+    const workspace = this.wantedWorkspace(folder);
     if (!this.store.withdraw(workspace, title))
       throw new Error('No suggested task has that title.');
     this.publish(workspace);
@@ -188,7 +219,7 @@ export class SuggestedTasks implements TaskSuggester {
     const isKnown = this.standing(workspace).some(({ title }) => sameTask(termsOf(title), terms));
     if (terms.length === 0 || isKnown) return;
     if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms })) return;
-    this.store.write(workspace, { ...idea, prompt: '', ts: idea.saidAt });
+    this.store.write(workspace, { ...idea, prompt: '', outline: null, ts: idea.saidAt });
   }
 
   writeUp(workspace: string, idea: WrittenTask, prompt: string): void {
@@ -214,8 +245,7 @@ export class SuggestedTasks implements TaskSuggester {
     this.store.saveIdeaReading(workspace, change);
   }
 
-  private workspaceFor(appSessionId: string): string {
-    const cwd = this.host.chat(appSessionId)?.cwd;
+  private wantedWorkspace(cwd: string | undefined): string {
     const workspace = cwd && workspaceOf(cwd);
     if (!workspace || !this.host.wants(workspace))
       throw new Error('The user wants no suggested tasks here.');
@@ -233,7 +263,7 @@ export class SuggestedTasks implements TaskSuggester {
 
   /** A watched pull request's checks may have passed. */
   pullRequestsChanged(): void {
-    for (const workspace of new Set(this.asked.values())) this.publish(workspace);
+    for (const workspace of new Set(this.asked.values())) this.publishTo(workspace);
   }
 
   /** Drops everything found. A new chat screen on show asks again. */
@@ -246,12 +276,16 @@ export class SuggestedTasks implements TaskSuggester {
 
   /** For good, until the user restores it. */
   hide(cwd: string, key: string): void {
-    const workspace = workspaceOf(cwd);
-    const task = this.found(workspace).find((candidate) => candidate.key === key);
+    const task = this.find(cwd, key);
     if (!task) return;
+    const workspace = workspaceOf(cwd);
     this.store.hide(workspace, task);
     this.publish(workspace);
     this.listHidden();
+  }
+
+  private find(cwd: string, key: string): OpenTask | undefined {
+    return this.found(workspaceOf(cwd)).find((task) => task.key === key);
   }
 
   /** Any folder of the repository will do. */
@@ -279,21 +313,41 @@ export class SuggestedTasks implements TaskSuggester {
     this.openedStore?.close();
   }
 
-  private get store(): SuggestedTaskStore {
+  get store(): SuggestedTaskStore {
     this.openedStore ??= new SuggestedTaskStore();
     return this.openedStore;
   }
 
   private publish(workspace: string): void {
+    this.publishTo(workspace);
+    this.host.changed();
+  }
+
+  /** To the new chat screens in this repository. */
+  private publishTo(workspace: string): void {
     const folders = [...this.asked].filter(([, asked]) => asked === workspace);
     if (folders.length === 0 || this.closed) return;
     const tasks = this.host.wants(workspace) ? this.best(workspace) : [];
     for (const [cwd] of folders) this.host.emit({ type: 'suggestions.tasks', cwd, tasks });
   }
 
+  /** What Bot wrote down shows in its own panel, and in no repository. */
+  private isBot(appSessionId: string): boolean {
+    const chat = this.host.chat(appSessionId);
+    return chat !== undefined && isBotSummary(chat);
+  }
+
   private best(workspace: string): SuggestedTask[] {
+    const tasks = this.visible(workspace).filter(
+      ({ sources }) => !this.isBot(sources[0].appSessionId),
+    );
+    return topTasks(tasks, ({ sources }) => sources[0].appSessionId);
+  }
+
+  /** What is open and not hidden, best first, as it is shown. */
+  private visible(workspace: string): SuggestedTask[] {
     const isHiddenTask = this.store.hiddenIn(workspace);
-    const visible = this.found(workspace).flatMap((task): SuggestedTask[] => {
+    return this.found(workspace).flatMap((task) => {
       const [first, ...others] = task.sources.map((source) =>
         task.kind === 'deferred' ? this.sourceOf(source) : this.visibleSource(workspace, source),
       );
@@ -303,7 +357,6 @@ export class SuggestedTasks implements TaskSuggester {
       const { key, kind, title, quote, prompt, saidBy, left, updatedAt } = task;
       return [{ key, kind, title, quote, prompt, saidBy, done: [], left, sources, updatedAt }];
     });
-    return topTasks(visible, ({ sources }) => sources[0].appSessionId);
   }
 
   /** Everything open in the repository, best first. */

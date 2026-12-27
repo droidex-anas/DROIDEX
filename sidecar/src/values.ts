@@ -28,7 +28,14 @@ export function numberValue(value: unknown): number | undefined {
 }
 
 export function normalizeAutonomy(value: unknown): Autonomy | undefined {
-  if (value === 'off' || value === 'low' || value === 'medium' || value === 'high') return value;
+  if (
+    value === 'off' ||
+    value === 'low' ||
+    value === 'medium' ||
+    value === 'high' ||
+    value === 'bypass'
+  )
+    return value;
   return undefined;
 }
 

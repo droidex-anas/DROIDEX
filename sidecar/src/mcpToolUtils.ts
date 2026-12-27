@@ -8,11 +8,21 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { autonomySchema, reasoningEffortSchema } from '@droidex/protocol/wire';
+import { errMsg } from './errors.js';
 
 type ToolContent =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string };
 export type ToolHandlerResult = string | { content: ToolContent[]; isError?: boolean };
+/** A tool whose service wrote its schema, and one that can be told its caller has gone. */
+export interface ServedTool extends DroidTool {
+  /** Used as it is; the tool's own service checks the arguments. */
+  jsonSchema?: Record<string, unknown>;
+  handler: (
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) => ReturnType<DroidTool['handler']>;
+}
 /** Why there is no such tool, or a whole answer when asking for it is no failure. */
 type UnknownToolAnswer = string | { content: ToolContent[] };
 
@@ -22,16 +32,18 @@ const LOADED_UP_FRONT = new Set(['task_suggest']);
 
 /** How long a changed tool list waits for a client that may never read it again. */
 const LIST_READ_TIMEOUT_MS = 3_000;
+const LIST_NOT_READ =
+  'The harness has not read the new tool list yet. If these tools are missing from your next step, tell the user they did not load.';
 
 export const reasoningSchema = reasoningEffortSchema;
 export { autonomySchema };
 
 export function safeTool<T, R = ToolHandlerResult>(
-  handler: (input: T) => Promise<R> | R,
-): (input: T) => Promise<R | ToolHandlerResult> {
-  return async (input: T) => {
+  handler: (input: T, signal?: AbortSignal) => Promise<R> | R,
+): (input: T, signal?: AbortSignal) => Promise<R | ToolHandlerResult> {
+  return async (input, signal) => {
     try {
-      return await handler(input);
+      return await handler(input, signal);
     } catch (err) {
       return {
         isError: true,
@@ -43,10 +55,6 @@ export function safeTool<T, R = ToolHandlerResult>(
 
 export function jsonResult(value: unknown): string {
   return JSON.stringify(value, null, 2);
-}
-
-function errMsg(value: unknown): string {
-  return value instanceof Error ? value.message : String(value);
 }
 
 export function toolInputFailure(error: z.ZodError, input: unknown): string {
@@ -101,28 +109,28 @@ export function sessionTool<S extends z.ZodRawShape, C>(
  */
 export function rawArgsServer(
   info: { name: string; version: string },
-  listTools: () => readonly DroidTool[],
+  listTools: () => readonly ServedTool[],
   refuseUnknown: (toolName: string) => UnknownToolAnswer,
-  { instructions, nextAnswer }: { instructions?: string; nextAnswer?: () => Promise<unknown> } = {},
+  { instructions, nextAnswer }: { instructions?: string; nextAnswer?: () => Promise<boolean> } = {},
 ): McpServer {
   const server = new McpServer(info, {
     capabilities: { tools: { listChanged: true } },
     instructions,
   });
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: listTools().map(({ name, description, inputSchema, annotations }) => ({
+    tools: listTools().map(({ name, description, inputSchema, jsonSchema, annotations }) => ({
       name,
       description,
       ...(annotations && { annotations }),
-      inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
-        $refStrategy: 'none',
-      }),
+      inputSchema:
+        jsonSchema ??
+        zodToJsonSchema(z.object(inputSchema ?? {}).strict(), { $refStrategy: 'none' }),
       ...(LOADED_UP_FRONT.has(name) && { _meta: { 'anthropic/alwaysLoad': true } }),
     })),
   }));
   server.server.setRequestHandler(
     CallToolRequestSchema,
-    async ({ params }, { sendNotification }) => {
+    async ({ params }, { sendNotification, signal }) => {
       const tools = listTools();
       const entry = tools.find((tool) => tool.name === params.name);
       if (!entry) {
@@ -131,12 +139,13 @@ export function rawArgsServer(
           ? { isError: true, content: [{ type: 'text', text: refusal }] }
           : refusal;
       }
-      const result = await entry.handler(params.arguments ?? {});
+      const result = await entry.handler(params.arguments ?? {}, signal);
       if (listTools() !== tools) {
         // The model steps on this call's result, so the new list has to land first.
         const listRead = nextAnswer?.();
         await sendNotification({ method: 'notifications/tools/list_changed' });
-        await listRead;
+        if ((await listRead) === false && typeof result === 'string')
+          return { content: [{ type: 'text', text: `${result}\n${LIST_NOT_READ}` }] };
       }
       return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
     },
@@ -172,7 +181,7 @@ export class RawArgsMcpServer extends SdkMcpServer {
     this.refuseUnknown = refuseUnknown;
   }
 
-  protected listTools(): readonly DroidTool[] {
+  protected listTools(): readonly ServedTool[] {
     return this.tools;
   }
 
@@ -235,7 +244,10 @@ export class RawArgsMcpServer extends SdkMcpServer {
         nextAnswer: () =>
           once(this.requests, 'answered', {
             signal: AbortSignal.timeout(LIST_READ_TIMEOUT_MS),
-          }).catch(() => undefined),
+          }).then(
+            () => true,
+            () => false,
+          ),
       },
     );
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });

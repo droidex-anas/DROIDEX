@@ -9,6 +9,7 @@ import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/harnessNames.js';
 import { latestModelPrice } from '../usage/UsagePricing.js';
 import type { Team } from './formats.js';
+import { localTime } from './projectTools.js';
 
 type Limit = Awaited<ReturnType<HarnessLimits['read']>>['harnesses'][number];
 type Cost = 'free' | 'low' | 'medium' | 'high' | 'unknown';
@@ -99,10 +100,6 @@ function usageWindows(row: Limit) {
   );
 }
 
-function localTime(iso: string) {
-  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
-
 function choiceText(name: string, left: number | null, preferred: boolean, free: boolean) {
   const usage = left === null ? 'usage unknown' : `${String(Math.round(left))}% left`;
   const detail = `${preferred ? 'TEAM.md prefers it, ' : ''}${usage}${free ? ', free model' : ''}`;
@@ -166,7 +163,7 @@ export function rankHarnesses(
       skip = 'not signed in';
     else if (conflicting) skip = conflicting;
     else if (binding?.blocked) {
-      const reset = binding.reset ? `, resets ${localTime(binding.reset)}` : '';
+      const reset = binding.reset ? `, resets ${localTime(Date.parse(binding.reset))}` : '';
       skip = `${String(binding.used)}% used${reset}`;
     }
     if (skip || !model) {

@@ -64,15 +64,8 @@ export class ClaudeCatalog {
       if (key === this.metadataKey) return;
       this.metadata = metadata;
       this.metadataKey = key;
-      void (this.refresh ?? this.initial).then(
-        () => {
-          if (!this.closed) this.publish(claudeCatalogItemsFromCached(this.items, metadata));
-        },
-        () => undefined,
-      );
-      return;
-    }
-    if (message.subtype === 'commands_changed') this.refreshCommands();
+      this.refreshCommands();
+    } else if (message.subtype === 'commands_changed') this.refreshCommands();
   }
 
   close(): void {
@@ -114,23 +107,6 @@ export function claudeCatalogItems(
   const commandItems = commands.flatMap((command) => commandItem(command, metadata));
   const pluginItems = metadata?.plugins.flatMap(pluginItem) ?? [];
   return dedupe([...commandItems, ...pluginItems]);
-}
-
-function claudeCatalogItemsFromCached(
-  current: SkillInfo[],
-  metadata: ClaudeCatalogMetadata,
-): SkillInfo[] {
-  const commands = current
-    .filter((item) => item.kind === 'command' || item.kind === 'skill')
-    .map((item) => {
-      const plugin = pluginForCommand(item.name, metadata.plugins);
-      return {
-        ...item,
-        kind: metadata.skills.has(item.name) ? ('skill' as const) : item.kind,
-        ...(plugin ? { scope: pluginScope(plugin, metadata.plugins) } : {}),
-      };
-    });
-  return dedupe([...commands, ...metadata.plugins.flatMap(pluginItem)]);
 }
 
 function commandItem(command: SlashCommand, metadata?: ClaudeCatalogMetadata): SkillInfo[] {
@@ -209,10 +185,6 @@ function metadataSignature(metadata: ClaudeCatalogMetadata): string {
 function pluginForCommand(name: string, plugins: ClaudePlugin[]): string | undefined {
   const prefix = name.includes(':') ? name.slice(0, name.indexOf(':')) : '';
   return prefix && plugins.some((plugin) => plugin.name === prefix) ? prefix : undefined;
-}
-
-function pluginScope(name: string, plugins: ClaudePlugin[]): string {
-  return plugins.find((plugin) => plugin.name === name)?.source ?? name;
 }
 
 function commandDescription(

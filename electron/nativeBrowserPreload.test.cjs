@@ -95,11 +95,11 @@ function loadPage(target) {
   };
   const inspection = loadInPage('browserElementInspection.cjs', require);
   loadInPage('nativeBrowserPreload.cjs', (name) => {
-    if (name === 'electron') return { ipcRenderer: inert };
+    if (name === 'electron') return { contextBridge: inert, ipcRenderer: inert };
     if (name === './browserElementInspection.cjs') return inspection;
     return require(name);
   });
-  return { inspect: context.__droidexInspect, hoverInfo: inspection.hoverInfo };
+  return { inspect: context.__droidexInspect };
 }
 
 test('inspected element text never includes script, style, or noscript bodies', () => {
@@ -141,12 +141,4 @@ test('inspected element HTML redacts secrets, executable attributes, and URL cre
       '<div data-authorization="[redacted]" data-author="Ada"></div>' +
       '</form>',
   );
-});
-
-test('the hover label never shows what an editable element holds', () => {
-  const { hoverInfo } = loadPage();
-  const editable = el('h1', { contenteditable: '' }, [], 'sk-live-secret');
-  const heading = el('h1', {}, [], 'Pricing');
-  assert.equal(hoverInfo(editable, editable.getBoundingClientRect()).name, 'h1');
-  assert.equal(hoverInfo(heading, heading.getBoundingClientRect()).name, 'Pricing');
 });

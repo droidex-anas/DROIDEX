@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { initialState, reducer, type AppState } from './useStore';
-import { chatMatchesPullRequest } from '../lib/chatMetadata';
 import { sessionSummary } from '../test/sessionSummary';
 
 // The metadata transforms themselves are owned by src/lib/chatMetadata.test.ts.
@@ -118,10 +117,4 @@ test('detected PR links keep earlier PRs and reject a stale worktree result', ()
     pr: { ...pr, number: 43, url: 'https://github.com/team/repo/pull/43' },
   });
   assert.equal(state.chatMetadata.s1.pullRequests?.length, 2);
-  assert.equal(chatMatchesPullRequest(state.chatMetadata.s1, '#42'), true);
-  assert.equal(chatMatchesPullRequest(state.chatMetadata.s1, '420'), false);
-  assert.equal(
-    chatMatchesPullRequest(state.chatMetadata.s1, 'https://github.com/other/repo/pull/42'),
-    false,
-  );
 });

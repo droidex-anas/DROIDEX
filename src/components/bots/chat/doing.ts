@@ -3,6 +3,7 @@
 
 import { BOT_QUIET_REPLY, type BotDecisionView, type TranscriptEvent } from '@droidex/protocol';
 import type { BotClientState } from '../../../features/bot/client';
+import { agentScreenOf } from '../../../lib/agentScreen';
 import { browserToolOf } from '../../../lib/browserTools';
 import { toolMeta, type ToolCat } from '../../../lib/tools';
 
@@ -25,9 +26,20 @@ const LOOKS_UP = new Set<ToolCat>(['read', 'search', 'web']);
 export const isOnPage = ({ homeLive }: Pick<BotClientState, 'homeLive'>) =>
   homeLive.some((row) => row.kind === 'tool_call' && browserToolOf(row.toolName));
 
-/** A step of its own that needs your yes stops it until you answer, after "Later" too. A question does not. */
-export const holdsTurn = ({ subject, commitmentId }: BotDecisionView) =>
-  subject.kind === 'native-permission' && !commitmentId;
+/** The live rows of its steps in apps on your Mac, each call with its result. */
+export function appSteps(rows: readonly TranscriptEvent[]): TranscriptEvent[] {
+  const calls = new Set<string | undefined>();
+  return rows.filter((row) => {
+    if (row.kind === 'tool_result') return calls.has(row.toolUseId);
+    if (row.kind !== 'tool_call' || agentScreenOf(row) !== 'computer') return false;
+    calls.add(row.toolUseId);
+    return true;
+  });
+}
+
+/** An open step of its own that needs your yes stops it. A question does not, nor a step it went on without. */
+const holdsTurn = ({ subject, commitmentId, state }: BotDecisionView) =>
+  subject.kind === 'native-permission' && !commitmentId && state === 'open';
 
 /** Steps can follow each other in a blink, so what shows it at one changes only for a step that lasts. */
 export const STEADY_MS = 800;

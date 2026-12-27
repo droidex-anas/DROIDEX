@@ -1,6 +1,5 @@
 import { expect, type Page } from '@playwright/test';
 import type {
-  ArtifactRecord,
   ClientCommand,
   ProjectView,
   ServerEvent,
@@ -64,29 +63,6 @@ export const PROJECT: ProjectView = {
   updatedAt: 1,
 };
 
-/** A document the Project saved, by the chat that saved it. */
-export function savedDoc(id: string, title: string, appSessionId?: string): ArtifactRecord {
-  return {
-    id,
-    kind: 'doc',
-    title,
-    mimeType: 'text/markdown',
-    ext: '.md',
-    sizeBytes: 1,
-    authorKind: 'agent',
-    appSessionId,
-    projectId: PROJECT.id,
-    tags: [],
-    previewText: `${title} in full`,
-    versionCount: 1,
-    currentVersion: 1,
-    pinned: false,
-    archived: false,
-    createdAt: 1,
-    updatedAt: 1,
-  };
-}
-
 /* A bridge that answers the Project commands from an in-memory folder.
    Replies to the held command types wait until the test releases them. */
 export async function openProject(
@@ -95,21 +71,13 @@ export async function openProject(
     project = PROJECT,
     lead,
     sessions = [],
-    artifacts = [],
   }: {
     project?: ProjectView;
     lead?: { session: SessionSummary; transcript: TranscriptEvent[] };
     /** More chats the app knows, such as a done worker's. */
     sessions?: SessionSummary[];
-    artifacts?: ArtifactRecord[];
   } = {},
 ) {
-  const files = new Map([
-    [
-      'tasks/T1/workers/W1/HANDOFF.md',
-      { content: 'The parser handles nested blocks.', version: 'h1' },
-    ],
-  ]);
   const messages: string[] = [];
   const leadSets: unknown[] = [];
   const answers: { waitingId: string; answer: string }[] = [];
@@ -120,15 +88,12 @@ export async function openProject(
   let drop: (() => void) | undefined;
   // One sequence across connections, so a reconnected app takes what follows.
   let seq = 0;
-  // As last published, so a delete takes away the Project it names.
-  let projects: ProjectView[] = [];
 
   await page.routeWebSocket(
     (url) => url.searchParams.has('bridgeProtocol'),
     (socket) => {
       drop = () => void socket.close();
       const send = (event: ServerEvent) => {
-        if (event.type === 'projects.snapshot') projects = event.projects;
         seq++;
         socket.send(
           JSON.stringify({
@@ -190,33 +155,11 @@ export async function openProject(
               },
             });
             return;
-          case 'project.file.read': {
-            const file = files.get(command.path);
-            // As the sidecar answers a file a worker has not written yet.
-            if (!file) {
-              reply({
-                type: 'project.file.result',
-                requestId: command.requestId,
-                ok: false,
-                error: `No ${command.path} in the test folder`,
-              });
-              return;
-            }
-            reply({
-              type: 'project.file.result',
-              requestId: command.requestId,
-              ok: true,
-              path: command.path,
-              ...file,
-            });
-            return;
-          }
           case 'session.loadHistory':
             if (lead && command.appSessionId === lead.session.appSessionId)
               send({
                 type: 'session.history',
                 appSessionId: command.appSessionId,
-                progress: [],
                 transcripts: lead.transcript,
               });
             return;
@@ -225,7 +168,7 @@ export async function openProject(
               type: 'library.snapshot',
               requestId: command.requestId,
               snapshot: {
-                artifacts,
+                artifacts: [],
                 memories: [],
                 personalReads: [],
                 profile: {
@@ -255,23 +198,6 @@ export async function openProject(
               },
             });
             return;
-          case 'library.artifact.search':
-            send({
-              type: 'library.artifact.search.result',
-              requestId: command.requestId,
-              artifacts,
-            });
-            return;
-          case 'library.artifact.read': {
-            const artifact = artifacts.find(({ id }) => id === command.id);
-            if (artifact)
-              send({
-                type: 'library.artifact.content',
-                requestId: command.requestId,
-                content: { artifact, version: 1, versions: [], content: artifact.previewText },
-              });
-            return;
-          }
           // Left unanswered, so the chip keeps naming the lead it was given.
           case 'project.lead.set':
             leadSets.push(command.lead);
@@ -285,14 +211,6 @@ export async function openProject(
             return;
           case 'project.answer':
             answers.push({ waitingId: command.waitingId, answer: command.answer });
-            reply({ type: 'project.result', requestId: command.requestId, ok: true });
-            return;
-          // As the sidecar does: the list first, the reply once the folder is gone.
-          case 'project.delete':
-            send({
-              type: 'projects.snapshot',
-              projects: projects.filter(({ id }) => id !== command.projectId),
-            });
             reply({ type: 'project.result', requestId: command.requestId, ok: true });
             return;
           default:

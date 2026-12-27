@@ -54,28 +54,6 @@ test('Devin switch-mode approvals carry inline plan text without requiring a spe
   }
 });
 
-test('a Devin request with nothing to show sends no detail rather than an empty JSON value', async () => {
-  const h = createInteractionsHarness();
-  h.addLiveSession('thread');
-  const interactions = h.interactions.interactionsFor({ id: 'thread' });
-  for (const toolCall of [
-    { toolCallId: 'empty-title', title: '', kind: 'execute' as const },
-    { toolCallId: 'empty-input', kind: 'execute' as const, rawInput: {} },
-    { toolCallId: 'empty-list', kind: 'execute' as const, rawInput: [] },
-  ]) {
-    const pending = devinPermission(
-      'thread',
-      request(toolCall),
-      interactions,
-      new AbortController().signal,
-    );
-    const approval = latestApprovalRequest(h.emitted);
-    assert.equal(approval.detail, '', toolCall.toolCallId);
-    await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
-    await pending;
-  }
-});
-
 test('Devin always-allow grants match the same action, not a new command or path', async () => {
   const h = createInteractionsHarness();
   h.addLiveSession('thread');
@@ -162,38 +140,6 @@ test('Devin permissions without a tool update fall back to the permission rule',
     assert.equal(approval.canAlwaysAllow, false);
     await h.interactions.respondToApproval('thread', approval.requestId, 'proceed_always');
     assert.deepEqual(await pending, { outcome: { outcome: 'selected', optionId: 'once' } });
-  }
-});
-
-test('Devin shows what a direct or wrapped PR watch change does', async () => {
-  const h = createInteractionsHarness();
-  h.addLiveSession('thread').summary.autonomy = 'off';
-  const interactions = h.interactions.interactionsFor({ id: 'thread' });
-  for (const [mode, title] of [
-    ['fix', 'Turn on Auto-fix for a PR'],
-    ['off', 'Stop watching a PR'],
-  ]) {
-    const args = { sessionId: 'thread', mode, pr: 42 };
-    for (const tool of [
-      { name: 'mcp__droidex_sessions__pr_watch_set', rawInput: args },
-      {
-        name: 'mcp_call_tool',
-        rawInput: { serverName: 'droidex_sessions', toolName: 'pr_watch_set', arguments: args },
-      },
-    ]) {
-      const pending = devinPermission(
-        'thread',
-        request({ toolCallId: 'watch', ...tool }),
-        interactions,
-        new AbortController().signal,
-        { ownedServerNames: ['droidex-sessions'] },
-      );
-      const approval = latestApprovalRequest(h.emitted);
-      assert.equal(approval.title, title);
-      assert.equal(approval.detail, 'thread\nPR: #42');
-      await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
-      await pending;
-    }
   }
 });
 

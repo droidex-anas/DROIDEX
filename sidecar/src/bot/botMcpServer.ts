@@ -33,8 +33,10 @@ import { LIBRARY_MCP_SERVER_NAME } from '../library/libraryMcpPolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from '../sessionsMcpPolicy.js';
+import { userSaidInput, type BotSends } from '../sidebar/sidebarMcpTools.js';
 import { objectValue } from '../values.js';
 import { NO_HOME_HERE, runsHome } from './botRoles.js';
+import { MESSAGE_TIMES } from './childDeliveries.js';
 import { prStates } from './evidenceSchema.js';
 
 // Every Bot role's full tool declarations. Codex freezes a thread's tools at
@@ -106,9 +108,11 @@ const ARTIFACT_READ = declare(
 const HOME_TOOLS = [
   declare(
     'item_save',
-    'Create or revise a commitment: the outcome you own for the user, with the criteria that prove it done.',
+    'Create or revise a commitment: the outcome you own for the user, with the criteria that prove it done. In a turn that answers the user, a change to work that has started applies at once. In any other turn the user approves it on a card.',
     {
-      id: commitmentId.optional(),
+      id: commitmentId
+        .optional()
+        .describe('The one to revise. Leave it out for a new one: the answer gives its id.'),
       title: text(200),
       goal: text(4_000),
       scope: text(4_000),
@@ -120,7 +124,7 @@ const HOME_TOOLS = [
               evidence: z
                 .enum(BOT_EVIDENCE_KINDS)
                 .describe(
-                  'ci, pr and review are read from a pull request. For work without one use artifact, an output a child saves, also for a review.',
+                  'ci, pr and review are read from a pull request. For work without one use artifact: an output a child saves, also for a review, or what you see when you check the result yourself. answer keeps the work open until the user replies, so use it only for what they said they want to decide or approve, never for what you can check.',
                 ),
               target: z
                 .object({
@@ -143,12 +147,25 @@ const HOME_TOOLS = [
   }),
   declare(
     'item_finish',
-    'Call with claims: [] to discover current evidence, then submit the evidenceId for every criterion. DROIDEX rereads the facts before finishing. A child report is not evidence.',
+    'Call with claims: [] first. When every criterion is proven it answers ready with the claims to send back: call it again with them and the job is finished. Otherwise it says what blocks, what is missing, and the evidence to choose from. It refuses while a child of the job still works or is lined up. What a child reports is no evidence, and what you checked yourself is.',
     {
       id: commitmentId,
       revision,
-      claims: z.array(z.object({ criterionId: text(64), evidenceId: text(64) }).strict()).max(20),
-      summary: text(4_000),
+      claims: z
+        .array(
+          z
+            .object({
+              criterionId: text(64),
+              evidenceId: text(64).optional().describe('From the evidence item_finish answered.'),
+              seen: text(1_000)
+                .optional()
+                .describe(
+                  'Instead of an evidenceId, for an artifact criterion: how you checked the result yourself and what you saw. The user reads it. Never what a child told you.',
+                ),
+            })
+            .strict(),
+        )
+        .max(20),
     },
   ),
   declare(
@@ -156,49 +173,71 @@ const HOME_TOOLS = [
     'Drop a commitment because the user no longer wants it. Its children stop and its questions close.',
     { id: commitmentId, revision },
   ),
-  declare('chat_start', 'Start a child chat that works on one commitment.', {
-    commitmentId,
-    brief: text(BOT_MESSAGE_LIMIT).describe(
-      'What to do, and what you know that helps. In a Git repository DROIDEX makes the child its worktree and branch, so name no branch to create.',
-    ),
-    doneWhen: text(2_000),
-    workspace: text(4_096).describe(
-      'The full path of the folder the child works in, or of the root of the Git repository it gets a worktree of.',
-    ),
-    from: text(500)
-      .optional()
-      .describe(
-        'In a Git repository, a branch or the full URL of a pull request to start from. Without it, the newest commit of the branch the folder is on.',
+  declare(
+    'chat_start',
+    'Start a child chat for a commitment, or line it up with after. A commitment can have several at work.',
+    {
+      commitmentId,
+      title: text(200)
+        .optional()
+        .describe(
+          'What this child does, in the few words the user sees it by. Give each its own when a commitment has several.',
+        ),
+      brief: text(BOT_MESSAGE_LIMIT).describe(
+        'What to do, and what you know that helps. In a Git repository DROIDEX makes the child its worktree and branch, so never tell it to make one, and name none for its work. An integration branch that its pull request goes into, or that it has to create first, belongs here.',
       ),
-    continue: z
-      .boolean()
-      .optional()
-      .describe(
-        'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. Otherwise its work is a new branch.',
+      doneWhen: text(2_000),
+      workspace: text(4_096).describe(
+        'The full path of the folder the child works in, or of the root of the Git repository it gets a worktree of.',
       ),
-    kind: childKind,
-    depth: z.enum(BOT_DEPTHS),
-    route: z
-      .union([
-        z.literal('auto'),
-        z
-          .object({
-            login: botLoginSchema,
-            modelId: text(200),
-            reasoningEffort: reasoningEffortSchema.optional(),
-          })
-          .strict(),
-      ])
-      .describe(
-        'The agent, account, model and reasoning effort it runs on. auto takes the best that has room.',
-      ),
-    autonomy: autonomySchema
-      .optional()
-      .describe(
-        'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level.',
-      ),
-  }),
-  declare('chat_list', 'List the chats you started, with their status.', {
+      from: text(500)
+        .optional()
+        .describe(
+          'In a Git repository, a branch, origin/<branch> for origin’s copy of it, or the full URL of a pull request to start from. Without it, the newest commit of the branch the folder is on.',
+        ),
+      continue: z
+        .boolean()
+        .optional()
+        .describe(
+          'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. After a writer that stopped, it goes on in the same worktree, with what was not committed. Otherwise its work is a new branch.',
+        ),
+      kind: childKind,
+      depth: z.enum(BOT_DEPTHS),
+      route: z
+        .union([
+          z.literal('auto'),
+          z
+            .object({
+              login: botLoginSchema,
+              modelId: text(200),
+              reasoningEffort: reasoningEffortSchema.optional(),
+            })
+            .strict(),
+        ])
+        .describe(
+          'The agent, account, model and reasoning effort it runs on. auto takes the best that has room.',
+        ),
+      autonomy: autonomySchema
+        .optional()
+        .describe(
+          'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks you before every command and off before every step, and each costs you a turn, so pass those only when the user wants it held that closely. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level, so have such a step come last, with nothing behind it.',
+        ),
+      after: z
+        .array(chat)
+        .min(1)
+        .max(20)
+        .optional()
+        .describe(
+          'Children of this commitment whose work it needs. It starts by itself once they are done, with what they reported in its brief, and stands still while one of them is stuck. Parts that only land in an order are made at the same time, and a last child lands them in that order.',
+        ),
+      needs: text(500)
+        .optional()
+        .describe(
+          'With after: what this child takes from those and cannot start without, such as the prices in their file, their findings, their branches to merge, or the same folder outside Git. Its turn to land is no such thing.',
+        ),
+    },
+  ),
+  declare('chat_list', 'List the chats you started or lined up, with their state.', {
     commitmentId: commitmentId.optional(),
   }),
   declare(
@@ -208,17 +247,22 @@ const HOME_TOOLS = [
   ),
   declare(
     'chat_message',
-    'Send a child chat a message. With questionId it answers that open question.',
+    'Send a child chat a message, also while it works. With questionId it answers that open question.',
     {
       chat,
       text: text(BOT_MESSAGE_LIMIT),
       questionId: text(128).optional(),
-      now: z.boolean().optional().describe('Interrupt the running turn instead of queueing.'),
+      when: z
+        .enum(MESSAGE_TIMES)
+        .optional()
+        .describe(
+          'When a child at work gets it. next-step, the default: between two steps, and it works on. after-turn: once it is done with what it does now. now: its turn is broken off, for work that has to stop.',
+        ),
     },
   ),
   declare(
     'chat_update_settings',
-    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy goes no higher than a level the user set on it. A new autonomy holds from its next step, also mid-turn, and lets through what waits on the user if it allows that. A pending model or effort applies before the next message to the child, unless its settings or Delegation change first.",
+    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy goes no higher than a level the user set on it. A new autonomy holds from its next step, also mid-turn, and lets through a step that waits if it covers that. A pending model or effort applies before its next turn, unless its settings or Delegation change first.",
     {
       chat,
       expectedRevision: revision.describe('The settingsRevision from chat_read or chat_list.'),
@@ -227,7 +271,11 @@ const HOME_TOOLS = [
       autonomy: autonomySchema.optional(),
     },
   ),
-  declare('chat_stop', 'Stop a child chat. Its pending approvals expire.', { chat }),
+  declare(
+    'chat_stop',
+    'Stop a child chat, whose pending approvals expire, or take one out of the line.',
+    { chat },
+  ),
   declare('route', 'Rank the harnesses, logins and models that can take a piece of work now.', {
     commitmentId,
     kind: childKind,
@@ -249,7 +297,7 @@ const HOME_TOOLS = [
   ),
   declare(
     'pr_merge',
-    'Ask the user to merge a pull request that is ready. They approve it on a card, and DROIDEX merges it at the head it is at now. You hear what came of it.',
+    'Merge a pull request that is ready, at the head it is at now. Into a branch that is not the default one it merges at once and the result says what came of it. Into the default branch the user approves it on a card first, and you hear what came of it as an update.',
     { commitmentId, pr: text(500).describe('A pull request URL.') },
   ),
   declare(
@@ -318,14 +366,11 @@ const HOME_TOOLS = [
   ),
   declare(
     'session_approval',
-    "Read what a chat of the user's own waits for approval of, whole, or answer one of those for them, once they said so. What is onlyUser waits for their tap in that chat.",
+    "Read the steps a chat waits for approval of, whole, or answer one. What a child of yours asks you is yours to decide. In a chat of the user's own you answer for them, once they said so. Only the user can allow what is onlyUser. To deny that to your own child puts it off, unless it is about an app: the child goes on, and the card of a command stays for a yes later.",
     {
-      sessionId: text(128).describe("The user's chat, from session_list."),
+      sessionId: text(128).describe("Your child, or the user's chat from session_list."),
       requestId: text(200).optional().describe('The one you answer, as read here.'),
-      answer: z
-        .enum(['allow', 'deny'])
-        .optional()
-        .describe('What the user told you. Leave it out to read what waits.'),
+      answer: z.enum(['allow', 'deny']).optional().describe('Leave it out to read what waits.'),
     },
   ),
   declare(
@@ -373,6 +418,44 @@ const HOME_TOOLS = [
       name: text(200).optional(),
       lead: projectLead.optional(),
       archived: z.boolean().optional(),
+    },
+  ),
+  declare(
+    'session_start',
+    'Open a normal chat for the user in their sidebar, on any account, model and effort, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead.',
+    {
+      title: text(120).describe('Its title in the sidebar.'),
+      prompt: text(8_192).describe('The first message, with all its agent has to know.'),
+      userSaid: userSaidInput,
+      login: botLoginSchema,
+      model: text(200).optional().describe('A model id from models. Its default when left out.'),
+      effort: reasoningEffortSchema.optional(),
+      folder: text(4_096)
+        .optional()
+        .describe(
+          'The full path of the folder it works in, open in their sidebar. Leave it out for a chat without a folder.',
+        ),
+      worktree: z
+        .object({
+          branch: text(80).describe(
+            'A short name for its new branch, such as fix-login. DROIDEX puts thread/ before it.',
+          ),
+          from: text(500)
+            .optional()
+            .describe(
+              'The branch it starts from, or origin/<branch> for origin’s copy of it. Without it, the newest commit of the branch the folder is on.',
+            ),
+        })
+        .optional()
+        .describe(
+          'Pass it whenever the chat will change files in a Git repository: DROIDEX makes it a checkout and branch of its own in folder’s repository before it starts, so never have the prompt ask for a worktree or a branch.',
+        ),
+      autonomy: autonomySchema
+        .exclude(['high', 'bypass'])
+        .optional()
+        .describe(
+          'How far it goes without asking the user, medium when left out. Only they set high or bypass, in the chat.',
+        ),
     },
   ),
   declare(
@@ -425,7 +508,7 @@ const HOME_TOOLS = [
   }),
   declare(
     'close_question',
-    'Take back a question you put with ask_user or pr_merge, once the user answered it in the chat or it no longer matters. It is no evidence.',
+    'Take back a question you put with ask_user or pr_merge, or a step you put off, once the user answered it in the chat or it no longer matters. It is no evidence.',
     { decisionId: text(128) },
   ),
 ];
@@ -447,7 +530,7 @@ const ASK = declare('ask', 'Ask Bot a question about your assignment.', {
 });
 const REQUEST_GATE = declare(
   'request_gate',
-  'Ask the user to allow an action that leaves your worktree, such as a merge, deploy or publish.',
+  'Ask the user to allow an action that only they may allow, such as a merge into the default branch, a deploy or publishing. Pass the exact command when there is one. If nothing in it needs them, no card opens and you run it yourself. When the command does not show what it does, such as a deploy inside a script, leave command out and say it in action.',
   { action: text(200), command: text(2_000).optional(), reason: text(1_000) },
 );
 const PR_REPLY = declare(
@@ -646,11 +729,7 @@ export function createBotMcpServer(
 /** What a Bot session opens with: its system prompt and its tools' handlers. */
 export interface BotSessionServe {
   /** Bot itself, which also gets the rest of DROIDEX. */
-  home?: {
-    name: () => string;
-    /** It messaged this chat, so it hears at once what comes of it. */
-    sent: (chat: string) => Promise<unknown>;
-  };
+  home?: BotSends & { name: () => string };
   guidance: string;
   handlers: Partial<Record<string, BotToolHandler>>;
   validateWorkspace?: (cwd: string) => Promise<void>;

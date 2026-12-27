@@ -12,7 +12,6 @@
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -20,24 +19,6 @@ import { chromium } from '@playwright/test';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const brandDir = path.join(repoRoot, 'assets', 'brand');
 const electronAssets = path.join(repoRoot, 'electron', 'assets');
-const require = createRequire(import.meta.url);
-const regularFontPath =
-  require.resolve('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2');
-const mediumFontPath =
-  require.resolve('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2');
-
-function fontFace(fontPath, weight) {
-  const fontData = readFileSync(fontPath).toString('base64');
-  return `@font-face {
-    font-family: 'JetBrains Mono';
-    font-style: normal;
-    font-weight: ${weight};
-    font-display: block;
-    src: url(data:font/woff2;base64,${fontData}) format('woff2');
-  }`;
-}
-
-const FONT_STYLES = `${fontFace(regularFontPath, 400)}\n${fontFace(mediumFontPath, 500)}`;
 
 async function renderSvg(browser, svgPath, size, outPath) {
   const svg = readFileSync(svgPath, 'utf8');
@@ -48,19 +29,11 @@ async function renderSvg(browser, svgPath, size, outPath) {
   try {
     await page.setContent(
       `<!doctype html><html><head>
-         <style>${FONT_STYLES}
+         <style>
            html,body{margin:0;padding:0}svg{display:block;width:100vw;height:100vh}
          </style>
        </head><body>${svg}</body></html>`,
     );
-    const fontsLoaded = await page.evaluate(async () => {
-      const [regular, medium] = await Promise.all([
-        document.fonts.load('400 12px "JetBrains Mono"'),
-        document.fonts.load('500 12px "JetBrains Mono"'),
-      ]);
-      return regular.length > 0 && medium.length > 0;
-    });
-    if (!fontsLoaded) throw new Error('Bundled JetBrains Mono fonts failed to load');
     await page.screenshot({ path: outPath, omitBackground: true });
   } finally {
     await page.close();

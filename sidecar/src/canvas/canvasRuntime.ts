@@ -378,18 +378,10 @@ function strandedRuntime(): string | null {
   const stranded = [
     join(directory, 'canvas-runtime', MANIFEST_FILE),
     join(directory, '..', 'canvas-runtime', MANIFEST_FILE),
-  ].find((path) => statIfPresent(path) !== null);
+  ].find((path) => existsSync(path));
   return stranded === undefined ? null : `${stranded} was never configured`;
 }
 
 function moduleDirectory(): string {
   return dirname(fileURLToPath(import.meta.url));
-}
-
-function statIfPresent(path: string): { isFile(): boolean } | null {
-  try {
-    return statSync(path);
-  } catch {
-    return null;
-  }
 }

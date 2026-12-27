@@ -38,9 +38,8 @@ export default function ComposerDock({ appSessionId }: { appSessionId: string | 
 
 /** The docked line is derived from the session's registered children alone: the
     composer re-renders on every streamed token, and reading the transcript here
-    would put a scan of it on that path. Exported so that contract stays
-    checkable: appending a transcript event must leave this shallow-equal. */
-export function selectDockedAgents(state: AppState, appSessionId: string | null) {
+    would put a scan of it on that path. */
+function selectDockedAgents(state: AppState, appSessionId: string | null) {
   const session = appSessionId ? state.sessions[appSessionId] : null;
   // Keyed renderer maps are typed as always-present; Partial keeps the lookup
   // honest without changing runtime behavior.
@@ -50,7 +49,6 @@ export function selectDockedAgents(state: AppState, appSessionId: string | null)
     live: session ? sessionIsLive(session) : false,
     models: state.models,
     provider: session?.provider,
-    missionControl: session?.sessionPurpose === 'mission-control',
   };
 }
 
@@ -59,13 +57,13 @@ export function selectDockedAgents(state: AppState, appSessionId: string | null)
 // of them works and leaves when none does. What finished stays in the Subagents
 // panel and the transcript.
 function useDockedRows(appSessionId: string | null): readonly AgentRow[] {
-  const { children, live, missionControl, models, provider } = useStoreSelector(
+  const { children, live, models, provider } = useStoreSelector(
     (state) => selectDockedAgents(state, appSessionId),
     shallowEqual,
   );
   return useMemo(() => {
-    if (!children || missionControl) return [];
+    if (!children) return [];
     const agents = dockedAgents(Object.values(children), live);
     return buildAgentRows({ agents, models, provider, turnLive: live });
-  }, [children, live, missionControl, models, provider]);
+  }, [children, live, models, provider]);
 }

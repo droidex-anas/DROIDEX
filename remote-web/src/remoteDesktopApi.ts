@@ -4,6 +4,7 @@ import {
   type RemoteDesktopEvent,
   type RemoteDesktopMethod,
 } from '../../packages/remote/src/application';
+import type { RemoteState } from '../../packages/remote/src/desktop';
 import type {
   DesktopPowerTierSnapshot,
   DirectoryListing,
@@ -12,12 +13,16 @@ import type {
   SharedStorageChange,
   SharedStorageKey,
 } from '../../src/lib/desktopContract';
+import { setStandingToast } from '../../src/lib/toast';
 import { copyImageInBrowser } from './copyImage';
 import { forgetDevice } from './deviceStore';
 import { pickRemoteDirectory } from './FolderPicker';
+import { homeScreen, installHomeScreen } from './homeScreen';
+import { pairingLink } from './pairingLink';
 import type { RemoteConnection } from './remoteConnection';
 import { pushState, setPush } from './remotePush';
 
+type UploadMethod = 'saveImage' | 'saveAttachment';
 type LocalApi = Omit<DroidexApi, RemoteDesktopMethod | RemoteDesktopEvent>;
 
 const laptopOnly = (feature: string) => () =>
@@ -34,6 +39,12 @@ export function createRemoteBrowserControls(connection: RemoteConnection): Remot
     trustedUntil: () => connection.device?.expiresAt ?? 0,
     notifications: () => pushState(connection),
     setNotifications: (enabled) => setPush(connection, enabled),
+    homeScreen,
+    installHomeScreen,
+    copyPairingLink: () =>
+      navigator.clipboard.writeText(
+        pairingLink(window.location.origin, connection.handle, connection.pin),
+      ),
     forget: async () => {
       if (connection.status.kind === 'ready') await setPush(connection, false);
       connection.dispose();
@@ -71,7 +82,7 @@ export function createRemoteDesktopApi(
       pickRemoteDirectory(
         (path) => connection.call('listDirectories', [path]) as Promise<DirectoryListing>,
       ),
-    pickFiles: () => pickFiles(connection),
+    pickFiles,
     pathForFile: () => '',
     copyImage: (url) => copyImageInBrowser(url),
     saveImageAs: async (url, name) => {
@@ -87,9 +98,52 @@ export function createRemoteDesktopApi(
 
     // The laptop pushes agent alerts to this browser, so the renderer's own alerts would double them.
     notify: () => Promise.resolve({ shown: false, reason: 'unsupported' }),
-    onNotificationActivate: noSubscription,
-    readPendingNotificationSession: () => Promise.resolve(null),
-    ackNotificationActivate: () => Promise.resolve({ ok: true }),
+    // Only a notification click may read the pending session: the service
+    // worker marks it in the URL hash (sw.js), and a plain focus, load or
+    // reconnect carries no marker, so a browser that merely happens to be open
+    // never consumes a click meant for another device. The chat the click
+    // means is only known to the laptop, so the read waits for a ready
+    // connection however early the marker arrives.
+    onNotificationActivate: (handler) => {
+      let armed = false;
+      // onStatus does not replay the current state, so a tap that lands on an
+      // already-connected page must start from the connection's own status.
+      let ready = connection.status.kind === 'ready';
+      const stripMarker = () => {
+        if (window.location.hash !== '#droidex-activate') return false;
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        return true;
+      };
+      const maybeFire = () => {
+        if (!armed || !ready) return;
+        armed = false;
+        handler();
+      };
+      const mark = () => {
+        if (!stripMarker()) return;
+        armed = true;
+        maybeFire();
+      };
+      mark();
+      window.addEventListener('hashchange', mark);
+      const offStatus = connection.onStatus((status) => {
+        ready = status.kind === 'ready';
+        maybeFire();
+      });
+      return () => {
+        window.removeEventListener('hashchange', mark);
+        offStatus();
+      };
+    },
+    // A disconnected or older laptop has nothing to open yet; a failed read
+    // simply leaves the click for the next activation.
+    readPendingNotificationSession: () =>
+      connection.call('readPendingNotificationSession', []).then(
+        (pending) => pending as { appSessionId: string } | null,
+        () => null,
+      ),
+    ackNotificationActivate: (appSessionId) =>
+      connection.call('ackNotificationActivate', [appSessionId]).then(() => undefined),
 
     systemIdleTime: () => Promise.resolve(0),
     powerTier: () => Promise.resolve(powerTier()),
@@ -105,22 +159,33 @@ export function createRemoteDesktopApi(
     onMemoryPressure: noSubscription,
     onWindowFocus: noSubscription,
 
-    getRemoteState: laptopOnly('Remote setup'),
-    configureRemote: laptopOnly('Remote setup'),
+    // A remembered browser approves other new devices; the laptop enforces who may.
+    getRemoteState: () => connection.call('getRemoteState', []) as Promise<RemoteState>,
+    // The profile follows its owner to the phone; every other setting is the laptop's.
+    configureRemote: ({ profile, ...others }) =>
+      profile && Object.keys(others).length === 0
+        ? (connection.call('editProfile', [profile]) as Promise<RemoteState>)
+        : Promise.reject(new Error('Remote setup is only available on your laptop.')),
     setupRemoteAuthenticator: laptopOnly('Remote setup'),
     confirmRemoteAuthenticator: laptopOnly('Remote setup'),
-    decideRemoteRequest: laptopOnly('Approving devices'),
+    decideRemoteRequest: (id, approved) =>
+      connection.call('decideRemoteRequest', [id, approved]) as Promise<RemoteState>,
     revokeRemoteDevice: laptopOnly('Managing devices'),
     resetRemotePairing: laptopOnly('Remote setup'),
     remoteQr: laptopOnly('Remote setup'),
-    onRemoteState: noSubscription,
+    onRemoteState: (handler) =>
+      connection.listen('onRemoteState', (state) => {
+        handler(state as RemoteState);
+      }),
     getPublishedProfile: laptopOnly('Your profile'),
     publishPublicProfile: laptopOnly('Your profile'),
     revokePublicProfile: laptopOnly('Your profile'),
-    getProfileUsage: laptopOnly('Your profile'),
 
+    getAppUpdate: laptopOnly('Updating DROIDEX'),
+    onAppUpdate: noSubscription,
     checkAppUpdate: laptopOnly('Updating DROIDEX'),
     downloadAppUpdate: laptopOnly('Updating DROIDEX'),
+    restartToUpdate: laptopOnly('Updating DROIDEX'),
     relaunchApp: laptopOnly('Restarting DROIDEX'),
     setAppIcon: (mode) => Promise.resolve(mode),
     setWindowAppearance: (appearance) => Promise.resolve(appearance),
@@ -141,6 +206,7 @@ export function createRemoteDesktopApi(
     onNativeBrowserDesignEvent: noSubscription,
     onNativeBrowserLoaded: noSubscription,
     onNativeBrowserLoadFailed: noSubscription,
+    onNativeBrowserPasskeyRefused: noSubscription,
     onNativeBrowserWorking: noSubscription,
     onNativeBrowserAgentPoint: noSubscription,
     onNativeBrowserAgentTouch: noSubscription,
@@ -204,7 +270,12 @@ export function createRemoteDesktopApi(
   };
   // The forwarded methods return whatever the laptop's handlers return, which
   // is exactly what the desktop window receives over IPC.
-  return { ...forwarded, ...local, ...createSharedStorage(connection) } as DroidexApi;
+  return {
+    ...forwarded,
+    ...local,
+    ...createUploads(connection),
+    ...createSharedStorage(connection),
+  } as DroidexApi;
 }
 
 // Laptop changes broadcast while this browser was offline never arrive, so the
@@ -257,39 +328,56 @@ function powerTier(): DesktopPowerTierSnapshot {
   return { tier: windowVisible ? 'interactive' : 'hidden', windowVisible, onBattery: false };
 }
 
-function pickFiles(connection: RemoteConnection): Promise<string[]> {
+function pickFiles(): Promise<File[]> {
   const input = document.createElement('input');
   input.type = 'file';
   input.multiple = true;
-  return new Promise<FileList | null>((resolve) => {
+  input.hidden = true;
+  // Safari can forget an input that is not on the page before the user has chosen.
+  document.body.append(input);
+  return new Promise<File[]>((resolve) => {
     input.addEventListener('change', () => {
-      resolve(input.files);
+      resolve([...(input.files ?? [])]);
     });
     input.addEventListener('cancel', () => {
-      resolve(null);
+      resolve([]);
     });
     input.click();
-  }).then((files) =>
-    Promise.all(
-      [...(files ?? [])].map(async (file) =>
-        String(await connection.call('saveAttachment', [file.name, await dataUrl(file)])),
-      ),
-    ),
-  );
+  }).finally(() => {
+    input.remove();
+  });
 }
 
-function dataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('Unable to read this file.'));
-    };
-    reader.onerror = () => {
-      reject(new Error('Unable to read this file.'));
-    };
-    reader.readAsDataURL(file);
-  });
+// The laptop drops a browser that sends a packet over 32 MiB, and up to 4 MiB of
+// other messages can share one. This leaves room for a file of about 20 MB.
+const MAX_UPLOAD_CHARS = 27 * 1024 * 1024;
+
+/**
+ * Saves files on the laptop, one at a time so that each has the whole line. A phone
+ * often loses its link while the picker or camera is open, so an upload waits for it.
+ */
+function createUploads(connection: RemoteConnection): Pick<DroidexApi, UploadMethod> {
+  let last: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
+  let notice: number | null = null;
+  const upload = async (method: UploadMethod, args: string[]): Promise<string> => {
+    if ((args.at(-1)?.length ?? 0) > MAX_UPLOAD_CHARS)
+      throw new Error('This file exceeds the size limit for a browser.');
+    waiting++;
+    notice = setStandingToast(notice, { message: 'Sending to your laptop…', variant: 'loading' });
+    const sent = last.then(() => connection.upload(method, args));
+    last = sent.catch(() => undefined);
+    try {
+      return await sent;
+    } finally {
+      waiting--;
+      if (waiting === 0) notice = setStandingToast(notice, null);
+    }
+  };
+  return {
+    saveImage: (dataUrl) => upload('saveImage', [dataUrl]),
+    saveAttachment: (name, dataUrl) => upload('saveAttachment', [name, dataUrl]),
+  };
 }
 
 // droidex-img URLs name a file on the laptop, so their bytes come over the tunnel.

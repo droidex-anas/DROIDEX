@@ -2,7 +2,6 @@ import type {
   BotActivityDetail,
   BotActivityRow,
   BotCommand,
-  BotCommitmentStatus,
   BotDecisionChoice,
   BotDecisionView,
   BotEvent,
@@ -124,6 +123,8 @@ export interface BotClientState {
   syncing: boolean;
   snapshot: BotSnapshot | null;
   homeMessages: readonly BotHomeMessage[];
+  /** What you sent whose saved copy `homeMessages` does not hold yet. */
+  homeSending: readonly BotHomeMessage[];
   homeLoaded: boolean;
   homeNextCursor: string | undefined;
   /** What Home does and says in the turn under way, up to the message it is still writing. */
@@ -190,6 +191,7 @@ const INITIAL_STATE: BotClientState = {
   syncing: false,
   snapshot: null,
   homeMessages: [],
+  homeSending: [],
   homeLoaded: false,
   homeNextCursor: undefined,
   homeLive: [],
@@ -199,6 +201,18 @@ const INITIAL_STATE: BotClientState = {
   activityDetails: {},
   error: null,
 };
+
+const newRequestId = () => `bot-${crypto.randomUUID()}`;
+
+/** A sent message goes once its saved copy, under the same id, is in the conversation. */
+function withoutSaved(state: BotClientState): BotClientState {
+  const { homeMessages, homeSending } = state;
+  if (homeSending.length === 0) return state;
+  const saved = new Set(homeMessages.map(({ id }) => id));
+  // Kept as it is while nothing goes, so rows that stream in meanwhile do not rebuild the chat.
+  if (!homeSending.some(({ id }) => saved.has(id))) return state;
+  return { ...state, homeSending: homeSending.filter(({ id }) => !saved.has(id)) };
+}
 
 function isBotReply(event: ServerEvent): event is BotReply {
   return event.type in botReplyTable;
@@ -613,10 +627,10 @@ export class BotClient {
     });
   }
 
-  refresh(options?: { force?: boolean }): Promise<BotSnapshot> {
+  refresh(): Promise<BotSnapshot> {
     this.assertNotDisposed();
     return this.fetchSnapshot(this.snapshotCommandType(), {
-      force: options?.force ?? true,
+      force: true,
       resync: true,
     });
   }
@@ -704,10 +718,44 @@ export class BotClient {
     }
   }
 
-  async sendHomeMessage(text: string): Promise<BotCommandOutcome<{ messageId: string }>> {
-    const reply = await this.sendCommand('bot.home.send', { text }, 'bot.home.queued');
-    if (reply.type === 'bot.result') return toFailureOutcome(reply);
-    return { ok: true, messageId: reply.messageId };
+  /**
+   * With a suggested task, Bot reads its brief along with your words. They show
+   * from now on: saving them can wait on other work of Bot's, and their event on a resync.
+   */
+  async sendHomeMessage(
+    text: string,
+    task?: CommandInput<'bot.home.send'>['task'],
+  ): Promise<BotCommandOutcome<{ messageId: string }>> {
+    const input = { text, ...(task && { task }) };
+    const id = newRequestId();
+    this.publish({
+      ...this.state,
+      homeSending: [
+        ...this.state.homeSending,
+        { kind: 'user', id, at: Date.now(), text, delivery: 'queued' },
+      ],
+    });
+    let messageId: string | undefined;
+    try {
+      const reply = await this.sendCommand('bot.home.send', input, 'bot.home.queued', id);
+      if (reply.type === 'bot.result') return toFailureOutcome(reply);
+      ({ messageId } = reply);
+      return { ok: true, messageId };
+    } finally {
+      this.settleSending(id, messageId);
+    }
+  }
+
+  /** What did not go is no message. A laptop on an older version names a message itself. */
+  private settleSending(id: string, messageId: string | undefined): void {
+    if (messageId === id) return;
+    this.publish({
+      ...this.state,
+      homeSending: this.state.homeSending.flatMap((message) => {
+        if (message.id !== id) return [message];
+        return messageId === undefined ? [] : [{ ...message, id: messageId }];
+      }),
+    });
   }
 
   withdrawHomeMessage(messageId: string): Promise<BotCommandOutcome<{ seq: number }>> {
@@ -735,16 +783,6 @@ export class BotClient {
     };
     if (reply.confirmed !== undefined) receipt.confirmed = reply.confirmed;
     return { ok: true, ...receipt };
-  }
-
-  async listActivity(options?: {
-    status?: BotCommitmentStatus[];
-  }): Promise<BotCommandOutcome<{ seq: number; rows: BotActivityRow[] }>> {
-    const commandInput: CommandInput<'bot.activity.list'> = {};
-    if (options?.status !== undefined) commandInput.status = options.status;
-    const reply = await this.sendCommand('bot.activity.list', commandInput, 'bot.activity.rows');
-    if (reply.type === 'bot.result') return toFailureOutcome(reply);
-    return { ok: true, seq: reply.seq, rows: reply.rows };
   }
 
   async readActivity(
@@ -872,12 +910,6 @@ export class BotClient {
     return this.sendResultCommand('bot.delegation.update', input);
   }
 
-  updateRules(
-    input: CommandInput<'bot.rules.update'>,
-  ): Promise<BotCommandOutcome<{ seq: number }>> {
-    return this.sendResultCommand('bot.rules.update', input);
-  }
-
   pause(): Promise<BotCommandOutcome<{ seq: number }>> {
     return this.sendResultCommand('bot.pause', {});
   }
@@ -962,7 +994,7 @@ export class BotClient {
 
   private publish(next: BotClientState): void {
     if (this.disposed) return;
-    this.state = next;
+    this.state = withoutSaved(next);
     for (const listener of this.listeners) listener();
   }
 
@@ -1036,7 +1068,7 @@ export class BotClient {
         new BotClientError('command-failed', 'A newer Bot snapshot request replaced this one.'),
       );
     }
-    const requestId = `bot-${crypto.randomUUID()}`;
+    const requestId = newRequestId();
     this.bufferedBatches = options.seedBatches ? [...options.seedBatches] : [];
     const resync = options.resync || (previous?.resync ?? false);
     if (resync) this.beginResync();
@@ -1463,13 +1495,10 @@ export class BotClient {
     type: Type,
     input: CommandInput<Type>,
     expectedReply: Expected,
+    requestId = newRequestId(),
   ): Promise<Extract<BotReply, { type: Expected }> | BotResultFailureReply> {
     this.assertNotDisposed();
-    const validated = botCommandSchema.safeParse({
-      ...input,
-      type,
-      requestId: `bot-${crypto.randomUUID()}`,
-    });
+    const validated = botCommandSchema.safeParse({ ...input, type, requestId });
     if (!validated.success) {
       return Promise.reject(
         new BotClientError(

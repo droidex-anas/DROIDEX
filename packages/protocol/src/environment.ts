@@ -41,6 +41,9 @@ export interface ModelInfo {
   // label with its one-line summary. Absent when the catalog publishes none.
   costTier?: string;
   costSummary?: string;
+  // Why this account cannot run the model, as display text. Its row is shown but
+  // takes no pick. Absent when it can, or when the harness does not say.
+  unavailableReason?: string;
 }
 
 /**
@@ -99,12 +102,6 @@ export interface FactoryDefaultSettings {
   interactionMode?: SessionInteractionMode;
   specModelId?: string;
   specReasoningEffort?: ReasoningEffort;
-  missionOrchestratorModelId?: string;
-  missionOrchestratorReasoningEffort?: ReasoningEffort;
-  workerModelId?: string;
-  workerReasoningEffort?: ReasoningEffort;
-  validatorModelId?: string;
-  validatorReasoningEffort?: ReasoningEffort;
 }
 
 export type InstallChannel = 'script' | 'brew' | 'npm';

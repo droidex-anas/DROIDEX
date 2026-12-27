@@ -37,8 +37,12 @@ export function coverage(terms: readonly string[], text: ReadonlySet<string>): n
 
 const SAME_TASK = 0.75;
 
+/** Whether a text, which may be about more, names this task. */
+export const namesTask = (text: ReadonlySet<string>, task: readonly string[]): boolean =>
+  coverage(task, text) >= SAME_TASK;
+
 /** Whether two phrasings name the same task. */
 export function sameTask(left: readonly string[], right: readonly string[]): boolean {
   const [short, long] = left.length < right.length ? [left, right] : [right, left];
-  return coverage(short, new Set(long)) >= SAME_TASK && short.length * 2 >= long.length;
+  return namesTask(new Set(long), short) && short.length * 2 >= long.length;
 }

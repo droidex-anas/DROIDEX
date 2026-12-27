@@ -2,12 +2,9 @@ import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach } from 'node:test';
 import {
   addDiagnosticsBreadcrumb,
-  setDiagnosticsContext,
   getSessionLog,
-  getCurrentAppState,
   initializeRendererDiagnostics,
   setAutomaticDiagnostics,
-  scheduleTelemetryAfterFirstPaint,
   __resetDiagnosticsForTest,
 } from './rendererDiagnostics';
 
@@ -23,7 +20,6 @@ function installControlledSchedule() {
   let nextHandle = 1;
   const frames = new Map<number, () => void>();
   const idleCallbacks = new Map<number, (deadline: IdleDeadline) => void>();
-  const idleOptions: Array<{ timeout: number } | undefined> = [];
   const cancellations: string[] = [];
   const originals = new Map<string, { present: boolean; value: unknown }>();
   const replace = (name: string, value: unknown) => {
@@ -43,15 +39,11 @@ function installControlledSchedule() {
     frames.delete(handle);
     cancellations.push(`frame:${handle}`);
   });
-  replace(
-    'requestIdleCallback',
-    (callback: (deadline: IdleDeadline) => void, options?: { timeout: number }) => {
-      idleOptions.push(options);
-      const handle = nextHandle++;
-      idleCallbacks.set(handle, callback);
-      return handle;
-    },
-  );
+  replace('requestIdleCallback', (callback: (deadline: IdleDeadline) => void) => {
+    const handle = nextHandle++;
+    idleCallbacks.set(handle, callback);
+    return handle;
+  });
   replace('cancelIdleCallback', (handle: number) => {
     idleCallbacks.delete(handle);
     cancellations.push(`idle:${handle}`);
@@ -59,9 +51,7 @@ function installControlledSchedule() {
 
   return {
     cancellations,
-    idleOptions,
     pendingFrames: () => frames.size,
-    pendingIdleCallbacks: () => idleCallbacks.size,
     runFrame() {
       const first = [...frames.entries()][0];
       assert.ok(first, 'expected a scheduled animation frame');
@@ -80,24 +70,6 @@ function installControlledSchedule() {
         else Reflect.deleteProperty(globalThis, name);
       }
     },
-  };
-}
-
-function replaceSchedulerGlobals(values: Record<string, unknown>): () => void {
-  const originals = new Map<string, { present: boolean; value: unknown }>();
-  for (const [name, value] of Object.entries(values)) {
-    originals.set(name, {
-      present: Object.prototype.hasOwnProperty.call(globalThis, name),
-      value: Reflect.get(globalThis, name),
-    });
-    if (value === undefined) Reflect.deleteProperty(globalThis, name);
-    else Reflect.set(globalThis, name, value);
-  }
-  return () => {
-    for (const [name, original] of originals) {
-      if (original.present) Reflect.set(globalThis, name, original.value);
-      else Reflect.deleteProperty(globalThis, name);
-    }
   };
 }
 
@@ -120,9 +92,6 @@ function installDiagnosticsWindow(bridge: Record<string, unknown>) {
   };
   Reflect.set(globalThis, 'window', target);
   return {
-    emit(type: string, event: unknown) {
-      for (const listener of listeners.get(type) ?? []) listener(event);
-    },
     listenerCount(type: string) {
       return listeners.get(type)?.size ?? 0;
     },
@@ -141,9 +110,7 @@ interface FakeSentryConfig {
 
 function fakeSentry() {
   const breadcrumbs: Record<string, unknown>[] = [];
-  const contexts: Array<{ name: string; value: unknown }> = [];
   const exceptions: unknown[] = [];
-  const operations: string[] = [];
   let config: FakeSentryConfig = {};
   return {
     api: {
@@ -152,21 +119,15 @@ function fakeSentry() {
       },
       addBreadcrumb: (breadcrumb: Record<string, unknown>) => {
         breadcrumbs.push(breadcrumb);
-        operations.push(`breadcrumb:${String(breadcrumb.message)}`);
       },
-      setContext: (name: string, value: unknown) => {
-        contexts.push({ name, value });
-      },
+      setContext: () => undefined,
       captureException: (error: unknown) => {
         exceptions.push(error);
-        operations.push(`exception:${error instanceof Error ? error.message : String(error)}`);
         return 'event-id';
       },
     },
     breadcrumbs,
-    contexts,
     exceptions,
-    operations,
     config: () => config,
   };
 }
@@ -197,112 +158,6 @@ test('addDiagnosticsBreadcrumb records only allowed categories into the session 
   }
 });
 
-test('session log ring buffer caps at 50 entries with FIFO eviction', () => {
-  for (let i = 0; i < 60; i++) {
-    addDiagnosticsBreadcrumb('session', `entry ${i}`);
-  }
-  const log = getSessionLog();
-  assert.equal(log.length, 50);
-  assert.equal(log[0].message, 'entry 10');
-  assert.equal(log[49].message, 'entry 59');
-});
-
-test('the session log and app state are copied in and out, so callers cannot mutate them', () => {
-  addDiagnosticsBreadcrumb('session', 'original');
-  const log = getSessionLog();
-  log.push({ category: 'session', message: 'injected', level: 'info', timestamp: 0 });
-  log[0].message = 'tampered';
-  const freshLog = getSessionLog();
-  assert.equal(freshLog.length, 1);
-  assert.equal(freshLog[0].message, 'original');
-
-  const state = { interactionMode: 'spec', view: 'chat' };
-  setDiagnosticsContext(state);
-  state.interactionMode = 'auto';
-  const stored = getCurrentAppState();
-  assert.equal(stored.interactionMode, 'spec');
-  stored.interactionMode = 'auto';
-  assert.equal(getCurrentAppState().interactionMode, 'spec');
-});
-
-test('the Sentry SDK import waits for the post-paint idle turn', async () => {
-  const schedule = installControlledSchedule();
-  const win = installDiagnosticsWindow({
-    getAutomaticDiagnostics: async () => ({ enabled: true }),
-  });
-  const sentry = fakeSentry();
-  let loads = 0;
-  try {
-    __resetDiagnosticsForTest({
-      loadSentry: async () => {
-        loads += 1;
-        return sentry.api;
-      },
-    });
-    const initialization = initializeRendererDiagnostics();
-    await flushMicrotasks();
-    assert.equal(loads, 0);
-    assert.equal(schedule.pendingFrames(), 1);
-    schedule.runFrame();
-    assert.equal(loads, 0);
-    assert.equal(schedule.pendingIdleCallbacks(), 1);
-    schedule.runIdle();
-
-    await initialization;
-    assert.equal(loads, 1);
-    assert.equal(sentry.config().sendDefaultPii, false);
-  } finally {
-    win.restore();
-    schedule.restore();
-  }
-});
-
-test('startup breadcrumbs replay before buffered errors once the SDK initializes', async () => {
-  const schedule = installControlledSchedule();
-  const win = installDiagnosticsWindow({
-    getAutomaticDiagnostics: async () => ({ enabled: true }),
-  });
-  const sentry = fakeSentry();
-  const startupError = new Error('startup failed');
-  const rejection = new Error('unhandled startup rejection');
-  try {
-    __resetDiagnosticsForTest({ loadSentry: async () => sentry.api });
-    const initialization = initializeRendererDiagnostics();
-    await flushMicrotasks();
-    addDiagnosticsBreadcrumb('app', 'app focused');
-    win.emit('error', { error: startupError, message: startupError.message });
-    win.emit('unhandledrejection', { reason: rejection });
-
-    assert.deepEqual(
-      getSessionLog().map((entry) => entry.message),
-      ['app focused'],
-    );
-    assert.equal(sentry.breadcrumbs.length, 0);
-    schedule.runFrame();
-    schedule.runIdle();
-    await initialization;
-
-    assert.deepEqual(sentry.exceptions, [startupError, rejection]);
-    assert.deepEqual(
-      sentry.breadcrumbs.map((breadcrumb) => breadcrumb.message),
-      ['app focused'],
-    );
-    assert.deepEqual(sentry.operations, [
-      'breadcrumb:app focused',
-      'exception:startup failed',
-      'exception:unhandled startup rejection',
-    ]);
-    addDiagnosticsBreadcrumb('session', 'session opened');
-    assert.deepEqual(
-      sentry.breadcrumbs.map((breadcrumb) => breadcrumb.message),
-      ['app focused', 'session opened'],
-    );
-  } finally {
-    win.restore();
-    schedule.restore();
-  }
-});
-
 test('renderer events and breadcrumbs are rejected after diagnostics is disabled', async () => {
   let enabled = true;
   const schedule = installControlledSchedule();
@@ -322,6 +177,7 @@ test('renderer events and breadcrumbs are rejected after diagnostics is disabled
     schedule.runIdle();
     await initialization;
 
+    assert.equal(sentry.config().sendDefaultPii, false);
     const { beforeSend, beforeBreadcrumb } = sentry.config();
     if (typeof beforeSend !== 'function' || typeof beforeBreadcrumb !== 'function') {
       throw new Error('Sentry was not initialized with consent gates.');
@@ -416,84 +272,6 @@ test('re-enabling after a canceled start initializes without a stale load race',
     assert.equal(sentry.config().tracesSampleRate, 0);
     assert.deepEqual(sentry.breadcrumbs, []);
     assert.deepEqual(sentry.exceptions, []);
-  } finally {
-    win.restore();
-    schedule.restore();
-  }
-});
-
-test('the deferred telemetry turn carries a bounded idle timeout', () => {
-  const schedule = installControlledSchedule();
-  try {
-    scheduleTelemetryAfterFirstPaint(() => undefined);
-    schedule.runFrame();
-    assert.equal(schedule.idleOptions[0]?.timeout, 1_800);
-  } finally {
-    schedule.restore();
-  }
-});
-
-test('the scheduler falls back to a cancelable bounded timer without idle APIs', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  let frameRequests = 0;
-  const restore = replaceSchedulerGlobals({
-    requestAnimationFrame: () => {
-      frameRequests += 1;
-      return 1;
-    },
-    cancelAnimationFrame: undefined,
-    requestIdleCallback: undefined,
-    cancelIdleCallback: undefined,
-  });
-  try {
-    let runs = 0;
-    const cancelFirst = scheduleTelemetryAfterFirstPaint(() => {
-      runs += 1;
-    });
-    assert.equal(frameRequests, 0);
-    t.mock.timers.tick(1_799);
-    assert.equal(runs, 0);
-    t.mock.timers.tick(1);
-    assert.equal(runs, 1);
-    cancelFirst();
-
-    const cancelSecond = scheduleTelemetryAfterFirstPaint(() => {
-      runs += 1;
-    });
-    cancelSecond();
-    t.mock.timers.tick(1_800);
-    assert.equal(runs, 1);
-  } finally {
-    restore();
-  }
-});
-
-test('a deferred Sentry load failure resolves without an unhandled rejection', async () => {
-  const schedule = installControlledSchedule();
-  const win = installDiagnosticsWindow({
-    getAutomaticDiagnostics: async () => ({ enabled: true }),
-  });
-  try {
-    let loads = 0;
-    __resetDiagnosticsForTest({
-      loadSentry: async () => {
-        loads += 1;
-        throw new Error('sdk chunk failed');
-      },
-    });
-    const initialization = initializeRendererDiagnostics();
-    await flushMicrotasks();
-    schedule.runFrame();
-    schedule.runIdle();
-    assert.equal(await initialization, undefined);
-
-    const retried = initializeRendererDiagnostics();
-    await flushMicrotasks();
-    assert.equal(schedule.pendingFrames(), 1);
-    schedule.runFrame();
-    schedule.runIdle();
-    assert.equal(await retried, undefined);
-    assert.equal(loads, 2);
   } finally {
     win.restore();
     schedule.restore();

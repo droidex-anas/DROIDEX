@@ -11,6 +11,20 @@ export function cutRange(text: string, node: ts.Node): { start: number; end: num
     : { start, end: node.end };
 }
 
+/** Where removing an attribute starts: with the space before it, but after any comment and the newline a `//` one needs. */
+export function attributeStart(attribute: ts.JsxAttribute): number {
+  const text = attribute.getSourceFile().text;
+  const start = attribute.getFullStart();
+  // TypeScript splits them by whether they share the line before the attribute.
+  const comment =
+    ts.getLeadingCommentRanges(text, start)?.at(-1) ??
+    ts.getTrailingCommentRanges(text, start)?.at(-1);
+  if (!comment) return start;
+  return comment.kind === ts.SyntaxKind.SingleLineCommentTrivia
+    ? text.indexOf('\n', comment.end) + 1
+    : comment.end;
+}
+
 /** Whether the node has its lines to itself, with only indentation before it and nothing after. */
 export function standsAlone(text: string, node: ts.Node): boolean {
   const lineEnd = text.indexOf('\n', node.end);

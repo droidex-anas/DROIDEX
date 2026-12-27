@@ -15,11 +15,11 @@ import {
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
-import { sidebarHistoryTools, sidebarTools } from './sidebar/sidebarMcpTools.js';
+import { sidebarHistoryTools, sidebarTools, type BotSends } from './sidebar/sidebarMcpTools.js';
 import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
-import { taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
+import { botTaskTools, taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
 
 function checkLimitsTool(limits: HarnessLimits) {
   return sessionTool(
@@ -77,8 +77,8 @@ export function createSessionsMcpServer(
 
 /**
  * What Bot itself gets of the user's chats: all of what they say, with the
- * sidebar and the Git worktrees to manage. It starts agents with its own
- * chat_start, which keeps to the accounts the user gave it.
+ * sidebar and the Git worktrees to manage. It starts chats with tools of its
+ * own, which keep to the accounts the user gave it.
  */
 export function createBotSessionsMcpServer(
   appSessionId: () => string,
@@ -87,15 +87,17 @@ export function createBotSessionsMcpServer(
     limits: HarnessLimits;
     worktrees: WorktreeHost;
     secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
+    tasks: TaskSuggester;
   },
-  sent: (id: string) => Promise<unknown>,
+  sends: BotSends,
 ) {
   return sessionsServer([
     checkLimitsTool(app.limits),
-    ...sidebarTools(appSessionId, app.sidebar, sent),
+    ...sidebarTools(appSessionId, app.sidebar, sends),
     ...sidebarHistoryTools(appSessionId, app.sidebar),
     ...worktreeTools(app.worktrees),
     ...secretToolsFor(app.secrets.scope, app.secrets.channel, outsideRunInput),
+    ...botTaskTools(appSessionId, app.tasks),
   ]);
 }
 

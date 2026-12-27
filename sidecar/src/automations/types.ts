@@ -17,7 +17,7 @@ export type AutomationDeliveryReceipt =
   | { status: 'unknown'; error: string };
 
 export interface AutomationStore {
-  version: 1;
+  version: 1 | 2;
   permissionSemanticsRevision: 1;
   automations: Automation[];
   runs: AutomationRun[];

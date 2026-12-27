@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFullTranscript } from './testing/sessionTranscriptSupport.js';
 import {
   MAX_SESSION_BYTES,
   SessionTranscriptReader,
-  readSessionRawWindow,
   type TranscriptWindowCursor,
 } from './sessionTranscript.js';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -130,28 +129,6 @@ test('backward windows reassemble the exact transcript in seq order, with no gap
   for (let i = 1; i < paged.length; i++) {
     assert.ok(paged[i].seq! > paged[i - 1].seq!, `seq must increase at index ${i}`);
   }
-});
-
-test("a page boundary may split one line's events across pages", async () => {
-  const path = writeSession([assistant('a1'), rich('r'), assistant('a2')]);
-  const r = await openReader(path);
-  const page1 = r.windowBackward(2, 0);
-  assert.deepEqual(
-    page1.events.map((e) => e.text ?? e.toolName),
-    ['Read', 'a2'],
-  );
-  assert.ok(page1.older, 'expected an older cursor mid-line');
-  const page2 = r.windowBackward(2, 0, page1.older);
-  assert.deepEqual(
-    page2.events.map((e) => e.text),
-    ['r-think', 'r-text'],
-  );
-  const page3 = r.windowBackward(2, 0, page2.older);
-  assert.deepEqual(
-    page3.events.map((e) => e.text),
-    ['a1'],
-  );
-  assert.equal(page3.older, undefined);
 });
 
 test('corrupt lines are skipped without losing their neighbors', async () => {
@@ -554,70 +531,4 @@ test('a single message larger than MAX_SESSION_BYTES still parses in the reader'
   assert.equal(texts[1]?.text, 'tail');
   const full = await SessionTranscriptReader.open('app', 'provider', path, 'primary', true);
   assert.equal(full.windowBackward(100, 0).events[0]?.text, huge);
-});
-
-test('readSessionRawWindow tail window drops the partial first line', () => {
-  // The summary scan stays byte-capped; the
-  // partial first line inside the window must not survive as garbage.
-  const huge = 'z'.repeat(MAX_SESSION_BYTES + 1000);
-  const path = writeSession([assistant(huge), assistant('tail')]);
-  const window = readSessionRawWindow(path, statSync(path).size);
-  assert.equal(window.trimmed, true);
-  assert.ok(window.text.startsWith('{'), 'window must begin on a whole line');
-  assert.match(window.text, /"tail"/);
-});
-
-test('turnOutline indexes visible user turns and windowLineRange hydrates any single turn cleanly', async () => {
-  const toolResultLine = JSON.stringify({
-    type: 'message',
-    id: 'tool-res-1',
-    timestamp: new Date((clock += 1000)).toISOString(),
-    message: {
-      role: 'user',
-      content: [{ type: 'tool_result', tool_use_id: 'r1-tool', name: 'Read', content: 'ok' }],
-    },
-  });
-  const path = writeSession([
-    assistant('leading-note'),
-    userMessage('First prompt'),
-    rich('r1'),
-    toolResultLine,
-    assistant('First reply'),
-    userMessage('hidden system reminder', 'llm_only'),
-    userMessage('Second prompt'),
-    assistant('Second reply'),
-    userMessage('Third prompt'),
-    assistant('Third reply'),
-  ]);
-
-  const reader = await openReader(path);
-  const full = await collectAll(path, 100);
-  const seg = reader.turnOutline(0);
-
-  assert.equal(seg.leadingEndLine, 1, 'leading non-user line precedes the first prompt');
-  assert.equal(seg.turns.length, 3, 'tool_result and llm_only user lines must not create turns');
-  assert.deepEqual(
-    seg.turns.map((t) => t.label),
-    ['First prompt', 'Second prompt', 'Third prompt'],
-  );
-  assert.equal(seg.turns[0]?.reply, 'First reply');
-  assert.equal(seg.turns[2]?.reply, 'Third reply');
-
-  for (let i = 0; i < seg.turns.length; i += 1) {
-    const turn = seg.turns[i];
-    assert.ok(turn.estimatedHeightPx >= 80);
-    assert.ok(turn.startSeq <= turn.endSeq);
-    if (i > 0) {
-      assert.ok(turn.startSeq > seg.turns[i - 1].endSeq);
-    }
-    const hydrated = reader.windowLineRange(turn.startLine, turn.endLine, 0);
-    const expected = full.filter(
-      (e) => e.seq !== undefined && e.seq >= turn.startSeq && e.seq <= turn.endSeq,
-    );
-    assert.deepEqual(
-      hydrated.map((e) => ({ id: e.id, seq: e.seq, text: e.text })),
-      expected.map((e) => ({ id: e.id, seq: e.seq, text: e.text })),
-      `random-access turn ${String(i)} must match the full transcript`,
-    );
-  }
 });

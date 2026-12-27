@@ -27,7 +27,8 @@ const runtime: AcpRuntime = {
   commandMcpServers: false,
   clearedEnv: ['ACME_ALLOW_ALL'],
   toolNameMeta: ['acme/tool', 'name'],
-  mcpDispatcher: { name: 'use_tool', tool: 'tool_name', input: 'tool_input' },
+  modelAccessMeta: { key: 'acme/access', usable: 'yes' },
+  mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
   planRequest: '_acme/exit_plan',
   hiddenCommands: ['yolo'],
 };
@@ -116,6 +117,55 @@ test('an approval goes to DROIDEX, and "always" never reaches the harness', asyn
   assert.equal(result(allowed)?.text, 'hi');
   assert.equal(result(allowed)?.toolName, 'bash');
   assert.equal(result(denied)?.isError, true);
+});
+
+test('"always" covers the same command under another title, and no other tool', async (t) => {
+  const { open, asked } = await setup(t, {
+    says: () =>
+      [
+        { title: 'Say hi', rawInput: { command: 'echo hi' } },
+        { title: 'Greet', rawInput: { command: 'echo hi' } },
+        { title: 'Run it', name: 'deploy', rawInput: { target: 'a' } },
+        { title: 'Run it', name: 'destroy', rawInput: { target: 'a' } },
+      ].flatMap((call, index) => [
+        { toolCallId: String(index), kind: 'execute', ...call },
+        { toolCallId: String(index), asks: true as const },
+      ]),
+  });
+  await collect((await open()).stream('say'));
+  const [hi, greet, deploy, destroy] = asked.map(({ signature }) => signature);
+  assert.ok(hi && deploy && destroy);
+  assert.equal(hi, greet);
+  assert.notEqual(deploy, destroy);
+});
+
+test('a field a later message leaves empty still counts in an approval', async (t) => {
+  const { open, asked } = await setup(t, {
+    says: () => [
+      { toolCallId: 'run', title: 'Run', kind: 'execute', rawInput: { command: 'rm a' } },
+      { toolCallId: 'run', kind: null, title: null, rawInput: null },
+      { toolCallId: 'run', asks: true },
+      // The one change it reports does not hide that its patch deletes a file.
+      {
+        toolCallId: 'edit',
+        title: 'Edit',
+        kind: 'edit',
+        rawInput: { patch: '*** Delete File: a.txt' },
+        content: [{ type: 'diff', path: 'a.txt', oldText: 'x', newText: '' }],
+      },
+      { toolCallId: 'edit', asks: true },
+    ],
+  });
+  const session = await open({ autonomy: 'low' });
+  await collect(session.stream('say'));
+  assert.deepEqual(
+    asked.map(({ request }) => request.kind),
+    ['exec', 'edit'],
+  );
+  assert.match(asked[0]?.request.detail ?? '', /rm a/);
+  await session.setInteractionMode('spec');
+  await collect(session.stream('say'));
+  assert.equal(asked.length, 2);
 });
 
 test('autonomy approves edits but still asks before one deletes a file', async (t) => {
@@ -223,7 +273,7 @@ test('stopping cancels the turn and the session takes the next one', async (t) =
 test('an effort fixed at launch needs a new process, which loads the same chat', async (t) => {
   const { open, provider, input, sent } = await setup(t);
   const first = await open({ reasoningEffort: 'low' });
-  assert.equal(first.effortNeedsRestart, true);
+  assert.equal(first.effortNeedsRestart('high'), true);
   const { providerSessionId } = first;
   await first.close();
   const second = await provider.resume(providerSessionId, input({ reasoningEffort: 'high' }));
@@ -241,7 +291,9 @@ test('an effort fixed at launch needs a new process, which loads the same chat',
 test('an effort the harness offers as an option changes in the running session', async (t) => {
   const { open, sent } = await setup(t, { options: [MODEL, EFFORT, MODE, ALLOW_ALL] });
   const session = await open();
-  assert.equal(session.effortNeedsRestart, false);
+  assert.equal(session.effortNeedsRestart(null), false);
+  assert.equal(session.effortNeedsRestart('high'), false);
+  assert.equal(session.effortNeedsRestart('max'), false, 'a launch would not take it either');
   await session.setModel({ modelId: 'large', reasoningEffort: 'high' });
   const changes = (await sent('session/set_config_option')).map((params) => [
     params?.configId,
@@ -298,14 +350,23 @@ test('a tool only titled like one of DROIDEX’s own is not trusted as one', asy
   assert.equal(asked[0]?.mcpTools, undefined);
 });
 
-test('MCP servers the harness cannot run are left out and named once', async (t) => {
+test('a chat named after everything it was sent keeps only what the user wrote', async (t) => {
+  const { open } = await setup(t);
+  const events = await collect((await open()).stream('give me a title'));
+  assert.deepEqual(
+    events.flatMap(({ sessionTitle }) => sessionTitle ?? []),
+    ['give me a title'],
+  );
+});
+
+test('MCP servers the harness cannot run are left out and reported', async (t) => {
   const { open, sent } = await setup(t);
   const session = await open({
     mcpServers: [{ name: 'files', command: 'files-mcp', args: [], env: {} }],
   });
-  const notices: (string | undefined)[] = [];
-  session.onBackgroundEvent((event) => notices.push(event.transcript?.text));
-  assert.match(String(notices[0]), /off in this chat: files\./);
+  const reported: (string[] | undefined)[] = [];
+  session.onBackgroundEvent((event) => reported.push(event.failedMcpServers));
+  assert.deepEqual(reported, [['files']]);
   assert.deepEqual((await sent('session/new'))[0]?.mcpServers, []);
 });
 
@@ -324,7 +385,11 @@ test('a mode the harness has no option for is set the older way', async (t) => {
 });
 
 test('the probe reads models and efforts, and leaves the harness as it found it', async (t) => {
-  const { provider, sent } = await setup(t, { options: [MODEL, EFFORT, MODE, ALLOW_ALL] });
+  const model = {
+    ...MODEL,
+    meta: { small: { 'acme/access': 'yes' }, large: { 'acme/access': 'no' } },
+  };
+  const { provider, sent } = await setup(t, { options: [model, EFFORT, MODE, ALLOW_ALL] });
   const status = await provider.probe(AbortSignal.timeout(10_000));
   assert.equal(status.readiness, 'ready');
   assert.equal(status.version, '9.0.0');
@@ -335,6 +400,10 @@ test('the probe reads models and efforts, and leaves the harness as it found it'
       ['small', ['low', 'high']],
       ['large', ['low', 'high']],
     ],
+  );
+  assert.deepEqual(
+    status.models.map(({ unavailableReason }) => unavailableReason),
+    [undefined, 'Not available on your account'],
   );
   assert.deepEqual(
     (await sent('session/set_config_option')).slice(-2).map((params) => params?.value),

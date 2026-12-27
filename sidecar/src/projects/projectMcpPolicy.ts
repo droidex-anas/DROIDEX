@@ -45,6 +45,13 @@ export const WORKER_TOOL_NAMES = [
 
 export const RESCUE_TOOL_NAMES = ['read_transcript', 'report'] as const;
 
+/** What a role other than the lead reads about its own Project tools. */
+export const PROJECT_ROLE_DESCRIPTIONS: Partial<Record<ProjectRole['role'], string>> = {
+  worker:
+    'DROIDEX Project: report your work, ask the lead, read the team and leave it notes, save files to the Library, watch your pull request and ask for approval of a step.',
+  rescue: "DROIDEX Project: read the paused worker's transcript and report the handoff.",
+};
+
 export function shouldAutoApproveProjectTool(
   serverName: string,
   toolName: string,

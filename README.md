@@ -2,10 +2,10 @@
 
 **A Mac app for coding agents, with a Bot you text to get work done and a canvas to design on.**
 
-DROIDEX runs Claude Code, Codex, Factory Droid, Devin and OpenCode in one
-window, on the accounts you already have. Work with an agent directly, or tell
-Bot what you need and let it run the agents for you. When the work is a screen,
-design it on the canvas in the same app.
+DROIDEX runs Claude Code, Codex, Factory Droid, Devin, OpenCode, Copilot CLI,
+Grok Build and Antigravity in one window, on the accounts you already have. Work with an agent
+directly, or tell Bot what you need and let it run the agents for you. When the
+work is a screen, design it on the canvas in the same app.
 
 [![Latest release](https://img.shields.io/github/v/release/droidex-anas/droidex-releases?label=download&color=orange)](https://github.com/droidex-anas/droidex-releases/releases/latest)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/droidex-anas/droidex-releases/releases/latest)
@@ -109,6 +109,9 @@ paths and costs are never part of it.
 | Factory Droid | The Droid CLI |
 | Devin | The Devin CLI, signed in with `devin auth login` |
 | OpenCode | The OpenCode CLI, signed in with `opencode auth login` |
+| Copilot CLI | GitHub's Copilot CLI, signed in with `copilot login` |
+| Grok Build | xAI's Grok CLI, signed in with `grok login` |
+| Antigravity | Google's Antigravity CLI, signed in with `agy login` |
 
 You need at least one. First-run setup can install the ones you're missing, and
 **Settings → Setup & updates** shows which are signed in.
@@ -119,7 +122,7 @@ Droid.
 
 1. Download the latest DMG from the
    [releases page](https://github.com/droidex-anas/droidex-releases/releases/latest).
-   There are builds for both Apple silicon and Intel Macs.
+   There are builds for both Apple silicon and Intel Macs, on macOS 13 or later.
 2. Drag DROIDEX into Applications.
 3. Follow the first-launch steps on the releases page.
 
@@ -152,7 +155,7 @@ Found a security problem? Please do not open a public issue. Follow
 
 ## Build from source
 
-You need macOS, Node.js 22, and npm.
+You need macOS 13 or later, Node.js 22, and npm.
 
 ```bash
 npm install
@@ -168,9 +171,8 @@ for local overrides.
 | `npm run dev` | Start the frontend dev server |
 | `npm run electron` | Build the sidecar and launch DROIDEX |
 | `npm run build` | Create a production build |
-| `npm run test:changed` | Run the tests your changes reach |
-| `npm run test` | Run app and Electron tests |
-| `npm --prefix sidecar run test` | Run sidecar tests |
+| `npm test` | Run the tests your changes reach |
+| `npm run test:all` | Run every unit test |
 | `npm run typecheck` | Check app TypeScript |
 
 The full list lives in the

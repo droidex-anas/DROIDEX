@@ -17,8 +17,9 @@ import setupContextUtils, { type TailwindContext } from 'tailwindcss/lib/lib/set
 import nameClass from 'tailwindcss/lib/util/nameClass';
 import resolveConfig from 'tailwindcss/resolveConfig';
 import { z } from 'zod/v3';
-import type { DocumentSection, SourceFiles } from '@droidex/protocol';
-import { TOKEN_KINDS, tokenValueSchema, type TokenSectionKind } from './designSystemDocument.js';
+import { type DocumentSection, type SourceFiles, TOKEN_KINDS } from '@droidex/protocol';
+import { tokenValueSchema } from '@droidex/protocol/wire';
+import { type TokenSectionKind } from './designSystemDocument.js';
 import type { DesignSystem } from './designSystems.js';
 
 export const THEME_NAMESPACES = [

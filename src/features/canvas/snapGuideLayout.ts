@@ -2,6 +2,7 @@
 // Alt's distances, go on screen. SnapGuides draws them there.
 
 import { canvasToScreen, type Viewport } from './canvasGeometry';
+import type { Box } from './elementOnBoard';
 import { SIZE_ROOM_PX } from './ElementOutlines';
 import type { SnapGap, SnapMarks } from './frameSnap';
 
@@ -12,13 +13,6 @@ const TICK_CLEARANCE_PX = 4;
 export interface GuideMarks extends SnapMarks {
   /** For Alt's distances, the bottom edge of the box they leave, which its size chip hangs under. */
   sizedBottom?: number;
-}
-
-export interface Box {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
 }
 
 export interface Size {

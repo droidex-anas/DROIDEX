@@ -163,16 +163,6 @@ class CanvasDispatch {
             command.page,
           ),
         };
-      case 'canvas.diffRevisions':
-        return {
-          kind: 'revisionDiff',
-          diff: await workspace.history.diffRevisions(
-            command.canvasId,
-            command.designId,
-            command.from,
-            command.to,
-          ),
-        };
       case 'canvas.attachment': {
         const outdated = workspace.outdatedCanvas(command.appSessionId);
         return {
@@ -289,11 +279,14 @@ class CanvasDispatch {
         case 'canvas.switchRevision':
           return { kind: 'written', receipt: await workspace.switchRevision(scope, command.input) };
         case 'canvas.arrange':
-          return { kind: 'arranged', change: await workspace.arrange(scope, command.input) };
+          return {
+            kind: 'arranged',
+            change: await workspace.frameEdits.arrange(scope, command.input),
+          };
         case 'canvas.remove':
           return {
             kind: 'removed',
-            ...(await workspace.removeFrames(
+            ...(await workspace.frameEdits.removeFrames(
               scope,
               command.input.mutationId,
               command.input.designIds,
@@ -302,7 +295,7 @@ class CanvasDispatch {
         case 'canvas.undoRemoval':
           return {
             kind: 'undone',
-            change: await workspace.undoRemoval(
+            change: await workspace.frameEdits.undoRemoval(
               scope,
               command.input.mutationId,
               command.input.undoId,
@@ -311,7 +304,7 @@ class CanvasDispatch {
         case 'canvas.renameFrame':
           return {
             kind: 'renamed',
-            change: await workspace.renameFrame(
+            change: await workspace.frameEdits.renameFrame(
               scope,
               command.input.mutationId,
               command.input.designId,
@@ -426,7 +419,9 @@ export function createCanvasCommandHandler(
       requests.set(command.requestId, entry);
       const settled = entry;
       void settled.reply.then(() => {
-        settled.done = true;
+        // A read's reply can be megabytes, so it is shared only while in flight.
+        if (command.type.startsWith('canvas.read')) requests.delete(command.requestId);
+        else settled.done = true;
       });
     }
     emit(await entry.reply);

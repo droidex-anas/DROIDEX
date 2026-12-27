@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { BotTaskOutline } from '@droidex/protocol';
 import { sentencesOf } from './taskSignals.js';
 import { coverage, sameTask, termsOf } from './taskWords.js';
 
@@ -8,6 +9,8 @@ export interface WrittenTask {
   title: string;
   /** Empty while an idea waits to be written up. */
   prompt: string;
+  /** What the user reads of it first, which only Bot writes. */
+  outline: BotTaskOutline | null;
   /** The chat it comes from. */
   chat: string;
   ts: number;

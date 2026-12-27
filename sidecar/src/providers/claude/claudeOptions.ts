@@ -20,6 +20,7 @@ import { claudeContextEnv } from './claudeContextWindow.js';
 import {
   CLAUDE_SESSIONS_TOOL_HOOKS,
   claudeAutoFixHook,
+  type CommandFolders,
   claudeCanUseTool,
   claudePermissionMode,
 } from './claudePermissions.js';
@@ -28,6 +29,10 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
+import { claudeServers } from './claudeMcpServers.js';
+import { mcpSwitches } from '../../mcpSwitches.js';
+import { skillSwitches } from '../../skills/skillSwitches.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import {
   BOT_HOME_TOOLS,
@@ -46,6 +51,8 @@ export function sessionOptions(
   getAutonomy: () => Autonomy,
 ): Options {
   const effort = claudeEffort(input.reasoningEffort);
+  const skillsOff = skillSwitches.offFor('claude', input.cwd);
+  const folders: CommandFolders = new Map();
   const guidance = sessionGuidance(
     input.sessionPurpose,
     input.appDesignSystem,
@@ -63,6 +70,10 @@ export function sessionOptions(
     settings: {
       ultracode: input.ultracode ?? false,
       fastMode: input.fastMode ?? false,
+      deniedMcpServers: deniedServers(input.mcpServers, input.cwd),
+      ...(skillsOff.length
+        ? { skillOverrides: Object.fromEntries(skillsOff.map((name) => [name, 'off' as const])) }
+        : {}),
     },
     ...(input.resumeId && !input.resumeUnsaved
       ? { resume: input.resumeId }
@@ -96,7 +107,13 @@ export function sessionOptions(
     // permissionMode. Raising autonomy to high mid-session switches the mode
     // with setPermissionMode, which the CLI refuses without this.
     allowDangerouslySkipPermissions: true,
-    canUseTool: claudeCanUseTool(input.appSessionId, input.interactions, isPlanning, getAutonomy),
+    canUseTool: claudeCanUseTool(
+      input.appSessionId,
+      input.interactions,
+      isPlanning,
+      getAutonomy,
+      folders,
+    ),
     onElicitation: (request, options) =>
       mcpElicitation(
         { ...request, mode: request.mode ?? 'form' },
@@ -105,7 +122,7 @@ export function sessionOptions(
       ),
     hooks: {
       PreToolUse: [
-        claudeAutoFixHook(input.interactions),
+        claudeAutoFixHook(input.interactions, folders),
         ...(CLAUDE_SESSIONS_TOOL_HOOKS?.PreToolUse ?? []),
         ...(input.canvasActiveScope ? [claudeCanvasHook(input.canvasActiveScope)] : []),
       ],
@@ -148,6 +165,26 @@ export function sessionOptions(
   };
 }
 
+/**
+ * The servers of the user's own Claude Code settings this chat goes without: the
+ * ones an agent outside DROIDEX reaches it through, and the ones switched off.
+ * A server this chat was given replaces the user's own one of the same name. Only
+ * the name is denied, because separate servers and accounts can share an address.
+ */
+function deniedServers(
+  given: ClaudeSessionInput['mcpServers'],
+  cwd: string,
+): NonNullable<Settings['deniedMcpServers']> {
+  return [
+    { serverName: OUTSIDE_SECRETS_SERVER },
+    { serverName: OUTSIDE_CHATS_SERVER },
+    ...mcpSwitches
+      .offFor('claude', () => claudeServers(cwd))
+      .filter(({ name }) => !Object.hasOwn(given, name))
+      .map(({ name }) => ({ serverName: name })),
+  ];
+}
+
 const BOT_BUILT_IN_TOOLS = {
   home: BOT_HOME_TOOLS,
   reader: BOT_READ_TOOLS,
@@ -158,7 +195,12 @@ const BOT_BUILT_IN_TOOLS = {
 function roleScope(
   input: ClaudeSessionInput,
 ): Pick<Options, 'tools' | 'mcpServers' | 'strictMcpConfig' | 'settingSources'> {
-  const { mcpServers } = input;
+  // A Project session has no job without its Project tools, and a lead has no
+  // tool search to find them with, so they are always in view.
+  const project = input.mcpServers[PROJECT_MCP_SERVER_NAME];
+  const mcpServers = input.projectRole
+    ? { ...input.mcpServers, [PROJECT_MCP_SERVER_NAME]: { ...project, alwaysLoad: true } }
+    : input.mcpServers;
   const botRole = botToolRole(input.botTools);
   // A Bot session loads no settings file: their hooks, plugins, helpers and
   // permission rules act outside its tool scope, and a child can start from

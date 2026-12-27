@@ -4,7 +4,7 @@ import { isChildSessionTool } from './childSessionEvents';
 import { describeComputerUse, isComputerUseTool } from './computerUseTool';
 import { splitToolName } from './toolNames';
 import { pathFileName } from './pathDisplay';
-export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
+export { isChildSessionTool } from './childSessionEvents';
 
 export type ToolCat =
   | 'read'
@@ -17,7 +17,7 @@ export type ToolCat =
   | 'task'
   | 'other';
 
-export const CAT_LABEL: Record<ToolCat, string> = {
+const CAT_LABEL: Record<ToolCat, string> = {
   read: 'Read',
   create: 'Create',
   edit: 'Edit',
@@ -419,7 +419,7 @@ const DROIDEX_TOOLS = [
     family: 'chat',
     server: 'droidex-sessions',
     pattern:
-      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw))$/,
+      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|connect|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw))$/,
   },
   {
     family: 'project',
@@ -695,6 +695,13 @@ function chatToolLabel(
         objectKind: argv.length > 0 ? 'command' : 'none',
       };
     }
+    case 'secret_connect':
+      return phrase(
+        failed,
+        ['Set up', 'Setting up', 'set up'],
+        '',
+        cutTitle(args.name) || 'a saved key',
+      );
     case 'secret_list':
       return phrase(failed, ['Listed', 'Listing', 'list'], 'saved secrets');
     case 'task_suggest':

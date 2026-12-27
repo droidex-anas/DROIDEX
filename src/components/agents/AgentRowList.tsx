@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion, stagger } from 'framer-motion';
 import { AgentRow } from './AgentRow';
 import { agentCardSections, type AgentRow as AgentRowModel } from './agentMonitorModel';
 import type { AgentStatus } from '../../lib/childSessions';
@@ -65,7 +65,7 @@ export function AgentRowList({
           <motion.ul
             initial={reduceMotion ? false : 'hidden'}
             animate="show"
-            variants={{ show: { transition: { staggerChildren: AGENT_ROW_STAGGER_S } } }}
+            variants={{ show: { transition: { delayChildren: stagger(AGENT_ROW_STAGGER_S) } } }}
             transition={{ duration: 0.2, ease: EASE_SMOOTH_OUT }}
             className="px-2 pb-1.5"
           >

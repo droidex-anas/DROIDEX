@@ -6,7 +6,7 @@ export interface Identity {
   publicKey: JsonWebKey;
 }
 
-export interface HostHello {
+interface HostHello {
   type: 'host-hello';
   version: 1;
   publicKey: JsonWebKey;
@@ -15,7 +15,7 @@ export interface HostHello {
   signature: string;
 }
 
-export interface ClientHello {
+interface ClientHello {
   type: 'client-hello';
   version: 1;
   ephemeralKey: JsonWebKey;
@@ -27,7 +27,7 @@ export interface HostHandshake {
   ephemeralPrivateKey: CryptoKey;
 }
 
-export interface CipherFrame {
+interface CipherFrame {
   type: 'encrypted';
   counter: number;
   ciphertext: string;

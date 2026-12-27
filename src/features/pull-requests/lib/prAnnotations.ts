@@ -24,7 +24,7 @@ export interface PrReviewDraft {
 
 export const emptyPrReviewDraft: PrReviewDraft = { annotations: [], viewedFiles: [] };
 
-export const ANNOTATION_LIMIT = 100;
+const ANNOTATION_LIMIT = 100;
 const ANNOTATION_BODY_MAX = 4000;
 
 export function addAnnotation(

@@ -199,7 +199,7 @@ export function roundRect(rect: FrameRect): FrameRect {
  * hand at any zoom, rounded to whole pixels. A resize changes the frame's
  * viewport dimensions, which is what makes a responsive layout real (spec §4).
  */
-export function applyFrameHandle(
+function applyFrameHandle(
   rect: FrameRect,
   handle: FrameHandle,
   screenDelta: Point,

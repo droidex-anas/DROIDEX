@@ -211,8 +211,12 @@ const sessions = new Map<string, DocSession>();
 
 declare global {
   interface Window {
-    /** The desktop host waits for this before it quits; see `saveDocuments` in electron/main.cjs. */
-    droidexSaveDocuments?: () => Promise<void>;
+    /**
+     * Saves every document and answers the titles of those still unsaved after
+     * `withinMs`. The desktop host asks before it quits; see `saveDocuments` in
+     * electron/main.cjs.
+     */
+    droidexSaveDocuments?: (withinMs: number) => Promise<string[]>;
   }
 }
 
@@ -222,7 +226,13 @@ const saveAll = async () => {
 if (typeof window !== 'undefined') {
   window.addEventListener('blur', () => void saveAll());
   window.addEventListener('pagehide', () => void saveAll());
-  window.droidexSaveDocuments = saveAll;
+  window.droidexSaveDocuments = async (withinMs) => {
+    await Promise.race([saveAll(), new Promise((resolve) => setTimeout(resolve, withinMs))]);
+    return [...sessions.values()]
+      .map((session) => session.getState())
+      .filter(({ dirty }) => dirty)
+      .map(({ title }) => namedAs(title));
+  };
 }
 
 /** The session of the document `key` names, picking up one that still holds unsaved text. */
@@ -237,6 +247,11 @@ export function openDocSession(key: string, source: DocSource, copy: DocCopy): D
   });
   sessions.set(key, session);
   return session;
+}
+
+/** The session `key` has now, if it is open or still holds unsaved text. */
+export function docSessionOf(key: string): DocSession | undefined {
+  return sessions.get(key);
 }
 
 export function useDocState(session: DocSession): DocState {

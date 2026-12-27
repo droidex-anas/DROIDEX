@@ -159,7 +159,7 @@ export async function detectEnvironment(apiKeyConfigured: boolean): Promise<Envi
   };
 }
 
-export function availableChannels(
+function availableChannels(
   pm: PackageManagers,
   platform: NodeJS.Platform = process.platform,
 ): InstallChannel[] {

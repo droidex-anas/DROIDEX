@@ -1,6 +1,6 @@
-export const CONTEXT_POLL_ACTIVE_MS = 2_500;
-export const CONTEXT_POLL_BACKGROUND_MS = 10_000;
-export const CONTEXT_POLL_INACTIVE_MS = 60_000;
+const CONTEXT_POLL_ACTIVE_MS = 2_500;
+const CONTEXT_POLL_BACKGROUND_MS = 10_000;
+const CONTEXT_POLL_INACTIVE_MS = 60_000;
 
 export type BackgroundWorkTier = 'interactive' | 'hidden' | 'low-power';
 
@@ -24,8 +24,6 @@ export interface ContextPollerCounts {
 }
 
 export interface ContextPollHostOptions<T extends { session: object }> {
-  setIntervalFn?: typeof setInterval;
-  clearIntervalFn?: typeof clearInterval;
   cadenceFor: (target: T) => number;
   poll: (target: T) => void;
 }
@@ -97,16 +95,14 @@ export class ContextPollHost<T extends { session: object }> {
 
   private arm(poller: ContextPollerRecord<T>): void {
     if (poller.intervalMs <= 0) return;
-    const setIntervalFn = this.options.setIntervalFn ?? setInterval;
-    poller.timer = setIntervalFn(() => {
+    poller.timer = setInterval(() => {
       this.options.poll(poller.target);
     }, poller.intervalMs);
   }
 
   private disarm(poller: ContextPollerRecord<T>): void {
     if (!poller.timer) return;
-    const clearIntervalFn = this.options.clearIntervalFn ?? clearInterval;
-    clearIntervalFn(poller.timer);
+    clearInterval(poller.timer);
     poller.timer = null;
   }
 }

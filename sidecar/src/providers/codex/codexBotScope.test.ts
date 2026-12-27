@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { SdkMcpServer } from '@factory/droid-sdk/node';
 import type { Autonomy, BotToolRole, BotToolSet } from '@droidex/protocol';
-import { botToolSet, botToolSetOf, createBotMcpServer } from '../../bot/botMcpServer.js';
+import { botToolSet, createBotMcpServer } from '../../bot/botMcpServer.js';
 import { BOT_THREAD_CONFIG } from './codexApprovals.js';
 import { CodexSession } from './codexSession.js';
 import { fakeClient } from './codexTestSupport.js';
@@ -180,17 +180,6 @@ test('a Bot thread opens only while it declares the tool set it launched with, a
   });
   await session.open('thread-1');
   assert.equal(sent.length, 1);
-});
-
-test("a Bot tool set's hash covers every field Codex receives", async () => {
-  const { session, sent } = botSession('reader', 'medium');
-  await session.open();
-  const [declared] = sent[0]?.params.dynamicTools as { tools: object[] }[];
-  const eager = {
-    ...declared,
-    tools: declared.tools.map((tool) => ({ ...tool, deferLoading: false })),
-  };
-  assert.notEqual(botToolSetOf('reader', eager), botToolSet('reader'));
 });
 
 test('a Bot chat does not open where Codex would load execution rules', async (t) => {

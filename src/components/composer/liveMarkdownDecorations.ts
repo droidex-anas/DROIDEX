@@ -49,16 +49,7 @@ function forEachLine(doc: Text, from: number, to: number, at: (lineFrom: number)
   }
 }
 
-// The structural slice of a lezer SyntaxNode these decorations need.
-interface SyntaxNodeLike {
-  from: number;
-  to: number;
-  name: string;
-  parent: SyntaxNodeLike | null;
-  getChild(type: string): SyntaxNodeLike | null;
-  prevSibling: SyntaxNodeLike | null;
-  nextSibling: SyntaxNodeLike | null;
-}
+export type EditorSyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 // Collects the two sets so a decoration is registered as atomic exactly when it
 // replaces text, without the caller having to remember which kind it pushed.
@@ -72,7 +63,8 @@ class DecorationBuilder {
   ) {}
 
   private onCaretLine(pos: number): boolean {
-    return this.doc.lineAt(pos).number === this.doc.lineAt(this.caret).number;
+    const { from, to } = this.doc.lineAt(pos);
+    return this.caret >= from && this.caret <= to;
   }
 
   mark(from: number, to: number, className: string, attributes?: Record<string, string>) {
@@ -144,11 +136,9 @@ class DecorationBuilder {
         ? null
         : parseTableRows(this.doc.sliceString(start, end));
     if (!rows) {
-      for (let pos = start; pos <= end; ) {
-        const line = this.doc.lineAt(pos);
-        this.line(line.from, 'cm-md-table');
-        pos = line.to + 1;
-      }
+      forEachLine(this.doc, start, end, (at) => {
+        this.line(at, 'cm-md-table');
+      });
       return true;
     }
     this.foldBlock(
@@ -179,7 +169,7 @@ class DecorationBuilder {
 
 // A [label](destination) link: the label is styled and clickable, the brackets
 // fold, and the destination folds once it is a real URL.
-function decorateLink(builder: DecorationBuilder, syntax: SyntaxNodeLike) {
+function decorateLink(builder: DecorationBuilder, syntax: EditorSyntaxNode) {
   const url = syntax.getChild('URL');
   if (url === null) return;
   const open = url.prevSibling; // the `](` before the destination
@@ -195,9 +185,10 @@ function decorateLink(builder: DecorationBuilder, syntax: SyntaxNodeLike) {
 }
 
 // Which markers are folded depends on where the caret is, so a selection change
-// can change the decorations and the view plugin watches this value.
+// can change the decorations and the state field watches this value. Text that
+// is only read has no caret to show markers for, so it stays folded throughout.
 export function caretOf(state: EditorState): number {
-  return state.selection.main.head;
+  return state.readOnly ? -1 : state.selection.main.head;
 }
 
 export function buildMarkdownDecorations(state: EditorState): MarkdownDecorations {
@@ -206,7 +197,7 @@ export function buildMarkdownDecorations(state: EditorState): MarkdownDecoration
 
   syntaxTree(state).iterate({
     enter(node) {
-      const syntax: SyntaxNodeLike = node.node;
+      const syntax = node.node;
       const heading = /^ATXHeading([1-6])$/.exec(syntax.name);
       if (heading) {
         builder.line(syntax.from, `cm-md-h${heading[1]}`);

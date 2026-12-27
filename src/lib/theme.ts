@@ -1,3 +1,4 @@
+import { isRemoteClient } from './desktop';
 import { deriveThemeTokens, isDarkCanvas } from './themeTokens';
 
 // The five colors every theme is built from; deriveThemeTokens builds the
@@ -439,7 +440,7 @@ function uiFontStack(id: string): string {
 
 // The UI font size is the size of `body`, so 13 there is 13px in a row. The type
 // scale below is drawn at the base.
-export const UI_FONT_SIZE_BASE_PX = 13;
+const UI_FONT_SIZE_BASE_PX = 13;
 export const UI_FONT_SIZE_DEFAULT_PX = UI_FONT_SIZE_BASE_PX;
 export const UI_FONT_SIZE_MIN_PX = 12;
 export const UI_FONT_SIZE_MAX_PX = 18;
@@ -544,7 +545,7 @@ export function uiSizePx(name: UiSizeName, spacing: UiSpacing): number {
   return UI_SIZES[name][spacing];
 }
 
-export function deriveUiSizeTokens(spacing: UiSpacing): Record<string, string> {
+function deriveUiSizeTokens(spacing: UiSpacing): Record<string, string> {
   return Object.fromEntries(
     Object.entries(UI_SIZES).map(([name, sizes]) => [
       `--size-${name}`,
@@ -567,7 +568,7 @@ function minLineHeight(fontSize: number, tight?: boolean): number {
  * font sizes. Fonts are whole pixels and line heights even ones, for crisp
  * alignment at every size.
  */
-export function deriveTypeTokens(
+function deriveTypeTokens(
   uiFontSize: number,
   codeFontSize: number = CODE_FONT_SIZE_BASE_PX,
   chatFontSize?: number,
@@ -609,7 +610,10 @@ export function deriveTypeTokens(
 }
 
 /* ── apply CSS variables to document ── */
-export function applyTheme(theme: ThemeSettings) {
+export function applyTheme(settings: ThemeSettings) {
+  // A browser has no window vibrancy to frost the sidebar over, so a paired
+  // browser paints the theme's solid surfaces instead.
+  const theme = isRemoteClient() ? { ...settings, translucentSidebar: false } : settings;
   const root = document.documentElement;
   for (const [name, value] of Object.entries(deriveThemeTokens(theme))) {
     root.style.setProperty(name, value);

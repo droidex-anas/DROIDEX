@@ -54,17 +54,6 @@ const PROVIDER_ICONS: Record<DroidProxyProviderKey, Provider> = {
   meta: 'meta',
 };
 
-const PROVIDER_ORDER: readonly DroidProxyProviderKey[] = [
-  'claude',
-  'codex',
-  'antigravity',
-  'kimi',
-  'junie',
-  'grok',
-  'copilot',
-  'meta',
-];
-
 const INSTALL_PHASE_LABELS: Record<DroidProxyInstallPhase, string> = {
   downloading: 'Downloading',
   verifying: 'Verifying',
@@ -255,7 +244,7 @@ export function DroidProxySettings() {
         }
       />
       <Card className="mb-8">
-        {PROVIDER_ORDER.map((provider) => {
+        {(Object.keys(PROVIDER_LABELS) as DroidProxyProviderKey[]).map((provider) => {
           const row = status.providers.find((entry) => entry.provider === provider);
           if (!row) return null;
           return (

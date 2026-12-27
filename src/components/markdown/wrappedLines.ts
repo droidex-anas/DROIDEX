@@ -26,6 +26,8 @@ class Space extends WidgetType {
   toDOM(): HTMLElement {
     const space = document.createElement('span');
     space.textContent = ' ';
+    // Where the page wraps here too, it hangs at the end and does not indent the next line.
+    space.style.whiteSpace = 'normal';
     return space;
   }
 }

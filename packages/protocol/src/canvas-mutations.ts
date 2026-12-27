@@ -14,7 +14,6 @@ import type {
 import type {
   canvasErrorCodeSchema,
   canvasErrorSchema,
-  revisionDiffSchema,
   revisionSummarySchema,
 } from './wire/canvas.js';
 
@@ -28,7 +27,6 @@ export type RevisionSummary = z.infer<typeof revisionSummarySchema>;
 export type RevisionCommit = Omit<Extract<RevisionSummary, { state: 'damaged' }>, 'state'>;
 export type RevisionAuthor = RevisionCommit['author'];
 
-export type RevisionDiff = z.infer<typeof revisionDiffSchema>;
 export type RevisionPage = z.infer<typeof revisionPageSchema>;
 export type SwitchRevisionInput = z.infer<typeof switchRevisionInputSchema>;
 export type RemoveFramesInput = z.infer<typeof removeFramesInputSchema>;

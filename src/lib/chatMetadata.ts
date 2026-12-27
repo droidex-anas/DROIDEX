@@ -48,7 +48,7 @@ export type ChatMetadataMap = Record<string, ChatMetadata>;
 export const CHAT_METADATA_STORAGE_KEY = 'droid-chat-metadata';
 // Bounds chats tracked only for their PR links; organization and Design identity outlive it.
 const MAX_TRACKED_CHATS = 1000;
-export const MAX_CHAT_PULL_REQUESTS = 10;
+const MAX_CHAT_PULL_REQUESTS = 10;
 
 function asTimestamp(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;

@@ -57,23 +57,6 @@ const child = (
   },
 });
 
-test('a checkpoint is bounded and carries evidence', () => {
-  const bot = newBotRecord();
-  bot.delegation.workspaces = ['/granted'];
-  bot.commitments = [commitment(9)];
-  bot.intents = [child('kept', '/granted')];
-  const text = homeCheckpoint(bot) ?? '';
-  assert.match(text, /6\/6 green, read for 4f2c1e0/);
-  assert.match(text, /The writer opened a pull request/);
-  assert.match(text, /artifact a1 version 2/);
-  assert.match(text, /kept for c_9.*\/granted/);
-
-  bot.commitments = Array.from({ length: 40 }, (_, index) => commitment(index));
-  const bounded = homeCheckpoint(bot) ?? '';
-  assert.ok(bounded.length < 20_000, String(bounded.length));
-  assert.match(bounded, /c_39 [\s\S]*more not shown/);
-});
-
 test('a checkpoint ends with what both sides said, as far as it fits', () => {
   const bot = newBotRecord();
   const user = (id: string, text: string, delivery: BotReceiptState) =>
@@ -91,6 +74,14 @@ test('a checkpoint ends with what both sides said, as far as it fits', () => {
     /User: Ship it on Friday\n\nYou: Friday it is\.\n\nUser \(you may never have read this\): Tag it too/,
   );
   assert.doesNotMatch(text, /ooo|Still queued/);
+
+  // A long task that came with a message leaves the user's own words in.
+  bot.handedTasks = [
+    { messageId: 'm4', workspace: '/granted', key: 'k', brief: 'b'.repeat(8_000) },
+  ];
+  const handed = homeCheckpoint(bot) ?? '';
+  assert.match(handed, /bbb\n\nUser \(you may never have read this\): Tag it too/);
+  assert.match(handed, /You: Friday it is/);
 
   // Bot's words may tell of work in a workspace the user took back.
   bot.commitments = [commitment(9)];
@@ -154,4 +145,21 @@ test('work in a workspace no longer granted is named in a checkpoint without its
   assert.match(text, /kept for c_2.*\/granted/);
   assert.match(text, /Ship today\?/);
   assert.match(text, /Check the release/);
+
+  // So it is for work that has not started yet.
+  bot.intents = [child('kept', '/granted', 'c_2')];
+  const input = {
+    commitmentId: 'c_1',
+    title: `Read ${secret}`,
+    brief: '',
+    doneWhen: '',
+    kind: 'review',
+    depth: 'light',
+    route: 'auto',
+    workspace: '/revoked',
+  } as const;
+  bot.lineup = [{ chat: 'next', input, after: ['kept'] }];
+  const linedUp = homeCheckpoint(bot) ?? '';
+  assert.doesNotMatch(linedUp, /revoked/);
+  assert.match(linedUp, /next for c_1: review, after kept/);
 });

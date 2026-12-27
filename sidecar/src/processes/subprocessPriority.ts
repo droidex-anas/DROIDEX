@@ -83,12 +83,11 @@ export function backgroundInvocation(
 // exited, failed to spawn, or the host denies priority changes.
 export function applyBackgroundPriority(
   target: number | Pick<ChildProcess, 'pid'> | undefined,
-  setProcessPriority: (pid: number, priority: number) => void = setPriority,
 ): boolean {
   const pid = typeof target === 'number' ? target : target?.pid;
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return false;
   try {
-    setProcessPriority(pid, BACKGROUND_PRIORITY);
+    setPriority(pid, BACKGROUND_PRIORITY);
     return true;
   } catch {
     return false;

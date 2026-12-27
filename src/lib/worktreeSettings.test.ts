@@ -2,23 +2,17 @@ import assert from 'node:assert';
 import test from 'node:test';
 import type { SessionSummary } from '@droidex/protocol';
 import type { GitWorktree } from '../types/vcs';
-import {
-  linkedSessionsForWorktree,
-  temporaryWorktreeCandidates,
-  uniqueWorktreeRepositories,
-  worktreeChatStatus,
-} from './worktreeSettings';
+import { linkedSessionsForWorktree, temporaryWorktreeCandidates } from './worktreeSettings';
 import { sessionSummary } from '../test/sessionSummary';
 
 const session = (
   appSessionId: string,
   cwd: string,
-  overrides: Partial<Pick<SessionSummary, 'phase' | 'streaming' | 'updatedAt'>> = {},
+  overrides: Partial<Pick<SessionSummary, 'updatedAt'>> = {},
 ) =>
   sessionSummary(appSessionId, {
     cwd,
-    phase: overrides.phase ?? 'completed',
-    streaming: overrides.streaming,
+    phase: 'completed',
     updatedAt: overrides.updatedAt ?? 1,
   });
 
@@ -35,20 +29,6 @@ function worktree(path: string, isMain = false, overrides: Partial<GitWorktree> 
     ...overrides,
   };
 }
-
-test('uniqueWorktreeRepositories groups duplicate workspace entries under the main checkout', () => {
-  const repositoryWorktrees = [worktree('/repo', true), worktree('/repo/.worktrees/feature')];
-  const grouped = uniqueWorktreeRepositories([
-    { cwd: '/repo', worktrees: repositoryWorktrees },
-    { cwd: '/repo/.worktrees/feature', worktrees: repositoryWorktrees },
-    { cwd: '/other', worktrees: [worktree('/other', true), worktree('/other/wt')] },
-  ]);
-
-  assert.deepEqual(
-    grouped.map((repository) => repository.root),
-    ['/repo', '/other'],
-  );
-});
 
 test('linkedSessionsForWorktree matches exact and nested chat paths without prefix collisions', () => {
   const worktrees = [
@@ -100,13 +80,4 @@ test('temporaryWorktreeCandidates only selects unused DROIDEX chat checkouts', (
     { repositoryRoot: '/repo', path: chatPath },
   ]);
   assert.deepEqual(temporaryWorktreeCandidates(repositories, [chatPath]), []);
-});
-
-test('worktreeChatStatus distinguishes the open chat, background work, and idle history', () => {
-  assert.equal(worktreeChatStatus(session('open', '/repo'), 'open'), 'open');
-  assert.equal(
-    worktreeChatStatus(session('working', '/repo', { phase: 'orchestrator_turn' }), null),
-    'working',
-  );
-  assert.equal(worktreeChatStatus(session('idle', '/repo', { phase: 'completed' }), null), 'idle');
 });

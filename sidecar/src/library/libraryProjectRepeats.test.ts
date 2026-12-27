@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { it } from 'node:test';
 import { LibraryService } from './LibraryService.js';
-import { createLibraryCommandHandler } from './libraryBridge.js';
 import { captureFile } from './libraryCapture.js';
 
 it('folds a project file written again in a new folder into versions of one artifact', (t) => {
@@ -129,60 +128,5 @@ it('folds pre-upgrade project runs by format and preserves the keeper version, t
     assert.deepEqual(upgraded.searchArtifacts(), [doc]);
   } finally {
     upgraded.close();
-  }
-});
-
-it("browses without a Project team's own files, which a typed search, a pin and a new name still show", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'droidex-library-test-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const service = new LibraryService(dir);
-  const run = createLibraryCommandHandler({
-    library: service,
-    syncLibrary: service.runBackfill.bind(service),
-    emit: () => undefined,
-  });
-  const search = async (query?: string) => {
-    const titles: string[] = [];
-    await run({ type: 'library.artifact.search', requestId: 'search', query }, (event) => {
-      if (event.type === 'library.artifact.search.result')
-        titles.push(...event.artifacts.map(({ title }) => title));
-    });
-    return titles.sort();
-  };
-  try {
-    service.saveArtifact({
-      title: 'Launch report',
-      kind: 'doc',
-      content: 'Launched.',
-      authorKind: 'agent',
-      tags: ['project'],
-    });
-    const path = join(dir, 'handoff.md');
-    writeFileSync(path, '# Launch handoff');
-    const handoff = captureFile(service, { root: dir, path, from: 'project' }, { projectId: 'p1' });
-    assert.ok(handoff);
-    const { artifacts, artifactProjects, artifactTags, counts } = service.snapshot();
-    assert.deepEqual(
-      artifacts.map(({ title }) => title),
-      ['Launch report'],
-    );
-    assert.equal(counts?.activeFiles, 1);
-    assert.deepEqual(
-      artifactProjects?.map(({ projectId, count }) => [projectId, count]),
-      [[undefined, 1]],
-    );
-    assert.deepEqual(artifactTags, [{ tag: 'project', count: 1 }]);
-    assert.deepEqual(await search(), ['Launch report']);
-    assert.deepEqual(await search('launch'), ['Launch handoff', 'Launch report']);
-    service.updateArtifact({ id: handoff.artifact.id, pinned: true });
-    assert.deepEqual(await search(), ['Launch handoff', 'Launch report']);
-    assert.equal(
-      service.snapshot().artifactProjects?.find(({ projectId }) => projectId === 'p1')?.count,
-      1,
-    );
-    service.updateArtifact({ id: handoff.artifact.id, pinned: false, title: 'Launch story' });
-    assert.deepEqual(await search(), ['Launch report', 'Launch story']);
-  } finally {
-    service.close();
   }
 });

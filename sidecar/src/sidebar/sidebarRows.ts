@@ -43,7 +43,6 @@ const LABELS: Partial<Record<SessionActivityStatus, string>> = {
   working: 'Working',
   approval: 'Needs approval',
   input: 'Needs input',
-  plan: 'Plan waiting',
   reports: 'Reports waiting',
   failed: 'Failed',
   interrupted: 'Interrupted',
@@ -116,7 +115,6 @@ function chatStatus(host: SidebarRowsHost, chat: SessionSummary): SessionActivit
   if (host.pendingApproval(id)) return 'approval';
   if (host.awaitingAnswer(id)) return 'input';
   if (chat.streaming && host.generation(id)) return 'working';
-  if (chat.phase === 'awaiting_plan_approval' || chat.phase === 'awaiting_run_start') return 'plan';
   if (chat.reportsHeld) return 'reports';
   if (chat.phase === 'failed') return 'failed';
   if (chat.interruptReason) return 'interrupted';

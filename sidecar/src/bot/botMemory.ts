@@ -19,7 +19,8 @@ export function remember(memory: BotMemory, text: string, id: string | undefined
   const current = memory.items.find((item) =>
     id === undefined ? item.text === text : item.id === id,
   );
-  if (id !== undefined && !current) throw new Error(`There is no memory ${id}.`);
+  if (id !== undefined && !current)
+    throw new Error(`There is no memory ${id}. Leave id out to save a new one.`);
   if (current?.text === text) return current.id;
   const saved = { id: current?.id ?? `m_${randomUUID().slice(0, 8)}`, text, at: now };
   const items = withinLimit([...memory.items.filter(({ id }) => id !== saved.id), saved]);

@@ -253,21 +253,6 @@ export class FakeBotTransport implements BotTransport {
     });
   }
 
-  replyStale(
-    type: BotCommand['type'],
-    message: string,
-    current: { revision?: number; epoch?: number; generation?: number; text?: string },
-  ): void {
-    this.emitReply({
-      type: 'bot.result',
-      requestId: this.lastCommand(type).requestId,
-      ok: false,
-      code: 'stale',
-      message,
-      current,
-    });
-  }
-
   emit(event: ServerEvent): void {
     for (const listener of this.eventListeners) {
       listener(event);

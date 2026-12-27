@@ -24,7 +24,6 @@ export function useQueuedPromptDelivery({
   hasQueuedPrompt,
   usageLimited,
   appUpdateInstalling,
-  appUpdateInstallResult,
 }: {
   appSessionId: string | null;
   cwd: string | null;
@@ -33,7 +32,6 @@ export function useQueuedPromptDelivery({
   // The chat is held on a usage limit: its queue waits until the limit lifts.
   usageLimited: boolean;
   appUpdateInstalling: boolean;
-  appUpdateInstallResult: 'downloaded' | 'presented' | null;
 }): void {
   const store = useStoreApi();
   const dispatch = useStoreDispatch();
@@ -155,30 +153,15 @@ export function useQueuedPromptDelivery({
     // A first prompt can finish staging after the turn has already settled.
     // Watch the empty-to-nonempty edge, not edits or removal of a sent head.
     const queueBecameReady = !was.hasQueuedPrompt;
-    const resumedAfterUpdate = shouldResumeQueuedPromptAfterUpdate(
-      was.appUpdateInstalling,
-      appUpdateInstalling,
-      isLive,
-      hasQueuedPrompt,
-      appUpdateInstallResult,
-    );
     if (
       queueBecameReady ||
       was.isLive ||
       was.appSessionId !== appSessionId ||
       (was.usageLimited && !usageLimited) ||
-      resumedAfterUpdate
+      (was.appUpdateInstalling && !appUpdateInstalling)
     )
       void deliverPrompt();
-  }, [
-    appSessionId,
-    appUpdateInstalling,
-    appUpdateInstallResult,
-    deliverPrompt,
-    hasQueuedPrompt,
-    isLive,
-    usageLimited,
-  ]);
+  }, [appSessionId, appUpdateInstalling, deliverPrompt, hasQueuedPrompt, isLive, usageLimited]);
 }
 
 /** Why a queued prompt's Library files cannot go with it now, or null when they can. */
@@ -226,16 +209,4 @@ export function queuedSend(head: QueuedPrompt): {
       libraryAttachments: toLibraryAttachmentRefs(head.libraryArtifacts ?? []),
     },
   };
-}
-
-export function shouldResumeQueuedPromptAfterUpdate(
-  wasInstalling: boolean,
-  isInstalling: boolean,
-  isLive: boolean,
-  hasQueuedPrompt: boolean,
-  installResult: 'downloaded' | 'presented' | null,
-): boolean {
-  return (
-    wasInstalling && !isInstalling && !isLive && hasQueuedPrompt && installResult === 'presented'
-  );
 }
