@@ -503,8 +503,16 @@ function DesignFullStage({
   const link = artifact.designLink;
   const canvasId = link?.canvasId ?? '';
   const cover = useCanvasCover(canvasId);
-  const { canvases } = useCanvases(Boolean(canvasId));
+  const { canvases, retry } = useCanvases(Boolean(canvasId));
   const { openCanvas, startCanvasChat } = useOpenCanvas();
+  // Going back while the canvas's chat is looked up keeps the user in Library.
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   const stageRef = useRef<HTMLDivElement>(null);
 
@@ -533,15 +541,14 @@ function DesignFullStage({
   const displayTitle = trimmedFrameName ?? link?.frameName ?? artifact.title;
 
   const handleOpenInCanvas = () => {
-    if (!canvasId) return;
-    if (canvases.status === 'listed') {
-      const match = canvases.summaries.find((item) => item.canvasId === canvasId);
-      if (match) {
-        void openCanvas(match);
-        return;
-      }
+    if (canvases.status === 'failed') {
+      toast.error(canvases.message);
+      retry();
+    } else if (matchedBoard) {
+      void openCanvas(matchedBoard, () => onScreen.current);
+    } else {
+      startCanvasChat(canvasId);
     }
-    startCanvasChat(canvasId);
   };
 
   return (
@@ -615,7 +622,13 @@ function DesignFullStage({
           </p>
         </div>
         {canvasId && (
-          <Button variant="primary" size="md" icon={ExternalLink} onClick={handleOpenInCanvas}>
+          <Button
+            variant="primary"
+            size="md"
+            icon={ExternalLink}
+            disabled={canvases.status === 'loading'}
+            onClick={handleOpenInCanvas}
+          >
             Open in Canvas
           </Button>
         )}

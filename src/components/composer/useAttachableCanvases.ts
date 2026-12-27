@@ -11,7 +11,8 @@ export interface AttachableCanvas {
   designs: readonly ArtifactRecord[];
 }
 
-const MAX_DESIGNS = 1000;
+// As many as one Library search returns.
+const MAX_DESIGNS = 2000;
 const NO_CANVASES: readonly AttachableCanvas[] = [];
 
 /** Every canvas with the designs on it, the last edited first. The Library already holds each design. */

@@ -1978,7 +1978,8 @@ export class SessionManager {
       'session.find': async (cmd) => {
         await this.sessionFiles.whenBootReconciled();
         const [session = null] = cmd.appSessionIds
-          .flatMap((id) => (this.isOwnedSession(id) ? [] : (this.sessionSummary(id) ?? [])))
+          .flatMap((id) => this.sessionSummary(id) ?? [])
+          .filter(({ appSessionId }) => !this.isOwnedSession(appSessionId))
           .sort((left, right) => right.updatedAt - left.updatedAt);
         this.emit({ type: 'session.found', requestId: cmd.requestId, session });
       },

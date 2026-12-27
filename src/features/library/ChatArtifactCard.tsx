@@ -17,7 +17,7 @@ import { useOpenArtifact } from './useOpenArtifact';
 /**
  * A Library file on a sent message, or several designs of one canvas, on the
  * card it wore in the composer. The card shows the version that was sent;
- * opening it shows the file as it is now, or the first of the designs.
+ * opening it shows the file as it is now, or the first design still in Library.
  */
 export function ChatArtifactCard({ items }: { items: readonly ParsedLibraryArtifactRef[] }) {
   const [item] = items;
@@ -31,11 +31,18 @@ export function ChatArtifactCard({ items }: { items: readonly ParsedLibraryArtif
   const open = async () => {
     if (opening.current) return;
     opening.current = true;
+    let failure: unknown;
     try {
-      const { artifact } = await readLibraryArtifact(item.id);
-      openArtifact({ artifact, draftKey: activeDraftKey });
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : `Could not open ${item.title}.`);
+      for (const { id } of items) {
+        try {
+          const { artifact } = await readLibraryArtifact(id);
+          openArtifact({ artifact, draftKey: activeDraftKey });
+          return;
+        } catch (cause) {
+          failure ??= cause;
+        }
+      }
+      toast.error(failure instanceof Error ? failure.message : `Could not open ${item.title}.`);
     } finally {
       opening.current = false;
     }

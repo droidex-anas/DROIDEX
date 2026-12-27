@@ -19,7 +19,7 @@ let latestOpening = 0;
 
 export function useOpenCanvas(): {
   /** Opens this canvas in its latest chat, starting one when none of its chats is left. */
-  openCanvas: (summary: CanvasSummary) => Promise<void>;
+  openCanvas: (summary: CanvasSummary, isWanted?: () => boolean) => Promise<void>;
   /** Shows `canvasId` through one of the chats already attached to it. */
   showCanvasInChat: (appSessionId: string, canvasId: string) => void;
   /** Drafts a chat for `canvasId`, or for a canvas minted on its first send. */
@@ -52,7 +52,7 @@ export function useOpenCanvas(): {
   );
 
   const openCanvas = useCallback(
-    async (summary: CanvasSummary) => {
+    async (summary: CanvasSummary, isWanted: () => boolean = () => true) => {
       const opening = ++latestOpening;
       // A canvas already open in a tab is shown there, through the chat that tab has.
       const state = store.getState();
@@ -83,6 +83,7 @@ export function useOpenCanvas(): {
         }
         const now = store.getState();
         const movedOn =
+          !isWanted() ||
           opening !== latestOpening ||
           now.activeAppSessionId !== state.activeAppSessionId ||
           now.draftChat !== state.draftChat ||

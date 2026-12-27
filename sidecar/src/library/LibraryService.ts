@@ -488,7 +488,7 @@ function botMetadataUpdateFingerprint(params: {
 const UNASSIGNED_PROJECT_FILTER = '__unassigned__';
 // The most rows one search returns, as a project's page grows by "Show more".
 const MAX_SEARCH_ROWS = 2000;
-const FOLDER_MIME = 'inode/directory';
+export const FOLDER_MIME = 'inode/directory';
 
 // A capture's state for one path, kept per owner so each Project deletes only its own card.
 function captureFileKey(path: string, projectId?: string): string {
@@ -2858,9 +2858,9 @@ export class LibraryService {
       }
 
       const hash = versionRow?.content_hash ?? row.content_hash;
-      const isDesign = row.kind === 'design';
-      const mimeType = isDesign ? FOLDER_MIME : (versionRow?.mime_type ?? row.mime_type);
-      const ext = isDesign ? '' : versionExt(versionRow, row);
+      const isFolder = !hash;
+      const mimeType = isFolder ? FOLDER_MIME : (versionRow?.mime_type ?? row.mime_type);
+      const ext = isFolder ? '' : versionExt(versionRow, row);
       const filePath = hash
         ? versionExtCandidates(versionRow, row).reduce<string | null>(
             (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),

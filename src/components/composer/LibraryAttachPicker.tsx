@@ -89,22 +89,20 @@ function canvasRows(
   open: ReadonlySet<string>,
 ): AttachRow[] {
   const needle = query.trim().toLowerCase();
-  const rows = canvases.flatMap((canvas) => {
+  const rows: AttachRow[] = [];
+  for (const canvas of canvases) {
+    // Counted between canvases, so an open one never loses its designs.
+    if (rows.length >= MAX_ROWS) break;
     const named = canvas.name.toLowerCase().includes(needle);
     const found = named
       ? canvas.designs
       : canvas.designs.filter(({ title }) => title.toLowerCase().includes(needle));
-    if (found.length === 0) return [];
-    const row: AttachRow = {
-      key: canvas.canvasId,
-      artifacts: canvas.designs,
-      canvas,
-      held: !named,
-    };
-    if (canvas.designs.length === 1 || (named && !open.has(canvas.canvasId))) return [row];
-    return [row, ...found.map((design) => ({ ...fileRow(design), nested: true }))];
-  });
-  return rows.slice(0, MAX_ROWS);
+    if (found.length === 0) continue;
+    rows.push({ key: canvas.canvasId, artifacts: canvas.designs, canvas, held: !named });
+    if (canvas.designs.length > 1 && (!named || open.has(canvas.canvasId)))
+      rows.push(...found.map((design) => ({ ...fileRow(design), nested: true })));
+  }
+  return rows;
 }
 
 /** What leads a line, in one column with the search's back arrow: a picture, or the mark of its type. */

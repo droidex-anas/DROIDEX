@@ -51,7 +51,11 @@ export default function StagedLibraryChips({
         cause instanceof Error
           ? cause.message
           : `"${item.artifact.title}" is no longer available in Library.`;
-      setStagedLibraryArtifactErrors(draftKey, new Map([[item.artifact.id, message]]));
+      const errors = new Map([[item.artifact.id, message]]);
+      for (const { artifact, missingReason } of items)
+        if (missingReason && artifact.id !== item.artifact.id)
+          errors.set(artifact.id, missingReason);
+      setStagedLibraryArtifactErrors(draftKey, errors);
       toast.error(message);
     }
   };
@@ -69,7 +73,7 @@ export default function StagedLibraryChips({
           for (const staged of group) removeStagedLibraryArtifact(draftKey, staged.artifact.id);
         };
         const open = () => {
-          void openItem(item);
+          void openItem(group.find((staged) => !staged.missingReason) ?? item);
         };
         if (group.length > 1 && artifact.designLink) {
           return (
