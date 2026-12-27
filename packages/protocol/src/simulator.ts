@@ -9,6 +9,16 @@ export interface SimulatorDevice {
   state: 'on' | 'starting' | 'off';
 }
 
+/** A device held upright, as Xcode draws it, and where on it a screen of its own is. In points. */
+export interface SimulatorBody {
+  /** A data URL. */
+  image: string;
+  width: number;
+  height: number;
+  /** `mask` is the shape of a screen that has round corners or a notch, as a data URL. */
+  screen: SimulatorBox & { mask?: string };
+}
+
 /** Whether this Mac can show simulators, and what is missing when it cannot. */
 export type SimulatorSupport =
   | { ok: true }
@@ -89,8 +99,11 @@ export interface SimulatorState {
   appSessionId: string;
   device?: SimulatorDevice;
   phase: 'none' | 'starting' | 'connecting' | 'live' | 'reconnecting' | 'lost' | 'off';
-  /** In points. */
-  screen?: { width: number; height: number };
+  /**
+   * In points, as it is shown. The video always comes as if the device were held
+   * upright, and has to be turned clockwise by this many degrees.
+   */
+  screen?: { width: number; height: number; turn: 0 | 90 | 180 | 270 };
   /** `device-hub` while Apple's Device Hub holds the simulator's touch and keys. */
   input: 'ok' | 'device-hub';
   run?: SimulatorRun;

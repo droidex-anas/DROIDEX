@@ -8,6 +8,7 @@ import type { UtilityPanelState, UtilityTab, UtilityTool } from '../../lib/utili
 import { useStoreSelector } from '../../hooks/useStore';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { isRemoteClient } from '../../lib/desktop';
+import { useIosProject } from '../../lib/simulator';
 import { mainRowLeadPx, revealActiveTab, scrollTabsSideways } from '../../features/tabs/tabStrip';
 import { PaneResizeHandle } from './PaneResizeHandle';
 import { UtilityToolGrid, UtilityToolList, UtilityToolMenu } from './UtilityToolPicker';
@@ -20,6 +21,7 @@ const LazyUtilityHome = lazy(async () => ({
 
 export function UtilityPane({
   panel,
+  cwd,
   width,
   minWidth,
   maxWidth,
@@ -34,6 +36,8 @@ export function UtilityPane({
   header,
 }: {
   panel: UtilityPanelState;
+  /** The chat's folder, which decides whether the simulator is offered. */
+  cwd: string;
   width: number;
   minWidth: number;
   maxWidth: number;
@@ -72,7 +76,8 @@ export function UtilityPane({
   const tabs = panel.tabs.filter((tab) => toolAvailable(tab.tool, host));
   const activeTab = tabs.find((tab) => tab.id === panel.activeTabId) ?? tabs.at(0) ?? null;
   const openSingletons = new Set(panel.tabs.map((tab) => tab.tool));
-  const offeredTools = pickerTools(host);
+  const hasIosProject = useIosProject(panel.open ? cwd : undefined);
+  const offeredTools = pickerTools(host, hasIosProject);
   const availableTools = offeredTools.filter(
     (tool) => tool === 'terminal' || tool === 'document' || !openSingletons.has(tool),
   );

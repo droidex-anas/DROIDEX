@@ -5,8 +5,16 @@ import { pickerTools, toolAvailable } from './utilityToolOptions';
 
 test('a Remote client has no native browser, and a phone has no terminal or Canvas either', () => {
   const laptop = { phone: false, remote: false };
-  const picked = (target: { phone: boolean; remote: boolean }) => [...pickerTools(target)].sort();
-  assert.deepEqual(picked(laptop), ['browser', 'document', 'files', 'review', 'terminal']);
+  const picked = (target: { phone: boolean; remote: boolean }) =>
+    [...pickerTools(target, true)].sort();
+  assert.deepEqual(picked(laptop), [
+    'browser',
+    'document',
+    'files',
+    'review',
+    'simulator',
+    'terminal',
+  ]);
   assert.deepEqual(picked({ phone: false, remote: true }), [
     'document',
     'files',

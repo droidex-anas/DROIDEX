@@ -15,6 +15,7 @@ function installAppQuit({
   isRestartConfirmed,
   hideWindows,
   saveDocuments,
+  closeSimulators,
   closeServices,
   logError,
 }) {
@@ -67,6 +68,8 @@ function installAppQuit({
     do {
       await sidecar.stop();
     } while (sidecar.snapshot().lifecycle !== 'stopped');
+    // One that is still starting can only be shut down once it has.
+    await closeSimulators();
     isReadyToExit = true;
     app.quit();
   }

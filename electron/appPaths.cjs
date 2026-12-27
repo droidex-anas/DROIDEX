@@ -34,6 +34,14 @@ function agentDesktop() {
     : path.join(appRoot(), `node_modules/agent-desktop/bin/agent-desktop-darwin-${process.arch}`);
 }
 
+// Beside the asar, so that its native library is signed with the app and the
+// system can start its helper for folding iPhones.
+function simulatorEngine() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'simulator-engine/engine.mjs')
+    : path.join(__dirname, 'dist/simulator-engine/engine.mjs');
+}
+
 function sidecarCwd() {
   return app.isPackaged ? process.resourcesPath : appRoot();
 }
@@ -73,6 +81,7 @@ module.exports = {
   sidecarEntry,
   canvasRuntimeDir,
   agentDesktop,
+  simulatorEngine,
   sidecarCwd,
   readBuildMetadata,
 };

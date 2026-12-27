@@ -5,6 +5,7 @@ export type UtilityTool =
   | 'review'
   | 'terminal'
   | 'browser'
+  | 'simulator'
   | 'files'
   | 'canvas'
   | 'agents'
@@ -66,6 +67,7 @@ const CLOSED_UTILITY_PANEL: UtilityPanelState = {
 const SINGLETON_TOOLS = new Set<UtilityTool>([
   'review',
   'browser',
+  'simulator',
   'files',
   'canvas',
   'agents',
@@ -357,10 +359,10 @@ export function utilityTerminalCwds(
 }
 
 // A terminal is a live process and an agents pane follows live work, which a
-// restart cannot bring back. A file pane is a glance at something in the chat,
-// which opens it again.
+// restart cannot bring back, and a simulator belongs to a chat only while the
+// app runs. A file pane is a glance at something in the chat, which opens it again.
 function isRestoredTool(tool: UtilityTool): boolean {
-  return tool !== 'terminal' && tool !== 'agents' && tool !== 'file';
+  return tool !== 'terminal' && tool !== 'agents' && tool !== 'simulator' && tool !== 'file';
 }
 
 function utilityToolLabel(tool: UtilityTool, tabs: UtilityTab[]): string {

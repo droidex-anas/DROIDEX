@@ -603,6 +603,11 @@ for (const architecture of architectures) {
     isBuiltFor(executableArch, join(resourcesPath, 'agent-desktop', 'agent-desktop')),
     `${name} computer use binary has the wrong architecture`,
   );
+  for (const file of ['native/serve-sim-native.node', 'simduo/serve-sim-duo-hid'])
+    assert(
+      isBuiltFor(executableArch, join(resourcesPath, 'simulator-engine', file)),
+      `${name} simulator engine has the wrong architecture: ${file}`,
+    );
   verifyCanvasRuntime(join(resourcesPath, 'sidecar', 'canvas-runtime'), name);
   assert(statSync(sparkleFrameworkPath).isDirectory(), `${name} Sparkle framework is missing`);
   assert(statSync(sparkleAddonPath).isFile(), `${name} Sparkle native bridge is missing`);
