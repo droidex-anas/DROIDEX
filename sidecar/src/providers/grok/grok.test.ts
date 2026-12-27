@@ -122,7 +122,7 @@ test('Grok asks once Claude Code’s settings bypass permissions, in a chat alre
 });
 
 test('a step DROIDEX’s hook raised reads as Grok’s own, and the read before a write is no card', async (t) => {
-  const { provider, input, asked } = await grok(t, {
+  const { provider, input, asked, sent } = await grok(t, {
     hookAsk: 'plugin/droidex-approvals/hooks:pre_tool_use[0].hooks[0]',
     says: () =>
       ['read', 'edit'].map((kind) => ({
@@ -138,6 +138,9 @@ test('a step DROIDEX’s hook raised reads as Grok’s own, and the read before 
     asked.map(({ request }) => request.title),
     ['edit a.txt'],
   );
+  // Its first way to allow once also stops it asking.
+  const once = { outcome: { outcome: 'selected', optionId: 'allow_once' } };
+  assert.deepEqual(await sent('answer'), [once, once]);
 });
 
 test('Grok’s commands, DROIDEX’s own tools and leaving a plan all ask DROIDEX', async (t) => {

@@ -16,6 +16,7 @@ import {
   acpPermissionSignature,
   rejectAcpPermission,
   resolveAcpPermissionApproval,
+  selectAcpPermissionOption,
 } from './acpPermissions.js';
 
 interface HarnessPermissionContext {
@@ -95,6 +96,10 @@ export async function harnessPermission(
   // Declining one step is not the end of the turn, which "cancelled" would say.
   const declined = answer.outcome.outcome === 'cancelled' && !signal.aborted;
   return declined && interactions.isActive() ? rejectAcpPermission(request.options) : answer;
+}
+
+export function allowOnce({ options }: RequestPermissionRequest): RequestPermissionResponse {
+  return selectAcpPermissionOption(withoutUnattended(options), 'proceed_once');
 }
 
 /** "Allow once" can also be offered as running with every approval off from then on. */
