@@ -26,7 +26,7 @@
   ],
   "ignore": ["sidecar/**"],
   "ignoreExportsUsedInFile": { "interface": true, "type": true },
-  "ignoreBinaries": ["iconutil", "ps", "xdotool"],
+  "ignoreBinaries": ["codesign", "iconutil", "ps", "xcrun", "xdotool"],
   "ignoreDependencies": [
     "@types/react",
     "@types/react-dom",
