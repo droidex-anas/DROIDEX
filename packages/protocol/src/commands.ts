@@ -207,6 +207,9 @@ export type ClientCommand =
       workspaceCwds?: string[];
       includePlainChats?: boolean;
     }
+  // The latest of these chats, wherever its folder is. The list holds only the
+  // chats of open workspaces.
+  | { type: 'session.find'; requestId: string; appSessionIds: string[] }
   | {
       type: 'session.loadHistory';
       appSessionId: string;

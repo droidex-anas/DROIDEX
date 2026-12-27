@@ -63,6 +63,7 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidWorktreeCleanup(command);
   assertValidProcessStop(command);
   assertValidSearchCommand(command);
+  assertValidFindCommand(command);
   assertValidNativeImportCommand(command);
   assertValidLibraryAttachments(command);
 }
@@ -213,6 +214,14 @@ function assertValidSearchCommand(command: object): void {
   if (typeof cmd.minTs !== 'number' || !Number.isSafeInteger(cmd.minTs) || cmd.minTs < 0) {
     throw new Error('sessions.search minTs must be a non-negative integer timestamp.');
   }
+}
+
+function assertValidFindCommand(command: object): void {
+  if (!('type' in command) || command.type !== 'session.find') return;
+  const cmd = command as Record<string, unknown>;
+  assertValidRequestId(cmd.requestId, 'session.find');
+  if (!Array.isArray(cmd.appSessionIds) || !cmd.appSessionIds.every((id) => typeof id === 'string'))
+    throw new Error('session.find appSessionIds must be a list of chat ids.');
 }
 
 function assertValidListNativeCommand(cmd: Record<string, unknown>): void {

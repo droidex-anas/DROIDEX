@@ -71,9 +71,9 @@ export default function AddPicker({
     {
       key: 'library',
       name: 'Library files',
-      description: 'Attach saved docs, images or files',
+      description: 'Attach saved docs, images and designs',
       icon: Books,
-      search: 'library artifacts docs images files',
+      search: 'library artifacts docs images files canvas designs',
       keepOpen: true,
       run: onOpenLibrary,
     },

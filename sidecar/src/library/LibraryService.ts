@@ -24,6 +24,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 import { MAX_LIBRARY_TEXT_BYTES } from '@droidex/protocol';
+import { revisionSourceDirectory } from '../canvas/canvasFiles.js';
 import { errMsg } from '../errors.js';
 import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
 import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
@@ -493,6 +494,7 @@ function botMetadataUpdateFingerprint(params: {
 const UNASSIGNED_PROJECT_FILTER = '__unassigned__';
 // The most rows one search returns, as a project's page grows by "Show more".
 const MAX_SEARCH_ROWS = 2000;
+const FOLDER_MIME = 'inode/directory';
 
 // A capture's state for one path, kept per owner so each Project deletes only its own card.
 function captureFileKey(path: string, projectId?: string): string {
@@ -564,6 +566,8 @@ export interface ResolvedTurnAttachment {
   mimeType: string;
   sizeBytes: number;
   path: string;
+  /** A design: `path` is the folder of its source files. */
+  isFolder?: boolean;
   isImage: boolean;
 }
 
@@ -2089,6 +2093,21 @@ export class LibraryService {
     );
   }
 
+  /** Where a design's source is: the folder its canvas keeps that revision in, never a copy. */
+  private designSource(row: ArtifactRow, version: ArtifactVersionRow | undefined): string | null {
+    const link = parseJson<ArtifactDesignLink | undefined>(
+      version?.design_link_json ?? row.design_link_json,
+      undefined,
+    );
+    if (!link?.revision) return null;
+    const source = revisionSourceDirectory(
+      join(this.userDataDir, 'canvases'),
+      link.canvasId,
+      link.revision,
+    );
+    return existsSync(source) ? source : null;
+  }
+
   private designRow(input: ArtifactDesignLink) {
     return this.store
       .stmt(
@@ -2718,11 +2737,11 @@ export class LibraryService {
     const ext = versionExt(targetVersionRow, row);
     const extCandidates = versionExtCandidates(targetVersionRow, row);
     const objectPath = hash
-      ? (extCandidates.reduce<string | null>(
+      ? extCandidates.reduce<string | null>(
           (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),
           null,
-        ) ?? undefined)
-      : undefined;
+        )
+      : this.designSource(row, targetVersionRow);
 
     let content: string | undefined;
     let truncated = false;
@@ -2835,14 +2854,15 @@ export class LibraryService {
       }
 
       const hash = versionRow?.content_hash ?? row.content_hash;
-      const mimeType = versionRow?.mime_type ?? row.mime_type;
-      const ext = versionExt(versionRow, row);
+      const isFolder = !hash;
+      const mimeType = isFolder ? FOLDER_MIME : (versionRow?.mime_type ?? row.mime_type);
+      const ext = isFolder ? '' : versionExt(versionRow, row);
       const filePath = hash
         ? versionExtCandidates(versionRow, row).reduce<string | null>(
             (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),
             null,
           )
-        : null;
+        : this.designSource(row, versionRow);
 
       if (!filePath || !existsSync(filePath)) {
         missing.push({
@@ -2869,6 +2889,7 @@ export class LibraryService {
         filename,
         path: filePath,
         mimeType,
+        isFolder,
         kind: row.kind,
         sizeBytes,
         isImage,
