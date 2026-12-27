@@ -89,6 +89,7 @@ export class AcpHarnessSession extends AcpSession {
         mcpUrlOnly: !runtime.commandMcpServers,
         mcpAliasOwned: true,
         deferSeedUntilAck: true,
+        guidanceAfterPrompt: true,
       },
       input,
       (handlers) =>
@@ -267,6 +268,12 @@ export class AcpHarnessSession extends AcpSession {
     return ownedTool(tool, this.ownedServerAliases, this.harness.runtime.toolNameMeta);
   }
 
+  /** Copilot first names a chat after all the text it was sent, DROIDEX's guidance included. */
+  private titleOf(title: string): string {
+    const [opening] = this.wholeGuidance.split('\n');
+    return opening ? title.split(opening)[0].trim() : title;
+  }
+
   private readNotification(notification: SessionNotification): SessionNotification {
     let { update } = notification;
     if (update.sessionUpdate === 'current_mode_update')
@@ -279,6 +286,8 @@ export class AcpHarnessSession extends AcpSession {
       update.sessionUpdate === 'config_option_update'
     )
       this.stopIfControlWasLost();
+    if (update.sessionUpdate === 'session_info_update' && update.title)
+      return { ...notification, update: { ...update, title: this.titleOf(update.title) } };
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
       return notification;
     update = dispatchedTool(update, this.harness.runtime);

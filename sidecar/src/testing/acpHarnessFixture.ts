@@ -50,11 +50,12 @@ const ask=(method,params)=>new Promise((done)=>{const id=next++;pending.set(id,d
 const configOptions=()=>profile.options?options.map(({values,...option})=>({type:'select',name:option.id,...option,options:values.map((value)=>({value,name:value}))})):undefined;
 const OPTIONS=[{optionId:'enable-always-approve',kind:'allow_once',name:'Yes, and stop asking'},...['allow_once','allow_always','reject_once'].map((kind)=>({optionId:kind,kind,name:kind}))];
 async function turn(id,{sessionId,prompt}){
- const text=prompt.map((block)=>block.text??'').join('\\n');
+ const text=prompt.filter((block)=>!block.annotations).map((block)=>block.text??'').join('\\n');
  const word=text.trim().split(/\\s+/).at(-1);
  const update=(update)=>send({method:'session/update',params:{sessionId,update}});
  const permission=async(toolCall,options=OPTIONS)=>(await ask('session/request_permission',{sessionId,toolCall,options})).outcome;
  update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'working'}});
+ if(word==='title')update({sessionUpdate:'session_info_update',title:prompt.map((block)=>block.text).join(' ')});
  if(word==='hold'){held={id,sessionId};return}
  if(word==='unpin'){held={id,sessionId};options.find((option)=>option.id==='allow_all').currentValue='on';update({sessionUpdate:'config_option_update',configOptions:configOptions()});return}
  const call=word+'-'+id;

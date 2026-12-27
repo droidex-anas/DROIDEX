@@ -183,7 +183,7 @@ export abstract class AcpSession implements ProviderSession {
     return this.client.process;
   }
 
-  private get wholeGuidance(): string {
+  protected get wholeGuidance(): string {
     const { projectRole, sessionPurpose } = this.input;
     const visuals = projectRole || sessionPurpose === 'design' ? undefined : VISUALS_GUIDANCE;
     return [visuals, this.guidance].filter(Boolean).join('\n\n');

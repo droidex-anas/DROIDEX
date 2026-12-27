@@ -9,8 +9,9 @@ export const grokMcp: HarnessMcp = {
     return found && grokServers(found.list, cwd);
   },
   sentAtStart: ({ definitions = '' }, about) => definitions + about,
-  takesShared: true,
-  note: 'Grok Build lists its servers without connecting to them.',
+  // It would open a browser sign-in for each one that needs it, in every new chat.
+  takesShared: false,
+  note: "Grok Build lists its own servers without connecting to them. Droid's are left out, because it opens a browser sign-in for the ones that need one.",
 };
 
 export function grokServers(list: unknown, cwd: string | undefined): ListedMcpServer[] {

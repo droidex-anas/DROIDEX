@@ -298,6 +298,15 @@ test('a tool only titled like one of DROIDEX’s own is not trusted as one', asy
   assert.equal(asked[0]?.mcpTools, undefined);
 });
 
+test('a chat named after everything it was sent keeps only what the user wrote', async (t) => {
+  const { open } = await setup(t);
+  const events = await collect((await open()).stream('give me a title'));
+  assert.deepEqual(
+    events.flatMap(({ sessionTitle }) => sessionTitle ?? []),
+    ['give me a title'],
+  );
+});
+
 test('MCP servers the harness cannot run are left out and reported', async (t) => {
   const { open, sent } = await setup(t);
   const session = await open({

@@ -9,8 +9,9 @@ export const copilotMcp: HarnessMcp = {
     return found && copilotServers(found.list, cwd);
   },
   sentAtStart: ({ definitions = '' }, about) => definitions + about,
-  takesShared: true,
-  note: 'Copilot CLI lists its servers without connecting to them.',
+  // It would open a browser sign-in for each one that needs it, in every new chat.
+  takesShared: false,
+  note: "Copilot CLI lists its own servers without connecting to them. Droid's are left out, because it opens a browser sign-in for them in every new chat.",
 };
 
 const ORIGINS: Record<string, string> = {
