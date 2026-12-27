@@ -28,7 +28,9 @@ function storedPosition(
   transcript: string,
   modifiedAt: number,
 ): NativePosition & { openPrompt?: string; previous?: NativePosition } {
-  const [last, before] = [...transcript.matchAll(POSITION_LINE)].reverse();
+  const lines = [...transcript.matchAll(POSITION_LINE)];
+  const last = lines.at(-1);
+  const before = lines.at(-2);
   const position = last && (JSON.parse(last[0]) as NativePosition);
   const isMessage = (line: string) => line.startsWith('{"type":"message"');
   const wasCutOff = !position || transcript.slice(last.index).split('\n').some(isMessage);
