@@ -1,4 +1,5 @@
 const { execFile } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
@@ -13,8 +14,9 @@ const TOOLS = path
 /**
  * Writes copies of an app's Swift files that report which line each view comes
  * from. A build with `flags` uses them in place of the files, which stay as they
- * are, and `code` says what the reports are about. Nothing is kept in `folder`,
- * the project's own.
+ * are, and `code` says what the reports are about. `isCurrent` tells whether the
+ * files still hold what was copied, as a step of the build can write one anew.
+ * Nothing is kept in `folder`, the project's own.
  */
 async function traceApp({ derivedData, copies, app, folder, signal }) {
   const modules = await readModules(derivedData, app, folder);
@@ -28,7 +30,19 @@ async function traceApp({ derivedData, copies, app, folder, signal }) {
   const listener = path.join(copies, 'listener.dylib');
   await fs.rm(listener, { force: true });
   await fs.copyFile(path.join(TOOLS, 'listener.dylib'), listener);
-  return { flags: stdout.trim(), code: { ...readCode(sites), listener } };
+  const files = Object.keys(sites.changed);
+  const copied = await digest(files);
+  return {
+    flags: stdout.trim(),
+    code: { ...readCode(sites), listener },
+    isCurrent: async () => (await digest(files)) === copied,
+  };
+}
+
+async function digest(files) {
+  const hash = createHash('sha256');
+  for (const file of files) hash.update(await fs.readFile(file).catch(() => 'none'));
+  return hash.digest('hex');
 }
 
 /** What an app that was built with this `code` has to be launched with to connect. */

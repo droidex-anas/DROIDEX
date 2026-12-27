@@ -214,7 +214,12 @@ static BOOL sendAll(int fd, NSData *data) {
 /// Runs until the other side hangs up or sends something else.
 static void serve(int fd, NSString *token) {
     if (!sendAll(fd, [[token stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding])) return;
-    FILE *lines = fdopen(dup(fd), "r");
+    int copy = dup(fd);
+    FILE *lines = copy < 0 ? NULL : fdopen(copy, "r");
+    if (!lines) {
+        if (copy >= 0) close(copy);
+        return;
+    }
     char *line = NULL;
     size_t capacity = 0;
     ssize_t length;

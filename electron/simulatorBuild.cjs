@@ -48,7 +48,7 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
         return Math.round((performance.now() - startedAt) / 1000);
       },
     };
-    const job = { abort, building };
+    const job = { abort, building, byAgent };
     jobs.set(appSessionId, job);
     if (byAgent) untold.set(appSessionId, job);
     job.result = perform(appSessionId, job, input, { byAgent, working }).finally(() => {
@@ -181,6 +181,11 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
     run,
     wait,
     cancel: (appSessionId) => jobs.get(appSessionId)?.abort.abort(),
+    /** Leaves a run that the user started alone. */
+    cancelByAgent(appSessionId) {
+      const job = jobs.get(appSessionId);
+      if (job?.byAgent) job.abort.abort();
+    },
     /** Resolves once every build has ended. */
     async cancelAll() {
       for (const { abort } of jobs.values()) abort.abort();
@@ -261,11 +266,18 @@ function createProjectBuild({ project, buildFolder, udid, folder, signal, run })
       if (!app.path.includes(inBuildFolder(traced)))
         throw new Error('It has a build folder of its own.');
       const copies = path.join(buildFolder, 'copies');
-      const { flags, code } = await traceApp({ derivedData: traced, copies, app, folder, signal });
+      const { flags, code, isCurrent } = await traceApp({
+        derivedData: traced,
+        copies,
+        app,
+        folder,
+        signal,
+      });
       const settings = [`OTHER_SWIFT_FLAGS=$(inherited) ${flags}`];
       const { isOk, stdout, stderr } = await compile(scheme, traced, settings);
-      if (isOk) return code;
-      throw buildError(stdout + stderr);
+      if (!isOk) throw buildError(stdout + stderr);
+      if (!(await isCurrent())) throw new Error('Its code was changed while it was built.');
+      return code;
     } catch (error) {
       signal.throwIfAborted();
       const [{ message }] = error.buildErrors ?? [error];

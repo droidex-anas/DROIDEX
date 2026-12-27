@@ -122,11 +122,14 @@ export function leaveSimulatorOut(appSessionId: string): void {
   sharingChanged();
 }
 
-/** Whether the prompt being sent goes without the picture; the next one takes it along again. */
+/**
+ * Whether the prompt being sent goes without the picture; the next one takes it along
+ * again. A paired browser shows no simulator, so nothing goes along unseen.
+ */
 export function takeSimulatorLeftOut(appSessionId: string): boolean {
   const isLeftOut = leftOut.delete(appSessionId);
   if (isLeftOut) sharingChanged();
-  return isLeftOut;
+  return isLeftOut || !simulatorApi();
 }
 
 /** Whether the chat's pane is showing its simulator live. */

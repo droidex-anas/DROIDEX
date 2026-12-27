@@ -86,14 +86,16 @@ async function openSimulatorApp({ launch, folder, code, signal }) {
   };
 }
 
-/** Launches a traced app. Resolves with nothing when it did not connect. */
+/** Launches a traced app. Resolves with nothing when it did not start or connect. */
 async function connect(launch, code, signal) {
   const listener = await listenForApp(signal);
   try {
     await launch(traceEnvironment(code, listener));
   } catch (error) {
+    console.error('[simulator] The app was not opened with its trace: %s', error.message);
     listener.stop();
-    throw error;
+    (await listener.connected)?.close();
+    return undefined;
   }
   return listener.connected;
 }

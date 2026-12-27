@@ -22,6 +22,7 @@ const HIDDEN_OPACITY = 0.05;
 const CONTENT = 1;
 const MOST_ENCLOSING = 6;
 const MOST_CANDIDATES = 5;
+const MOST_COMPARED = 100;
 
 const holds = (box, { x, y }) =>
   x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
@@ -366,20 +367,28 @@ function readTracedScreen(code, screen) {
     }
 
     if (candidates.length === 0) {
+      const views = here.filter(({ site }) => !site.isHelper);
+      const least = Math.min(...views.map(({ box }) => area(box)));
       const depth = (view) => [...above(view)].length;
-      const smallest = here
-        .filter(({ site }) => !site.isHelper)
-        .toSorted((a, b) => area(a.box) - area(b.box) || depth(b) - depth(a))[0];
+      const smallest = views
+        .filter(({ box }) => area(box) === least)
+        .map((view) => ({ view, depth: depth(view) }))
+        .toSorted((a, b) => b.depth - a.depth)[0]?.view;
       return smallest && found(smallest, !DRAWS_ITSELF.has(smallest.site.callee));
     }
     const top = candidates.find((view) =>
       candidates.every((other) => other === view || compareDepth(view, other) > 0),
     );
     if (top) return found(top, true);
-    const isBeaten = (view) => candidates.some((other) => compareDepth(other, view) > 0);
+    // Comparing each with all others would hold up the app for seconds on a pile of a thousand.
+    const beaten = new Set(
+      candidates.length > MOST_COMPARED
+        ? []
+        : candidates.filter((view) => candidates.some((other) => compareDepth(other, view) > 0)),
+    );
     const [likeliest, ...others] = candidates.toSorted(
       (a, b) =>
-        isBeaten(a) - isBeaten(b) ||
+        beaten.has(a) - beaten.has(b) ||
         area(a.box) - area(b.box) ||
         b.site.hasZIndex - a.site.hasZIndex ||
         b.order - a.order,

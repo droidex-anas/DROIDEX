@@ -141,6 +141,9 @@ test("an agent's note follows its element and goes with it", async () => {
 
   await see({ ...button, ref: 'e2', box: { ...button.box, y: 500 } });
   assert.equal(states.get('chat').notes[0].box.y, 500);
+  simulators.pointOut('chat', { area: { x: 0, y: 490, width: 200, height: 60 }, text: 'Roomy' });
+  await see({ ...button, ref: 'e3', box: { ...button.box, y: 500 } });
+  assert.equal(states.get('chat').notes.length, 2);
   await see();
   assert.equal(states.get('chat').notes, undefined);
 });

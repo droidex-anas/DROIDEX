@@ -50,7 +50,9 @@ function createSimulators({
       ...(screen ? { screen } : {}),
       input,
       ...(run ? { run } : {}),
-      ...(notes.length > 0 ? { notes } : {}),
+      ...(notes.length > 0
+        ? { notes: notes.map(({ id, text, box, element }) => ({ id, text, box, element })) }
+        : {}),
       agentOpened,
     };
   }
@@ -456,9 +458,11 @@ function createSimulators({
   /** Reads the screen for DROIDEX itself: the refs of the agent's last read stay good. */
   async function look(link, { settled = false } = {}) {
     const elements = await use(link, async (engine) => {
+      const { app } = link;
       const found = await engine.elements({ settled });
-      const { app, screen } = link;
-      if (!app || !screen) return found;
+      const { screen } = link;
+      // Another app has been opened since, which these are not of.
+      if (!app || !screen || link.app !== app) return found;
       const places = await app.sourcesOf(found, screen, () => isInFront(engine, app));
       if (link.app !== app) return found;
       return found.map((element, index) => {
@@ -494,7 +498,7 @@ function createSimulators({
 
   /** Looks again at what the notes are on, once an input has had its effect. */
   async function checkNotes(link) {
-    if (link.isCheckingNotes || !link.notes.some(({ element }) => element)) return;
+    if (link.isCheckingNotes || link.notes.length === 0) return;
     link.isCheckingNotes = true;
     try {
       await look(link, { settled: true });

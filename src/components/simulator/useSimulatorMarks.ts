@@ -17,7 +17,6 @@ import {
   addDesignMark,
   designMarkColor,
   designMarks,
-  dropDesignMarks,
   useDesignMarks,
 } from '../browser/designMarks';
 
@@ -110,9 +109,8 @@ export function useSimulatorMarks(
   const udid = device?.udid;
   const lastUdid = useRef(udid);
   useEffect(() => {
-    if (lastUdid.current && lastUdid.current !== udid) dropDesignMarks(appSessionId, 'simulator');
     lastUdid.current = udid;
-  }, [appSessionId, udid]);
+  }, [udid]);
 
   // Where each mark is now. An area has no element to follow, so it stays where it was made.
   const outlines = useMemo(
