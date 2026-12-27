@@ -3,7 +3,7 @@
 // Chat | Design switch swaps only those, so the composer never moves. The first
 // send carries the composer to the foot of its column.
 
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ProductSwitch } from './composer/ProductSwitch';
 import type { NewChatStart } from './chatViewState';
@@ -141,12 +141,20 @@ export function NewChatStarters({
   useEffect(() => {
     if (product === 'design') warmDesign();
   }, [product]);
+  // Another start opens at its top. Left scrolled, the list would keep its edge
+  // fade over the switch once shorter content no longer scrolls.
+  const listRef = useRef<HTMLDivElement>(null);
+  const shown = swapKey(start);
+  useLayoutEffect(() => {
+    listRef.current?.scrollTo({ top: 0 });
+  }, [shown]);
 
   return (
     // Grows a little more than the view above it, which lifts the composer
     // just above the middle of the page, where the eye expects it. Its scrollbar
     // gutters hang outside, so it keeps the composer's edges in a narrow tile.
     <div
+      ref={listRef}
       className="new-chat-starters scrollbar-gutter-both scroll-fade-y -mx-1.5 min-h-0 overflow-y-auto px-6"
       style={{ flex: '1.25 1 0%' }}
     >
