@@ -32,6 +32,7 @@ import { LIBRARY_MCP_SERVER_NAME } from '../library/libraryMcpPolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from '../sessionsMcpPolicy.js';
+import { userSaidInput, type BotSends } from '../sidebar/sidebarMcpTools.js';
 import { objectValue } from '../values.js';
 import { NO_HOME_HERE, runsHome } from './botRoles.js';
 import { MESSAGE_TIMES } from './childDeliveries.js';
@@ -424,6 +425,7 @@ const HOME_TOOLS = [
     {
       title: text(120).describe('Its title in the sidebar.'),
       prompt: text(8_192).describe('The first message, with all its agent has to know.'),
+      userSaid: userSaidInput,
       login: botLoginSchema,
       model: text(200).optional().describe('A model id from models. Its default when left out.'),
       effort: reasoningEffortSchema.optional(),
@@ -711,11 +713,7 @@ export function createBotMcpServer(
 /** What a Bot session opens with: its system prompt and its tools' handlers. */
 export interface BotSessionServe {
   /** Bot itself, which also gets the rest of DROIDEX. */
-  home?: {
-    name: () => string;
-    /** It messaged this chat, so it hears at once what comes of it. */
-    sent: (chat: string) => Promise<unknown>;
-  };
+  home?: BotSends & { name: () => string };
   guidance: string;
   handlers: Partial<Record<string, BotToolHandler>>;
   validateWorkspace?: (cwd: string) => Promise<void>;

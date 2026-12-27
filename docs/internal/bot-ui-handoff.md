@@ -13,6 +13,8 @@ Compared field by field on 24 December 2026. The screens show everything below e
 - **Standing rules and connectors.** Nothing applies the first and nothing is on the wire for the second.
 - **Virtualized lists** (section 2.5). Home pages by 50 and the rest is short today.
 
+Changed on 27 December 2026, with nothing for the screens to do: the user's chats now follow Bot as they would the user. The first message in a chat Bot opens has the form of its later ones, "the user's Bot sent you a message", so it shows as a text from Bot too. What DROIDEX tells the agent, the user's quoted words included, is all on the first line, which the window already hides.
+
 ## 1. What Bot is
 
 Bot is one persistent agent with one conversation, called Home. It turns what the user asks into commitments, hands the work to child chats that it starts on the user's harness accounts, checks the result, and comes back. The sidecar owns all state, records evidence, and asks the user about anything Bot may not do alone. The UI reads that state and sends the user's controls back.

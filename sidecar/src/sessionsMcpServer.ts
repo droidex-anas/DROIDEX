@@ -15,7 +15,7 @@ import {
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
-import { sidebarHistoryTools, sidebarTools } from './sidebar/sidebarMcpTools.js';
+import { sidebarHistoryTools, sidebarTools, type BotSends } from './sidebar/sidebarMcpTools.js';
 import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
@@ -89,11 +89,11 @@ export function createBotSessionsMcpServer(
     secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
     tasks: TaskSuggester;
   },
-  sent: (id: string) => Promise<unknown>,
+  sends: BotSends,
 ) {
   return sessionsServer([
     checkLimitsTool(app.limits),
-    ...sidebarTools(appSessionId, app.sidebar, sent),
+    ...sidebarTools(appSessionId, app.sidebar, sends),
     ...sidebarHistoryTools(appSessionId, app.sidebar),
     ...worktreeTools(app.worktrees),
     ...secretToolsFor(app.secrets.scope, app.secrets.channel, outsideRunInput),

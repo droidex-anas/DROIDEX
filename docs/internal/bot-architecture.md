@@ -884,6 +884,11 @@ user" settings block on the next delivered turn when the revision changed.
   its Droid Alt logins included, and without a folder unless one is named. It goes up to
   `medium` by itself: at `high` it could take the steps that Bot's own agents wait for the
   user with. Bot follows it like any chat and goes on with it through `session_send`.
+- **Their chats follow Bot as they would the user** (`botMessage.ts` in `sidecar/src/sidebar`),
+  up to commits, branches and pull requests. What only the user may order needs their own
+  words, which `session_send` and `session_start` take in `userSaid` and DROIDEX checks against
+  what they told Home (`userWords`) before it quotes them. The label is an instruction to the
+  agent, not a gate: approvals stay where 4.4 puts them.
 - **A Design session is started for the user too** (`B/userChats.ts`). It is
   a session like one they open: in their sidebar, with its canvas beside it, on a new canvas
   or one of theirs that Bot names. Its agent draws, not Bot, which has no canvas tools. Bot
@@ -1139,7 +1144,7 @@ content hash differs from the one recorded.
 | `project_start` | `{ name, goal, folder, lead: { harness, model? } }` | `{ projectId }`; the folder follows the rule for a child's (4.3), the harness what the user lets Bot use |
 | `project_send` | `{ projectId, text, waitingId? }` | `sent` to the lead, or `answered` when it settles a question or a failure; an approval is refused |
 | `project_update` | `{ projectId, name?, lead?, archived? }` | the Project in short |
-| `session_start` | `{ title, prompt, login, model?, effort?, folder?, autonomy?: up to 'medium' }` | `{ sessionId }` of a normal chat in the user's sidebar, without a folder when none is named |
+| `session_start` | `{ title, prompt, userSaid?, login, model?, effort?, folder?, autonomy?: up to 'medium' }` | `{ sessionId }` of a normal chat in the user's sidebar, without a folder when none is named |
 | `design_start` | `{ title, brief, harness, model?, effort?, canvas?, folder? }` | `{ sessionId }` of a Design session in the user's sidebar, on a new canvas or the one named |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
 | `close_question` | `{ decisionId }` of an open `ask_user` question or `pr_merge` card | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |

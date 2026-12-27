@@ -185,8 +185,20 @@ now. Otherwise it starts a turn, loading a released chat only while fewer than
 eight are loaded. The tool never waits for the turn and reports `started`,
 `steered`, `answered` or `already-answered`. The chat reads the message as from
 another chat, never the user, and once taken in the window shows it as a notice
-led by "Message from" and that chat's name. A message from the user's Bot says
-so in its first line, and the window shows it as a text from the Bot.
+led by "Message from" and that chat's name.
+
+A message from the user's Bot (`sidecar/src/sidebar/botMessage.ts`), its first one
+in a chat it opened included, says so in its first line, and the window shows it
+as a text from the Bot. That line also tells the agent to follow Bot as it would
+the user: change files, commit, push its branch, open pull requests. A merge or
+push to the default branch, a deploy, publishing, spending, sending something to
+others and deleting what Git cannot bring back still need the user's own words.
+Bot passes those on in `userSaid`: DROIDEX looks for them in what the user wrote
+to Bot or chose on its cards, never in what they pasted or attached. It sends
+nothing when they are not there, and otherwise quotes the newest such message
+whole on the first line, with its time and what it answered. Bot's own text
+starts below, so nothing in it can pass for the user's. No approval changes
+hands: a step that asks in the window still asks.
 
 `images` are PNG, JPEG, GIF or WebP files of at most 40 MB. The chat opens each
 where it is, so one moved or deleted later no longer shows. An agent outside
