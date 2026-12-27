@@ -11,19 +11,22 @@ async function playTouch(engine, { screen, lastRead }, { from, to, seconds }) {
   const start = placeOf(from, screen, lastRead);
   const end = to ? placeOf(to, screen, lastRead) : start;
   const lasting = seconds === undefined ? (to ? DRAG_MS : 0) : seconds * 1000;
-  const put = (phase, x, y) => engine.input({ type: 'touch', phase, x, y });
-  await put('begin', start.x, start.y);
-  try {
-    const beganAt = performance.now();
-    let part = 0;
-    while (part < 1) {
-      await delay(MOVE_MS);
-      part = Math.min(1, (performance.now() - beganAt) / lasting);
-      await put('move', start.x + (end.x - start.x) * part, start.y + (end.y - start.y) * part);
-    }
-  } finally {
-    await put('end', end.x, end.y);
+  let sent = Promise.resolve();
+  // Waiting for each answer, which can take half a second, would turn a tap into a long press.
+  const put = (phase, x, y) => {
+    sent = Promise.all([sent, engine.input({ type: 'touch', phase, x, y })]);
+    sent.catch(() => {});
+  };
+  put('begin', start.x, start.y);
+  const beganAt = performance.now();
+  let part = 0;
+  while (part < 1) {
+    await delay(MOVE_MS);
+    part = Math.min(1, (performance.now() - beganAt) / lasting);
+    put('move', start.x + (end.x - start.x) * part, start.y + (end.y - start.y) * part);
   }
+  put('end', end.x, end.y);
+  await sent;
 }
 
 /** From 0 to 1 across the screen. */

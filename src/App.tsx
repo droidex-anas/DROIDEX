@@ -1024,6 +1024,7 @@ function AppShell() {
               <LazyFilesWorkspace
                 root={workingDirectory}
                 selectedPath={tab.filePath}
+                fileLine={tab.fileLine}
                 onSelectPath={(filePath) => {
                   dispatch({
                     type: 'UPDATE_UTILITY_TAB',

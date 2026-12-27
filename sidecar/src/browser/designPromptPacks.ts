@@ -1,13 +1,17 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { SimulatorSource } from '@droidex/protocol';
 import { browserDesignReferenceDir } from './browserPaths.js';
 import { redactBrowserUrl } from './browserUrl.js';
-import type { DesignPromptPack, StoredDesignReference } from './types.js';
+import type {
+  DesignPromptPack,
+  StoredDesignReference,
+  StoredPageReference,
+  StoredSimulatorReference,
+} from './types.js';
 
 export interface WriteDesignPromptPackOptions {
   appSessionId: string;
-  /** The browser the marks were picked in, while it is open. */
-  browserSessionId?: string;
   instruction: string;
   references: StoredDesignReference[];
   baseDir?: string;
@@ -20,14 +24,14 @@ export async function writeDesignPromptPack(
   const createdAt = (options.now?.() ?? new Date()).toISOString();
   const pack: DesignPromptPack = {
     appSessionId: options.appSessionId,
-    browserSessionId: options.browserSessionId,
     createdAt,
     instruction: options.instruction,
     // The agent reads the pack, so its pages go by their redacted addresses.
-    references: options.references.map((reference) => ({
-      ...reference,
-      url: redactBrowserUrl(reference.url),
-    })),
+    references: options.references.map((reference) =>
+      reference.kind === 'page'
+        ? { ...reference, url: redactBrowserUrl(reference.url) }
+        : reference,
+    ),
   };
   const dir = browserDesignReferenceDir(options.appSessionId, options.baseDir);
   await mkdir(dir, { recursive: true });
@@ -50,18 +54,22 @@ export function formatDesignPrompt(
   instruction: string,
   references: StoredDesignReference[],
 ): string {
-  const first = references.at(0);
+  const page = references.find((reference) => reference.kind === 'page');
+  const onSimulator = references.some((reference) => reference.kind === 'simulator');
   return [
     DESIGN_PROMPT_HEADER,
-    `- URL: ${sanitizeInline(redactBrowserUrl(first?.url ?? 'about:blank'))}`,
+    ...(page || !onSimulator
+      ? [`- URL: ${sanitizeInline(redactBrowserUrl(page?.url ?? 'about:blank'))}`]
+      : []),
     `- References JSON: ${packPath}`,
     '',
     'Anchored references (the user writes a numbered one as @1, @2):',
     ...references.map(formatReferenceLine),
     '',
-    'Call the design_reference tool with an @id for full attributes, computed styles, ancestors, and outerHTML.',
+    'Call the design_reference tool with an @id for everything known about it.',
     '',
     DESIGN_MODE_GUIDANCE,
+    ...(onSimulator ? [SIMULATOR_GUIDANCE] : []),
     '',
     'User instruction:',
     instruction,
@@ -77,8 +85,15 @@ const DESIGN_MODE_GUIDANCE = [
   '- Before writing code, pick one clear visual idea. Avoid AI slop: purple gradients, Inter/Roboto/Arial defaults, generic cards, sparkles, emoji icons, glassmorphism/glow. Use real content, ASCII punctuation, no em dashes. Vary the style to fit this product rather than reusing one default look.',
 ].join('\n');
 
-// Page-derived strings (labels, selectors, component names, paths) are
-// attacker-influenced via page content. Collapse control characters and
+const SIMULATOR_GUIDANCE = [
+  'How to work on marks from the iOS Simulator:',
+  '- Change the view the mark names, at its source. A likely source is a guess, so read the code around it first; other places it may come from are listed after it.',
+  '- When a mark gives a definition, the view is reused: changing the definition changes every use, and changing the source changes only this one. Say which you changed.',
+  '- Then build and run with simulator_run, go back to the same screen, and compare it with the crop.',
+].join('\n');
+
+// Strings from a page or an app (labels, selectors, component names, paths) are
+// attacker-influenced via its content. Collapse control characters and
 // newlines so they cannot break out of their line and inject prompt structure.
 function sanitizeInline(value: string, max = 500): string {
   const cleaned = value
@@ -94,18 +109,57 @@ function formatReferenceLine(reference: StoredDesignReference): string {
   const parts = [
     `- ${mark}${sanitizeInline(reference.id)} (${sanitizeInline(anchor.kind)}) ${sanitizeInline(anchor.label)}`,
   ];
+  if (reference.kind === 'simulator') parts.push(...simulatorParts(reference));
+  else parts.push(...pageParts(reference));
+  if (anchor.screenshotPath) parts.push(`crop=${sanitizeInline(anchor.screenshotPath)}`);
+  return parts.join(' | ');
+}
+
+function pageParts(reference: StoredPageReference): string[] {
+  const parts: string[] = [];
   if (reference.detail?.selector) {
     parts.push(
       `selector=${sanitizeInline(reference.detail.selector)}${reference.detail.selectorVerified ? ' [verified]' : ''}`,
     );
   }
-  const source = anchor.source;
+  const source = reference.anchor.source;
   if (source?.component) {
     const file = source.file ? sanitizeInline(source.file) : '';
     parts.push(
       `component=${sanitizeInline(source.component)}${file ? ` (${file}${source.line ? `:${String(source.line)}` : ''})` : ''}`,
     );
   }
-  if (anchor.screenshotPath) parts.push(`crop=${sanitizeInline(anchor.screenshotPath)}`);
-  return parts.join(' | ');
+  return parts;
+}
+
+function simulatorParts({
+  device,
+  app,
+  element,
+  source,
+  candidates,
+}: StoredSimulatorReference): string[] {
+  const parts = [
+    `device=${sanitizeInline(`${device.name}, ${device.runtime}`)}`,
+    `app=${sanitizeInline(`${app.name} (${app.bundleId})`)}`,
+  ];
+  if (element) {
+    const { role, label, value, identifier } = element;
+    parts.push(
+      `element=${sanitizeInline([role, label, value, identifier].filter(Boolean).join(', '))}`,
+    );
+  }
+  if (source) {
+    parts.push(`source=${sourceText(source)} [${source.confidence}]`);
+    if (source.definition)
+      parts.push(
+        `definition=${sanitizeInline(source.definition.file)}:${String(source.definition.line)} [changes every use]`,
+      );
+  }
+  if (candidates.length > 0) parts.push(`could also be=${candidates.map(sourceText).join('; ')}`);
+  return parts;
+}
+
+function sourceText({ component, file, line }: SimulatorSource): string {
+  return `${sanitizeInline(component)} (${sanitizeInline(file)}:${String(line)})`;
 }

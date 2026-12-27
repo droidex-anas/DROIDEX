@@ -1,9 +1,17 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { SimulatorBody, SimulatorBox, SimulatorState } from '@droidex/protocol';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import type { SimulatorBody, SimulatorBox, SimulatorNote, SimulatorState } from '@droidex/protocol';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { simulatorApi, useSimulatorBodies } from '../../lib/simulator';
 import { playSimulator } from '../../lib/simulatorVideo';
 import { cn } from '../ui/cn';
+import { AgentNotes } from './AgentNotes';
 
 type Screen = NonNullable<SimulatorState['screen']>;
 type Size = Pick<Screen, 'width' | 'height'>;
@@ -55,18 +63,25 @@ const placeIn = ({ width, height }: Size, box: SimulatorBox): CSSProperties => (
 export function SimulatorScreen({
   state,
   udid,
+  canvasRef,
+  onAnswer,
   children,
 }: {
   state: SimulatorState;
   udid: string;
+  /** The picture as it comes, upright whichever way the device is held. */
+  canvasRef?: RefObject<HTMLCanvasElement | null>;
+  /** The user has pressed one of the agent's notes. */
+  onAnswer?: (note: SimulatorNote) => void;
   children?: ReactNode;
 }) {
   const bodies = useSimulatorBodies(udid);
   // The device appears whole rather than growing its body a moment later.
   if (!bodies) return null;
   return (
-    <Device state={state} body={bodyFor(bodies, state.screen)}>
+    <Device state={state} canvasRef={canvasRef} body={bodyFor(bodies, state.screen)}>
       {children}
+      <AgentNotes state={state} onAnswer={onAnswer} />
     </Device>
   );
 }
@@ -77,13 +92,16 @@ const USUAL_SCREEN: Size = { width: 402, height: 874 };
 function Device({
   state: { appSessionId, phase, screen },
   body,
+  canvasRef: givenRef,
   children,
 }: {
   state: SimulatorState;
   body: SimulatorBody | undefined;
+  canvasRef?: RefObject<HTMLCanvasElement | null>;
   children: ReactNode;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const ownRef = useRef<HTMLCanvasElement>(null);
+  const canvasRef = givenRef ?? ownRef;
   const [hasPicture, setHasPicture] = useState(false);
   const isVisible = useDocumentVisible();
   const isOn = phase === 'live' || phase === 'connecting' || phase === 'reconnecting';
@@ -95,7 +113,7 @@ function Device({
     return playSimulator(canvas, api.stream(appSessionId), () => {
       setHasPicture(true);
     });
-  }, [appSessionId, isVisible, isOn]);
+  }, [appSessionId, canvasRef, isVisible, isOn]);
   // The last picture stays while DROIDEX is hidden, but not once the device is off.
   useEffect(() => {
     if (!isOn) setHasPicture(false);

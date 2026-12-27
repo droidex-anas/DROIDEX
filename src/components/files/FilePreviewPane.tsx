@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ExternalLink, FolderOpen } from '@droidex/icons';
 import { Highlight } from 'prism-react-renderer';
 import { readFilePreview } from '../../lib/desktop';
@@ -8,6 +8,7 @@ import { parseDelimitedText } from '../../lib/filePreview';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { formatFileSize } from '../../lib/fileSize';
 import { pathFileName } from '../../lib/pathDisplay';
+import type { FileLine } from '../../lib/utilityPanel';
 import { DocumentViewer } from '../documents/DocumentViewer';
 import { downloadBlobImage } from '../media/downloadImage';
 import { CODE_THEME, HIGHLIGHT_CHAR_LIMIT } from '../codeTheme';
@@ -27,6 +28,7 @@ const TEXT_CHAR_LIMIT = 250_000;
 interface FilePreviewPaneProps {
   accessToken: string;
   relative: string;
+  fileLine?: FileLine | null;
   refreshGeneration?: number | string;
   /** Absent where the file lives on another machine (a Remote client): nothing to open it with. */
   onOpenExternal?: () => void;
@@ -41,6 +43,8 @@ type PreviewState =
       kind: 'ready';
       payload: FilePreviewPayload;
     };
+
+const SHOWN_ROW = 'rounded-md bg-active';
 
 const EMPTY_BYTES = new Uint8Array();
 
@@ -57,6 +61,7 @@ const TABULAR_EXTENSIONS = new Set(['csv', 'tsv']);
 export function FilePreviewPane({
   accessToken,
   relative,
+  fileLine,
   refreshGeneration = 0,
   onOpenExternal,
   onReveal,
@@ -146,6 +151,7 @@ export function FilePreviewPane({
         payload={current.payload}
         fileName={pathFileName(relative)}
         file={current}
+        fileLine={fileLine}
         onOpenExternal={onOpenExternal}
         onReveal={onReveal}
       />
@@ -184,6 +190,7 @@ export function FilePreviewBody({
   payload,
   fileName,
   file,
+  fileLine,
   onOpenExternal,
   onReveal,
 }: {
@@ -191,6 +198,7 @@ export function FilePreviewBody({
   fileName: string;
   // Where the file is in the workspace; Markdown there can be edited.
   file?: { accessToken: string; relative: string };
+  fileLine?: FileLine | null;
   // Absent for attachments: opening a file the renderer named in its default
   // app is not something the viewer offers, and its header shows the folder.
   onOpenExternal?: () => void;
@@ -212,7 +220,14 @@ export function FilePreviewBody({
 
   switch (payload.category) {
     case 'text':
-      return <TextPreview text={payload.text ?? ''} fileName={fileName} file={file} />;
+      return (
+        <TextPreview
+          text={payload.text ?? ''}
+          fileName={fileName}
+          file={file}
+          fileLine={fileLine}
+        />
+      );
     case 'image':
       return <ImagePreview bytes={bytes} fileName={fileName} />;
     case 'pdf':
@@ -289,10 +304,12 @@ function TextPreview({
   text,
   fileName,
   file,
+  fileLine,
 }: {
   text: string;
   fileName: string;
   file?: { accessToken: string; relative: string };
+  fileLine?: FileLine | null;
 }) {
   const ext = extensionOf(fileName);
   const isMarkdown = MARKDOWN_EXTENSIONS.has(ext);
@@ -338,17 +355,31 @@ function TextPreview({
           (truncated for performance).
         </div>
       )}
-      <SyntaxCodePreview code={visibleText} fileName={fileName} />
+      <SyntaxCodePreview code={visibleText} fileName={fileName} fileLine={fileLine} />
     </div>
   );
 }
 
-function SyntaxCodePreview({ code, fileName }: { code: string; fileName: string }) {
+function SyntaxCodePreview({
+  code,
+  fileName,
+  fileLine,
+}: {
+  code: string;
+  fileName: string;
+  fileLine?: FileLine | null;
+}) {
+  const shownRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (fileLine) shownRow.current?.scrollIntoView({ block: 'center' });
+  }, [fileLine]);
   const language = resolveFilePresentation(fileName).language;
   if (!language || code.length > HIGHLIGHT_CHAR_LIMIT) {
     return (
       <pre className="px-4 py-3 font-mono text-code text-secondary">
-        <code className="whitespace-pre-wrap break-all">{code}</code>
+        <code className="whitespace-pre-wrap break-all">
+          {fileLine ? <PlainCodeAtLine code={code} line={fileLine.line} rowRef={shownRow} /> : code}
+        </code>
       </pre>
     );
   }
@@ -362,8 +393,15 @@ function SyntaxCodePreview({ code, fileName }: { code: string; fileName: string 
         >
           {tokens.map((line, lineIndex) => {
             const lineProps = getLineProps({ line });
+            const shown = lineIndex + 1 === fileLine?.line;
             return (
-              <div {...lineProps} key={lineIndex} className={`${lineProps.className} flex min-w-0`}>
+              <div
+                {...lineProps}
+                key={lineIndex}
+                ref={shown ? shownRow : undefined}
+                aria-current={shown || undefined}
+                className={`${lineProps.className} flex min-w-0 ${shown ? SHOWN_ROW : ''}`}
+              >
                 <span className="w-9 shrink-0 select-none pr-3 text-right text-muted/50">
                   {lineIndex + 1}
                 </span>
@@ -378,6 +416,32 @@ function SyntaxCodePreview({ code, fileName }: { code: string; fileName: string 
         </pre>
       )}
     </Highlight>
+  );
+}
+
+// Splits out only the asked-for line: this path is for files too long, or of a
+// kind unknown to the highlighter, to draw row by row.
+function PlainCodeAtLine({
+  code,
+  line,
+  rowRef,
+}: {
+  code: string;
+  line: number;
+  rowRef: Ref<HTMLDivElement>;
+}) {
+  const lines = code.split('\n');
+  if (line < 1 || line > lines.length) return code;
+  const before = lines.slice(0, line - 1).join('\n');
+  const after = lines.slice(line).join('\n');
+  return (
+    <>
+      {before}
+      <div ref={rowRef} aria-current className={SHOWN_ROW}>
+        {`${lines[line - 1]}\n`}
+      </div>
+      {after}
+    </>
   );
 }
 

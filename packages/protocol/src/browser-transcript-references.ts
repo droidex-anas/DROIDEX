@@ -1,8 +1,14 @@
-import type { DesignAnchor, DesignReference } from './browser.js';
+import type { DesignAnchor, PageReference } from './browser.js';
+import type { SimulatorReference } from './simulator.js';
 import type { BrowserTranscriptReference } from './transcript.js';
 
+/** A mark as a saved pack has it, which may be missing any part but its kind. */
+export type SavedDesignReference =
+  | (Partial<PageReference> & { kind: 'page' })
+  | (Partial<SimulatorReference> & { kind: 'simulator' });
+
 export function browserTranscriptReferenceFromDesignReference(
-  reference: Partial<DesignReference>,
+  reference: SavedDesignReference,
 ): BrowserTranscriptReference | null {
   const anchor = reference.anchor;
   const id = reference.id ?? anchor?.id;
@@ -11,9 +17,13 @@ export function browserTranscriptReferenceFromDesignReference(
   return {
     id,
     kind: anchor.kind,
-    label: browserReferenceLabel(anchor, reference.detail?.attributes),
-    url: reference.url,
-    selector: reference.detail?.selector,
+    ...(reference.kind === 'simulator'
+      ? { label: simulatorReferenceLabel(anchor, reference) }
+      : {
+          label: browserReferenceLabel(anchor, reference.detail?.attributes),
+          url: reference.url,
+          selector: reference.detail?.selector,
+        }),
     imageDataUrl: reference.screenshot?.base64
       ? `data:image/png;base64,${reference.screenshot.base64}`
       : undefined,
@@ -21,11 +31,21 @@ export function browserTranscriptReferenceFromDesignReference(
 }
 
 export function browserTranscriptReferencesFromDesignReferences(
-  references: readonly Partial<DesignReference>[],
+  references: readonly SavedDesignReference[],
 ): BrowserTranscriptReference[] {
   return references
     .map(browserTranscriptReferenceFromDesignReference)
     .filter((reference): reference is BrowserTranscriptReference => Boolean(reference));
+}
+
+function simulatorReferenceLabel(
+  anchor: DesignAnchor,
+  { source, element }: Partial<SimulatorReference>,
+): string {
+  return normalizeBrowserReferenceLabel(
+    source?.component ?? element?.label ?? element?.identifier ?? anchor.label,
+    anchor.kind,
+  );
 }
 
 function browserReferenceLabel(anchor: DesignAnchor, attributes?: Record<string, string>): string {

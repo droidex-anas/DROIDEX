@@ -98,6 +98,7 @@ const EXTENSIONS: Readonly<Record<string, FilePresentation>> = {
   py: { kind: 'python', language: 'python' },
   pyw: { kind: 'python', language: 'python' },
   rs: { kind: 'rust', language: 'rust' },
+  swift: { kind: 'other', language: 'swift' },
   sh: { kind: 'shell', language: 'bash' },
   bash: { kind: 'shell', language: 'bash' },
   zsh: { kind: 'shell', language: 'bash' },

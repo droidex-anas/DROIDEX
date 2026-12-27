@@ -1,3 +1,5 @@
+import type { DesignAnchor, DesignSelectionScreenshot } from './browser.js';
+
 /** An iOS simulator on the user's Mac, as `simctl` lists it. */
 export interface SimulatorDevice {
   udid: string;
@@ -94,6 +96,16 @@ export interface SimulatorBuildError {
   message: string;
 }
 
+/** An agent's note on the screen, for the user. */
+export interface SimulatorNote {
+  id: string;
+  text: string;
+  /** In points of the screen as it is shown. */
+  box: SimulatorBox;
+  /** What it is on, unless it is on an area. */
+  element?: SimulatorElement;
+}
+
 /** One chat's simulator, as the pane and the agent's card show it. */
 export interface SimulatorState {
   appSessionId: string;
@@ -107,6 +119,8 @@ export interface SimulatorState {
   /** `device-hub` while Apple's Device Hub holds the simulator's touch and keys. */
   input: 'ok' | 'device-hub';
   run?: SimulatorRun;
+  /** What the agent points at, oldest first. */
+  notes?: SimulatorNote[];
   /** Grows each time an agent runs or attaches one, so that the pane opens for it once. */
   agentOpened: number;
 }
@@ -166,3 +180,18 @@ export type SimulatorResult =
       app?: SimulatorApp;
     }
   | { ok: false; error: string };
+
+/** A mark on a simulator's screen. */
+export interface SimulatorReference {
+  kind: 'simulator';
+  id: string;
+  anchor: DesignAnchor; // number, label, box in points, strokes
+  device: { name: string; runtime: string };
+  app: { name: string; bundleId: string };
+  screen: { width: number; height: number };
+  element?: Pick<SimulatorElement, 'role' | 'label' | 'value' | 'identifier'>;
+  source?: SimulatorSource;
+  candidates: SimulatorSource[];
+  screenshot?: DesignSelectionScreenshot;
+  createdAt?: string;
+}

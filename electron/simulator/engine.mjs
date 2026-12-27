@@ -39,6 +39,7 @@ const hid = new NativeHid(udid, {
 const input = createInput({
   udid,
   hid,
+  capture,
   screen,
   onShadowed: (isShadowed) => tell('input', { input: isShadowed ? 'device-hub' : 'ok' }),
 });

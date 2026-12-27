@@ -29,6 +29,8 @@ export type UtilityPanelsAction =
       terminalId?: string;
       cwd?: string;
       filePath?: string;
+      // The line of filePath to show, counted from 1.
+      fileLine?: number;
       prNumber?: number;
       artifactId?: string;
       opened?: OpenedFiles;
@@ -118,6 +120,7 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
           terminalId: action.terminalId,
           cwd: action.cwd,
           filePath: action.filePath,
+          fileLine: action.fileLine === undefined ? undefined : { line: action.fileLine },
           prNumber: action.prNumber,
           artifactId: action.artifactId,
           opened: action.opened,

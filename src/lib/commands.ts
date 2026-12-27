@@ -462,11 +462,11 @@ export const resizeBrowserViewport = (input: CommandInput<'browser.resizeViewpor
 };
 
 export const addDesignReference = (appSessionId: string, reference: DesignReference) => {
-  bridge.send({ type: 'browser.design.addReference', appSessionId, reference });
+  bridge.send({ type: 'design.addReference', appSessionId, reference });
 };
 
 export const removeDesignReferences = (appSessionId: string, ids: string[]) => {
-  bridge.send({ type: 'browser.design.removeReferences', appSessionId, ids });
+  bridge.send({ type: 'design.removeReferences', appSessionId, ids });
 };
 
 /** Sends a prompt with its marks, as sendToSession sends any other. */
@@ -484,7 +484,7 @@ export const sendDesignPrompt = (
   const { responseFormat, mentions, canvasContext, libraryAttachments } = options;
   requireAgentWorkAvailable();
   bridge.send({
-    type: 'browser.design.sendPrompt',
+    type: 'design.sendPrompt',
     appSessionId,
     instruction,
     references,

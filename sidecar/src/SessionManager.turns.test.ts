@@ -20,6 +20,7 @@ import {
   observeNativeBrowserTimeouts,
 } from './testing/browserCharacterizationSupport.js';
 import { assistantTextDelta, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
+import { DesignReferences } from './design/designReferences.js';
 import {
   chatCommand,
   createNativeBrowserTestContext,
@@ -733,12 +734,12 @@ test('a browser design prompt runs under the canvas context it was sent with', a
     elements: [],
     designSystem: { id: 'acme', version: 4, mode: 'dark' as const },
   };
-  t.mock.method(h.browsers, 'designPrompt', async () => ({ path: 'pack', prompt: 'the pack' }));
+  t.mock.method(DesignReferences.prototype, 'prompt', async () => 'the pack');
   try {
     await createSession(h);
     const stream = h.provider.deferNextStream('provider-1');
     const sending = h.handle({
-      type: 'browser.design.sendPrompt',
+      type: 'design.sendPrompt',
       appSessionId: 'provider-1',
       instruction: 'restyle it',
       references: [],

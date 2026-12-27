@@ -28,6 +28,7 @@ import type {
   OutsideAgentHarness,
   OutsideAgentSummary,
   OutsideChatAccess,
+  SimulatorApp,
   SimulatorBody,
   SimulatorChoices,
   SimulatorDevice,
@@ -295,9 +296,13 @@ export interface SimulatorApi {
   setShown: (appSessionId: string, shown: boolean) => void;
   stream: (appSessionId: string) => SimulatorStream;
   input: (appSessionId: string, event: SimulatorInput) => Promise<void>;
+  /** Takes one of the agent's notes off the screen. */
+  dismissNote: (appSessionId: string, id: string) => Promise<void>;
   /** Restarts the simulator's touch service after Device Hub took it. Its open apps close. */
   restoreInput: (appSessionId: string) => Promise<void>;
   read: (appSessionId: string) => Promise<SimulatorElement[]>;
+  /** The app in front, or undefined on the Home Screen. */
+  app: (appSessionId: string) => Promise<SimulatorApp | undefined>;
   screenshot: (appSessionId: string) => Promise<SimulatorPicture>;
   setAppearance: (appSessionId: string, appearance: 'light' | 'dark') => Promise<void>;
   setTextSize: (appSessionId: string, size: string) => Promise<void>;

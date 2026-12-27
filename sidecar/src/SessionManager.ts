@@ -116,6 +116,7 @@ import {
   startFactorySettingsWatcher,
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
+import { DesignReferences } from './design/designReferences.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
 import {
   isUnattendedAutomationSession,
@@ -611,6 +612,7 @@ export class SessionManager {
   private readonly prWatch?: PrWatchService;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly browsers: SessionBrowsers;
+  private readonly designReferences: DesignReferences;
   private readonly toolServers: SessionToolServers;
   private readonly mcpConfiguration: McpConfiguration;
   private readonly loadConfiguredMcpServers: SessionManagerDependencies['loadConfiguredMcpServers'];
@@ -793,6 +795,7 @@ export class SessionManager {
     this.runtime = resolved.runtime;
     this.history = resolved.history;
     this.browsers = resolved.browsers;
+    this.designReferences = resolved.designReferences;
     this.mcpConfiguration = resolved.mcpConfiguration;
     this.loadConfiguredMcpServers = resolved.loadConfiguredMcpServers;
     this.factoryDefaultsOverride = resolved.factoryDefaultsOverride;
@@ -1411,6 +1414,7 @@ export class SessionManager {
     });
     this.sessionBrowser = new SessionBrowser({
       browsers: this.browsers,
+      references: this.designReferences,
       emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
@@ -1864,9 +1868,9 @@ export class SessionManager {
         // A page given back may have been all that kept its chat open.
         this.runtimeRetirement.arm();
       },
-      'browser.design.addReference': browser,
-      'browser.design.removeReferences': browser,
-      'browser.design.sendPrompt': browser,
+      'design.addReference': browser,
+      'design.removeReferences': browser,
+      'design.sendPrompt': browser,
       'browser.close': async (cmd) => {
         await this.sessionBrowser.close(cmd);
         // Closing the last resource a session was holding can make it retirable.
@@ -3319,6 +3323,7 @@ export class SessionManager {
     await run(() => {
       this.compaction.clearAll();
     });
+    this.designReferences.close();
     await run(() => this.browsers.closeAll());
     await run(() => this.computerUse.tool?.close());
     await run(() => {
@@ -3362,6 +3367,7 @@ function resolveDependencies(
       runtime: deps.runtime,
       history: deps.history,
       browsers: deps.browsers,
+      designReferences: new DesignReferences(),
       browserSessionManager: undefined,
       createMcpResource: {
         agentTools: deps.createLocalMcpResource,
@@ -3385,6 +3391,7 @@ function resolveDependencies(
       },
     }),
     browsers,
+    designReferences: browsers.references,
     browserSessionManager: browsers,
     createMcpResource: {},
     mcpConfiguration: new DroidMcpConfiguration(),
