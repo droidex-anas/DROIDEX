@@ -89,6 +89,7 @@ const SIMULATOR_GUIDANCE = [
   'How to work on marks from the iOS Simulator:',
   '- Change the view the mark names, at its source. A likely source is a guess, so read the code around it first; other places it may come from are listed after it.',
   '- When a mark gives a definition, the view is reused: changing the definition changes every use, and changing the source changes only this one. Say which you changed.',
+  '- When a mark gives a use, its source is reused code: changing the source changes every use, and what is only for this one, such as its words, is set at the use.',
   '- Then build and run with simulator_run, go back to the same screen, and compare it with the crop.',
 ].join('\n');
 
@@ -155,6 +156,7 @@ function simulatorParts({
       parts.push(
         `definition=${sanitizeInline(source.definition.file)}:${String(source.definition.line)} [changes every use]`,
       );
+    if (source.use) parts.push(`use=${sanitizeInline(source.use.file)}:${String(source.use.line)}`);
   }
   if (candidates.length > 0) parts.push(`could also be=${candidates.map(sourceText).join('; ')}`);
   return parts;

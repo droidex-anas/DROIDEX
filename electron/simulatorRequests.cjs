@@ -10,8 +10,8 @@ function createSimulatorRequests({ simulators, builds }) {
   const actions = {
     support: async () => ({ support: await simulators().support() }),
     devices: async () => ({ devices: await simulators().list() }),
-    attach: async ({ appSessionId, udid }) => {
-      await simulators().attachForAgent(appSessionId, udid);
+    attach: async ({ appSessionId, udid, working }) => {
+      await simulators().attachForAgent(appSessionId, udid, working);
     },
     detach: async ({ appSessionId }) => {
       await simulators().detach(appSessionId);
@@ -24,10 +24,10 @@ function createSimulatorRequests({ simulators, builds }) {
         throw new Error('Only the simulator attached to this chat can be shut down.');
       await simulators().shutDown(udid);
     },
-    run: async ({ appSessionId, folder, scheme, appPath }) =>
+    run: async ({ appSessionId, folder, scheme, appPath, working }) =>
       withScreen(
         appSessionId,
-        await builds().run(appSessionId, { folder, scheme, appPath }, { byAgent: true }),
+        await builds().run(appSessionId, { folder, scheme, appPath }, { byAgent: true, working }),
       ),
     wait: async ({ appSessionId }) => withScreen(appSessionId, await builds().wait(appSessionId)),
     cancel_run: async ({ appSessionId }) => {
@@ -115,7 +115,7 @@ function createSimulatorRequests({ simulators, builds }) {
   }
 
   async function withScreen(appSessionId, run) {
-    return { run, ...(run.state === 'running' ? await lookAtScreen(appSessionId) : {}) };
+    return { run, ...(run?.state === 'running' ? await lookAtScreen(appSessionId) : {}) };
   }
 
   // The prompt does not wait for a picture that is slow to come.

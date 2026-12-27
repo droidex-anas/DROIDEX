@@ -123,6 +123,7 @@ module.exports = {
     'node_modules/node-pty/**',
     'node_modules/@droidex/sparkle-updater/**',
     'node_modules/@napi-rs/canvas-*/**',
+    'electron/dist/simulator-trace/**',
   ],
   extraFiles: [
     {

@@ -44,6 +44,8 @@ export interface SimulatorToolsHost {
   permissions: SimulatorPermissions;
   chat: (id: string) => SimulatorChat;
   interactionsFor: (chat: string) => ProviderInteractions;
+  /** The chats whose agent is at work. */
+  workingChats: () => string[];
   /** An allowed folder was added, so Settings is out of date. */
   allowed: () => void;
 }
@@ -71,9 +73,9 @@ export class SimulatorTools {
   constructor(private readonly host: SimulatorToolsHost) {}
 
   async run(chat: string, call: SimulatorRunCall): Promise<ToolHandlerResult> {
-    const answer = call.wait
-      ? await this.ask(chat, { action: 'wait' })
-      : await this.startRun(chat, call);
+    const waited = call.wait ? await this.ask(chat, { action: 'wait' }) : undefined;
+    // Models also ask to wait on their first call, when there is nothing to wait for yet.
+    const answer = waited?.run ? waited : await this.startRun(chat, call);
     if (typeof answer === 'string') return answer;
     const { run } = answer;
     switch (run?.state) {
@@ -91,7 +93,7 @@ export class SimulatorTools {
           answer,
         );
       case undefined:
-        throw new Error('No app has been run in this chat’s simulator.');
+        throw new Error('The simulator did not say how the run went.');
     }
   }
 
@@ -161,8 +163,12 @@ export class SimulatorTools {
   }
 
   private async ask(chat: string, request: SimulatorRequest) {
+    const picksDevice = request.action === 'run' || request.action === 'attach';
     if (request.action === 'run') this.building.add(chat);
-    const answer = await this.host.ask(chat, request);
+    const answer = await this.host.ask(
+      chat,
+      picksDevice ? { ...request, working: this.host.workingChats() } : request,
+    );
     if (answer.run && answer.run.state !== 'building') this.building.delete(chat);
     if (answer.elements) this.lastRead.set(chat, answer.elements);
     return answer;

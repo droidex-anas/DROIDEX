@@ -130,18 +130,6 @@ export function useSimulatorMarks(
     for (const listener of listeners.current) listener({ type: 'boxes', boxes: outlines });
   }, [outlines]);
 
-  // A source that was not known at the pick is filled in once a read has it.
-  useEffect(() => {
-    if (!elements) return;
-    for (const mark of designMarks(appSessionId)) {
-      if (mark.kind !== 'simulator' || mark.source) continue;
-      const element = findElement(mark, elements);
-      // One that has moved may be another of the same name, on another screen.
-      const source = element && sameBox(element.box, mark.anchor.box) && element.source;
-      if (source) stage(appSessionId, { ...mark, source });
-    }
-  }, [appSessionId, elements]);
-
   /** Says whether the mark was made. */
   const pick = async ({ box, element, strokes }: Pick): Promise<boolean> => {
     if (!device || !screen || !canvasRef.current) return false;
@@ -163,7 +151,7 @@ export function useSimulatorMarks(
         : strokes
           ? 'Sketch'
           : 'Area';
-      stage(appSessionId, {
+      const reference: SimulatorReference = {
         kind: 'simulator',
         id: `${id}-${crypto.randomUUID().slice(0, 8)}`,
         anchor: {
@@ -189,7 +177,9 @@ export function useSimulatorMarks(
         candidates: [],
         screenshot,
         createdAt: new Date().toISOString(),
-      });
+      };
+      stage(appSessionId, reference);
+      void addSource(appSessionId, reference, element);
       for (const listener of listeners.current)
         listener({ type: 'select', id, box, sketch: strokes !== undefined });
       return true;
@@ -200,6 +190,25 @@ export function useSimulatorMarks(
   };
 
   return { elements, problem, outlines, marks: all, subscribe, pick };
+}
+
+/** Fills in what else is known of the code behind a mark, which was made without waiting for it. */
+async function addSource(
+  appSessionId: string,
+  { id, anchor }: SimulatorReference,
+  element: SimulatorElement | undefined,
+): Promise<void> {
+  try {
+    const found = await simulatorApi()?.sourceOf(appSessionId, { box: anchor.box, element });
+    const mark = designMarks(appSessionId).find((candidate) => candidate.id === id);
+    if (!found || mark?.kind !== 'simulator') return;
+    // An element came with the source of the screen the user saw. Another one now is of a later screen.
+    const isSame =
+      mark.source?.file === found.source?.file && mark.source?.line === found.source?.line;
+    if (!element || isSame) stage(appSessionId, { ...mark, ...found });
+  } catch (error) {
+    console.error('Could not tell which code a mark on the simulator is from.', error);
+  }
 }
 
 function stage(appSessionId: string, reference: SimulatorReference): void {

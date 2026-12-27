@@ -30,12 +30,14 @@ import type {
   OutsideChatAccess,
   SimulatorApp,
   SimulatorBody,
+  SimulatorBox,
   SimulatorChoices,
   SimulatorDevice,
   SimulatorElement,
   SimulatorInput,
   SimulatorInUse,
   SimulatorPicture,
+  SimulatorReference,
   SimulatorRun,
   SimulatorState,
   SimulatorSupport,
@@ -301,6 +303,11 @@ export interface SimulatorApi {
   /** Restarts the simulator's touch service after Device Hub took it. Its open apps close. */
   restoreInput: (appSessionId: string) => Promise<void>;
   read: (appSessionId: string) => Promise<SimulatorElement[]>;
+  /** Where an element, or else what is in the middle of the box, comes from in the user's code. */
+  sourceOf: (
+    appSessionId: string,
+    marked: { box: SimulatorBox; element?: SimulatorElement },
+  ) => Promise<Pick<SimulatorReference, 'source' | 'candidates'>>;
   /** The app in front, or undefined on the Home Screen. */
   app: (appSessionId: string) => Promise<SimulatorApp | undefined>;
   screenshot: (appSessionId: string) => Promise<SimulatorPicture>;

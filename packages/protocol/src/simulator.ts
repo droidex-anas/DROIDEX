@@ -61,6 +61,8 @@ export interface SimulatorSource {
   component: string;
   /** For a reused component, the line inside it. Changing that one changes every use. */
   definition?: { file: string; line: number };
+  /** For a line inside reused code, the place that this one was made for. */
+  use?: { file: string; line: number };
   /** The views around it, nearest first. */
   enclosing: { name: string; file: string; line: number }[];
 }
@@ -134,11 +136,13 @@ export interface SimulatorInUse {
 export type SimulatorRequest =
   | { action: 'support' }
   | { action: 'devices' }
-  | { action: 'attach'; udid?: string }
+  | { action: 'attach'; udid?: string; working?: string[] }
   | { action: 'detach' }
   | { action: 'boot'; udid: string }
   | { action: 'shutdown'; udid: string }
-  | { action: 'run'; folder: string; scheme?: string; appPath?: string }
+  /** A simulator that none of the `working` chats uses may be taken from its chat, so that no second one starts. */
+  | { action: 'run'; folder: string; scheme?: string; appPath?: string; working?: string[] }
+  /** How the agent's last run went, or no run when it has already heard. */
   | { action: 'wait' }
   | { action: 'cancel_run' }
   | { action: 'read' }
