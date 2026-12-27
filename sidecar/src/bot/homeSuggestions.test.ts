@@ -172,6 +172,7 @@ test('what Bot leaves is in its panel only, and Home reads the brief of one it i
   await suggestions.handle({ type: 'suggestions.showBotTasks' });
   await suggestions.handle({ type: 'suggestions.showTasks', cwd: shop });
   const prompt = 'Try the export <once> more when the disk was full.';
+  const outline = { summary: 'I’ll have it try once more.', steps: ['Read the export', 'Add it'] };
   for (const [title, cwd] of [
     ['Resize the cover images', blog],
     ['Add an archive page', blog],
@@ -180,8 +181,9 @@ test('what Bot leaves is in its panel only, and Home reads the brief of one it i
     ['Rotate the signing certificate', skipped],
     ['Repeat a failed export', shop],
   ])
-    suggestions.tasks.suggest(OLD_HOME, { title, prompt }, cwd);
+    suggestions.tasks.suggest(OLD_HOME, { title, prompt, outline }, cwd);
   assert.equal(lists.bot.length, 5);
+  assert.deepEqual(lists.bot[0].outline, outline);
   assert.deepEqual(lists.folder, []);
 
   await suggestions.handle({ type: 'suggestions.leaveOut', cwd: skipped, leftOut: true });
@@ -208,6 +210,7 @@ test('what Bot leaves is in its panel only, and Home reads the brief of one it i
   await assert.rejects(send('second'), /no longer suggested/);
   await until(() => turns.length === 1);
   assert.match(turns[0].prompt, /Try the export &lt;once> more when the disk was full\./);
+  assert.match(turns[0].prompt, /I’ll have it try once more\.\n- Read the export\n- Add it/);
   assert.ok(turns[0].prompt.endsWith('Do this one'));
   const { conversation } = service.readRecord();
   assert.deepEqual(

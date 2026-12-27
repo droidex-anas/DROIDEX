@@ -38,14 +38,13 @@ const WRITTEN_WEIGHT = 62;
 
 /** A task as Bot is given it. */
 export interface TaskForBot {
-  title: string;
+  task: BotSuggestedTask;
   brief: string;
   /** Bot wrote it, rather than DROIDEX. */
   isOwn: boolean;
 }
 
 interface Shown extends TaskForBot {
-  task: BotSuggestedTask;
   weight: number;
   items: string[];
 }
@@ -148,7 +147,7 @@ export class BotTasks {
       );
     });
     const written = this.tasks.writtenByBot().map(
-      ({ workspace, task: { key, title, prompt } }): Shown => ({
+      ({ workspace, task: { key, title, prompt, ts, outline } }): Shown => ({
         task: {
           workspace,
           key,
@@ -156,8 +155,10 @@ export class BotTasks {
           title,
           why: 'Noted during its own work',
           isUrgent: false,
+          ...(outline && { outline }),
+          sources: [],
+          notedAt: ts,
         },
-        title,
         brief: prompt,
         isOwn: true,
         weight: WRITTEN_WEIGHT,
@@ -172,9 +173,9 @@ export class BotTasks {
     const passedOn = this.tasks.store.passedOn(workspace, key);
     const items = finding.items.filter((item) => !passedOn.has(item) && !inHand.has(item));
     if (items.length === 0) return [];
-    const { title, why, brief } = finding.describe(items);
-    const task = { workspace, key, kind, title, why, isUrgent };
-    return [{ task, title, brief, isOwn: false, weight, items }];
+    const { title, why, brief, outline, sources } = finding.describe(items);
+    const task = { workspace, key, kind, title, why, isUrgent, outline, sources };
+    return [{ task, brief, isOwn: false, weight, items }];
   }
 
   /** Auto-fix or Bot brings these to the end already. */

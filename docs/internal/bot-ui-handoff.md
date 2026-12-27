@@ -334,7 +334,7 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 **Bot's tasks**
 
 - Send `suggestions.showBotTasks` when Bot's chat opens, after a reconnect, when `settings.tasksForgottenAt` changes, and every five minutes while the chat is in view. `suggestions.botTasks { tasks }` answers and comes again on every change, always the whole list: at most five, best first.
-- A `BotSuggestedTask` has a `kind`, a `title` that is an order to Bot, a `why` for the line below it, and `isUrgent`. `key` is unique only together with `workspace`, so use both.
+- A `BotSuggestedTask` has a `kind`, a `title` that is an order to Bot, a `why` for the line below it, `isUrgent`, and `sources`, the pages (`url`) or chats (`chat`) it is about. `outline` holds what its page shows, a `summary` and `steps`. It is absent from what Bot wrote down in 1.8.1. `notedAt` is there only for what Bot wrote down. `key` is unique only together with `workspace`, so use both.
 - Hide with `suggestions.hideTask { cwd: workspace, key }`, undo with `suggestions.restoreTask { workspace, key }`.
 - Give it to Bot with `client.sendHomeMessage(text, { workspace, key })`, which sends `bot.home.send` with `task`. `text` is what the conversation shows, such as "Do this: <title>". The brief never reaches the window, and Bot gets it with the message. The task leaves the list, and comes back if the user takes the message back in time.
 - Empty: `tasks: []`. With `settings.tasks` off it is always empty, so say then that suggested tasks are off.

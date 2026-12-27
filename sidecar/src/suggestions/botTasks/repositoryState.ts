@@ -9,6 +9,7 @@ const checksState = z.object({ state: z.string() }).nullable();
 
 const commitSchema = z.object({
   oid: z.string(),
+  url: z.string(),
   messageHeadline: z.string(),
   statusCheckRollup: checksState,
   parents: z.object({ nodes: z.array(z.object({ oid: z.string() })) }),
@@ -77,7 +78,7 @@ const STATE = `query($owner:String!,$repo:String!){
  repository(owner:$owner,name:$repo){
  nameWithOwner viewerPermission
  defaultBranchRef{name target{... on Commit{history(first:${String(COMMITS_READ)}){nodes{
- oid messageHeadline statusCheckRollup{state} parents(first:1){nodes{oid}}}}}}}
+ oid url messageHeadline statusCheckRollup{state} parents(first:1){nodes{oid}}}}}}}
  pullRequests(states:OPEN,first:${String(PULL_REQUESTS_READ)},orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
  number title url isDraft mergeable reviewDecision updatedAt viewerDidAuthor author{login}
  reviewRequests(first:20){nodes{requestedReviewer{... on User{login}}}}
@@ -94,6 +95,7 @@ type Checks = 'passed' | 'failed' | undefined;
 
 export interface BranchCommit {
   oid: string;
+  url: string;
   headline: string;
   checks: Checks;
 }
@@ -169,6 +171,7 @@ function ownCommits(history: readonly z.infer<typeof commitSchema>[]): BranchCom
   for (let commit = history.at(0); commit; commit = byId.get(commit.parents.nodes.at(0)?.oid ?? ''))
     own.push({
       oid: commit.oid,
+      url: commit.url,
       headline: commit.messageHeadline,
       checks: checksOf(commit.statusCheckRollup),
     });

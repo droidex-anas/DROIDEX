@@ -127,19 +127,20 @@ export class SuggestedTasks implements TaskSuggester {
 
   suggest(
     appSessionId: string,
-    { title, prompt }: WrittenBrief,
+    { title, prompt, outline }: WrittenBrief,
     folder = this.host.chat(appSessionId)?.cwd,
   ): object {
     const workspace = this.wantedWorkspace(folder);
     const terms = termsOf(title);
     if (terms.length < 2) throw new Error('title: name the work in a few words.');
-    if (holdsKey(prompt) || holdsKey(title))
+    if (holdsKey([title, prompt, outline?.summary, ...(outline?.steps ?? [])].join('\n')))
       throw new Error('This holds what looks like a key. Leave it out and say where it is kept.');
     if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms }))
       throw new Error('The user chose not to be suggested this again.');
     this.store.write(workspace, {
       title,
       prompt,
+      outline: outline ?? null,
       chat: appSessionId,
       ts: Date.now(),
       said: null,
@@ -218,7 +219,7 @@ export class SuggestedTasks implements TaskSuggester {
     const isKnown = this.standing(workspace).some(({ title }) => sameTask(termsOf(title), terms));
     if (terms.length === 0 || isKnown) return;
     if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms })) return;
-    this.store.write(workspace, { ...idea, prompt: '', ts: idea.saidAt });
+    this.store.write(workspace, { ...idea, prompt: '', outline: null, ts: idea.saidAt });
   }
 
   writeUp(workspace: string, idea: WrittenTask, prompt: string): void {

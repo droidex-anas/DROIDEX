@@ -36,6 +36,7 @@ function github(main: Checks[], failing: number[], passing: number[] = []): stri
   });
   const commits = main.map((state, index) => ({
     oid: `commit-${String(main.length - index)}`,
+    url: `https://github.com/Acme/shop/commit/${String(main.length - index)}`,
     messageHeadline: `Commit ${String(main.length - index)}`,
     ...rollup(state),
     parents: { nodes: [{ oid: `commit-${String(main.length - index - 1)}` }] },
@@ -130,6 +131,14 @@ test('Bot is offered a broken main and stuck pull requests, but none it has in h
   ]);
   assert.match(state.shown[0].why, /Commit 2/, 'the commit that broke it, not the newest');
   assert.match(tasks.find(shop, state.shown[0].key)?.brief ?? '', /commit-2.*commit-1/s);
+  assert.deepEqual(state.shown[0].sources, [
+    { label: 'Commit 2', url: 'https://github.com/Acme/shop/commit/2' },
+  ]);
+  assert.deepEqual(state.shown[1].outline?.steps, [
+    'See what is needed now',
+    'Fix what the checks found',
+    'Tell you what is ready to merge',
+  ]);
 
   tasks.follows(new Set([canonicalPrUrl(urlOf(1))]));
   assert.equal(state.shown[1].title, 'Fix the failing checks on “Change 2”');

@@ -33,6 +33,19 @@ export function failedAutomations(automations: readonly Automation[]): Finding |
         failed.length === 1
           ? 'The last run of this automation failed'
           : few(failed.map(({ title }) => title)),
+      outline: {
+        summary:
+          'I’ll read the run that failed, fix the cause and run it once more. If it needs something from you, such as signing in, I’ll say so in a line.',
+        steps: [
+          'Read the chat of the failed run',
+          'Find the cause',
+          'Fix it',
+          'Run it once to be sure',
+        ],
+      },
+      sources: failed.flatMap(({ title, lastAppSessionId }) =>
+        lastAppSessionId ? [{ label: title, chat: lastAppSessionId }] : [],
+      ),
       brief: [
         `The last run of these automations of the user failed:\n${lines(failed.map(described))}`,
         'Goal: the next run works, or the user knows what it needs from them.',
@@ -91,6 +104,16 @@ export async function finishedWorktrees(
           ? 'Clear away a finished worktree'
           : `Clear away ${String(left.length)} finished worktrees`,
       why: `Their work is in ${branch}, and no chat uses them`,
+      outline: {
+        summary:
+          'I’ll check them for work that was never committed, then show you what I’d remove and how much space it frees. Nothing goes before you say yes.',
+        steps: [
+          'Look for changes that are not committed',
+          'Show you the list and the space it frees',
+          'Remove what you say yes to',
+        ],
+      },
+      sources: [],
       brief: [
         `The branches of these worktrees are merged into ${branch}:\n${lines(left.map(({ id }) => id))}`,
         'Goal: the ones nobody needs are gone, and no work is lost.',

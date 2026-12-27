@@ -1,4 +1,4 @@
-import type { BotTaskKind } from '@droidex/protocol';
+import type { BotTaskKind, BotTaskOutline, BotTaskSource } from '@droidex/protocol';
 import { shortTitle } from '../tasks/readChatTasks.js';
 import type { BranchCommit, OpenPullRequest, RepositoryState } from './repositoryState.js';
 
@@ -23,6 +23,8 @@ export interface Described {
   title: string;
   /** The fact behind it, in a line. */
   why: string;
+  outline: BotTaskOutline;
+  sources: BotTaskSource[];
   /** What Bot reads with it. */
   brief: string;
 }
@@ -48,6 +50,14 @@ export function few(words: readonly string[], shown = 3): string {
 
 const byName = ({ number, title, url }: OpenPullRequest): string =>
   `#${String(number)} ${quoted(title)}, ${url}`;
+
+const pagesOf = (prs: readonly OpenPullRequest[]): BotTaskSource[] =>
+  prs.map(({ number, title, url }) => ({ label: `#${String(number)} ${shortTitle(title)}`, url }));
+
+const commitPage = ({ headline, url }: BranchCommit): BotTaskSource => ({
+  label: shortTitle(headline),
+  url,
+});
 
 export const lines = (items: readonly string[]): string =>
   items.map((item) => `- ${item}`).join('\n');
@@ -125,6 +135,17 @@ function brokenBranch({ name, branch, commits }: RepositoryState): Finding | und
     describe: () => ({
       title: `Get ${branch} green again`,
       why: `Checks fail since ${mergedPullRequest(first) ?? quoted(first.headline)}`,
+      outline: {
+        summary:
+          'I’ll find what broke it, fix that in a pull request and tell you the cause. If it was only a flaky test, I’ll run it again and say which one.',
+        steps: [
+          'Read which checks fail and why',
+          'Tell a real fault from a flaky test',
+          'Fix it in a small pull request',
+          'See the checks pass',
+        ],
+      },
+      sources: [commitPage(first)],
       brief: [
         `The checks on ${branch} of ${name} fail.`,
         passed
@@ -140,7 +161,8 @@ function brokenBranch({ name, branch, commits }: RepositoryState): Finding | und
 /** It passes now, but breaks so often that somebody should look out for it. */
 function shakyBranch({ name, branch, commits }: RepositoryState): Finding {
   const finished = commits.filter(({ checks }) => checks !== undefined);
-  const broke = finished.filter(({ checks }) => checks === 'failed').length;
+  const failed = finished.filter(({ checks }) => checks === 'failed');
+  const broke = failed.length;
   return {
     key: 'found:shaky-branch',
     kind: 'watch',
@@ -152,6 +174,15 @@ function shakyBranch({ name, branch, commits }: RepositoryState): Finding {
     describe: () => ({
       title: `Keep an eye on ${branch} for me`,
       why: `Its checks failed on ${String(broke)} of its last ${String(finished.length)} commits`,
+      outline: {
+        summary: `I’ll watch ${branch} and tell you within the hour when it breaks, with the cause and a fix to say yes to. You can stop me any time.`,
+        steps: [
+          `Look at ${branch} again and again`,
+          'Find the cause when a commit fails',
+          'Tell you and offer the fix',
+        ],
+      },
+      sources: failed.map(commitPage),
       brief: [
         `The checks on ${branch} of ${name} pass now, but they failed on ${String(broke)} of its last ${String(finished.length)} commits.`,
         `Goal: the user hears of the next break within the hour, with its cause, without having to look.`,
@@ -169,9 +200,21 @@ function troubleOf(pr: OpenPullRequest): 'checks' | 'conflicts' | 'review' | und
 }
 
 const TROUBLES = {
-  checks: { order: 'Fix the failing checks on', state: 'checks failed' },
-  conflicts: { order: 'Resolve the conflicts in', state: 'has conflicts' },
-  review: { order: 'Answer the review on', state: 'has review comments' },
+  checks: {
+    order: 'Fix the failing checks on',
+    state: 'checks failed',
+    step: 'Fix what the checks found',
+  },
+  conflicts: {
+    order: 'Resolve the conflicts in',
+    state: 'has conflicts',
+    step: 'Resolve the conflicts',
+  },
+  review: {
+    order: 'Answer the review on',
+    state: 'has review comments',
+    step: 'Answer the review comments',
+  },
 };
 
 function stuck(
@@ -197,6 +240,16 @@ function stuck(
             ? `${order} ${quoted(pr.title)}`
             : `Unblock ${String(troubles.length)} pull requests`,
         why: few(troubles.map(({ pr: { number }, state }) => `#${String(number)} ${state}`)),
+        outline: {
+          summary:
+            'I’ll clear what is in the way and tell you once it can be merged. The merge stays with you.',
+          steps: [
+            'See what is needed now',
+            ...new Set(troubles.map(({ step }) => step)),
+            'Tell you what is ready to merge',
+          ],
+        },
+        sources: pagesOf(prs),
         brief: [
           `These pull requests of the user cannot be merged as they are:\n${lines(troubles.map(({ pr: one, state }) => `${byName(one)}: ${state}`))}`,
           'Goal: each one passes its checks, has no conflicts and has an answer to every review comment.',
@@ -221,6 +274,17 @@ function ready(items: NamedPullRequest[], mine: readonly NamedPullRequest[]): Fi
           ? `Get ${quoted(prs[0].title)} merged`
           : `Go through ${String(prs.length)} pull requests that are ready`,
       why: `${few(prs.map(({ number }) => `#${String(number)}`))} passed all checks`,
+      outline: {
+        summary:
+          'I’ll read what changed and tell you what it does, what it could break and whether I’d merge it. Nothing goes in before you say so.',
+        steps: [
+          'Read what changed',
+          'Tell you what it could break',
+          'Merge on your yes',
+          'Watch the checks after',
+        ],
+      },
+      sources: pagesOf(prs),
       brief: [
         `These pull requests of the user pass their checks, have no conflicts and no open comments:\n${lines(prs.map(byName))}`,
         'Goal: the user has decided on each, and those they want are merged.',
@@ -247,6 +311,17 @@ function toReview(items: NamedPullRequest[]): Finding | undefined {
         prs.length === 1
           ? prs[0].title
           : `By ${few([...new Set(prs.map(({ author }) => author))])}`,
+      outline: {
+        summary:
+          'I’ll read the change with the code around it and tell you what it does, what is wrong and whether I’d approve it. Nothing goes on GitHub until you say so.',
+        steps: [
+          'Read the change and the code around it',
+          'Run it where that settles a doubt',
+          'Tell you what I’d say, line by line',
+          'Post it on your yes',
+        ],
+      },
+      sources: pagesOf(prs),
       brief: [
         `The user was asked to review these pull requests:\n${lines(prs.map((pr) => `${byName(pr)}, by ${pr.author}`))}`,
         'Goal: the user can answer each in a minute.',
@@ -270,6 +345,16 @@ function old(items: NamedPullRequest[]): Finding | undefined {
           ? `Finish or close ${quoted(prs[0].title)}`
           : `Sort out ${String(prs.length)} old pull requests`,
       why: `Untouched for a month: ${few(prs.map(({ number }) => `#${String(number)}`))}`,
+      outline: {
+        summary:
+          'I’ll find out whether this work is still wanted and tell you what I’d do with it: finish, rebase or close. Nothing changes before you choose.',
+        steps: [
+          'See what already landed or was replaced',
+          'Tell you what I’d do with it',
+          'Do what you choose',
+        ],
+      },
+      sources: pagesOf(prs),
       brief: [
         `Nobody has touched these pull requests of the user for a month:\n${lines(prs.map(byName))}`,
         'Goal: each one is either on its way or closed.',
@@ -282,6 +367,8 @@ function old(items: NamedPullRequest[]): Finding | undefined {
 const SERIOUS = new Set(['critical', 'high']);
 
 function alerts({ name, alerts: open = [] }: RepositoryState): Finding | undefined {
+  const pageOf = (alert: { number: number }) =>
+    `https://github.com/${name}/security/dependabot/${String(alert.number)}`;
   const serious = open
     .filter(({ severity }) => SERIOUS.has(severity))
     .map((alert) => ({ ...alert, id: `alert:${String(alert.number)}` }));
@@ -298,8 +385,22 @@ function alerts({ name, alerts: open = [] }: RepositoryState): Finding | undefin
           ? `Fix the security alert for ${left[0].package}`
           : `Fix ${String(left.length)} security alerts`,
       why: `Serious ones in ${few([...new Set(left.map((alert) => alert.package))])}`,
+      outline: {
+        summary:
+          'I’ll take the smallest update that closes what is open, in a pull request, and run the tests. If something can’t be updated, I’ll tell you what to do instead.',
+        steps: [
+          'See whether the code reaches the weak part',
+          'Take the smallest update that closes it',
+          'Run the tests',
+          'Open a pull request',
+        ],
+      },
+      sources: left.map((alert) => ({
+        label: `${alert.package}, ${alert.severity}`,
+        url: pageOf(alert),
+      })),
       brief: [
-        `GitHub has open security alerts for ${name}:\n${lines(left.map((alert) => `${alert.package}, ${alert.severity}, https://github.com/${name}/security/dependabot/${String(alert.number)}`))}`,
+        `GitHub has open security alerts for ${name}:\n${lines(left.map((alert) => `${alert.package}, ${alert.severity}, ${pageOf(alert)}`))}`,
         'Goal: none of them is open, and the app still works.',
         'Read each alert and whether the code reaches the weak part. Take the smallest update that closes it, in one pull request when they go together, and run the tests. Say of any that cannot be updated why, and what to do instead. Write nothing about an alert where others can read it.',
       ].join('\n\n'),

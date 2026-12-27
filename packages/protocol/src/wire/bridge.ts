@@ -883,6 +883,14 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         title: z.string(),
         why: z.string(),
         isUrgent: z.boolean(),
+        outline: z.object({ summary: z.string(), steps: z.array(z.string()) }).optional(),
+        sources: z.array(
+          z.union([
+            z.object({ label: z.string(), url: z.string() }),
+            z.object({ label: z.string(), chat: z.string() }),
+          ]),
+        ),
+        notedAt: z.number().optional(),
       }),
     ),
   }),

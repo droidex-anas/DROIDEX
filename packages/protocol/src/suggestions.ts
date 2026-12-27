@@ -88,6 +88,16 @@ export const BOT_TASK_KINDS = [
 
 export type BotTaskKind = (typeof BOT_TASK_KINDS)[number];
 
+/** What Bot would do about a task, for the user to read before they start it. */
+export interface BotTaskOutline {
+  /** In its own voice, a sentence or two. */
+  summary: string;
+  steps: string[];
+}
+
+/** What a task is about, to open: a page on the web, or a chat here. */
+export type BotTaskSource = { label: string; url: string } | { label: string; chat: string };
+
 /** Something Bot could take on, found on GitHub, on this Mac or by Bot. Not what a chat left open. */
 export interface BotSuggestedTask {
   workspace: string;
@@ -100,6 +110,11 @@ export interface BotSuggestedTask {
   why: string;
   /** Something is broken or held up now. */
   isUrgent: boolean;
+  /** Absent from what Bot wrote down before it was asked for one. */
+  outline?: BotTaskOutline;
+  sources: BotTaskSource[];
+  /** When Bot wrote it down. Absent for what DROIDEX found, which it checks again every few minutes. */
+  notedAt?: number;
 }
 
 /** A task the user does not want suggested again. */

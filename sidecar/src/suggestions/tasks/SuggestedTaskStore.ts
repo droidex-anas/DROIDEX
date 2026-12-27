@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { HiddenTask } from '@droidex/protocol';
+import type { BotTaskOutline, HiddenTask } from '@droidex/protocol';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
 import { sameTask, wordsOf } from './taskWords.js';
@@ -65,6 +65,9 @@ const MIGRATIONS = [
     PRIMARY KEY (workspace, key, item)
   );
   `,
+  `
+  ALTER TABLE written_tasks ADD COLUMN outline TEXT;
+  `,
 ];
 
 type Brief = Pick<WrittenTask, 'title' | 'prompt'>;
@@ -122,22 +125,36 @@ export class SuggestedTaskStore {
   writtenTasks(workspace: string): WrittenTask[] {
     return this.db
       .prepare(
-        `SELECT key, title, prompt, chat, ts, said, said_at AS saidAt
+        `SELECT key, title, prompt, outline, chat, ts, said, said_at AS saidAt
          FROM written_tasks WHERE workspace = ? ORDER BY ts DESC`,
       )
-      .all(workspace) as unknown as WrittenTask[];
+      .all(workspace)
+      .map((row) => ({
+        ...(row as unknown as WrittenTask),
+        outline: row.outline ? (JSON.parse(String(row.outline)) as BotTaskOutline) : null,
+      }));
   }
 
   /** In place of a brief of the same name. */
   write(workspace: string, task: Omit<WrittenTask, 'key'>): void {
-    const { title, prompt, chat, ts, said, saidAt } = task;
+    const { title, prompt, outline, chat, ts, said, saidAt } = task;
     this.withdraw(workspace, title);
     this.db
       .prepare(
-        `INSERT INTO written_tasks (workspace, key, title, prompt, chat, ts, said, said_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO written_tasks (workspace, key, title, prompt, outline, chat, ts, said, said_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(workspace, briefKey(title), title, prompt, chat, ts, said, saidAt);
+      .run(
+        workspace,
+        briefKey(title),
+        title,
+        prompt,
+        outline && JSON.stringify(outline),
+        chat,
+        ts,
+        said,
+        saidAt,
+      );
   }
 
   /** These ideas were on show when the user started something else. After `mostDays` such days they go. */

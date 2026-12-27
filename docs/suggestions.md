@@ -124,9 +124,11 @@ What a chat left open belongs to its repository and shows on its new chat screen
 - Hiding a task hides what it was about, such as those pull requests. Another one with the same trouble shows again, and so does the same one once it was put right and broke anew.
 - There is no switch beside the one for suggested tasks, and a skipped repository is not looked at.
 
-Bot leaves tasks too, for work it saw but was not asked to do. Its `task_suggest` and `task_withdraw` name the folder, and the brief shows in Bot's panel only. None of the agents that work for Bot has these tools: they report to Bot, which decides.
+Each task comes ready to start. Beside its title and reason it has an outline, which is a sentence or two of what Bot would do and two to five steps, and links to the pull requests, commits, alerts or chats it is about. The words are written in `findings.ts` and `findingsOnMac.ts` with the brief, for what was found just then: a pull request with conflicts gets a step for them. Bot reads the outline with the brief, so that it does what the user agreed to.
 
-Pressing a task gives it to Bot. `bot.home.send` names the task beside the user's words, and Bot reads the brief with that message, marked as coming from DROIDEX. The brief says what is known, what the goal is and what needs the user's yes first, such as merging or closing. It quotes titles from GitHub as other people's words. The conversation shows only what the user wrote. The task is hidden then, and comes back if the user takes the message back before Bot has read it. Settings can restore it too. Bot keeps the brief with the message until a job came of it, so moving to another session loses nothing.
+Bot leaves tasks too, for work it saw but was not asked to do. Its `task_suggest` and `task_withdraw` name the folder, its `task_suggest` asks for the outline as `summary` and `steps`, and the task shows in Bot's panel only. None of the agents that work for Bot has these tools: they report to Bot, which decides.
+
+Starting a task gives it to Bot. `bot.home.send` names the task beside the user's words, and Bot reads the brief with that message, marked as coming from DROIDEX. The brief says what is known, what the goal is and what needs the user's yes first, such as merging or closing. It quotes titles from GitHub as other people's words. The conversation shows only what the user wrote. The task is hidden then, and comes back if the user takes the message back before Bot has read it. Settings can restore it too. Bot keeps the brief with the message until a job came of it, so moving to another session loses nothing.
 
 ## Suggested tasks
 
