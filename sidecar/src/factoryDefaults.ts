@@ -23,8 +23,9 @@ export function startupFactoryDefaults(
 
 export function validateFactoryDefaults(
   defaults: FactoryDefaultSettings,
-  models: ModelInfo[],
+  catalog: ModelInfo[],
 ): FactoryDefaultSettings {
+  const models = catalog.filter((model) => !model.unavailableReason);
   const firstModel = models.at(0);
   if (!firstModel) return runtimeFactoryDefaultsWithoutCatalog(defaults);
   const cliDefault =
@@ -41,7 +42,7 @@ export function validateFactoryDefaults(
     compactionTokenLimit: normalizeCompactionTokenLimit(defaults.compactionTokenLimit),
     compactionTokenLimitPerModel: validCompactionTokenLimitPerModel(
       defaults.compactionTokenLimitPerModel,
-      models,
+      catalog,
     ),
     specModelId:
       validModelId(defaults.specModelId, models) ??

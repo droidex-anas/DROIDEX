@@ -19,11 +19,13 @@ export function SideChatHome({ source }: { source: SessionSummary }) {
     (current) => ({
       harness: sideChatPanel(current.sideChats, sourceAppSessionId).harness,
       harnessModels: current.harnessModels,
+      models: current.models,
+      providerStatuses: current.providerStatuses,
       running: runningSideChatCount(current, sourceAppSessionId),
     }),
     shallowEqual,
   );
-  const settings = sideChatSettings(source, state.harness, state.harnessModels);
+  const settings = sideChatSettings(source, state.harness, state);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

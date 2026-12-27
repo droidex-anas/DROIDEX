@@ -9,6 +9,7 @@ import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
 import { Dropdown, PreviewCard, SettingRow } from './settingsKit';
+import { cn } from './ui/cn';
 import { Select, type SelectOption } from './ui/Select';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
 import { Button } from './ui/Button';
@@ -100,13 +101,16 @@ const CompactionModelOption = memo(function CompactionModelOption({
   model?: ModelInfo;
   onSelect: (id: string) => void;
 }) {
+  const unavailableReason = model?.unavailableReason;
   return (
     <button
       type="button"
+      aria-disabled={unavailableReason !== undefined}
+      title={unavailableReason}
       onClick={() => {
-        onSelect(id);
+        if (!unavailableReason) onSelect(id);
       }}
-      className={`${ITEM_ROW} ${ITEM_HIGHLIGHT.pointer}`}
+      className={cn(ITEM_ROW, !unavailableReason && ITEM_HIGHLIGHT.pointer)}
     >
       {model && <ModelIcon provider={providerOf(model, id)} size={16} />}
       <div className="min-w-0 flex-1">

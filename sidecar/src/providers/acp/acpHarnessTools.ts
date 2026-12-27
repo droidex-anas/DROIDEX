@@ -65,11 +65,16 @@ export function harnessCall(
   const input = saysNothing(tool.rawInput) ? (before?.input ?? tool.rawInput) : tool.rawInput;
   const title = tool.title ?? before?.title;
   const content = tool.content ?? before?.content;
-  const target =
-    mcpDispatcher && name === mcpDispatcher.name
-      ? // Its input can come before the name that says how to read it.
-        dispatchTarget(before?.target ? tool.rawInput : input, before?.target, mcpDispatcher)
-      : undefined;
+  // A call that reads like the dispatcher's is one until the harness names its tool.
+  const isDispatched =
+    mcpDispatcher &&
+    (name
+      ? name === mcpDispatcher.name
+      : before?.target !== undefined || isNamed(toolParts(input, mcpDispatcher)));
+  const target = isDispatched
+    ? // Its input can come before the name that says how to read it.
+      dispatchTarget(before?.target ? tool.rawInput : input, before?.target, mcpDispatcher)
+    : undefined;
   const calledName = typeof target === 'object' ? target.name : name;
   const saidKind = tool.kind ?? before?.kind;
   // The model can write a title, so it only counts when the harness gives no name.
@@ -98,6 +103,13 @@ export function harnessCall(
 const saysNothing = (input: unknown) =>
   input == null || (typeof input === 'object' && Object.keys(input).length === 0);
 
+/** What a dispatcher's input says of the tool it calls: its server, where that is apart, and its name. */
+const toolParts = (input: unknown, { server, tool }: McpDispatcher): unknown[] =>
+  [server, tool].filter((key) => key !== null).map((key) => objectValue(input)?.[key]);
+
+const isNamed = (parts: unknown[]): boolean =>
+  parts.every((part) => typeof part === 'string' && part);
+
 function dispatchTarget(
   input: unknown,
   before: HarnessCall['target'],
@@ -106,13 +118,12 @@ function dispatchTarget(
   if (before === 'contradicted') return before;
   if (saysNothing(input)) return before ?? 'unsaid';
   const call = objectValue(input);
-  const parts = [dispatcher.server, dispatcher.tool]
-    .filter((key) => key !== null)
-    .map((key) => call?.[key]);
-  const isNamed = parts.every((part) => typeof part === 'string' && part);
+  const parts = toolParts(input, dispatcher);
   const id = JSON.stringify(parts);
   if (typeof before !== 'object')
-    return isNamed ? { name: parts.join('__'), id, input: call?.[dispatcher.input] } : 'unsaid';
+    return isNamed(parts)
+      ? { name: parts.join('__'), id, input: call?.[dispatcher.input] }
+      : 'unsaid';
   // Once it has named the tool, it can send that tool's own arguments alone.
   if (parts.every((part) => part === undefined)) return { ...before, input };
   if (id !== before.id) return 'contradicted';

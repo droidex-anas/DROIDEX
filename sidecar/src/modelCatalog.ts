@@ -88,6 +88,8 @@ export function assertAutomationSelectionSupported(
 ): void {
   if (!modelId.trim()) throw new Error('Choose a model for this automation.');
   const model = models.find((candidate) => candidate.id === modelId);
+  if (model?.unavailableReason)
+    throw new Error(`${model.displayName} cannot run: ${model.unavailableReason}.`);
   const supported = model?.supportedReasoningEfforts;
   if (model && supported?.length && !supported.includes(reasoningEffort)) {
     throw new Error(

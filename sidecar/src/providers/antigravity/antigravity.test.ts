@@ -128,6 +128,7 @@ test('an MCP call is asked about for what it is, however the messages about it s
           title: 'Call',
           rawInput: { ServerName: alias, ToolName: 'session_start', Arguments: { title: 'a' } },
         },
+        { asks: true, kind: 'execute' },
         { name: 'call_mcp_tool' },
         { asks: true },
       ],
@@ -179,20 +180,23 @@ test('an MCP call is asked about for what it is, however the messages about it s
 });
 
 test('"always" for one MCP tool does not cover another given the same', async (t) => {
-  const signatures = [];
-  for (const ToolName of ['preview', 'publish']) {
-    const says: FakeHarness['says'] = () => [
-      { name: 'call_mcp_tool', title: 'Call', rawInput: { ServerName: 'a', ToolName } },
-      { asks: true, rawInput: { id: 1 } },
-    ];
-    const { provider, input, asked } = await antigravity(t, { ...real, says });
-    const session = await provider.create(input);
-    t.after(() => session.close());
-    await collect(session.stream('say'));
-    signatures.push(asked[0]?.signature);
-  }
-  assert.ok(signatures[0] && signatures[1]);
-  assert.notEqual(signatures[0], signatures[1]);
+  const says: FakeHarness['says'] = () =>
+    ['preview', 'publish'].flatMap((ToolName) => [
+      {
+        toolCallId: ToolName,
+        name: 'call_mcp_tool',
+        title: 'Call',
+        rawInput: { ServerName: 'a', ToolName },
+      },
+      { toolCallId: ToolName, asks: true as const, rawInput: { id: 1 } },
+    ]);
+  const { provider, input, asked } = await antigravity(t, { ...real, says });
+  const session = await provider.create(input);
+  t.after(() => session.close());
+  await collect(session.stream('say'));
+  const [preview, publish] = asked.map(({ signature }) => signature);
+  assert.ok(preview && publish);
+  assert.notEqual(preview, publish);
 });
 
 test('approving a command runs it, though its option reads like one that allows all', async (t) => {

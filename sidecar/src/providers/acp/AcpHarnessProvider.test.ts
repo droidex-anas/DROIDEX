@@ -273,7 +273,7 @@ test('stopping cancels the turn and the session takes the next one', async (t) =
 test('an effort fixed at launch needs a new process, which loads the same chat', async (t) => {
   const { open, provider, input, sent } = await setup(t);
   const first = await open({ reasoningEffort: 'low' });
-  assert.equal(first.effortNeedsRestart(null), true);
+  assert.equal(first.effortNeedsRestart('high'), true);
   const { providerSessionId } = first;
   await first.close();
   const second = await provider.resume(providerSessionId, input({ reasoningEffort: 'high' }));
@@ -293,7 +293,7 @@ test('an effort the harness offers as an option changes in the running session',
   const session = await open();
   assert.equal(session.effortNeedsRestart(null), false);
   assert.equal(session.effortNeedsRestart('high'), false);
-  assert.equal(session.effortNeedsRestart('max'), true, 'the option does not have it');
+  assert.equal(session.effortNeedsRestart('max'), false, 'a launch would not take it either');
   await session.setModel({ modelId: 'large', reasoningEffort: 'high' });
   const changes = (await sent('session/set_config_option')).map((params) => [
     params?.configId,

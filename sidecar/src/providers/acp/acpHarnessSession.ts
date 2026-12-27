@@ -123,11 +123,12 @@ export class AcpHarnessSession extends AcpSession {
     return this.currentAutonomy;
   }
 
-  /** The effort is fixed at launch when the harness offers no option to change it. */
+  /** The effort is fixed at launch when the harness offers no option for it. */
   effortNeedsRestart(effort: ReasoningEffort | null): boolean {
-    if (this.harness.runtime.launchEffort === null) return false;
+    const { launchEffort } = this.harness.runtime;
     const option = this.optionFor('effort');
-    return !option || (effort !== null && !selectValues(option).includes(effort));
+    if (!launchEffort || effort === null) return launchEffort !== null && !option;
+    return launchEffort.levels.includes(effort) && !selectValues(option).includes(effort);
   }
 
   setAutonomy(autonomy: Autonomy): Promise<void> {

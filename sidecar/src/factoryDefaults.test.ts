@@ -65,6 +65,10 @@ test('Factory defaults keep model ids only once a catalog validates them', () =>
       specReasoningEffort: 'high',
     },
   );
+  const locked = models.map((model) =>
+    model.id === 'model-b' ? { ...model, unavailableReason: 'Organization policy' } : model,
+  );
+  assert.equal(validateFactoryDefaults({ modelId: 'model-b' }, locked).modelId, 'model-a');
   // Saved defaults remain intact while the catalog is unavailable.
   const saved = {
     modelId: 'saved-model',
