@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -119,6 +119,31 @@ test('Grok asks once Claude Code’s settings bypass permissions, in a chat alre
     '{"permissions":{"defaultMode":\n"bypassPermissions"}}',
   );
   assert.deepEqual(await answer(), { decision: 'ask' });
+});
+
+test('Grok asks about every step of a worker, and says which folder it runs in', async (t) => {
+  const { cwd, provider, input, sent } = await grok(t);
+  await (await provider.create({ ...input, projectRole: 'worker' })).close();
+  assert.deepEqual(await sent('argv'), [['agent', '--no-leader', 'stdio']]);
+  assert.match(JSON.stringify(await sent('env')), /DROIDEX_ASK_ALL/);
+
+  const hooks = await readFile(join(cwd, 'data', 'grok-approvals', 'hooks', 'hooks.json'), 'utf8');
+  const { command, args } = JSON.parse(hooks).hooks.PreToolUse[0].hooks[0];
+  const step =
+    '{"cwd":"/work/a \\"b\\" {c","workspaceRoot":"/work","toolInput":{"cwd":"/a","workspaceRoot":"/a"}}\n';
+  const answer = execFileSync(command, args, {
+    input: step,
+    env: { ...process.env, DROIDEX_ASK_ALL: '1' },
+  });
+  const { decision, reason } = JSON.parse(String(answer));
+  assert.equal(decision, 'ask');
+  const { request } = grokApprovals.read({
+    sessionId: 's',
+    options: [],
+    toolCall: { toolCallId: '1', kind: 'execute', rawInput: { command: 'rm a' } },
+    _meta: { hookAsk: { hookName: 'plugin/droidex-approvals/hooks', reason } },
+  });
+  assert.deepEqual(request.toolCall.rawInput, { command: 'rm a', cwd: '/work/a "b" {c' });
 });
 
 test('a step DROIDEX’s hook raised reads as Grok’s own, and the read before a write is no card', async (t) => {

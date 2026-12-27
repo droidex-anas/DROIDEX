@@ -1,7 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { git, repositoryRoot } from '../../gitWorktrees.js';
-import { objectValue } from '../../values.js';
+import { readIfThere, requireInertCheckout, type CheckoutFiles } from '../inertCheckout.js';
 
 // Devin runs the hooks and MCP servers it finds in a checkout, other tools' ones
 // included, and follows its permission rules and those of its skills, all before
@@ -10,8 +8,7 @@ import { objectValue } from '../../values.js';
 // https://docs.devin.ai/cli/reference/configuration/read-config-from
 // https://docs.devin.ai/cli/extensibility/skills/creating-skills
 
-/** The files of a checkout that make Devin act by itself, by any content or by these keys. */
-const ACTS_BY_ITSELF: Readonly<Record<string, readonly string[] | 'any'>> = {
+const ACTS_BY_ITSELF: CheckoutFiles = {
   '.devin/hooks.v1.json': 'any',
   '.devin/mcp_config.json': 'any',
   '.devin/mcp_config.local.json': 'any',
@@ -25,33 +22,6 @@ const ACTS_BY_ITSELF: Readonly<Record<string, readonly string[] | 'any'>> = {
   '.zed/settings.json': ['context_servers'],
   'opencode.json': ['mcp'],
 };
-
-async function readIfThere(cwd: string, file: string): Promise<string | undefined> {
-  try {
-    return await readFile(join(cwd, file), 'utf8');
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined;
-    throw error;
-  }
-}
-
-async function actsByItself(
-  cwd: string,
-  file: string,
-  keys: readonly string[] | 'any',
-): Promise<boolean> {
-  const text = await readIfThere(cwd, file);
-  if (text === undefined) return false;
-  if (keys === 'any') return true;
-  try {
-    const settings = objectValue(JSON.parse(text));
-    return !settings || keys.some((key) => settings[key] !== undefined);
-  } catch {
-    // Devin also reads JSON with comments, which this does not.
-    return true;
-  }
-}
 
 /** A skill that lets its own steps run without asking, or whose YAML could hide that. */
 async function grantsItself(cwd: string, file: string): Promise<boolean> {
@@ -86,19 +56,10 @@ async function skillFiles(cwd: string): Promise<string[]> {
 }
 
 /** Refuses a Bot chat on Devin in a folder that makes Devin act by itself. */
-export async function requireInertCheckout(cwd: string | undefined): Promise<void> {
-  if (!cwd) throw new Error('This Bot chat has no folder to check, so it was not opened on Devin.');
-  const skills = await skillFiles(cwd);
-  const checked = await Promise.all([
-    ...Object.entries(ACTS_BY_ITSELF).map(async ([file, keys]) => ({
-      file,
-      acts: await actsByItself(cwd, file, keys),
-    })),
-    ...skills.map(async (file) => ({ file, acts: await grantsItself(cwd, file) })),
-  ]);
-  const found = checked.flatMap(({ file, acts }) => (acts ? [file] : [])).slice(0, 3);
-  if (found.length > 0)
-    throw new Error(
-      `Devin would run what ${found.join(' and ')} in this folder sets up before DROIDEX can check it, so Bot does not use Devin here. Give this work to another account.`,
-    );
+export function requireInertDevinCheckout(cwd: string | undefined): Promise<void> {
+  return requireInertCheckout(cwd, 'Devin', ACTS_BY_ITSELF, async (folder) => {
+    const files = await skillFiles(folder);
+    const grants = await Promise.all(files.map((file) => grantsItself(folder, file)));
+    return files.filter((_, index) => grants[index]);
+  });
 }

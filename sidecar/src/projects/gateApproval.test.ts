@@ -9,6 +9,7 @@ import {
   approvalMerges,
   blockedDuringAutoFix,
   classifyApproval,
+  gatePrompts,
   singleShellCommand,
 } from './gateApproval.js';
 
@@ -231,6 +232,13 @@ test('Auto-fix blocks OpenCode 2.5.1 patchText deletions outside the worktree', 
   });
   assert.equal(gate(request), 'delete');
   assert.equal(blockedDuringAutoFix(request, '/work'), true);
+});
+
+test('a patch that moves a file names where it goes', () => {
+  const patchText =
+    '*** Begin Patch\n*** Update File: a.ts\n*** Move to: /outside/a.ts\n*** End Patch';
+  const [step] = gatePrompts(approval('edit', { rawInput: { patchText } }));
+  assert.deepEqual(step.filePaths, ['a.ts', '/outside/a.ts']);
 });
 
 test('OpenCode patch deletions check each affected path, not ordinary edits', () => {

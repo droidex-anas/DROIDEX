@@ -13,7 +13,7 @@ import type {
 import { unavailableStatus } from '../providerStatus.js';
 import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from '../acp/acpProvider.js';
 import { resolveHarnessCli } from '../../Environment.js';
-import { requireInertCheckout } from './devinBotContainment.js';
+import { requireInertDevinCheckout } from './devinBotContainment.js';
 import { createDevinClient, DevinSession } from './devinSession.js';
 import { DevinTerminals } from './devinTerminals.js';
 import { authenticateDevin, readDevinLogin } from './devinCredentials.js';
@@ -48,7 +48,7 @@ export class DevinProvider implements ProbedProvider {
   };
 
   async create(input: ProviderOpenInput): Promise<DevinSession> {
-    if (input.botTools) await requireInertCheckout(input.cwd);
+    if (input.botTools) await requireInertDevinCheckout(input.cwd);
     // A chat must remain resumable even if the sidecar stops before its first turn.
     const session = new DevinSession(this.executable(), input, true);
     await session.open();
@@ -56,7 +56,7 @@ export class DevinProvider implements ProbedProvider {
   }
 
   async resume(providerSessionId: string, input: ProviderResumeInput): Promise<DevinSession> {
-    if (input.botTools) await requireInertCheckout(input.cwd);
+    if (input.botTools) await requireInertDevinCheckout(input.cwd);
     const session = new DevinSession(this.executable(), input);
     await session.open(providerSessionId);
     return session;

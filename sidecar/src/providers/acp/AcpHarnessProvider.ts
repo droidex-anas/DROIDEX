@@ -6,6 +6,7 @@ import type {
   SkillInfo,
 } from '@droidex/protocol';
 import { resolveHarnessCli } from '../../Environment.js';
+import { requireInertCheckout } from '../inertCheckout.js';
 import { unavailableStatus } from '../providerStatus.js';
 import type {
   ProbedProvider,
@@ -22,11 +23,15 @@ import {
   harnessError,
   HarnessSignInError,
   HarnessUnsupportedError,
+  isGated,
+  isReadOnlyRole,
   type AcpHarness,
   type HarnessApprovals,
+  type HarnessRole,
 } from './acpHarness.js';
 import { AcpHarnessSession } from './acpHarnessSession.js';
 import { configModelCatalog, effortMetadata } from './acpModels.js';
+import { READ_ONLY_ENV } from './readOnlyCommand.js';
 import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from './acpProvider.js';
 
 /** Runs any harness whose definition has an ACP runtime. */
@@ -44,19 +49,19 @@ export class AcpHarnessProvider implements ProbedProvider {
   }
 
   async create(input: ProviderOpenInput): Promise<AcpHarnessSession> {
-    const session = new AcpHarnessSession(await this.askingHarness(), input);
+    const session = new AcpHarnessSession(await this.askingHarness(input), input);
     await session.open();
     return session;
   }
 
   async resume(providerSessionId: string, input: ProviderResumeInput): Promise<AcpHarnessSession> {
-    const session = new AcpHarnessSession(await this.askingHarness(), input);
+    const session = new AcpHarnessSession(await this.askingHarness(input), input);
     await session.open(providerSessionId);
     return session;
   }
 
   async fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
-    const harness = await this.askingHarness();
+    const harness = await this.askingHarness({ cwd: source.cwd });
     const { sessionMeta } = harness.runtime;
     return acpFork({
       provider: this.kind,
@@ -162,11 +167,31 @@ export class AcpHarnessProvider implements ProbedProvider {
     };
   }
 
-  private async askingHarness(): Promise<AcpHarness> {
+  private async askingHarness({
+    cwd,
+    ...role
+  }: HarnessRole & { cwd?: string | undefined }): Promise<AcpHarness> {
     const harness = this.harness();
-    if (!this.approvals) return harness;
-    const sessionMeta = { ...this.runtime.sessionMeta, ...(await this.approvals.sessionMeta()) };
-    return { ...harness, runtime: { ...this.runtime, sessionMeta } };
+    const { approvals, definition, runtime } = this;
+    if (!approvals) {
+      if (isGated(role)) throw new Error(`${definition.name} cannot run Bot or Project work.`);
+      return harness;
+    }
+    if (role.botTools && approvals.actsByItself)
+      await requireInertCheckout(cwd, definition.name, approvals.actsByItself);
+    const { launchArgs, env, sessionMeta, minimumVersion } = await approvals.start(role);
+    return {
+      ...harness,
+      env: isReadOnlyRole(role) ? { ...env, ...READ_ONLY_ENV } : env,
+      definition: launchArgs
+        ? { ...definition, cli: { ...definition.cli, launchArgs } }
+        : definition,
+      runtime: {
+        ...runtime,
+        minimumVersion: minimumVersion ?? runtime.minimumVersion,
+        sessionMeta: sessionMeta ? { ...runtime.sessionMeta, ...sessionMeta } : runtime.sessionMeta,
+      },
+    };
   }
 
   private harness(executable = resolveHarnessCli(this.definition.cli)): AcpHarness {

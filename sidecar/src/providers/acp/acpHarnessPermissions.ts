@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
@@ -5,9 +6,11 @@ import type {
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { permissionTarget } from '../../automations/permissionPolicy.js';
 import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
+import { isPathInside } from '../../usage/isPathInside.js';
 import { objectValue, trimmedString } from '../../values.js';
 import type { ProviderInteractions } from '../interactions.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
+import { isGated, isReadOnlyRole, type HarnessApprovals, type HarnessRole } from './acpHarness.js';
 import { callInput, harnessToolName, isSettled, type HarnessCall } from './acpHarnessTools.js';
 import {
   ACP_CANCELLED_PERMISSION,
@@ -18,6 +21,7 @@ import {
   resolveAcpPermissionApproval,
   selectAcpPermissionOption,
 } from './acpPermissions.js';
+import { isReadOnlyCommand } from './readOnlyCommand.js';
 
 interface HarnessPermissionContext {
   provider: AcpProviderKind;
@@ -28,6 +32,34 @@ interface HarnessPermissionContext {
   call: HarnessCall;
   interactions: ProviderInteractions;
   signal: AbortSignal;
+}
+
+/** A lead works through its tools alone, and on some harnesses has to read how to call them. */
+function readsToolGuide(call: HarnessCall, guides: string | undefined): boolean {
+  const file = trimmedString(objectValue(callInput(call))?.file_path);
+  return !!guides && !!file && call.kind === 'read' && isPathInside(guides, resolve(file));
+}
+
+/**
+ * What a chat's role settles about a step by itself. Nothing, for DROIDEX's own tools and
+ * for a step that the gates or the user decide.
+ */
+export function roleDecision(
+  role: HarnessRole,
+  call: HarnessCall,
+  approvals: Pick<HarnessApprovals, 'innerTools' | 'toolGuides'> | undefined,
+): 'run' | 'refuse' | undefined {
+  const { projectRole, botTools } = role;
+  const { kind, name, owned } = call;
+  if (owned || !isGated(role)) return undefined;
+  if (projectRole === 'lead') return readsToolGuide(call, approvals?.toolGuides) ? 'run' : 'refuse';
+  if (name && approvals?.innerTools.has(name)) return 'run';
+  if (projectRole === 'worker') return undefined;
+  if (kind === 'read' || kind === 'search' || (botTools && kind === 'fetch')) return 'run';
+  if (!isReadOnlyRole(role)) return undefined;
+  // Some harnesses list and search files only through the shell.
+  const command = kind === 'execute' ? objectValue(callInput(call))?.command : undefined;
+  return typeof command === 'string' && isReadOnlyCommand(command) ? 'run' : 'refuse';
 }
 
 export async function harnessPermission(
@@ -41,10 +73,13 @@ export async function harnessPermission(
     return rejectAcpPermission(request.options);
   const input = callInput(call) ?? call.change;
   const { title, content, locations, owned } = call;
+  const settled = isSettled(call);
   const toolCall = {
     ...request.toolCall,
     kind: call.kind,
-    title,
+    // The gates go by these, so a call that does not say what it runs gets neither.
+    name: settled ? harnessToolName(call) : undefined,
+    title: settled ? title : undefined,
     content,
     locations,
     rawInput: input,
@@ -61,7 +96,7 @@ export async function harnessPermission(
   // DROIDEX's own tools stay with the app's policy, which still asks about some.
   const allowed =
     !owned &&
-    isSettled(call) &&
+    settled &&
     acpAutonomyAllows(kind, autonomy) &&
     (autonomy === 'high' || autonomy === 'bypass' || !call.deletes);
   const called = typeof call.target === 'object' ? call.target : undefined;
@@ -79,7 +114,7 @@ export async function harnessPermission(
     title: display?.title ?? owned?.toolName ?? called?.name ?? title ?? call.name ?? 'Tool',
     detail: plan ?? display?.detail ?? JSON.stringify(input ?? call.input ?? title ?? ''),
     ...(plan ? { plan } : {}),
-    signature: isSettled(call)
+    signature: settled
       ? acpPermissionSignature(
           provider,
           signedName,

@@ -214,18 +214,18 @@ async function tempHistory(t: TestContext): Promise<string> {
 }
 
 test('every signed-in harness may take any work, code included', () => {
-  const limits = BOT_HARNESSES.map((harness) => limitRow({ harness, observedAt: FRESH_AT }));
   const ready = { readiness: 'ready' as const, defaultModelId: CODEX_SOL.id, models: [CODEX_SOL] };
-  for (const kind of ['implement', 'review'] as const) {
-    const result = route({
-      commitmentId: 'c_1',
-      kind,
-      delegation: delegation({ unmetered: true }),
-      availability: availability({ opencode: ready, devin: ready }),
-      limits,
-    });
-    assert.deepEqual(candidateProviders(result).sort(), [...BOT_HARNESSES].sort(), kind);
-  }
+  for (const kind of ['implement', 'review'] as const)
+    for (const harness of BOT_HARNESSES) {
+      const result = route({
+        commitmentId: 'c_1',
+        kind,
+        delegation: delegation({ unmetered: true }),
+        availability: { [harness]: ready },
+        limits: [limitRow({ harness, observedAt: FRESH_AT })],
+      });
+      assert.deepEqual(candidateProviders(result), [harness], kind);
+    }
 });
 
 test('effortForDepth maps standard, deep (below max), and light across advertised efforts', () => {
