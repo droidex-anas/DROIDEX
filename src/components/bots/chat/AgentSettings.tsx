@@ -23,7 +23,7 @@ const ALLOWS: Record<Child['autonomy'], string> = {
   low: 'Edits its own folder. Asks before anything else.',
   medium: 'Edits its own folder and runs any command. Asks before risky ones.',
   high: 'Edits outside its folder too. Asks before risky steps.',
-  bypass: 'Skips harness permission prompts. Still asks before risky steps.',
+  bypass: 'Runs without asking, except before risky steps.',
 };
 
 const TAKES_CHANGES = new Set<Child['state']>(['running', 'waiting', 'idle']);
