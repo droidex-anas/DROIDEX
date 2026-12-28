@@ -52,6 +52,7 @@ import {
 import type { PastedText } from '../lib/pastedText';
 import { promptContents } from '../lib/promptContents';
 import type { QueuedPrompt } from '../lib/promptQueue';
+import { leaveSimulatorOut, useSimulatorShared } from '../lib/simulator';
 import { removeDesignMark, returnDesignMarks, useDesignMarks } from './browser/designMarks';
 import {
   claimPendingLibraryArtifacts,
@@ -171,6 +172,7 @@ const SchedulePromptPopover = lazy(() => import('../features/automations/Schedul
 const QueuedPrompts = lazy(async () => ({
   default: (await import('./composer/QueuedPrompts')).QueuedPrompts,
 }));
+const SimulatorPictureChip = lazy(() => import('./composer/SimulatorPictureChip'));
 const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPrompts'));
 // Usage shows only after /usage, a limit or a pace warning, so its slot is not
 // part of the composer's first frame.
@@ -672,6 +674,7 @@ export default function PromptInput({
   const [submitSettled, setSubmitSettled] = useState(0);
 
   const activeSession = state.activeSession;
+  const sharesSimulator = useSimulatorShared(activeSession?.appSessionId);
   // A Project hands its chats tools of its own.
   const appTools = activeSession?.projectTools ? NO_APP_TOOLS : APP_TOOLS;
   const isLive = useSessionLive(appSessionId);
@@ -1493,6 +1496,7 @@ export default function PromptInput({
       ...new Map([...current, ...added].map((row) => [catalogRowKey(row), row])).values(),
     ]);
     if (p.design) returnDesignMarks(activeSession.appSessionId, p.design.references);
+    if (p.withoutSimulator) leaveSimulatorOut(activeSession.appSessionId);
     references.restore(p);
     requestAnimationFrame(() => editorRef.current?.focus());
   };
@@ -2221,6 +2225,11 @@ export default function PromptInput({
             questions={!voiceCoversComposer}
             questionSurface="composer"
           />
+          {!questionCoversField && activeSession && sharesSimulator && (
+            <Suspense fallback={null}>
+              <SimulatorPictureChip appSessionId={activeSession.appSessionId} />
+            </Suspense>
+          )}
           {!questionCoversField && hasTiles && (
             <ComposerAttachments
               draftKey={draftKey}

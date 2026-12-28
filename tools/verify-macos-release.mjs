@@ -393,6 +393,22 @@ function isBuiltFor(architecture, path) {
   return statSync(path).isFile() && run('/usr/bin/file', ['-b', path]).includes(architecture);
 }
 
+function verifySimulatorTracer(resourcesPath) {
+  const folder = join(resourcesPath, 'app.asar.unpacked/electron/dist/simulator-trace');
+  const tracer = join(folder, 'simulator-trace');
+  const listener = join(folder, 'listener.dylib');
+  assert(isBuiltFor('arm64', tracer), 'the simulator tracer has the wrong architecture');
+  for (const architecture of ['arm64', 'x86_64'])
+    assert(
+      run('/usr/bin/xcrun', ['vtool', '-arch', architecture, '-show-build', listener]).includes(
+        'IOSSIMULATOR',
+      ),
+      `the simulator listener is not built for ${architecture} simulators`,
+    );
+  for (const path of [tracer, listener])
+    run('/usr/bin/codesign', ['--verify', '--strict', path]);
+}
+
 async function smokePackagedRuntime(architecture) {
   const { appPath, name } = architecture;
   const executablePath = join(appPath, 'Contents', 'MacOS', 'DROIDEX');
@@ -603,10 +619,17 @@ for (const architecture of architectures) {
     isBuiltFor(executableArch, join(resourcesPath, 'agent-desktop', 'agent-desktop')),
     `${name} computer use binary has the wrong architecture`,
   );
+  for (const file of ['native/serve-sim-native.node', 'simduo/serve-sim-duo-hid'])
+    assert(
+      isBuiltFor(executableArch, join(resourcesPath, 'simulator-engine', file)),
+      `${name} simulator engine has the wrong architecture: ${file}`,
+    );
   verifyCanvasRuntime(join(resourcesPath, 'sidecar', 'canvas-runtime'), name);
   assert(statSync(sparkleFrameworkPath).isDirectory(), `${name} Sparkle framework is missing`);
   assert(statSync(sparkleAddonPath).isFile(), `${name} Sparkle native bridge is missing`);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', sparkleFrameworkPath]);
+  // Simulators need Apple silicon.
+  if (name === 'arm64') verifySimulatorTracer(resourcesPath);
 
   const asarEntries = listPackage(asarPath);
   assertNoPrivateBuildFiles(asarEntries, `${name} app.asar`);

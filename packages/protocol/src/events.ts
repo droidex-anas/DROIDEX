@@ -351,6 +351,8 @@ export type ServerEvent =
   | { type: 'chats.organization'; chats: ChatOrganizationMap; imported: boolean }
   | ComputerUseAppsEvent
   | ComputerUseInstalledEvent
+  /** The project folders whose apps agents may build and use in the simulator, on each change too. */
+  | { type: 'simulator.folders'; folders: string[] }
   | SuggestionsEvent
   | ComputerUsePictureEvent
   /** Every Needs You item, sent on each change and to a window that connects. */

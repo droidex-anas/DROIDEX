@@ -8,6 +8,7 @@ import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
 import { COMPUTER_USE_MCP_SERVER_NAME } from './computerUse/computerUsePolicy.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
 import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
+import { SIMULATOR_MCP_SERVER_NAME } from './simulator/simulatorPolicy.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 
 /** All a model reads about a server whose tools it has not loaded yet. */
@@ -35,6 +36,10 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   [
     COMPUTER_USE_MCP_SERVER_NAME,
     "DROIDEX computer use: read, click and type in the user's Mac apps in the background. Use it, not osascript or a computer use tool of your own, unless the user asks for that one.",
+  ],
+  [
+    SIMULATOR_MCP_SERVER_NAME,
+    "DROIDEX simulator: build the user's iOS app, run it, read and use its screen, and point things out on it. Use it, not xcodebuild, simctl or a simulator tool of your own, unless the user asks for that one.",
   ],
   [
     LIBRARY_MCP_SERVER_NAME,

@@ -115,6 +115,7 @@ module.exports = {
     'NOTICE',
     'dist/**',
     'electron/**',
+    '!electron/dist/simulator-engine/**',
     '!**/*.test.*',
     '!**/*.map',
   ],
@@ -122,6 +123,7 @@ module.exports = {
     'node_modules/node-pty/**',
     'node_modules/@droidex/sparkle-updater/**',
     'node_modules/@napi-rs/canvas-*/**',
+    'electron/dist/simulator-trace/**',
   ],
   extraFiles: [
     {
@@ -155,6 +157,7 @@ module.exports = {
       from: 'node_modules/agent-desktop/bin/agent-desktop-darwin-${arch}',
       to: 'agent-desktop/agent-desktop',
     },
+    { from: 'electron/dist/simulator-engine', to: 'simulator-engine', filter: ['**/*'] },
   ],
   npmRebuild: true,
   mac: {

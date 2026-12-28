@@ -3,7 +3,8 @@ import type {
   BrowserSignIn,
   BrowserViewport,
   BrowserViewportMode,
-  DesignReference,
+  PageReference,
+  SimulatorReference,
 } from '@droidex/protocol';
 
 export interface BrowserScreenshotOptions {
@@ -103,15 +104,12 @@ export interface BrowserState extends BrowserSnapshot {
   error?: string;
 }
 
-export interface StoredDesignReference extends DesignReference {
-  viewport: BrowserViewport;
-  scroll: { x: number; y: number };
-  createdAt: string;
-}
+export type StoredPageReference = PageReference & { createdAt: string };
+export type StoredSimulatorReference = SimulatorReference & { createdAt: string };
+export type StoredDesignReference = StoredPageReference | StoredSimulatorReference;
 
 export interface DesignPromptPack {
   appSessionId: string;
-  browserSessionId?: string;
   createdAt: string;
   instruction: string;
   references: StoredDesignReference[];

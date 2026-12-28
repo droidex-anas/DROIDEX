@@ -1,7 +1,6 @@
 import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 
 import type { NormalizedEvent } from '../normalize.js';
-import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 import type { PersistedChildSpawnLink } from '../history.js';
 import type {
   Autonomy,
@@ -23,6 +22,7 @@ import type {
   DroidProfile,
   ProviderKind,
 } from '@droidex/protocol';
+import type { TurnAttachment } from './turnAttachments.js';
 
 import type { ProjectRole } from '../projects/projectMcpPolicy.js';
 import type { DroidLaunchSettings } from './droid/droidLaunch.js';
@@ -279,7 +279,7 @@ export interface ProviderSession {
     // Providers with async setup recheck admission immediately before sending.
     canSend?: CanSend,
     // Exact versioned Library files scoped to this single turn only.
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined>;
   // Events delivered between turns, never duplicated by stream().
   onBackgroundEvent?(listener: (event: NormalizedEvent) => void): () => void;
@@ -302,6 +302,7 @@ export interface ProviderSession {
     text: string,
     mentions: ProviderMention[] | undefined,
     steerId: string,
+    attachments?: readonly TurnAttachment[],
   ): Promise<SteerOutcome>;
   // True only after the harness confirms the model can no longer take it in.
   withdrawSteer?(steerId: string): Promise<boolean>;

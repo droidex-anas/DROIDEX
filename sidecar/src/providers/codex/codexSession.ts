@@ -70,8 +70,7 @@ import { CodexChildThreads } from './codexChildThreads.js';
 import { threadItem } from './codexItems.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { CodexVoice } from './codexVoice.js';
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
-import { buildCodexImageInputs } from '../turnAttachments.js';
+import { buildCodexImageInputs, type TurnAttachment } from '../turnAttachments.js';
 import {
   harnessCommand,
   reviewStartParams,
@@ -462,7 +461,7 @@ export class CodexSession implements ProviderSession {
     mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.startingTurn || this.turn)
       throw new Error('This Codex session is already running a turn.');
@@ -541,7 +540,7 @@ export class CodexSession implements ProviderSession {
     prompt: string,
     mentions: ProviderMention[] | undefined,
     autonomy: Autonomy,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): Promise<string | undefined> {
     const command = attachments?.length ? undefined : harnessCommand(prompt);
     if (command?.kind === 'compact') {
@@ -732,6 +731,7 @@ export class CodexSession implements ProviderSession {
     text: string,
     mentions: ProviderMention[] | undefined,
     steerId: string,
+    attachments?: readonly TurnAttachment[],
   ): Promise<SteerOutcome> {
     // Harness commands steer nowhere: Codex would echo their text without
     // running them. Refusing queues them behind the turn, where stream()
@@ -768,7 +768,7 @@ export class CodexSession implements ProviderSession {
           threadId,
           expectedTurnId: turnId,
           clientUserMessageId,
-          input: turnInput(text, mentions),
+          input: turnInput(text, mentions, attachments),
         });
         await delivered;
       } catch {

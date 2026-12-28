@@ -28,6 +28,19 @@ import type {
   OutsideAgentHarness,
   OutsideAgentSummary,
   OutsideChatAccess,
+  SimulatorApp,
+  SimulatorBody,
+  SimulatorBox,
+  SimulatorChoices,
+  SimulatorDevice,
+  SimulatorElement,
+  SimulatorInput,
+  SimulatorInUse,
+  SimulatorPicture,
+  SimulatorReference,
+  SimulatorRun,
+  SimulatorState,
+  SimulatorSupport,
 } from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
@@ -248,6 +261,63 @@ export type TerminalEvent =
       kind: 'error';
       message: string;
     };
+
+/** One picture of a simulator's screen, whole or as a change to the ones before it. */
+export type SimulatorFrame =
+  /** The H.264 settings the frames after it need (an `avcC` box). */
+  { kind: 'config'; data: Uint8Array } | { kind: 'key' | 'delta' | 'jpeg'; data: Uint8Array };
+
+export interface SimulatorStream {
+  /** More frames wait in the simulator while the handler is behind with a few. */
+  onFrame: (handler: (frame: SimulatorFrame) => Promise<void> | undefined) => void;
+  /** Asks for JPEG pictures from here on, where this machine cannot decode the video. */
+  useJpeg: () => void;
+  close: () => void;
+}
+
+export interface SimulatorApi {
+  support: () => Promise<SimulatorSupport>;
+  /** Whether the folder holds an Xcode project, a few levels down at most. */
+  hasProject: (folder: string) => Promise<boolean>;
+  devices: () => Promise<(SimulatorDevice & { usedBy?: string })[]>;
+  /** What the device looks like, one for each screen it has. */
+  bodies: (udid: string) => Promise<SimulatorBody[]>;
+  choices: () => Promise<SimulatorChoices>;
+  add: (input: { typeId: string; runtimeId: string }) => Promise<SimulatorDevice>;
+  shutDown: (udid: string) => Promise<void>;
+  /** Shuts the chat's simulator down and starts it again, unless it has another by now. */
+  restart: (appSessionId: string, udid: string) => Promise<void>;
+  state: (appSessionId: string) => Promise<SimulatorState>;
+  onState: (handler: (state: SimulatorState) => void) => () => void;
+  attach: (
+    appSessionId: string,
+    udid: string,
+    /** The chat the user lets it be taken from. */
+    options?: { takeOverFrom?: string },
+  ) => Promise<SimulatorState | SimulatorInUse>;
+  detach: (appSessionId: string) => Promise<void>;
+  /** Whether the chat's pane is showing it, which is when a prompt takes its picture along. */
+  setShown: (appSessionId: string, shown: boolean) => void;
+  stream: (appSessionId: string) => SimulatorStream;
+  input: (appSessionId: string, event: SimulatorInput) => Promise<void>;
+  /** Takes one of the agent's notes off the screen. */
+  dismissNote: (appSessionId: string, id: string) => Promise<void>;
+  /** Restarts the simulator's touch service after Device Hub took it. Its open apps close. */
+  restoreInput: (appSessionId: string) => Promise<void>;
+  read: (appSessionId: string) => Promise<SimulatorElement[]>;
+  /** Where an element, or else what is in the middle of the box, comes from in the user's code. */
+  sourceOf: (
+    appSessionId: string,
+    marked: { box: SimulatorBox; element?: SimulatorElement },
+  ) => Promise<Pick<SimulatorReference, 'source' | 'candidates'>>;
+  /** The app in front, or undefined on the Home Screen. */
+  app: (appSessionId: string) => Promise<SimulatorApp | undefined>;
+  screenshot: (appSessionId: string) => Promise<SimulatorPicture>;
+  setAppearance: (appSessionId: string, appearance: 'light' | 'dark') => Promise<void>;
+  setTextSize: (appSessionId: string, size: string) => Promise<void>;
+  run: (appSessionId: string, input: { folder: string; scheme?: string }) => Promise<SimulatorRun>;
+  cancelRun: (appSessionId: string) => Promise<void>;
+}
 
 export interface TerminalDataChannel {
   postInput: (data: string) => void;
@@ -560,6 +630,8 @@ export interface DroidexApi {
   terminalHasChildren: (id: string) => Promise<boolean>;
   terminalList: (appSessionId: string) => Promise<TerminalSessionInfo[]>;
   terminalSubscribe: (id: string) => TerminalDataChannel;
+  /** iOS simulators. Absent in a paired browser. */
+  simulator?: SimulatorApi;
   /** macOS permissions. Absent in a paired browser and used only on a Mac. */
   macPermissions?: {
     /** What macOS allows right now, whatever the switches in System Settings show. */

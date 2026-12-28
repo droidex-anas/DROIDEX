@@ -80,10 +80,12 @@ import { droidexUserDataDir } from './droidexPaths.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
 import { SessionComputerUse } from './SessionComputerUse.js';
+import { SessionSimulator } from './SessionSimulator.js';
 import { SessionToolServers, type StartableLocalMcpResource } from './SessionToolServers.js';
 import { appendSessionNotice } from './sessionNotices.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
 import type { AgentDesktopFiles } from './computerUse/agentDesktop.js';
+import type { RequestSimulator } from './simulator/desktopSimulatorChannel.js';
 import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
@@ -116,6 +118,7 @@ import {
   startFactorySettingsWatcher,
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
+import { DesignReferences } from './design/designReferences.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
 import {
   isUnattendedAutomationSession,
@@ -164,7 +167,8 @@ import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { harnessCommand } from './providers/codex/codexTurn.js';
 import { AccountUsage } from './providers/accountUsage.js';
 import { HarnessLimits } from './providers/harnessLimits.js';
-import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
+import { droidCatalogItems, droidCommandItems, isSlashCommand } from './providers/catalog.js';
+import type { TurnAttachment } from './providers/turnAttachments.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { runPrimaryTurn, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { agentWakePrompt, AGENT_WAKE_NOTICE } from './childWaveWake.js';
@@ -275,6 +279,8 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   providerProbes?: ProviderProbeMap;
   /** The desktop app's browser channel; without one, browser actions fail. */
   requestBrowser?: RequestBrowser;
+  /** The desktop app's simulator channel; without one no chat gets its tools. */
+  requestSimulator?: RequestSimulator | undefined;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
   agentDesktop?: AgentDesktopFiles | undefined;
@@ -353,6 +359,7 @@ export class SessionManager {
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
   readonly computerUse: SessionComputerUse;
+  private readonly simulator: SessionSimulator;
   readonly chatOrganization: ChatOrganizationStore;
   private readonly windowOpen: SessionManagerOptions['windowOpen'];
   /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
@@ -364,6 +371,16 @@ export class SessionManager {
   chatGeneration(id: string): object | undefined {
     const live = this.registry.getLive(id);
     return live && !live.turn.closeMode && !this.shutdownPromise ? live.session : undefined;
+  }
+
+  private isChatWorking(id: string): boolean {
+    const live = this.registry.getLive(id);
+    return (
+      !!live &&
+      (live.turn.streaming ||
+        live.summary.streaming === true ||
+        this.childSessions.hasUnsettledChildren(id))
+    );
   }
 
   private hasActiveTurns(): boolean {
@@ -487,15 +504,7 @@ export class SessionManager {
     liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
     learning: () => (this.library?.closed ? undefined : this.library?.learning),
     isAgentWorking: () => this.hasActiveTurns(),
-    isChatWorking: (id) => {
-      const live = this.registry.getLive(id);
-      return (
-        !!live &&
-        (live.turn.streaming ||
-          live.summary.streaming === true ||
-          this.childSessions.hasUnsettledChildren(id))
-      );
-    },
+    isChatWorking: (id) => this.isChatWorking(id),
     isAutomationRun: isUnattendedAutomationSession,
     automations: knownAutomations,
     isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
@@ -577,8 +586,8 @@ export class SessionManager {
       let approve: PermissionOutcome = 'proceed_once';
       // A plan runs at the autonomy its own card's Implement starts on.
       if (request?.kind === 'spec') approve = 'proceed_auto_run_high';
-      // Access to an app is for good, as its own card's Allow gives it.
-      if (request?.access) approve = 'proceed_always';
+      // Access to an app or a project's simulator is for good, as its own card's Allow gives it.
+      if (request?.access || request?.simulatorFolder) approve = 'proceed_always';
       const outcome = decision === 'approve' ? approve : 'refuse';
       return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
     },
@@ -612,6 +621,7 @@ export class SessionManager {
   private readonly prWatch?: PrWatchService;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly browsers: SessionBrowsers;
+  private readonly designReferences: DesignReferences;
   private readonly toolServers: SessionToolServers;
   private readonly mcpConfiguration: McpConfiguration;
   private readonly loadConfiguredMcpServers: SessionManagerDependencies['loadConfiguredMcpServers'];
@@ -775,6 +785,7 @@ export class SessionManager {
     this.runtime = resolved.runtime;
     this.history = resolved.history;
     this.browsers = resolved.browsers;
+    this.designReferences = resolved.designReferences;
     this.mcpConfiguration = resolved.mcpConfiguration;
     this.loadConfiguredMcpServers = resolved.loadConfiguredMcpServers;
     this.factoryDefaultsOverride = resolved.factoryDefaultsOverride;
@@ -1242,6 +1253,7 @@ export class SessionManager {
       cancelSecrets: (appSessionId) => {
         this.interactions.cancelSecrets(appSessionId);
         this.toolServers.cancelBotSecrets(appSessionId);
+        this.simulator.stopRun(appSessionId);
       },
       cancelPending: this.interactions.cancelPending.bind(this.interactions),
       forgetEventFlow: (appSessionId) => {
@@ -1260,6 +1272,7 @@ export class SessionManager {
       closeBrowserSession: async (appSessionId) => {
         await this.browsers.close(appSessionId);
         await this.computerUse.tool?.closeChat(appSessionId);
+        this.simulator.closeChat(appSessionId);
         if (!this.shutdownStarted && !this.browsers.hasSession(appSessionId))
           emit({ type: 'browser.closed', appSessionId, keepPane: true });
       },
@@ -1394,22 +1407,20 @@ export class SessionManager {
     });
     this.sessionBrowser = new SessionBrowser({
       browsers: this.browsers,
+      references: this.designReferences,
       emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
-      sendPrompt: async (appSessionId, prompt, mentions, canvasContext, libraryAttachments) => {
-        const resolved = resolveTurnAttachments(this.library, libraryAttachments);
+      sendPrompt: async (cmd, prompt) => {
+        const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
         if (!resolved.ok) throw new Error(resolved.message);
         // Checked again once stored chats are known, as the send itself waits for them.
         await this.sessionFiles.whenBootReconciled();
-        if (this.isBotSession(appSessionId)) throw new Error(MANAGED_BY_BOT);
-        await this.lifecycle.send(
-          appSessionId,
+        if (this.isBotSession(cmd.appSessionId)) throw new Error(MANAGED_BY_BOT);
+        await this.sendFromUser(
+          cmd,
           prompt,
-          mentions,
-          undefined,
-          canvasContext,
-          { isCurrent: this.stillOrdinary(appSessionId) },
+          { isCurrent: this.stillOrdinary(cmd.appSessionId) },
           resolved.attachments,
         );
       },
@@ -1439,11 +1450,28 @@ export class SessionManager {
       },
       showSetting: (id, text) => this.appendStoredStatus(id, text, { newSetting: true }),
     });
+    this.simulator = new SessionSimulator(options.requestSimulator, {
+      emit,
+      interactionsFor: (id) => this.interactions.interactionsFor({ id }),
+      chat: (id) => {
+        const live = this.registry.getLive(id);
+        if (!live) return undefined;
+        const { autonomy } = live.session;
+        const mode = live.summary.interactionMode;
+        return { folder: this.projectFolder(id), autonomy, mode };
+      },
+      workingChats: () =>
+        this.registry
+          .liveSessionsSnapshot()
+          .map(({ summary }) => summary.appSessionId)
+          .filter((id) => this.isChatWorking(id)),
+    });
     this.toolServers = new SessionToolServers({
       emit,
       canvas: canvasHost,
       browsers: resolved.browserSessionManager,
       computerUse: this.computerUse.tool,
+      simulatorFor: (id) => this.simulator.toolsFor(id),
       library: this.library,
       projectTools: this.projectTools,
       prWatch: this.prWatch,
@@ -1847,9 +1875,9 @@ export class SessionManager {
         // A page given back may have been all that kept its chat open.
         this.runtimeRetirement.arm();
       },
-      'browser.design.addReference': browser,
-      'browser.design.removeReferences': browser,
-      'browser.design.sendPrompt': browser,
+      'design.addReference': browser,
+      'design.removeReferences': browser,
+      'design.sendPrompt': browser,
       'browser.close': async (cmd) => {
         await this.sessionBrowser.close(cmd);
         // Closing the last resource a session was holding can make it retirable.
@@ -1886,12 +1914,9 @@ export class SessionManager {
           this.timeline.appendError(cmd.appSessionId, resolved.message);
           return;
         }
-        return this.lifecycle.send(
-          cmd.appSessionId,
+        return this.sendFromUser(
+          cmd,
           this.sessionPrompt(cmd.appSessionId, cmd.text, cmd.responseFormat),
-          cmd.mentions,
-          cmd.steerId,
-          cmd.canvasContext,
           {
             onUserDelivery: (appSessionId) => {
               this.projectTools?.heardUser(appSessionId, cmd.text);
@@ -1911,8 +1936,12 @@ export class SessionManager {
           undefined,
           { isCurrent: this.stillOrdinary(cmd.appSessionId) },
         ),
-      'session.sendNow': (cmd) => this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId),
+      'session.sendNow': async (cmd) => {
+        await this.simulator.allSent(cmd.appSessionId);
+        await this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId);
+      },
       'session.withdrawSteer': async (cmd) => {
+        await this.simulator.allSent(cmd.appSessionId);
         const prompt = await this.lifecycle.withdrawSteer(cmd.appSessionId, cmd.steerId);
         this.emit({
           type: 'session.steerWithdrawn',
@@ -2085,6 +2114,8 @@ export class SessionManager {
       'computerUse.setOthers': computerUse,
       'computerUse.setCursor': computerUse,
       'computerUse.dismiss': computerUse,
+      'simulator.folders.list': (cmd) => this.simulator.handle(cmd),
+      'simulator.folders.remove': (cmd) => this.simulator.handle(cmd),
       'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
       'suggestions.leaveOut': (cmd) => this.suggestions.handle(cmd),
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
@@ -2234,6 +2265,32 @@ export class SessionManager {
         null,
       autonomy: summary.autonomy,
     };
+  }
+
+  /** Sends what the user wrote with what their command carries, and the simulator they look at. */
+  private sendFromUser(
+    cmd: Extract<ClientCommand, { type: 'session.send' | 'design.sendPrompt' }>,
+    prompt: string,
+    sender: Parameters<SessionLifecycle['send']>[5],
+    files: readonly TurnAttachment[] = [],
+  ): Promise<void> {
+    const { appSessionId, mentions, canvasContext, withoutSimulator } = cmd;
+    const stops = this.lifecycle.stopCount(appSessionId);
+    // A harness takes a slash command by itself: a picture would only get in its way.
+    const takesPicture = !withoutSimulator && !isSlashCommand(prompt);
+    return this.simulator.sendWithPicture(appSessionId, takesPicture, async (picture) => {
+      // A Stop takes back whatever was about to be sent.
+      if (this.lifecycle.stopCount(appSessionId) !== stops) return;
+      await this.lifecycle.send(
+        appSessionId,
+        prompt,
+        mentions,
+        'steerId' in cmd ? cmd.steerId : undefined,
+        canvasContext,
+        sender,
+        picture ? [...files, picture] : files,
+      );
+    });
   }
 
   /** The chat's project folder, or null for a chat started outside a project. */
@@ -3356,6 +3413,7 @@ export class SessionManager {
     await run(() => {
       this.compaction.clearAll();
     });
+    this.designReferences.close();
     await run(() => this.browsers.closeAll());
     await run(() => this.computerUse.tool?.close());
     await run(() => {
@@ -3399,6 +3457,7 @@ function resolveDependencies(
       runtime: deps.runtime,
       history: deps.history,
       browsers: deps.browsers,
+      designReferences: new DesignReferences(),
       browserSessionManager: undefined,
       createMcpResource: {
         agentTools: deps.createLocalMcpResource,
@@ -3422,6 +3481,7 @@ function resolveDependencies(
       },
     }),
     browsers,
+    designReferences: browsers.references,
     browserSessionManager: browsers,
     createMcpResource: {},
     mcpConfiguration: new DroidMcpConfiguration(),

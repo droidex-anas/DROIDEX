@@ -80,14 +80,6 @@ export class FakeBrowserSessionManager implements SessionBrowserDependencies {
   readonly resizeViewport: SessionBrowserDependencies['resizeViewport'] = () =>
     unsupportedBrowserMethod('resizeViewport');
 
-  readonly addReference: SessionBrowserDependencies['addReference'] = () =>
-    unsupportedBrowserMethod('addReference');
-
-  readonly removeReferences: SessionBrowserDependencies['removeReferences'] = () => undefined;
-
-  readonly designPrompt: SessionBrowserDependencies['designPrompt'] = () =>
-    unsupportedBrowserMethod('designPrompt');
-
   close(appSessionId: string): Promise<void> {
     this.pages.delete(appSessionId);
     this.recordCall('cleanup', 'browser.close', [appSessionId]);

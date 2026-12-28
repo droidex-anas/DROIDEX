@@ -23,9 +23,12 @@ import { normalizeAutonomy } from '../../values.js';
 import { AUTONOMY_LEVELS, SessionAutonomy } from '../sessionAutonomy.js';
 import { DroidVisuals } from '../../droidVisuals.js';
 import { errMsg } from '../../errors.js';
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
-import { buildDroidTurnMedia, promptWithTurnAttachments } from '../turnAttachments.js';
+import {
+  buildDroidTurnMedia,
+  promptWithTurnAttachments,
+  type TurnAttachment,
+} from '../turnAttachments.js';
 
 import type {
   ProviderModelSettings,
@@ -207,7 +210,7 @@ export class DroidProviderSession implements ProviderSession {
     _mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     // Full access skips the daemon callback. Clamp the native target, not the chat selection.
     this.autoFix = autoFix;
@@ -405,8 +408,14 @@ export class DroidProviderSession implements ProviderSession {
     text: string,
     _mentions: ProviderMention[] | undefined,
     steerId: string,
+    attachments?: readonly TurnAttachment[],
   ): Promise<SteerOutcome> {
-    return this.runtime.steer(this.droid, text, steerId);
+    return this.runtime.steer(
+      this.droid,
+      promptWithTurnAttachments(text, attachments),
+      steerId,
+      buildDroidTurnMedia(attachments).images,
+    );
   }
 
   withdrawSteer(steerId: string): Promise<boolean> {

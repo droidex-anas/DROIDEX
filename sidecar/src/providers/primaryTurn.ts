@@ -1,5 +1,6 @@
 import { isDesignPrompt } from '../browser/designPromptPacks.js';
 import type { ServerEvent, SessionSummary, ProviderMention } from '@droidex/protocol';
+import type { TurnAttachment } from './turnAttachments.js';
 import { withMissingConnectors } from '../connectors/chatConnectors.js';
 import type { NormalizedEvent } from '../normalize.js';
 import type { LiveOperationTarget, SessionContext } from '../SessionContext.js';
@@ -7,7 +8,6 @@ import type { SessionEventFlow } from '../SessionEventFlow.js';
 import { errMsg, isUserCancellation } from '../errors.js';
 
 import type { LiveSession } from '../SessionLifecycle.js';
-import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 import type { ScheduledTurnDelivery } from '../sessionAutomationDelivery.js';
 import { isReportedStreamingTranscriptError, type SessionTimeline } from '../SessionTimeline.js';
 import { projectToolRole } from '../projects/projectSessionTools.js';
@@ -38,7 +38,7 @@ export interface PrimaryTurnRequest {
   onTurnStart?: (id: string) => void;
   autoFix?: boolean;
   mentions?: ProviderMention[];
-  attachments?: readonly ResolvedTurnAttachment[];
+  attachments?: readonly TurnAttachment[];
   delivery?: ScheduledTurnDelivery;
   // Set when the app, not the user, started this turn, or an answer the chat
   // shows on its question's row did. The prompt is never drawn as a bubble; the

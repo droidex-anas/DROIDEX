@@ -62,6 +62,14 @@ export const LAZY_SURFACE_LOADERS = {
     () => import('../components/browser/BrowserFocusWorkspace'),
     'BrowserFocusWorkspace',
   ),
+  // A prompt takes the shown simulator's picture along, which the composer has to be able to say.
+  simulator: named(
+    () =>
+      import('../components/composer/SimulatorPictureChip').then(
+        () => import('../components/simulator/SimulatorWorkspace'),
+      ),
+    'SimulatorWorkspace',
+  ),
   terminal: named(() => import('../components/terminal/TerminalWorkspace'), 'TerminalWorkspace'),
   files: named(() => import('../components/files/FilesWorkspace'), 'FilesWorkspace'),
   agents: named(() => import('../components/agents/AgentsWorkspace'), 'AgentsWorkspace'),
@@ -115,6 +123,7 @@ const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 const CommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
 const LazyImportSessionPalette = lazy(LAZY_SURFACE_LOADERS.importSession);
 const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
+export const LazySimulatorWorkspace = lazy(LAZY_SURFACE_LOADERS.simulator);
 export const LazyBrowserFocusWorkspace = lazy(LAZY_SURFACE_LOADERS.browser);
 export const LazyBrowserHost = lazy(
   named(() => import('../components/browser/BrowserHost'), 'BrowserHost'),
@@ -217,6 +226,7 @@ export function utilityToolFallback(tool: UtilityTool) {
     case 'browser':
       return <PanelSkeleton title="browser" />;
     case 'terminal':
+    case 'simulator':
       return <UtilityPaneSkeleton />;
     case 'files':
       return <PanelSkeleton title="files" />;

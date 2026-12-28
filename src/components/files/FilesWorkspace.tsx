@@ -20,6 +20,7 @@ import {
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import type { FilesEntry, FilesListing } from '../../lib/desktopContract';
 import { pathFileName } from '../../lib/pathDisplay';
+import type { FileLine } from '../../lib/utilityPanel';
 import { toast } from '../../lib/toast';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { Button } from '../ui/Button';
@@ -55,10 +56,12 @@ function fullDisplayPath(root: string, relative: string): string {
 export function FilesWorkspace({
   root,
   selectedPath,
+  fileLine,
   onSelectPath,
 }: {
   root: string;
   selectedPath?: string;
+  fileLine?: FileLine | null;
   onSelectPath: (relative: string) => void;
 }) {
   const [listings, setListings] = useState<Partial<Record<string, FilesListing>>>({});
@@ -483,6 +486,7 @@ export function FilesWorkspace({
         <FilePreviewPane
           accessToken={accessToken}
           relative={relative}
+          fileLine={fileLine}
           refreshGeneration={previewRefresh}
           {...(opensLocally ? { onOpenExternal: handleOpenExternal, onReveal: handleReveal } : {})}
         />

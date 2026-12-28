@@ -37,6 +37,10 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
     chatsCommandSchema.parse(command);
   if ('type' in command && String(command.type).startsWith('computerUse.'))
     computerUseCommandSchema.parse(command);
+  if ('type' in command && command.type === 'simulator.folders.remove')
+    z.object({ type: z.string(), folder: z.string().min(1) })
+      .strict()
+      .parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
   if ('type' in command && String(command.type).startsWith('suggestions.'))
     suggestionsCommandSchema.parse(command);
@@ -281,7 +285,7 @@ function assertValidNativeImportCommand(command: object): void {
 const LIBRARY_ATTACHMENT_COMMANDS = new Set([
   'session.create',
   'session.send',
-  'browser.design.sendPrompt',
+  'design.sendPrompt',
 ]);
 
 function assertValidLibraryAttachments(command: object): void {

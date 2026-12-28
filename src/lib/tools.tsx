@@ -2,6 +2,7 @@ import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
 import { describeComputerUse, isComputerUseTool } from './computerUseTool';
+import { describeSimulatorCall, isSimulatorTool } from './simulatorTool';
 import { splitToolName } from './toolNames';
 import { pathFileName } from './pathDisplay';
 export { isChildSessionTool } from './childSessionEvents';
@@ -41,7 +42,7 @@ function toolCategory(
   { file, pattern, query }: { file?: string; pattern?: string; query?: string },
 ): ToolCat {
   const { server, tool } = splitToolName(name ?? '');
-  if (DROIDEX_MCP_SERVER.test(server ?? '')) return 'other';
+  if (DROIDEX_MCP_SERVER.test(server ?? '') || isSimulatorTool(name)) return 'other';
   const n = tool.toLowerCase();
   if (/create|write|new/.test(n)) return 'create';
   if (/edit|patch|replace|modify|update|insert/.test(n)) return 'edit';
@@ -374,6 +375,13 @@ function labelToolCall(
   if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
   const computerStep = isComputerUseTool(name) ? describeComputerUse(a) : null;
   if (computerStep) return phrase(outcome.failed, computerStep.verbs, computerStep.app);
+  const simulatorStep = isSimulatorTool(name)
+    ? describeSimulatorCall(name, a, outcome.output)
+    : null;
+  if (simulatorStep) {
+    const { verbs, thing, object, isRefused } = simulatorStep;
+    return phrase(isRefused || outcome.failed, verbs, thing, object);
+  }
   const { server, tool } = splitToolName(name ?? '');
   if (DROIDEX_MCP_SERVER.test(server ?? '')) return droidexMcpLabel(tool, a, outcome);
   const loaded = loadedTools(name, a);

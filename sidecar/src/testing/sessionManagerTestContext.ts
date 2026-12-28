@@ -127,6 +127,9 @@ export function createSessionManagerTestContext(
     configuredMcpServers?: McpServerConfig[];
     loadProjects?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['loadProjects'];
     projectTools?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['projectTools'];
+    requestSimulator?: NonNullable<
+      ConstructorParameters<typeof SessionManager>[1]
+    >['requestSimulator'];
     realSessionTools?: boolean;
     createLocalMcpResource?: SessionManagerDependencies['createLocalMcpResource'];
   } = {},
@@ -216,6 +219,7 @@ export function createSessionManagerTestContext(
       providerProbes: options.providerProbes ?? NO_PROVIDER_PROBES,
       loadProjects: options.loadProjects,
       projectTools: options.projectTools,
+      requestSimulator: options.requestSimulator,
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),
       ...(options.canvasWorkspace ? { canvasWorkspace: options.canvasWorkspace } : {}),
       beforeFirstTurn: options.realSessionTools
