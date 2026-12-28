@@ -144,7 +144,6 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
       }}
       actions={{
         onRemove: (serverName) => {
-          if (!window.confirm(`Remove the user MCP server “${serverName}”?`)) return;
           start(true, (requestId) => {
             removeMcpServer(requestId, serverName, cwd);
           });

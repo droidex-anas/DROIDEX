@@ -49,10 +49,6 @@ export function ConnectorSection({
       run(name, () => requests.signIn(name));
     },
     onRemove: (name) => {
-      const connector = connectors.find((candidate) => candidate.name === name);
-      const label = connector ? serverLabel(connector) : name;
-      if (!window.confirm(`Disconnect ${label}? DROIDEX forgets its sign-in, and chats lose it.`))
-        return;
       run(name, () => requests.disconnect(name));
     },
   };

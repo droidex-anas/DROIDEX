@@ -27,6 +27,10 @@ export const isPreset = ({ name }: McpServerInfo) => connectorPreset(name) !== u
 
 export const isOwn = (server: McpServerInfo) => server.owner === 'droidex';
 
+/** What taking it away is called: a connector is signed out, a server leaves the settings. */
+export const removeVerb = (server: McpServerInfo) =>
+  isConnector(server) ? 'Disconnect' : 'Remove';
+
 export const serverLabel = (server: McpServerInfo) =>
   (isOwn(server) ? OWN_SERVERS[server.name]?.label : undefined) ?? server.label ?? server.name;
 

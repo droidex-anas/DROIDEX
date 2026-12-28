@@ -22,12 +22,14 @@ import { RowCaret } from '../../components/ui/Row';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { connectorHost } from '../../lib/appTools';
 import { ConnectorMark } from './connectors/ConnectorMark';
+import { RemoveServerDialog } from './RemoveServerDialog';
 import {
   everywhere,
   isConnector,
   isOwn,
   isPreset,
   OWN_SERVERS,
+  removeVerb,
   serverLabel,
   switchTarget,
   tokenCount,
@@ -264,6 +266,7 @@ function Details({
   servers: readonly McpServerInfo[];
   actions: McpServerActions;
 }) {
+  const [isRemoving, setIsRemoving] = useState(false);
   const places = everywhere(servers, server);
   const added = isAdded(server);
   const canSignInDroid = added && server.requiresAuth;
@@ -327,13 +330,25 @@ function Details({
               size="sm"
               variant="ghost"
               onClick={() => {
-                actions.onRemove(server.name);
+                setIsRemoving(true);
               }}
             >
-              {isConnector(server) ? 'Disconnect' : 'Remove'}
+              {removeVerb(server)}
             </Button>
           )}
         </div>
+      )}
+      {isRemoving && (
+        <RemoveServerDialog
+          server={server}
+          onCancel={() => {
+            setIsRemoving(false);
+          }}
+          onConfirm={() => {
+            setIsRemoving(false);
+            actions.onRemove(server.name);
+          }}
+        />
       )}
     </div>
   );
