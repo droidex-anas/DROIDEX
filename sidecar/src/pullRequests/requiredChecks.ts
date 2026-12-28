@@ -62,10 +62,14 @@ const headStatusContextSchema = z.object({
   state: z.string(),
   targetUrl: z.string().nullish(),
   isRequired: z.boolean().optional(),
+  creator: z.object({ __typename: z.string(), login: z.string() }).nullish(),
 });
 
 const headContextNodeSchema = z.union([headCheckRunSchema, headStatusContextSchema]);
-type HeadContextNode = z.infer<typeof headContextNodeSchema>;
+type HeadContextNode = z.infer<typeof headContextNodeSchema> & {
+  /** The GitHub App that set a commit status, looked up when a rule pins one. */
+  statusAppId?: number | undefined;
+};
 
 const headChecksResponseSchema = z.object({
   data: z.object({
@@ -131,6 +135,8 @@ const branchRulesSchema = z.array(
   }),
 );
 
+const appSchema = z.object({ id: z.number().int().positive() });
+
 const headChecksQuery = `query($owner:String!,$repo:String!,$number:Int!,$after:String){
  repository(owner:$owner,name:$repo){pullRequest(number:$number){
  headRefOid baseRefName
@@ -139,7 +145,7 @@ const headChecksQuery = `query($owner:String!,$repo:String!,$number:Int!,$after:
  pageInfo{hasNextPage endCursor}
  nodes{__typename
  ... on CheckRun{name status conclusion startedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{app{databaseId} workflowRun{workflow{name}}}}
- ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number)}
+ ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number) creator{__typename login}}
  }}}}}}
  }}}`;
 
@@ -150,7 +156,7 @@ function nodeWorkflowName(node: HeadContextNode): string | undefined {
 }
 
 function nodeAppId(node: HeadContextNode): number | undefined {
-  if (node.__typename !== 'CheckRun') return undefined;
+  if (node.__typename !== 'CheckRun') return node.statusAppId;
   const id = node.checkSuite?.app?.databaseId;
   return typeof id === 'number' && id > 0 ? id : undefined;
 }
@@ -284,6 +290,7 @@ function evaluateAuthoritativeHeadChecks(
   let pending = 0;
   const failing: string[] = [];
   const missing: string[] = [];
+  const unproven: string[] = [];
   for (const { name, checks, appEvidence } of groups) {
     if (checks.some((check) => check.bucket === 'fail')) {
       failed += 1;
@@ -292,7 +299,9 @@ function evaluateAuthoritativeHeadChecks(
       pending += 1;
       const absent = checks.some(({ state }) => state === 'EXPECTED' || state === 'MISSING');
       if (absent && missing.length < 10) missing.push(name);
-    } else if (appEvidence && !checks.some((check) => check.bucket === 'unknown')) {
+    } else if (!appEvidence) {
+      unproven.push(name);
+    } else if (!checks.some((check) => check.bucket === 'unknown')) {
       passed += 1;
     }
   }
@@ -313,21 +322,24 @@ function evaluateAuthoritativeHeadChecks(
     missing,
     checks: groups.flatMap((group) => group.checks),
     ...(!requiredConfigured && { note: 'no required checks configured' }),
+    ...(unproven.length > 0 && {
+      note: `not shown to come from the GitHub App its rule names: ${unproven.join(', ')}`,
+    }),
   };
 }
 
 interface CheckGroup {
   name: string;
   checks: RequiredCheck[];
-  /** Whether a pinned rule was answered by a check run of its own GitHub App. */
+  /** Whether a pinned rule was answered by its own GitHub App. */
   appEvidence: boolean;
 }
 
 function requiredGroup(spec: RequiredCheckSpec, latest: readonly HeadContextNode[]): CheckGroup {
   // Only checks GitHub marks as required for this PR can satisfy a configured rule;
   // when a ruleset pins an integration_id, CheckRuns must also match that GitHub App.
-  // A commit status carries no GitHub App identity, so for a pinned rule it can
-  // block (fail or pending) but only a CheckRun from the pinned app can satisfy it.
+  // A commit status can block (fail or pending) whoever set it, but satisfies a
+  // pinned rule only when the pinned app set it.
   const pinned = spec.integrationId !== undefined;
   const matches = latest.filter(
     (node) =>
@@ -340,8 +352,30 @@ function requiredGroup(spec: RequiredCheckSpec, latest: readonly HeadContextNode
     checks: matches.length
       ? matches.map(classifyHeadContext)
       : [{ name: spec.context, state: 'MISSING', bucket: 'pending' }],
-    appEvidence: !pinned || matches.some((node) => node.__typename === 'CheckRun'),
+    appEvidence: !pinned || matches.some((node) => nodeAppId(node) === spec.integrationId),
   };
+}
+
+/**
+ * The id of the GitHub App that set a commit status. GitHub reports only its
+ * creator, taken from the token that set it: an app's bot, whose login is the
+ * app's unique slug. An app that cannot be read stays unknown and proves nothing.
+ */
+async function readStatusAppId(
+  run: GhRunner,
+  hostname: string,
+  node: HeadContextNode,
+  signal?: AbortSignal,
+): Promise<number | undefined> {
+  if (node.__typename !== 'StatusContext' || node.creator?.__typename !== 'Bot') return undefined;
+  const endpoint = `apps/${encodeURIComponent(node.creator.login)}`;
+  try {
+    const app = await run(['api', '--hostname', hostname, endpoint], undefined, signal);
+    return appSchema.parse(JSON.parse(app)).id;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return undefined;
+  }
 }
 
 /**
@@ -467,6 +501,11 @@ export async function readRequiredChecks(
           ...(integrationId !== undefined && { integrationId }),
         });
       }
+    }
+
+    for (const node of nodes) {
+      if (rulesetSpecs.some((spec) => spec.integrationId && spec.context === nodeName(node)))
+        node.statusAppId = await readStatusAppId(run, hostname, node, signal);
     }
 
     const configured: RequiredCheckSpec[] = [
