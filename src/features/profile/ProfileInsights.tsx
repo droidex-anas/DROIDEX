@@ -147,8 +147,8 @@ export function ProfileInsights({ usage, color }: { usage: ProfileUsageSnapshot;
         </dl>
       </div>
       <p className="mt-6 text-pretty text-caption text-muted">
-        Counted on this computer from your Droid, Claude Code, Codex and OpenCode history. Prompts
-        and replies are never stored.
+        Counted on this computer from your agents’ own history. Prompts and replies are never
+        stored.
         {hasMaterialTokenGap(usage) &&
           ' Some agents did not report every token, so real totals are higher.'}
       </p>

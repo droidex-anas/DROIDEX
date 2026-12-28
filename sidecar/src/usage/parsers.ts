@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { HARNESSES, PROVIDER_KINDS } from '@droidex/protocol';
 import {
   COUNT_KEYS,
   codexCounts,
@@ -11,9 +12,13 @@ import {
 import {
   CLAUDE_USAGE_PARSER_VERSION,
   CODEX_USAGE_PARSER_VERSION,
+  COPILOT_USAGE_PARSER_VERSION,
+  TURN_LOG_PARSER_VERSION,
   type ClaudeUsageEvent,
   type ClaudeUsageParserState,
   type CodexUsageParserState,
+  type CopilotUsageParserState,
+  type TurnLogParserState,
   type UsageEvent,
   type UsageParseResult,
   type UsageParserName,
@@ -278,6 +283,91 @@ export function parseCodexUsageRecord(
   };
 }
 
+/** Copilot writes one record for each request to a model, a subagent's among them. */
+function parseCopilotUsageRecord(
+  value: unknown,
+  state: CopilotUsageParserState,
+  position: UsageSourcePosition,
+): UsageParseResult<CopilotUsageParserState> {
+  requireState(state, 'copilot', COPILOT_USAGE_PARSER_VERSION);
+  const record = object(value);
+  const data = object(record?.data);
+  if (!record || !data) return { events: [], state };
+  if (record.type === 'session.start')
+    return {
+      events: [],
+      state: {
+        ...state,
+        sessionId: text(data.sessionId, MAX_ID_LENGTH),
+        project: text(object(data.context)?.cwd, MAX_TEXT_LENGTH),
+        sessionStartedAtMs: timestamp(data.startTime),
+      },
+    };
+  const usage = object(data.usage);
+  const id = text(record.id, MAX_ID_LENGTH);
+  const tsMs = timestamp(record.timestamp);
+  if (record.type !== 'session.usage_record' || !usage || !id || tsMs === null)
+    return { events: [], state };
+  const counts: UsageTokenCounts = {
+    inputTokens: count(usage.inputTokens),
+    outputTokens: count(usage.outputTokens),
+    cacheWriteTokens: count(usage.cacheWriteTokens),
+    cacheReadTokens: count(usage.cacheReadTokens),
+    reasoningTokens: count(usage.reasoningTokens),
+  };
+  if (!hasUsage(counts, null)) return { events: [], state };
+  const event = usageEvent({
+    dedupeKey: `copilot:${id}`,
+    harnessId: 'copilot',
+    harnessDisplayName: HARNESSES.copilot.name,
+    sourceId: position.sourceId,
+    sessionId: state.sessionId,
+    project: state.project,
+    sessionStartedAtMs: state.sessionStartedAtMs,
+    tsMs,
+    model: text(usage.model, 160),
+    serviceTier: null,
+    counts,
+    providerCostMicrousd: null,
+  });
+  return { events: [event], state };
+}
+
+/** One line of the log `turnLog.ts` writes. */
+function parseTurnLogRecord(
+  value: unknown,
+  state: TurnLogParserState,
+  position: UsageSourcePosition,
+): UsageParseResult<TurnLogParserState> {
+  requireState(state, 'turn-log', TURN_LOG_PARSER_VERSION);
+  const record = object(value);
+  const id = text(record?.id, MAX_ID_LENGTH);
+  const tsMs = timestamp(record?.at);
+  const harness = PROVIDER_KINDS.find((kind) => kind === record?.harness);
+  if (!record || !id || tsMs === null || !harness) return { events: [], state };
+  const event = usageEvent({
+    dedupeKey: `turn-log:${id}`,
+    harnessId: harness,
+    harnessDisplayName: HARNESSES[harness].name,
+    sourceId: position.sourceId,
+    sessionId: text(record.sessionId, MAX_ID_LENGTH),
+    project: text(record.cwd, MAX_TEXT_LENGTH),
+    sessionStartedAtMs: null,
+    tsMs,
+    model: text(record.model, 160),
+    serviceTier: null,
+    counts: {
+      inputTokens: count(record.inputTokens),
+      outputTokens: count(record.outputTokens),
+      cacheWriteTokens: count(record.cacheWriteTokens),
+      cacheReadTokens: count(record.cacheReadTokens),
+      reasoningTokens: count(record.reasoningTokens),
+    },
+    providerCostMicrousd: null,
+  });
+  return { events: [event], state };
+}
+
 export function parseUsageRecord(
   parserName: UsageParserName,
   value: unknown,
@@ -288,6 +378,10 @@ export function parseUsageRecord(
     return parseClaudeUsageRecord(value, state, position);
   if (parserName === 'codex' && state.parserName === 'codex')
     return parseCodexUsageRecord(value, state, position);
+  if (parserName === 'copilot' && state.parserName === 'copilot')
+    return parseCopilotUsageRecord(value, state, position);
+  if (parserName === 'turn-log' && state.parserName === 'turn-log')
+    return parseTurnLogRecord(value, state, position);
   throw new Error('Usage parser state does not match the selected parser');
 }
 

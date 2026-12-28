@@ -50,6 +50,9 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 | `modes` | Always: the values the CLI gives for acting and for planning. |
 | `pinnedOptions` | An option turns the CLI's approvals off. It is set before every prompt. |
 | `sessionMeta` | The CLI takes its approval settings when a session opens. |
+| `systemPrompt` | The CLI takes text for its own system prompt. Without it, DROIDEX's guidance goes into the first message. |
+| `turnUsageMeta` | Its `usage_update` says what the turn used, and it keeps no log DROIDEX can read. DROIDEX then keeps one. |
+| `memoryOff` | An argument or variable turns the CLI's own memory off. The Library then offers a switch, described by `library.note`. |
 | `launchEffort` | Some version fixes the effort at launch. A change then restarts the process and loads the same chat. |
 | `storedLogins` | The CLI wants `authenticate` for a login it already has. Never list a method that opens a sign-in. |
 | `commandMcpServers` | It runs MCP servers given as commands. |
@@ -63,6 +66,11 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 Every approval goes through DROIDEX, so never pass a flag that approves by
 itself. DROIDEX also never answers "always allow": it remembers that choice
 itself, and the CLI keeps asking.
+
+For how much of a plan is left, set `usage.planLimits` and add a reader to `PLAN_LIMITS`
+in the same file as `APPROVALS` below. It asks the CLI itself, never a private endpoint
+or a keychain, and must not spend anything. A log of tokens that the CLI keeps needs a
+parser in `sidecar/src/usage/`.
 
 Bot and Project work need a `HarnessApprovals`, named in `APPROVALS` in
 [`harnessProviders.ts`](../sidecar/src/providers/harnessProviders.ts). Its `start`

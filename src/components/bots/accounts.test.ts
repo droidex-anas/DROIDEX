@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { BotHarnessOption, ProviderKind } from '@droidex/protocol';
+import type { BotHarnessOption, BotQuotaLine, ProviderKind } from '@droidex/protocol';
 import { makeSnapshot } from '../../features/bot/client.test-fixtures';
-import { allow, firstToThink, shareReached, whyNotThinking } from './accounts';
+import {
+  accountUsage,
+  allow,
+  firstToThink,
+  shareReached,
+  whyNotThinking,
+  withLastReading,
+} from './accounts';
 
 const harness = (
   provider: ProviderKind,
@@ -31,6 +38,15 @@ test('the bot thinks on the first account that is signed in and on', () => {
   assert.equal(whyNotThinking(HARNESSES, [], 'codex'), 'Sign in first.');
   assert.deepEqual(firstToThink(HARNESSES, allow([], [MAIN], false)), ALT);
   assert.equal(firstToThink(HARNESSES, allow([], [MAIN, ALT], false)), undefined);
+});
+
+test('a plan that is slow to read keeps its last reading until that starts over', () => {
+  const login = { provider: 'grok' } as const;
+  const shown = (quota: BotQuotaLine) => accountUsage({ customize: HARNESSES, quota: [quota] });
+  const last = shown({ login, state: 'below', usedPercent: 56, resetsAt: 100 });
+  const unread = shown({ login, state: 'stale' });
+  assert.deepEqual(withLastReading(unread, last, 99), last);
+  assert.deepEqual(withLastReading(unread, last, 100), unread);
 });
 
 test('it has stopped only when its own account is at your share of it', () => {

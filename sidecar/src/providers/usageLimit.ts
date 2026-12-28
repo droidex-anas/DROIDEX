@@ -1,4 +1,4 @@
-import type { UsageLimit } from '@droidex/protocol';
+import type { UsageLimit, UsageWindow } from '@droidex/protocol';
 import type { ReportedMeter } from './session.js';
 
 export class UsageLimitError extends Error {
@@ -38,6 +38,20 @@ export function resetAtMillis(seconds: unknown): number | undefined {
 export function futureResetAt(seconds: unknown): number | undefined {
   const millis = resetAtMillis(seconds);
   return millis !== undefined && millis > Date.now() ? millis : undefined;
+}
+
+const WINDOWS: Readonly<Record<string, UsageWindow>> = {
+  '5h': 'five_hour',
+  '5-hour': 'five_hour',
+  five_hour: 'five_hour',
+  daily: 'daily',
+  weekly: 'weekly',
+  monthly: 'monthly',
+};
+
+/** The window a CLI names, or undefined for one it does not name or DROIDEX does not know. */
+export function usageWindow(name: unknown): UsageWindow | undefined {
+  return typeof name === 'string' ? WINDOWS[name.toLowerCase()] : undefined;
 }
 
 // A window whose reset has passed has emptied, whatever figure a cached or

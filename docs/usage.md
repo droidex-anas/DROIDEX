@@ -56,6 +56,16 @@ copy, the archive supplies any missed events, even if the plain rollout was
 only partly indexed. Provider event IDs and log metadata deduplicate the
 overlap across filenames and compression.
 
+Copilot CLI writes one `session.usage_record` for each request in
+`~/.copilot/session-state/<id>/events.jsonl`, which is read like the JSONL above.
+Grok Build rewrites `~/.grok/agent-host/sessions/<id>/usage.json` after every turn.
+The file is read whole when its size or modification time changes, and the turn's
+id and model keep a turn from counting twice.
+
+Antigravity keeps no log DROIDEX can read. DROIDEX writes down what each turn used
+in `turn-usage/antigravity.jsonl` in its own data folder, so only turns run in
+DROIDEX count, from the first version that keeps this log.
+
 Factory Droid is read from the mutable `~/.factory/sessions/**/*.settings.json`
 metadata files, plus the same directory under each Alt profile home detected
 at launch. The adapter uses each file's own `tokenUsage`, never

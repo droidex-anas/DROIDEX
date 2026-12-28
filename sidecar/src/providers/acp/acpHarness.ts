@@ -70,6 +70,8 @@ export interface AcpHarness {
   executable: string;
   env?: Readonly<Record<string, string>> | undefined;
   approvals?: HarnessApprovals | undefined;
+  /** The chat's own folder of instructions, for a harness that reads its guidance from one. */
+  guidanceFolder?: string | undefined;
 }
 
 export class HarnessUnsupportedError extends Error {
@@ -107,7 +109,7 @@ export interface HarnessLaunch {
 }
 
 export function createHarnessClient(
-  { definition, runtime, executable, env: ownEnv }: AcpHarness,
+  { definition, runtime, executable, env: ownEnv, guidanceFolder }: AcpHarness,
   { cwd, effort, env }: HarnessLaunch,
   handlers: Pick<AcpClientHandlers, 'update' | 'permission'> & {
     leavePlan: (request: PlanRequest) => Promise<{ outcome: string }>;
@@ -117,7 +119,7 @@ export function createHarnessClient(
     ) => Promise<CreateElicitationResponse>;
   },
 ): AcpClient {
-  const { launchEffort, planRequest } = runtime;
+  const { launchEffort, planRequest, systemPrompt } = runtime;
   const cleared = new Set(runtime.clearedEnv);
   const invocation = streamingInvocation({
     command: executable,
@@ -137,6 +139,14 @@ export function createHarnessClient(
       ...Object.fromEntries(Object.entries(childEnv()).filter(([name]) => !cleared.has(name))),
       ...env,
       ...ownEnv,
+      ...(guidanceFolder && systemPrompt && 'foldersEnv' in systemPrompt
+        ? {
+            // The user's own folders stay in the list.
+            [systemPrompt.foldersEnv]: [childEnv()[systemPrompt.foldersEnv], guidanceFolder]
+              .filter(Boolean)
+              .join(','),
+          }
+        : {}),
     },
     ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     filterJsonRpcStdout: true,

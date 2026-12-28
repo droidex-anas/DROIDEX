@@ -185,9 +185,9 @@ export class AccountUsage {
     return account.reading;
   }
 
-  // A live session reads through its own connection. Droid's read is a plain
-  // HTTP call, which a live session or an open panel lets run; otherwise only
-  // an open panel may start a harness process to read with.
+  // A live session reads through its own connection where it has one for that.
+  // Any other read is a plain HTTP call or a short-lived harness process, which
+  // only a live session or an open panel lets run.
   private source(provider: ProviderKind, panelOpen: boolean): UsageSource | undefined {
     const live = this.host.liveSession(provider);
     const usage = live?.usage;

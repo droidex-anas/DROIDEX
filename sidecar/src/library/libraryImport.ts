@@ -9,6 +9,7 @@ import type {
   MemoryKind,
   MemoryScope,
 } from '@droidex/protocol';
+import { copilotHome, grokHome } from '../droidexPaths.js';
 import { repositoryHome } from '../repositoryHome.js';
 
 export const MAX_AGENT_IMPORT_BYTES = 128 * 1024;
@@ -118,6 +119,8 @@ function collectMarkdownFiles(dir: string, maxDepth = 3, depth = 0): string[] {
   return results;
 }
 
+const COPILOT_FILE = 'copilot-instructions.md';
+
 interface ImportCandidate {
   path: string;
   label: string;
@@ -143,6 +146,21 @@ export function discoverImportCandidates(): ImportCandidate[] {
       path: join(home, '.config', 'opencode', 'AGENTS.md'),
       label: '~/.config/opencode/AGENTS.md',
       harness: 'opencode',
+    },
+    {
+      path: join(copilotHome(), COPILOT_FILE),
+      label: `~/.copilot/${COPILOT_FILE}`,
+      harness: 'copilot',
+    },
+    {
+      path: join(grokHome(), 'AGENTS.md'),
+      label: '~/.grok/AGENTS.md',
+      harness: 'grok',
+    },
+    {
+      path: join(home, '.gemini', 'GEMINI.md'),
+      label: '~/.gemini/GEMINI.md',
+      harness: 'antigravity',
     },
   ];
   for (const gf of globalFiles) {

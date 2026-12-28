@@ -9,6 +9,7 @@ import { DroidSettingsIngest, droidSettingsRoots } from './DroidSettingsIngest.j
 import { OpenCodeIngest, openCodeDataRoots } from './OpenCodeIngest.js';
 import { UsageDatabase } from './UsageDatabase.js';
 import { UsageIngest, type UsageSourceRoot } from './UsageIngest.js';
+import { isUsageParserName } from './UsageValidation.js';
 import {
   serializeUsageWorkerError,
   type UsageWorkerData,
@@ -346,8 +347,10 @@ function validRoots(value: unknown): UsageSourceRoot[] | null {
   const roots: UsageSourceRoot[] = [];
   for (const entry of value) {
     if (!isRecord(entry) || typeof entry.path !== 'string' || entry.path.length === 0) return null;
-    if (entry.parserName !== 'claude-code' && entry.parserName !== 'codex') return null;
-    roots.push({ parserName: entry.parserName, path: entry.path });
+    const { parserName, path } = entry;
+    if (typeof parserName !== 'string') return null;
+    if (parserName !== 'grok' && !isUsageParserName(parserName)) return null;
+    roots.push({ parserName, path });
   }
   return roots;
 }

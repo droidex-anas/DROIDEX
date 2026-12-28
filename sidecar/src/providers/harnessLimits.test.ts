@@ -105,13 +105,13 @@ test('check_limits shares cached windows and reads each Droid login with its own
       ['codex', 'room'],
       ['devin', 'unknown'],
       ['opencode', 'unknown'],
-      ['copilot', 'unknown'],
-      ['grok', 'unknown'],
-      ['antigravity', 'unknown'],
+      ['copilot', 'near'],
+      ['grok', 'near'],
+      ['antigravity', 'near'],
     ],
   );
   await limits.read();
-  assert.equal(reads, 3);
+  assert.equal(reads, 6);
 });
 
 test('check_limits refreshes after one minute and names a harness switch at the weekly threshold', async (t) => {

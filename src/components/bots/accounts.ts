@@ -158,3 +158,22 @@ export function accountUsage({
     [...accounts.values()].filter(({ provider }) => provider === agent),
   );
 }
+
+/** `usage`, where a plan not read yet keeps its last reading until that window starts over. */
+export function withLastReading(
+  usage: AccountUsage[],
+  earlier: readonly AccountUsage[],
+  now = Date.now(),
+): AccountUsage[] {
+  return usage.map((account) => {
+    const known = earlier.find(({ id }) => id === account.id)?.pools ?? [];
+    const pools = account.pools.map((pool, index) => {
+      const last = known.at(index);
+      const isUnread = pool.state === 'stale' && pool.usedPercent === undefined;
+      return isUnread && last?.usedPercent !== undefined && (last.resetsAt ?? Infinity) > now
+        ? last
+        : pool;
+    });
+    return { ...account, pools };
+  });
+}

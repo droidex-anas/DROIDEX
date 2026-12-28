@@ -29,8 +29,12 @@ commands ask before every one, including those Grok knows only read. Narrower al
 rules in your Grok or Claude Code settings still apply. The hook does not run on a
 computer whose administrator allows only managed hooks.
 
-All three can lead a Project, work in one, and be chosen by Bot for a chat of its own.
-Bot itself does not think with them. In that work DROIDEX decides every step that acts,
+Each gets DROIDEX's own instructions and the Library header in its system prompt.
+Copilot and Grok have a switch in the Library that turns their own memory off.
+Antigravity offers no way to turn its own memory off, so it has no switch.
+
+All three can lead a Project, work in one, be chosen by Bot for a chat of its own, and
+be what Bot itself thinks with. In that work DROIDEX decides every step that acts,
 whatever you allowed in the CLI's own settings. A setting that turns hooks off, yours or
 an administrator's, also stops a CLI from asking. DROIDEX sees that only once a step has
 run that way, then stops the turn and says so. This needs Copilot CLI 1.0.119 or
