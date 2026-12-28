@@ -359,10 +359,10 @@ export default function SidebarCustomizeMenu({
                 onClick={() => {
                   closeSubmenu();
                   onChange({
-                    ...DEFAULT_SIDEBAR_PREFERENCES,
-                    view: preferences.view,
-                    settled: preferences.settled,
-                    reopened: preferences.reopened,
+                    ...preferences,
+                    order: DEFAULT_SIDEBAR_PREFERENCES.order,
+                    filter: DEFAULT_SIDEBAR_PREFERENCES.filter,
+                    limit: DEFAULT_SIDEBAR_PREFERENCES.limit,
                   });
                 }}
               >

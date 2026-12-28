@@ -44,3 +44,23 @@ test('folder-less chats require includePlainChats, and an unscoped list returns 
   assert.equal(unscoped.sessions.length, summaries.length);
   assert.equal(unscoped.catalogComplete, true);
 });
+
+test('a chat is listed with the one that started it when its own folder is not requested', () => {
+  const startedBy = (starter: string) =>
+    ({ by: 'chat', appSessionId: starter, reportBack: true }) as const;
+  const page = filterSessionListSummaries(
+    [
+      { ...summary('grandchild', '/repo/other', 5), startedBy: startedBy('child') },
+      { ...summary('child', '/repo/other', 4), startedBy: startedBy('lead') },
+      { ...summary('of-an-unlisted-chat', '/repo/other', 3), startedBy: startedBy('other') },
+      summary('other', '/repo/other', 2),
+      summary('lead', '/repo/app', 1),
+    ],
+    { workspaceCwds: ['/repo/app'] },
+  );
+
+  assert.deepEqual(
+    page.sessions.map((row) => row.appSessionId),
+    ['grandchild', 'child', 'lead'],
+  );
+});
