@@ -46,7 +46,13 @@ export function McpServerList({
                 servers={servers}
                 actions={actions}
                 problem={server.owner === 'shared' ? problems[server.name] : undefined}
-                isSigningIn={server.owner === 'shared' && requests.isWaiting(addedKey(server.name))}
+                onCancelSignIn={
+                  server.owner === 'shared' && requests.isWaiting(addedKey(server.name))
+                    ? () => {
+                        requests.cancel(addedKey(server.name));
+                      }
+                    : undefined
+                }
               />
             ))}
           </Card>

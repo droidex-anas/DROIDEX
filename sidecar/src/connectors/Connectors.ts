@@ -117,16 +117,23 @@ export class Connectors {
 
   /** The connection that reaches this server of the user's settings, with the same access. */
   async connectionTo(server: RemoteServer): Promise<ConnectorState | undefined> {
-    const address = new URL(server.url).href;
+    const address = new URL(server.url);
+    address.hash = '';
     const known = (await this.load()).find(
-      ({ url, headers }) =>
-        url === address && (!server.headers.length || sameHeaders(headers, headersOf(server))),
+      ({ url, headers }) => url === address.href && sameHeaders(headers, headersOf(server)),
     );
     return known && this.stateOf(known);
   }
 
-  /** Connects DROIDEX itself to a server of the user's settings. */
-  async addServer(server: RemoteServer, openUrl: OpenUrl): Promise<string> {
+  /**
+   * Connects DROIDEX itself to a server of the user's settings. `beforeAdded` is awaited
+   * once it is signed in and before any chat can be given it.
+   */
+  async addServer(
+    server: RemoteServer,
+    openUrl: OpenUrl,
+    beforeAdded: (name: string) => Promise<void>,
+  ): Promise<string> {
     const label = server.name.charAt(0).toUpperCase() + server.name.slice(1);
     const connector = this.newConnector(
       { name: label, url: server.url, headers: headersOf(server) },
@@ -135,6 +142,7 @@ export class Connectors {
     await this.connect(
       { ...connector, ...(server.type === 'sse' ? { transport: 'sse' } : {}) },
       openUrl,
+      beforeAdded,
     );
     return connector.name;
   }
@@ -227,13 +235,19 @@ export class Connectors {
     };
   }
 
-  private async connect(connector: NewConnector, openUrl: OpenUrl): Promise<void> {
+  private async connect(
+    connector: NewConnector,
+    openUrl: OpenUrl,
+    beforeAdded?: (name: string) => Promise<void>,
+  ): Promise<void> {
     const { name, label } = connector;
     if (this.signIns.has(name)) throw new Error(`${label} is already waiting for you to sign in.`);
     const controller = new AbortController();
     this.signIns.set(name, { label, controller });
     try {
       const connected = await this.reach(connector, openUrl, controller.signal);
+      controller.signal.throwIfAborted();
+      await beforeAdded?.(name);
       controller.signal.throwIfAborted();
       await this.replace(name, { ...connected, id: randomUUID() });
     } catch (error) {

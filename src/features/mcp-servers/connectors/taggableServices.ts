@@ -77,14 +77,22 @@ function prepareService(
       if (!('requestId' in event) || event.requestId !== requestId) return;
       if (event.type === 'mcp.authRequested' && event.authUrl) {
         const { serverName } = event;
+        const cancelSignIn = () => {
+          if (serverName) cancelConnectorSignIn(nextRequestId(), serverName);
+        };
         waiting = pushToast(`Finish signing in to ${label} in your browser.`, 'loading', 0, {
           label: 'Cancel',
           run: () => {
             isCancelled = true;
-            if (serverName) cancelConnectorSignIn(nextRequestId(), serverName);
+            cancelSignIn();
           },
         });
-        void openExternal(event.authUrl);
+        openExternal(event.authUrl).catch(() => {
+          cancelSignIn();
+          settle(() => {
+            reject(new Error('Your browser could not be opened to sign in. Try again.'));
+          });
+        });
       }
       if (event.type === 'mcp.catalog')
         settle(() => {
@@ -96,12 +104,16 @@ function prepareService(
           else reject(new Error(event.message));
         });
     });
-    const unsubscribeReplaced = bridge.subscribeRuntimeReplaced(() => {
+    const unsubscribeReplaced = bridge.subscribeRuntimeReplaced((_, resentRequestIds) => {
+      if (resentRequestIds.has(requestId)) return;
       settle(() => {
         reject(new Error('DROIDEX restarted before this finished. Try again.'));
       });
     });
-    prepareServer(requestId, server, chat);
+    if (!prepareServer(requestId, server, chat))
+      settle(() => {
+        reject(new Error('DROIDEX is not connected right now. Try again shortly.'));
+      });
   });
 }
 

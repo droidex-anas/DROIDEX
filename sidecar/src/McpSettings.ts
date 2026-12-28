@@ -19,7 +19,7 @@ import {
 } from '@droidex/protocol';
 import type { OpenChats } from './chatMcpServers.js';
 import { connectors } from './connectors/Connectors.js';
-import { sharedServers } from './connectors/sharedServers.js';
+import { isChatServer, sharedServers } from './connectors/sharedServers.js';
 import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { errMsg } from './errors.js';
 import { McpOverview } from './McpOverview.js';
@@ -187,7 +187,7 @@ export class McpSettings {
         connectors.cancelSignIn(command.serverName);
       } else if (command.owner === 'shared') {
         const config = this.loadConfiguredServers(cwd).find(
-          ({ name }) => name === command.serverName,
+          (server) => server.name === command.serverName && isChatServer(server),
         );
         if (!config || !('url' in config))
           throw new Error(`${command.serverName} is no longer among your added servers.`);

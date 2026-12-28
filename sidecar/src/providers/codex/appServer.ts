@@ -410,7 +410,7 @@ export function givenServers(
   servers: readonly McpServerConfig[],
 ): Record<string, unknown> {
   const isFree = ({ name }: McpServerConfig) =>
-    /^[\w-]+$/.test(name) && !(name in (config?.mcp_servers ?? {}));
+    /^[\w-]+$/.test(name) && !Object.hasOwn(config?.mcp_servers ?? {}, name);
   return Object.fromEntries(
     servers.filter(isFree).map((server) => [
       `mcp_servers.${server.name}`,

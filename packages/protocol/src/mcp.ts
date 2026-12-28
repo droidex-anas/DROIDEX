@@ -39,6 +39,8 @@ export interface McpServerInfo {
   owner?: McpServerOwner;
   /** The defining project, when a switch is local to a project. */
   project?: string;
+  /** The connector every chat gets in place of this added server. */
+  connector?: { name: string; label: string };
   /** Equal only for verified matching connections within this catalog. */
   connectionId?: number;
   /** What to call it, where its name also says the plugin or account it is from. */

@@ -47,14 +47,19 @@ export function useConnectorRequests() {
       if (event.type === 'mcp.authRequested' && event.authUrl) {
         request.serverName = event.serverName;
         if (request.isCancelled) sendCancel(event.serverName);
-        else void openExternal(event.authUrl);
+        else
+          openExternal(event.authUrl).catch(() => {
+            sendCancel(event.serverName);
+            request.settle('Your browser could not be opened to sign in. Try again.');
+          });
       }
       if (event.type === 'mcp.error') request.settle(event.message);
       if (event.type === 'mcp.catalog') request.settle();
     });
-    const unsubscribeReplaced = bridge.subscribeRuntimeReplaced(() => {
-      for (const request of requests.values())
-        request.settle('DROIDEX restarted before this finished. Try again.');
+    const unsubscribeReplaced = bridge.subscribeRuntimeReplaced((_, resentRequestIds) => {
+      for (const [requestId, request] of requests)
+        if (!resentRequestIds.has(requestId))
+          request.settle('DROIDEX restarted before this finished. Try again.');
     });
     return () => {
       unsubscribe();

@@ -264,8 +264,10 @@ listeners cannot start (`SessionToolServers.ts`), except on Codex, which has non
 Settings > MCP servers reads Claude Code, Codex, OpenCode and Droid configuration
 files, Devin's `mcp list` metadata and DROIDEX's local tool definitions. Opening
 the page never starts a chat or a server that runs from a command. It asks the
-remote shared servers whether they let DROIDEX in, and keeps the answer for ten
-minutes; Refresh also asks the connectors for their tools.
+remote shared servers whether they let DROIDEX in. Opening it again for the same
+folder shows the last result; Refresh asks them and the connectors again. Chats
+and the composer use an answer for ten minutes, or for 15 seconds when a server
+failed or did not answer.
 Account, plugin and managed servers available only in a live chat can be absent.
 
 Each switch in `mcp-switches.json` names the consuming harness, the owner
@@ -277,7 +279,8 @@ matches for its connection. Only the sidecar compares connection details. Matchi
 Switching leaves harness configuration files unchanged. Add and Remove are
 separate actions. Remove applies only to user-defined Droid servers. A shared
 server that turned DROIDEX away offers Sign in, which connects it for every
-harness. Its details also offer a sign-in for Droid alone.
+harness. The details of every added remote server without a connector also offer
+a sign-in for Droid alone.
 
 A server that is off does not start in a DROIDEX chat, and the model gets none
 of its tools, its name or its instructions:

@@ -64,12 +64,14 @@ export class SharedServers {
       if (!('url' in config)) return { state: 'unasked' };
       const connection = await this.connectionTo(config);
       if (connection) return { state: 'connection', connection };
-      const answer = this.answerOf(config, refresh);
-      return limit ? Promise.race([answer, limit]) : answer;
+      return this.answerOf(config, refresh);
     };
     return new Map(
       await Promise.all(
-        configs.map(async (config) => [config.name, await standing(config)] as const),
+        configs.map(async (config) => {
+          const asked = standing(config);
+          return [config.name, await (limit ? Promise.race([asked, limit]) : asked)] as const;
+        }),
       ),
     );
   }
@@ -121,13 +123,13 @@ export class SharedServers {
       await this.service.signIn(known.name, openUrl);
       return known.name;
     }
-    const name = await this.service.addServer(server, openUrl);
-    const off = PROVIDER_KINDS.filter((kind) => sharedServersOff(kind, cwd).has(server.name));
-    await mcpSwitches.set(
-      off.map((harness) => ({ owner: 'connector', harness, name })),
-      false,
-    );
-    return name;
+    return this.service.addServer(server, openUrl, (name) => {
+      const off = PROVIDER_KINDS.filter((kind) => sharedServersOff(kind, cwd).has(server.name));
+      return mcpSwitches.set(
+        off.map((harness) => ({ owner: 'connector', harness, name })),
+        false,
+      );
+    });
   }
 
   private async connectionTo(config: RemoteServer): Promise<ConnectorState | undefined> {

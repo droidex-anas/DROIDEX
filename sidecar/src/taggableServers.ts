@@ -50,7 +50,13 @@ export class TaggableServers {
       ),
       ...configs.flatMap((config) => {
         const standing = standings.get(config.name);
-        if (!standing || standing.state === 'pending' || standing.state === 'connection') return [];
+        if (!standing || standing.state === 'pending') return [];
+        // Droid keeps its own while the connection is signed out.
+        if (
+          standing.state === 'connection' &&
+          (harness !== 'droid' || standing.connection.state !== 'signed-out')
+        )
+          return [];
         const { name } = config;
         const shown = addedStanding(
           standing,
@@ -148,7 +154,8 @@ function addedStanding(
   hasFailed: boolean | undefined,
 ): Standing {
   // Droid signs in to these itself, and only an open chat shows whether it has.
-  if (standing.state === 'refused' && harness === 'droid' && !hasFailed)
+  const isLeftToDroid = standing.state === 'refused' || standing.state === 'connection';
+  if (isLeftToDroid && harness === 'droid' && !hasFailed)
     return { status: 'unchecked', requiresAuth: true };
   if (standing.state === 'refused' && !standing.problem)
     return { status: 'disconnected', requiresAuth: true };

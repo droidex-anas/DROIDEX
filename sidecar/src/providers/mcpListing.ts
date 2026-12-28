@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import type { McpServerStatus, McpServerType } from '@droidex/protocol';
+import type { McpServerInfo, McpServerStatus, McpServerType } from '@droidex/protocol';
 
 /** A server a harness loads into its chats, as that harness reports it. */
 export interface ListedMcpServer {
@@ -21,6 +21,8 @@ export interface ListedMcpServer {
   url?: string;
   error?: string;
   requiresAuth?: boolean;
+  /** The connector every chat gets in its place. */
+  connector?: McpServerInfo['connector'];
   tools?: { name: string; description?: string; asksFirst?: boolean }[];
   /** The tools in full, where known: what a harness that defers none of them sends. */
   definitions?: string;

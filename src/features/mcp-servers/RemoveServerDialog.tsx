@@ -29,7 +29,11 @@ export function RemoveServerDialog({
       <p id="remove-server-description" className="mt-3 text-pretty text-body text-secondary">
         {isConnector(server)
           ? 'DROIDEX forgets its sign-in, and your chats lose its tools.'
-          : 'It is taken out of Droid’s settings, and your chats lose its tools.'}
+          : `It is taken out of Droid’s settings, ${
+              server.connector
+                ? `but your chats keep its tools until you disconnect ${server.connector.label} under Connectors.`
+                : 'and your chats lose its tools.'
+            }`}
       </p>
       <DialogActions>
         <Button ref={cancelRef} variant="ghost" onClick={onCancel}>

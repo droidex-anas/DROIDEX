@@ -310,10 +310,11 @@ function withStanding(row: FoundServer, standing: SharedStanding): FoundServer {
     server: { ...row.server, ...change },
   });
   if (standing.state === 'connection') {
-    const { label, state } = standing.connection;
+    const { name, label, state } = standing.connection;
     if (state === 'signed-out') return found({ status: 'disconnected', requiresAuth: true });
     return found({
       status: 'connected',
+      connector: { name, label },
       fixed: `Chats get it from your ${label} connection, under Connectors.`,
     });
   }
@@ -325,6 +326,7 @@ function withStanding(row: FoundServer, standing: SharedStanding): FoundServer {
 function serverInfo({ owner, server, loads }: FoundServer): McpServerInfo {
   const { name, label, plugin, status, origin, serverType, url, error, requiresAuth, tools } =
     server;
+  const { connector } = server;
   const scope = server.project ? 'project' : 'user';
   return {
     name,
@@ -340,6 +342,7 @@ function serverInfo({ owner, server, loads }: FoundServer): McpServerInfo {
     ...(url && URL.canParse(url) ? { host: new URL(url).hostname } : {}),
     ...(error ? { error } : {}),
     ...(requiresAuth ? { requiresAuth } : {}),
+    ...(connector ? { connector } : {}),
     ...(tools ? { tools, toolCount: tools.length } : {}),
     loads: loads.map((load) => serverLoad(owner, server, load)),
   };
@@ -347,13 +350,15 @@ function serverInfo({ owner, server, loads }: FoundServer): McpServerInfo {
 
 function serverLoad(
   owner: McpServerOwner,
-  { name, plugin, project, status, fixed }: ListedMcpServer,
+  { name, plugin, project, status, fixed, connector }: ListedMcpServer,
   { harness, startTokens, measured, note }: FoundServer['loads'][number],
 ): McpServerLoad {
   const isOffInHarness = status === 'disabled';
   const definedBy = harnessNames[owner === 'shared' ? 'droid' : harness];
   const reason = isOffInHarness ? `Turned off in ${definedBy}’s own settings.` : fixed;
-  const isOn = fixed !== undefined || !mcpSwitches.isOff({ owner, harness, name, plugin, project });
+  const isOn = connector
+    ? !mcpSwitches.isOff({ owner: 'connector', harness, name: connector.name })
+    : fixed !== undefined || !mcpSwitches.isOff({ owner, harness, name, plugin, project });
   return {
     harness,
     // One out of reach for now is still given to chats. One with a broken entry is not.

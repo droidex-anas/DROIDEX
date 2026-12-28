@@ -64,14 +64,15 @@ export function McpServerRow({
   servers,
   actions,
   problem,
-  isSigningIn = false,
+  onCancelSignIn,
 }: {
   server: McpServerInfo;
   servers: readonly McpServerInfo[];
   actions: McpServerActions;
   /** Why the last thing the user asked of it failed. It shows without opening the row. */
   problem?: string;
-  isSigningIn?: boolean;
+  /** Set while it waits for the user to sign in. */
+  onCancelSignIn?: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const label = serverLabel(server);
@@ -110,7 +111,7 @@ export function McpServerRow({
               </span>
               <RowCaret open={isOpen} />
             </span>
-            <Summary server={server} fixed={fixed} />
+            <Summary server={server} fixed={fixed} isSigningIn={onCancelSignIn !== undefined} />
           </span>
           <span
             className={cn(
@@ -126,7 +127,7 @@ export function McpServerRow({
           label={`${label}${only ? ` in ${PROVIDER_LABELS[only.harness]}` : ' everywhere'}`}
           isOn={isOn}
           switchable={switchable}
-          isSigningIn={isSigningIn}
+          onCancelSignIn={onCancelSignIn}
           actions={actions}
         />
       </div>
@@ -147,23 +148,32 @@ function RowControl({
   label,
   isOn,
   switchable,
-  isSigningIn,
+  onCancelSignIn,
   actions,
 }: {
   server: McpServerInfo;
   label: string;
   isOn: boolean;
   switchable: ReturnType<typeof everywhere>;
-  isSigningIn: boolean;
+  onCancelSignIn?: () => void;
   actions: McpServerActions;
 }) {
+  if (onCancelSignIn)
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Cancel signing in to ${serverLabel(server)}`}
+        onClick={onCancelSignIn}
+      >
+        Cancel
+      </Button>
+    );
   if (server.requiresAuth && (isConnector(server) || isAdded(server)))
     return (
       <Button
         size="sm"
         aria-label={`Sign in to ${serverLabel(server)}`}
-        disabled={isSigningIn}
-        loading={isSigningIn}
         onClick={() => {
           actions.onSignIn(server.name);
         }}
@@ -211,7 +221,15 @@ function about(server: McpServerInfo): string | undefined {
 }
 
 /** The line under the name: what it is or where it is from, then how it stands. */
-function Summary({ server, fixed }: { server: McpServerInfo; fixed?: string }) {
+function Summary({
+  server,
+  fixed,
+  isSigningIn,
+}: {
+  server: McpServerInfo;
+  fixed?: string;
+  isSigningIn: boolean;
+}) {
   const loads = server.loads ?? [];
   const off = loads.filter((load) => !load.enabled);
   const parts = [
@@ -227,7 +245,8 @@ function Summary({ server, fixed }: { server: McpServerInfo; fixed?: string }) {
       ? `Off in ${off.map(({ harness }) => PROVIDER_LABELS[harness]).join(', ')}`
       : '',
   ].filter(Boolean);
-  const problem = fixed ? undefined : statusProblem(server);
+  const waiting = isSigningIn ? 'Finish signing in in your browser' : statusProblem(server);
+  const problem = fixed ? undefined : waiting;
   return (
     <span className="mt-0.5 block text-pretty text-caption tabular-nums text-muted">
       {parts.join(' · ')}
@@ -269,7 +288,8 @@ function Details({
   const [isRemoving, setIsRemoving] = useState(false);
   const places = everywhere(servers, server);
   const added = isAdded(server);
-  const canSignInDroid = added && server.requiresAuth;
+  const canSignInDroid =
+    added && !server.connector && (server.serverType === 'http' || server.serverType === 'sse');
   const canRemove =
     isConnector(server) ||
     (added && server.source === 'user' && !server.isManaged && !isBroken(server));

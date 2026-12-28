@@ -82,8 +82,8 @@ export const listTaggableServers = (requestId: string, chat: TagChat) => {
   bridge.send({ type: 'mcp.list', requestId, ...tagTarget(chat) });
 };
 
-/** Has this chat, or a new one, able to use a service the composer lists. */
-export const prepareServer = (requestId: string, { name, owner }: McpServerInfo, chat: TagChat) => {
+/** Has this chat, or a new one, able to use a service the composer lists. False when it could not be asked. */
+export const prepareServer = (requestId: string, { name, owner }: McpServerInfo, chat: TagChat) =>
   bridge.send({
     type: 'mcp.prepare',
     requestId,
@@ -91,7 +91,6 @@ export const prepareServer = (requestId: string, { name, owner }: McpServerInfo,
     owner: owner === 'shared' ? 'shared' : 'connector',
     ...tagTarget(chat),
   });
-};
 
 export const cancelConnectorSignIn = (requestId: string, serverName: string) => {
   bridge.send({
