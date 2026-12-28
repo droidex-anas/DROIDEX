@@ -17,7 +17,7 @@ import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '
 import { SidebarCustomize } from './SidebarCustomize';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
-import { foldedStatus, nestChats } from '../lib/nestedChats';
+import { nestChats, type FoldedStatus } from '../lib/nestedChats';
 import { SECTION_GAP, SECTION_GAP_BELOW } from './SidebarSectionHeading';
 import { Expand, SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
@@ -36,6 +36,7 @@ import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { useForkChat } from '../hooks/useForkChat';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { toast } from '../lib/toast';
+import { asksUser } from './ActivityStatusGlyph';
 import { SessionRow, type SessionRowProps } from './SidebarSessionRow';
 import { prNewsAt, prWatchOn } from '../lib/prWatches';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
@@ -408,6 +409,7 @@ export default function Sidebar({
   const toggleNested = useCallback((appSessionId: string) => {
     activityRef.current.toggleListed('unfolded', appSessionId);
   }, []);
+  const agentsWorking = (m: SessionSummary) => Boolean(state.agentsWorkingByParent[m.appSessionId]);
   const renderChat = (
     m: SessionSummary,
     nesting: Partial<
@@ -437,7 +439,7 @@ export default function Sidebar({
         active={activeId === m.appSessionId}
         unread={isUnread(m)}
         running={sessionIsLive(m)}
-        agentsWorking={Boolean(state.agentsWorkingByParent[m.appSessionId])}
+        agentsWorking={agentsWorking(m)}
         activityStatus={status}
         modelLabel={model.modelLabel}
         modelReasoningEffort={model.reasoningEffort}
@@ -482,22 +484,30 @@ export default function Sidebar({
     const open = unfolded.includes(m.appSessionId);
     // A folded row keeps the open chat in view, as "Show more" does.
     const folded = open ? [] : chats.filter((chat) => chat.appSessionId !== activeId);
-    // The count of chats waiting on the user takes in the folded ones, which
-    // then need no mark of their own.
-    const waiting = [m, ...folded].map((chat) => needsYouCounts.get(chat.appSessionId) ?? 0);
-    const unmarked = folded.filter(
-      (chat) => !state.needsYou.some((item) => item.sourceAppSessionId === chat.appSessionId),
+    // The count of what waits on the user takes in the folded chats.
+    const asking = folded.filter((chat) => {
+      const status = statusFor(chat);
+      return (
+        (asksUser(status) || status === 'reports') &&
+        !state.needsYou.some((item) => item.sourceAppSessionId === chat.appSessionId)
+      );
+    });
+    const needsYouCount = [m, ...folded].reduce(
+      (sum, chat) => sum + (needsYouCounts.get(chat.appSessionId) ?? 0),
+      asking.length,
     );
+    let foldedStatus: FoldedStatus | undefined;
+    if (folded.some((chat) => statusFor(chat) === 'failed')) foldedStatus = 'failed';
+    else if (folded.some((chat) => statusFor(chat) === 'working' || agentsWorking(chat)))
+      foldedStatus = 'working';
+    else if (folded.some(isUnread)) foldedStatus = 'unread';
     return (
       <Fragment key={m.appSessionId}>
         {renderChat(m, {
           nestedCount: chats.length,
           nestedOpen: open,
-          needsYouCount: waiting.reduce((sum, count) => sum + count),
-          // An interrupted chat can hold something unread too.
-          foldedStatus:
-            foldedStatus(unmarked.map(statusFor)) ??
-            (unmarked.some(isUnread) ? 'review' : undefined),
+          needsYouCount,
+          foldedStatus,
           onToggleNested: toggleNested,
         })}
         <div
@@ -627,9 +637,7 @@ export default function Sidebar({
                 activeAppSessionId={activeRowId}
                 renderRow={renderRow}
                 isWorking={(row) =>
-                  withNested(row).some(
-                    (m) => sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId]),
-                  )
+                  withNested(row).some((m) => sessionIsLive(m) || agentsWorking(m))
                 }
                 isUnread={(row) => withNested(row).some(isUnread)}
                 optionsSlot={setOptionsSlot}

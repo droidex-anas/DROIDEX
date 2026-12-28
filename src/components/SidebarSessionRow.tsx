@@ -95,14 +95,6 @@ function HarnessMark({
   );
 }
 
-function FoldedGlyph({ status }: { status: FoldedStatus }) {
-  if (status === 'review') return <StateDot asking={false} />;
-  if (status === 'working') {
-    return <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow" />;
-  }
-  return <ActivityStatusGlyph status={status} decorative />;
-}
-
 export interface SessionRowProps {
   session: SessionSummary;
   // Effective title: the app-level rename override when set, else the
@@ -139,7 +131,7 @@ export interface SessionRowProps {
   forkNumber?: number;
   // The chat sits under the one that started it.
   nested?: boolean;
-  // How many chats sit under this one, and what the ones folded away wait for or do.
+  // How many chats sit under this one, and the state it shows for the ones folded away.
   nestedCount?: number;
   nestedOpen?: boolean;
   foldedStatus?: FoldedStatus | undefined;
@@ -218,7 +210,7 @@ export const SessionRow = memo(function SessionRow({
   session,
   title,
   active,
-  unread,
+  unread: ownUnread,
   running,
   agentsWorking,
   attention,
@@ -284,10 +276,18 @@ export const SessionRow = memo(function SessionRow({
   // so a chat with no turn of its own in flight can still be working. It keeps
   // the spinning mark and says what is true when the label is read out.
   const agentsAlone = !running && agentsWorking;
-  const working = (running || agentsAlone) && !attention;
+  const ownWorking = (running || agentsAlone) && !attention;
+  // Only Activity reads replies for a question, so here such a reply is just unread.
+  const blocked = asksUser(activityStatus) && activityStatus !== 'reply';
+  // The chats folded under it show in the marks the row has, unless it asks for
+  // something itself.
+  const folded = blocked ? undefined : foldedStatus;
+  const working = ownWorking || folded === 'working';
+  const unread = ownUnread || (folded === 'unread' && !working);
   // Same purple and shimmer the effort control gives ultra and Ultracode, and a
   // wave of agents, which is where both do their work.
-  const ultra = working && (agentsAlone || modelUltracode || session.reasoningEffort === 'ultra');
+  const ultra =
+    ownWorking && (agentsAlone || modelUltracode || session.reasoningEffort === 'ultra');
   const settled = activityStatus === 'settled';
   const fill = rowFill(active);
   const hoverTop = twoLine ? 'calc(10px + var(--line-height-body) / 2)' : undefined;
@@ -300,8 +300,6 @@ export const SessionRow = memo(function SessionRow({
     />
   );
   // What is new takes the last slot, on the side where Bot and the bell show theirs.
-  // Only Activity reads replies for a question, so here such a reply is just unread.
-  const blocked = asksUser(activityStatus) && activityStatus !== 'reply';
   const isNew = !inbox && !working && (blocked || unread);
   const trailingMark = isNew ? (
     // Faded, not hidden, so a focused row still says what it asks for. On touch
@@ -326,18 +324,6 @@ export const SessionRow = memo(function SessionRow({
     >
       {needsYouCount}
     </CountBadge>
-  );
-  // Its own spinner, or a count of what waits on the user, already says more.
-  const saysMore = working || needsYouCount > 0;
-  const foldedMark = saysMore && foldedStatus === 'working' ? undefined : foldedStatus;
-  const tally = nestedCount > 0 && !nestedOpen && (
-    <span
-      aria-hidden="true"
-      className="flex shrink-0 items-center gap-1 text-caption tabular-nums text-muted"
-    >
-      {foldedMark && <FoldedGlyph status={foldedMark} />}
-      {nestedCount}
-    </span>
   );
   const timeTone = unread ? 'text-primary font-medium' : 'text-muted';
 
@@ -434,8 +420,6 @@ export const SessionRow = memo(function SessionRow({
   );
 
   const restingMark = () => {
-    // A folded group names a failure, so unfolded the chat it was does.
-    if (nested && activityStatus === 'failed') return <ActivityStatusGlyph status="failed" />;
     if (prIcon) return prIcon;
     if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
     if (session.lineage?.kind === 'fork') {
@@ -453,17 +437,19 @@ export const SessionRow = memo(function SessionRow({
     }
     // List rows keep the slot for what the chat is. A working one spins there, and
     // gives way to its pull request on hover.
-    if (working && prIcon) {
+    const state =
+      folded === 'failed' ? <ActivityStatusGlyph status="failed" /> : working && spinner;
+    if (state && prIcon) {
       return (
         <span className="relative flex">
-          <span className="flex transition-opacity group-hover:opacity-0">{spinner}</span>
+          <span className="flex transition-opacity group-hover:opacity-0">{state}</span>
           <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
             {prIcon}
           </span>
         </span>
       );
     }
-    return working ? spinner : restingMark();
+    return state || restingMark();
   };
 
   const titleLine = (
@@ -615,7 +601,6 @@ export const SessionRow = memo(function SessionRow({
               <Suspense fallback={null}>
                 <AutomationSessionBadge appSessionId={session.appSessionId} />
               </Suspense>
-              {tally}
               <span className="ml-1 flex shrink-0 items-center gap-2">
                 {inbox && prIcon}
                 {!(touch && isNew) && (
@@ -680,25 +665,28 @@ export const SessionRow = memo(function SessionRow({
           </button>
         </Tooltip>
       )}
-      {/* The chevron stands in the row's own inset, so the marks and titles of
-          every row stay in line. */}
+      {/* The chevron comes on hover, in the row's own inset, so at rest the row is
+          like any other. A press leaves the focus where it was, or the row would
+          keep its hover controls. */}
       {nestedCount > 0 && (
-        <span className={`${HOVER_SLOT} left-0`}>
+        <span className={`${HOVER_SLOT} -left-1.5`}>
           <button
             type="button"
             aria-expanded={nestedOpen}
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
             onClick={() => {
               onToggleNested?.(session.appSessionId);
             }}
-            className="touch-target pointer-events-auto flex size-control-sm cursor-pointer items-center rounded-md text-muted transition-colors hover:text-primary group-hover:text-secondary"
+            className="touch-target pointer-events-auto flex size-control-sm cursor-pointer items-center justify-center rounded-md text-muted transition can-hover:opacity-0 hover:text-primary group-hover:opacity-100 group-has-[:focus-visible]:opacity-100"
           >
             <ChevronRight
-              className={`-ml-px size-icon-sm transition-transform ${nestedOpen ? 'rotate-90' : ''}`}
+              className={`size-icon-sm transition-transform ${nestedOpen ? 'rotate-90' : ''}`}
             />
             {/* Text, not an aria-label, which would show as a tip over the row above. */}
             <span className="sr-only">
               {nestedCount} started by {title}
-              {foldedStatus && `: ${ACTIVITY_LABELS[foldedStatus]}`}
             </span>
           </button>
         </span>

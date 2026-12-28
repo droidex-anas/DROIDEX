@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sessionSummary } from '../test/sessionSummary';
-import { foldedStatus, nestChats } from './nestedChats';
+import { nestChats } from './nestedChats';
 
 const chat = (id: string, starter?: string) =>
   sessionSummary(
@@ -40,11 +40,4 @@ test('a chat stands alone when the row it would sit under does', () => {
     rows.map(({ appSessionId }) => appSessionId),
     ['lead', 'child'],
   );
-});
-
-test('a folded row shows what needs the user before what is working or done', () => {
-  assert.equal(foldedStatus(['ready', 'working', 'failed', 'review']), 'failed');
-  assert.equal(foldedStatus(['working', 'failed', 'approval']), 'approval');
-  assert.equal(foldedStatus(['review', 'working']), 'working');
-  assert.equal(foldedStatus(['ready', 'settled']), undefined);
 });

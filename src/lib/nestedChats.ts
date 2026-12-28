@@ -1,5 +1,4 @@
 import type { SessionSummary } from '@droidex/protocol';
-import type { ActivityStatus } from './sidebarActivity';
 
 /** Seats every chat another chat started under it, wherever that one is listed.
     `standsAlone` keeps a chat from the row it would sit under. There is one
@@ -31,20 +30,5 @@ export function nestChats(
   return { rows, nested };
 }
 
-// What a folded row says for the chats under it, the most pressing first.
-const PRESSING = [
-  'approval',
-  'input',
-  'plan',
-  'reply',
-  'reports',
-  'failed',
-  'working',
-  'review',
-] as const satisfies readonly ActivityStatus[];
-
-export type FoldedStatus = (typeof PRESSING)[number];
-
-export function foldedStatus(statuses: readonly ActivityStatus[]): FoldedStatus | undefined {
-  return PRESSING.find((status) => statuses.includes(status));
-}
+/** What a folded row shows for the chats under it, the most pressing one. */
+export type FoldedStatus = 'failed' | 'working' | 'unread';
