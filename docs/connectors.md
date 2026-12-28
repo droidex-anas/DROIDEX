@@ -88,6 +88,10 @@ Access is renewed a minute before it ends, or when the service refuses it. One
 renewal runs at a time, since a refresh token is often good only once. A refused
 renewal signs the connector out; a failed one is tried again on the next call.
 
+Some services register only apps they have approved. Figma is one: it answers the
+registration with a plain 403, before the browser opens. The message then points to the
+server in Figma's desktop app, which asks for no sign-in.
+
 Google has no registration, so Gmail needs an OAuth client the user makes. The
 page walks them through Google's personal setup. DROIDEX asks for the
 `gmail.readonly`, `gmail.compose` and `gmail.modify` scopes, which leaves out

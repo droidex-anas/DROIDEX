@@ -10,6 +10,7 @@ import {
   InvalidClientError,
   InvalidGrantError,
   OAuthError,
+  ServerError,
   UnauthorizedClientError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
@@ -145,12 +146,11 @@ export async function signInWithBrowser(
       throw new ConnectorFault(`The ${label} sign-in was not finished in five minutes.`, {
         cause: error,
       });
-    throw new ConnectorFault(
-      `Could not sign in to ${label}. ${signInProblem(error, Boolean(ownClient))}`,
-      {
-        cause: error,
-      },
-    );
+    const problem =
+      !signIn.client && isForbidden(error)
+        ? refusedApp(serverUrl)
+        : signInProblem(error, Boolean(ownClient));
+    throw new ConnectorFault(`Could not sign in to ${label}. ${problem}`, { cause: error });
   } finally {
     listener.close();
   }
@@ -187,6 +187,16 @@ export async function refreshSignIn(
     });
   }
 }
+
+/** The SDK keeps the status of an answer that is not an OAuth error only in its message. */
+const isForbidden = (error: unknown): boolean =>
+  error instanceof ServerError && /^HTTP 40[13]:/.test(error.message);
+
+/** Said when a service turns DROIDEX away before the browser opens. */
+const refusedApp = (serverUrl: string): string =>
+  new URL(serverUrl).hostname === 'mcp.figma.com'
+    ? 'It only takes apps Figma has approved. With a paid Dev or Full seat, turn on the MCP server in the Figma desktop app (Dev Mode) and connect http://127.0.0.1:3845/mcp instead.'
+    : 'It did not accept DROIDEX as an app.';
 
 function signInProblem(error: unknown, hasOwnClient: boolean): string {
   if (error instanceof ConnectorFault) return error.message;
