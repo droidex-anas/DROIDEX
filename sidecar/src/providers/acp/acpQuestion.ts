@@ -32,11 +32,11 @@ export async function askAcpHarness(
   { cwd, modelId, effort = 'low', instructions, prompt }: ProviderQuestion,
   signal: AbortSignal,
 ): Promise<ProviderAnswer> {
-  const { definition, runtime, executable } = harness;
   const asked = startedWith(harness, {
     ...(await questions.start(cwd, instructions)),
     minimumVersion: questions.minimumVersion,
   });
+  const { definition, runtime, executable } = asked;
   signal.throwIfAborted();
   let text = '';
   let isAsked = false;
