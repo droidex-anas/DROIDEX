@@ -167,6 +167,7 @@ import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { harnessCommand } from './providers/codex/codexTurn.js';
 import { AccountUsage } from './providers/accountUsage.js';
 import { HarnessLimits } from './providers/harnessLimits.js';
+import { HarnessSavedChats } from './harnessSavedChats.js';
 import { droidCatalogItems, droidCommandItems, isSlashCommand } from './providers/catalog.js';
 import type { TurnAttachment } from './providers/turnAttachments.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
@@ -878,6 +879,7 @@ export class SessionManager {
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
       updateStoredSummary: (id, patch) => this.registry.updateStoredSummary(id, patch),
+      savedChats: new HarnessSavedChats((provider) => this.providers[provider]),
       emit,
     });
     this.context = new SessionContext({

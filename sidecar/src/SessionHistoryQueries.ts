@@ -1,19 +1,29 @@
 import { unlink } from 'node:fs/promises';
-import type {
-  ClientCommand,
-  DroidProfile,
-  HistorySearchReply,
-  NativeImportProvider,
-  ServerEvent,
-  SessionSummary,
+import {
+  isFileImport,
+  isServedImport,
+  NATIVE_IMPORT_PROVIDERS,
+  parseNativeSessionLookup,
+  type ClientCommand,
+  type DroidProfile,
+  type HistorySearchReply,
+  type NativeImportProvider,
+  type NativeSessionCandidate,
+  type ServedImportProvider,
+  type ServerEvent,
+  type SessionSummary,
 } from '@droidex/protocol';
 import { loadSessionTranscriptWindow, resolveSessionChain } from './history.js';
 import { isHistorySearchUnavailableError } from './historySearchSchema.js';
 import { errMsg } from './errors.js';
+import { canonicalPath } from './filesystemPaths.js';
+import type { HarnessSavedChats } from './harnessSavedChats.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import {
+  attachExistingSessionIds,
   buildImportedProviderTranscript,
-  listNativeSessionsDetailed,
+  listNativeSessions,
+  matchesFilter,
   NATIVE_LIST_LIMIT,
   locateNativeDroidSessionFile,
   writeImportedProviderTranscriptFile,
@@ -46,6 +56,7 @@ export interface SessionHistoryQueriesDependencies {
     patch: SessionSummaryPatch,
   ) => Promise<SessionSummary | undefined>;
   nativeSessionSources?: Partial<NativeSessionSources>;
+  savedChats: HarnessSavedChats;
   emit: Emit;
 }
 
@@ -94,27 +105,69 @@ export class SessionHistoryQueries {
 
       const findExistingAppSessionId = this.d.nativeSessionLookup();
       const findAnyAppSessionId = this.d.nativeSessionLookup({ includeUnclaimedExternal: true });
-      // Room for every Bot chat, dropped below, so none crowds out an ordinary one.
       const limit = cmd.limit ?? NATIVE_LIST_LIMIT;
-      const { sessions, exactLookup } = await listNativeSessionsDetailed(
-        {
-          ...(cmd.provider ? { provider: cmd.provider } : {}),
-          ...(cmd.cwd ? { cwd: cmd.cwd } : {}),
-          ...(cmd.query ? { query: cmd.query } : {}),
-          limit: limit + this.d.botSessionAliases().length,
-          findExistingAppSessionId,
-        },
-        this.d.nativeSessionSources,
-      );
+      const query = cmd.query?.trim() ?? '';
+      const lookup = parseNativeSessionLookup(query);
+      const named = cmd.provider ?? lookup?.provider;
+      const asked: readonly NativeImportProvider[] = named ? [named] : NATIVE_IMPORT_PROVIDERS;
+      const served = asked.filter(isServedImport);
+      const emitList = (
+        sessions: NativeSessionCandidate[],
+        checkedProviders: readonly NativeImportProvider[],
+        rest: { stillReading?: NativeImportProvider[]; unread?: NativeImportProvider[] } = {},
+      ) => {
+        this.d.emit({
+          type: 'sessions.nativeList',
+          requestId: cmd.requestId,
+          sessions: sessions
+            .filter((candidate) => !this.isBotNativeCandidate(candidate, findAnyAppSessionId))
+            .slice(0, limit),
+          ...(lookup
+            ? {
+                exactLookup: {
+                  nativeSessionId: lookup.nativeSessionId,
+                  checkedProviders: [...checkedProviders],
+                },
+              }
+            : {}),
+          ...rest,
+        });
+      };
 
-      this.d.emit({
-        type: 'sessions.nativeList',
-        requestId: cmd.requestId,
-        sessions: sessions
-          .filter((candidate) => !this.isBotNativeCandidate(candidate, findAnyAppSessionId))
-          .slice(0, limit),
-        ...(exactLookup ? { exactLookup } : {}),
-      });
+      const fromFiles = asked.filter(isFileImport);
+      const reading = this.servedCandidates(served, named !== undefined);
+      const sessions =
+        fromFiles.length > 0
+          ? await listNativeSessions(
+              {
+                ...(cmd.provider && isFileImport(cmd.provider) ? { provider: cmd.provider } : {}),
+                ...(cmd.cwd ? { cwd: cmd.cwd } : {}),
+                ...(cmd.query ? { query: cmd.query } : {}),
+                // Room for every Bot chat, dropped above, so none crowds out an ordinary one.
+                limit: limit + this.d.botSessionAliases().length,
+                findExistingAppSessionId,
+              },
+              this.d.nativeSessionSources,
+            )
+          : [];
+      const stillReading = served.filter((provider) => !this.d.savedChats.isRead(provider));
+      if (fromFiles.length > 0 && stillReading.length > 0)
+        emitList(sessions, fromFiles, { stillReading });
+
+      const cwd = cmd.cwd ? canonicalPath(cmd.cwd) : null;
+      const { candidates, failed } = await reading;
+      const found = candidates.filter((candidate) =>
+        lookup
+          ? candidate.nativeSessionId === lookup.nativeSessionId
+          : matchesFilter(candidate, cwd, query.toLowerCase()),
+      );
+      emitList(
+        [...sessions, ...attachExistingSessionIds(found, findExistingAppSessionId)].sort(
+          (left, right) => right.updatedAt - left.updatedAt,
+        ),
+        asked.filter((provider) => !failed.includes(provider)),
+        failed.length > 0 ? { unread: failed } : {},
+      );
     } catch (error) {
       console.error(`Native session listing failed: ${errMsg(error)}`);
       this.d.emit({
@@ -125,6 +178,25 @@ export class SessionHistoryQueries {
         recoverable: true,
       });
     }
+  }
+
+  /** One harness that does not answer costs the list its own chats, unless it alone was asked. */
+  private async servedCandidates(
+    served: readonly ServedImportProvider[],
+    isNamed: boolean,
+  ): Promise<{ candidates: NativeSessionCandidate[]; failed: NativeImportProvider[] }> {
+    const failed: NativeImportProvider[] = [];
+    const lists = await Promise.all(
+      served.map((provider) =>
+        this.d.savedChats.candidates(provider).catch((error: unknown) => {
+          if (isNamed) throw error;
+          failed.push(provider);
+          console.warn(`${provider} did not list its sessions: ${errMsg(error)}`);
+          return [];
+        }),
+      ),
+    );
+    return { candidates: lists.flat(), failed };
   }
 
   async importNative(
@@ -333,10 +405,12 @@ export class SessionHistoryQueries {
       }
     }
 
-    const transcript = await buildImportedProviderTranscript(
-      { provider, nativeSessionId },
-      this.d.nativeSessionSources,
-    );
+    const transcript = isServedImport(provider)
+      ? await this.d.savedChats.transcript(provider, nativeSessionId)
+      : await buildImportedProviderTranscript(
+          { provider, nativeSessionId },
+          this.d.nativeSessionSources,
+        );
     const conflicting = this.d.resolveSummary(transcript.appSessionId);
     if (conflicting && conflicting.provider !== provider) {
       throw new Error('A session from another provider already uses this ID in DROIDEX.');
@@ -438,6 +512,7 @@ export class SessionHistoryQueries {
   }
 
   forget(): void {
+    this.d.savedChats.close();
     this.latestSearchRequestId = null;
   }
 }

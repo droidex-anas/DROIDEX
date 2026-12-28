@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   buildImportedProviderTranscript,
-  listNativeSessionsDetailed,
+  listNativeSessions,
   type NativeSessionSources,
 } from './nativeSessionImport';
 
@@ -150,12 +150,12 @@ test('Codex import skips subagent sessions, strips internal metadata/guardian pr
       ].join('\n') + '\n',
     );
 
-    const listed = await listNativeSessionsDetailed({ provider: 'codex' }, sources);
+    const listed = await listNativeSessions({ provider: 'codex' }, sources);
     assert.deepEqual(
-      listed.sessions.map((s) => s.nativeSessionId),
+      listed.map((s) => s.nativeSessionId),
       [realId],
     );
-    assert.equal(listed.sessions[0]?.title, 'Inspect the failing webhook handler');
+    assert.equal(listed[0]?.title, 'Inspect the failing webhook handler');
 
     const imported = await buildImportedProviderTranscript(
       { provider: 'codex', nativeSessionId: realId },

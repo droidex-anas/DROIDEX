@@ -22,6 +22,7 @@ import {
   type NativeSessionSources,
 } from './nativeSessionImport.js';
 import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
+import { HarnessSavedChats } from './harnessSavedChats.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
@@ -131,6 +132,7 @@ test('SessionHistoryQueries deduplicates, serializes concurrent imports, and rep
           );
         }
       },
+      savedChats: new HarnessSavedChats(() => ({})),
       updateStoredSummary: async (id) => tracked.get(id),
       nativeSessionSources: sources,
       emit: (event) => events.push(event),
@@ -609,6 +611,7 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
           );
         }
       },
+      savedChats: new HarnessSavedChats(() => ({})),
       updateStoredSummary: async (id) => {
         claimCalls += 1;
         if (failNextClaim) {
@@ -778,6 +781,7 @@ test('a Bot chat neither crowds ordinary sessions out of the native list nor get
         indexCalls += 1;
         return Promise.resolve();
       },
+      savedChats: new HarnessSavedChats(() => ({})),
       updateStoredSummary: () => Promise.resolve(undefined),
       nativeSessionSources: sources,
       emit: (event) => events.push(event),

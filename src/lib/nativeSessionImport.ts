@@ -12,6 +12,10 @@ import { bridge } from './bridge';
 export interface NativeSessionListResponse {
   sessions: NativeSessionCandidate[];
   exactLookup?: NativeSessionExactLookup;
+  /** Harnesses whose sessions are still to come. */
+  stillReading?: NativeImportProvider[];
+  /** Harnesses that could not be read. */
+  unread?: NativeImportProvider[];
 }
 
 const importOrder = (provider: NativeImportProvider): number =>
@@ -41,18 +45,24 @@ export function formatCheckedHarnesses(providers: readonly NativeImportProvider[
   return `${labels.slice(0, -1).join(', ')}, or ${last}`;
 }
 
-export const listNativeSessions = (options?: {
-  provider?: NativeImportProvider;
-  cwd?: string;
-  query?: string;
-  limit?: number;
-}): Promise<NativeSessionListResponse> => {
+/** Resolves with the whole list. `onPart` gets what is there before every harness has answered. */
+export const listNativeSessions = (
+  options?: {
+    provider?: NativeImportProvider;
+    cwd?: string;
+    query?: string;
+    limit?: number;
+  },
+  onPart?: (part: NativeSessionListResponse) => void,
+): Promise<NativeSessionListResponse> => {
   const requestId = crypto.randomUUID();
   return new Promise((resolve, reject) => {
-    const timeout = globalThis.setTimeout(() => {
-      unsubscribe();
-      reject(new Error('Timed out while scanning local harness sessions.'));
-    }, 15_000);
+    const giveUpLater = () =>
+      globalThis.setTimeout(() => {
+        unsubscribe();
+        reject(new Error('Timed out while scanning local harness sessions.'));
+      }, 15_000);
+    let timeout = giveUpLater();
     const unsubscribe = bridge.subscribe((event) => {
       if (event.type === 'error' && event.requestId === requestId) {
         globalThis.clearTimeout(timeout);
@@ -65,11 +75,18 @@ export const listNativeSessions = (options?: {
         return;
       }
       if (event.type !== 'sessions.nativeList' || event.requestId !== requestId) return;
+      if (event.stillReading) {
+        globalThis.clearTimeout(timeout);
+        timeout = giveUpLater();
+        onPart?.(event);
+        return;
+      }
       globalThis.clearTimeout(timeout);
       unsubscribe();
       resolve({
         sessions: event.sessions,
         ...(event.exactLookup ? { exactLookup: event.exactLookup } : {}),
+        ...(event.unread ? { unread: event.unread } : {}),
       });
     });
     if (

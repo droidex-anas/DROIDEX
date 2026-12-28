@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   isSafeNativeSessionId,
+  isFileImport,
   NATIVE_IMPORT_PROVIDERS,
   parseNativeSessionLookup,
   type DroidProfile,
+  type FileImportProvider,
   type NativeImportProvider,
   type NativeSessionCandidate,
-  type NativeSessionExactLookup,
 } from '@droidex/protocol';
 export { isSafeNativeSessionId };
 import { nonEmptyEnv, providerSessionsDir } from './droidexPaths.js';
@@ -207,7 +208,7 @@ export type NativeSessionLookup = (candidate: {
 }) => string | undefined;
 
 export interface ListNativeSessionsOptions {
-  provider?: NativeImportProvider;
+  provider?: FileImportProvider;
   cwd?: string;
   query?: string;
   limit?: number;
@@ -215,7 +216,7 @@ export interface ListNativeSessionsOptions {
 }
 
 export interface ImportNativeTranscriptRequest {
-  provider: Exclude<NativeImportProvider, 'droid'>;
+  provider: Exclude<FileImportProvider, 'droid'>;
   nativeSessionId: string;
 }
 
@@ -264,11 +265,6 @@ function defaultSources(): NativeSessionSources {
 function resolveSources(overrides?: Partial<NativeSessionSources>): NativeSessionSources {
   const base = defaultSources();
   return overrides ? { ...base, ...overrides } : base;
-}
-
-export interface ListNativeSessionsResult {
-  sessions: NativeSessionCandidate[];
-  exactLookup?: NativeSessionExactLookup;
 }
 
 function yieldToEventLoop(): Promise<void> {
@@ -375,7 +371,7 @@ function fitMessageLineToBudget(
 // Keep a rolling window of the newest messages bounded by both count and
 // serialized byte size so huge native transcripts never exhaust memory while
 // retaining at least one genuine user prompt whenever the session had one.
-class BoundedTranscriptBuffer {
+export class BoundedTranscriptBuffer {
   private entries: (BufferedTranscriptEntry | undefined)[] = [];
   private head = 0;
   private totalBytes = 0;
@@ -536,7 +532,7 @@ function compactWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function deriveTitle(text: string, fallback: string): string {
+export function deriveTitle(text: string, fallback: string): string {
   const firstLine = text
     .split(/\r?\n/)
     .map((line) => compactWhitespace(line))
@@ -658,7 +654,7 @@ function parseJsonLine(line: string): Record<string, unknown> | null {
   }
 }
 
-function matchesFilter(
+export function matchesFilter(
   candidate: NativeSessionCandidate,
   canonicalCwd: string | null,
   queryLower: string,
@@ -2802,7 +2798,7 @@ export function locateAnyNativeDroidSessionFile(
 
 // ── Public API ───────────────────────────────────────────────────────
 
-function buildTranscriptPayload(input: {
+export function buildTranscriptPayload(input: {
   appSessionId: string;
   providerSessionId: string;
   provider: Exclude<NativeImportProvider, 'droid'>;
@@ -2839,7 +2835,7 @@ function buildTranscriptPayload(input: {
   };
 }
 
-function attachExistingSessionIds(
+export function attachExistingSessionIds(
   candidates: NativeSessionCandidate[],
   findExistingAppSessionId: NativeSessionLookup | undefined,
 ): NativeSessionCandidate[] {
@@ -2855,7 +2851,7 @@ function attachExistingSessionIds(
 }
 
 async function lookupProviderById(
-  provider: NativeImportProvider,
+  provider: FileImportProvider,
   nativeSessionId: string,
   sources: NativeSessionSources,
   strictOpenCode: boolean,
@@ -2879,21 +2875,19 @@ async function lookupProviderById(
   return lookupDroidSessionsById(sources, nativeSessionId);
 }
 
-export async function listNativeSessionsDetailed(
+export async function listNativeSessions(
   options: ListNativeSessionsOptions = {},
   overrides?: Partial<NativeSessionSources>,
-): Promise<ListNativeSessionsResult> {
+): Promise<NativeSessionCandidate[]> {
   const sources = resolveSources(overrides);
   const limit = options.limit ?? NATIVE_LIST_LIMIT;
   const rawQuery = (options.query ?? '').trim();
   const parsedLookup = rawQuery ? parseNativeSessionLookup(rawQuery) : null;
 
   if (parsedLookup) {
-    const checkedProviders: NativeImportProvider[] = options.provider
-      ? [options.provider]
-      : parsedLookup.provider
-        ? [parsedLookup.provider]
-        : [...NATIVE_IMPORT_PROVIDERS];
+    const named = options.provider ?? parsedLookup.provider;
+    const asked: readonly NativeImportProvider[] = named ? [named] : NATIVE_IMPORT_PROVIDERS;
+    const checkedProviders = asked.filter(isFileImport);
     const strictOpenCode = checkedProviders.length === 1 && checkedProviders[0] === 'opencode';
     const perProvider = await Promise.all(
       checkedProviders.map((provider) =>
@@ -2902,22 +2896,16 @@ export async function listNativeSessionsDetailed(
     );
     const all = perProvider.flat();
     all.sort((a, b) => b.updatedAt - a.updatedAt);
-    return {
-      sessions: attachExistingSessionIds(all.slice(0, limit), options.findExistingAppSessionId),
-      exactLookup: {
-        nativeSessionId: parsedLookup.nativeSessionId,
-        checkedProviders,
-      },
-    };
+    return attachExistingSessionIds(all.slice(0, limit), options.findExistingAppSessionId);
   }
 
   const canonicalCwd = options.cwd ? canonicalPath(options.cwd) : null;
   const queryLower = rawQuery.toLowerCase();
   const hasFilter = canonicalCwd !== null || queryLower.length > 0;
   const scanCap = hasFilter ? FILTERED_SCAN_CAP_PER_PROVIDER : DEFAULT_SCAN_CAP_PER_PROVIDER;
-  const providers: NativeImportProvider[] = options.provider
+  const providers = options.provider
     ? [options.provider]
-    : [...NATIVE_IMPORT_PROVIDERS];
+    : NATIVE_IMPORT_PROVIDERS.filter(isFileImport);
 
   const perProvider = await Promise.all(
     providers.map(async (provider) => {
@@ -2963,18 +2951,7 @@ export async function listNativeSessionsDetailed(
 
   const all = perProvider.flat();
   all.sort((a, b) => b.updatedAt - a.updatedAt);
-  const sliced = all.slice(0, limit);
-  return {
-    sessions: attachExistingSessionIds(sliced, options.findExistingAppSessionId),
-  };
-}
-
-export async function listNativeSessions(
-  options: ListNativeSessionsOptions = {},
-  overrides?: Partial<NativeSessionSources>,
-): Promise<NativeSessionCandidate[]> {
-  const { sessions } = await listNativeSessionsDetailed(options, overrides);
-  return sessions;
+  return attachExistingSessionIds(all.slice(0, limit), options.findExistingAppSessionId);
 }
 
 export async function buildImportedProviderTranscript(

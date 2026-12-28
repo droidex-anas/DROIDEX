@@ -19,6 +19,7 @@ import {
   createHarnessClient,
   explainFailedStart,
   harnessError,
+  harnessEventsConfig,
   harnessVersion,
   HarnessUnsupportedError,
   isGated,
@@ -26,7 +27,7 @@ import {
   type PlanRequest,
 } from './acpHarness.js';
 import { allowOnce, harnessPermission, roleDecision } from './acpHarnessPermissions.js';
-import { callInput, harnessCall, harnessToolName, type HarnessCall } from './acpHarnessTools.js';
+import { drawnCall, harnessCall, type HarnessCall } from './acpHarnessTools.js';
 import type { StartedAcpMcp } from './acpMcp.js';
 import { ACP_CANCELLED_PERMISSION, rejectAcpPermission } from './acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from './acpSession.js';
@@ -77,12 +78,7 @@ export class AcpHarnessSession extends AcpSession {
         label: definition.name,
         closedMessage: `${definition.name} session is closed.`,
         effortConfigId: 'reasoning_effort',
-        eventsConfig: {
-          provider,
-          label: definition.name,
-          messageId: ({ messageId }) => messageId ?? undefined,
-          supportCompaction: true,
-        },
+        eventsConfig: harnessEventsConfig(harness),
         catalogOptions: {
           provider,
           clientOwnedCommands: new Set(runtime.hiddenCommands),
@@ -348,17 +344,7 @@ export class AcpHarnessSession extends AcpSession {
     if (update.status === 'completed' || update.status === 'failed')
       this.calls.delete(update.toolCallId);
     else this.calls.set(update.toolCallId, call);
-    const name = harnessToolName(call);
-    return {
-      ...notification,
-      update: {
-        ...update,
-        ...(name ? { name } : {}),
-        ...(call.kind ? { kind: call.kind } : {}),
-        ...(call.title ? { title: call.title } : {}),
-        rawInput: call.change ?? callInput(call) ?? call.input,
-      },
-    };
+    return { ...notification, update: drawnCall(update, call) };
   }
 
   // A harness can be told to stop asking from outside DROIDEX. The running turn

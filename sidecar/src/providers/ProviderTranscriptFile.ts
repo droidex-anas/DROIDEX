@@ -36,7 +36,7 @@ interface ProviderSessionStart extends StoredSessionStart {
   permissionSemanticsRevision: number;
 }
 
-type ContentBlock =
+export type ContentBlock =
   | { type: 'text'; text: string; textUpdate?: TranscriptEvent['textUpdate'] }
   | { type: 'thinking'; thinking: string; textUpdate?: TranscriptEvent['textUpdate'] }
   | {
@@ -259,7 +259,7 @@ export class ProviderTranscriptFile {
 }
 
 // Adjacent stream deltas must replay as one text or thinking row.
-function addBlock(blocks: ContentBlock[], block: ContentBlock): void {
+export function addBlock(blocks: ContentBlock[], block: ContentBlock): void {
   const previous = blocks.at(-1);
   if (
     block.type === 'text' &&
@@ -321,7 +321,7 @@ function isMissingFile(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
-function messageLine(
+export function messageLine(
   role: 'user' | 'assistant',
   content: ContentBlock[],
   id: string,
@@ -482,7 +482,7 @@ function childHeadLine(
   };
 }
 
-function assistantBlock(event: TranscriptEvent): ContentBlock | null {
+export function assistantBlock(event: TranscriptEvent): ContentBlock | null {
   if (event.kind === 'tool_call') {
     return {
       type: 'tool_use',
@@ -513,7 +513,7 @@ function assistantBlock(event: TranscriptEvent): ContentBlock | null {
   return null;
 }
 
-function toolResultBlock(event: TranscriptEvent): ContentBlock | null {
+export function toolResultBlock(event: TranscriptEvent): ContentBlock | null {
   if (event.kind !== 'tool_result') return null;
   return {
     type: 'tool_result',

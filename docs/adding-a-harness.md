@@ -55,6 +55,7 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 | `commandMcpServers` | It runs MCP servers given as commands. |
 | `clearedEnv` | A variable in the user's environment turns the CLI's approvals off. |
 | `toolNameMeta` | A tool's real name is only in `_meta`. |
+| `replayTimeMeta` | It says in `_meta` when each replayed message was sent. An imported chat then keeps those times. |
 | `modelAccessMeta` | It lists models the account cannot run, and says so in `_meta`. |
 | `mcpDispatcher` | The model calls MCP tools through one tool of the CLI's. |
 | `planRequest` | The CLI asks to leave planning with a request of its own. |
@@ -63,6 +64,10 @@ resume from the CLI's own answers. The entry only adds what those cannot say:
 Every approval goes through DROIDEX, so never pass a flag that approves by
 itself. DROIDEX also never answers "always allow": it remembers that choice
 itself, and the CLI keeps asking.
+
+`sessionImport` lists the chats a user started in the CLI itself. The shared provider asks
+the CLI for them with `session/list` and reads one with `session/load`, never from the CLI's
+own files. Check with the real CLI that a replay holds the prompts, answers and tool calls.
 
 Bot and Project work need a `HarnessApprovals`, named in `APPROVALS` in
 [`harnessProviders.ts`](../sidecar/src/providers/harnessProviders.ts). Its `start`

@@ -807,6 +807,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         checkedProviders: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)),
       })
       .optional(),
+    stillReading: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)).optional(),
+    unread: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)).optional(),
   }),
   'sessions.nativeImported': z.discriminatedUnion('ok', [
     z.object({

@@ -82,6 +82,17 @@ export const NATIVE_IMPORT_PROVIDERS = harnessesWhere<NativeImportProvider>(
   byListOrder,
 );
 
+/** Those whose own server lists and replays their saved chats. DROIDEX reads the files of the rest. */
+export type ServedImportProvider = HarnessWhere<{
+  sessionImport: object;
+  runtime: { kind: 'acp' };
+}>;
+export type FileImportProvider = Exclude<NativeImportProvider, ServedImportProvider>;
+export const isServedImport = (provider: NativeImportProvider): provider is ServedImportProvider =>
+  HARNESSES[provider].runtime.kind === 'acp';
+export const isFileImport = (provider: NativeImportProvider): provider is FileImportProvider =>
+  !isServedImport(provider);
+
 /** The harnesses Bot hands work to, in the order they line up. */
 export const BOT_HARNESSES = harnessesWhere<HarnessWhere<{ bot: object }>>(
   ({ bot }) => bot !== null,
