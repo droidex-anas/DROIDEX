@@ -15,8 +15,6 @@ import { useViewportLayout } from '../hooks/useViewportLayout';
 import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
 import { SidebarCustomize } from './SidebarCustomize';
-import { SidebarPullRequests } from './SidebarPullRequests';
-import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
 import { foldedStatus, nestChats } from '../lib/nestedChats';
@@ -60,6 +58,15 @@ const SessionContextMenu = lazy(loadSessionContextMenu);
 const SidebarBotRow = lazy(async () => {
   const module = await import('./bots/SidebarBotRow');
   return { default: module.SidebarBotRow };
+});
+// The views other than Workspaces load when picked, out of the first load too.
+const SidebarActivity = lazy(async () => {
+  const module = await import('./SidebarActivity');
+  return { default: module.SidebarActivity };
+});
+const SidebarPullRequests = lazy(async () => {
+  const module = await import('./SidebarPullRequests');
+  return { default: module.SidebarPullRequests };
 });
 // Reaching into the sidebar fetches the chat menu, so a right-click opens it at once.
 const preloadSessionContextMenu = () => {
@@ -584,52 +591,55 @@ export default function Sidebar({
             {unreadOnly && unreadCount === 0 && (
               <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
             )}
-            {inbox ? (
-              <SidebarActivity
-                key={preferences.limit}
-                sessions={rows}
-                activeAppSessionId={activeRowId}
-                sectionFor={sectionFor}
-                renderRow={renderRow}
-                limit={preferences.limit}
-              />
-            ) : view === 'pull-requests' ? (
-              <SidebarPullRequests
-                key={preferences.limit}
-                sessions={rows}
-                metadata={chatMetadata}
-                activeAppSessionId={activeRowId}
-                renderRow={renderRow}
-                limit={preferences.limit}
-              />
-            ) : (
-              <SidebarWorkspaceList
-                key={preferences.limit}
-                limit={preferences.limit}
-                workspaces={workspaces}
-                chatSessions={chatSessions}
-                pinnedSessions={pinnedSessions}
-                isFiltered={unreadOnly || filter !== 'all'}
-                hideEmptyChats={state.mainView === 'project'}
-                activeAppSessionId={activeRowId}
-                renderRow={renderRow}
-                isWorking={(row) =>
-                  withNested(row).some(
-                    (m) => sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId]),
-                  )
-                }
-                isUnread={(row) => withNested(row).some(isUnread)}
-                optionsSlot={setOptionsSlot}
-                onAddWorkspace={pickAndChat}
-                onNewChat={startChat}
-                onRemoveWorkspace={(cwd) => {
-                  dispatch({ type: 'REMOVE_WORKSPACE', cwd });
-                }}
-                onReorderWorkspaces={(cwds) => {
-                  dispatch({ type: 'REORDER_WORKSPACES', cwds });
-                }}
-              />
-            )}
+            <Suspense fallback={null}>
+              {inbox ? (
+                <SidebarActivity
+                  key={preferences.limit}
+                  sessions={rows}
+                  activeAppSessionId={activeRowId}
+                  sectionFor={sectionFor}
+                  renderRow={renderRow}
+                  limit={preferences.limit}
+                />
+              ) : view === 'pull-requests' ? (
+                <SidebarPullRequests
+                  key={preferences.limit}
+                  sessions={rows}
+                  metadata={chatMetadata}
+                  activeAppSessionId={activeRowId}
+                  renderRow={renderRow}
+                  limit={preferences.limit}
+                />
+              ) : (
+                <SidebarWorkspaceList
+                  key={preferences.limit}
+                  limit={preferences.limit}
+                  workspaces={workspaces}
+                  chatSessions={chatSessions}
+                  pinnedSessions={pinnedSessions}
+                  isFiltered={unreadOnly || filter !== 'all'}
+                  hideEmptyChats={state.mainView === 'project'}
+                  activeAppSessionId={activeRowId}
+                  renderRow={renderRow}
+                  isWorking={(row) =>
+                    withNested(row).some(
+                      (m) =>
+                        sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId]),
+                    )
+                  }
+                  isUnread={(row) => withNested(row).some(isUnread)}
+                  optionsSlot={setOptionsSlot}
+                  onAddWorkspace={pickAndChat}
+                  onNewChat={startChat}
+                  onRemoveWorkspace={(cwd) => {
+                    dispatch({ type: 'REMOVE_WORKSPACE', cwd });
+                  }}
+                  onReorderWorkspaces={(cwds) => {
+                    dispatch({ type: 'REORDER_WORKSPACES', cwds });
+                  }}
+                />
+              )}
+            </Suspense>
           </div>
         </div>
         {!translucentSidebar && (
