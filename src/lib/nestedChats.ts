@@ -2,17 +2,19 @@ import type { SessionSummary } from '@droidex/protocol';
 import type { ActivityStatus } from './sidebarActivity';
 
 /** Seats every chat another chat started under it, wherever that one is listed.
-    `standsAlone` keeps a chat a row of its own. There is one level: what a
-    nested chat started sits beside it. Both lists keep the order given. */
+    `standsAlone` keeps a chat from the row it would sit under. There is one
+    level: what a nested chat started sits beside it. Both lists keep the order
+    given. */
 export function nestChats(
   sessions: readonly SessionSummary[],
-  standsAlone: (chat: SessionSummary, starter: SessionSummary) => boolean,
+  standsAlone: (chat: SessionSummary, row: SessionSummary) => boolean,
 ): { rows: SessionSummary[]; nested: ReadonlyMap<string, SessionSummary[]> } {
   const listed = new Map(sessions.map((session) => [session.appSessionId, session]));
   const rowOf = (chat: SessionSummary): SessionSummary => {
     const starter =
       chat.startedBy?.by === 'chat' ? listed.get(chat.startedBy.appSessionId) : undefined;
-    return starter && !standsAlone(chat, starter) ? rowOf(starter) : chat;
+    const row = starter && rowOf(starter);
+    return row && !standsAlone(chat, row) ? row : chat;
   };
   const rows: SessionSummary[] = [];
   const nested = new Map<string, SessionSummary[]>();

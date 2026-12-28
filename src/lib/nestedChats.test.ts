@@ -33,6 +33,15 @@ test('a chat whose starter is not listed is an ordinary row', () => {
   assert.deepEqual(seats([chat('child', 'archived')]), [['child']]);
 });
 
+test('a chat stands alone when the row it would sit under does', () => {
+  const sessions = [chat('lead'), chat('child', 'lead'), chat('grandchild', 'child')];
+  const { rows } = nestChats(sessions, (_, row) => row.appSessionId === 'lead');
+  assert.deepEqual(
+    rows.map(({ appSessionId }) => appSessionId),
+    ['lead', 'child'],
+  );
+});
+
 test('a folded row shows what needs the user before what is working or done', () => {
   assert.equal(foldedStatus(['ready', 'working', 'failed', 'review']), 'failed');
   assert.equal(foldedStatus(['working', 'failed', 'approval']), 'approval');
