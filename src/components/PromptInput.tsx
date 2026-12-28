@@ -1202,13 +1202,11 @@ export default function PromptInput({
       setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== row.filePath));
       return;
     }
-    const stage = (tag: SkillInfo) => {
+    connectors.pick(row, (tag) => {
       setActiveSkills((prev) =>
         prev.some((s) => s.filePath === tag.filePath) ? prev : [...prev, tag],
       );
-    };
-    if (connectors.needsPreparing(row)) void connectors.prepare(row, stage);
-    else stage(row);
+    });
     if (range.end > range.start) replaceDraft(range, '');
   };
 

@@ -8,7 +8,7 @@ import type {
 
 import { bridge } from '../../lib/bridge';
 
-// Apart from `lib/commands`, so it loads with Settings or once a service has to be prepared.
+// Apart from `lib/commands`, so it loads with Settings or once the composer lists services.
 
 export const addMcpServer = (requestId: string, server: McpServerInput, cwd?: string) => {
   bridge.send({ type: 'mcp.add', requestId, server, ...(cwd ? { cwd } : {}) });
@@ -65,20 +65,31 @@ export const signInToAddedServer = (requestId: string, serverName: string, cwd?:
   });
 };
 
+/** The chat a service is tagged in, open or about to start. */
+export interface TagChat {
+  provider: ProviderKind;
+  appSessionId: string | null;
+  cwd: string | undefined;
+}
+
+const tagTarget = ({ provider, appSessionId, cwd }: TagChat) => ({
+  taggableFor: provider,
+  ...(appSessionId ? { appSessionId } : {}),
+  ...(cwd ? { cwd } : {}),
+});
+
+export const listTaggableServers = (requestId: string, chat: TagChat) => {
+  bridge.send({ type: 'mcp.list', requestId, ...tagTarget(chat) });
+};
+
 /** Has this chat, or a new one, able to use a service the composer lists. */
-export const prepareServer = (
-  requestId: string,
-  { name, owner }: McpServerInfo,
-  chat: { provider: ProviderKind; appSessionId: string | null; cwd: string | undefined },
-) => {
+export const prepareServer = (requestId: string, { name, owner }: McpServerInfo, chat: TagChat) => {
   bridge.send({
     type: 'mcp.prepare',
     requestId,
     serverName: name,
     owner: owner === 'shared' ? 'shared' : 'connector',
-    taggableFor: chat.provider,
-    ...(chat.appSessionId ? { appSessionId: chat.appSessionId } : {}),
-    ...(chat.cwd ? { cwd: chat.cwd } : {}),
+    ...tagTarget(chat),
   });
 };
 

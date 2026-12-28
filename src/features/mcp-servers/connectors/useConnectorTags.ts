@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { McpServerInfo, ProviderKind, SkillInfo } from '@droidex/protocol';
+import type { ProviderKind, SkillInfo } from '@droidex/protocol';
 
-import { connectorTag, isTaggable } from '../../../lib/appTools';
-import { bridge } from '../../../lib/bridge';
-import { listTaggableServers } from '../../../lib/commands';
-import { toast } from '../../../lib/toast';
+import type { TaggableService } from './taggableServices';
 
-const NONE: McpServerInfo[] = [];
-let sequence = 0;
+const NONE: TaggableService[] = [];
 
-/** Whether the chat can use it as it is, so that a tag for it means something. */
-const isReady = ({ status }: McpServerInfo) => status === 'connected' || status === 'unchecked';
+// The composer loads with the app, and few of its menus list a service.
+const loadServices = () => import('./taggableServices');
 
 /**
  * The services to tag in a prompt, connected here or set up in Droid. They are asked for
  * each time a menu opens, since one may have been connected, switched off or signed out
  * since; until the answer lands the menu shows the last one. One this chat cannot use yet is
- * listed too, and `prepare` does what it needs before it becomes a tag.
+ * listed too, and `pick` has it made ready before it becomes a tag.
  */
 export function useConnectorTags(
   provider: ProviderKind,
@@ -25,7 +21,7 @@ export function useConnectorTags(
   isMenuOpen: boolean,
 ) {
   const chat = `${provider}:${appSessionId ?? ''}:${cwd ?? ''}`;
-  const [listed, setListed] = useState({ chat, servers: NONE });
+  const [listed, setListed] = useState({ chat, services: NONE });
   const shownChat = useRef<string | null>(chat);
 
   useEffect(() => {
@@ -37,42 +33,39 @@ export function useConnectorTags(
 
   useEffect(() => {
     if (!isMenuOpen) return;
-    const requestId = `connector-tags-${Date.now().toString(36)}-${String(++sequence)}`;
-    const unsubscribe = bridge.subscribe((event) => {
-      if (event.type !== 'mcp.catalog' && event.type !== 'mcp.error') return;
-      if (event.requestId !== requestId) return;
-      const servers = event.type === 'mcp.catalog' ? event.servers.filter(isTaggable) : NONE;
-      // Most people have none, and then an answer redraws nothing.
-      setListed((last) => (servers.length || last.servers.length ? { chat, servers } : last));
+    let stop: (() => void) | undefined;
+    let isClosed = false;
+    void loadServices().then(({ listServices }) => {
+      if (isClosed) return;
+      stop = listServices({ provider, appSessionId, cwd }, (services) => {
+        // Most people have none, and then an answer redraws nothing.
+        setListed((last) => (services.length || last.services.length ? { chat, services } : last));
+      });
     });
-    listTaggableServers(requestId, provider, appSessionId, cwd);
-    return unsubscribe;
+    return () => {
+      isClosed = true;
+      stop?.();
+    };
   }, [appSessionId, chat, cwd, isMenuOpen, provider]);
 
-  const servers = listed.chat === chat ? listed.servers : NONE;
-  const tags = useMemo(() => servers.map(connectorTag), [servers]);
-  const unready = ({ filePath }: SkillInfo) =>
-    servers.find((server) => !isReady(server) && connectorTag(server).filePath === filePath);
+  const services = listed.chat === chat ? listed.services : NONE;
+  const tags = useMemo(() => services.map(({ tag }) => tag), [services]);
 
-  const prepare = async (row: SkillInfo, stage: (tag: SkillInfo) => void) => {
-    const server = unready(row);
-    if (!server) return;
-    const label = row.displayName ?? row.name;
-    try {
-      const { prepareService } = await import('./prepareService');
-      const done = await prepareService(server, label, { provider, appSessionId, cwd });
-      if (done.isCancelled) return;
-      if (!done.server)
-        toast.info(
-          `${label} is connected. This chat keeps the tools it began with, so start a new one to use it.`,
-        );
-      else if (!isReady(done.server)) toast.error(`${label} cannot be used in this chat yet.`);
-      else if (shownChat.current === chat) stage(connectorTag(done.server));
-      else toast.success(`${label} is connected.`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+  /** Hands over the tag for a row, once this chat can use its service. */
+  const pick = (row: SkillInfo, stage: (tag: SkillInfo) => void) => {
+    const service = services.find(({ tag }) => tag.filePath === row.filePath);
+    if (!service || service.isReady) {
+      stage(row);
+      return;
     }
+    void loadServices().then(({ prepareTag }) =>
+      prepareTag(service, { provider, appSessionId, cwd }, (tag) => {
+        if (shownChat.current !== chat) return false;
+        stage(tag);
+        return true;
+      }),
+    );
   };
 
-  return { tags, needsPreparing: (row: SkillInfo) => unready(row) !== undefined, prepare };
+  return { tags, pick };
 }

@@ -42,38 +42,19 @@ export const connectorHost = ({ name, host }: Pick<McpServerInfo, 'name' | 'host
   connectorPreset(name)?.host ?? host?.replace(/^mcp\.(?=[^.]+\.)/, '');
 
 /** A service or server the user added, tagged in a prompt the way DROIDEX's own tools are. */
-export function connectorTag({
-  name: serverName,
-  label,
-  host,
-  ...standing
-}: Pick<McpServerInfo, 'name' | 'label' | 'host'> & Partial<ServiceStanding>): SkillInfo {
+export function connectorTag(
+  { name: serverName, label, host }: Pick<McpServerInfo, 'name' | 'label' | 'host'>,
+  description = 'Use this connected service',
+): SkillInfo {
   const name = plainName(label ?? '') || serverName.charAt(0).toUpperCase() + serverName.slice(1);
   const iconHost = connectorHost({ name: serverName, host });
   return {
-    ...appTool(name, aboutService(standing)),
+    ...appTool(name, description),
     displayName: name,
     filePath: `${CONNECTOR_SCHEME}${serverName}`,
     ...(iconHost ? { icon: { host: iconHost } } : {}),
   };
 }
-
-type ServiceStanding = Pick<McpServerInfo, 'owner' | 'status' | 'requiresAuth' | 'error'>;
-
-function aboutService({ owner, status, requiresAuth, error }: Partial<ServiceStanding>): string {
-  if (status === 'failed') return error ?? 'It did not start in this chat';
-  if (requiresAuth)
-    return status === 'disconnected'
-      ? 'Sign in to use it'
-      : 'Works if you signed in to it in Droid';
-  if (owner === 'shared') return 'Use this server you added';
-  return status === 'unchecked'
-    ? 'Works if you connected it before this chat began'
-    : 'Use this connected service';
-}
-
-/** Whether a server's name can stand in a prompt and be read back out of it. */
-export const isTaggable = ({ name }: Pick<McpServerInfo, 'name'>) => /^[\w.-]+$/.test(name);
 
 /** The MCP server a connector's tag stands for. */
 export function taggedConnector({ filePath }: SkillInfo): string | null {
