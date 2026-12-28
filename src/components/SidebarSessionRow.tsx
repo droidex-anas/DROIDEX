@@ -687,9 +687,6 @@ export const SessionRow = memo(function SessionRow({
           <button
             type="button"
             aria-expanded={nestedOpen}
-            aria-label={`${String(nestedCount)} started by ${title}${
-              foldedStatus ? `: ${ACTIVITY_LABELS[foldedStatus]}` : ''
-            }`}
             onClick={() => {
               onToggleNested?.(session.appSessionId);
             }}
@@ -698,6 +695,11 @@ export const SessionRow = memo(function SessionRow({
             <ChevronRight
               className={`-ml-px size-icon-sm transition-transform ${nestedOpen ? 'rotate-90' : ''}`}
             />
+            {/* Text, not an aria-label, which would show as a tip over the row above. */}
+            <span className="sr-only">
+              {nestedCount} started by {title}
+              {foldedStatus && `: ${ACTIVITY_LABELS[foldedStatus]}`}
+            </span>
           </button>
         </span>
       )}
