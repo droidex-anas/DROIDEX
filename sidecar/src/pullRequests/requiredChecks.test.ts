@@ -334,6 +334,9 @@ test('required checks enforce paginated branch rules, integration_id, isRequired
           },
         });
       }
+      const app = args.at(-1);
+      if (app === 'apps/github-actions') return JSON.stringify({ id: 15368 });
+      if (app === 'apps/other-app') return JSON.stringify({ id: 99999 });
       throw new Error(`unexpected gh call: ${args.join(' ')}`);
     };
   };
@@ -407,12 +410,27 @@ test('required checks enforce paginated branch rules, integration_id, isRequired
   assert.equal(maskedFailure.status, 'failed');
   assert.deepEqual(maskedFailure.failing, ['ci']);
 
-  // A passing commit status cannot prove the pinned app identity on its own.
-  const statusOnly = await readRequiredChecks(
-    makePaginatedRunner([{ ...failedStatus, state: 'SUCCESS' }]),
-    prBase,
-  );
-  assert.equal(statusOnly.status, 'unknown');
+  // A passing commit status satisfies the pinned rule only when the pinned app's own bot set it.
+  const readStatus = (creator: Record<string, unknown> | null, state = 'SUCCESS') =>
+    readRequiredChecks(
+      makePaginatedRunner([
+        { __typename: 'StatusContext', context: 'ci', isRequired: true, state, creator },
+      ]),
+      prBase,
+    );
+  const pinnedBot = { __typename: 'Bot', login: 'github-actions' };
+  assert.equal((await readStatus(pinnedBot)).status, 'passed');
+  assert.equal((await readStatus(pinnedBot, 'PENDING')).status, 'pending');
+  for (const creator of [
+    { __typename: 'Bot', login: 'other-app' },
+    { __typename: 'Bot', login: 'unreadable-app' },
+    { __typename: 'User', login: 'github-actions' },
+    null,
+  ]) {
+    const unproven = await readStatus(creator);
+    assert.equal(unproven.status, 'unknown');
+    assert.match(unproven.note ?? '', /GitHub App its rule names: ci$/);
+  }
 
   // Branch rules overflowing pagination limit (>20 full pages) fail closed to unknown.
   const overflowPages = Object.fromEntries(
