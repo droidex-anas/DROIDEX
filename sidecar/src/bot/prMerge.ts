@@ -21,6 +21,9 @@ export type MergeOutcome =
   | { result: 'merged' }
   | { result: 'not-merged' | 'merge-unconfirmed'; said: string };
 
+const NOT_READY =
+  'It is not ready to merge. See in pr_status what it waits for, have that done, then ask again.';
+
 interface MergeContext {
   service: BotService;
   watches: BotWatches;
@@ -52,9 +55,12 @@ export async function mergeOrAsk(
   if (open && (!isSame || state === 'MERGED')) await service.closeQuestion(open.id, requireCurrent);
   // As a repeated call finds it.
   if (state === 'MERGED') return { result: 'merged' };
-  if (!isMergeable(snapshot) || !['passed', 'empty'].includes(requiredChecks.status))
-    throw new Error('It is not ready to merge. pr_status says what it waits for.');
+  const isCounted = ['passed', 'empty'].includes(requiredChecks.status);
+  // Where DROIDEX cannot account for every check, GitHub's word is enough for a card, which the user decides on.
+  const isClean = requiredChecks.status === 'unknown' && snapshot.mergeStateStatus === 'CLEAN';
+  if (!isMergeable(snapshot) || !(isCounted || isClean)) throw new Error(NOT_READY);
   if (await watches.mergesElsewhere(url)) {
+    if (!isCounted) throw new Error(NOT_READY);
     if (open && isSame) await service.closeQuestion(open.id, requireCurrent);
     return watches.mergePr(subject, () => {
       requireCurrent();
