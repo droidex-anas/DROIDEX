@@ -1,6 +1,6 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { organizeChat } from '../lib/commands';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
@@ -19,8 +19,9 @@ import { SidebarPullRequests } from './SidebarPullRequests';
 import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
+import { foldedStatus, nestChats } from '../lib/nestedChats';
 import { SECTION_GAP, SECTION_GAP_BELOW } from './SidebarSectionHeading';
-import { SidebarWorkspaceList } from './SidebarWorkspaceList';
+import { Expand, SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
   chatDisplayTitle,
   forkNumbers,
@@ -37,7 +38,7 @@ import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { useForkChat } from '../hooks/useForkChat';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { toast } from '../lib/toast';
-import { SessionRow } from './SidebarSessionRow';
+import { SessionRow, type SessionRowProps } from './SidebarSessionRow';
 import { prNewsAt, prWatchOn } from '../lib/prWatches';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isListedChat } from '../lib/listedChats';
@@ -234,13 +235,41 @@ export default function Sidebar({
     inScope,
     now,
   ]);
+  const { takenOut, unfolded } = preferences;
+  // Where a chat is placed by something other than who started it: by its state
+  // in Activity, by its pull requests in their view, and by a pin.
+  const hasOwnPlace = useCallback(
+    (chat: SessionSummary, starter: SessionSummary) => {
+      const prUrls = (m: SessionSummary) =>
+        chatMetadata[m.appSessionId]?.pullRequests?.map((pr) => pr.url).join('\n');
+      return (
+        inbox ||
+        isChatPinned(chatMetadata[chat.appSessionId]) ||
+        (view === 'pull-requests' && prUrls(chat) !== prUrls(starter))
+      );
+    },
+    [inbox, view, chatMetadata],
+  );
+  const { rows, nested, compareGroups } = useMemo(() => {
+    const nesting = nestChats(
+      visibleSessions,
+      (chat, starter) => takenOut.includes(chat.appSessionId) || hasOwnPlace(chat, starter),
+    );
+    // Newest first, a row stands where its newest chat would, so what it folds
+    // away never sinks below "Show more" with it.
+    const newest = (row: SessionSummary) => {
+      const chat = nesting.nested.get(row.appSessionId)?.[0];
+      return order === 'recent' && chat && chat.updatedAt > row.updatedAt ? chat : row;
+    };
+    const compareGroups = (a: SessionSummary, b: SessionSummary) =>
+      compareRows(newest(a), newest(b));
+    return { rows: nesting.rows.sort(compareGroups), nested: nesting.nested, compareGroups };
+  }, [visibleSessions, takenOut, hasOwnPlace, order, compareRows]);
   const { pinnedSessions, chatSessions, workspaces } = useMemo(() => {
     if (view !== 'workspaces') return { pinnedSessions: [], chatSessions: [], workspaces: [] };
-    const ordinarySessions = visibleSessions.filter(
-      (m) => !isChatPinned(chatMetadata[m.appSessionId]),
-    );
+    const ordinarySessions = rows.filter((m) => !isChatPinned(chatMetadata[m.appSessionId]));
     return {
-      pinnedSessions: pinnedChats(visibleSessions, chatMetadata),
+      pinnedSessions: pinnedChats(rows, chatMetadata),
       chatSessions: ordinarySessions.filter((m) => !m.cwd),
       workspaces: buildWorkspaceSections(
         workspaceScopes.map((scope) => scope.cwd),
@@ -249,10 +278,16 @@ export default function Sidebar({
           executionCwds: new Map(workspaceScopes.map((scope) => [scope.cwd, scope.executionCwds])),
         },
       )
-        .map((ws) => ({ ...ws, sessions: ws.sessions.sort(compareRows) }))
+        .map((ws) => ({ ...ws, sessions: ws.sessions.sort(compareGroups) }))
         .filter((ws) => (!unreadOnly && filter === 'all') || ws.sessions.length > 0),
     };
-  }, [view, visibleSessions, chatMetadata, workspaceScopes, compareRows, unreadOnly, filter]);
+  }, [view, rows, chatMetadata, workspaceScopes, compareGroups, unreadOnly, filter]);
+
+  const withNested = (row: SessionSummary) => [row, ...(nested.get(row.appSessionId) ?? [])];
+  // The row the open chat is on: its own, or the one it is nested under.
+  const activeRowId =
+    rows.find((row) => withNested(row).some((m) => m.appSessionId === state.activeAppSessionId))
+      ?.appSessionId ?? null;
 
   const handleSelectSession = useCallback(
     (appSessionId: string) => {
@@ -307,6 +342,10 @@ export default function Sidebar({
   const [menuTarget, setMenuTarget] = useState(rowMenu);
   if (rowMenu && rowMenu !== menuTarget) setMenuTarget(rowMenu);
   const forkChat = useForkChat();
+  const starterId =
+    rowMenuSession?.startedBy?.by === 'chat' ? rowMenuSession.startedBy.appSessionId : null;
+  const starter = visibleSessions.find((m) => m.appSessionId === starterId);
+  const canRegroup = rowMenuSession && starter && !hasOwnPlace(rowMenuSession, starter);
 
   // Read through a ref so the callback identity never changes and the row
   // memo keeps skipping unrelated store updates.
@@ -338,7 +377,23 @@ export default function Sidebar({
       counts.set(item.parentAppSessionId, (counts.get(item.parentAppSessionId) ?? 0) + 1);
     return counts;
   }, [state.needsYou]);
-  const renderRow = (m: SessionSummary) => {
+  const toggleNested = useCallback((appSessionId: string) => {
+    activityRef.current.toggleListed('unfolded', appSessionId);
+  }, []);
+  const renderChat = (
+    m: SessionSummary,
+    nesting: Partial<
+      Pick<
+        SessionRowProps,
+        | 'nested'
+        | 'needsYouCount'
+        | 'nestedCount'
+        | 'nestedOpen'
+        | 'foldedStatus'
+        | 'onToggleNested'
+      >
+    > = {},
+  ) => {
     const status = statusFor(m);
     const section = inbox ? sectionFor(m) : null;
     const twoLine = section === 'attention' || section === 'review' || section === 'working';
@@ -380,6 +435,7 @@ export default function Sidebar({
           state.pendingSecrets,
           sessionIsLive(m),
         )}
+        {...nesting}
         renaming={renamingId === m.appSessionId}
         now={now}
         onSelect={handleSelectSession}
@@ -390,6 +446,40 @@ export default function Sidebar({
         onReply={handleReply}
         {...(inbox && canSettleSession(status) ? { onToggleSettled: toggleSettled } : {})}
       />
+    );
+  };
+  const renderRow = (m: SessionSummary) => {
+    const chats = nested.get(m.appSessionId);
+    if (!chats) return renderChat(m);
+    const open = unfolded.includes(m.appSessionId);
+    // A folded row keeps the open chat in view, as "Show more" does.
+    const folded = open ? [] : chats.filter((chat) => chat.appSessionId !== activeId);
+    // The count of chats waiting on the user takes in the folded ones, which
+    // then need no mark of their own.
+    const waiting = [m, ...folded].map((chat) => needsYouCounts.get(chat.appSessionId) ?? 0);
+    const unmarked = folded.filter(
+      (chat) => !state.needsYou.some((item) => item.sourceAppSessionId === chat.appSessionId),
+    );
+    return (
+      <Fragment key={m.appSessionId}>
+        {renderChat(m, {
+          nestedCount: chats.length,
+          nestedOpen: open,
+          needsYouCount: waiting.reduce((sum, count) => sum + count),
+          foldedStatus: foldedStatus(unmarked.map(statusFor)),
+          onToggleNested: toggleNested,
+        })}
+        <div
+          role="group"
+          aria-label={`Started by ${chatDisplayTitle(m, chatMetadata[m.appSessionId])}`}
+        >
+          {chats.map((chat) => (
+            <Expand key={chat.appSessionId} open={!folded.includes(chat)}>
+              {renderChat(chat, { nested: true })}
+            </Expand>
+          ))}
+        </div>
+      </Fragment>
     );
   };
 
@@ -497,8 +587,8 @@ export default function Sidebar({
             {inbox ? (
               <SidebarActivity
                 key={preferences.limit}
-                sessions={visibleSessions}
-                activeAppSessionId={state.activeAppSessionId}
+                sessions={rows}
+                activeAppSessionId={activeRowId}
                 sectionFor={sectionFor}
                 renderRow={renderRow}
                 limit={preferences.limit}
@@ -506,9 +596,9 @@ export default function Sidebar({
             ) : view === 'pull-requests' ? (
               <SidebarPullRequests
                 key={preferences.limit}
-                sessions={visibleSessions}
+                sessions={rows}
                 metadata={chatMetadata}
-                activeAppSessionId={state.activeAppSessionId}
+                activeAppSessionId={activeRowId}
                 renderRow={renderRow}
                 limit={preferences.limit}
               />
@@ -521,12 +611,14 @@ export default function Sidebar({
                 pinnedSessions={pinnedSessions}
                 isFiltered={unreadOnly || filter !== 'all'}
                 hideEmptyChats={state.mainView === 'project'}
-                activeAppSessionId={state.activeAppSessionId}
+                activeAppSessionId={activeRowId}
                 renderRow={renderRow}
-                isWorking={(m) =>
-                  sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
+                isWorking={(row) =>
+                  withNested(row).some(
+                    (m) => sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId]),
+                  )
                 }
-                isUnread={isUnread}
+                isUnread={(row) => withNested(row).some(isUnread)}
                 optionsSlot={setOptionsSlot}
                 onAddWorkspace={pickAndChat}
                 onNewChat={startChat}
@@ -570,6 +662,14 @@ export default function Sidebar({
               rowMenuSession && canSettleSession(statusFor(rowMenuSession))
                 ? () => {
                     toggleSettled(rowMenuSession);
+                  }
+                : undefined
+            }
+            takenOut={takenOut.includes(menuTarget.appSessionId)}
+            onToggleTakenOut={
+              canRegroup
+                ? () => {
+                    activity.toggleListed('takenOut', menuTarget.appSessionId);
                   }
                 : undefined
             }

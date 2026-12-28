@@ -10,7 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Ellipsis, GitFork, DesignCanvas } from '@droidex/icons';
+import { ChevronRight, Ellipsis, GitFork, DesignCanvas } from '@droidex/icons';
 import { CountBadge } from './ui/Badge';
 import { Spinner } from './ui/Spinner';
 import { MAX_CHAT_TITLE_LENGTH } from '@droidex/protocol';
@@ -24,6 +24,7 @@ import { useLongPress } from '../hooks/useLongPress';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
 import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
+import type { FoldedStatus } from '../lib/nestedChats';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
 import {
   ActivityStatusGlyph,
@@ -94,6 +95,14 @@ function HarnessMark({
   );
 }
 
+function FoldedGlyph({ status }: { status: FoldedStatus }) {
+  if (status === 'review') return <StateDot asking={false} />;
+  if (status === 'working') {
+    return <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow" />;
+  }
+  return <ActivityStatusGlyph status={status} decorative />;
+}
+
 export interface SessionRowProps {
   session: SessionSummary;
   // Effective title: the app-level rename override when set, else the
@@ -128,6 +137,13 @@ export interface SessionRowProps {
   design: boolean;
   // A fork still carrying its source's name: its place among that chat's forks.
   forkNumber?: number;
+  // The chat sits under the one that started it.
+  nested?: boolean;
+  // How many chats sit under this one, and what the ones folded away wait for or do.
+  nestedCount?: number;
+  nestedOpen?: boolean;
+  foldedStatus?: FoldedStatus | undefined;
+  onToggleNested?: (appSessionId: string) => void;
   renaming: boolean;
   now: number;
   onSelect: (appSessionId: string) => void;
@@ -172,6 +188,11 @@ export function areSessionRowPropsEqual(prev: SessionRowProps, next: SessionRowP
     prev.pr?.number === next.pr?.number &&
     prev.design === next.design &&
     prev.forkNumber === next.forkNumber &&
+    prev.nested === next.nested &&
+    prev.nestedCount === next.nestedCount &&
+    prev.nestedOpen === next.nestedOpen &&
+    prev.foldedStatus === next.foldedStatus &&
+    prev.onToggleNested === next.onToggleNested &&
     prev.renaming === next.renaming &&
     prev.now === next.now &&
     prev.onSelect === next.onSelect &&
@@ -214,6 +235,11 @@ export const SessionRow = memo(function SessionRow({
   pr,
   design,
   forkNumber,
+  nested = false,
+  nestedCount = 0,
+  nestedOpen = false,
+  foldedStatus,
+  onToggleNested,
   renaming,
   now,
   onSelect,
@@ -301,6 +327,18 @@ export const SessionRow = memo(function SessionRow({
       {needsYouCount}
     </CountBadge>
   );
+  // Its own spinner, or a count of what waits on the user, already says more.
+  const saysMore = working || needsYouCount > 0;
+  const foldedMark = saysMore && foldedStatus === 'working' ? undefined : foldedStatus;
+  const tally = nestedCount > 0 && !nestedOpen && (
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 items-center gap-1 text-caption tabular-nums text-muted"
+    >
+      {foldedMark && <FoldedGlyph status={foldedMark} />}
+      {nestedCount}
+    </span>
+  );
   const timeTone = unread ? 'text-primary font-medium' : 'text-muted';
 
   // Return focus to the row when the inline editor closes, unless the user
@@ -333,7 +371,9 @@ export const SessionRow = memo(function SessionRow({
   // cancels. A blank commit clears the override (back to the generated title).
   if (renaming) {
     return (
-      <div className="flex min-h-control-md items-center gap-2.5 pl-3 pr-2">
+      <div
+        className={`flex min-h-control-md items-center gap-2.5 pr-2 ${nested ? 'pl-7' : 'pl-3'}`}
+      >
         <span className="w-icon-md shrink-0" />
         <input
           autoFocus
@@ -394,6 +434,8 @@ export const SessionRow = memo(function SessionRow({
   );
 
   const restingMark = () => {
+    // A folded group names a failure, so unfolded the chat it was does.
+    if (nested && activityStatus === 'failed') return <ActivityStatusGlyph status="failed" />;
     if (prIcon) return prIcon;
     if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
     if (session.lineage?.kind === 'fork') {
@@ -519,7 +561,7 @@ export const SessionRow = memo(function SessionRow({
             if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
           }}
           {...longPress}
-          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center phone:min-h-control-touch'} gap-2.5 rounded-md px-3 text-left ${
+          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center phone:min-h-control-touch'} gap-2.5 rounded-md pr-3 text-left ${nested ? 'pl-7' : 'pl-3'} ${
             actionable ? '' : fill
           }`}
         >
@@ -573,6 +615,7 @@ export const SessionRow = memo(function SessionRow({
               <Suspense fallback={null}>
                 <AutomationSessionBadge appSessionId={session.appSessionId} />
               </Suspense>
+              {tally}
               <span className="ml-1 flex shrink-0 items-center gap-2">
                 {inbox && prIcon}
                 {!(touch && isNew) && (
@@ -636,6 +679,27 @@ export const SessionRow = memo(function SessionRow({
             <ActivityToggleGlyph settled={settled} />
           </button>
         </Tooltip>
+      )}
+      {/* The chevron stands in the row's own inset, so the marks and titles of
+          every row stay in line. */}
+      {nestedCount > 0 && (
+        <span className={`${HOVER_SLOT} left-0`}>
+          <button
+            type="button"
+            aria-expanded={nestedOpen}
+            aria-label={`${String(nestedCount)} started by ${title}${
+              foldedStatus ? `: ${ACTIVITY_LABELS[foldedStatus]}` : ''
+            }`}
+            onClick={() => {
+              onToggleNested?.(session.appSessionId);
+            }}
+            className="touch-target pointer-events-auto flex size-control-sm cursor-pointer items-center rounded-md text-muted transition-colors hover:text-primary group-hover:text-secondary"
+          >
+            <ChevronRight
+              className={`-ml-px size-icon-sm transition-transform ${nestedOpen ? 'rotate-90' : ''}`}
+            />
+          </button>
+        </span>
       )}
       {/* On hover the trailing harness mark becomes the "..." menu trigger.
           It stays tabbable while hidden so keyboard users can reach it;
