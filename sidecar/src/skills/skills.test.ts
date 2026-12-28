@@ -176,7 +176,7 @@ test('a skill that is off is left out per chat, and only where its project is', 
     ],
   });
   assert.deepEqual(skillSwitches.offFor('codex', elsewhere), ['ship']);
-  assert.deepEqual(JSON.parse(readFileSync(droidOffSettings(repo) ?? '', 'utf8')), {
+  assert.deepEqual(JSON.parse(readFileSync(droidOffSettings(repo, []) ?? '', 'utf8')), {
     disabledSkills: ['seed', 'ship'],
   });
   const config = (version: string) =>

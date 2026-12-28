@@ -919,7 +919,7 @@ export default function PromptInput({
             commands: slashCommands,
             catalog,
             appTools,
-            connectors,
+            connectors: connectors.tags,
             files: listing?.cwd === cwd ? listing.files : [],
             frames: frameMentions.frames,
             components: componentMentions.components,
@@ -931,7 +931,7 @@ export default function PromptInput({
       cwd,
       catalog,
       appTools,
-      connectors,
+      connectors.tags,
       slashCommands,
       frameMentions.frames,
       componentMentions.components,
@@ -1202,9 +1202,13 @@ export default function PromptInput({
       setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== row.filePath));
       return;
     }
-    setActiveSkills((prev) =>
-      prev.some((s) => s.filePath === row.filePath) ? prev : [...prev, row],
-    );
+    const stage = (tag: SkillInfo) => {
+      setActiveSkills((prev) =>
+        prev.some((s) => s.filePath === tag.filePath) ? prev : [...prev, tag],
+      );
+    };
+    if (connectors.needsPreparing(row)) void connectors.prepare(row, stage);
+    else stage(row);
     if (range.end > range.start) replaceDraft(range, '');
   };
 
@@ -2357,7 +2361,7 @@ export default function PromptInput({
                 commands={slashCommands}
                 catalog={catalog}
                 appTools={appTools}
-                connectors={connectors}
+                connectors={connectors.tags}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {
                   // A harness reads a command only at the start of the prompt.

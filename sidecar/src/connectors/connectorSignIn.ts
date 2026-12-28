@@ -44,12 +44,15 @@ export function isLoopback({ hostname }: URL): boolean {
  */
 export const secureFetch = (input: string | URL, init?: RequestInit): Promise<Response> => {
   const url = new URL(input);
-  if (url.protocol !== 'https:' && !isLoopback(url))
+  if (!isCallable(url))
     return Promise.reject(
       new ConnectorFault('It has an address without HTTPS, which DROIDEX does not use.'),
     );
   return fetch(url, { ...init, redirect: 'manual' });
 };
+
+/** Whether what is sent there stays private: it has HTTPS, or never leaves this Mac. */
+export const isCallable = (url: URL) => url.protocol === 'https:' || isLoopback(url);
 
 const signInFetch = (input: string | URL, init?: RequestInit) =>
   secureFetch(input, {

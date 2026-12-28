@@ -125,7 +125,7 @@ export function serverSections(
     sections.push({
       id: 'shared',
       title: 'Added servers',
-      description: `From Droid’s settings. DROIDEX also gives them to ${sharedWith(shared)}, but a sign-in made here is only Droid’s.`,
+      description: `From Droid’s settings. DROIDEX also gives them to ${sharedWith(shared)}. Sign in once here to use one that needs it on every harness.`,
       servers: shared.sort(bySize),
       isLoading: false,
     });

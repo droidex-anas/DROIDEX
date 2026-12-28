@@ -6,6 +6,7 @@ import {
   cancelConnectorSignIn,
   connectService,
   disconnectService,
+  signInToAddedServer,
   signInToConnector,
 } from '../client';
 import { openExternal } from '../../../lib/onboarding';
@@ -18,6 +19,9 @@ interface Pending {
   isCancelled?: boolean;
   settle: (problem?: string) => void;
 }
+
+/** An added server's own name may also be a connector's. */
+export const addedKey = (serverName: string) => `added ${serverName}`;
 
 let sequence = 0;
 const nextRequestId = () => `connector-${Date.now().toString(36)}-${String(++sequence)}`;
@@ -93,6 +97,11 @@ export function useConnectorRequests() {
         },
         serverName,
       ),
+    /** Connects DROIDEX to a server of Droid's settings. */
+    signInToAdded: (serverName: string, cwd?: string) =>
+      run(addedKey(serverName), (requestId) => {
+        signInToAddedServer(requestId, serverName, cwd);
+      }),
     disconnect: (serverName: string) =>
       run(`disconnect ${serverName}`, (requestId) => {
         disconnectService(requestId, serverName);

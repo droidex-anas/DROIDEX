@@ -1,6 +1,11 @@
 import { readFactoryMcpServers } from '../../FactoryMcpConfig.js';
 import { configuredServer } from '../mcpConfig.js';
-import { homeRelative, type HarnessMcp, type ListedMcpServer } from '../mcpListing.js';
+import {
+  EVERY_TRANSPORT,
+  homeRelative,
+  type HarnessMcp,
+  type ListedMcpServer,
+} from '../mcpListing.js';
 
 export const droidMcp: HarnessMcp = {
   list: (cwd) => {
@@ -43,5 +48,5 @@ export const droidMcp: HarnessMcp = {
     ];
   },
   sentAtStart: ({ name, tools = [] }) => tools.map((tool) => `${name}__${tool.name}\n`).join(''),
-  takesShared: true,
+  sharedTransports: EVERY_TRANSPORT,
 };

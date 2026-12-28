@@ -1,8 +1,14 @@
-import type { ConnectorInput, McpServerInput, McpSwitchTarget } from '@droidex/protocol';
+import type {
+  ConnectorInput,
+  McpServerInfo,
+  McpServerInput,
+  McpSwitchTarget,
+  ProviderKind,
+} from '@droidex/protocol';
 
 import { bridge } from '../../lib/bridge';
 
-// What only the MCP servers page asks for, apart from `lib/commands` so it loads with Settings.
+// Apart from `lib/commands`, so it loads with Settings or once a service has to be prepared.
 
 export const addMcpServer = (requestId: string, server: McpServerInput, cwd?: string) => {
   bridge.send({ type: 'mcp.add', requestId, server, ...(cwd ? { cwd } : {}) });
@@ -31,6 +37,7 @@ export const switchMcpServers = (
   bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
 };
 
+/** Signs in Droid alone, with a sign-in no other harness can use. */
 export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
   bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });
 };
@@ -45,6 +52,34 @@ export const disconnectService = (requestId: string, serverName: string) => {
 
 export const signInToConnector = (requestId: string, serverName: string) => {
   bridge.send({ type: 'mcp.authenticate', requestId, serverName, owner: 'connector' });
+};
+
+/** Connects DROIDEX to a server of Droid's settings, for every harness. */
+export const signInToAddedServer = (requestId: string, serverName: string, cwd?: string) => {
+  bridge.send({
+    type: 'mcp.authenticate',
+    requestId,
+    serverName,
+    owner: 'shared',
+    ...(cwd ? { cwd } : {}),
+  });
+};
+
+/** Has this chat, or a new one, able to use a service the composer lists. */
+export const prepareServer = (
+  requestId: string,
+  { name, owner }: McpServerInfo,
+  chat: { provider: ProviderKind; appSessionId: string | null; cwd: string | undefined },
+) => {
+  bridge.send({
+    type: 'mcp.prepare',
+    requestId,
+    serverName: name,
+    owner: owner === 'shared' ? 'shared' : 'connector',
+    taggableFor: chat.provider,
+    ...(chat.appSessionId ? { appSessionId: chat.appSessionId } : {}),
+    ...(chat.cwd ? { cwd: chat.cwd } : {}),
+  });
 };
 
 export const cancelConnectorSignIn = (requestId: string, serverName: string) => {

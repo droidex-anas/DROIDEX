@@ -2,7 +2,7 @@
 
 A connector is a service the user connects once, in Settings > MCP servers, and
 every harness can then use. Notion, Linear and Gmail are listed by name; any
-other service with a remote MCP server (streamable HTTP) is connected by its
+other service with a remote MCP server (streamable HTTP or SSE) is connected by its
 address. The code is in `sidecar/src/connectors/`.
 
 ## How a chat reaches a service
@@ -34,11 +34,36 @@ every harness.
   nothing meant for one account reaches the next. The chat needs a restart to
   use the new one.
 - The tool guide has one line for all of them. Each server describes itself.
-- The composer's `@` and plus menus list the connectors (`usableConnectors`) and
-  the servers of Droid's settings that the chat can use. An open chat shows those
-  it was given, a new one those its harness gets. They are asked for when a menu
-  opens, and no service is. A picked one goes into the prompt as words that name
-  its server (`connectorTag`), so every harness reads it.
+- The composer's `@` and plus menus list the connectors and the servers of Droid's
+  settings (`TaggableServers`). One that cannot be used yet says so: "Sign in to
+  use it", or what is wrong. Picking it signs in or tries again (`mcp.prepare`),
+  and the tag is added only once the chat can use the service. An open chat that
+  was not given it reopens with its next message, not in the turn that is running.
+  Codex keeps the tools a chat began with, so there the user is told to start a new
+  chat, and an older chat lists a connector as working only if it was connected
+  before the chat began. A tag goes into the prompt as words that name its
+  server (`connectorTag`), so every harness reads it.
+
+## Servers from Droid's settings
+
+`SharedServers` decides what a chat gets of the servers in Droid's settings files:
+
+| The server | What a chat gets |
+| --- | --- |
+| has a connector for the same address and headers | the connector, on every harness |
+| is remote and lets DROIDEX in, or turns it down for another reason | the server as it is in the settings |
+| is remote and does not answer | nothing, except on Droid, and the chat names it under "Didn't start" |
+| is remote and asks for a sign-in | nothing, except on Droid, which may hold its own sign-in |
+| runs from a command | the server as it is in the settings |
+
+Signing in to one makes an ordinary connector, so it is done once for every
+harness. Droid keeps its own copy of the server only while that connector is
+signed out. DROIDEX asks a remote server by listing its tools. A chat waits for the
+answer only the first time, and for three seconds at most; later an old answer stands
+while DROIDEX asks again.
+
+A harness lists the kinds it can use in `sharedTransports`. Copilot does not start
+servers that run from a command, and Codex has no SSE.
 
 Tool names are cut and cleaned to what every harness accepts. A schema that
 cannot be compiled is replaced with a plain object, because Codex refuses to open

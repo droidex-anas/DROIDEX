@@ -15,6 +15,7 @@ import {
   type ConnectorTool,
   type StoredConnector,
 } from './connectorsFile.js';
+import type { RemoteServer } from './sharedServers.js';
 
 const PRESET_ADDRESSES: Record<ConnectorPreset, { url: string; scope?: string }> = {
   notion: { url: 'https://mcp.notion.com/mcp' },
@@ -112,6 +113,30 @@ export class Connectors {
         .filter(({ isSignedOut }) => !isSignedOut)
         .map(({ id }) => this.readTools(id).catch(() => undefined)),
     );
+  }
+
+  /** The connection that reaches this server of the user's settings, with the same access. */
+  async connectionTo(server: RemoteServer): Promise<ConnectorState | undefined> {
+    const address = new URL(server.url).href;
+    const known = (await this.load()).find(
+      ({ url, headers }) =>
+        url === address && (!server.headers.length || sameHeaders(headers, headersOf(server))),
+    );
+    return known && this.stateOf(known);
+  }
+
+  /** Connects DROIDEX itself to a server of the user's settings. */
+  async addServer(server: RemoteServer, openUrl: OpenUrl): Promise<string> {
+    const label = server.name.charAt(0).toUpperCase() + server.name.slice(1);
+    const connector = this.newConnector(
+      { name: label, url: server.url, headers: headersOf(server) },
+      await this.load(),
+    );
+    await this.connect(
+      { ...connector, ...(server.type === 'sse' ? { transport: 'sse' } : {}) },
+      openUrl,
+    );
+    return connector.name;
   }
 
   /** Connects a service, waiting for the user to sign in where it needs that. */
@@ -251,9 +276,9 @@ export class Connectors {
         import('./connectorSignIn.js'),
         import('./connectorTools.js'),
       ]);
-    const { label, url, headers = {}, preset, ownClient } = connector;
+    const { label, url, transport, headers = {}, preset, ownClient } = connector;
     const read = async (access: Record<string, string>) => {
-      const client = new Client(label, url, { headers: () => Promise.resolve(access) });
+      const client = new Client(label, url, { headers: () => Promise.resolve(access) }, transport);
       try {
         return usableTools(connector.name, await client.listTools());
       } finally {
@@ -285,7 +310,8 @@ export class Connectors {
     return { ...connector, challenge, signIn, tools, isSignedOut: undefined };
   }
 
-  private async readTools(id: string): Promise<void> {
+  /** Asks the service for its tools again, and throws why it could not be reached. */
+  async readTools(id: string): Promise<void> {
     try {
       const [client, { usableTools }] = await Promise.all([
         this.client(id),
@@ -305,11 +331,12 @@ export class Connectors {
     if (open) return open;
     const client = (async () => {
       const { ConnectorClient: Client } = await import('./connectorClient.js');
-      const { label, url, signIn } = await this.require(id);
-      return new Client(label, url, {
+      const { label, url, transport, signIn } = await this.require(id);
+      const access = {
         headers: () => this.headers(id),
-        ...(signIn ? { renew: (refused) => this.renew(id, refused) } : {}),
-      });
+        ...(signIn ? { renew: (refused: Record<string, string>) => this.renew(id, refused) } : {}),
+      };
+      return new Client(label, url, access, transport);
     })();
     this.clients.set(id, client);
     client.catch(() => this.clients.delete(id));
@@ -418,6 +445,20 @@ export class Connectors {
 
 const bearer = (token: string | undefined): Record<string, string> =>
   token ? { Authorization: `Bearer ${token}` } : {};
+
+export const headersOf = ({ headers }: RemoteServer) =>
+  Object.fromEntries(headers.map(({ name, value }) => [name, value]));
+
+function sameHeaders(a: Record<string, string> = {}, b: Record<string, string>): boolean {
+  // Headers would refuse a broken value with an error that repeats it.
+  const written = (headers: Record<string, string>) =>
+    JSON.stringify(
+      Object.entries(headers)
+        .map(([name, value]) => [name.toLowerCase(), value.trim()])
+        .sort(),
+    );
+  return written(a) === written(b);
+}
 
 function serviceAddress(address: string): string {
   const written = address.trim();

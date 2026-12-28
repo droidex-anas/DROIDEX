@@ -2,14 +2,19 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { objectValue } from '../../values.js';
 import { configuredServer, projectFolders, readConfig } from '../mcpConfig.js';
-import { homeRelative, type HarnessMcp, type ListedMcpServer } from '../mcpListing.js';
+import {
+  EVERY_TRANSPORT,
+  homeRelative,
+  type HarnessMcp,
+  type ListedMcpServer,
+} from '../mcpListing.js';
 import { resolveClaudePath } from './claudeExecutable.js';
 
 export const claudeMcp: HarnessMcp = {
   list: (cwd) => (resolveClaudePath() ? claudeServers(cwd) : undefined),
   sentAtStart: ({ name, tools = [] }, about) =>
     tools.map((tool) => `mcp__${name}__${tool.name}\n`).join('') + about,
-  takesShared: true,
+  sharedTransports: EVERY_TRANSPORT,
   note: 'From local settings. Account and plugin servers may only appear in a running chat.',
 };
 

@@ -4,16 +4,29 @@ import { Card } from '../../components/ui/Card';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { serverSections } from './mcpServers';
 import { McpServerRow, type McpServerActions } from './McpServerRow';
+import { addedKey, type ConnectorRequests } from './connectors/useConnectorRequests';
+import { useRowProblems } from './useRowProblems';
 
 export function McpServerList({
   servers,
   groups,
-  actions,
+  actions: pageActions,
+  requests,
+  cwd,
 }: {
   servers: readonly McpServerInfo[];
   groups: readonly McpServerGroup[];
-  actions: McpServerActions;
+  actions: Omit<McpServerActions, 'onSignIn'>;
+  requests: ConnectorRequests;
+  cwd: string | undefined;
 }) {
+  const { problems, run } = useRowProblems();
+  const actions: McpServerActions = {
+    ...pageActions,
+    onSignIn: (name) => {
+      run(name, () => requests.signInToAdded(name, cwd));
+    },
+  };
   return (
     <div className="space-y-6">
       {serverSections(servers, groups).map((section) => (
@@ -32,6 +45,8 @@ export function McpServerList({
                 server={server}
                 servers={servers}
                 actions={actions}
+                problem={server.owner === 'shared' ? problems[server.name] : undefined}
+                isSigningIn={server.owner === 'shared' && requests.isWaiting(addedKey(server.name))}
               />
             ))}
           </Card>

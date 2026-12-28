@@ -271,6 +271,8 @@ export interface LiveSession {
   /** Which change to its harness's MCP switches it opened with. */
   readonly mcpChange?: number;
   readonly connectors?: ChatConnectors;
+  /** Codex keeps the tools a chat began with, whatever it is given when it is opened again. */
+  isResumed?: boolean;
   providerClosePromise?: Promise<void>;
   createAdmission?: SessionCreateAdmission;
   mcpServers: LocalMcpResource[];
@@ -1401,6 +1403,7 @@ export class SessionLifecycle {
         openInput,
         workerPorts,
       );
+      liveSession.isResumed = true;
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;

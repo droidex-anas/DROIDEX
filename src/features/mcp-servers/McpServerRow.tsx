@@ -47,7 +47,10 @@ const OWN_ICONS: Partial<Record<string, IconComponent>> = {
 export interface McpServerActions {
   onSwitch: (targets: McpSwitchTarget[], enabled: boolean) => void;
   onRemove: (serverName: string) => void;
-  onAuthenticate: (serverName: string) => void;
+  /** Signs DROIDEX in, for the chats of every harness. */
+  onSignIn: (serverName: string) => void;
+  /** Signs in Droid alone. Only the added servers have it. */
+  onSignInDroid?: (serverName: string) => void;
 }
 
 /**
@@ -59,12 +62,14 @@ export function McpServerRow({
   servers,
   actions,
   problem,
+  isSigningIn = false,
 }: {
   server: McpServerInfo;
   servers: readonly McpServerInfo[];
   actions: McpServerActions;
   /** Why the last thing the user asked of it failed. It shows without opening the row. */
   problem?: string;
+  isSigningIn?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const label = serverLabel(server);
@@ -119,6 +124,7 @@ export function McpServerRow({
           label={`${label}${only ? ` in ${PROVIDER_LABELS[only.harness]}` : ' everywhere'}`}
           isOn={isOn}
           switchable={switchable}
+          isSigningIn={isSigningIn}
           actions={actions}
         />
       </div>
@@ -139,20 +145,25 @@ function RowControl({
   label,
   isOn,
   switchable,
+  isSigningIn,
   actions,
 }: {
   server: McpServerInfo;
   label: string;
   isOn: boolean;
   switchable: ReturnType<typeof everywhere>;
+  isSigningIn: boolean;
   actions: McpServerActions;
 }) {
-  if (isConnector(server) && server.requiresAuth)
+  if (server.requiresAuth && (isConnector(server) || isAdded(server)))
     return (
       <Button
         size="sm"
+        aria-label={`Sign in to ${serverLabel(server)}`}
+        disabled={isSigningIn}
+        loading={isSigningIn}
         onClick={() => {
-          actions.onAuthenticate(server.name);
+          actions.onSignIn(server.name);
         }}
       >
         Sign in
@@ -183,6 +194,13 @@ function ServerIcon({ server }: { server: McpServerInfo }) {
   const Icon = (isOwn(server) ? OWN_ICONS[server.name] : undefined) ?? Mcp;
   return <Icon className="size-icon-md" aria-hidden="true" />;
 }
+
+/** Added through DROIDEX, or with Droid's own command: the same file either way. */
+const isAdded = (server: McpServerInfo) => server.owner === 'shared';
+
+/** Its entry in the settings file cannot be used, or read at all. */
+const isBroken = ({ status, loads = [] }: McpServerInfo) =>
+  status === 'failed' && loads.every(({ fixed }) => fixed !== undefined);
 
 function about(server: McpServerInfo): string | undefined {
   if (isOwn(server)) return OWN_SERVERS[server.name]?.about;
@@ -247,12 +265,11 @@ function Details({
   actions: McpServerActions;
 }) {
   const places = everywhere(servers, server);
-  // Added through DROIDEX, or with Droid's own command: the same file either way.
-  const isAdded = server.owner === 'shared';
-  const canSignIn = isAdded && (server.serverType === 'http' || server.serverType === 'sse');
+  const added = isAdded(server);
+  const canSignInDroid = added && server.requiresAuth;
   const canRemove =
     isConnector(server) ||
-    (isAdded && server.source === 'user' && !server.isManaged && server.status !== 'failed');
+    (added && server.source === 'user' && !server.isManaged && !isBroken(server));
   const label = serverLabel(server);
   return (
     <div className="space-y-4 pb-4 pl-11 pr-4 pt-1">
@@ -292,16 +309,17 @@ function Details({
         </div>
       )}
       <ToolNames server={server} />
-      {(canRemove || canSignIn) && (
+      {(canRemove || canSignInDroid) && (
         <div className="flex flex-wrap gap-2">
-          {canSignIn && (
+          {canSignInDroid && (
             <Button
               size="sm"
+              variant="ghost"
               onClick={() => {
-                actions.onAuthenticate(server.name);
+                actions.onSignInDroid?.(server.name);
               }}
             >
-              Sign in
+              Sign in for Droid only
             </Button>
           )}
           {canRemove && (

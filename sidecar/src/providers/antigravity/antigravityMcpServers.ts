@@ -4,14 +4,20 @@ import { HARNESSES } from '@droidex/protocol';
 import { resolveHarnessCli } from '../../Environment.js';
 import { objectValue } from '../../values.js';
 import { configuredServer, readConfig } from '../mcpConfig.js';
-import { homeRelative, sentAsLine, type HarnessMcp, type ListedMcpServer } from '../mcpListing.js';
+import {
+  EVERY_TRANSPORT,
+  homeRelative,
+  sentAsLine,
+  type HarnessMcp,
+  type ListedMcpServer,
+} from '../mcpListing.js';
 import { skillProjects } from '../skillListing.js';
 
 export const antigravityMcp: HarnessMcp = {
   list: (cwd) =>
     resolveHarnessCli(HARNESSES.antigravity.cli) ? antigravityServers(cwd) : undefined,
   sentAtStart: sentAsLine,
-  takesShared: true,
+  sharedTransports: EVERY_TRANSPORT,
   note: 'From local settings. Servers that Antigravity plugins add are not listed.',
 };
 

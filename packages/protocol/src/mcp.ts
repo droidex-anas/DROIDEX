@@ -33,6 +33,7 @@ export interface McpServerInfo {
   error?: string;
   toolCount?: number;
   hasAuthTokens?: boolean;
+  /** It wants the user to sign in, and DROIDEX is not. */
   requiresAuth?: boolean;
   /** The rest is set only in an overview: a listing of every harness's servers. */
   owner?: McpServerOwner;
@@ -171,11 +172,24 @@ export type McpClientCommand =
    */
   | (McpRequest & { type: 'mcp.list'; overview?: boolean; refresh?: boolean })
   /**
-   * The services to tag in a prompt: the connectors and added servers a new chat
-   * on this harness gets, or the ones this open chat has. Answered with a catalog
-   * of them alone, and no service is asked.
+   * The services to tag in a prompt: the connectors and added servers of this chat, or of
+   * a new one on this harness. One that is `disconnected` or `failed` has to be prepared
+   * first. Answered with a catalog of them alone, and with another once added servers not
+   * heard from yet have said whether they want a sign-in.
    */
   | (McpRequest & { type: 'mcp.list'; taggableFor: ProviderKind; appSessionId?: string })
+  /**
+   * Has this chat able to use one of those services: it waits for the user to sign in where
+   * that is needed, and an open chat reopens on its next message. Answered with a catalog of
+   * that service alone, or of nothing when only a new chat can have it.
+   */
+  | (McpRequest & {
+      type: 'mcp.prepare';
+      serverName: string;
+      owner: 'connector' | 'shared';
+      taggableFor: ProviderKind;
+      appSessionId?: string;
+    })
   | (McpRequest & { type: 'mcp.add'; server: McpServerInput })
   /** Connects a service. It answers once the user has signed in, or with why they did not. */
   | (McpRequest & { type: 'mcp.add'; connector: ConnectorInput })
@@ -191,7 +205,8 @@ export type McpClientCommand =
   | (McpRequest & {
       type: 'mcp.authenticate';
       serverName: string;
-      owner?: 'connector';
+      /** Signs DROIDEX in, for every harness. Without it, only Droid is signed in. */
+      owner?: 'connector' | 'shared';
       /** Stops waiting for the sign-in this connector has open in the browser. */
       cancel?: true;
     });

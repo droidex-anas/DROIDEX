@@ -46,19 +46,30 @@ export function connectorTag({
   name: serverName,
   label,
   host,
-  owner,
-  status,
-}: Pick<McpServerInfo, 'name' | 'label' | 'host'> &
-  Partial<Pick<McpServerInfo, 'owner' | 'status'>>): SkillInfo {
+  ...standing
+}: Pick<McpServerInfo, 'name' | 'label' | 'host'> & Partial<ServiceStanding>): SkillInfo {
   const name = plainName(label ?? '') || serverName.charAt(0).toUpperCase() + serverName.slice(1);
   const iconHost = connectorHost({ name: serverName, host });
-  const about = owner === 'shared' ? 'Use this server you added' : 'Use this connected service';
   return {
-    ...appTool(name, status === 'failed' ? 'It did not start in this chat' : about),
+    ...appTool(name, aboutService(standing)),
     displayName: name,
     filePath: `${CONNECTOR_SCHEME}${serverName}`,
     ...(iconHost ? { icon: { host: iconHost } } : {}),
   };
+}
+
+type ServiceStanding = Pick<McpServerInfo, 'owner' | 'status' | 'requiresAuth' | 'error'>;
+
+function aboutService({ owner, status, requiresAuth, error }: Partial<ServiceStanding>): string {
+  if (status === 'failed') return error ?? 'It did not start in this chat';
+  if (requiresAuth)
+    return status === 'disconnected'
+      ? 'Sign in to use it'
+      : 'Works if you signed in to it in Droid';
+  if (owner === 'shared') return 'Use this server you added';
+  return status === 'unchecked'
+    ? 'Works if you connected it before this chat began'
+    : 'Use this connected service';
 }
 
 /** Whether a server's name can stand in a prompt and be read back out of it. */

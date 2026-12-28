@@ -1842,6 +1842,7 @@ export class SessionManager {
       'droidproxy.factoryModels.apply': proxy,
       'mcp.list': mcp,
       'mcp.add': mcp,
+      'mcp.prepare': mcp,
       'mcp.remove': mcp,
       'mcp.toggle': mcp,
       'mcp.authenticate': mcp,
