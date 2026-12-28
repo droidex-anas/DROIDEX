@@ -24,16 +24,19 @@ export async function harnessJson(
 ): Promise<{ json: unknown } | undefined> {
   const invocation = harnessInvocation(provider, args);
   if (!invocation) return undefined;
+  const running = exec(invocation.command, invocation.args, {
+    cwd,
+    env: childEnv(),
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+    signal,
+    timeout: 20_000,
+  });
   try {
-    const { stdout } = await exec(invocation.command, invocation.args, {
-      cwd,
-      env: childEnv(),
-      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-      signal,
-      timeout: 20_000,
-    });
+    const { stdout } = await running;
     return { json: JSON.parse(stdout) as unknown };
   } catch {
+    // Antigravity runs on after the first signal it is stopped with.
+    setTimeout(() => running.child.kill('SIGKILL'), 1000).unref();
     // What the harness printed can include a line of credentials.
     throw new Error(`Could not read the ${subject} of ${harnessNames[provider]}.`);
   }

@@ -40,18 +40,18 @@ export function futureResetAt(seconds: unknown): number | undefined {
   return millis !== undefined && millis > Date.now() ? millis : undefined;
 }
 
-const WINDOWS: Readonly<Record<string, UsageWindow>> = {
-  '5h': 'five_hour',
-  '5-hour': 'five_hour',
-  five_hour: 'five_hour',
-  daily: 'daily',
-  weekly: 'weekly',
-  monthly: 'monthly',
-};
+const WINDOWS: ReadonlyMap<string, UsageWindow> = new Map([
+  ['5h', 'five_hour'],
+  ['5-hour', 'five_hour'],
+  ['five_hour', 'five_hour'],
+  ['daily', 'daily'],
+  ['weekly', 'weekly'],
+  ['monthly', 'monthly'],
+]);
 
 /** The window a CLI names, or undefined for one it does not name or DROIDEX does not know. */
 export function usageWindow(name: unknown): UsageWindow | undefined {
-  return typeof name === 'string' ? WINDOWS[name.toLowerCase()] : undefined;
+  return typeof name === 'string' ? WINDOWS.get(name.toLowerCase()) : undefined;
 }
 
 // A window whose reset has passed has emptied, whatever figure a cached or
