@@ -2435,10 +2435,11 @@ function harnessResumeProvider(
 for (const how of ['typed', 'scheduled'])
   test(`a ${how} prompt after turns taken outside runs on a restarted agent`, async () => {
     const stored: SessionSummary[] = [];
+    let hasOutsideTurns = false;
     const h: Harness = createHarness(stored, undefined, {
       syncOutsideTurns: (id) => {
         const live = h.registry.getLive(id);
-        if (live) live.restartBeforeNextTurn = true;
+        if (live && hasOutsideTurns) live.restartBeforeNextTurn = live.missesOutsideTurns = true;
         return Promise.resolve();
       },
     });
@@ -2452,11 +2453,18 @@ for (const how of ['typed', 'scheduled'])
     const restarted = new FakeFactorySession('outside', {}, h.calls);
     h.setProvider(harnessResumeProvider(h, restarted, 'claude'));
 
+    if (how === 'scheduled') {
+      // A restart that only new settings wait for is left to the next typed prompt.
+      live.restartBeforeNextTurn = true;
+      await h.lifecycle.deliverScheduled('outside', 'settings', () => true);
+      await live.turn.turnPromise;
+    }
+    hasOutsideTurns = true;
     if (how === 'typed') await h.lifecycle.send('outside', 'next');
     else await h.lifecycle.deliverScheduled('outside', 'next', () => true);
 
     await restarted.waitForPrompts(1);
-    assert.deepEqual(stale.prompts, ['first']);
+    assert.deepEqual(stale.prompts, how === 'typed' ? ['first'] : ['first', 'settings']);
     assert.deepEqual(restarted.prompts, ['next']);
     await h.lifecycle.closeAll();
   });
@@ -2473,7 +2481,7 @@ test('a chat closed while its outside turns are read or its agent is released st
   assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
 
   onSync = () => {
-    requireLive(h, 'closed-meanwhile').restartBeforeNextTurn = true;
+    requireLive(h, 'closed-meanwhile').missesOutsideTurns = true;
     return Promise.resolve();
   };
   await h.lifecycle.resume('closed-meanwhile');

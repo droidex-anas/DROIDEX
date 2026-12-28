@@ -268,6 +268,8 @@ export interface LiveSession {
   // turn ends so a lease never outlives the turn that pinned it.
   canvasTurn?: CanvasTurnLeases;
   restartBeforeNextTurn?: boolean;
+  /** The runtime predates turns taken outside DROIDEX, so a scheduled prompt restarts it too. */
+  missesOutsideTurns?: boolean;
   /** Which change to its harness's MCP switches it opened with. */
   readonly mcpChange?: number;
   readonly connectors?: ChatConnectors;

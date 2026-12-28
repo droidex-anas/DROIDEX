@@ -2784,7 +2784,7 @@ export class SessionManager {
       new ProviderTranscriptFile(appSessionId, () => summary).appendOutsideTurns(isIdle));
     if (!hasNewTurns) return;
     const live = this.registry.getLive(appSessionId);
-    if (live) live.restartBeforeNextTurn = true;
+    if (live) live.restartBeforeNextTurn = live.missesOutsideTurns = true;
     await this.timeline.load(appSessionId);
   }
 

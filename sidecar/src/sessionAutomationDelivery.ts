@@ -114,8 +114,8 @@ export async function deliverScheduledMessage(
   if (historical.provider === 'claude' || historical.provider === 'codex') {
     await d.syncOutsideTurns?.(appSessionId);
     live = d.registry.getLive(appSessionId);
-    // The runtime may not know the turns taken outside, so the delivery gets a new one.
-    if (live?.restartBeforeNextTurn && !isBusy(live, d)) await context.release?.(appSessionId);
+    // Any other pending restart waits for the next typed prompt, since it can stop what the agent left running.
+    if (live?.missesOutsideTurns && !isBusy(live, d)) await context.release?.(appSessionId);
     // A chat closed meanwhile must not be opened again.
     if (!available()) return refusal();
     if (stopped())
