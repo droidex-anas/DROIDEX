@@ -261,6 +261,16 @@ export default function Sidebar({
     [view, visibleSessions, chatMetadata, workspaceScopes],
   );
   const inFolders = useMemo(() => new Set(sections.flatMap((ws) => ws.sessions)), [sections]);
+  // Whether a chat would have a row of its own: Workspaces has none for one whose
+  // folder is not open.
+  const canStandAlone = useCallback(
+    (m: SessionSummary) =>
+      view !== 'workspaces' ||
+      !m.cwd ||
+      isChatPinned(chatMetadata[m.appSessionId]) ||
+      inFolders.has(m),
+    [view, chatMetadata, inFolders],
+  );
   // Where a chat is placed by something other than who started it: by its state
   // in Activity, by its pull requests in their view, by a pin, and by its folder
   // when the folder of the row it would sit under is not open.
@@ -271,21 +281,20 @@ export default function Sidebar({
           ?.map((pr) => pr.url)
           .sort()
           .join('\n');
-      const rowIsShown = () =>
-        !row.cwd || isChatPinned(chatMetadata[row.appSessionId]) || inFolders.has(row);
       return (
         inbox ||
         isChatPinned(chatMetadata[chat.appSessionId]) ||
         (view === 'pull-requests' && prUrls(chat) !== prUrls(row)) ||
-        (view === 'workspaces' && !rowIsShown())
+        !canStandAlone(row)
       );
     },
-    [inbox, view, chatMetadata, inFolders],
+    [inbox, view, chatMetadata, canStandAlone],
   );
   const { rows, nested, compareGroups } = useMemo(() => {
     const nesting = nestChats(
       visibleSessions,
-      (chat, row) => takenOut.includes(chat.appSessionId) || hasOwnPlace(chat, row),
+      (chat, row) =>
+        (takenOut.includes(chat.appSessionId) && canStandAlone(chat)) || hasOwnPlace(chat, row),
     );
     // Newest first, a row stands where its newest chat would, so what it folds
     // away never sinks below "Show more" with it.
@@ -296,7 +305,7 @@ export default function Sidebar({
     const compareGroups = (a: SessionSummary, b: SessionSummary) =>
       compareRows(newest(a), newest(b));
     return { rows: nesting.rows.sort(compareGroups), nested: nesting.nested, compareGroups };
-  }, [visibleSessions, takenOut, hasOwnPlace, order, compareRows]);
+  }, [visibleSessions, takenOut, canStandAlone, hasOwnPlace, order, compareRows]);
   const { pinnedSessions, chatSessions, workspaces } = useMemo(() => {
     if (view !== 'workspaces') return { pinnedSessions: [], chatSessions: [], workspaces: [] };
     const listed = new Set(rows);
@@ -374,7 +383,11 @@ export default function Sidebar({
   const starterId =
     rowMenuSession?.startedBy?.by === 'chat' ? rowMenuSession.startedBy.appSessionId : null;
   const starterRow = rowWith(starterId);
-  const canRegroup = rowMenuSession && starterRow && !hasOwnPlace(rowMenuSession, starterRow);
+  const canRegroup =
+    rowMenuSession &&
+    starterRow &&
+    canStandAlone(rowMenuSession) &&
+    !hasOwnPlace(rowMenuSession, starterRow);
 
   // Read through a ref so the callback identity never changes and the row
   // memo keeps skipping unrelated store updates.
