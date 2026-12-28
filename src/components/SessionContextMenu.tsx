@@ -9,6 +9,7 @@ import {
   CircleCheck,
   ClipboardCopy,
   Folder,
+  Hierarchy,
   Link,
   Pencil,
   RotateCcw,
@@ -36,6 +37,9 @@ interface SessionContextMenuProps {
   pinned: boolean;
   settled?: boolean;
   onToggleSettled?: () => void;
+  // Only for a chat another listed chat started: out of its group, or back in.
+  takenOut?: boolean;
+  onToggleTakenOut?: (() => void) | undefined;
   // Absent for workspace-less sessions; the Copy working directory row hides.
   cwd?: string;
   // The harness the chat runs on, and the id that harness's own CLI resumes by
@@ -67,6 +71,8 @@ export default function SessionContextMenu({
   pinned,
   settled,
   onToggleSettled,
+  takenOut,
+  onToggleTakenOut,
   cwd,
   provider = 'droid',
   resumeSessionId,
@@ -103,6 +109,11 @@ export default function SessionContextMenu({
       <Menu.Item icon={pinned ? PinOff : Pin} onSelect={onTogglePin}>
         {pinned ? 'Unpin chat' : 'Pin chat'}
       </Menu.Item>
+      {onToggleTakenOut && (
+        <Menu.Item icon={Hierarchy} onSelect={onToggleTakenOut}>
+          {takenOut ? 'Put back in group' : 'Take out of group'}
+        </Menu.Item>
+      )}
       <Menu.Item icon={Pencil} onSelect={onRename}>
         Rename chat
       </Menu.Item>

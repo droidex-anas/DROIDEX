@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sessionSummary } from '../test/sessionSummary';
+import { nestChats } from './nestedChats';
+
+const chat = (id: string, starter?: string) =>
+  sessionSummary(
+    id,
+    starter ? { startedBy: { by: 'chat', appSessionId: starter, reportBack: true } } : {},
+  );
+
+function seats(sessions: ReturnType<typeof chat>[], takenOut: string[] = []) {
+  const { rows, nested } = nestChats(sessions, ({ appSessionId }) =>
+    takenOut.includes(appSessionId),
+  );
+  return rows.map(({ appSessionId }) => [
+    appSessionId,
+    ...(nested.get(appSessionId) ?? []).map((under) => under.appSessionId),
+  ]);
+}
+
+test('a chat sits under its starter, and what it started sits beside it', () => {
+  const sessions = [chat('grandchild', 'child'), chat('child', 'lead'), chat('lead'), chat('own')];
+  assert.deepEqual(seats(sessions), [['lead', 'grandchild', 'child'], ['own']]);
+});
+
+test('a chat taken out is a row that keeps the chats it started', () => {
+  const sessions = [chat('lead'), chat('child', 'lead'), chat('grandchild', 'child')];
+  assert.deepEqual(seats(sessions, ['child']), [['lead'], ['child', 'grandchild']]);
+});
+
+test('a chat whose starter is not listed is an ordinary row', () => {
+  assert.deepEqual(seats([chat('child', 'archived')]), [['child']]);
+});
+
+test('a chat whose starters lead back to it is an ordinary row', () => {
+  const sessions = [chat('self', 'self'), chat('a', 'b'), chat('b', 'a'), chat('child', 'a')];
+  assert.deepEqual(seats(sessions), [['self'], ['a', 'child'], ['b']]);
+});
+
+test('a chat stands alone when the row it would sit under does', () => {
+  const sessions = [chat('lead'), chat('child', 'lead'), chat('grandchild', 'child')];
+  const { rows } = nestChats(sessions, (_, row) => row.appSessionId === 'lead');
+  assert.deepEqual(
+    rows.map(({ appSessionId }) => appSessionId),
+    ['lead', 'child'],
+  );
+});
