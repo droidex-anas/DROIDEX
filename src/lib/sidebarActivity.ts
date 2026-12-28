@@ -178,6 +178,9 @@ export interface SidebarActivityPreferences {
   // Chats reopened after every linked PR closed, so PR completion no longer
   // settles them. See pruneReopenedSessions for when the override ends.
   reopened: string[];
+  // Chats whose nested chats are unfolded, and nested chats taken out of theirs.
+  unfolded: string[];
+  takenOut: string[];
   order: 'recent' | 'oldest' | 'title';
   // Narrows the Workspace and Pull request views; Activity shows every section.
   filter: 'all' | ActivitySection;
@@ -188,6 +191,8 @@ export const DEFAULT_SIDEBAR_PREFERENCES: SidebarActivityPreferences = {
   view: 'workspaces',
   settled: {},
   reopened: [],
+  unfolded: [],
+  takenOut: [],
   order: 'recent',
   filter: 'all',
   limit: 5,
@@ -208,6 +213,15 @@ function isSidebarFilter(value: unknown): value is SidebarActivityPreferences['f
     value === 'ready' ||
     value === 'settled'
   );
+}
+
+// Preferences saved before a list existed have none.
+function savedIds(value: object, key: 'reopened' | 'unfolded' | 'takenOut'): string[] {
+  const ids: unknown = key in value ? (value as Record<string, unknown>)[key] : [];
+  if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) {
+    throw new Error(`Invalid ${key} session list.`);
+  }
+  return ids;
 }
 
 export function loadSidebarActivity(storage: Pick<Storage, 'getItem'>): SidebarActivityPreferences {
@@ -248,15 +262,12 @@ export function loadSidebarActivity(storage: Pick<Storage, 'getItem'>): SidebarA
     }
     settled[id] = timestamp;
   }
-  // Preferences saved before reopening existed have no list.
-  const reopened: unknown = 'reopened' in value ? value.reopened : [];
-  if (!Array.isArray(reopened) || !reopened.every((id): id is string => typeof id === 'string')) {
-    throw new Error('Invalid reopened session list.');
-  }
   return {
     view: value.view,
     settled: pruneSettledSessions(settled, {}, {}),
-    reopened,
+    reopened: savedIds(value, 'reopened'),
+    unfolded: savedIds(value, 'unfolded'),
+    takenOut: savedIds(value, 'takenOut'),
     order: value.order,
     filter,
     limit: value.limit,

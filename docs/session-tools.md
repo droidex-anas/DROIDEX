@@ -43,6 +43,9 @@ as `"release-notes"`, to create a separate checkout from the repository's
 HEAD. The result names the new folder and branch. A failed start removes
 the checkout.
 
+The chat sits folded under its caller in the sidebar. **Take out of group** in
+its menu makes it an ordinary row, and **Put back in group** returns it.
+
 By default the caller follows the chat with `session_read` and `session_send`.
 With `report_back: true`, completed replies and failures go to the chat that
 started it. Reports wait for the starter to be idle and arrive in batches of

@@ -34,11 +34,14 @@ test('settling survives reload, while new activity and requests return the task 
     order: 'title',
     limit: 10,
     settled: { [session.appSessionId]: session.updatedAt },
+    unfolded: ['starter'],
+    takenOut: ['started'],
   });
   const reloaded = loadSidebarActivity(storage);
   assert.equal(reloaded.view, 'activity');
   assert.equal(reloaded.order, 'title');
   assert.equal(reloaded.limit, 10);
+  assert.deepEqual([reloaded.unfolded, reloaded.takenOut], [['starter'], ['started']]);
   const options: { attention: SessionAttentionKind | null; unread: boolean; settledAt?: number } = {
     attention: null,
     unread: false,
@@ -72,6 +75,7 @@ test('the retired "To ship" filter loads as no filter and keeps settle markers',
   };
   const loaded = loadSidebarActivity({ getItem: () => JSON.stringify(saved) });
   assert.equal(loaded.filter, 'all');
+  assert.deepEqual([loaded.unfolded, loaded.takenOut], [[], []]);
   assert.deepEqual(loaded.settled, { kept: 5 });
 });
 
