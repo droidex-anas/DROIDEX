@@ -2002,6 +2002,73 @@ function openCodeCandidateFromRow(row: Record<string, unknown>): NativeSessionCa
   };
 }
 
+// OpenCode 2 moved every chat to new tables and left the old ones behind, no
+// longer written. These views give the new tables the old names and shape, and
+// stay in this connection. A reply's blocks are in its message or, since
+// OpenCode 2 split them out, in session_part.
+const OPENCODE_2_VIEWS = `
+  CREATE TEMP VIEW session AS SELECT * FROM main.session_v2;
+  CREATE TEMP VIEW message AS
+    SELECT id, session_id, time_created, json_object(
+      'role', type,
+      'providerID', json_extract(data, '$.model.providerID'),
+      'modelID', json_extract(data, '$.model.id'),
+      'variant', json_extract(data, '$.model.variant')
+    ) AS data
+    FROM main.session_message
+    WHERE type IN ('user', 'assistant');
+  CREATE TEMP VIEW part AS
+    SELECT m.id || printf('-%06d', block.key) AS id, m.id AS message_id,
+           m.session_id, m.time_created,
+           CASE json_extract(block.value, '$.type')
+             WHEN 'tool' THEN json_object(
+               'type', 'tool',
+               'tool', json_extract(block.value, '$.name'),
+               'callID', json_extract(block.value, '$.id'),
+               'state', json_object(
+                 'input', json_extract(block.value, '$.state.input'),
+                 'output', (
+                   SELECT group_concat(json_extract(result.value, '$.text'), char(10))
+                   FROM json_each(block.value, '$.state.content') result
+                 ),
+                 'error', json_extract(block.value, '$.state.error.message')
+               )
+             )
+             ELSE block.value
+           END AS data
+    FROM main.session_message m, json_each(
+      CASE m.type
+        WHEN 'user' THEN json_array(
+          json_object('type', 'text', 'text', json_extract(m.data, '$.text'))
+        )
+        ELSE coalesce(
+          nullif(json_extract(m.data, '$.content'), '[]'),
+          (SELECT json_group_array(json(data) ORDER BY ordinal)
+           FROM session_part WHERE message_id = m.id)
+        )
+      END
+    ) block
+    WHERE m.type IN ('user', 'assistant');
+`;
+
+function openOpenCodeDb(dbPath: string): DatabaseSync {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    db.exec('PRAGMA busy_timeout = 1000');
+    const hasTable = (name: string) =>
+      db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(name) !== undefined;
+    if (hasTable('session_v2')) {
+      if (!hasTable('session_part'))
+        db.exec('CREATE TEMP TABLE session_part (message_id, ordinal, data)');
+      db.exec(OPENCODE_2_VIEWS);
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 const OPENCODE_SESSION_SELECT = `
   SELECT s.id, s.title, s.directory, s.time_updated,
          (SELECT p.data
@@ -2033,8 +2100,7 @@ function listOpenCodeNativeSessions(
     canonicalCwd !== null || queryLower.length > 0 ? scanCap : Math.min(scanCap, limit);
   let db: DatabaseSync | null = null;
   try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
-    db.exec('PRAGMA busy_timeout = 1000');
+    db = openOpenCodeDb(dbPath);
     const rows = db
       .prepare(
         `
@@ -2076,8 +2142,7 @@ function lookupOpenCodeSessionById(
   if (!existsSync(dbPath)) return [];
   let db: DatabaseSync | null = null;
   try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
-    db.exec('PRAGMA busy_timeout = 1000');
+    db = openOpenCodeDb(dbPath);
     const row = db
       .prepare(
         `
@@ -2244,10 +2309,9 @@ function importOpenCodeTranscript(
   if (!existsSync(dbPath)) {
     throw new Error('OpenCode session database was not found on this machine.');
   }
-  const db = new DatabaseSync(dbPath, { readOnly: true });
+  const db = openOpenCodeDb(dbPath);
   let inTransaction = false;
   try {
-    db.exec('PRAGMA busy_timeout = 1000');
     // Read session, messages, and parts in one SQLite read transaction so
     // concurrent OpenCode writes cannot mix two revisions of a conversation.
     db.exec('BEGIN');

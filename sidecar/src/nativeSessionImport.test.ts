@@ -535,6 +535,53 @@ test('OpenCode discovery and import reads SQLite sessions, skips subagents, and 
   }
 });
 
+for (const layout of ['in the message', 'in session_part'] as const) {
+  test(`OpenCode 2 import keeps replies stored ${layout}`, async () => {
+    const { sources, cleanup } = createFixtureRoot();
+    try {
+      const blocks = [
+        { type: 'text', text: 'Reading it.' },
+        {
+          type: 'tool',
+          id: 'call-1',
+          name: 'read',
+          state: { input: { filePath: 'a.ts' }, content: [{ type: 'text', text: 'contents' }] },
+        },
+      ];
+      const isSplit = layout === 'in session_part';
+      const db = createOpenCodeDb(sources.opencodeDbPath);
+      try {
+        db.exec(
+          'CREATE TABLE session_v2 AS SELECT * FROM session;' +
+            'CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, time_created INTEGER, data TEXT);' +
+            "INSERT INTO session_v2 VALUES ('ses_v2', 'Read a file', '/Users/dev/oc-repo', null, 1775900000000);",
+        );
+        const addMessage = db.prepare("INSERT INTO session_message VALUES (?, 'ses_v2', ?, ?, ?)");
+        addMessage.run('m1', 'user', 1, JSON.stringify({ text: 'Read a.ts' }));
+        addMessage.run('m2', 'assistant', 2, JSON.stringify({ content: isSplit ? [] : blocks }));
+        if (isSplit) {
+          db.exec('CREATE TABLE session_part (message_id TEXT, ordinal INTEGER, data TEXT)');
+          const addPart = db.prepare("INSERT INTO session_part VALUES ('m2', ?, ?)");
+          blocks.forEach((block, ordinal) => addPart.run(ordinal, JSON.stringify(block)));
+        }
+      } finally {
+        db.close();
+      }
+
+      const { appSessionId, providerSessionId, lines } = await buildImportedProviderTranscript(
+        { provider: 'opencode', nativeSessionId: 'ses_v2' },
+        sources,
+      );
+      assert.deepEqual(
+        parseTranscriptLines(appSessionId, providerSessionId, lines, 'primary').map((e) => e.kind),
+        ['text', 'text', 'tool_call', 'tool_result'],
+      );
+    } finally {
+      cleanup();
+    }
+  });
+}
+
 test('Droid discovery includes older CLI sessions, skips workers/subagents, and locates alt profiles', async () => {
   const { sources, cleanup } = createFixtureRoot();
   try {
