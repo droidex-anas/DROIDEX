@@ -26,17 +26,23 @@ A small model makes the guess, asked once, without tools, hooks or project instr
 | --- | --- | --- |
 | Claude Code | The newest Haiku | About 1,300 tokens on the user's Claude account |
 | Codex | The newest Luna | About 7,600 tokens on the user's Codex account, most of them Codex's own |
-| Droid, Devin, OpenCode | The newest Haiku when Claude Code is signed in, or else the newest Luna | As above |
+| Every other harness | The newest Haiku when Claude Code is signed in, or else the newest Luna | As above |
 
-A model the user picks in Settings predicts in every chat instead, whichever harness runs it. They pick the harness and then any of its models, the user's own Droid models included. In a Droid, Devin or OpenCode chat, Automatic therefore sends part of the chat to Anthropic or OpenAI, and Settings says so. A Claude Code or Codex chat stays with its own company. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there. Droid and OpenCode always run outside it.
+A model the user picks in Settings predicts in every chat instead, whichever harness runs it. They pick the harness and then any of its models, the user's own Droid models included. In a chat of any harness but Claude Code and Codex, Automatic therefore sends part of the chat to Anthropic or OpenAI, and Settings says so. A Claude Code or Codex chat stays with its own company. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there. Only Claude Code and Codex ever run inside it.
 
 | Picked harness | How it is asked | What still comes along |
 | --- | --- | --- |
 | Claude Code, Codex | As for Automatic | |
 | Droid | A session in an empty folder, deleted afterwards. A guess with MiniMax costs about 1,100 tokens | Droid's introduction of itself and the user's own `~/.factory/AGENTS.md` |
 | OpenCode | A session in an empty folder with an agent of its own, deleted afterwards | The user's plugins, because some of them sign in to a provider |
+| Copilot | A session whose home is inside an empty folder, deleted with that folder. The instructions go in the message, because given to an agent of its own they were right on 8 of 15 chats and in the message on 29 of 30. A guess costs about 3,900 tokens | Copilot's own instructions. The user's hooks, plugins, servers and custom model providers stay out |
+| Antigravity | A session in an empty folder with an agent of its own, deleted afterwards. A guess costs about 3,400 tokens | One tool, `manage_task`, which only reaches commands the session started, and it can start none |
 
 OpenCode 1 is not offered, because it cannot delete the session. Devin is not either. Its agent always has its tools and starts to use them, and adds about 22,000 tokens of its own to a question. Its one agent without tools, the summarizer, ignores the model it is given.
+
+Grok Build is not offered yet. Its guide says that its MCP tools always stay, and that naming `Read`, `WebSearch` or `WebFetch` among the tools to leave out removes nothing on its background service. Whether an allowlist leaves them out was not tried, because the account's usage limit refused every prompt (Grok 2.0.25, 2026-12-28).
+
+Copilot keeps its sign-in in the system's credential store. Where it had to write it to `~/.copilot` instead, a question finds none and fails as signed out, unless a variable holds a token.
 
 An empty composer after a reply is often the right answer: after small talk, or a reply that asks what only the user knows, the model is told to say nothing. A guess that broke looks the same there, so Settings has one line under the prediction model that says when the last guess was asked for and how it ended: shown, nothing to suggest, too long an answer, no answer within 30 seconds, dropped because the chat went on or a setting changed, or failed. A reply that may hold a credential counts as nothing to suggest. A signed-out harness, a usage limit, a plan that ran out and a crash are named. For any other failure the line only says that it failed, and the harness's own words are in the sidecar's log, because the line must hold nothing of the chat. It is kept in memory only.
 
@@ -50,7 +56,7 @@ Beside a model the user picks, for predictions or for reading, stands a choice o
 
 With nothing chosen a question asks for little reasoning, each harness in its own way:
 
-- Codex and OpenCode get `low`.
+- Codex and OpenCode get `low`, and so do Copilot and Antigravity when the model lists it.
 - Droid gets the first of `none`, `off`, `minimal` and `low` that the model lists, or else the model's own default.
 - Claude Code is told not to think. Haiku 5.5 does so all the same. No level is sent with it, so the menu says Default without naming one.
 

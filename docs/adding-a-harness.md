@@ -77,6 +77,12 @@ rules on, in a subagent, after a resume, and in a repository with hooks of its o
 [`copilotApprovals.ts`](../sidecar/src/providers/copilot/copilotApprovals.ts) is the
 shortest example.
 
+To answer predictions and suggestions, set `answersQuestions` and name a `HarnessQuestions`
+in `QUESTIONS` in the same file. Its `start` must leave the CLI without tools, and nothing
+of the session may stay behind. Ask it to read a file, and look at what it keeps in its home.
+[`copilotQuestions.ts`](../sidecar/src/providers/copilot/copilotQuestions.ts) is the
+shortest example.
+
 ## A harness that does not speak ACP
 
 Use `runtime: { kind: 'own' }`, write a `ProbedProvider` in
