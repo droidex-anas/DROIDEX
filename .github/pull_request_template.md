@@ -19,4 +19,4 @@ For UI changes, attach a screenshot or short recording of the change in the runn
 - [ ] The change follows the engineering guide in [AGENTS.md](https://github.com/droidex-anas/droid-maxxing/blob/main/AGENTS.md)
 - [ ] Checks relevant to the files I touched pass locally
 - [ ] Docs regenerated (`npm run docs:generate`) if scripts, environment variables, or onboarding commands changed
-- [ ] No unrelated reformatting, renames, or dead code left behind
+- [ ] I read the whole diff and removed what the change works without: scratch tests, unrelated edits, dead code
