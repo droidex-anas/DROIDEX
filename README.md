@@ -28,8 +28,8 @@ texts you the result. You can keep writing while it works. The chats it starts
 are ordinary DROIDEX chats, so open one whenever you want to see what the agent
 actually did.
 
-Bot asks before it merges, deploys, deletes, spends money, or sends anything
-outside DROIDEX. The question shows up in the chat and you press an answer.
+Bot asks before it merges into your main branch. The question shows up in the
+chat and you press an answer. It deploys, publishes and cleans up by itself.
 
 You can also hand it one of your own chats and go do something else. It answers
 the agent's questions, allows the routine steps, and writes down every step it

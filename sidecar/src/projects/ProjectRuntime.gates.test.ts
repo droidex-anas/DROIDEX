@@ -101,7 +101,7 @@ test('a worker merges into a non-default branch on its own but a merge into the 
     const [pr] = /\d+$/.exec(args.at(-1) ?? '') ?? [];
     if (args[0] === 'pr') return Promise.resolve(`https://github.com/o/r/pull/${String(pr)}`);
     const base = args.includes('repos/o/r/pulls/7') ? 'project/integration' : 'trunk';
-    return Promise.resolve(JSON.stringify([base, 'trunk', 'task']));
+    return Promise.resolve(JSON.stringify([base, 'trunk']));
   });
   const integration = ask(
     'integration',

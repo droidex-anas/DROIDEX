@@ -221,20 +221,6 @@ test('a step that only the user can allow is put off by Home or by time, and its
   const answer = (answer: 'allow' | 'deny') =>
     session_approval({ sessionId: chat, requestId: 'r1', answer });
   const step = shell('r1', 'git push origin HEAD:main');
-  // It asked in words before it ran the step, which leaves one card.
-  await service.openDecision({
-    id: 'd_words',
-    commitmentId: child.commitmentId,
-    bindingEpoch: child.epoch,
-    subject: {
-      kind: 'gate-request',
-      chat,
-      toolCallId: 'd_words',
-      action: 'Push to main',
-      command: 'git push origin HEAD:main',
-      reason: 'The user wants it there.',
-    },
-  });
   live.approvals.set('r1', step);
   await decisions.approvalRequested(chat, 'r1');
   assert.equal(service.snapshot().decisions.filter(({ state }) => state === 'open').length, 1);
@@ -266,7 +252,7 @@ test('a step that only the user can allow is put off by Home or by time, and its
 
   // One that nobody answers holds the child for two minutes, whatever Home does about it.
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  live.approvals.set('r3', shell('r3', 'npm publish'));
+  live.approvals.set('r3', shell('r3', 'git push origin HEAD:master'));
   await decisions.approvalRequested(chat, 'r3');
   const { respondToApproval } = live.port;
   const refused = new Promise((resolve) => {

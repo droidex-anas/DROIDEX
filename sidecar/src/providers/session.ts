@@ -195,12 +195,12 @@ export interface ProviderVoice {
 export type ReportedMeter = Omit<UsageMeter, 'updatedAt'>;
 
 // One read of a harness account's usage: every window it reports, replacing
-// what an earlier read said. A reading that `covers` only some windows leaves
-// every other one as it was.
+// what an earlier read said, unless it is partial: that one leaves the windows
+// it does not name as they were.
 export type UsageReading = Pick<ProviderUsage, 'extra' | 'unavailable'> & {
   afterStandard?: AfterStandard;
   meters: ReportedMeter[];
-  covers?: readonly string[];
+  isPartial?: true;
 };
 
 // Windows the harness pushes as they change, each replacing only its own row.

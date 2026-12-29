@@ -77,6 +77,31 @@ const childKind = z
     'implement is for all work that writes a file or runs a command, in Git or not. The others only read: review checks work, investigate finds something out, and write drafts a text it saves in the Library.',
   );
 const chat = text(128).describe('The child chat, by the appSessionId chat_start returned.');
+const childRoute = z
+  .union([
+    z.literal('auto'),
+    z
+      .object({
+        login: botLoginSchema,
+        modelId: text(200),
+        reasoningEffort: reasoningEffortSchema.optional(),
+      })
+      .strict(),
+  ])
+  .describe(
+    'The agent, account, model and reasoning effort it runs on. auto takes the best that has room.',
+  );
+const childMessage = {
+  chat,
+  text: text(BOT_MESSAGE_LIMIT),
+  questionId: text(128).optional(),
+  when: z
+    .enum(MESSAGE_TIMES)
+    .optional()
+    .describe(
+      'When a child at work gets it. next-step, the default: between two steps, and it works on. after-turn: once it is done with what it does now. now: its turn is broken off, for work that has to stop.',
+    ),
+};
 const revision = z.number().int().min(0);
 const projectId = text(200).describe('Id from project_read.');
 const projectLead = z
@@ -116,6 +141,11 @@ const HOME_TOOLS = [
       title: text(200),
       goal: text(4_000),
       scope: text(4_000),
+      asked: text(200)
+        .optional()
+        .describe(
+          'For a new one, when the user sent several messages: a few words copied from the one it answers that the others do not have.',
+        ),
       criteria: z
         .array(
           z
@@ -124,7 +154,7 @@ const HOME_TOOLS = [
               evidence: z
                 .enum(BOT_EVIDENCE_KINDS)
                 .describe(
-                  'ci, pr and review are read from a pull request. For work without one use artifact: an output a child saves, also for a review, or what you see when you check the result yourself. answer keeps the work open until the user replies, so use it only for what they said they want to decide or approve, never for what you can check.',
+                  'ci, pr and review are read from a pull request. For work without one use artifact: an output a child saves, also for a review, or, when no child works on it, what you see when you check the result yourself. answer keeps the work open until the user replies, so use it only for what they said they want to decide or approve, never for what you can check.',
                 ),
               target: z
                 .object({
@@ -147,7 +177,7 @@ const HOME_TOOLS = [
   }),
   declare(
     'item_finish',
-    'Call with claims: [] first. When every criterion is proven it answers ready with the claims to send back: call it again with them and the job is finished. Otherwise it says what blocks, what is missing, and the evidence to choose from. It refuses while a child of the job still works or is lined up. What a child reports is no evidence, and what you checked yourself is.',
+    'Call with claims: [] first. When every criterion is proven it answers ready with the claims to send back: call it again with them and the job is finished. Otherwise it says what blocks, what is missing, and the evidence to choose from. It refuses while a child of the job still works. What a child reports is no evidence, and an output it saved is.',
     {
       id: commitmentId,
       revision,
@@ -160,7 +190,7 @@ const HOME_TOOLS = [
               seen: text(1_000)
                 .optional()
                 .describe(
-                  'Instead of an evidenceId, for an artifact criterion: how you checked the result yourself and what you saw. The user reads it. Never what a child told you.',
+                  'Instead of an evidenceId, for an artifact criterion of a commitment no child worked on: what you saw yourself, in a sentence or two. The user reads it.',
                 ),
             })
             .strict(),
@@ -175,14 +205,12 @@ const HOME_TOOLS = [
   ),
   declare(
     'chat_start',
-    'Start a child chat for a commitment, or line it up with after. A commitment can have several at work.',
+    'Start the child that owns a commitment from start to end, or another one once that is done or stopped.',
     {
       commitmentId,
       title: text(200)
         .optional()
-        .describe(
-          'What this child does, in the few words the user sees it by. Give each its own when a commitment has several.',
-        ),
+        .describe('What this child does, in the few words the user sees it by.'),
       brief: text(BOT_MESSAGE_LIMIT).describe(
         'What to do, and what you know that helps. In a Git repository DROIDEX makes the child its worktree and branch, so never tell it to make one, and name none for its work. An integration branch that its pull request goes into, or that it has to create first, belongs here.',
       ),
@@ -203,41 +231,15 @@ const HOME_TOOLS = [
         ),
       kind: childKind,
       depth: z.enum(BOT_DEPTHS),
-      route: z
-        .union([
-          z.literal('auto'),
-          z
-            .object({
-              login: botLoginSchema,
-              modelId: text(200),
-              reasoningEffort: reasoningEffortSchema.optional(),
-            })
-            .strict(),
-        ])
-        .describe(
-          'The agent, account, model and reasoning effort it runs on. auto takes the best that has room.',
-        ),
+      route: childRoute,
       autonomy: autonomySchema
         .optional()
         .describe(
-          'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks you before every command and off before every step, and each costs you a turn, so pass those only when the user wants it held that closely. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level, so have such a step come last, with nothing behind it.',
-        ),
-      after: z
-        .array(chat)
-        .min(1)
-        .max(20)
-        .optional()
-        .describe(
-          'Children of this commitment whose work it needs. It starts by itself once they are done, with what they reported in its brief, and stands still while one of them is stuck. Parts that only land in an order are made at the same time, and a last child lands them in that order.',
-        ),
-      needs: text(500)
-        .optional()
-        .describe(
-          'With after: what this child takes from those and cannot start without, such as the prices in their file, their findings, their branches to merge, or the same folder outside Git. Its turn to land is no such thing.',
+          'How far an implement child goes by itself. Leave it out: high runs everything but a merge or push into the default branch, which waits for the user at every level, so have that come last. medium asks you before it edits outside its folder, low before every command and off before every step. Each of those costs you a turn, so pass one only when the user wants it held that closely. At every level it asks you before it deletes what may not be its own.',
         ),
     },
   ),
-  declare('chat_list', 'List the chats you started or lined up, with their state.', {
+  declare('chat_list', 'List the chats you started, with their state.', {
     commitmentId: commitmentId.optional(),
   }),
   declare(
@@ -248,17 +250,7 @@ const HOME_TOOLS = [
   declare(
     'chat_message',
     'Send a child chat a message, also while it works. With questionId it answers that open question.',
-    {
-      chat,
-      text: text(BOT_MESSAGE_LIMIT),
-      questionId: text(128).optional(),
-      when: z
-        .enum(MESSAGE_TIMES)
-        .optional()
-        .describe(
-          'When a child at work gets it. next-step, the default: between two steps, and it works on. after-turn: once it is done with what it does now. now: its turn is broken off, for work that has to stop.',
-        ),
-    },
+    childMessage,
   ),
   declare(
     'chat_update_settings',
@@ -522,17 +514,18 @@ const REPORT = declare(
     head: text(64).optional().describe('The commit your work is at.'),
     artifacts: z.array(text(200)).max(20).optional(),
     next: text(1_000),
+    wake: z
+      .boolean()
+      .optional()
+      .describe(
+        'For working only: it reaches Bot now, as when Bot asked how it goes or the plan has to change. Otherwise it only shows on the job.',
+      ),
   },
 );
 const ASK = declare('ask', 'Ask Bot a question about your assignment.', {
   question: text(2_000),
   options: z.array(text(200)).min(2).max(4).optional(),
 });
-const REQUEST_GATE = declare(
-  'request_gate',
-  'Ask the user to allow an action that only they may allow, such as a merge into the default branch, a deploy or publishing. Pass the exact command when there is one. If nothing in it needs them, no card opens and you run it yourself. When the command does not show what it does, such as a deploy inside a script, leave command out and say it in action.',
-  { action: text(200), command: text(2_000).optional(), reason: text(1_000) },
-);
 const PR_REPLY = declare(
   'pr_reply',
   'Answer in a review thread of your pull request, and resolve it.',
@@ -565,15 +558,58 @@ const CHILD_ARTIFACT_SAVE = declare(
 const CHANGES_READ = declare(
   'changes_read',
   'Read what the work you were given changed: the files, or the patch of one.',
-  { path: text(4_096).optional() },
+  {
+    path: text(4_096).optional(),
+    since: z
+      .string()
+      .regex(/^[0-9a-f]{7,64}$/)
+      .optional()
+      .describe(
+        'For a helper that looks again: the commit it read last. It then gets what the agent it helps committed after that, and its folder holds those files.',
+      ),
+  },
 );
 
-// A reader runs read-only, so a gate it asked for could never run, and not every
-// harness gives it Git, so it reads changes here.
+const HELPER_TOOLS = [
+  declare(
+    'chat_start',
+    'Start a helper for your job: another agent with a brief of its own. In Git it works in a worktree from your last commit. It reports to you.',
+    {
+      title: text(200).describe('What it does, in the few words the user sees it by.'),
+      brief: text(BOT_MESSAGE_LIMIT).describe(
+        'What to do, and what you know that helps. It knows nothing else of the job but its goal and scope.',
+      ),
+      doneWhen: text(2_000),
+      kind: childKind,
+      depth: z.enum(BOT_DEPTHS),
+      route: childRoute,
+      from: text(500)
+        .optional()
+        .describe('A branch or pull request to start from instead of your own branch.'),
+    },
+  ),
+  declare(
+    'chat_read',
+    'Read a helper of yours: what it does now, its open question, its last report and what its checkout holds.',
+    { chat },
+  ),
+  declare(
+    'chat_message',
+    'Send a helper of yours a message, also while it works. With questionId it answers that open question.',
+    childMessage,
+  ),
+  declare('chat_stop', 'Stop a helper of yours. Its branch and files stay.', { chat }),
+  declare('route', 'Rank the harnesses, accounts and models that can take a helper’s work now.', {
+    kind: childKind,
+    depth: z.enum(BOT_DEPTHS),
+  }),
+];
+
+// Not every harness gives a reader Git, so it reads changes here.
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
   reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
-  writer: [REPORT, ASK, PR_REPLY, REQUEST_GATE, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
+  writer: [REPORT, ASK, PR_REPLY, CHILD_ARTIFACT_SAVE, ARTIFACT_READ, ...HELPER_TOOLS],
 };
 
 /** The tool set `declaration` hashes to for `role`: every field of it, as sent, and the servers beside it. */
@@ -669,7 +705,7 @@ export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boole
 /**
  * The caller's own role's Bot tools run without a card, and so do the servers
  * beside them. Computer use asks the user itself before it uses an app, and
- * deleting an automation waits for them.
+ * deleting an automation goes through the step check.
  */
 export function shouldAutoApproveBotTool(
   serverName: string,

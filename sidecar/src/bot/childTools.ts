@@ -2,21 +2,23 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { ArtifactKind } from '@droidex/protocol';
 import type { BotArtifactDestination, LibraryService } from '../library/LibraryService.js';
-import { isCiWatch, withoutOwnFolder } from '../projects/gateApproval.js';
 import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import {
   COALESCE_MS,
   activeChild,
+  ownerOf,
   type BotChildLaunch,
   type BotIntent,
   type BotRecord,
+  helpersOf,
 } from './botStore.js';
-import { readChanges } from './childBase.js';
-import { askQuestionId, lastDelivery } from './childDeliveries.js';
+import { branchOf, catchUp, readChanges } from './childBase.js';
+import { askQuestionId, doneKey, lastDelivery } from './childDeliveries.js';
+import { hearsFromHelper, helperAtWork } from './childSupervision.js';
 import { recordOutput } from './commitments.js';
-import { dropGoneRequests, type BotDecisions } from './decisions.js';
+import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';
 import type { PrReplyInput } from './prReply.js';
@@ -24,11 +26,10 @@ import { showEvent } from './timeline.js';
 import type { BotWatches } from './watches.js';
 import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './workspaceFiles.js';
 
-interface ChildToolContext {
+export interface ChildToolContext {
   service: BotService;
   library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
   watches?: Pick<BotWatches, 'findPr' | 'readEvidencePr' | 'replyOnPr'>;
-  decisions?: BotDecisions;
   child: BotChildLaunch;
   requireCurrent: () => void;
   checkWorkspace: () => Promise<void>;
@@ -41,6 +42,7 @@ interface ReportInput {
   status: 'working' | 'done' | 'blocked' | 'needs-input';
   summary: string;
   next: string;
+  wake?: boolean;
   head?: string;
   artifacts?: string[];
 }
@@ -52,10 +54,6 @@ const REPORT_PREVIEW: Record<ReportInput['status'], string> = {
   blocked: 'that it is blocked',
   'needs-input': 'that it needs input',
 };
-
-/** A command shows no gate that sits in a script it runs, so the child says so itself. */
-const NOT_GATED =
-  "Nothing in this command is the user's to allow, so no card was opened. If it does something of theirs that it does not show, such as a deploy inside a script, call request_gate again without command. Otherwise run it yourself now.";
 
 interface AskInput {
   question: string;
@@ -84,30 +82,10 @@ function scopeEffect(child: BotChildLaunch, name: string, payload: readonly unkn
   };
 }
 
-/**
- * The gate this exact request opens or repeats. An approval of it that ended
- * unspent, as a pause ends it, makes the next ask a new gate; no other request counts.
- */
-function gateDecisionId(
-  { decisions }: Readonly<BotRecord>,
-  child: BotChildLaunch,
-  request: readonly unknown[],
-): string {
-  for (let attempt = 0; ; attempt += 1) {
-    const key = scopeEffect(child, 'gate', attempt === 0 ? request : [...request, attempt]);
-    const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
-    const known = decisions.find(({ id }) => id === decisionId);
-    const hasEnded =
-      known?.state === 'expired' ||
-      known?.result === 'refused' ||
-      known?.result === 'grant-expired';
-    if (!hasEnded) return decisionId;
-  }
-}
-
 export function childToolHandlers(context: ChildToolContext): Record<string, BotToolHandler> {
   const { child, service } = context;
   const { appSessionId: chat, commitmentId } = child;
+  const branch = branchOf(child);
   const checked =
     (
       handler: (input: Record<string, unknown>, requireCurrent: () => void) => Promise<object>,
@@ -124,10 +102,18 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
   return {
     changes_read: checked(async (input) => {
       await context.checkWorkspace();
-      return readChanges(child, input.path as string | undefined);
+      const { path, since } = input as { path?: string; since?: string };
+      if (since === undefined) return readChanges(child, path);
+      const helped = service.peek((bot) => ownerOf(bot, chat));
+      const theirs = helped && branchOf(helped);
+      if (theirs === undefined)
+        throw new Error(
+          'Leave since out: it is for a helper, to see what its agent did meanwhile.',
+        );
+      return readChanges(child, path, { since, head: await catchUp(child, theirs) });
     }),
     report: checked(async (input, requireCurrent) => {
-      const { status, summary, next, head, artifacts } = input as unknown as ReportInput;
+      const { status, summary, next, wake, head, artifacts } = input as unknown as ReportInput;
       // Read first: a message that cuts this turn short meanwhile is not what it answers.
       const answering = lastDelivery(service, child.appSessionId);
       // Bot then hears of the pull request along with the work.
@@ -137,7 +123,9 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         head && `Reported head: ${head}.`,
         artifacts?.length && `Reported artifacts: ${artifacts.join(', ')}.`,
         // Home checks it there rather than in the user's own checkout.
-        status === 'done' && child.kind === 'implement' && `It worked in ${child.workspace.cwd}.`,
+        status === 'done' &&
+          child.kind === 'implement' &&
+          `It worked in ${child.workspace.cwd}${child.owner && branch ? `, on ${branch}` : ''}.`,
         `Next: ${next}`,
       ]
         .filter(Boolean)
@@ -150,13 +138,17 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         head,
         artifacts,
         answering?.actionId,
+        ...(status === 'working' && wake ? [wake] : []),
       ]);
       const files =
         artifacts?.length && reservedWorktree(child) === 'available'
           ? artifacts.flatMap((artifact) => worktreeFile(child, artifact))
           : [];
-      const reportId = await queue(context, text, key, requireCurrent, {
+      // Progress shows on the job. Home hears it when it asked, or when it changes the plan.
+      const heard = status === 'working' && !wake ? undefined : text;
+      const reportId = await queue(context, heard, key, requireCurrent, {
         record: (draft, at) => {
+          if (status === 'done') requireHelpersDone(draft, chat);
           const event = { commitmentId, at, chat, kind: 'report' as const, text: summary };
           showEvent(draft, event, `An agent reported ${REPORT_PREVIEW[status]}.`);
           for (const file of files) recordWorkspaceOutput(draft, child, file, at);
@@ -166,6 +158,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         ...(status === 'working'
           ? { key: `progress:${child.appSessionId}` }
           : answering && {
+              ...(status === 'done' && { key: doneKey(chat) }),
               destination: {
                 answers: answering.actionId,
                 ...(status === 'done' && { done: true }),
@@ -194,49 +187,6 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         context.requireDispatch();
       });
     }),
-    request_gate: checked(async (input, requireCurrent) => {
-      if (child.kind !== 'implement')
-        throw new Error('This assignment cannot request a write gate.');
-      const { action, reason, ...request } = input as {
-        action: string;
-        command?: string;
-        reason: string;
-      };
-      // As the step itself will read, so the grant matches it.
-      const command = request.command && withoutOwnFolder(request.command, child.workspace.cwd);
-      if (command && isCiWatch(command))
-        throw new Error(
-          'DROIDEX watches the pull request and brings you what fails, so do not wait for its checks.',
-        );
-      if (command && (await context.decisions?.isUngated(child, command)))
-        return { state: 'not-gated', next: NOT_GATED };
-      // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
-      const policyRevision = service.peek((bot) => bot.policyRevision);
-      const decisionId = service.peek((bot) =>
-        gateDecisionId(bot, child, [action, command, reason, policyRevision]),
-      );
-      const decision = await service.openDecision(
-        {
-          id: decisionId,
-          policyRevision,
-          commitmentId: child.commitmentId,
-          bindingEpoch: child.epoch,
-          subject: {
-            kind: 'gate-request',
-            chat: child.appSessionId,
-            toolCallId: decisionId,
-            action,
-            ...(command && { command }),
-            reason,
-          },
-        },
-        requireCurrent,
-        () =>
-          `Child ${child.appSessionId} requested a user decision (${decisionId}) for "${action}": ${reason}`,
-      );
-      context.wake();
-      return { decisionId, state: decision.state };
-    }),
     artifact_save: checked((input, requireCurrent) =>
       saveArtifact(context, input as unknown as SaveInput, requireCurrent),
     ),
@@ -246,9 +196,26 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
   };
 }
 
+/** What a helper says next could change what the agent it helps would report. */
+function requireHelpersDone(bot: Readonly<BotRecord>, chat: string): void {
+  // Nothing starts it by itself, unless DROIDEX does so now.
+  const unstarted = helpersOf(bot, chat).find(({ state }) => state === 'queued')?.child;
+  if (unstarted)
+    throw new Error(
+      `Your helper ${unstarted.appSessionId} (${unstarted.title}) has not started. Start it again with the inputs chat_read shows, or give it up with chat_stop.`,
+    );
+  if (!hearsFromHelper(bot, chat)) return;
+  const helper = helperAtWork(bot, chat);
+  throw new Error(
+    helper
+      ? `Your helper ${helper.appSessionId} (${helper.title}) is still at work. End your turn to wait for it, since its report wakes you, or stop it with chat_stop.`
+      : 'News from a helper of yours is on its way to you. End your turn: it wakes you.',
+  );
+}
+
 async function queue(
   { child, service, wake }: ChildToolContext,
-  text: string,
+  text: string | undefined,
   effectKey: ReturnType<typeof scopeEffect>,
   requireCurrent: () => void,
   {
@@ -262,16 +229,19 @@ async function queue(
   } = {},
 ): Promise<string> {
   const id = await service.queueInboxItem(
-    {
-      source: 'child',
-      commitmentId: child.commitmentId,
-      text,
-      ...(key && { key }),
-    },
+    text === undefined
+      ? undefined
+      : {
+          source: 'child',
+          about: child.appSessionId,
+          commitmentId: child.commitmentId,
+          text,
+          ...(key && { key }),
+        },
     Date.now() + COALESCE_MS,
     { key: effectKey, requireCurrent, destination, record },
   );
-  wake();
+  if (text !== undefined) wake();
   return id;
 }
 

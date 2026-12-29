@@ -17,6 +17,7 @@ import {
   newsPrompt,
   prNews,
   REPORT_TASK,
+  saidIn,
   type PrNews,
 } from './prNews.js';
 import {
@@ -24,6 +25,7 @@ import {
   ghRunner,
   pollError,
   probePrs,
+  outsidersOf,
   readPrSnapshot,
   readPullRequest,
   viewPr,
@@ -434,12 +436,13 @@ export class PrWatchService {
     await attachFailureLogs(this.run, undefined, saved.prUrl, failures, this.stop.signal).catch(
       () => undefined,
     );
+    const outsiders = await outsidersOf(this.run, saved.prUrl, saidIn(due), this.stop.signal);
     let receipt: AutomationDeliveryReceipt;
     try {
       receipt = isCurrent()
         ? await this.host.deliver(
             appSessionId,
-            newsPrompt(pr, due, fix.once ? REPORT_TASK : FIX_TASK),
+            newsPrompt(pr, due, fix.once ? REPORT_TASK : FIX_TASK, outsiders),
             isCurrent,
           )
         : { status: 'cancelled' };

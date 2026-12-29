@@ -9,7 +9,7 @@ export default function BotLaunch({ onClose }: { onClose: () => void }) {
     <Announcement
       name="Bot"
       title="One chat for all your coding agents"
-      lead="Text it what you need. It picks the agents, checks their work and asks before anything risky."
+      lead="Text it what you need. It picks the agents, checks their work and asks before it merges into main."
       art={<BotPortraits />}
       action={
         <Button

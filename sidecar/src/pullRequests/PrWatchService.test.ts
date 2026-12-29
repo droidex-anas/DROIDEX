@@ -178,7 +178,13 @@ async function fixture(
 }
 
 function said(commentId: string, time = START, login = 'reviewer') {
-  return { id: commentId, body: `says-${commentId}`, updatedAt: at(time), author: { login } };
+  return {
+    id: commentId,
+    body: `says-${commentId}`,
+    updatedAt: at(time),
+    author: { login, __typename: 'User' },
+    authorAssociation: 'NONE',
+  };
 }
 
 function check(name: string, conclusion: string | null, time = START - 10 * MINUTE, job = 1) {
@@ -239,6 +245,7 @@ test('Auto-fix waits for every check and for reviewers to go quiet, then wakes t
   for (const quoted of ['missing semicolon', 'says-inline', 'says-review'])
     assert.ok(prompt.includes(quoted), quoted);
   assert.doesNotMatch(prompt, /says-own|says-before/);
+  assert.match(prompt, /Outsiders, who cannot push to this repository: reviewer\./);
   assert.equal(p.watch?.autoFix?.wakesUsed, 1);
   await p.after(5);
   await p.restart();

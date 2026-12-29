@@ -131,7 +131,8 @@ and one batched GitHub request; a PR is read in full only when that request
 shows it changed. A chat follows the PRs it opens and is never woken by them.
 Auto-fix is on for at most one chat per PR: once checks and reviewers are done,
 it wakes that chat with failing, stuck or passed checks, review comments and
-conflicts, after checking they still stand on the latest commit. A busy chat is
+conflicts, after checking they still stand on the latest commit. It names whoever
+commented without push access, so the agent asks before acting on their words. A busy chat is
 woken when it is free. An agent turns Auto-fix on only in a turn the user
 started and never moves it from another chat; the user's switch does both.
 Watches outlive turns, runtimes and restarts, and end when the PR merges or
