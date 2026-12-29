@@ -1,6 +1,7 @@
 import type { BotRecord } from './botStore.js';
 import { standstillDeadlines } from './childSupervision.js';
 import { heldUntil } from './homeHolds.js';
+import { newsForHome } from './homeNews.js';
 
 /**
  * When Bot can next deliver without an event to wake it. Queued user messages
@@ -9,12 +10,13 @@ import { heldUntil } from './homeHolds.js';
  * deadline with nothing behind it is no reason to wake.
  */
 export function nextBotDeadline(bot: Readonly<BotRecord>): number | undefined {
-  const { home, inbox, paused, watches } = bot;
+  const { home, paused, watches } = bot;
   const retryAt = heldUntil(bot, 'all');
   if (paused) return home.queued.length > 0 ? retryAt : undefined;
   const deadlines = standstillDeadlines(bot);
   if (home.queued.length > 0) deadlines.push(retryAt);
-  else if (inbox.length > 0) deadlines.push(Math.max(retryAt, heldUntil(bot, 'updates')));
+  else if (newsForHome(bot).length > 0)
+    deadlines.push(Math.max(retryAt, heldUntil(bot, 'updates')));
   for (const watch of watches) {
     if (watch.state === 'active') deadlines.push(watch.kind === 'time' ? watch.at : watch.until);
   }

@@ -147,7 +147,7 @@ const HOME_TOOLS = [
   }),
   declare(
     'item_finish',
-    'Call with claims: [] first. When every criterion is proven it answers ready with the claims to send back: call it again with them and the job is finished. Otherwise it says what blocks, what is missing, and the evidence to choose from. It refuses while a child of the job still works. What a child reports is no evidence, and what you checked yourself is.',
+    'Call with claims: [] first. When every criterion is proven it answers ready with the claims to send back: call it again with them and the job is finished. Otherwise it says what blocks, what is missing, and the evidence to choose from. It refuses while a child of the job still works. What a child reports is no evidence, and an output it saved is.',
     {
       id: commitmentId,
       revision,
@@ -160,7 +160,7 @@ const HOME_TOOLS = [
               seen: text(1_000)
                 .optional()
                 .describe(
-                  'Instead of an evidenceId, for an artifact criterion: how you checked the result yourself and what you saw. The user reads it. Never what a child told you.',
+                  'Instead of an evidenceId, for an artifact criterion of a commitment no child worked on: what you saw yourself, in a sentence or two. The user reads it.',
                 ),
             })
             .strict(),
@@ -507,6 +507,12 @@ const REPORT = declare(
     head: text(64).optional().describe('The commit your work is at.'),
     artifacts: z.array(text(200)).max(20).optional(),
     next: text(1_000),
+    wake: z
+      .boolean()
+      .optional()
+      .describe(
+        'For working only: it reaches Bot now, as when Bot asked how it goes or the plan has to change. Otherwise it only shows on the job.',
+      ),
   },
 );
 const ASK = declare('ask', 'Ask Bot a question about your assignment.', {

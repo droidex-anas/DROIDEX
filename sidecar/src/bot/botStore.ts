@@ -318,6 +318,8 @@ const prWatchSchema = z
     lastHead: z.string().optional(),
     lastCheckStatus: z.enum(['passed', 'failed', 'pending', 'empty', 'unknown']).optional(),
     lastChecksDone: counter.optional(),
+    /** Its checks still run, or something on it is on its way to the writer. */
+    moves: z.boolean().optional(),
     /** The news the writer already had, for as long as it is still true. */
     handled: z.array(z.string()),
     /** The head at which the writer was last asked to fix each check. */

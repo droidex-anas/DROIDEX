@@ -103,6 +103,7 @@ import {
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint, openWork } from './homeCheckpoint.js';
 import { briefOf, HomeReply, homePage, userWords } from './homeConversation.js';
+import { newsForHome } from './homeNews.js';
 import { heldUntil } from './homeHolds.js';
 import { followedPullRequests, handedOver, homeReply } from './homeSuggestions.js';
 import {
@@ -529,7 +530,7 @@ async function defaultHomeSettings(
 function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
     const heldUp = bot.holds.updates?.reason !== undefined && heldUntil(bot, 'updates') > now;
-    const items = heldUp ? bot.inbox : bot.inbox.filter(isControlNotice);
+    const items = heldUp ? newsForHome(bot) : bot.inbox.filter(isControlNotice);
     const words = userTurn(
       bot.home.queued.map(({ messageId, text }) => {
         const brief = briefOf(bot, messageId);
@@ -542,11 +543,12 @@ function nextHomeInput(bot: BotRecord, now: number) {
       text: items.length > 0 ? `${inboxDigest(items, bot.commitments)}\n\n${words}` : words,
     };
   }
-  if (bot.inbox.length === 0 || heldUntil(bot, 'updates') > now) return undefined;
+  const news = newsForHome(bot);
+  if (news.length === 0 || heldUntil(bot, 'updates') > now) return undefined;
   return {
     messageIds: [],
-    itemIds: bot.inbox.map(({ id }) => id),
-    text: inboxDigest(bot.inbox, bot.commitments),
+    itemIds: news.map(({ id }) => id),
+    text: inboxDigest(news, bot.commitments),
   };
 }
 

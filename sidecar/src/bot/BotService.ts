@@ -67,13 +67,7 @@ import {
   reactToBot,
   reactToUser,
 } from './homeConversation.js';
-import {
-  activePrWatch,
-  addPrWatch,
-  closePrWatch,
-  standingPrWatch,
-  tellPrOpened,
-} from './prWatchRecord.js';
+import { activePrWatch, addPrWatch, closePrWatch, standingPrWatch } from './prWatchRecord.js';
 import {
   localTime,
   nextTime,
@@ -2067,9 +2061,9 @@ export class BotService {
     return seq;
   }
 
-  /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. */
+  /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. Without one it records only the effect. */
   async queueInboxItem(
-    item: Omit<BotInboxItem, 'id' | 'at'>,
+    item: Omit<BotInboxItem, 'id' | 'at'> | undefined,
     coalesceUntil: number,
     effect?: {
       key: EffectKey;
@@ -2079,23 +2073,24 @@ export class BotService {
       record?: (draft: BotRecord, now: number) => void;
     },
   ): Promise<string> {
-    const queued = { ...structuredClone(item), id: randomUUID(), at: Date.now() };
+    const id = randomUUID();
+    const at = Date.now();
     const { value } = await this.mutate((draft) => {
       effect?.requireCurrent?.();
       const existing = effect && findIntent(draft, effect.key)?.result;
       if (typeof existing === 'string') return existing;
-      queueForHome(draft, queued, coalesceUntil);
-      effect?.record?.(draft, queued.at);
+      if (item) queueForHome(draft, { ...structuredClone(item), id, at }, coalesceUntil);
+      effect?.record?.(draft, at);
       if (effect) {
         const { key, destination } = effect;
         draft.intents.push({
           ...key,
           state: 'delivered',
-          result: queued.id,
+          result: id,
           ...(destination !== undefined && { destination: structuredClone(destination) }),
         });
       }
-      return queued.id;
+      return id;
     });
     return value;
   }
@@ -2338,7 +2333,6 @@ export class BotService {
       const known = isOpening && standingPrWatch(draft, watch);
       if (known) return known;
       const saved = addPrWatch(draft, structuredClone(watch));
-      if (isOpening) tellPrOpened(draft, saved);
       return saved;
     });
     return value;

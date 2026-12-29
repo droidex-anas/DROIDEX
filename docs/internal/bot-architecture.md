@@ -618,11 +618,13 @@ evidence.
 | `artifact` | `readArtifact` of the exact version | `(artifactId, version)` |
 | `answer` | The user's settled decision | decision id |
 
-**Bot checks finished work itself**, as a person who leads would: it opens the page, reads
-the changes, runs what shows that it works. It does so where the child worked, which the
-child's report names, and changes nothing there. That proves an `artifact` criterion as
-`seen`, in Bot's words, bound to `own-check`. A change that is large, or touches data,
-money or access, also gets a reviewer on another harness (4.9).
+**The child proves its work, and Bot looks at the proof.** The child that did the work saves
+what shows the result: a picture, a test that failed before and passes now, the output of a
+check. Bot reads that once against what the user asked for and does not run the checks again.
+An `artifact` criterion of a commitment any child ever worked on takes only such an output,
+bound to the worktree and commit it was saved at. `seen`, in Bot's own words and bound to
+`own-check`, proves only what Bot did itself. Whether a change needs a second look is a
+judgement, and no rule asks for a review.
 
 **A job closes in two calls.** `item_finish` with no claims reads everything and answers
 `ready`, with the claims to send back, when each criterion is `ci` or `pr` and one fact
@@ -636,9 +638,8 @@ until GitHub closes its pull request.
 `review` evidence stale. While the work is open the writer's worktree must also
 be clean and at that head; a pull request that is merged or closed says so on
 its own. Work without a pull request proves a review with `artifact`. A check
-that only runs on this computer has no owner to read it from. A child saves its
-output, which is `artifact` evidence of what the child reported and is shown as
-that.
+that only runs on this computer has no owner to read it from, so the child saves its
+output, and it is shown as what the child saved.
 
 ### 4.9 Routing: capability, then fit, then quota; the user's pins first
 
@@ -726,8 +727,8 @@ The beta promises a stop line, not a budget:
 - **One fix owner per PR.** Bot does not watch a PR another chat has Auto-fix
   on for, and Auto-fix refuses a PR Bot watches. One watch slot per chat.
 - **Watched without asking.** When a writer reports or ends its turn, DROIDEX looks for the
-  open PR of its branch and watches it from then on, for 30 days, and Home hears so. One
-  whose watch was cancelled stays unwatched. `watch_set` is for a PR that is not watched yet.
+  open PR of its branch and watches it from then on, for 30 days. The job shows it, and Home
+  is not woken for it. One whose watch was cancelled stays unwatched. `watch_set` is for a PR that is not watched yet.
 - **Binding checked at set, dispatch and stop:** canonical repository (from
   the child's worktree remote), PR number, head branch equal to the binding's
   branch, owner chat equal to the binding, and the repository inside the
@@ -741,6 +742,8 @@ The beta promises a stop line, not a budget:
   PR changes on the way. The fix stays on record until its turn ends, so a
   restart tells Home what it cut short and sends nothing twice. What a pause
   held is read again on resume.
+- **A merge card shows what is final.** It goes when the head moves or something new on the pull
+  request is left for the writer, and Bot puts up another once it is ready again.
 - **End.** The watch ends when its commitment settles, its child is stopped, the
   PR merges, closes or leaves the writer's branch or repository, or its time
   runs out.
@@ -921,6 +924,7 @@ sidecar/src/bot/childLaunch.ts          launch intent, exact worktree, create, a
 sidecar/src/bot/childBase.ts            what a child starts from, and what the work it was given changed
 sidecar/src/bot/childMessages.ts        messages to a child: when they go in, their quota check and receipts
 sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
+sidecar/src/bot/homeNews.ts             what Home may hear now, with done and ready as one
 sidecar/src/bot/childSteps.ts           which of a writer's steps run without the user
 sidecar/src/bot/checkoutGit.ts          Git with a checkout's own hooks and programs off
 sidecar/src/bot/prReply.ts              a writer's answer in a review thread
@@ -1021,7 +1025,7 @@ flowchart LR
 | Boot | `whenSessionsKnown`, then `BotService.open` | Reconcile intents (deliveries by id, launches, Library saves), claimed inbox items, `settling` decisions, open native decisions to `stale`, in-flight counts, then `botTimers`. Nothing dispatches until this ends. |
 | Home or child created or resumed | `startLocalMcpServers` and the provider options by `botTools`; `SessionLifecycle` resume asks Bot | Role scope and manifest, guide, current profile revision; only the active Home and running children resume; a Codex hash mismatch goes to 4.12. |
 | User message to Home | bridge `bot.home.send` | Stored, then delivered before background items, even over the quota line. |
-| Child report, ask, gate | child tools; `SessionInteractions` | Inbox item; escalations allowed, gated or "cannot be checked" per 4.3. |
+| Child report, ask, gate | child tools; `SessionInteractions` | Inbox item, but progress only shows on the job; escalations allowed, gated or "cannot be checked" per 4.3. |
 | Child turn ends | `SessionManager.botTurnEnded` | With a report or an open question: that is the word on it. Without one, or with an error: one inbox item, with its last words or the error. Never treated as done. |
 | PR change | `PrWatchService.observe` | Record the reading; send the writer what needs a fix; wake Home only for the kinds in 5.7. |
 | Timer due | `botTimers` | Standstills, resets, `time` watches; the next deadline is recomputed from the store after every commit. While there is one, a sidecar without windows keeps running. |
@@ -1153,8 +1157,8 @@ content hash differs from the one recorded.
 | `memory_save`, `memory_forget`, `memory_list` | `{ text, id? }`, `{ id }`, nothing | `{ id }`; refused when the memory is full |
 
 Child tools: `report { status: 'working' or 'done' or 'blocked' or
-'needs-input', summary, head?, artifacts?, next }` (claims, shown in the
-timeline) and `ask { question, options? }` (answered by Bot). A reader also has `changes_read { path? }`: the files changed by the
+'needs-input', summary, head?, artifacts?, next, wake? }` (claims, shown in the
+timeline; `wake` brings progress to Home, as when it asked) and `ask { question, options? }` (answered by Bot). A reader also has `changes_read { path? }`: the files changed by the
 work it was given, or the patch of one, since not every harness gives it Git. A
 writer also has (4.3):
 
@@ -1177,7 +1181,14 @@ user's uncommitted edits are never in it.
 | Pull requests | `PrWatchService` only: one request for every watched PR, a full read of one that changed. | every minute while checks run or news waits, else every three |
 | Quota resets, stalls, `time` watches | `botTimers`: one timer at the earliest deadline in the store. | deadline |
 
-**PR signals to Bot:** green at a new head, ready to merge, merged or closed,
+**Done and ready are one piece of news** (`homeNews.ts`). A child can be done before its checks
+are, or after them. The first of the two waits in the inbox for the other, so Home wakes once
+and hears where the pull request stands along with the report. While checks run, or something
+on the pull request is still to go to the writer (`moves` on its watch), neither counts as
+final, and a fix or message sent after `done` makes that report count no more. Trouble with
+the pull request, a wait Home was already told of, and everything else are heard at once.
+
+**PR signals to Bot:** ready to merge, or green and what holds it back, merged or closed,
 the fix could not be handed over or its turn failed, no room on the writer's
 login, the PR cannot be read, or the same check failed at a new head after the
 child attempted that fix (a plateau). Home hears each once per head, and again
@@ -1189,12 +1200,13 @@ and the child asks Bot before it acts on their words.
 **Nothing stops unheard.** A child owes a word for each brief, message and fix it
 was handed. One that ends its turn without it, with none of its own agents still at
 work, gives Home one item, and so does one that DROIDEX quit under. `working` is
-progress, not the word it owes. An open commitment that nothing will wake Home for
+progress, not the word it owes, and does not wake Home unless the child says so. An open commitment that nothing will wake Home for
 gets one item after 15 minutes with no child at work, also when it waits on the user, after an hour with a child or a followed chat that said nothing, and after
 three hours with a pull request on which nothing changed. Each further look at the same wait
 comes after twice as long, five at most, until there is some news of it. If a child still
-waits for Bot's answer, the item names that child instead. A time watch stands in for this only
-while no child is at work and no card is open, since Home may have set it for the next morning. A child whose chat
+waits for Bot's answer, the item names that child instead. A time watch on the commitment
+stands in for this while a child works, since Home chose when to look, and while nothing is under way.
+It does not hide a card that waits for the user or a child that stopped. A child whose chat
 goes quiet while it owes a word, as after a Stop in its own chat, is looked at two minutes
 later (`childRest.ts`).
 
@@ -1323,6 +1335,9 @@ snapshot tests of prompt text, no mocks calling mocks.
 | S12 | A failing check reaches the owner child only; a new comment at the same head is one new signal | signal routing |
 | S12 | An empty rollup, a missing required check and a failed read are not green | false green |
 | S13 | Evidence goes stale after a new head; weakening a frozen criterion opens a decision | completion binding |
+| S13 | A job an agent worked on is refused Bot's own word and closes on what the agent saved | proof |
+| S12 | Done and ready reach Home in one turn, whichever comes first | one piece of news |
+| S5 | Two agents asked for at once on one job start one | one owner |
 | S14 | A failed candidate keeps old Home's open question and queued input; a late result from a replaced segment is refused | replacement |
 | S16 | A commit with three changes crosses a reconnect: the client sees one batch or a snapshot, never a partial | reconnect |
 

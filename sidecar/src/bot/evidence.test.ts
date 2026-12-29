@@ -213,6 +213,27 @@ test('a job is closed neither beside an agent at work nor on an output Bot was o
   assert.deepEqual(h.runtime.commitment(id).detail.actions, []);
 });
 
+test('a job an agent worked on closes only on what it saved', async (t) => {
+  const h = await setup(t);
+  const finish = h.finish();
+  await h.setCriteria(criterion('works', 'artifact'));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.reportDone(WRITER_CHAT);
+  const claim = { criterionId: 'works', seen: 'It looked right.' };
+  await assert.rejects(finish([claim]), /An agent did this work/);
+
+  const save = { title: 'Test run', content: 'It failed before, and passes now.' };
+  await h.childTools(WRITER_CHAT).artifact_save(save);
+  const { evidence } = await finish();
+  assert.equal(evidence.length, 1);
+  await writeFile(join(h.worktree, 'README.md'), 'one more commit\n');
+  await git('git', ['commit', '-am', 'one more'], { cwd: h.worktree });
+  assert.equal((await finish(evidence)).status, 'unverified');
+
+  await h.childTools(WRITER_CHAT).artifact_save(save);
+  assert.equal((await finish((await finish()).evidence)).status, 'verified');
+});
+
 test('criteria without a target hold for the pull request of every writer', async (t) => {
   const pulls = {
     [WRITER_CHAT]: { url: 'https://github.com/o/r/pull/41', number: 41, state: 'MERGED' },

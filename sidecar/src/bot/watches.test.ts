@@ -6,6 +6,7 @@ import { BotService } from './BotService.js';
 import { activeChild, type BotPrWatch } from './botStore.js';
 import { nextBotDeadline } from './botTimers.js';
 import { noteStandstills, tellStandstills } from './childSupervision.js';
+import { newsForHome } from './homeNews.js';
 import { BotWatches } from './watches.js';
 import {
   createWaiter,
@@ -51,6 +52,12 @@ async function setup(t: TestContext) {
       .timeline.filter(({ kind }) => kind === 'pr')
       .map(({ text }) => text);
   const fixes = () => h.host.delivered.filter(({ id }) => id === WRITER_CHAT);
+  const home = () =>
+    h.host.delivered.filter(({ id }) => id === h.homeId).map(({ prompt }) => prompt);
+  const report = async (summary: string) => {
+    const { handlers } = h.runtime.serve(WRITER_CHAT, 'writer');
+    await handlers.report?.({ status: 'done', summary, next: 'Merge it.' });
+  };
   const opened = async () => {
     const watches = new BotWatches(h.service, h.host.host, h.prWatch, now, { run: h.ghRun });
     const child = h.service.readRecord().intents.find((intent) => intent.child)?.child;
@@ -88,7 +95,7 @@ async function setup(t: TestContext) {
       home: () => delivered.filter(({ id }) => id !== WRITER_CHAT).map(({ prompt }) => prompt),
     };
   };
-  return { ...h, github, watch, events, fixes, opened, restart };
+  return { ...h, github, watch, events, fixes, home, report, opened, restart };
 }
 
 test('a PR a writer opens is watched, and each failure goes to the writer once', async (t) => {
@@ -142,6 +149,65 @@ test('Home hears once that a PR is ready, and that it merged, never while a requ
   assert.deepEqual([endedReason, lastHead, lastCheckStatus], ['merged', 'bbbb2222', undefined]);
   // Nobody can approve that merge any more.
   assert.deepEqual(h.service.snapshot().decisions, []);
+});
+
+test('done and ready reach Home in one turn, whichever comes first', async (t) => {
+  for (const first of ['done', 'ready']) {
+    const h = await setup(t);
+    h.github.checks();
+    await h.opened();
+    const passed = async () => {
+      h.github.checks(check('ci', 'SUCCESS'));
+      await h.prWatch.check();
+      await h.waitFor(() => h.events().length === 1);
+    };
+    if (first === 'done') await h.report('Fixed it.');
+    else await passed();
+    assert.deepEqual(newsForHome(h.service.readRecord()), [], first);
+    if (first === 'done') await passed();
+    else await h.report('Fixed it.');
+    await h.waitFor(() => h.home().length > 0);
+    assert.match(h.home()[0], /Fixed it\./);
+    assert.match(h.home()[0], /ready to merge/);
+  }
+});
+
+test('a failure after done goes to the writer, and that done no longer counts', async (t) => {
+  const h = await setup(t);
+  h.github.checks();
+  await h.opened();
+  await h.report('First try.');
+  h.github.checks(check('ci', 'FAILURE'));
+  await h.prWatch.check();
+  await h.waitFor(() => h.fixes().length === 1 && h.watch()?.fix === undefined);
+  h.github.push('bbbb2222', check('ci', 'SUCCESS', 2));
+  await h.prWatch.check();
+  await h.waitFor(() => h.events().some((text) => text.includes('ready to merge')));
+  assert.deepEqual(newsForHome(h.service.readRecord()), []);
+  await h.report('Second try.');
+  await h.waitFor(() => h.home().length > 0);
+  assert.match(h.home()[0], /Second try/);
+  assert.doesNotMatch(h.home()[0], /First try/);
+});
+
+test('a merge card goes when the pull request changes under it', async (t) => {
+  const h = await setup(t);
+  h.github.checks(check('ci', 'SUCCESS'));
+  await h.opened();
+  const { url: pr, number, title, baseRefName: base, headRefOid: head } = h.view;
+  const subject = { kind: 'merge' as const, pr, number, title, base, head };
+  await h.service.openDecision({ id: 'd_merge', commitmentId: 'c_1', subject }, now);
+  await h.prWatch.check();
+  assert.equal(h.service.snapshot().decisions.length, 1);
+  h.comments.push({
+    id: 'x1',
+    body: 'This breaks on empty input.',
+    updatedAt: new Date().toISOString(),
+    author: { login: 'reviewer', __typename: 'User' },
+    authorAssociation: 'OWNER',
+  });
+  await h.prWatch.check();
+  await h.waitFor(() => h.service.snapshot().decisions.length === 0);
 });
 
 test('Home looks at a pull request that has not moved for hours, and again after a longer wait', async (t) => {

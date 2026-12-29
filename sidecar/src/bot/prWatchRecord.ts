@@ -38,6 +38,8 @@ export interface PrReading {
   checksDone: number;
   /** Everything there is to tell about the PR now, by key. */
   news: readonly string[];
+  /** Checks still run, or something is left for the writer. */
+  moves: boolean;
   notice?: PrNotice;
 }
 
@@ -119,12 +121,8 @@ export function noticePr(draft: BotRecord, watch: BotPrWatch, notice: PrNotice):
   return true;
 }
 
-/** Tells Home that a child has a PR, which is watched from now on. */
-export function tellPrOpened(draft: BotRecord, { chat, commitmentId, pr, watchId }: BotPrWatch) {
-  const at = Date.now();
-  const text = `${chat} works on ${pr}. DROIDEX watches it (${watchId}).`;
-  const key = prKey(pr, 'opened');
-  queueForHome(draft, { id: randomUUID(), source: 'pr', commitmentId, key, text, at }, at);
+export function prStatusKey(pr: string): string {
+  return prKey(pr, STATUS);
 }
 
 export function prKey(pr: string, subject: string): string {
@@ -151,12 +149,13 @@ function tell(
 export function recordPrReading(
   draft: BotRecord,
   watch: BotPrWatch,
-  { head, checks, checksDone, news, notice }: PrReading,
+  { head, checks, checksDone, news, moves, notice }: PrReading,
 ): boolean {
   watch.told = watch.lastHead === head ? watch.told.filter((kind) => kind !== 'unreadable') : [];
   watch.lastHead = head;
   watch.lastCheckStatus = checks;
   watch.lastChecksDone = checksDone;
+  watch.moves = moves;
   watch.handled = watch.handled.filter((key) => news.includes(key));
   // Nothing is left for the writer, so nothing waits for its account to have room.
   if (news.every((key) => watch.handled.includes(key))) {

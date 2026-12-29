@@ -348,6 +348,7 @@ function collector(
 
   async function artifact(criterion: Criterion): Promise<Candidates> {
     const library = sources.library;
+    const hadAgent = hadAgentOn(bot, item.commitmentId);
     if (!library) return { facts: [], reason: 'Library is unavailable.' };
     const facts: Fact[] = [];
     let stale = false;
@@ -415,7 +416,7 @@ function collector(
     return {
       facts,
       ...(stale && { isStale: true }),
-      reason: facts.length > 0 ? SELECT_OUTPUT : artifactReason(isReview, stale, unread),
+      reason: facts.length > 0 ? SELECT_OUTPUT : artifactReason(isReview, stale, unread, hadAgent),
     };
   }
 
@@ -468,21 +469,33 @@ const STILL_AT_WORK =
 const WAITS =
   'It waits for an answer before it goes on. See to that with chat_read, or stop it with chat_stop.';
 const SELECT_OUTPUT = 'Give the evidenceId of the saved output that proves this.';
-const CHECK_YOURSELF = 'or check the result yourself and say in seen what you saw.';
+const CHECK_YOURSELF = 'Check the result yourself and say in seen what you saw.';
+const AGENT_PROVES =
+  'An agent did this work, so what proves it is an output it saved. Have it save one with artifact_save at its last commit, then give its evidenceId.';
 const UNREAD_PR = 'The current pull request could not be verified.';
 
-function artifactReason(isReview: boolean, isStale: boolean, isUnread: boolean): string {
+function artifactReason(
+  isReview: boolean,
+  isStale: boolean,
+  isUnread: boolean,
+  hadAgent: boolean,
+): string {
   if (isUnread) return UNREAD_PR;
   if (isReview)
     return isStale
       ? 'The pull request, the review or its worktree changed since the review was saved. Have the pull request reviewed again as it is now.'
       : 'No review of this pull request is saved. Have a review child read it and save its findings with artifact_save, naming the pull request in reviewOf.';
-  return isStale
-    ? `The saved output or the worktree it came from changed. Have the child save it again, ${CHECK_YOURSELF}`
-    : `No output is saved for this commitment. Have a child save one with artifact_save, ${CHECK_YOURSELF}`;
+  if (isStale)
+    return 'The saved output or the worktree it came from changed. Have the child save it again at its last commit.';
+  return hadAgent ? AGENT_PROVES : CHECK_YOURSELF;
 }
 
-function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim): void {
+/** Whether any agent ever had this commitment, stopped ones included. */
+function hadAgentOn({ intents }: Readonly<BotRecord>, commitmentId: string): boolean {
+  return intents.some(({ child }) => child?.commitmentId === commitmentId);
+}
+
+function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim, hadAgent: boolean): void {
   if ((evidenceId === undefined) === (seen === undefined))
     throw new BotMutationError('invalid', 'Give each claim either an evidenceId or seen.');
   if (seen !== undefined && evidence !== 'artifact')
@@ -490,6 +503,7 @@ function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim): void 
       'invalid',
       `What you saw yourself proves an artifact criterion. One of ${evidence} needs an evidenceId.`,
     );
+  if (seen !== undefined && hadAgent) throw new BotMutationError('invalid', AGENT_PROVES);
 }
 
 function readLibraryVersion(
@@ -556,9 +570,10 @@ export async function finishItem(
       'invalid',
       'Submit at most one claim per criterion on this commitment.',
     );
+  const hadAgent = hadAgentOn(bot, item.commitmentId);
   for (const criterion of item.criteria) {
     const claim = claims.get(criterion.id);
-    if (claim) checkClaim(criterion, claim);
+    if (claim) checkClaim(criterion, claim, hadAgent);
   }
   const discovery = !claims.size;
   const request = hash(
@@ -688,7 +703,7 @@ export async function finishItem(
       stale: diagnostics.filter(({ state }) => state === 'stale'),
       evidence,
       ...(!blockers.length && {
-        next: 'Call it again with one claim for each criterion: the evidenceId that proves it or, for an artifact criterion, seen with what you checked yourself.',
+        next: `Call it again with one claim for each criterion: the evidenceId that proves it${hadAgent ? '' : ' or, for an artifact criterion, seen with what you checked yourself'}.`,
       }),
     };
   });

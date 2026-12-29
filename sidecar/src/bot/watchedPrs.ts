@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { errMsg } from '../errors.js';
 import {
+  ciPhase,
   isSettled,
   newsLine,
   newsPrompt,
@@ -194,16 +195,22 @@ export class WatchedPrs {
     const now = Date.now();
     const news = prNews(pr, now).filter(({ kind }) => kind !== 'passed');
     const due = news.filter(({ key }) => !bound.watch.handled.includes(key));
-    const notice = passedNotice(pr, checks, due.length === 0 && !live.isFixing);
-    await this.update(id, (draft, watch) =>
-      recordPrReading(draft, watch, {
+    const phase = ciPhase(pr, now);
+    const isPending = phase === 'running' || (checks.status === 'pending' && phase !== 'stalled');
+    const moves = isPending || due.length > 0 || live.isFixing;
+    await this.update(id, (draft, watch) => {
+      // The user approves what is final, so a card for less goes until it is again.
+      if (due.length > 0 || (watch.lastHead ?? pr.headRefOid) !== pr.headRefOid)
+        dropMergeCard(draft, watch.pr, now);
+      return recordPrReading(draft, watch, {
         head: pr.headRefOid,
         checks: checks.status,
         checksDone: checks.passed + checks.failed,
         news: news.map(({ key }) => key),
-        notice,
-      }),
-    );
+        moves,
+        notice: moves ? undefined : standing(pr, checks),
+      });
+    });
     if (due.length === 0 || live.isFixing || !isSettled(due, pr, now)) return;
     await this.fix(id, live, bound, pr, due, isCurrent);
   }
@@ -435,17 +442,35 @@ function writerOf(bot: Readonly<BotRecord>, watch: BotPrWatch): BotChildLaunch |
     : undefined;
 }
 
-/** Green counts required checks at this head only. Ready adds what GitHub needs for a merge. */
-function passedNotice(
+/** Where a pull request stands once nothing on it moves. Ready adds to its checks what GitHub needs for a merge. */
+function standing(
   pr: PrSnapshot,
   { status, passed, total }: RequiredChecksEvaluation,
-  isQuiet: boolean,
 ): PrNotice | undefined {
-  if (status !== 'passed') return undefined;
-  const checks = `checks passed at ${pr.headRefOid.slice(0, 9)} (${String(passed)}/${String(total)})`;
-  return isQuiet && isMergeable(pr)
-    ? { kind: 'ready', text: `PR #${String(pr.number)} is ready to merge: ${checks}.` }
-    : { kind: 'green', text: `PR #${String(pr.number)}: ${checks}. It is not ready to merge yet.` };
+  const name = `PR #${String(pr.number)}`;
+  const checks = {
+    passed: `checks passed at ${pr.headRefOid.slice(0, 9)} (${String(passed)}/${String(total)})`,
+    empty: `no checks run on it at ${pr.headRefOid.slice(0, 9)}`,
+    unknown: pr.mergeStateStatus === 'CLEAN' && 'GitHub says it can merge',
+    failed: undefined,
+    pending: undefined,
+  }[status];
+  if (!checks) return undefined;
+  if (isMergeable(pr)) return { kind: 'ready', text: `${name} is ready to merge: ${checks}.` };
+  return {
+    kind: 'green',
+    text: `${name}: ${checks}. It is not ready to merge yet: ${heldBackBy(pr)}.`,
+  };
+}
+
+function heldBackBy(pr: PrSnapshot): string {
+  if (pr.isDraft) return 'it is a draft';
+  if (pr.mergeable === 'CONFLICTING') return 'it conflicts with its base';
+  if (pr.threads.length > 0) return 'review threads are open';
+  if (pr.reviewDecision === 'CHANGES_REQUESTED') return 'a reviewer asked for changes';
+  if (pr.reviewDecision === 'REVIEW_REQUIRED') return 'someone has to approve it on GitHub';
+  if (pr.mergeStateStatus === 'BEHIND') return 'it is behind its base';
+  return 'GitHub holds it back';
 }
 
 function report(error: unknown): void {
