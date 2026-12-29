@@ -1,13 +1,12 @@
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { HARNESSES } from '@droidex/protocol';
 import { parse } from 'smol-toml';
 import { resolveHarnessCli } from '../../Environment.js';
+import { grokHome } from '../../droidexPaths.js';
 import { objectValue } from '../../values.js';
 import { readConfig } from '../mcpConfig.js';
 import { homeSkills, namesIn, own, projectSkills, type HarnessSkills } from '../skillListing.js';
 
-const grokHome = () => process.env.GROK_HOME ?? join(homedir(), '.grok');
 const SHARED = ['.agents', '.claude', '.cursor'];
 
 export const grokSkills: HarnessSkills = {

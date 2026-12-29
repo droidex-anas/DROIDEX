@@ -9,7 +9,7 @@ import {
 import type { HarnessApprovals } from './acp/acpHarness.js';
 import type { HarnessQuestions } from './acp/acpQuestion.js';
 import { LazyProvider } from './lazyProvider.js';
-import type { ProbedProvider, ReportedMeter } from './session.js';
+import type { ProbedProvider, ReportedMeter, UsageReading } from './session.js';
 
 type OwnRuntimeHarness = {
   [Kind in HarnessCliProvider]: (typeof HARNESSES)[Kind]['runtime'] extends { kind: 'own' }
@@ -50,6 +50,16 @@ const APPROVALS: Partial<Record<HarnessCliProvider, () => Promise<HarnessApprova
     (await import('./antigravity/antigravityApprovals.js')).antigravityApprovals,
 };
 
+/** Reads the plan's limits, for a harness on the shared provider that reports them outside ACP. */
+const PLAN_LIMITS: Partial<
+  Record<HarnessCliProvider, (signal: AbortSignal) => Promise<UsageReading>>
+> = {
+  copilot: async (signal) => (await import('./copilot/copilotUsage.js')).readCopilotUsage(signal),
+  grok: async (signal) => (await import('./grok/grokUsage.js')).readGrokUsage(signal),
+  antigravity: async (signal) =>
+    (await import('./antigravity/antigravityUsage.js')).readAntigravityUsage(signal),
+};
+
 /** What a harness on the shared provider needs to answer outside a chat. */
 const QUESTIONS: Partial<Record<HarnessCliProvider, () => Promise<HarnessQuestions>>> = {
   copilot: async () => (await import('./copilot/copilotQuestions.js')).copilotQuestions,
@@ -69,7 +79,13 @@ export function harnessProviders(pushed: UsagePushed): Record<HarnessCliProvider
       const { AcpHarnessProvider } = await import('./acp/AcpHarnessProvider.js');
       const approvals = await APPROVALS[provider]?.();
       const questions = await QUESTIONS[provider]?.();
-      return new AcpHarnessProvider(provider, harnessDefinition(provider), approvals, questions);
+      return new AcpHarnessProvider(
+        provider,
+        harnessDefinition(provider),
+        approvals,
+        PLAN_LIMITS[provider],
+        questions,
+      );
     });
   return Object.fromEntries(
     HARNESS_CLI_PROVIDERS.map((provider) => [provider, load(provider)]),

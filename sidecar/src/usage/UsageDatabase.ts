@@ -172,7 +172,7 @@ export class UsageDatabase {
       this.pricer = new UsagePricer(this.db, this.modelAliases);
       this.strings = new UsageStringTable(this.db);
       this.claudeUpdates = new ClaudeUsageUpdates(this.db, this.strings, this.modelAliases);
-      this.repriceUnknownEvents();
+      this.repriceEvents();
       this.ensureRollup();
       secureDatabaseFiles(options.databasePath);
     } catch (error) {
@@ -335,21 +335,24 @@ export class UsageDatabase {
     if (this.closed) throw new Error('Usage database is closed.');
   }
 
-  private repriceUnknownEvents(): void {
+  private repriceEvents(): void {
     const stored = this.db
       .prepare('SELECT pricing_fingerprint FROM rollup_state WHERE id = 1')
       .get();
     if (stored?.pricing_fingerprint === this.pricer.fingerprint) return;
+    // Up to 1.8.3 Droid's sums were saved at the long-prompt rate. Remove the Droid condition
+    // when updating straight from 1.8.3 is no longer supported.
     const pending = this.db.prepare(`
       ${ROLLUP_EVENT_SQL}
-      WHERE e.id > ? AND e.estimated_cost_microusd IS NULL
+      WHERE e.id > ? AND (e.estimated_cost_microusd IS NULL OR (e.harness_id = 'droid' AND
+        e.pricing_version IN (SELECT id FROM usage_string WHERE value LIKE '%:long')))
       ORDER BY e.id LIMIT 1000
     `);
     const update = this.db.prepare(`
       UPDATE usage_event
       SET estimated_cost_microusd = ?, cost_microusd = COALESCE(provider_cost_microusd, ?),
           pricing_version = ?
-      WHERE id = ? AND estimated_cost_microusd IS NULL
+      WHERE id = ?
     `);
     let lastId = 0;
     for (let rows = pending.all(lastId); rows.length > 0; rows = pending.all(lastId)) {
@@ -358,6 +361,8 @@ export class UsageDatabase {
         for (const row of rows) {
           const { estimatedCostMicrousd, pricingVersion } = this.pricer.price(eventFromRow(row));
           lastId = rowNumber(row, 'id');
+          // A model whose alias is gone keeps the cost it was saved with.
+          if (estimatedCostMicrousd === null) continue;
           update.run(
             estimatedCostMicrousd,
             estimatedCostMicrousd,

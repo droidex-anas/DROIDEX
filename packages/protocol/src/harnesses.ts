@@ -47,6 +47,19 @@ export interface HarnessProjects {
   runsInWorktree: boolean;
 }
 
+/** Where a harness takes text for its own system prompt. */
+export type AcpSystemPrompt =
+  | {
+      /** The path to it in the `_meta` that opens a session. */
+      meta: readonly string[];
+      /** Whether `agentCapabilities._meta` says `true` at that path when it takes it. */
+      advertised: boolean;
+      /** Whether a chat that opens again takes it anew, rather than keep what it began with. */
+      onResume: boolean;
+    }
+  /** A variable that lists folders whose `.github/instructions` it reads as a chat opens. */
+  | { foldersEnv: string };
+
 /** How the shared ACP provider runs a harness. `initialize` decides everything else. */
 export interface AcpRuntime {
   kind: 'acp';
@@ -58,6 +71,15 @@ export interface AcpRuntime {
   pinnedOptions: Readonly<Record<string, string>>;
   /** Sent as `_meta` each time a session opens. */
   sessionMeta: Readonly<Record<string, unknown>> | null;
+  /** Null when it has no place for DROIDEX's guidance, which then goes into the conversation. */
+  systemPrompt: AcpSystemPrompt | null;
+  /**
+   * Where a `usage_update` carries what the turn has used so far. DROIDEX then writes
+   * down each turn itself, for a harness whose own record it cannot read.
+   */
+  turnUsageMeta: readonly string[] | null;
+  /** What its process starts with to leave its own memory off. Null when nothing does that. */
+  memoryOff: { args?: readonly string[]; env?: Readonly<Record<string, string>> } | null;
   /**
    * For a version that offers no option for the effort: the flag that fixes it at
    * launch, and what it takes. A change then restarts the process and loads the
@@ -165,8 +187,11 @@ export interface HarnessDefinition {
   seedsForks: boolean;
   /** Whether a resumed session counts its usage from zero again. */
   restartsUsage: boolean;
-  /** Null when it has no place for the memory header. `note` describes its Library-only switch. */
-  library: { note: string } | null;
+  /**
+   * Null when it has no place for the memory header. `note` describes its Library-only
+   * switch, and is null when its own memory cannot be turned off or it has none.
+   */
+  library: { note: string | null } | null;
   /** Null when its own saved sessions cannot be imported. */
   sessionImport: { label: string; order: number } | null;
   bot: HarnessBot | null;
@@ -539,7 +564,7 @@ export const HARNESSES = {
       reportsAccount: false,
       readyAccount: 'GitHub account',
     },
-    usage: { url: 'https://github.com/settings/copilot', planLimits: false },
+    usage: { url: 'https://github.com/settings/copilot', planLimits: true },
     models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
     autonomy: { asksBeforeEdits: true, specMode: true, notes: {} },
     answersQuestions: true,
@@ -548,13 +573,13 @@ export const HARNESSES = {
     designGuidance: 'launch',
     seedsForks: true,
     restartsUsage: true,
-    library: null,
+    library: { note: 'Keeps Copilot from saving to its own memory in DROIDEX chats.' },
     sessionImport: { label: 'GitHub Copilot CLI', order: 5 },
     bot: {
       routeOrder: 6,
       aliases: ['github copilot', 'copilot cli'],
       welcome: 'Copilot’s in. Room for one more?',
-      home: null,
+      home: { scope: GATED_HOME, welcome: 'Copilot it is. Happy to fly this one.' },
       readerScope: GATED_READER,
       writerScope: GATED_WRITER,
       readerUsesAgentTools: true,
@@ -571,6 +596,9 @@ export const HARNESSES = {
       },
       pinnedOptions: { allow_all: 'off' },
       sessionMeta: null,
+      systemPrompt: { foldersEnv: 'COPILOT_CUSTOM_INSTRUCTIONS_DIRS' },
+      turnUsageMeta: null,
+      memoryOff: { args: ['--excluded-tools=store_memory,vote_memory'] },
       launchEffort: {
         flag: '--reasoning-effort',
         levels: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -626,7 +654,7 @@ export const HARNESSES = {
       reportsAccount: false,
       readyAccount: 'xAI account',
     },
-    usage: { url: 'https://console.x.ai/', planLimits: false },
+    usage: { url: 'https://console.x.ai/', planLimits: true },
     models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
     autonomy: {
       asksBeforeEdits: true,
@@ -644,13 +672,13 @@ export const HARNESSES = {
     designGuidance: 'launch',
     seedsForks: true,
     restartsUsage: true,
-    library: null,
+    library: { note: 'Turns off Grok Build’s own memory in DROIDEX chats (GROK_MEMORY=0).' },
     sessionImport: { label: 'Grok Build', order: 6 },
     bot: {
       routeOrder: 7,
       aliases: [],
       welcome: 'Grok’s in. Hello there.',
-      home: null,
+      home: { scope: GATED_HOME, welcome: 'Grok it is. Let’s see what you’ve got.' },
       readerScope: GATED_READER,
       writerScope: GATED_WRITER,
       readerUsesAgentTools: true,
@@ -664,6 +692,9 @@ export const HARNESSES = {
       pinnedOptions: {},
       // Sent as false, they also override a setting in the user's own Grok config.
       sessionMeta: { yoloMode: false, autoMode: false },
+      systemPrompt: { meta: ['rules'], advertised: false, onResume: false },
+      turnUsageMeta: null,
+      memoryOff: { env: { GROK_MEMORY: '0' } },
       launchEffort: null,
       storedLogins: ['cached_token', 'xai.api_key'],
       commandMcpServers: true,
@@ -713,7 +744,7 @@ export const HARNESSES = {
       // Without either, it opens no session.
       readyAccount: 'Google account or API key',
     },
-    usage: { url: 'https://antigravity.google/docs/plans/', planLimits: false },
+    usage: { url: 'https://antigravity.google/docs/plans/', planLimits: true },
     models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
     autonomy: {
       asksBeforeEdits: true,
@@ -730,13 +761,13 @@ export const HARNESSES = {
     designGuidance: 'launch',
     seedsForks: true,
     restartsUsage: true,
-    library: null,
+    library: { note: null },
     sessionImport: { label: 'Antigravity', order: 7 },
     bot: {
       routeOrder: 8,
       aliases: ['agy'],
       welcome: 'Antigravity’s in. Things are looking up.',
-      home: null,
+      home: { scope: GATED_HOME, welcome: 'Antigravity it is. Light on my feet.' },
       readerScope: GATED_READER,
       writerScope: GATED_WRITER,
       readerUsesAgentTools: true,
@@ -754,6 +785,13 @@ export const HARNESSES = {
       modes: { auto: 'default', spec: 'plan' },
       pinnedOptions: {},
       sessionMeta: null,
+      systemPrompt: {
+        meta: ['antigravity', 'systemPrompt', 'append'],
+        advertised: true,
+        onResume: true,
+      },
+      turnUsageMeta: ['antigravity', 'turnUsage'],
+      memoryOff: null,
       launchEffort: null,
       // It uses the login `agy` already has. Each method it offers would replace that one.
       storedLogins: [],

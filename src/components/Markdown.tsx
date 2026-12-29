@@ -10,6 +10,7 @@ import {
   Children,
   createContext,
   isValidElement,
+  lazy,
   useContext,
   useRef,
   memo,
@@ -23,6 +24,7 @@ import { CodeCard, highlightFence } from './MarkdownCode';
 import { markdownTableComponents } from './MarkdownTable';
 import { LinkBadge } from './transcript/LinkBadge';
 import { LinkPreviewCard } from './transcript/LinkPreviewCard';
+import { LazyBoundary } from './ui/LazyBoundary';
 import { Tooltip } from './ui/Tooltip';
 import {
   AppLinkContext,
@@ -37,10 +39,11 @@ import { remarkGfmParse } from '../lib/remarkGfmParse';
 import { AMONG_WORDS, remarkImageRuns } from '../lib/remarkImageRuns';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { remarkPullRequestRefs } from '../lib/remarkPullRequestRefs';
+import { remarkVideoTags } from '../lib/remarkVideoTags';
 import { TranscriptImage } from './media/TranscriptImage';
 import { ImageStrip, type StripPicture } from './media/ImageStrip';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
-import { localImageFilePath } from '../lib/localImage';
+import { isVideoPath, localImageFilePath } from '../lib/localImage';
 import { headingSlug } from '../lib/markdownHeadings';
 import {
   markdownFileLinkPath,
@@ -54,6 +57,10 @@ import {
   useProseWorkspaceRoot,
 } from './transcript/ProseFileLink';
 import { cachedMarkdownOutputTree, type MarkdownOutputVariant } from '../lib/markdownOutputCache';
+
+const TranscriptVideo = lazy(() =>
+  import('./media/TranscriptVideo').then((m) => ({ default: m.TranscriptVideo })),
+);
 
 function reactText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
@@ -162,7 +169,7 @@ function paragraphImages(paragraph: HastElement | undefined): StripPicture[] | n
   for (const child of paragraph?.children ?? []) {
     if (child.type === 'element' && child.tagName === 'img') {
       const { src, alt, title } = child.properties;
-      if (typeof src !== 'string' || !src) return null;
+      if (typeof src !== 'string' || !src || isVideoPath(src)) return null;
       images.push({
         reference: src,
         ...(typeof alt === 'string' ? { alt } : {}),
@@ -456,15 +463,30 @@ function createMarkdownComponents(specMode: boolean): Components {
     // Without this, react-markdown emits a bare <img src="/abs/path">,
     // which the renderer origin cannot resolve; TranscriptImage routes
     // local paths through the desktop image source and bounds the preview.
-    img: ({ src, alt, title, node }) =>
-      typeof src === 'string' ? (
+    img: ({ src, alt, title, node }) => {
+      if (typeof src !== 'string') return null;
+      if (isVideoPath(src))
+        return (
+          <LazyBoundary
+            loading={<span className="my-4 block aspect-video w-full rounded-lg bg-surface" />}
+            error={
+              <span className="text-body text-muted">
+                The video player didn’t load. Reload the window to try again.
+              </span>
+            }
+          >
+            <TranscriptVideo reference={src} label={alt} />
+          </LazyBoundary>
+        );
+      return (
         <TranscriptImage
           reference={src}
           alt={alt}
           title={title}
           small={node?.properties[AMONG_WORDS] !== undefined}
         />
-      ) : null,
+      );
+    },
     hr: () => <hr className={`border-0 h-px bg-divider/25 ${specMode ? 'my-8' : 'my-4'}`} />,
     // A fence is the only markdown that produces <pre>, so <pre> owns block
     // code and <code> is always inline. A fence without a language therefore
@@ -501,12 +523,7 @@ const urlTransform: UrlTransform = (url, key) => {
 
 // Pull request numbers are marked first, so a run of them in inline code keeps
 // one link per number instead of joining into one span.
-const REMARK_PLUGINS = [
-  remarkGfmParse,
-  remarkPullRequestRefs,
-  remarkInlineCodeRuns,
-  remarkImageRuns,
-];
+const REMARK_PLUGINS = [remarkGfmParse, remarkPullRequestRefs, remarkInlineCodeRuns];
 // For text the user typed line by line (their own messages, the composer
 // preview): every Enter they pressed stays a visible break, the way GitHub
 // renders issue comments, instead of collapsing into prose paragraphs.
@@ -515,8 +532,9 @@ const REMARK_BREAKS_PLUGINS = [
   remarkBreaks,
   remarkPullRequestRefs,
   remarkInlineCodeRuns,
-  remarkImageRuns,
 ];
+// Where pictures are left out, a video's tag stays the text its author wrote.
+const REMARK_PICTURE_PLUGINS = [remarkVideoTags, remarkImageRuns];
 const CHAT_COMPONENTS = createMarkdownComponents(false);
 const SPEC_COMPONENTS = createMarkdownComponents(true);
 
@@ -545,7 +563,10 @@ function renderMarkdownOutput(source: string, variant: MarkdownOutputVariant): R
   return ReactMarkdown({
     children: source,
     disallowedElements: variant.allowImages ? undefined : ['img'],
-    remarkPlugins: variant.breaks ? REMARK_BREAKS_PLUGINS : REMARK_PLUGINS,
+    remarkPlugins: [
+      ...(variant.breaks ? REMARK_BREAKS_PLUGINS : REMARK_PLUGINS),
+      ...(variant.allowImages ? REMARK_PICTURE_PLUGINS : []),
+    ],
     urlTransform,
     components: variant.specMode ? SPEC_COMPONENTS : CHAT_COMPONENTS,
   });

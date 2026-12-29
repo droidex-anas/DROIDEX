@@ -88,9 +88,9 @@ test('route ranks a planned task without starting a worker or editing the Projec
     [
       [1, 'opencode', null],
       [2, 'claude', 70],
-      [3, 'devin', null],
-      [4, 'copilot', null],
-      [5, 'grok', null],
+      [3, 'copilot', 70],
+      [4, 'grok', 70],
+      [5, 'antigravity', 70],
     ],
   );
   assert.match(result.options[0].reason, /TEAM.md/);

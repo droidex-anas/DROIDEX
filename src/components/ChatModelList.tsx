@@ -13,7 +13,7 @@ import VirtualModelListbox from './VirtualModelListbox';
 /** The chat model picker's list: the virtualized, filtered catalog. */
 export default function ChatModelList({
   models,
-  hasRealModels,
+  unlistedReason,
   provider,
   selectedModelId,
   defaultModelId,
@@ -21,7 +21,8 @@ export default function ChatModelList({
   onSelectModel,
 }: {
   models: ModelInfo[];
-  hasRealModels: boolean;
+  /** Why the harness has no models to list, when it has none. */
+  unlistedReason: string | undefined;
   /** The harness these rows belong to, for a model with no recognizable maker. */
   provider: ProviderKind;
   selectedModelId: string | undefined;
@@ -33,7 +34,7 @@ export default function ChatModelList({
   return (
     <VirtualModelListbox
       models={models}
-      hasRealModels={hasRealModels}
+      unlistedReason={unlistedReason}
       selectedModelId={selectedModelId}
       query={query}
       renderRow={(model, selected) => (

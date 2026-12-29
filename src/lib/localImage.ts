@@ -49,6 +49,14 @@ export function isImageFilePath(path: string): boolean {
   return path.includes('.') && LOCAL_IMAGE_EXTENSIONS.includes(ext);
 }
 
+// Mirrors VIDEO_MIMES in electron/localImages.cjs.
+const VIDEO_FILE = /\.(?:mp4|m4v|mov|webm|ogv)$/i;
+
+/** True when the path or URL ends in a video extension the app can play. */
+export function isVideoPath(reference: string): boolean {
+  return VIDEO_FILE.test(localSchemePath(reference) ?? reference.split(/[?#]/)[0]);
+}
+
 /**
  * An image reference for a filesystem path. A bare reference ending in ?… or
  * #… reads as a cache-buster or fragment, so an absolute or home path with
@@ -208,6 +216,16 @@ function imageSrcWithWidth(
   if (filePath === null || !isImageFilePath(filePath)) return null;
   const url = localImageUrl(filePath);
   return loadableLocalImage(width === undefined ? url : `${url}&w=${String(width)}`);
+}
+
+/** Loadable src for a video reference, or null when it cannot be played here. */
+export function videoSrc(reference: string, workspaceRoot?: string): string | null {
+  if (/^https?:/i.test(reference)) return reference;
+  // The Remote tunnel carries pictures only.
+  if (isRemoteClient()) return null;
+  if (localSchemePath(reference) !== null) return reference;
+  const filePath = localImageFilePath(reference) ?? workspaceFilePath(reference, workspaceRoot);
+  return filePath === null ? null : localImageUrl(filePath);
 }
 
 // Droid's GenerateImage reports the full-resolution file (PNG, animated GIF,

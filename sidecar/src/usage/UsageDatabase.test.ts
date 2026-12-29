@@ -667,6 +667,50 @@ test('migrates valid v4 usage database in place to the current schema with norma
   );
 });
 
+test('reopening corrects Droid sums saved at the long-prompt rate and nothing else', (t) => {
+  const { database, databasePath, sourcePath } = fixture(t);
+  const cursor = nextCursor(sourcePath);
+  const long = usageEvent(cursor.sourceId, {
+    model: 'gpt-6.2-sol',
+    tsMs: Date.parse('2026-12-19'),
+    inputTokens: 300_000,
+  });
+  ingest(database, null, cursor, [
+    long,
+    { ...long, dedupeKey: 'request:2', harnessId: 'droid', harnessDisplayName: 'Droid' },
+    {
+      ...long,
+      dedupeKey: 'request:3',
+      harnessId: 'droid',
+      harnessDisplayName: 'Droid',
+      model: 'custom:removed',
+    },
+  ]);
+  database.close();
+
+  const raw = new DatabaseSync(databasePath);
+  t.after(() => raw.close());
+  const saved = () =>
+    raw
+      .prepare('SELECT estimated_cost_microusd AS cost FROM usage_event ORDER BY id')
+      .all()
+      .map((row) => Number(row.cost));
+  const [codex, droid] = saved();
+  assert.ok(codex && droid && codex > droid);
+  // As 1.8.3 left it: every row at the long rate, one through an alias since removed.
+  raw.exec(`
+    UPDATE usage_event SET (estimated_cost_microusd, cost_microusd, pricing_version) =
+      (SELECT estimated_cost_microusd, cost_microusd, pricing_version FROM usage_event WHERE id = 1);
+    UPDATE rollup_state SET pricing_fingerprint = 'older';
+  `);
+  assert.deepEqual(saved(), [codex, codex, codex]);
+
+  const reopened = new UsageDatabase({ databasePath, timeZone: 'UTC', now: () => NOW });
+  assert.deepEqual(saved(), [codex, droid, codex]);
+  assert.equal(reopened.snapshot().totals.estimatedCostMicrousd, codex + droid + codex);
+  reopened.close();
+});
+
 test('v5 migrates in place and reprices only missing estimates when the fingerprint changes', (t) => {
   const { database, databasePath, sourcePath } = fixture(t);
   const cursor = nextCursor(sourcePath);

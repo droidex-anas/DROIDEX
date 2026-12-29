@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Globe, Lock, Pencil, Upload } from '@droidex/icons';
+import { HARNESSES, type ProviderKind } from '@droidex/protocol';
 import { hasReportedTokens, HANDLE_PATTERN } from '../../../packages/remote/src';
 import type { RemoteProfile, RemoteState } from '../../../packages/remote/src/desktop';
 import { Button } from '../../components/ui/Button';
@@ -32,10 +33,13 @@ import { useProfileUsage } from './useProfileUsage';
 const OFFICIAL_CLIENT_URL = 'https://droidex.vercel.app';
 const NO_PROFILE: RemoteProfile = { displayName: '', username: '' };
 
-const SOURCE_NAMES: Record<keyof ProfileUsageSnapshot['sync']['sources'], string> = {
-  jsonl: 'Claude Code and Codex',
-  droid: 'Droid',
-  openCode: 'OpenCode',
+const SOURCE_HARNESSES: Record<
+  keyof ProfileUsageSnapshot['sync']['sources'],
+  readonly ProviderKind[]
+> = {
+  jsonl: ['claude', 'codex', 'copilot', 'grok', 'antigravity'],
+  droid: ['droid'],
+  openCode: ['opencode'],
 };
 
 function isComplete(profile: ProfileIdentity): boolean {
@@ -65,9 +69,9 @@ function usageStatus(usage: ProfileUsageSnapshot | null): string {
   const { status, sources } = usage.sync;
   if (status === 'error') return 'Your history could not be read. Restart DROIDEX to try again.';
   if (status === 'indexing') {
-    const waiting = (Object.keys(SOURCE_NAMES) as (keyof typeof SOURCE_NAMES)[])
+    const waiting = (Object.keys(SOURCE_HARNESSES) as (keyof typeof SOURCE_HARNESSES)[])
       .filter((source) => sources[source] !== 'ready')
-      .map((source) => SOURCE_NAMES[source]);
+      .flatMap((source) => SOURCE_HARNESSES[source].map((harness) => HARNESSES[harness].name));
     return `Reading your ${new Intl.ListFormat('en').format(waiting)} history`;
   }
   return usage.totals.events === 0

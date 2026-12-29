@@ -7,6 +7,7 @@ import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
   providerDefaultModel,
+  modelsUnlistedReason,
   providerModelCatalog,
 } from '../../features/providers/providerIdentity';
 import { Popover } from '../ui/Popover';
@@ -84,7 +85,7 @@ export function SideChatHarnessPicker({
           />
           <ModelCatalogList
             models={catalog}
-            hasRealModels={catalog.length > 0}
+            unlistedReason={modelsUnlistedReason(provider, catalog, statuses)}
             provider={provider}
             selectedModelId={model?.id}
             reasoning={reasoningEffort}

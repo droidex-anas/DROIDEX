@@ -69,6 +69,12 @@ export interface AcpSessionConfig {
 
 interface AcpSessionHooks {
   afterInitialize?: (initialized: InitializeResponse, abort: AbortSignal) => Promise<void>;
+  /**
+   * Puts the guidance in the harness's own system prompt, before the session opens. It is
+   * `kept` with the conversation, or `resent` each time that opens. Resolves undefined
+   * when the harness takes none now, and the conversation is told instead.
+   */
+  placeGuidance?: (guidance: string, resuming: boolean) => Promise<'kept' | 'resent' | undefined>;
   /** `_meta` for the request that opens or resumes the session. */
   sessionMeta?: () => Readonly<Record<string, unknown>> | undefined;
   afterSessionOpened?: () => void;
@@ -110,7 +116,9 @@ export abstract class AcpSession implements ProviderSession {
   // What the chat is told once, and again when its conversation has lost it.
   private guidance: string;
   private pendingGuidance?: string;
-  protected sentGuidance?: string;
+  private inSystemPrompt = false;
+  /** The chat holds guidance that the record of what it was told lacks. */
+  private isUnrecorded = false;
   protected mapper?: AcpEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   protected capabilities?: InitializeResponse['agentCapabilities'];
@@ -191,10 +199,15 @@ export abstract class AcpSession implements ProviderSession {
     return this.client.process;
   }
 
-  protected get wholeGuidance(): string {
+  private get wholeGuidance(): string {
     const { projectRole, sessionPurpose } = this.input;
     const visuals = projectRole || sessionPurpose === 'design' ? undefined : VISUALS_GUIDANCE;
     return [visuals, this.guidance].filter(Boolean).join('\n\n');
+  }
+
+  /** What a conversation can be told. The memory header only ever goes in a system prompt. */
+  private get spokenGuidance(): string {
+    return this.wholeGuidance.replace(this.input.memoryHeader ?? '', () => '');
   }
 
   get isClosed(): boolean {
@@ -218,6 +231,9 @@ export abstract class AcpSession implements ProviderSession {
       const mcpServers = await this.startMcp();
       this.requireOpen();
       const { cwd } = this.input;
+      const placed = await this.placeGuidance(resumeId !== undefined);
+      this.inSystemPrompt = placed !== undefined;
+      this.requireOpen();
       if (resumeId) await this.openResumedSession(resumeId, cwd, mcpServers);
       else await this.openNewSession(cwd, mcpServers);
       this.mapper = new AcpEvents(
@@ -230,10 +246,14 @@ export abstract class AcpSession implements ProviderSession {
       this.pendingSeed = pendingSeed;
       // A conversation keeps what it was told, so a chat that opens again needs only what changed.
       const isNew = !resumeId || pendingSeed !== undefined;
-      const { provider, providerSessionId: id, wholeGuidance } = this;
-      this.pendingGuidance =
-        (isNew ? wholeGuidance : await untold(provider, id, wholeGuidance, VISUALS_GUIDANCE)) ||
-        undefined;
+      const { provider, providerSessionId: id, spokenGuidance } = this;
+      if (placed === 'kept') this.isUnrecorded = true;
+      // Opened again without it, the conversation would hold none of this.
+      else if (placed === 'resent') await forgetTold(provider, id);
+      else
+        this.pendingGuidance =
+          (isNew ? spokenGuidance : await untold(provider, id, spokenGuidance, VISUALS_GUIDANCE)) ||
+          undefined;
       this.requireOpen();
       this.hooks?.afterSessionOpened?.();
       await this.setInteractionMode(this.interactionMode);
@@ -426,10 +446,11 @@ export abstract class AcpSession implements ProviderSession {
     // Before the mapper is set the harness is only replaying the past.
     if (
       this.mapper &&
+      !this.inSystemPrompt &&
       update.sessionUpdate === 'compaction_update' &&
       update.status === 'completed'
     ) {
-      this.pendingGuidance = this.wholeGuidance || undefined;
+      this.pendingGuidance = this.spokenGuidance || undefined;
       // Should the chat close before its next turn, it is told when it opens again.
       void forgetTold(this.provider, this.providerSessionId);
     }
@@ -512,6 +533,11 @@ export abstract class AcpSession implements ProviderSession {
     // Agents can name a chat after the turn that prompted it has settled.
     if (notification.update.sessionUpdate === 'session_info_update')
       for (const event of this.mapper.map(notification)) this.emitBackground(event);
+  }
+
+  private async placeGuidance(resuming: boolean) {
+    const guidance = this.wholeGuidance;
+    return guidance ? this.hooks?.placeGuidance?.(guidance, resuming) : undefined;
   }
 
   private async startMcp(): Promise<StartedAcpMcp['servers']> {
@@ -625,7 +651,6 @@ export abstract class AcpSession implements ProviderSession {
     }
     if (guidance !== undefined && isLast) {
       content.push({ type: 'text', text: guidance, annotations: { audience: ['assistant'] } });
-      this.sentGuidance = guidance;
     }
     const consumeSeed = () => {
       if (this.pendingSeed === undefined) return;
@@ -643,12 +668,17 @@ export abstract class AcpSession implements ProviderSession {
     const ack = defer && seed !== undefined ? consumeSeed : undefined;
     this.acknowledgeSeedInFlight = ack;
     // Cleared first, since a compaction during the turn sets it again.
-    if (guidance !== undefined) this.pendingGuidance = undefined;
+    if (guidance !== undefined) {
+      this.pendingGuidance = undefined;
+      this.isUnrecorded = true;
+    }
     try {
       const response = await promptResponse;
       ack?.();
-      if (guidance !== undefined && this.pendingGuidance === undefined)
-        await recordTold(this.provider, this.providerSessionId, this.wholeGuidance);
+      if (this.isUnrecorded && this.pendingGuidance === undefined) {
+        this.isUnrecorded = false;
+        await recordTold(this.provider, this.providerSessionId, this.spokenGuidance);
+      }
       return response;
     } catch (error) {
       this.pendingGuidance ??= guidance;

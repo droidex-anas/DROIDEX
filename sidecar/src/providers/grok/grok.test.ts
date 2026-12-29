@@ -94,7 +94,8 @@ test('Grok never starts with its approvals off, new or resumed', async (t) => {
     autoMode: false,
     pluginDirs: [join(cwd, 'data', 'grok-approvals')],
   };
-  assert.deepEqual((await sent('session/new'))[0]?._meta, asks);
+  const [created] = await sent('session/new');
+  assert.partialDeepStrictEqual(created?._meta, asks);
   const [reopened] = [...(await sent('session/load')), ...(await sent('session/resume'))];
   assert.equal(reopened?.sessionId, before.providerSessionId);
   assert.deepEqual(reopened._meta, asks);

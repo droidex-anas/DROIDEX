@@ -5,7 +5,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { modelDisplayName } from './modelDisplayName';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { agentMark, modelMark, UsageRanking, type RankedRow } from './UsageRanking';
-import { formatTokens } from './usageFormat';
+import { formatTokens, isUnpriced } from './usageFormat';
 
 const RANGES = [
   { value: '7d' as const, label: '7 days' },
@@ -58,7 +58,10 @@ export function ProfileBreakdown({ usage, color }: { usage: ProfileUsageSnapshot
           empty={EMPTY}
           rows={models
             .filter((row) => row.events > 0)
-            .map((row) => rankedRow(row, modelDisplayName(row.name), modelMark(row.name)))}
+            .map((row) => ({
+              ...rankedRow(row, modelDisplayName(row.name), modelMark(row.name)),
+              ...(isUnpriced(row) ? { note: 'Not priced' } : {}),
+            }))}
         />
       </div>
     </section>

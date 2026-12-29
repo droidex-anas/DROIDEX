@@ -67,6 +67,7 @@ import { draftEffortFor, resolveReasoningEffortDisplay } from '../lib/reasoningE
 import { displayedModelSettings } from '../lib/pendingModelSettings';
 import { runsUltracode } from '../lib/ultracode';
 import { FAST_MODE_HINT, offersFastMode } from '../lib/fastMode';
+import { bridge } from '../lib/bridge';
 import { offersContextWindow } from '../lib/contextWindow';
 import { compactionSettingsSnapshot } from '../lib/compactionSettings';
 import { ComposerFrame } from './composer/ComposerFrame';
@@ -847,6 +848,14 @@ export default function PromptInput({
     turnStarting,
     visibleTargetKey,
   ]);
+
+  useEffect(() => {
+    if (!turnStarting || !appSessionId) return;
+    return bridge.subscribe((event) => {
+      if (event.type === 'error' && !event.recoverable && event.appSessionId === appSessionId)
+        stopTurnStarting();
+    });
+  }, [appSessionId, stopTurnStarting, turnStarting]);
 
   useEffect(
     () => () => {

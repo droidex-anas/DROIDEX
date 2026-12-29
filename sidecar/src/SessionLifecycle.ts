@@ -656,6 +656,7 @@ export class SessionLifecycle {
       projectRole: mcp.projectRole,
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       ...withGuidance(launchContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
+      memoryHeader: launchContext?.systemPromptAppend,
       extraEnv: input.extraEnv,
       ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       interactionMode: input.interactionMode,
@@ -1084,6 +1085,7 @@ export class SessionLifecycle {
     if (!this.admitWorktreeOpen(cwd)) {
       if (!automatic)
         this.dependencies.emitError({
+          code: 'session.resume_failed',
           appSessionId: requestedAppSessionId,
           message: 'This temporary worktree is being removed. Try again from the main checkout.',
         });
@@ -1195,6 +1197,7 @@ export class SessionLifecycle {
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       appDesignSystem: input.appDesignSystem,
       ...withGuidance(restoredContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
+      memoryHeader: restoredContext?.systemPromptAppend,
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),
@@ -1424,7 +1427,12 @@ export class SessionLifecycle {
         workerPorts,
       );
       if (!isOpenAdmissionClosed(error))
-        d.emitError({ appSessionId, providerSessionId, message: errMsg(error) });
+        d.emitError({
+          code: 'session.resume_failed',
+          appSessionId,
+          providerSessionId,
+          message: errMsg(error),
+        });
       return undefined;
     }
   }

@@ -173,6 +173,11 @@ export const Play = createIcon(
   <path d="M6.5 6.5q0-3 2.65-1.45l9.5 5.5q2.5 1.45 0 2.9l-9.5 5.5Q6.5 20.5 6.5 17.5Z" />,
 );
 
+export const Pause = createIcon(
+  'pause',
+  <path d="M8.25 6.25v11.5m7.5-11.5v11.5" strokeWidth="3.5" />,
+);
+
 export const Square = createIcon('square', <rect x="4" y="4" width="16" height="16" rx="4" />);
 
 export const Link = createIcon(

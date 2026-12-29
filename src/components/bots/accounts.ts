@@ -137,6 +137,25 @@ export interface AccountUsage {
   pools: BotQuotaLine[];
 }
 
+type QuotaWindow = NonNullable<BotQuotaLine['windows']>[number];
+
+/**
+ * A plan's limits that still count, and the two worth drawing: the fullest of
+ * its longer ones, and its 5-hour one where the plan has both.
+ */
+export function planLimits(plan: BotQuotaLine): {
+  current: QuotaWindow[];
+  main: QuotaWindow | BotQuotaLine;
+  fiveHour?: QuotaWindow;
+} {
+  // A saved reading can hold a limit that has started over since.
+  const current = (plan.windows ?? []).filter(({ resetsAt = Infinity }) => resetsAt > Date.now());
+  const fullestFirst = current.toSorted((a, b) => b.usedPercent - a.usedPercent);
+  const main = fullestFirst.find(({ window }) => window !== 'five_hour');
+  const fiveHour = fullestFirst.find(({ window }) => window === 'five_hour');
+  return main ? { current, main, fiveHour } : { current, main: fiveHour ?? plan };
+}
+
 export function accountUsage({
   quota,
   customize,
@@ -157,4 +176,23 @@ export function accountUsage({
   return BOT_HARNESSES.flatMap((agent) =>
     [...accounts.values()].filter(({ provider }) => provider === agent),
   );
+}
+
+/** `usage`, where a plan not read yet keeps its last reading until that window starts over. */
+export function withLastReading(
+  usage: AccountUsage[],
+  earlier: readonly AccountUsage[],
+  now = Date.now(),
+): AccountUsage[] {
+  return usage.map((account) => {
+    const known = earlier.find(({ id }) => id === account.id)?.pools ?? [];
+    const pools = account.pools.map((pool, index) => {
+      const last = known.at(index);
+      const isUnread = pool.state === 'stale' && pool.usedPercent === undefined;
+      return isUnread && last?.usedPercent !== undefined && (last.resetsAt ?? Infinity) > now
+        ? last
+        : pool;
+    });
+    return { ...account, pools };
+  });
 }

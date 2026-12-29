@@ -1194,10 +1194,10 @@ export class LibraryService {
         }).text
       : '';
     const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
-    if (provider === 'claude' && this.isLibraryOnlyHarness('claude')) {
+    const disableNativeMemory = this.isLibraryOnlyHarness(provider);
+    if (provider === 'claude' && disableNativeMemory) {
       extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
     }
-    const disableNativeMemory = provider === 'codex' && this.isLibraryOnlyHarness('codex');
     return {
       ...(systemPromptAppend ? { systemPromptAppend } : {}),
       extraEnv,

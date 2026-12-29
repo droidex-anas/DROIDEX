@@ -15,7 +15,17 @@ const CHATGPT_BUNDLED_CLIS = ['/Applications', join(homedir(), 'Applications')].
 
 export function resolveCodexPath(): string | undefined {
   const { command, pathEnv } = HARNESSES.codex.cli;
-  return resolveCliExecutable(command, pathEnv, { after: CHATGPT_BUNDLED_CLIS });
+  const find = (canRun: (path: string) => boolean) =>
+    resolveCliExecutable(command, pathEnv, { after: CHATGPT_BUNDLED_CLIS, canRun });
+  // With no complete install, the incomplete one still says how to repair it.
+  return find(isCompleteInstall) ?? find(isExecutable);
+}
+
+// npm can leave the shim behind without the native binary, which it installs separately.
+function isCompleteInstall(path: string): boolean {
+  if (!isExecutable(path)) return false;
+  const isNpmShim = realpathSync(path).endsWith(join('@openai', 'codex', 'bin', 'codex.js'));
+  return !isNpmShim || nativeCodexBinary(path) !== undefined;
 }
 
 // The npm package's JavaScript shim only picks the native binary for this
