@@ -130,7 +130,7 @@ export function BotComposer({
         onSend={send}
       />
       <p className="mt-2 select-none text-center text-caption text-muted">
-        {name} can make mistakes. It asks you before anything risky.
+        {name} can make mistakes. It asks you before it merges into your main branch.
       </p>
     </motion.div>
   );

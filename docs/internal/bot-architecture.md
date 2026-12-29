@@ -32,7 +32,7 @@ never has to open a child.
 | Delegation | Children are routed per assignment across enabled harnesses by capability, suitability, quota, reset time and continuity. Explicit user choices win. A child's harness and account are fixed at launch. |
 | Tools | `chat_*` for delegated threads, `item_*` for commitments and evidence, `route`, PR tools, watches, artifacts, `ask_user`. Typed inputs, stable references, never a title as a target. |
 | Questions | Children's questions go to Bot first. Bot's answer is a normal user-role turn labelled "answered by the bot" and never counts as consent. |
-| Gates | Merge to default branch, deploy, publish, act outside the authorized repository: only an authenticated user decision tied to request IDs, or a current user-written standing rule. Classified by effect, enforced before the effect, bundled in one Home message. |
+| Gates | A merge or push into a default branch: only an authenticated user decision tied to request IDs. Classified by effect, enforced before the effect, bundled in one Home message. Everything else is Bot's to decide (4.3). |
 | Hooks and wakes | Reuse sidecar lifecycle hooks. Node compares PR, CI, source and timer revisions; models are woken only for actionable change. No fixed caps on wakes, turns, children, PRs or retries; a user quota line replaces them. |
 | Budget | Stop starting new work at a user-set share of each quota window across Home and children. Pause new dispatch once, notify once, keep recording, recheck at reset. |
 | Commitments | Waiting, ready, running, verified complete, needs user, paused, failed, cancelled. Completion only through `item_finish` with evidence the sidecar can retrieve. |
@@ -54,7 +54,7 @@ These are product scope choices. Each is the smaller safe default.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home works in a folder of its own at `high` (4.3). Review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `high` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
+| Home and children at maximum autonomy | Home works in a folder of its own at `high` (4.3). Review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `high` when it names none (4.3) | The user sees what a child may do and can hold it lower. A merge into a default branch waits for the user at every level. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -232,12 +232,13 @@ it is while a child works in it, or when the name is taken.
 - Anywhere else it works in the folder itself, with no branch, commit or pull request.
   Two writers cannot hold overlapping folders outside Git at once.
 - Under the temporary folders and Bot's own, a missing folder is made.
-- A folder the user already works in here (`SessionManager.sidebarFolders`), a temporary one
-  and Bot's own need no answer. Any other puts one question to the user (`folder`, 4.4).
-  Each one allowed is added to `delegation.workspaces`. The card can also allow every folder
-  (`delegation.anyFolder`), and a folder the user names in a message that asks for the work
-  needs no card (`isNamedByUser`). One the user takes out goes to `removedWorkspaces`, so Bot
-  has to ask before it comes back, whatever else is allowed.
+- No folder needs an answer (`delegation.anyFolder`, on unless the user turned it off). Each
+  one Bot works in is added to `delegation.workspaces`. One the user takes out goes to
+  `removedWorkspaces`, so Bot has to ask before it comes back (`folder`, 4.4), unless they name
+  it in a message that asks for the work (`isNamedByUser`).
+- With `anyFolder` off, a folder the user already works in here
+  (`SessionManager.sidebarFolders`), a temporary one and Bot's own still need no answer. Any
+  other puts that question to the user, whose card can turn `anyFolder` on again.
 - A folder that holds DROIDEX's own data is refused, and with it `/` and the home folder.
 
 **Every role gets the browser and computer use**, the servers `droidex-browser` and
@@ -307,16 +308,16 @@ to take it, and a raised one lets through what already waits. A Codex child
 raised to `medium` in the middle of a turn still asks until the next.
 
 **Git is the writer's own.** It commits, rebases, pushes and opens its pull request in its
-shell with `git` and `gh`, like any session of its harness. The branch was made for it
-alone, so it may also force-push that branch, reset its worktree and answer on its own pull
-request, which a Project worker may not (`ownBranch` and `ownPr` in `gateNet.ts`). It may
+shell with `git` and `gh`, like any session of its harness. It may also force-push any branch
+but a default one, comment on pull requests, and reset its worktree and delete its branch,
+which was made for it alone. A Project worker may do none of that (`passes` and `ownBranch` in
+`gateNet.ts`). It may
 make an integration branch too, and merge into it: with Git, or with `gh pr merge`, which
 runs once GitHub says that the pull request's base is not a default branch
 (`projects/mergeBases.ts`). Without a pull request it merges into its own branch and pushes
 that to the integration branch, so it never leaves its worktree: its brief names the folder
 the user has open as not its own. When a command leaves `main` for another branch and goes
-on with `&&`, the gate judges the rest on that branch. `--delete-branch` runs only for its own branch. A comment
-or review on any other pull request speaks for the user, so it waits. `chat_start` with
+on with `&&`, the gate judges the rest on that branch. `chat_start` with
 `continue` has a writer add to the branch or pull request in `from`, and its guide says which
 branch to push to. When the writer before it on that branch has ended, it takes over that
 worktree with all it did not commit (`worktreeOf` in `childLaunch.ts`); otherwise it gets a
@@ -327,24 +328,28 @@ branch, a closed pull request, the default branch and one GitHub protects are re
 How the steps of Home and a writer are decided, in `SessionInteractions` for `isGatedAgent`
 sessions (`childSteps.ts`):
 
-- **Gated** (classifier says a merge into or push to the default branch, a rewrite of a branch
-  that is not its own, deploy, publish, spend, send outside, or a loss of files that are not its
-  own or of branches, stashes and worktrees every checkout shares): a decision for the
-  user at every level (4.4). Its own files are those in its worktree, in the folder made for
-  that worktree and in the temporary folders. In a folder of the user's outside Git nothing
-  brings a file back, so every delete there is one too (`inPlace`). Codex asks for no
-  command that stays in its sandbox, so there DROIDEX does not see such a delete.
+- **Gated** (classifier says a merge into, a push to or a rewrite of a default branch, or a
+  branch it cannot name): a decision for the user at every level (4.4).
+- **Passed** (`AGENT_PASSES`, `HOME_PASSES`): deploy, publish, spend and send outside are read
+  but not held. What stands beside one in the same command still is.
+- **A delete of what may not be its own** (other files, or the branches, stashes and worktrees
+  every checkout shares): Home runs it, and a child's goes to Home like a step beyond its
+  autonomy. Its own files are those in its worktree, in the folder made for that worktree and in
+  the temporary folders. In a folder of the user's outside Git nothing brings a file back, so
+  every delete there asks Home too (`inPlace`). Codex asks for no command that stays in its
+  sandbox, so there DROIDEX does not see such a delete.
 - **Refused, nobody asked:** a wait for CI, since DROIDEX watches the pull request and
-  writes to the child.
+  writes to the child, and a step nobody can read. That is above all Codex asking for more
+  access for a whole turn, under which it would ask for no merge any more.
 - **Within its autonomy:** allowed once, no wake.
-- **Beyond its autonomy, but behind no gate:** a decision `forHome`. Bot answers it, and it
+- **Beyond its autonomy, but no merge:** a decision `forHome`. Bot answers it, and it
   never shows as something that waits for the user, unless they set the child's level. When
   they do so later, what it already asked becomes theirs too.
 - **Using an app on the Mac** above what the user allows there: a decision for the user
   at every level, from Home and readers as well (`app-use`, 4.4).
-- **Anything else:** a decision for the user, without a `gate` because nothing sorted it,
-  and with its own reason. Home hears of every one of a child's, so it can explain it or
-  send the child another way.
+- **Of a child the user holds lower** (`off`, `low`, `medium`): all it may not do by itself
+  waits for them, a step nobody can read included, which has no `gate`. Home hears of each, so
+  it can explain it or send the child another way.
 
 A command is judged from the folder it starts in. Claude Code's shell keeps its folder from
 one command to the next and only its `PreToolUse` hook is told which it is, so the hook notes
@@ -583,12 +588,11 @@ Home also has servers the user's own chats have, for the user's side of DROIDEX
   folder and Project. Bot's own memory stays in 4.13.
 - `droidex-automations`: automations up to `medium` that open new chats. One that runs at
   `high`, or writes into an existing chat, is the user's alone to set, change, resume or run;
-  Bot may only pause it. Deleting one waits for their answer. Each run is a chat of the
+  Bot may only pause it. Each run is a chat of the
   user's own, in their list and on their default account, so the accounts and folders of 4.3 do
   not hold it.
 
-Twenty-nine Bot verbs. Children get `report`, `ask` and
-`request_gate`, readers `changes_read`, writers `pr_reply`, plus the scoped
+Twenty-nine Bot verbs. Children get `report` and `ask`, readers `changes_read`, writers `pr_reply`, plus the scoped
 Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr`, `time` and `chat`.
@@ -1008,10 +1012,10 @@ flowchart LR
   BotService -->|intake, inbox| Home[Home segment]
   Home -- droidex-bot tools --> BotService
   BotService -->|admit, intent| Launch[childLaunch] --> Children[Bot children]
-  Children -- report / ask / request_gate --> BotService
+  Children -- report / ask --> BotService
   Children -- native asks --> SI[SessionInteractions] -->|within its autonomy| Allow[allow once]
-  SI -->|gated or unreadable| Decisions --> User
-  Decisions -->|a child's step behind no gate| Home
+  SI -->|a merge into a default branch| Decisions --> User
+  Decisions -->|a child's other step| Home
   PrWatchService -- PR as read --> WatchedPrs[watchedPrs] --> BotService
   BotService -- fix prompt, admitted --> Children
   BotService -- one batch per commit --> Renderer
@@ -1158,9 +1162,7 @@ content hash differs from the one recorded.
 
 Child tools: `report { status: 'working' or 'done' or 'blocked' or
 'needs-input', summary, head?, artifacts?, next }` (claims, shown in the
-timeline), `ask { question, options? }` (answered by Bot) and
-`request_gate { action, command?, reason }` (a `gate-request` decision for
-the user). A reader also has `changes_read { path? }`: the files changed by the
+timeline) and `ask { question, options? }` (answered by Bot). A reader also has `changes_read { path? }`: the files changed by the
 work it was given, or the patch of one, since not every harness gives it Git. A
 writer also has (4.3):
 
