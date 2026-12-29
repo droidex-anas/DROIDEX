@@ -39,10 +39,11 @@ import { loginKey, UserStopError, writerOnFilesOf, type BotService } from './Bot
 import { autonomyRefusal, childRole, isLoginEnabled, sameLogin } from './botRoles.js';
 import {
   activeChild,
+  hasWorked,
   isActiveChildIntent,
+  takesChildren,
   type BotChildLaunch,
   type BotIntent,
-  type BotLinedUpChild,
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
@@ -51,7 +52,6 @@ import { branchBase, continuedBranch, namesPr, prBase, pushBranch } from './chil
 import { folderKind, FolderGrantError, isNamedByUser, isScratchFolder } from './childFolder.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { unreleasedUserStop } from './commitments.js';
-import { dueChildren, requireInLine, stillAhead, takesChildren, workBefore } from './lineup.js';
 import type { BotWatches } from './watches.js';
 
 export interface ChildStartInput {
@@ -71,19 +71,11 @@ export interface ChildStartInput {
   route: 'auto' | BotHomeSettings;
   /** How far a writer goes by itself. A reader only reads, so it has none to choose. */
   autonomy?: Autonomy;
-  /** The children of the commitment that have to be done before it starts. */
-  after?: string[];
-  /**
-   * What it takes from those. Asked for because a model takes an order to land in
-   * for an order to work in, and then one stuck child holds the whole job.
-   */
-  needs?: string;
 }
 
 type LaunchKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
 type Workplace = Pick<BotChildLaunch, 'workspace' | 'base' | 'continues'>;
-type LinedUpWork = Omit<BotLinedUpChild['input'], 'title'>;
-type Started = ReturnType<typeof result> | ReturnType<typeof linedUp>;
+type Started = ReturnType<typeof result>;
 
 export async function checkChildWorkspace(child: BotChildLaunch): Promise<void> {
   await checkWorkspaceGrant(child);
@@ -123,18 +115,6 @@ function result(child: BotChildLaunch, delivery: BotIntent['state']) {
     branch: pushBranch(child),
     startsAt: child.base.name,
     delivery,
-    next: 'Now, in this turn, start every other part that can be made without what this child makes, each with its own chat_start. That they land after it, or in an order, is no reason to wait: they make their parts on their own branches meanwhile, and one last child, lined up after them all, lands them in that order.',
-  };
-}
-
-/** What Home learns of a child that waits for its turn. */
-function linedUp({ chat, input }: BotLinedUpChild, stillWaitsFor: string[]) {
-  return {
-    chat,
-    role: childRole(input.kind),
-    state: 'lined-up' as const,
-    stillWaitsFor,
-    next: 'It stands still for as long as those do, whatever holds them. If it needs only their order and not what they make, call chat_start again now with the same inputs and without after, which starts it at once.',
   };
 }
 
@@ -182,7 +162,7 @@ function normalizeRoute(route: ChildStartInput['route']): ChildStartInput['route
 }
 
 /** Names a piece of work, so that asking for it again finds the child that has it. */
-function workKey({ autonomy, route, ...input }: LinedUpWork): string {
+function workKey({ autonomy, route, ...input }: ChildStartInput): string {
   return digest([
     input.commitmentId,
     input.workspace,
@@ -195,18 +175,6 @@ function workKey({ autonomy, route, ...input }: LinedUpWork): string {
     normalizeRoute(route),
     autonomy ?? defaultAutonomy(input.kind),
   ]);
-}
-
-/** The same work at another place in the line is asked for again, which its child will not do twice. */
-function requireSamePlace(
-  known: BotChildLaunch | BotLinedUpChild | undefined,
-  after: string[],
-): void {
-  if (!known || after.length === 0 || isDeepStrictEqual(new Set(known.after), new Set(after)))
-    return;
-  throw new Error(
-    `Child ${'chat' in known ? known.chat : known.appSessionId} already has exactly this work. To have it done again, say in the brief what this one is for.`,
-  );
 }
 
 /** Whether a commitment still asks for the same work, under the same delegation. */
@@ -234,13 +202,10 @@ function defaultAutonomy(kind: BotChildKind): Autonomy {
 
 function implementationHarness(intents: readonly BotIntent[], commitmentId: string) {
   const author = intents.findLast(
-    ({ child, state }) =>
-      child?.commitmentId === commitmentId &&
-      child.kind === 'implement' &&
-      (state === 'delivered' ||
-        state === 'unknown' ||
-        // Stopping a child clears its delivery state, not its authorship.
-        (state === 'cancelled' && child.epoch > 0)),
+    (intent) =>
+      intent.child?.commitmentId === commitmentId &&
+      intent.child.kind === 'implement' &&
+      hasWorked(intent),
   );
   return author?.child?.settings.login.provider;
 }
@@ -251,8 +216,6 @@ const LISTED_MODELS = 50;
 export class BotChildLauncher {
   /** The starts under way, by the work they are for. */
   private readonly launching = new Map<string, Promise<Started>>();
-  /** The lined-up children being started. */
-  private readonly starting = new Set<string>();
 
   constructor(
     private readonly service: BotService,
@@ -394,10 +357,7 @@ export class BotChildLauncher {
     return Object.fromEntries(logins);
   }
 
-  start(
-    { after = [], needs, ...request }: ChildStartInput,
-    requireHome: () => void,
-  ): Promise<Started> {
+  start(request: ChildStartInput, requireHome: () => void): Promise<Started> {
     if (!isAbsolute(request.workspace)) throw new Error('Name the folder by its full path.');
     // Granted, kept and compared by the one path the disk gives it.
     const input = { ...request, workspace: canonicalPath(request.workspace) };
@@ -411,9 +371,6 @@ export class BotChildLauncher {
       const existing = bot.intents.find(
         (intent) => isActiveChildIntent(intent) && intent.fingerprint === fingerprint,
       );
-      const waiting = bot.lineup.find((entry) => workKey(entry.input) === fingerprint);
-      requireSamePlace(existing?.child, after);
-      requireSamePlace(waiting, after);
       if (existing) return this.launch(existing, requireHome);
 
       const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.commitmentId);
@@ -441,21 +398,8 @@ export class BotChildLauncher {
       requireAssignment();
       const folder = await this.enterFolder(input.workspace, requireAssignment);
       requireAssignment();
-      const appSessionId = waiting?.chat ?? randomUUID();
+      const appSessionId = randomUUID();
       const { title = item.title } = input;
-      const ahead = this.service.peek((record) => {
-        requireInLine(record, item.commitmentId, after);
-        return stillAhead(record, after);
-      });
-      if (ahead.length > 0) {
-        const entry = waiting ?? { chat: appSessionId, input: { ...input, title }, after };
-        if (!waiting && !needs)
-          throw new Error(
-            'Nothing was lined up. Say in needs what this child takes from those in after and cannot start without. If that is only its turn to land, start it now without after, on a branch of its own, and line up one last child that lands them all in order.',
-          );
-        if (!waiting) await this.service.lineUpChild(entry, requireAssignment);
-        return linedUp(entry, ahead);
-      }
       const { workspace, base, continues } =
         folder === 'plain'
           ? workInPlace(input)
@@ -473,7 +417,6 @@ export class BotChildLauncher {
         doneWhen: input.doneWhen,
         ...(from !== undefined && { from }),
         ...(continues !== undefined && { continues }),
-        ...(after.length > 0 && { after }),
         base,
         autonomy,
         settingsRevision: 0,
@@ -486,7 +429,6 @@ export class BotChildLauncher {
           item,
           { ...input, base, workspace, continues },
           pullRequestOf(bot, { from, workspace }),
-          workBefore(bot, after),
         ),
       };
       const previous = this.service.peek((record) => writerOnFilesOf(record, child))?.appSessionId;
@@ -500,48 +442,6 @@ export class BotChildLauncher {
         await this.host.stop(previous);
       return this.launch(reserved, requireHome, appSessionId);
     });
-  }
-
-  /** Starts each lined-up child whose turn it is. `onBlocked` hears of one that could not start. */
-  startDue(onBlocked: (chat: string, reason: string) => Promise<void>): void {
-    const due = this.service.peek(dueChildren);
-    if (due.length === 0) return;
-    const before = this.service.readRecord();
-    for (const { chat, input, after } of due) {
-      if (this.starting.has(chat)) continue;
-      this.starting.add(chat);
-      // The user paused it or changed what it may do meanwhile, so it keeps its place.
-      const isHeld = () =>
-        this.service.peek(
-          (bot) =>
-            bot.lineup.some((entry) => entry.chat === chat) &&
-            (bot.paused || !isSameAssignment(before, bot, input.commitmentId)),
-        );
-      const requireWanted = () => {
-        const isWanted = this.service.peek(
-          ({ intents, lineup }) =>
-            lineup.some((entry) => entry.chat === chat) ||
-            intents.some(({ child }) => child?.appSessionId === chat),
-        );
-        if (!isWanted) throw new Error('It was taken out of the line.');
-      };
-      const starting = async () => {
-        const started = await this.start({ ...input, after }, requireWanted);
-        if ('delivery' in started && ['not-delivered', 'cancelled'].includes(started.delivery))
-          throw new Error('Its brief did not arrive.');
-      };
-      void starting()
-        .catch(async (error: unknown) => {
-          if (!isHeld()) await onBlocked(chat, errMsg(error));
-        })
-        .catch((error: unknown) => {
-          console.error(`Bot could not record that child ${chat} did not start`, error);
-        })
-        .finally(() => {
-          this.starting.delete(chat);
-          if (isHeld()) this.startDue(onBlocked);
-        });
-    }
   }
 
   /** What the folder is, once Bot may work there. Throws when that is still the user's to say. */

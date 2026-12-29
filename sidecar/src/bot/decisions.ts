@@ -43,7 +43,6 @@ import {
   mayRun,
 } from './childSteps.js';
 import { holdHome } from './homeHolds.js';
-import { comesAfter } from './lineup.js';
 import type { MergeOutcome, MergeSubject } from './prMerge.js';
 import { showEvent } from './timeline.js';
 import type { BotWatches } from './watches.js';
@@ -55,7 +54,7 @@ import type { BotWatches } from './watches.js';
 
 /** How long an approval of a step whose request is gone lets its chat ask for it again. */
 const GRANT_TTL_MS = 30 * 60_000;
-/** How long a step holds its chat for the user, who may be asleep: Home hears nobody meanwhile, and a child stands still with all that is lined up after it. */
+/** How long a step holds its chat for the user, who may be asleep: Home hears nobody meanwhile, and a child stands still. */
 const ANSWER_WAIT_MS = 2 * 60_000;
 
 /** Whether this decision still waits on the user. */
@@ -249,14 +248,26 @@ export function dropGoneRequests(draft: BotRecord, chat: string, now: number): v
   refreshBlockers(draft, now);
 }
 
-/** Once its pull request is merged or closed, a merge has nothing left to approve. */
-export function dropMergeCard(draft: BotRecord, pr: string, now: number): void {
+/**
+ * Takes back the card to merge `pr`, unless it still is what the user would approve: its head is
+ * `finalHead`. Returns whether there was one.
+ */
+export function dropMergeCard(
+  draft: BotRecord,
+  pr: string,
+  now: number,
+  finalHead?: string,
+): boolean {
+  let isDropped = false;
   for (const decision of draft.decisions) {
     const { subject } = decision;
-    if (subject.kind !== 'merge' || subject.pr !== pr) continue;
-    if (awaitsUser(decision, draft.policyRevision)) expireDecision(draft, decision);
+    if (subject.kind !== 'merge' || subject.pr !== pr || subject.head === finalHead) continue;
+    if (!awaitsUser(decision, draft.policyRevision)) continue;
+    expireDecision(draft, decision);
+    isDropped = true;
   }
   refreshBlockers(draft, now);
+  return isDropped;
 }
 
 /** Queues a decision's outcome for Home, which hears it in its next digest. */
@@ -802,7 +813,7 @@ export class BotDecisions {
     const notice = ({ id }: BotDecision) =>
       forHome
         ? `Child ${chat} asks you whether it may run ${step}. Its autonomy does not cover that. Answer with session_approval: sessionId ${chat}, requestId ${requestId}, and allow or deny.`
-        : `Child ${chat} waits for the user to decide (${id}) whether it may run ${step}. They see the request, and the child stands still until they answer, for two minutes at most.${this.behind(chat)} Then it is put off by itself and you hear how to go on. If you know they are away, put it off now: deny it with session_approval (sessionId ${chat}, requestId ${requestId}).${command ? ' Its card stays with them for a yes later.' : ''}`;
+        : `Child ${chat} waits for the user to decide (${id}) whether it may run ${step}. They see the request, and the child stands still until they answer, for two minutes at most. Then it is put off by itself and you hear how to go on. If you know they are away, put it off now: deny it with session_approval (sessionId ${chat}, requestId ${requestId}).${command ? ' Its card stays with them for a yes later.' : ''}`;
     const id = decisionIdFor(chat, this.runId, requestId);
     await this.service.openDecision(
       {
@@ -837,16 +848,6 @@ export class BotDecisions {
       });
     }, ANSWER_WAIT_MS).unref();
     this.waits.add(wait);
-  }
-
-  /** Names what is lined up after `chat`, which stands still with it. */
-  private behind(chat: string): string {
-    const waiting = this.service.peek((bot) =>
-      bot.lineup
-        .filter(({ after }) => comesAfter(bot, after, chat))
-        .map(({ input }) => input.title),
-    );
-    return waiting.length > 0 ? ` So does what is lined up after it: ${waiting.join(', ')}.` : '';
   }
 
   private async putOff(id: string, chat: string, requestId: string, by: PutOffBy): Promise<void> {

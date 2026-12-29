@@ -102,9 +102,8 @@ On mount: `open()`, then `readHome()`.
 |---|---|
 | One row per commitment, newest change first | `snapshot.activity[]`, already sorted |
 | Row | `title`, `status`, `preview`, `blocker { text, decisionId, chat? }`, `changedAt`, `working?`, `criteria`, `outputs[]` (file refs: call `listFiles()` and match `ref` in `files` for the title, type and availability), `actions`, `revision`, `sourceMessageId` |
-| Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `planned[]?`, `pullRequests[]`, `decisions[]` |
+| Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `pullRequests[]`, `decisions[]` |
 | Timeline event | `at`, `kind`, `text`, `chat?`, `command?` (what a `decision` would run, in full, which can be a whole script) |
-| Agent lined up | `planned[]`: `chat`, `title`, `kind`, `after[]` (the chats it still waits for). It starts by itself, and is in `children` from then on |
 | Child | `title`, `state`, `done?` (it handed in its work: an `idle` child without it still has some), `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
 | Pull request | `url`, `head`, `state` (`open`, `merged`, `closed`, `unknown`), `ci` (`passed`, `failed`, `pending`, `unknown`), `owner?` |
 | Criterion | `text`, `evidence` (`ci`, `pr`, `review`, `artifact`, `answer`), `state` (`missing` until Bot proves it, `verified`, `stale`), `fact? { summary, boundTo, readAt }`, `addedAfterDispatch?`. With `boundTo: 'own-check'`, `summary` is what Bot saw when it checked the result itself |
@@ -368,7 +367,7 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 23. Take control of Bot's browser page: Bot says it cannot use it. Sign in, give it back: Bot goes on by itself. Close the window in between: the app still says who has the page.
 24. Have Bot use an app: its card and cursor show in Bot's chat as in any other.
 25. A job whose agents are done shows no Pause or Stop, and nothing on it moves.
-26. Ask for three agents, the third after the first two: it shows as lined up, then starts by itself.
+26. Ask for a second agent on a job while the first works: Bot sends the first one the news, or waits until it is done.
 27. Give Bot a suggested task, then take the message back at once: the task is in the panel again.
 28. Leave a card of Bot's own alone for two minutes, or write to Bot while it shows: Bot goes on and answers, the card stays, and approving it later runs that one step.
 29. Ask Bot for a normal chat without a folder on another account: it appears under Chats in the sidebar with its first message sent, and opens like any other.

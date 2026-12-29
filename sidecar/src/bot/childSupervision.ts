@@ -3,6 +3,7 @@ import {
   activeChild,
   COALESCE_MS,
   isOpenCommitment,
+  takesChildren,
   type BotChildLaunch,
   type BotCommitment,
   type BotRecord,
@@ -10,7 +11,7 @@ import {
 import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
 import { childrenOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
-import { takesChildren } from './lineup.js';
+import { waitsForRest } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
 // Nothing Bot started may stop without Home hearing of it: neither a child that
@@ -78,7 +79,7 @@ export function childStopped(
   draft.intents.push({ actionId, fingerprint: actionId, state: 'delivered' });
   const { heard, shown, preview } = describe(chat, ending);
   const next = ending === 'held' ? 'Once it may go on, read it' : 'Read it';
-  const text = `${heard} ${next} with chat_read. If its work is complete, tell it with chat_message to report done: until it does, what you lined up after it does not start and this does not close. Otherwise have it go on, or stop it with chat_stop.`;
+  const text = `${heard} ${next} with chat_read. If its work is complete, tell it with chat_message to report done: until it does, this does not close. Otherwise have it go on, or stop it with chat_stop.`;
   tell(draft, item, { key: `stopped:${chat}`, text, shown, preview, chat }, now);
 }
 
@@ -177,6 +178,8 @@ export function tellStandstills(
       childStopped(draft, child.appSessionId, delivery, 'at-rest', now);
       continue;
     }
+    // Home chose when to look at one that works, by what it handed over.
+    if (child && hasTime(draft, item)) continue;
     const asking = childrenOf(draft, item.commitmentId).find(({ child }) =>
       waitsForHome(draft, child.appSessionId),
     )?.child;
@@ -282,7 +285,10 @@ function waitsOn(
   if (
     // A fix held for quota goes on by itself, and Home knows of it.
     watches.some(isHeld) ||
-    bot.inbox.some((update) => isOwn(update) && update.key !== standstillKey(item))
+    // News that waits for the rest of it wakes nobody, also while a look at a standstill lets it out.
+    bot.inbox.some(
+      (update) => isOwn(update) && update.key !== standstillKey(item) && !waitsForRest(bot, update),
+    )
   )
     return undefined;
   const delivery = bot.intents
@@ -306,6 +312,13 @@ function waitsOn(
   if (quiet.length > 0) return { checks: quiet.join() };
   const chats = bot.chatWatches.filter(isOwn).map(({ chat }) => chat);
   return chats.length > 0 ? { chats: chats.join(', ') } : {};
+}
+
+function hasTime({ watches }: Readonly<BotRecord>, { commitmentId }: BotCommitment): boolean {
+  return watches.some(
+    (watch) =>
+      watch.kind === 'time' && watch.state === 'active' && watch.commitmentId === commitmentId,
+  );
 }
 
 function isHeld(watch: BotRecord['watches'][number]): boolean {

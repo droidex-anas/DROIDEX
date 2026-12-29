@@ -99,6 +99,11 @@ export function isAnswered(
   );
 }
 
+/** Names the news that `chat` is done. */
+export function doneKey(chat: string): string {
+  return `done:${chat}`;
+}
+
 /** Whether `chat` reported done on the last thing Bot handed it. */
 export function isDone(intents: readonly BotIntent[], chat: string): boolean {
   const last = intents.findLast((intent) => isDeliveryTo(intent, chat))?.actionId;
@@ -111,6 +116,11 @@ export function isDone(intents: readonly BotIntent[], chat: string): boolean {
       report.done === true
     );
   });
+}
+
+/** Whether `chat` is done and nothing new is on its way to it. */
+export function isFree(intents: readonly BotIntent[], chat: string): boolean {
+  return isDone(intents, chat) && !hasOneOnItsWay(intents, chat);
 }
 
 /** The id of the question from `chat` that Bot has not answered, unless it went on and reported done without. */

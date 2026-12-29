@@ -157,15 +157,16 @@ test('Home drops a commitment only in a turn that answers the user, and is not t
 });
 
 test('a user stop needs the current epoch, ends only that child, and tells Home to leave it stopped', async (t) => {
-  const { runtime, reserveChild, host, waitFor } = await setupWatchHarness(t);
+  const { runtime, reserveChild, saveSecondJob, host, waitFor } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
-  await reserveChild(READER_CHAT, 'review', 'bot/ship');
+  await saveSecondJob();
+  await reserveChild(READER_CHAT, 'review', 'bot/ship', 'c_2');
   await assert.rejects(runtime.stopChat(WRITER_CHAT, 0), { code: 'stale', current: { epoch: 1 } });
 
   await runtime.stopChat(WRITER_CHAT, 1);
   assert.equal(host.live.has(WRITER_CHAT), false);
   assert.deepEqual(
-    runtime.commitment('c_1').detail.children.map(({ state }) => state),
+    ['c_1', 'c_2'].map((job) => runtime.commitment(job).detail.children[0]?.state),
     ['stopped', 'running'],
   );
   const told = () =>
@@ -180,6 +181,9 @@ test('only the user’s own answer lets another child take the role of one they 
   await service.queueHomeMessage('Also check the docs.');
   await runtime.stopChat(WRITER_CHAT, 1);
   await reserveChild(READER_CHAT, 'review', 'bot/ship');
+  await runtime
+    .serve(READER_CHAT, 'reader')
+    .handlers.report?.({ status: 'done', summary: 'Read it.', next: 'Nothing.' });
   const status = await runtime.send('How is it going? Leave the writer stopped.');
   await waitFor(() => service.readRecord().lastUserMessageId === status);
   const prompts = host.delivered.map(({ prompt }) => prompt);

@@ -426,6 +426,15 @@ export async function setupWatchHarness(
       createdAt: 1,
     },
   );
+  /** A second job, since one agent has a job at a time. */
+  const saveSecondJob = async () => {
+    const [first] = service.readRecord().commitments;
+    await service.saveCommitment(undefined, {
+      ...first,
+      commitmentId: 'c_2',
+      title: 'Look into it',
+    });
+  };
   const { stdout: headSha } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: repo });
   const reserveChild = async (
     chat: string,
@@ -507,6 +516,7 @@ export async function setupWatchHarness(
     served,
     host: f,
     reserveChild,
+    saveSecondJob,
     waitFor,
     progressed,
   };

@@ -1,13 +1,12 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { BotService } from './BotService.js';
 import type { BotHomeHost } from './BotRuntime.js';
-import type { BotChildLaunch, BotIntent, BotLinedUpChild, BotRecord } from './botStore.js';
+import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
 import { readCheckoutGit } from './checkoutGit.js';
 import { pushBranch } from './childBase.js';
 import { openQuestion } from './childDeliveries.js';
 import { childSettingsView } from './childSettings.js';
 import { asked, decisionsOf } from './decisions.js';
-import { stillAhead } from './lineup.js';
 import { childState } from './views.js';
 import { reservedWorktree } from './workspaceFiles.js';
 
@@ -25,26 +24,14 @@ const NOT_IN_GIT = 'The folder is not in Git, so only the child can say what it 
 export function listChildren(service: BotService, host: ChildStatusHost, commitmentId: unknown) {
   const isListed = (child: { commitmentId: string }) =>
     commitmentId === undefined || child.commitmentId === commitmentId;
-  return service.peek((bot) => [
-    ...bot.intents.flatMap((intent) =>
+  return service.peek((bot) =>
+    bot.intents.flatMap((intent) =>
       intent.child && isListed(intent.child) ? [summary(bot, intent, intent.child, host)] : [],
     ),
-    ...bot.lineup.filter(({ input }) => isListed(input)).map((entry) => linedUpSummary(bot, entry)),
-  ]);
-}
-
-function linedUpSummary(bot: BotRecord, { chat, input, after }: BotLinedUpChild) {
-  const { title, commitmentId, kind, workspace } = input;
-  const stillWaitsFor = stillAhead(bot, after);
-  return { chat, title, commitmentId, kind, state: 'lined-up', stillWaitsFor, workspace };
+  );
 }
 
 export async function readChild(service: BotService, host: ChildStatusHost, chat: unknown) {
-  const linedUp = service.peek((bot) => {
-    const entry = bot.lineup.find((item) => item.chat === chat);
-    return entry && { ...linedUpSummary(bot, entry), start: entry.input };
-  });
-  if (linedUp) return linedUp;
   const find = (bot: BotRecord) => {
     const intent = bot.intents.find(({ child }) => child?.appSessionId === chat);
     if (!intent?.child) throw new Error('Choose an owned child from chat_list.');

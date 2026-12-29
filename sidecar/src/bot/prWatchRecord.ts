@@ -38,6 +38,8 @@ export interface PrReading {
   checksDone: number;
   /** Everything there is to tell about the PR now, by key. */
   news: readonly string[];
+  /** Checks still run, or something is left for the writer. */
+  moves: boolean;
   notice?: PrNotice;
 }
 
@@ -119,12 +121,8 @@ export function noticePr(draft: BotRecord, watch: BotPrWatch, notice: PrNotice):
   return true;
 }
 
-/** Tells Home that a child has a PR, which is watched from now on. */
-export function tellPrOpened(draft: BotRecord, { chat, commitmentId, pr, watchId }: BotPrWatch) {
-  const at = Date.now();
-  const text = `${chat} works on ${pr}. DROIDEX watches it (${watchId}).`;
-  const key = prKey(pr, 'opened');
-  queueForHome(draft, { id: randomUUID(), source: 'pr', commitmentId, key, text, at }, at);
+export function prStatusKey(pr: string): string {
+  return prKey(pr, STATUS);
 }
 
 export function prKey(pr: string, subject: string): string {
@@ -151,12 +149,13 @@ function tell(
 export function recordPrReading(
   draft: BotRecord,
   watch: BotPrWatch,
-  { head, checks, checksDone, news, notice }: PrReading,
+  { head, checks, checksDone, news, moves, notice }: PrReading,
 ): boolean {
   watch.told = watch.lastHead === head ? watch.told.filter((kind) => kind !== 'unreadable') : [];
   watch.lastHead = head;
   watch.lastCheckStatus = checks;
   watch.lastChecksDone = checksDone;
+  watch.moves = moves;
   watch.handled = watch.handled.filter((key) => news.includes(key));
   // Nothing is left for the writer, so nothing waits for its account to have room.
   if (news.every((key) => watch.handled.includes(key))) {
@@ -165,11 +164,15 @@ export function recordPrReading(
   }
   if (checks === 'passed') watch.attempted = {};
   // What Home has not heard yet goes when it is no longer so.
-  if (withdraw(draft, watch, STATUS, notice?.text))
-    watch.told = watch.told.filter((kind) => kind !== 'green' && kind !== 'ready');
+  if (withdraw(draft, watch, STATUS, notice?.text)) forgetReady(watch);
   // Ready says that checks passed too, so Home hears one of them.
   const isTold = notice?.kind === 'green' && watch.told.includes('ready');
   return notice !== undefined && !isTold && noticePr(draft, watch, notice);
+}
+
+/** Has Home hear again that it is green or ready, once that is so. */
+export function forgetReady(watch: BotPrWatch): void {
+  watch.told = watch.told.filter((kind) => kind !== 'green' && kind !== 'ready');
 }
 
 /** Takes back what Home has not heard on `subject`, unless it still says `text`. */

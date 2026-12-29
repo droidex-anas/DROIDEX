@@ -13,7 +13,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { readChanges } from './childBase.js';
-import { askQuestionId, lastDelivery } from './childDeliveries.js';
+import { askQuestionId, doneKey, lastDelivery } from './childDeliveries.js';
 import { recordOutput } from './commitments.js';
 import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
@@ -39,6 +39,7 @@ interface ReportInput {
   status: 'working' | 'done' | 'blocked' | 'needs-input';
   summary: string;
   next: string;
+  wake?: boolean;
   head?: string;
   artifacts?: string[];
 }
@@ -100,7 +101,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       return readChanges(child, input.path as string | undefined);
     }),
     report: checked(async (input, requireCurrent) => {
-      const { status, summary, next, head, artifacts } = input as unknown as ReportInput;
+      const { status, summary, next, wake, head, artifacts } = input as unknown as ReportInput;
       // Read first: a message that cuts this turn short meanwhile is not what it answers.
       const answering = lastDelivery(service, child.appSessionId);
       // Bot then hears of the pull request along with the work.
@@ -123,12 +124,15 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         head,
         artifacts,
         answering?.actionId,
+        ...(status === 'working' && wake ? [wake] : []),
       ]);
       const files =
         artifacts?.length && reservedWorktree(child) === 'available'
           ? artifacts.flatMap((artifact) => worktreeFile(child, artifact))
           : [];
-      const reportId = await queue(context, text, key, requireCurrent, {
+      // Progress shows on the job. Home hears it when it asked, or when it changes the plan.
+      const heard = status === 'working' && !wake ? undefined : text;
+      const reportId = await queue(context, heard, key, requireCurrent, {
         record: (draft, at) => {
           const event = { commitmentId, at, chat, kind: 'report' as const, text: summary };
           showEvent(draft, event, `An agent reported ${REPORT_PREVIEW[status]}.`);
@@ -139,6 +143,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         ...(status === 'working'
           ? { key: `progress:${child.appSessionId}` }
           : answering && {
+              ...(status === 'done' && { key: doneKey(chat) }),
               destination: {
                 answers: answering.actionId,
                 ...(status === 'done' && { done: true }),
@@ -178,7 +183,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
 
 async function queue(
   { child, service, wake }: ChildToolContext,
-  text: string,
+  text: string | undefined,
   effectKey: ReturnType<typeof scopeEffect>,
   requireCurrent: () => void,
   {
@@ -192,16 +197,13 @@ async function queue(
   } = {},
 ): Promise<string> {
   const id = await service.queueInboxItem(
-    {
-      source: 'child',
-      commitmentId: child.commitmentId,
-      text,
-      ...(key && { key }),
-    },
+    text === undefined
+      ? undefined
+      : { source: 'child', commitmentId: child.commitmentId, text, ...(key && { key }) },
     Date.now() + COALESCE_MS,
     { key: effectKey, requireCurrent, destination, record },
   );
-  wake();
+  if (text !== undefined) wake();
   return id;
 }
 

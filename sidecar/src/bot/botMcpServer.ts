@@ -124,7 +124,7 @@ const HOME_TOOLS = [
               evidence: z
                 .enum(BOT_EVIDENCE_KINDS)
                 .describe(
-                  'ci, pr and review are read from a pull request. For work without one use artifact: an output a child saves, also for a review, or what you see when you check the result yourself. answer keeps the work open until the user replies, so use it only for what they said they want to decide or approve, never for what you can check.',
+                  'ci, pr and review are read from a pull request. For work without one use artifact: an output a child saves, also for a review, or, when no child works on it, what you see when you check the result yourself. answer keeps the work open until the user replies, so use it only for what they said they want to decide or approve, never for what you can check.',
                 ),
               target: z
                 .object({
@@ -147,7 +147,7 @@ const HOME_TOOLS = [
   }),
   declare(
     'item_finish',
-    'Call with claims: [] first. When every criterion is proven it answers ready with the claims to send back: call it again with them and the job is finished. Otherwise it says what blocks, what is missing, and the evidence to choose from. It refuses while a child of the job still works or is lined up. What a child reports is no evidence, and what you checked yourself is.',
+    'Call with claims: [] first. When every criterion is proven it answers ready with the claims to send back: call it again with them and the job is finished. Otherwise it says what blocks, what is missing, and the evidence to choose from. It refuses while a child of the job still works. What a child reports is no evidence, and an output it saved is.',
     {
       id: commitmentId,
       revision,
@@ -160,7 +160,7 @@ const HOME_TOOLS = [
               seen: text(1_000)
                 .optional()
                 .describe(
-                  'Instead of an evidenceId, for an artifact criterion: how you checked the result yourself and what you saw. The user reads it. Never what a child told you.',
+                  'Instead of an evidenceId, for an artifact criterion of a commitment no child worked on: what you saw yourself, in a sentence or two. The user reads it.',
                 ),
             })
             .strict(),
@@ -175,14 +175,12 @@ const HOME_TOOLS = [
   ),
   declare(
     'chat_start',
-    'Start a child chat for a commitment, or line it up with after. A commitment can have several at work.',
+    'Start the child that owns a commitment from start to end, or another one once that is done or stopped.',
     {
       commitmentId,
       title: text(200)
         .optional()
-        .describe(
-          'What this child does, in the few words the user sees it by. Give each its own when a commitment has several.',
-        ),
+        .describe('What this child does, in the few words the user sees it by.'),
       brief: text(BOT_MESSAGE_LIMIT).describe(
         'What to do, and what you know that helps. In a Git repository DROIDEX makes the child its worktree and branch, so never tell it to make one, and name none for its work. An integration branch that its pull request goes into, or that it has to create first, belongs here.',
       ),
@@ -222,22 +220,9 @@ const HOME_TOOLS = [
         .describe(
           'How far an implement child goes by itself. Leave it out: high runs everything but a merge or push into the default branch, which waits for the user at every level, so have that come last. medium asks you before it edits outside its folder, low before every command and off before every step. Each of those costs you a turn, so pass one only when the user wants it held that closely. At every level it asks you before it deletes what may not be its own.',
         ),
-      after: z
-        .array(chat)
-        .min(1)
-        .max(20)
-        .optional()
-        .describe(
-          'Children of this commitment whose work it needs. It starts by itself once they are done, with what they reported in its brief, and stands still while one of them is stuck. Parts that only land in an order are made at the same time, and a last child lands them in that order.',
-        ),
-      needs: text(500)
-        .optional()
-        .describe(
-          'With after: what this child takes from those and cannot start without, such as the prices in their file, their findings, their branches to merge, or the same folder outside Git. Its turn to land is no such thing.',
-        ),
     },
   ),
-  declare('chat_list', 'List the chats you started or lined up, with their state.', {
+  declare('chat_list', 'List the chats you started, with their state.', {
     commitmentId: commitmentId.optional(),
   }),
   declare(
@@ -522,6 +507,12 @@ const REPORT = declare(
     head: text(64).optional().describe('The commit your work is at.'),
     artifacts: z.array(text(200)).max(20).optional(),
     next: text(1_000),
+    wake: z
+      .boolean()
+      .optional()
+      .describe(
+        'For working only: it reaches Bot now, as when Bot asked how it goes or the plan has to change. Otherwise it only shows on the job.',
+      ),
   },
 );
 const ASK = declare('ask', 'Ask Bot a question about your assignment.', {
