@@ -588,6 +588,12 @@ test('OpenCode fallback keeps all text parts, and >16 MiB prompts import cleanly
       assert.equal(codexImported.title, 'Giant Codex prompt');
       assert.match(codexImported.lines[1] ?? '', /Giant Codex prompt/);
       assert.match(codexImported.lines[1] ?? '', /[truncated]/);
+      const codexSynced = await buildImportedProviderTranscript(
+        { provider: 'codex', nativeSessionId: codexBigId },
+        sources,
+        { type: 'native_position', bytes: 0, hash: '', turnEndedAt: Date.parse('2026-04-01') },
+      );
+      assert.match(codexSynced.lines[1] ?? '', /Giant Codex prompt/);
     } finally {
       db.close();
     }

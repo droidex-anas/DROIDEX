@@ -22,14 +22,19 @@ export function sharedServersOff(kind: ProviderKind, cwd: string | undefined): S
 }
 
 /**
- * A settings file for one Droid session that turns off the servers and skills
- * switched off for Droid, or undefined when none are. Droid reads it above the
- * user's own settings, whose disabled skills stay disabled, and writes to
- * neither. The file is named by its content, so a running session's never
- * changes under it.
+ * A settings file for one Droid session that turns off the skills switched off for Droid
+ * and the user's servers that are not in `given`, which Droid would load by itself, or
+ * undefined when there are none. Droid reads it above the user's own settings, whose
+ * disabled skills stay disabled, and writes to neither. The file is named by its content,
+ * so a running session's never changes under it.
  */
-export function droidOffSettings(cwd?: string): string | undefined {
-  const names = [...sharedServersOff('droid', cwd)];
+export function droidOffSettings(
+  cwd: string | undefined,
+  given: readonly { name: string }[],
+): string | undefined {
+  const names = readFactoryMcpServers(cwd)
+    .servers.map(({ config }) => config.name)
+    .filter((name) => !given.some((server) => server.name === name));
   const disabledSkills = skillSwitches.offFor('droid', cwd).sort();
   if (names.length === 0 && disabledSkills.length === 0) return undefined;
   // Droid takes only a complete entry, so each names a command that never runs.

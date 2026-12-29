@@ -184,6 +184,21 @@ function editedFile(
   return { file_path: diff.path, old_string: diff.oldText ?? '', new_string: diff.newText };
 }
 
+/** A message about a call, in the words the feed draws it from. */
+export function drawnCall<Update extends ToolCallUpdate>(
+  update: Update,
+  call: HarnessCall,
+): Update {
+  const name = harnessToolName(call);
+  return {
+    ...update,
+    ...(name ? { name } : {}),
+    ...(call.kind ? { kind: call.kind } : {}),
+    ...(call.title ? { title: call.title } : {}),
+    rawInput: call.change ?? callInput(call) ?? call.input,
+  };
+}
+
 function deletesFiles(kind: ToolCallUpdate['kind'], input: unknown): boolean {
   if (kind === 'delete' || kind === 'move') return true;
   return (

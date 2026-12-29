@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -9,18 +12,35 @@ import type { ProviderKind } from '@droidex/protocol';
 
 import { mcpSwitches } from '../mcpSwitches.js';
 import { blockedDuringAutoFix } from '../projects/gateApproval.js';
+import { loadFactoryMcpServers } from '../FactoryMcpConfig.js';
+import { TaggableServers, type TagChat } from '../taggableServers.js';
 import { startFakeConnectorService } from '../testing/fakeConnectorService.js';
 import { createInteractionsHarness } from '../testing/sessionInteractionsSupport.js';
 import { toolGuide } from '../toolGuide.js';
 import { connectorInteractions } from './chatConnectors.js';
-import { usableConnectors, withConnectors } from './connectorGateway.js';
+import { withConnectors } from './connectorGateway.js';
 import { CONNECTOR_CONFIRMATION } from './connectorPolicy.js';
 import { Connectors } from './Connectors.js';
 import { secureFetch } from './connectorSignIn.js';
 import type { StoredConnector } from './connectorsFile.js';
+import { SharedServers } from './sharedServers.js';
 
 const SERVER = 'droidex-my-pages';
 type FakeService = Awaited<ReturnType<typeof startFakeConnectorService>>;
+
+/** What the composer lists of the connectors, for a new chat or one with these servers. */
+async function tags(service: Connectors, chat: TagChat, names?: string[]): Promise<string[]> {
+  const open = names && { names, failed: [], isReopening: false, isResumed: false };
+  const chats = { serversOf: () => open, restart: () => assert.fail() };
+  const taggable = new TaggableServers(chats, service, new SharedServers(service));
+  const { servers } = await taggable.list(
+    { ...chat, ...(names ? { appSessionId: 'chat' } : {}) },
+    0,
+  );
+  return servers.flatMap(({ owner, name, status }) =>
+    owner === 'connector' ? `${name} ${status}` : [],
+  );
+}
 
 /** A signed-in connector to a fake service, and a chat at full autonomy to give it to. */
 async function connected(t: TestContext, prepare?: (service: FakeService) => void) {
@@ -175,7 +195,7 @@ test('a service that is down or signed out never stops a chat, which says what i
   const signedOut = await open();
   assert.deepEqual(signedOut.configs, []);
   assert.deepEqual(signedOut.connectors?.missing, ['Pages']);
-  assert.deepEqual(await usableConnectors('claude', undefined, connectors), []);
+  assert.deepEqual(await tags(connectors, { harness: 'claude' }), [`${SERVER} disconnected`]);
 
   await connectors.signIn(SERVER, (url) => void fetch(url).then((response) => response.text()));
   await service.close();
@@ -222,12 +242,75 @@ test('switching a connector off takes it out of new chats, their guide and the c
   assert.deepEqual(service.seen.calls, []);
   assert.equal((await open('droid')).configs.length, 1);
   // The composer offers what the chat has: this one had it, and one opened before it does not.
-  assert.deepEqual(await usableConnectors('claude', [SERVER], connectors), []);
-  assert.deepEqual(await usableConnectors('droid', [], connectors), []);
-  assert.deepEqual(
-    (await usableConnectors('droid', undefined, connectors)).map(({ name }) => name),
-    [SERVER],
+  assert.deepEqual(await tags(connectors, { harness: 'claude' }, [SERVER]), []);
+  assert.deepEqual(await tags(connectors, { harness: 'droid' }, []), [`${SERVER} disconnected`]);
+  assert.deepEqual(await tags(connectors, { harness: 'droid' }), [`${SERVER} connected`]);
+});
+
+test('a server of Droid’s settings that wants a sign-in reaches every harness once DROIDEX has one', async (t) => {
+  const service = await startFakeConnectorService();
+  t.after(() => service.close());
+  const cwd = mkdtempSync(join(tmpdir(), 'droidex-shared-'));
+  t.after(() => {
+    rmSync(cwd, { recursive: true });
+  });
+  mkdirSync(join(cwd, '.factory'));
+  const mcpServers = { wiki: { type: 'http', url: service.url } };
+  writeFileSync(join(cwd, '.factory', 'mcp.json'), JSON.stringify({ mcpServers }));
+
+  let stored: readonly StoredConnector[] = [];
+  const connectors = new Connectors({
+    read: () => Promise.resolve([...stored]),
+    write: (next) => {
+      stored = next;
+      return Promise.resolve();
+    },
+  });
+  const shared = new SharedServers(connectors);
+  const given = async (kind: ProviderKind) => {
+    const wiki = loadFactoryMcpServers(cwd).filter(({ name }) => name === 'wiki');
+    const { servers: configs } = await shared.given(kind, cwd, wiki);
+    const chat = () => createInteractionsHarness({}).interactions.interactionsFor({ id: 'chat' });
+    const mcp = await withConnectors(
+      { servers: [], configs, ...(kind === 'codex' ? { inAppServers: [] } : {}) },
+      kind,
+      { id: 'chat' },
+      chat,
+      connectors,
+    );
+    t.after(() => Promise.all(mcp.servers.map((server) => server.close())));
+    return [...mcp.configs, ...(mcp.inAppServers ?? [])].map(({ name }) => name);
+  };
+  // Droid keeps a sign-in of its own, which DROIDEX cannot see.
+  assert.deepEqual(await given('droid'), ['wiki']);
+  assert.deepEqual(await given('copilot'), []);
+  assert.deepEqual(await given('codex'), []);
+
+  const restarted: string[] = [];
+  const open = { names: [], failed: [], isReopening: false, isResumed: false };
+  const taggable = new TaggableServers(
+    {
+      serversOf: () => ({ ...open, isReopening: restarted.length > 0 }),
+      restart: (id) => restarted.push(id),
+    },
+    connectors,
+    shared,
   );
+  const chat = { harness: 'copilot', cwd, appSessionId: 'chat' } as const;
+  const wiki = (await taggable.list(chat)).servers.find(({ name }) => name === 'wiki');
+  assert.equal(wiki?.requiresAuth, true);
+  const ready = await taggable.prepare(
+    { name: 'wiki', owner: 'shared' },
+    chat,
+    (url) => void fetch(url).then((response) => response.text()),
+    () => Promise.resolve(),
+  );
+  const own = 'droidex-my-wiki';
+  assert.deepEqual([ready?.name, ready?.status], [own, 'connected']);
+  assert.deepEqual(restarted, ['chat']);
+  for (const kind of ['droid', 'copilot', 'codex'] as const)
+    assert.deepEqual(await given(kind), [own]);
+  await connectors.remove(own);
 });
 
 test('a chat asks once a tool stops being read-only, and a cancelled call is never sent late', async (t) => {

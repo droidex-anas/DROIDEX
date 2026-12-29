@@ -268,9 +268,13 @@ export interface LiveSession {
   // turn ends so a lease never outlives the turn that pinned it.
   canvasTurn?: CanvasTurnLeases;
   restartBeforeNextTurn?: boolean;
+  /** The runtime predates turns taken outside DROIDEX, so a scheduled prompt restarts it too. */
+  missesOutsideTurns?: boolean;
   /** Which change to its harness's MCP switches it opened with. */
   readonly mcpChange?: number;
   readonly connectors?: ChatConnectors;
+  /** Codex keeps the tools a chat began with, whatever it is given when it is opened again. */
+  isResumed?: boolean;
   providerClosePromise?: Promise<void>;
   createAdmission?: SessionCreateAdmission;
   mcpServers: LocalMcpResource[];
@@ -353,6 +357,8 @@ export interface SessionLifecycleDependencies {
   recordLineage: (appSessionId: string, lineage: SessionLineage) => void;
   applyPendingSessionSettings: (appSessionId: string) => Promise<boolean>;
   waitForSettingsMutations?: (appSessionId: string) => Promise<void>;
+  /** Brings in the turns a chat's session took outside DROIDEX. Never rejects; undefined when there is nothing to wait for. */
+  syncOutsideTurns?: (appSessionId: string) => Promise<void> | undefined;
   runPrimaryTurn: (liveSession: LiveSession, request: PrimaryTurnRequest) => Promise<void>;
   canvasTurns: Pick<CanvasTurns, 'beginTurn' | 'endSession' | 'activeScope'>;
   projectExports: Pick<ProjectExports, 'endSession' | 'endAll'>;
@@ -1403,6 +1409,7 @@ export class SessionLifecycle {
         openInput,
         workerPorts,
       );
+      liveSession.isResumed = true;
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
@@ -1507,6 +1514,7 @@ export class SessionLifecycle {
           canResume: () => !automatic || this.canStartAutomaticRuntime(),
           makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
           resume: (id) => this.resume(id, automatic),
+          release: (id) => this.close(id, 'preserve-pending'),
           prepare,
           stopCount: (id) => this.stopCount(id),
           start: (id, text, delivery, idForDelivery) =>
@@ -2753,6 +2761,13 @@ export class SessionLifecycle {
 
   private async prepareRuntime(appSessionId: string): Promise<LiveSession | undefined> {
     if (this.refuseTurn(appSessionId)) return undefined;
+    const stops = this.stopCount(appSessionId);
+    const syncing = this.dependencies.syncOutsideTurns?.(appSessionId);
+    if (syncing) {
+      await syncing;
+      // The user closed the chat meanwhile, so it must not be opened again.
+      if (this.stopCount(appSessionId) !== stops) return undefined;
+    }
     const liveSession = await this.resolveLiveSessionForTurn(appSessionId);
     if (!liveSession) return undefined;
     const admission = liveSession.createAdmission;
@@ -3275,7 +3290,7 @@ export class SessionLifecycle {
       const lost = waiting.length > 0 ? `, so ${unsent(waiting.length)} not sent` : '';
       d.emitError({
         appSessionId,
-        message: `The chat could not restart with its new settings${reason}${lost}.`,
+        message: `The chat could not restart${reason}${lost}.`,
       });
       return;
     }

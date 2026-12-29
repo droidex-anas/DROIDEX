@@ -18,7 +18,13 @@ import type {
   UsageMetersListener,
   UsageReading,
 } from '../session.js';
-import { AppServerClient, effectiveConfig, outsideServersOff, skillsOff } from './appServer.js';
+import {
+  AppServerClient,
+  effectiveConfig,
+  givenServers,
+  outsideServersOff,
+  skillsOff,
+} from './appServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { botCodexHome } from './botCodexHome.js';
 import { codexHome } from './codexHarnessProcesses.js';
@@ -116,8 +122,10 @@ export class CodexProvider implements Provider {
     try {
       await initialize(client);
       const config = await effectiveConfig(client, cwd ?? tmpdir());
+      const { sharedServers } = await import('../../connectors/sharedServers.js');
       const overrides = {
         ...outsideServersOff(config, false, cwd ?? tmpdir()).config,
+        ...givenServers(config, (await sharedServers.given('codex', cwd)).servers),
         ...skillsOff(cwd),
       };
       const response = await client.request<{ thread: { id: string } }>('thread/fork', {
@@ -306,6 +314,7 @@ function codexSessionInput(
     },
     interactions: input.interactions,
     inAppMcpServers: input.inAppMcpServers,
+    mcpServers: input.mcpServers,
   };
 }
 

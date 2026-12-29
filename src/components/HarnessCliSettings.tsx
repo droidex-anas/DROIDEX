@@ -1,4 +1,8 @@
-import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
+import {
+  PROVIDER_LABELS,
+  PROVIDER_MARKS,
+  readyProviderSignIn,
+} from '../features/providers/providerIdentity';
 import { useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
 import { updateHarnessCli } from '../lib/commands';
@@ -108,7 +112,7 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
     >
       <div className="flex shrink-0 items-center gap-2">
         <span className="text-body tabular-nums text-muted">{cli.version ?? 'Installed'}</span>
-        {status?.readiness === 'ready' && <SignInStatus provider={cli.provider} status={status} />}
+        {status?.readiness === 'ready' && <SignInStatus status={status} />}
         {cli.source !== 'chatgpt' && (
           <Button
             size="sm"
@@ -125,22 +129,14 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
   );
 }
 
-// A harness that can use a gateway is ready without a CLI login. Where ready
-// means signed in, no account label is needed.
-function SignInStatus({
-  provider,
-  status,
-}: {
-  provider: HarnessCliProvider;
-  status: ProviderStatus;
-}) {
-  const { signIn, name } = HARNESSES[provider];
-  if (status.accountLabel || (signIn.readyAccount && status.readiness === 'ready')) {
-    return <StatusText title={status.accountLabel ?? `${name} CLI login`}>Signed in</StatusText>;
+function SignInStatus({ status }: { status: ProviderStatus }) {
+  const signIn = readyProviderSignIn(status);
+  if (signIn.state === 'ready') {
+    if (!signIn.account) return <StatusText>Ready</StatusText>;
+    return <StatusText title={signIn.account}>Signed in</StatusText>;
   }
+  const { command } = HARNESSES[status.provider].signIn;
   return (
-    <StatusText title={`Run \`${signIn.command}\` in a terminal to sign in.`}>
-      Not signed in
-    </StatusText>
+    <StatusText title={`Run \`${command}\` in a terminal to sign in.`}>Not signed in</StatusText>
   );
 }

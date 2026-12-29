@@ -22,6 +22,7 @@ import type {
   DroidProfile,
   ProviderKind,
 } from '@droidex/protocol';
+import type { StoredMessageLine } from '../sessionTranscriptParser.js';
 import type { TurnAttachment } from './turnAttachments.js';
 
 import type { ProjectRole } from '../projects/projectMcpPolicy.js';
@@ -354,6 +355,20 @@ export interface ProviderAnswer {
   tokens: number;
 }
 
+/** A chat a harness keeps itself, whether or not DROIDEX started it. */
+export interface SavedChat {
+  id: string;
+  cwd: string;
+  /** Empty for one the harness never named. */
+  title: string;
+  updatedAt: number;
+}
+
+export interface SavedChatReplay {
+  modelId?: string;
+  lines: StoredMessageLine[];
+}
+
 export interface Provider {
   readonly kind: ProviderKind;
   validateModelSettings?(settings: ProviderModelSettings): void | Promise<void>;
@@ -369,6 +384,10 @@ export interface Provider {
   readAgentTranscript?(
     source: ProviderAgentTranscriptSource,
   ): Promise<TranscriptEvent[] | undefined>;
+  // The chats the harness's own server lists, and what was said in one. Both start
+  // a short-lived process, which `signal` ends. Absent when DROIDEX reads its files.
+  savedChats?(signal: AbortSignal): Promise<SavedChat[]>;
+  replaySavedChat?(chat: SavedChat, signal: AbortSignal): Promise<SavedChatReplay>;
   // Reads the account's usage with no session to go through. A harness that starts a
   // short-lived process for it ends that on `signal`.
   readUsage(signal: AbortSignal): Promise<UsageReading>;

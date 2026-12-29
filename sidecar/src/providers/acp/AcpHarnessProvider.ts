@@ -20,11 +20,14 @@ import type {
   ProviderOpenInput,
   ProviderQuestion,
   ProviderResumeInput,
+  SavedChat,
+  SavedChatReplay,
   UsageReading,
 } from '../session.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
 import {
   acceptHarness,
+  ASKS_NOTHING,
   createHarnessClient,
   harnessError,
   HarnessSignInError,
@@ -39,6 +42,7 @@ import {
 import { AcpHarnessSession } from './acpHarnessSession.js';
 import { configModelCatalog, effortMetadata } from './acpModels.js';
 import { askAcpHarness, type HarnessQuestions } from './acpQuestion.js';
+import { listSavedChats, replaySavedChat } from './acpSavedChats.js';
 import { READ_ONLY_ENV } from './readOnlyCommand.js';
 import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from './acpProvider.js';
 
@@ -78,22 +82,23 @@ export class AcpHarnessProvider implements ProbedProvider {
       label: this.definition.name,
       source,
       createClient: (cwd) => ({
-        client: createHarnessClient(
-          harness,
-          { cwd },
-          {
-            update: () => undefined,
-            permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
-            leavePlan: () => Promise.resolve({ outcome: 'cancelled' }),
-            elicitation: () => Promise.resolve({ action: 'cancel' }),
-          },
-        ),
+        client: createHarnessClient(harness, { cwd }, ASKS_NOTHING),
       }),
       authenticate: (client, initialized, signal) =>
         acceptHarness(harness, client, initialized, signal),
       ...(sessionMeta ? { fallbackMeta: { ...sessionMeta } } : {}),
       mapError: (error) => harnessError(this.definition, error),
     });
+  }
+
+  /** None when the CLI is not installed, as with a harness whose files are not there. */
+  async savedChats(signal: AbortSignal): Promise<SavedChat[]> {
+    if (!resolveHarnessCli(this.definition.cli)) return [];
+    return listSavedChats(await this.controlledHarness({}, undefined), signal);
+  }
+
+  async replaySavedChat(chat: SavedChat, signal: AbortSignal): Promise<SavedChatReplay> {
+    return replaySavedChat(await this.controlledHarness({}, undefined), chat, signal);
   }
 
   async ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {

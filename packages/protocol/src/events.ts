@@ -33,7 +33,7 @@ import type {
   SessionHistoryEntry,
   SessionSearchResult,
 } from './environment.js';
-import type { HarnessCliProvider } from './harnessLists.js';
+import type { HarnessCliProvider, NativeImportProvider } from './harnessLists.js';
 import type { ProviderMention } from './catalog.js';
 import type {
   AgentProcess,
@@ -330,6 +330,10 @@ export type ServerEvent =
       requestId: string;
       sessions: NativeSessionCandidate[];
       exactLookup?: NativeSessionExactLookup;
+      /** Harnesses yet to answer. The whole list follows under the same request. */
+      stillReading?: NativeImportProvider[];
+      /** Harnesses that failed to list theirs. */
+      unread?: NativeImportProvider[];
     }
   | {
       type: 'sessions.nativeImported';

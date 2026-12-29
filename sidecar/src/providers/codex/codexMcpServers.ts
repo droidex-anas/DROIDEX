@@ -11,7 +11,7 @@ export const CODEX_APPS_SERVER = 'codex_apps';
 export const codexMcp: HarnessMcp = {
   list: (cwd) => (resolveCodexPath() ? codexServers(cwd) : undefined),
   sentAtStart: sentAsLine,
-  takesShared: false,
+  sharedTransports: ['stdio', 'http'],
   note: 'From local settings. Tools supplied at runtime may be missing.',
   ownNewChatsOnly: true,
 };

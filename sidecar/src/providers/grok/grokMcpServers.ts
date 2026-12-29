@@ -1,7 +1,7 @@
 import { objectValue } from '../../values.js';
 import { harnessMcpList } from '../acp/harnessMcpList.js';
 import { configuredServer } from '../mcpConfig.js';
-import type { HarnessMcp, ListedMcpServer } from '../mcpListing.js';
+import { EVERY_TRANSPORT, type HarnessMcp, type ListedMcpServer } from '../mcpListing.js';
 
 export const grokMcp: HarnessMcp = {
   list: async (cwd, signal) => {
@@ -9,9 +9,8 @@ export const grokMcp: HarnessMcp = {
     return found && grokServers(found.list, cwd);
   },
   sentAtStart: ({ definitions = '' }, about) => definitions + about,
-  // It would open a browser sign-in for each one that needs it, in every new chat.
-  takesShared: false,
-  note: "Grok Build lists its own servers without connecting to them. Droid's are left out, because it opens a browser sign-in for the ones that need one.",
+  sharedTransports: EVERY_TRANSPORT,
+  note: 'Grok Build lists its own servers without connecting to them.',
 };
 
 export function grokServers(list: unknown, cwd: string | undefined): ListedMcpServer[] {

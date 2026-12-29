@@ -41,6 +41,10 @@ export interface FakeHarness {
   repeatsRefused?: boolean;
   /** What a 'say' turn sends of its calls, word for word. One with `asks` is a permission. */
   says?: (alias: string) => ({ asks?: true } & Record<string, unknown>)[];
+  /** The chats it kept, one page after another. */
+  saved?: Record<string, unknown>[][];
+  /** What loading a chat sends before it answers. */
+  replay?: { update: Record<string, unknown>; _meta?: Record<string, unknown> }[];
 }
 
 // The prompt's first word picks what a turn does; every message it gets is logged.
@@ -107,10 +111,12 @@ async function turn(id,{sessionId,prompt}){
 }
 const opened=()=>({configOptions:configOptions(),modes});
 const answers={
- initialize:()=>({protocolVersion:1,agentInfo:{name:'Fake',version:profile.version},authMethods:profile.authMethods??[],_meta:profile.defaultAuthMethodId?{defaultAuthMethodId:profile.defaultAuthMethodId}:undefined,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{},sessionCapabilities:{close:{},...(profile.resume?{resume:{}}:{})}}}),
+ initialize:()=>({protocolVersion:1,agentInfo:{name:'Fake',version:profile.version},authMethods:profile.authMethods??[],_meta:profile.defaultAuthMethodId?{defaultAuthMethodId:profile.defaultAuthMethodId}:undefined,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{},sessionCapabilities:{close:{},...(profile.saved?{list:{}}:{}),...(profile.resume?{resume:{}}:{})}}}),
  authenticate:()=>profile.signedOut?undefined:{},
  'session/new':(params)=>{mcpServers=params.mcpServers;return profile.signedOut?undefined:{sessionId:'fake-'+process.pid,...opened()}},
- 'session/load':opened,'session/resume':opened,'session/close':()=>({}),
+ 'session/list':({cursor})=>({sessions:profile.saved[+(cursor??0)],nextCursor:profile.saved[+(cursor??0)+1]?String(+(cursor??0)+1):undefined}),
+ 'session/load':({sessionId})=>{for(const said of profile.replay??[])send({method:'session/update',params:{sessionId,...said}});return opened()},
+ 'session/resume':opened,'session/close':()=>({}),
  'session/set_mode':({modeId})=>{modes={...modes,currentModeId:modeId};return {}},
  'session/set_config_option':({configId,value})=>{
   const option=options.find((candidate)=>candidate.id===configId);

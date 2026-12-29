@@ -19,6 +19,7 @@ export interface TimelineTranscript {
   openEvents(): readonly TranscriptEvent[];
   // The stored file once every line queued before the call is written.
   read(): Promise<string>;
+  appendOutsideTurns?(isIdle: () => boolean): Promise<boolean>;
 }
 
 export class TimelineTranscripts {
@@ -105,6 +106,11 @@ export class TimelineTranscripts {
 
   openEvents(appSessionId: string): readonly TranscriptEvent[] {
     return this.byId.get(appSessionId)?.openEvents() ?? [];
+  }
+
+  // Undefined when no writer holds the session.
+  appendOutsideTurns(appSessionId: string, isIdle: () => boolean): Promise<boolean> | undefined {
+    return this.byId.get(appSessionId)?.appendOutsideTurns?.(isIdle);
   }
 
   // Undefined when no writer holds the session, whose file is then complete.

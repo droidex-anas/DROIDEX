@@ -515,6 +515,10 @@ export class SessionTimeline {
     return this.transcripts.read(appSessionId);
   }
 
+  appendOutsideTurns(appSessionId: string, isIdle: () => boolean): Promise<boolean> | undefined {
+    return this.transcripts.appendOutsideTurns(appSessionId, isIdle);
+  }
+
   // The renderer already showed the prompt; only persist it here.
   recordPrompt(
     appSessionId: string,

@@ -67,6 +67,12 @@ Every approval goes through DROIDEX, so never pass a flag that approves by
 itself. DROIDEX also never answers "always allow": it remembers that choice
 itself, and the CLI keeps asking.
 
+`sessionImport` lists the chats a user started in the CLI itself. The shared provider asks
+the CLI for them with `session/list` and reads one with `session/load`, never from the CLI's
+own files. Check with the real CLI that a replay holds the prompts, answers and tool calls.
+An imported chat keeps the time of each message when the CLI sends it as
+`_meta.agentTimestampMs`.
+
 For how much of a plan is left, set `usage.planLimits` and add a reader to `PLAN_LIMITS`
 in the same file as `APPROVALS` below. It asks the CLI itself, never a private endpoint
 or a keychain, and must not spend anything. A log of tokens that the CLI keeps needs a

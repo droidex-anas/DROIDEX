@@ -109,12 +109,14 @@ export function launchGuidance(...parts: (string | undefined)[]): string | undef
   return told.length ? [OPEN, ...told, CLOSE].join('\n\n') : undefined;
 }
 
+export const withoutLaunchGuidance = (text: string) => text.replace(TAGGED, '');
+
 /**
  * Puts new guidance in the text a stored chat already carries, saying nothing twice.
  * What an earlier launch said gives way, since the chat's tools and memory may have changed.
  */
 export function mergeGuidance(told: string, guidance: string): string {
   const said = new Set(paragraphs(guidance));
-  const kept = paragraphs(told.replace(TAGGED, '')).filter((part) => !said.has(part));
+  const kept = paragraphs(withoutLaunchGuidance(told)).filter((part) => !said.has(part));
   return [...kept, guidance].filter(Boolean).join('\n\n');
 }
