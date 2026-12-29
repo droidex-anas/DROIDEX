@@ -13,6 +13,7 @@ import {
   type DroidProfile,
   type FileImportProvider,
   type NativeImportProvider,
+  type SessionInteractionMode,
   type NativeSessionCandidate,
 } from '@droidex/protocol';
 export { isSafeNativeSessionId };
@@ -230,6 +231,7 @@ export interface ImportedChatSettings {
   reasoningEffort?: string | undefined;
   ultracode?: boolean | undefined;
   autonomyLevel?: Autonomy | undefined;
+  interactionMode?: SessionInteractionMode | undefined;
 }
 
 export interface ImportedProviderTranscript {
@@ -1150,6 +1152,8 @@ async function importClaudeTranscript(
       }
       settings.autonomyLevel =
         autonomyOfClaudeMode(record.permissionMode) ?? settings.autonomyLevel;
+      if (record.permissionMode)
+        settings.interactionMode = record.permissionMode === 'plan' ? 'spec' : 'auto';
       const attachment = objectValue(record.attachment)?.type;
       if (attachment === 'ultra_effort_enter') settings.ultracode = true;
       if (attachment === 'ultra_effort_exit') settings.ultracode = false;

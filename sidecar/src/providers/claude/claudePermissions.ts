@@ -27,7 +27,7 @@ export function autonomyOfClaudeMode(mode: unknown): Autonomy | undefined {
   if (mode === 'bypassPermissions') return 'bypass';
   if (mode === 'auto') return 'medium';
   if (mode === 'acceptEdits') return 'low';
-  if (mode === 'default') return 'off';
+  if (mode === 'default' || mode === 'dontAsk') return 'off';
   return undefined;
 }
 
