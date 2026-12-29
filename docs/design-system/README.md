@@ -30,7 +30,7 @@ DROIDEX is one desktop app for all your coding agents. The interface is a quiet,
 
 ## Colour
 
-Two themes from the **Default** preset, dark first (the app's default and its `:root`). The values start from what `applyTheme` derives at runtime, with four text colours adjusted so every one reads on every surface.
+Two themes from the **Full black** preset, dark first (the app's default and its `:root`). The values start from what `applyTheme` derives at runtime, with four text colours adjusted so every one reads on every surface.
 
 **Naming.** Tokens have plain semantic names: `bg`, `surface`, `text-muted`, `danger`. Each one is a CSS variable of the same name (`--surface`), derived in `src/lib/themeTokens.ts`, and a Tailwind colour in `tailwind.config.js`, so classes read `bg-surface`, `text-muted` and `border-divider`. Brand colours keep the `brand-` prefix. The code's former `--droid-*` names map like this:
 
@@ -133,7 +133,7 @@ The built-in DROIDEX kit in Design canvases is this system as a kit: its tokens,
 
 ## Not covered yet
 
-- Only the **Default** preset is here. Midnight, Ember, Ocean and the branded presets in `src/lib/theme.ts` aren't, and neither is the "focused" diff style or the translucent sidebar variant.
+- Only the default preset, **Full black**, is here. Soft black, Midnight, Ember, Ocean and the branded presets in `src/lib/theme.ts` aren't, and neither is the "focused" diff style or the translucent sidebar variant.
 - The shell bundles Inter, JetBrains Mono and Silkscreen as WOFF2 files. Inter is the full variable face; Silkscreen covers latin, and JetBrains Mono covers latin. SF Pro and SF Mono are system faces.
 - The component guidelines were drawn from how the app styled its controls, redrawn without borders. The primitives that implement them live in `src/components/ui/`. Older surfaces still carry borders, raw values and per-component focus rings; the migration moves them onto the primitives one surface at a time, and the token ratchet (see [engineering.md](engineering.md#enforcement)) keeps the count falling.
 - Not brought in: `assets/brand/dmg-background.*` (installer art) and the per-component Tailwind one-offs.
