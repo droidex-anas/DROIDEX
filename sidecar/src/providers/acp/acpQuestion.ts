@@ -86,7 +86,7 @@ export async function askAcpHarness(
     const efforts = options.find(({ category }) => category === 'thought_level');
     if (selectValues(efforts).includes(effort)) await choose('thought_level', effort);
     isAsked = true;
-    const { usage } = await agent.request(
+    const { stopReason, usage } = await agent.request(
       'session/prompt',
       {
         sessionId,
@@ -99,6 +99,7 @@ export async function askAcpHarness(
       },
       waiting,
     );
+    if (stopReason !== 'end_turn') throw new Error(`${definition.name} did not answer.`);
     return { text, tokens: usage?.totalTokens ?? 0 };
   } catch (error) {
     if (error instanceof HarnessUnsupportedError) throw error;
