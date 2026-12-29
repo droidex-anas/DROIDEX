@@ -143,7 +143,8 @@ test('an outsider is whoever cannot push, never the owner or an installed app', 
     { author: 'admin', role: 'MEMBER' },
     { author: 'reader', role: 'COLLABORATOR' },
     { author: 'reader', role: 'COLLABORATOR' },
-    { author: 'unknown', role: 'MEMBER' },
+    { author: 'untold', role: 'MEMBER' },
+    { author: 'unread', role: 'MEMBER' },
     { author: 'contributor', role: 'CONTRIBUTOR' },
     { author: 'stranger', role: 'NONE' },
   ];
@@ -157,11 +158,13 @@ test('an outsider is whoever cannot push, never the owner or an installed app', 
       // GitHub tells only those who can push themselves.
       return login in permissions
         ? Promise.resolve(JSON.stringify({ permission: permissions[login] }))
-        : Promise.reject(new Error('HTTP 403'));
+        : Promise.reject(
+            new Error(login === 'untold' ? 'gh: Must have push access (HTTP 403)' : 'HTTP 502'),
+          );
     },
     url,
     said,
   );
-  assert.deepEqual(outsiders, ['reader', 'contributor', 'stranger']);
-  assert.deepEqual(asked, ['writer', 'admin', 'reader', 'unknown']);
+  assert.deepEqual(outsiders, ['reader', 'unread', 'contributor', 'stranger']);
+  assert.deepEqual(asked, ['writer', 'admin', 'reader', 'untold', 'unread']);
 });
