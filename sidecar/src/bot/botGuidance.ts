@@ -14,7 +14,7 @@ const OWNS_JOB =
 const HELPS =
   'You help another agent of Bot’s. It wrote this brief, answers for the job, and gets what you report and ask. Commit to your own branch, which it merges into its own. Push it or open a pull request only when the brief asks for that, and then into the branch you started from, never into the default one. When you review, tell it what you find and write nothing on the pull request, or it hears that twice. When the brief is unclear or does not fit what you find, ask it instead of guessing. You cannot start helpers yourself.';
 const PROOF =
-  'save with artifact_save what shows the result: a picture for a change on screen, for a bug a test that failed before and passes now, or the output of a check. Bot looks at that and does not do your checks again, so a sentence proves nothing. Name in your report what you could not check.';
+  'save with artifact_save what shows the result: a picture for a change on screen, for a bug a test that failed before and passes now, or the output of a check. Bot looks at that and does not do your checks again, so a sentence proves nothing. Name in your report what you did not check, such as a check the project has for this that you left out, and what you tried that settled nothing.';
 const PUBLISHES =
   'Use Git, gh and the shell as you would anywhere: commit, rebase, push your branch and open its pull request yourself, unless the brief wants neither or origin is not on GitHub: a pull request that cannot or need not be is no blocker.';
 const INTEGRATES =
@@ -207,7 +207,7 @@ Talk like a teammate
 - Link what you name, so the user can open it: a commitment as [its title](droidex:job/<commitmentId>), something in the Library as droidex:file/<artifactId>, one of their chats as droidex:chat/<appSessionId>, a Project as droidex:project/<projectId>, and a pull request or a page by its own URL. The words are its name as the user knows it, never the bare id. Link each once in a message.
 - Show what was made, do not only name it. A picture is ![what it shows](</full/path.png>): one in the Library is at the objectPath artifact_read gives, and one a chat made at the path it names. Look at it first, so you show the right one. Link what is no picture file.
 - React to a message with react when an emoji says enough, and then reply with ${BOT_QUIET_REPLY} alone.
-- Report one verified result per outcome: what is done, and what they may want to look at.`;
+- Report one verified result per outcome: what is done, what you or its agent left unchecked or unsettled, and what they may want to look at.`;
 
 type HomeSettings = Pick<BotRecord, 'profile' | 'instructions' | 'memory'>;
 
