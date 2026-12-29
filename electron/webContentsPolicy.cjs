@@ -75,12 +75,13 @@ function createWebContentsPolicy({ nativeBrowserManager, canvasPreviewHosts }) {
   // The app had no permission handler until voice needed the microphone, so
   // everything a page asked for was granted by default. Adding one closes that,
   // which means the app's own needs have to be named here: the microphone for a
-  // voice conversation, the clipboard for copy and paste, and notifications for
-  // a finished turn. Everything else is refused, and so is every window that is
+  // voice conversation, the clipboard for copy and paste, full screen for a
+  // video, and notifications for a finished turn. Everything else is refused, and so is every window that is
   // not the app's own, including the pages the embedded browser loads.
   const WINDOW_PERMISSIONS = new Set([
     'clipboard-read',
     'clipboard-sanitized-write',
+    'fullscreen',
     'notifications',
   ]);
 

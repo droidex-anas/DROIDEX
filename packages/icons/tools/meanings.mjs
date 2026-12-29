@@ -30,6 +30,8 @@ export const meanings = {
   Mic: 'Dictation',
   MicOff: 'The microphone is muted',
   VoiceWave: 'Voice mode',
+  Volume: 'Sound is on',
+  VolumeOff: 'Sound is muted',
 
   // Modes
   Supervised: 'Permission mode: ask before every action',
@@ -130,7 +132,8 @@ export const meanings = {
   PinOff: 'Unpin',
   Archive: 'Archive',
   ArchiveRestore: 'Restore from the archive',
-  Play: 'Run',
+  Play: 'Run, or play',
+  Pause: 'Pause',
   Square: 'Stop',
   Crop: 'Crop',
   Pipette: 'Pick a colour',
