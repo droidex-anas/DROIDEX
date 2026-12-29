@@ -141,6 +141,11 @@ const HOME_TOOLS = [
       title: text(200),
       goal: text(4_000),
       scope: text(4_000),
+      asked: text(200)
+        .optional()
+        .describe(
+          'For a new one, when the user sent several messages: a few words copied from the one it answers that the others do not have.',
+        ),
       criteria: z
         .array(
           z

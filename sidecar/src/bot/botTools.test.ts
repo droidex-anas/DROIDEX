@@ -64,6 +64,28 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
   assert.equal(criteria?.[1]?.addedAfterDispatch, true);
 });
 
+test('a new commitment comes from the message it answers when several came in one turn', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-tools-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const service = await BotService.open(directory, () => undefined);
+  await service.queueHomeMessage('In the shop: the grid is uneven.', 'grid');
+  await service.queueHomeMessage('In the shop: review this branch.', 'review');
+  const messageIds = ['grid', 'review'];
+  const { item_save: itemSave } = homeToolHandlers({
+    service,
+    requireCurrent: () => undefined,
+    turn: () => ({ deliveryId: 'turn', messageIds, sourceMessageId: 'review', memoryRevision: 0 }),
+  });
+  const sourceOf = async (title: string, asked?: string) => {
+    await itemSave({ ...save, title, criteria: [criterion], ...(asked && { asked }) });
+    return service.readRecord().commitments.find((item) => item.title === title)?.sourceMessageId;
+  };
+  assert.equal(await sourceOf('Even out the grid', 'the grid is uneven'), 'grid');
+  // Words that both messages have name neither, so the newest stands.
+  assert.equal(await sourceOf('Look at the shop', 'In the shop'), 'review');
+  assert.equal(await sourceOf('Review the branch'), 'review');
+});
+
 test('what the user says changes a started commitment at once, and ends the card that asked for it', async (t) => {
   const { service, reserveChild } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
