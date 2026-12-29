@@ -333,6 +333,8 @@ test('helpers go on after a restart, and an update that closes their agent close
   await h.service.idle();
   const again = await h.run();
   assert.ok(childOf(again.service, owner) && childOf(again.service, chat));
+  // The agent hears that its helper was cut short. Its receipt would undo the edit below.
+  await h.waitFor(() => h.heard(owner).length > 0 && again.service.readRecord().inbox.length === 0);
   again.runtime.stop();
   await again.service.idle();
   const path = join(h.dir, 'history', 'bot', 'bot.json');
