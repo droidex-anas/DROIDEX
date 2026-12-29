@@ -14,6 +14,7 @@ import {
 } from '../../testing/acpHarnessFixture.js';
 import { botToolSet } from '../../bot/botMcpServer.js';
 import { classifyApproval } from '../../projects/gateApproval.js';
+import { VISUALS_GUIDANCE } from '../../sessionGuidance.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
 import type { ProviderOpenInput } from '../session.js';
 import type { HarnessApprovals } from './acpHarness.js';
@@ -544,4 +545,70 @@ test('a copied chat starts from DROIDEX’s transcript when the harness cannot c
   });
   assert.match(copy.providerSessionId, /^fake-/);
   assert.deepEqual((await sent('session/new'))[0]?._meta, { yolo: false });
+});
+
+test('a saved chat is listed and replayed as it was said, without what DROIDEX or the harness added', async (t) => {
+  const said = (sessionUpdate: string, text: string, messageId?: string) => ({
+    update: { sessionUpdate, messageId, content: { type: 'text', text } },
+  });
+  const call = (toolCallId: string, more: Record<string, unknown>) => ({
+    update: { toolCallId, title: 'Print a word', kind: 'execute', ...more },
+  });
+  const { cwd, provider, sent } = await setup(t, {
+    saved: [
+      [{ sessionId: 'one', cwd: '/work', title: 'One', updatedAt: '2026-01-02T00:00:00Z' }],
+      [{ sessionId: 'two', cwd: '/work' }],
+    ],
+    replay: [
+      said('agent_message_chunk', 'Welcome back'),
+      {
+        ...said('user_message_chunk', `${VISUALS_GUIDANCE}\n\nPrint hi`),
+        _meta: { agentTimestampMs: Date.parse('2026-01-01T00:00:00Z') },
+      },
+      said('user_message_chunk', 'and nothing else'),
+      call('ran', { sessionUpdate: 'tool_call', status: 'pending', rawInput: { command: 'hi' } }),
+      call('ran', { sessionUpdate: 'tool_call_update', status: 'completed', rawOutput: 'hi' }),
+      said('agent_message_chunk', 'It says ', 'm1'),
+      said('agent_message_chunk', 'hi.', 'm1'),
+      said(
+        'user_message_chunk',
+        'Again\n<droidex-guidance>\n\nUse your tools\n\n</droidex-guidance>',
+      ),
+      call('cut', { sessionUpdate: 'tool_call', status: 'pending', rawInput: { command: 'hi' } }),
+      said('user_message_chunk', 'Stop'),
+    ],
+  });
+  const signal = AbortSignal.timeout(10_000);
+  const chats = await provider.savedChats(signal);
+  const updatedAt = Date.parse('2026-01-02T00:00:00Z');
+  assert.deepEqual(chats, [
+    { id: 'one', cwd: '/work', title: 'One', updatedAt },
+    { id: 'two', cwd: '/work', title: '', updatedAt: 0 },
+  ]);
+
+  const { lines } = await provider.replaySavedChat(
+    { id: 'one', cwd, title: '', updatedAt },
+    signal,
+  );
+  const rows = lines.flatMap(({ timestamp, message }) =>
+    (message?.content as Record<string, unknown>[]).map((block) => [
+      timestamp?.slice(0, 10),
+      message?.role,
+      block.type,
+      block.text ?? block.content ?? block.id,
+    ]),
+  );
+  assert.deepEqual(rows, [
+    ['2026-01-01', 'user', 'text', 'Print hi\nand nothing else'],
+    ['2026-01-02', 'assistant', 'tool_use', 'ran'],
+    ['2026-01-02', 'user', 'tool_result', 'hi'],
+    ['2026-01-02', 'assistant', 'text', 'It says hi.'],
+    ['2026-01-02', 'user', 'text', 'Again'],
+    ['2026-01-02', 'assistant', 'tool_use', 'cut'],
+    ['2026-01-02', 'user', 'tool_result', 'Interrupted'],
+    ['2026-01-02', 'user', 'text', 'Stop'],
+  ]);
+  // The reader refuses a finished answer that still names the message it was streamed as.
+  assert.doesNotMatch(JSON.stringify(lines), /textUpdate/);
+  assert.deepEqual(await sent('session/prompt'), []);
 });

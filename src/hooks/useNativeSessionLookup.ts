@@ -30,7 +30,12 @@ export function useNativeSessionLookup(query: string): {
     const settle = (candidates: NativeSessionCandidate[], message?: string) => {
       if (!isStale) setAnswer({ query, candidates, message });
     };
-    listNativeSessions({ ...(lookup.provider ? { provider: lookup.provider } : {}), query })
+    listNativeSessions(
+      { ...(lookup.provider ? { provider: lookup.provider } : {}), query },
+      ({ sessions }) => {
+        if (sessions.length > 0) settle(sessions);
+      },
+    )
       .then(({ sessions, exactLookup }) => {
         settle(
           sessions,

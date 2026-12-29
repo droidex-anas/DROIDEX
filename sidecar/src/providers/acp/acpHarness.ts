@@ -16,6 +16,7 @@ import { trimmedString } from '../../values.js';
 import type { CheckoutFiles } from '../inertCheckout.js';
 import type { ProviderOpenInput } from '../session.js';
 import { AcpClient } from './acpClient.js';
+import type { AcpEventsConfig } from './acpEvents.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
 import type { AcpClientHandlers } from './acpSession.js';
 
@@ -72,6 +73,13 @@ export interface AcpHarness {
   approvals?: HarnessApprovals | undefined;
 }
 
+export const harnessEventsConfig = ({ provider, definition }: AcpHarness): AcpEventsConfig => ({
+  provider,
+  label: definition.name,
+  messageId: ({ messageId }) => messageId ?? undefined,
+  supportCompaction: true,
+});
+
 export function startedWith(
   harness: AcpHarness,
   { launchArgs, env, sessionMeta, minimumVersion }: HarnessStart,
@@ -123,16 +131,26 @@ export interface HarnessLaunch {
   env?: Readonly<Record<string, string>> | undefined;
 }
 
+type HarnessClientHandlers = Pick<AcpClientHandlers, 'update' | 'permission'> & {
+  leavePlan: (request: PlanRequest) => Promise<{ outcome: string }>;
+  elicitation: (
+    request: CreateElicitationRequest,
+    signal: AbortSignal,
+  ) => Promise<CreateElicitationResponse>;
+};
+
+/** For a client that runs no turn, so whatever is asked of the user is turned down. */
+export const ASKS_NOTHING: HarnessClientHandlers = {
+  update: () => undefined,
+  permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
+  leavePlan: () => Promise.resolve({ outcome: 'cancelled' }),
+  elicitation: () => Promise.resolve({ action: 'cancel' }),
+};
+
 export function createHarnessClient(
   { definition, runtime, executable, env: ownEnv }: AcpHarness,
   { cwd, effort, env }: HarnessLaunch,
-  handlers: Pick<AcpClientHandlers, 'update' | 'permission'> & {
-    leavePlan: (request: PlanRequest) => Promise<{ outcome: string }>;
-    elicitation: (
-      request: CreateElicitationRequest,
-      signal: AbortSignal,
-    ) => Promise<CreateElicitationResponse>;
-  },
+  handlers: HarnessClientHandlers,
 ): AcpClient {
   const { launchEffort, planRequest } = runtime;
   const cleared = new Set(runtime.clearedEnv);

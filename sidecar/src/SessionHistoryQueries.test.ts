@@ -103,6 +103,7 @@ test('reserved, unclaimed external, and Bot-marked native sessions stay out of d
       indexCalls += 1;
       return Promise.resolve();
     },
+    savedChatsProvider: () => ({}),
     updateStoredSummary: () => Promise.resolve(undefined),
     nativeSessionSources: sources,
     emit: (event) => events.push(event),
@@ -132,4 +133,66 @@ test('reserved, unclaimed external, and Bot-marked native sessions stay out of d
     assert.match(imported.message, /Bot manages this chat/);
   }
   assert.equal(indexCalls, 0);
+});
+
+test('chats read from files are listed at once, and a harness that fails costs only its own', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'served-list-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const events: ServerEvent[] = [];
+  const chat = { id: 'grok-1', cwd: root, title: 'Fix the build', updatedAt: 5 };
+  let listed: () => void = () => undefined;
+  const firstList = new Promise<void>((resolve) => {
+    listed = resolve;
+  });
+  const queries = new SessionHistoryQueries({
+    searchSessions: () => Promise.resolve({ results: [], indexingIncomplete: false }),
+    resolveSummary: () => undefined,
+    isBotSession: () => false,
+    botSessionAliases: () => [],
+    whenBootReconciled: () => Promise.resolve(),
+    nativeSessionLookup: () => () => undefined,
+    indexSessionFiles: () => Promise.resolve(),
+    savedChatsProvider: (kind) => ({
+      savedChats: async () => {
+        await firstList;
+        if (kind === 'copilot') throw new Error('Signed out');
+        return [chat];
+      },
+    }),
+    updateStoredSummary: () => Promise.resolve(undefined),
+    nativeSessionSources: {
+      claudeProjectsDir: root,
+      codexSessionsDir: root,
+      opencodeDbPath: join(root, 'none.db'),
+      droidMainSessionsDir: root,
+      droidAltRoots: [],
+    },
+    emit: (event) => {
+      events.push(event);
+      listed();
+    },
+  });
+  const ask = async (provider?: 'copilot' | 'grok') => {
+    events.length = 0;
+    await queries.listNative({
+      type: 'sessions.listNative',
+      requestId: 'l',
+      query: 'build',
+      ...(provider ? { provider } : {}),
+    });
+    return events.map((event) => {
+      if (event.type === 'error') return event.message;
+      assert.ok(event.type === 'sessions.nativeList');
+      return [
+        event.sessions.map((session) => session.provider),
+        event.stillReading ?? event.unread,
+      ];
+    });
+  };
+  assert.deepEqual(await ask(), [
+    [[], ['copilot', 'grok', 'antigravity']],
+    [['grok', 'antigravity'], ['copilot']],
+  ]);
+  assert.deepEqual(await ask('grok'), [[['grok'], undefined]]);
+  assert.deepEqual(await ask('copilot'), ['Signed out']);
 });

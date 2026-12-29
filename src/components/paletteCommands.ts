@@ -81,7 +81,8 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
       {
         label: 'Import Session',
         icon: Download,
-        keywords: 'claude code codex opencode droid cli history transcript',
+        keywords:
+          'claude code codex opencode droid copilot grok antigravity cli history transcript',
         run: () => {
           dispatch({ type: 'OPEN_IMPORT_SESSION' });
         },

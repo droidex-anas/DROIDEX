@@ -870,8 +870,7 @@ export class SessionManager {
     });
     this.botChats = new BotChats(this.registry);
     this.historyQueries = new SessionHistoryQueries({
-      searchSessions: (query, isStale, minTs) =>
-        this.history.searchSessions(query, isStale, minTs, this.botChats.aliases()),
+      searchSessions: (...search) => this.history.searchSessions(...search),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       isBotSession: (id) => this.isBotSession(id),
       botSessionAliases: () => this.botChats.aliases(),
@@ -879,6 +878,7 @@ export class SessionManager {
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
       updateStoredSummary: (id, patch) => this.registry.updateStoredSummary(id, patch),
+      savedChatsProvider: (kind) => this.providers[kind],
       syncOutsideTurns: (id) => this.syncOutsideTurns(id),
       emit,
     });

@@ -549,7 +549,7 @@ export const HARNESSES = {
     seedsForks: true,
     restartsUsage: true,
     library: null,
-    sessionImport: null,
+    sessionImport: { label: 'GitHub Copilot CLI', order: 5 },
     bot: {
       routeOrder: 6,
       aliases: ['github copilot', 'copilot cli'],
@@ -645,7 +645,7 @@ export const HARNESSES = {
     seedsForks: true,
     restartsUsage: true,
     library: null,
-    sessionImport: null,
+    sessionImport: { label: 'Grok Build', order: 6 },
     bot: {
       routeOrder: 7,
       aliases: [],
@@ -731,7 +731,7 @@ export const HARNESSES = {
     seedsForks: true,
     restartsUsage: true,
     library: null,
-    sessionImport: null,
+    sessionImport: { label: 'Antigravity', order: 7 },
     bot: {
       routeOrder: 8,
       aliases: ['agy'],
