@@ -1,8 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <!-- Dark counterpart to icon.svg, based on the existing v1-bigger-dark
-       artwork. Uses the same geometry, an 824 tile centered on a
-       transparent 1024 canvas, so both choices are the same size. -->
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="#141310" />
+       artwork. Uses the same geometry and shadow, an 824 tile centered
+       on a transparent 1024 canvas, so both choices are the same size. -->
+  <filter id="tile-shadow" color-interpolation-filters="sRGB">
+    <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#141310" flood-opacity="0.35" />
+  </filter>
+  <rect x="100" y="100" width="824" height="824" rx="185" filter="url(#tile-shadow)" fill="#141310" />
 
   <!-- D, cream -->
   <g fill="#F2EFE9">

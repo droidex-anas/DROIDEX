@@ -125,7 +125,7 @@ Use the **DROIDEX icon set** (`packages/icons`). It is a set of curved outline g
 
 ## Logo
 
-The mark is a pixel **DX** monogram built on a 64px grid. It sits on an 824px tile centered on a transparent 1024px canvas, which is Apple's macOS icon grid. On the light tile (`brand-paper`) the D is `brand-ink`, and on the dark tile (`brand-ink`) the D is `brand-paper`. The X is always `brand-orange`. In text the wordmark is set in `wordmark` style (Silkscreen, tracking −0.04em) as DROIDE + X, so the X can take `brand-orange`. Use the files in `assets/brand` (`icon.svg`, `icon-dark.svg`) as they are; don't redraw, recolour or stretch them. The DROIDEX name and mark are trademarks, so forks must use their own.
+The mark is a pixel **DX** monogram built on a 64px grid. It sits on an 824px tile centered on a transparent 1024px canvas, which is Apple's macOS icon grid, with a soft shadow that keeps the light tile visible on the cream installer. On the light tile (`brand-paper`) the D is `brand-ink`, and on the dark tile (`brand-ink`) the D is `brand-paper`. The X is always `brand-orange`. In text the wordmark is set in `wordmark` style (Silkscreen, tracking −0.04em) as DROIDE + X, so the X can take `brand-orange`. Use the files in `assets/brand` (`icon.svg`, `icon-dark.svg`) as they are; don't redraw, recolour or stretch them. The DROIDEX name and mark are trademarks, so forks must use their own.
 
 ## Canvas kit
 

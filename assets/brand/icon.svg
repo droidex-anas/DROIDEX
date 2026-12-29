@@ -3,8 +3,11 @@
        Apple's macOS icon grid: an 824 tile centered on a transparent 1024
        canvas. Silkscreen-style 5-row pixel glyphs on a 64px grid (D 5 cols,
        1-col gap, X 5 cols; content 704x320 centered). D in ink, X in safety
-       orange. -->
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="#F2EFE9" />
+       orange. The shadow keeps the tile visible on the cream DMG background. -->
+  <filter id="tile-shadow" color-interpolation-filters="sRGB">
+    <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#141310" flood-opacity="0.35" />
+  </filter>
+  <rect x="100" y="100" width="824" height="824" rx="185" filter="url(#tile-shadow)" fill="#F2EFE9" />
 
   <!-- D, ink -->
   <g fill="#141310">
