@@ -94,8 +94,10 @@ export function useFinishNotifications(enabled: boolean): void {
     let generation = 0;
     let readInFlight = false;
     let heldAppSessionId: string | null = null;
+    let openings = 0;
 
     const openSession = (appSessionId: string) => {
+      const opening = ++openings;
       if (appSessionId === OUTSIDE_SECRETS_NOTIFICATION) {
         dispatch({ type: 'SHOW_OUTSIDE_SECRETS', shown: true });
         void ackNotificationActivate(appSessionId);
@@ -103,6 +105,7 @@ export function useFinishNotifications(enabled: boolean): void {
       }
       if (isWindowPlace(appSessionId)) {
         void import('../lib/windowPlaces').then(({ openWindowPlace }) => {
+          if (opening !== openings) return;
           openWindowPlace(appSessionId, store.getState(), dispatch);
         });
         void ackNotificationActivate(appSessionId);
@@ -169,6 +172,7 @@ export function useFinishNotifications(enabled: boolean): void {
 
     return () => {
       generation += 1;
+      openings += 1;
       unsubActivate();
       unsubStore();
       unsubProjects();

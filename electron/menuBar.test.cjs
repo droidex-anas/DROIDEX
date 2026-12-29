@@ -51,14 +51,11 @@ class FakeWindow extends EventEmitter {
     super();
     this.sent = [];
     this.visible = false;
-    this.isCrashed = false;
     this.isInFront = false;
     this.webContents = Object.assign(new EventEmitter(), {
       mainFrame: {},
       send: (channel, payload) => this.sent.push([channel, payload]),
       setWindowOpenHandler() {},
-      isCrashed: () => this.isCrashed,
-      isLoadingMainFrame: () => false,
     });
   }
   setVisibleOnAllWorkspaces() {}
@@ -298,9 +295,14 @@ test("a new message drops the bot's panel down until it has been left alone for 
 
 test("the bot's news is told once, by its panel or by the window the user is in", async (t) => {
   const { menuBar, notify, phones, panel } = start(t);
-  menuBar.setBot(BOT);
   mainWindow = new FakeWindow();
   const main = mainWindow.webContents;
+
+  await notify(main);
+  assert.equal(banners.length, 1, 'a panel that is still starting kept the main window quiet');
+  banners = [];
+  phones.length = 0;
+  menuBar.setBot(BOT);
 
   await notify(main);
   assert.deepEqual([phones.length, menuBar.panel.view()], [0, 'hidden']);
@@ -313,7 +315,9 @@ test("the bot's news is told once, by its panel or by the window the user is in"
   assert.deepEqual([phones.length, menuBar.panel.view()], [1, 'hidden']);
 
   mainWindow.isInFront = false;
-  panel.isCrashed = true;
+  t.mock.method(console, 'error', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  panel.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
   await notify(main);
   assert.equal(banners.length, 1, 'a crashed panel kept the main window quiet');
   await notify(main, { ...NEWS, appSessionId: 'another-chat' });
@@ -357,6 +361,9 @@ test('what opens over the chat gets the full height without changing the saved s
   menuBar.panel.hide();
   menuBar.panel.open('compact');
   assert.deepEqual(heights(), [720, 'compact'], 'it came back without room for what is open');
+  await menuBar.setPreference({ botSize: 'expanded' });
+  await menuBar.setPreference({ botSize: 'compact' });
+  assert.deepEqual(heights(), [720, 'compact'], 'choosing a size took the room away');
   menuBar.makeRoom(false);
   assert.deepEqual(heights(), [340, 'compact']);
 });

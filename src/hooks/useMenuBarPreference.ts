@@ -26,8 +26,9 @@ export function useMenuBarPreference(
     };
   }, [api]);
   const change = useCallback(
+    // Main also sends every change to each window, and one made since may be newer than this reply.
     async (patch: Partial<MenuBarPreference>) => {
-      setPreference(await api.setPreference(patch));
+      await api.setPreference(patch);
     },
     [api],
   );

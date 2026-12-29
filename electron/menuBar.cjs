@@ -135,8 +135,8 @@ function createMenuBar({
     if (typeof name !== 'string' || typeof status !== 'string') {
       throw new Error('The menu bar bot needs a name and a status.');
     }
-    const image = botIcon(icon);
-    botImage = image;
+    botImage = botIcon(icon);
+    panel.markBotDrawn();
     botToolTip = [name, status].filter(Boolean).join(', ').slice(0, 300);
     botTray?.setImage(botImage);
     botTray?.setToolTip(botToolTip);
@@ -210,10 +210,10 @@ function createMenuBar({
     /** The bot answers from the menu bar, so it keeps working without a window. */
     hasBot: () => botTray !== null,
     /** Whether the panel tells the bot's news, so the main window leaves it to it. */
-    tellsNews: (appSessionId) => appSessionId === BOT_SESSION_ID && panel.isReady(),
+    tellsNews: (appSessionId) => appSessionId === BOT_SESSION_ID && panel.hasBot(),
     /** Shows a message of the bot's in its panel. False leaves it to a notification. */
     showNews(appSessionId, { silent }) {
-      if (appSessionId !== BOT_SESSION_ID || !panel.isReady() || isScreenLocked()) return false;
+      if (appSessionId !== BOT_SESSION_ID || !panel.hasBot() || isScreenLocked()) return false;
       if (panel.view() === 'hidden' && !preference.botDropsDown) return false;
       panel.peek();
       if (!silent) shell.beep();

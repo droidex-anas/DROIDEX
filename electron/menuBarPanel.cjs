@@ -61,6 +61,7 @@ function createMenuBarPanel({
   let needsRoom = false;
   let hasSheet = false;
   let blurredAt = 0;
+  let hasBot = false;
 
   function send(channel, payload) {
     if (panelWindow && !panelWindow.isDestroyed()) panelWindow.webContents.send(channel, payload);
@@ -85,7 +86,7 @@ function createMenuBarPanel({
   }
 
   function open(botSize) {
-    resizeTo(panelHeight(needsRoom ? 'expanded' : botSize, place()));
+    resizeTo(heightFor(botSize));
     // A panel takes the keyboard without bringing the rest of the app forward.
     panelWindow.show();
     panelWindow.focus();
@@ -124,15 +125,12 @@ function createMenuBarPanel({
     if (view === 'peek') startPeekTimer();
   }
 
-  function showSize(botSize) {
-    if (view !== 'hidden') resizeTo(panelHeight(botSize, place()), { isAnimated: true });
+  function heightFor(botSize) {
+    return panelHeight(needsRoom ? 'expanded' : botSize, place());
   }
 
-  /** Whether the panel's page can show anything: not while it loads or after a crash. */
-  function isReady() {
-    if (!panelWindow) return false;
-    const { webContents } = panelWindow;
-    return !webContents.isCrashed() && !webContents.isLoadingMainFrame();
+  function showSize(botSize) {
+    if (view !== 'hidden') resizeTo(heightFor(botSize), { isAnimated: true });
   }
 
   function followDisplays() {
@@ -196,6 +194,9 @@ function createMenuBarPanel({
       logError: (message) => console.error('[context-menu] %s', message),
     });
     reloadAfterCrashes(window);
+    contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+      if (isMainFrame && !isSameDocument) hasBot = false;
+    });
 
     window.on('focus', () => {
       setView('open');
@@ -228,6 +229,7 @@ function createMenuBarPanel({
       isHeld = false;
       needsRoom = false;
       hasSheet = false;
+      hasBot = false;
       panelWindow = null;
       for (const event of DISPLAY_EVENTS) screen.off(event, followDisplays);
       onClosed();
@@ -244,6 +246,7 @@ function createMenuBarPanel({
     window.webContents.on('render-process-gone', (_event, { reason }) => {
       if (reason === 'clean-exit') return;
       console.error('[menu-bar] The panel stopped (%s) and will reload', reason);
+      hasBot = false;
       hide();
       const isRepeated = Date.now() - crashedAt < REPEATED_CRASH_MS;
       crashedAt = Date.now();
@@ -266,12 +269,17 @@ function createMenuBarPanel({
     toggle,
     peek,
     hold,
-    isReady,
     showSize,
+    /** Its page draws the bot only once it hears the bot's news. */
+    markBotDrawn() {
+      hasBot = true;
+    },
+    /** Whether its page has the bot: not while it starts or after a crash. */
+    hasBot: () => hasBot,
     makeRoom(next, botSize) {
       if (needsRoom === next) return;
       needsRoom = next;
-      showSize(next ? 'expanded' : botSize);
+      showSize(botSize);
     },
     reloadIfFocused() {
       if (!panelWindow?.isFocused()) return false;
