@@ -1084,6 +1084,7 @@ export class SessionLifecycle {
     if (!this.admitWorktreeOpen(cwd)) {
       if (!automatic)
         this.dependencies.emitError({
+          code: 'session.resume_failed',
           appSessionId: requestedAppSessionId,
           message: 'This temporary worktree is being removed. Try again from the main checkout.',
         });
