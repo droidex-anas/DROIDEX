@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   AcpRuntime,
   HarnessDefinition,
@@ -51,6 +54,7 @@ export class AcpHarnessProvider implements ProbedProvider {
     readonly kind: AcpProviderKind,
     private readonly definition: HarnessDefinition,
     private readonly approvals?: HarnessApprovals,
+    private readonly readPlanLimits?: (signal: AbortSignal) => Promise<UsageReading>,
     private readonly questions?: HarnessQuestions,
   ) {
     if (definition.runtime.kind !== 'acp')
@@ -90,11 +94,11 @@ export class AcpHarnessProvider implements ProbedProvider {
   /** None when the CLI is not installed, as with a harness whose files are not there. */
   async savedChats(signal: AbortSignal): Promise<SavedChat[]> {
     if (!resolveHarnessCli(this.definition.cli)) return [];
-    return listSavedChats(await this.askingHarness({}), signal);
+    return listSavedChats(await this.controlledHarness({}, undefined), signal);
   }
 
   async replaySavedChat(chat: SavedChat, signal: AbortSignal): Promise<SavedChatReplay> {
-    return replaySavedChat(await this.askingHarness({}), chat, signal);
+    return replaySavedChat(await this.controlledHarness({}, undefined), chat, signal);
   }
 
   async ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
@@ -105,8 +109,11 @@ export class AcpHarnessProvider implements ProbedProvider {
     );
   }
 
-  readUsage(): Promise<UsageReading> {
-    return Promise.resolve({ meters: [], unavailable: 'no_plan_limits' });
+  readUsage(signal: AbortSignal): Promise<UsageReading> {
+    return (
+      this.readPlanLimits?.(signal) ??
+      Promise.resolve({ meters: [], unavailable: 'no_plan_limits' })
+    );
   }
 
   async probe(
@@ -188,8 +195,29 @@ export class AcpHarnessProvider implements ProbedProvider {
 
   private async askingHarness({
     cwd,
+    disableNativeMemory,
     ...role
-  }: HarnessRole & { cwd?: string | undefined }): Promise<AcpHarness> {
+  }: HarnessRole & Pick<ProviderOpenInput, 'disableNativeMemory'> & { cwd?: string | undefined }) {
+    const harness = await this.controlledHarness(role, cwd);
+    const { memoryOff, systemPrompt } = this.runtime;
+    const usesFolder = systemPrompt !== null && 'foldersEnv' in systemPrompt;
+    const { cli } = harness.definition;
+    return {
+      ...harness,
+      ...(disableNativeMemory && memoryOff
+        ? {
+            env: { ...harness.env, ...memoryOff.env },
+            definition: {
+              ...harness.definition,
+              cli: { ...cli, launchArgs: [...(cli.launchArgs ?? []), ...(memoryOff.args ?? [])] },
+            },
+          }
+        : {}),
+      ...(usesFolder ? { guidanceFolder: join(tmpdir(), `droidex-guidance-${randomUUID()}`) } : {}),
+    };
+  }
+
+  private async controlledHarness(role: HarnessRole, cwd: string | undefined): Promise<AcpHarness> {
     const harness = this.harness();
     const { approvals, definition } = this;
     if (!approvals) {

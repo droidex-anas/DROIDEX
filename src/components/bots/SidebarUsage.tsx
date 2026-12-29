@@ -4,6 +4,7 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/provid
 import { ModelIcon } from '../ModelIcon';
 import { Popover } from '../ui/Popover';
 import { Tooltip } from '../ui/Tooltip';
+import { cn } from '../ui/cn';
 import type { AccountUsage } from './accounts';
 import { useBotStatus } from './botStatus';
 import { recallUsage } from './lastKnown';
@@ -61,7 +62,11 @@ export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | 
             setOpen(!open);
             if (!open) readAgain().catch(() => undefined);
           }}
-          className="flex h-control-md shrink-0 items-center gap-2 rounded-md px-2 transition-colors duration-quick hover:bg-elevated aria-expanded:bg-elevated"
+          className={cn(
+            'flex h-control-md shrink-0 items-center rounded-md px-2 transition-colors duration-quick hover:bg-elevated aria-expanded:bg-elevated',
+            // Many rings close up, to leave the name beside them its room.
+            rings.length > 4 ? 'gap-1' : 'gap-2',
+          )}
         >
           {rings.length === 0 && <Gauge className="size-icon-md text-muted" aria-hidden="true" />}
           {rings.map(({ id, provider, pools: [plan] }) => (

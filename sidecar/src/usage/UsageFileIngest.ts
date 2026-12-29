@@ -9,6 +9,7 @@ import { isPathInside } from './isPathInside.js';
 import type { UsageDatabase, UsageCursorAdvance } from './UsageDatabase.js';
 import { isCompressedCodexRollout, type UsageSourceFile } from './UsageDiscovery.js';
 import type { OpaqueUsageSourceStore } from './UsageSourceContract.js';
+import { ingestGrokUsageFile } from './grokUsageFile.js';
 import { createUsageParserState, parseUsageRecord } from './parsers.js';
 import type { UsageEvent, UsageParserName, UsageParserState } from './types.js';
 import { restoreUsageParserState } from './types.js';
@@ -30,6 +31,12 @@ export async function ingestUsageFile(
 ) {
   const candidate = await lstat(file.path);
   if (candidate.isSymbolicLink() || !candidate.isFile()) return null;
+  if (file.parserName === 'grok') {
+    const path = await realpath(file.path);
+    return isPathInside(file.rootPath, path)
+      ? ingestGrokUsageFile(path, candidate, database)
+      : null;
+  }
   const candidateId = sourceId(file.parserName, file.path);
   const parserState = createUsageParserState(file.parserName);
   const compressed = isCompressedCodexRollout(file.parserName, file.path);

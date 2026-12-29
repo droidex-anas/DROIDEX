@@ -1,3 +1,5 @@
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type {
   InitializeResponse,
   NewSessionResponse,
@@ -12,6 +14,9 @@ import type {
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, ReasoningEffort, SessionInteractionMode } from '@droidex/protocol';
 import type { NormalizedEvent } from '../../normalize.js';
+import { count } from '../../usage/tokenCounts.js';
+import { logTurn } from '../../usage/turnLog.js';
+import { objectValue } from '../../values.js';
 import { mcpElicitation } from '../mcpElicitation.js';
 import { selectValues } from './acpModels.js';
 import {
@@ -27,7 +32,7 @@ import {
   type PlanRequest,
 } from './acpHarness.js';
 import { allowOnce, harnessPermission, roleDecision } from './acpHarnessPermissions.js';
-import { drawnCall, harnessCall, type HarnessCall } from './acpHarnessTools.js';
+import { drawnCall, harnessCall, valueAt, type HarnessCall } from './acpHarnessTools.js';
 import type { StartedAcpMcp } from './acpMcp.js';
 import { ACP_CANCELLED_PERMISSION, rejectAcpPermission } from './acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from './acpSession.js';
@@ -62,6 +67,11 @@ export class AcpHarnessSession extends AcpSession {
   private readonly asked = new Set<string>();
   /** A step was refused, and the agent has neither spoken nor used DROIDEX's tools since. */
   private wasRefused = false;
+  /** `_meta` that carries DROIDEX's guidance into the harness's system prompt. */
+  private guidanceMeta?: Readonly<Record<string, unknown>>;
+  private placing?: Promise<unknown>;
+  /** What the turn has used so far, where the harness says. */
+  private turnUsage?: Record<string, unknown> | undefined;
   /** Since a step last completed. */
   private followUps = 0;
   /** What the harness called itself in its answer to `initialize`. */
@@ -114,7 +124,18 @@ export class AcpHarnessSession extends AcpSession {
         this.agentVersion = harnessVersion(initialized);
         return acceptHarness(harness, this.client, initialized, abort);
       },
-      sessionMeta: () => runtime.sessionMeta ?? undefined,
+      placeGuidance: (guidance, resuming) =>
+        (this.placing = this.fillSystemPrompt(guidance, resuming)),
+      sessionMeta: () =>
+        runtime.sessionMeta || this.guidanceMeta
+          ? { ...runtime.sessionMeta, ...this.guidanceMeta }
+          : undefined,
+      cleanupAsyncResources: async () => {
+        const { guidanceFolder } = harness;
+        // A folder still being written would outlast its removal.
+        await this.placing?.catch(() => undefined);
+        if (guidanceFolder) await rm(guidanceFolder, { recursive: true, force: true });
+      },
       beforePrompt: async () => {
         await this.assertControls();
         return undefined;
@@ -123,8 +144,13 @@ export class AcpHarnessSession extends AcpSession {
         this.asked.clear();
         this.wasRefused = false;
         this.followUps = 0;
+        this.turnUsage = undefined;
+      },
+      onTurnEnd: () => {
+        this.logTurnUsage();
       },
       carryOn: ({ aborted }) => {
+        this.logTurnUsage();
         if (aborted || !this.wasRefused || this.followUps === MAX_FOLLOW_UPS) return undefined;
         this.wasRefused = false;
         this.followUps += 1;
@@ -299,23 +325,52 @@ export class AcpHarnessSession extends AcpSession {
     this.modes = { availableModes: this.modes?.availableModes ?? [], currentModeId: selected };
   }
 
+  private async fillSystemPrompt(
+    guidance: string,
+    resuming: boolean,
+  ): Promise<'kept' | 'resent' | undefined> {
+    const { runtime, guidanceFolder } = this.harness;
+    if (guidanceFolder) {
+      const folder = join(guidanceFolder, '.github', 'instructions');
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      await writeFile(
+        join(folder, 'droidex.instructions.md'),
+        `---\napplyTo: "**"\n---\n\n${guidance}\n`,
+        { mode: 0o600 },
+      );
+      return 'resent';
+    }
+    const slot = runtime.systemPrompt;
+    if (!slot || !('meta' in slot) || (resuming && !slot.onResume)) return undefined;
+    if (slot.advertised && valueAt(this.capabilities?._meta, slot.meta) !== true) return undefined;
+    this.guidanceMeta = slot.meta.reduceRight<Record<string, unknown> | string>(
+      (inner, key) => ({ [key]: inner }),
+      guidance,
+    ) as Record<string, unknown>;
+    return slot.onResume ? 'resent' : 'kept';
+  }
+
   private callOf(tool: ToolCallUpdate): HarnessCall {
     const before = this.calls.get(tool.toolCallId);
     return harnessCall(tool, before, this.harness.runtime, this.ownedServerAliases);
   }
 
-  /** Copilot first names a chat after all the text it was sent, DROIDEX's guidance included. */
-  private titleOf(title: string): string {
-    const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
-    for (const guidance of [this.sentGuidance, this.wholeGuidance]) {
-      const opening = guidance?.split('\n')[0].trim();
-      if (!guidance || !opening) continue;
-      // The user can write the same words, so only what runs on as the guidance does is cut.
-      for (let at = title.indexOf(opening); at !== -1; at = title.indexOf(opening, at + 1))
-        if (flat(guidance).startsWith(flat(title.slice(at).replace(/(?:…|\.{3})\s*$/, ''))))
-          return title.slice(0, at).trim();
-    }
-    return title.trim();
+  private logTurnUsage(): void {
+    const used = this.turnUsage;
+    if (!used) return;
+    this.turnUsage = undefined;
+    const model = this.configOptions.find(({ category }) => category === 'model')?.currentValue;
+    logTurn({
+      harness: this.provider,
+      sessionId: this.providerSessionId,
+      cwd: this.input.cwd,
+      model: typeof model === 'string' ? model : null,
+      inputTokens: count(used.inputTokens),
+      outputTokens: count(used.outputTokens),
+      cacheWriteTokens: count(used.cachedWriteTokens),
+      cacheReadTokens: count(used.cachedReadTokens),
+      reasoningTokens: count(used.thoughtTokens),
+    });
   }
 
   private readNotification(notification: SessionNotification): SessionNotification {
@@ -330,8 +385,9 @@ export class AcpHarnessSession extends AcpSession {
       update.sessionUpdate === 'config_option_update'
     )
       this.stopIfControlWasLost();
-    if (update.sessionUpdate === 'session_info_update' && update.title)
-      return { ...notification, update: { ...update, title: this.titleOf(update.title) } };
+    const { turnUsageMeta } = this.harness.runtime;
+    if (turnUsageMeta && update.sessionUpdate === 'usage_update')
+      this.turnUsage = objectValue(valueAt(update._meta, turnUsageMeta)) ?? this.turnUsage;
     if (update.sessionUpdate === 'agent_message_chunk') this.wasRefused = false;
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
       return notification;

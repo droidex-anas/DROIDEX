@@ -7,9 +7,9 @@ import type {
 } from './UsageSourceContract.js';
 import { CURSOR_GUARD_BYTES } from './UsageSchema.js';
 import type { UsageEvent, UsageIngestCursor, UsageParserName } from './types.js';
-import { restoreUsageParserState } from './types.js';
+import { restoreUsageParserState, USAGE_PARSER_NAMES } from './types.js';
 
-const MAX_BATCH_EVENTS = 10_000;
+export const MAX_BATCH_EVENTS = 10_000;
 const MAX_TEXT_LENGTH = 1_024;
 const MAX_PARSER_STATE_LENGTH = 64 * 1_024;
 
@@ -129,7 +129,7 @@ export function assertOpaqueCursorAdvance(
 }
 
 export function isUsageParserName(value: string): value is UsageParserName {
-  return value === 'claude-code' || value === 'codex';
+  return USAGE_PARSER_NAMES.some((name) => name === value);
 }
 
 function validateCursor(cursor: UsageCursorAdvance | UsageIngestCursor, revision: boolean): void {

@@ -1,7 +1,12 @@
 export const CLAUDE_USAGE_PARSER_VERSION = 4;
 export const CODEX_USAGE_PARSER_VERSION = 4;
 
-export type UsageParserName = 'claude-code' | 'codex';
+export const COPILOT_USAGE_PARSER_VERSION = 1;
+export const TURN_LOG_PARSER_VERSION = 1;
+
+/** `turn-log` is the one DROIDEX writes, for a harness that keeps no count it can read. */
+export const USAGE_PARSER_NAMES = ['claude-code', 'codex', 'copilot', 'turn-log'] as const;
+export type UsageParserName = (typeof USAGE_PARSER_NAMES)[number];
 
 /**
  * Token categories preserve the provider's accounting instead of inventing
@@ -80,7 +85,24 @@ export interface CodexUsageParserState {
   sessions: Record<string, UsageReducerSession>;
 }
 
-export type UsageParserState = ClaudeUsageParserState | CodexUsageParserState;
+export interface CopilotUsageParserState {
+  parserName: 'copilot';
+  parserVersion: typeof COPILOT_USAGE_PARSER_VERSION;
+  sessionId: string | null;
+  project: string | null;
+  sessionStartedAtMs: number | null;
+}
+
+export interface TurnLogParserState {
+  parserName: 'turn-log';
+  parserVersion: typeof TURN_LOG_PARSER_VERSION;
+}
+
+export type UsageParserState =
+  | ClaudeUsageParserState
+  | CodexUsageParserState
+  | CopilotUsageParserState
+  | TurnLogParserState;
 
 export interface UsageParseResult<
   State extends UsageParserState = UsageParserState,
@@ -131,9 +153,27 @@ export function createCodexUsageParserState(): CodexUsageParserState {
   };
 }
 
+function createCopilotUsageParserState(): CopilotUsageParserState {
+  return {
+    parserName: 'copilot',
+    parserVersion: COPILOT_USAGE_PARSER_VERSION,
+    sessionId: null,
+    project: null,
+    sessionStartedAtMs: null,
+  };
+}
+
 export function createUsageParserState(parserName: UsageParserName): UsageParserState {
-  if (parserName === 'claude-code') return createClaudeUsageParserState();
-  return createCodexUsageParserState();
+  switch (parserName) {
+    case 'claude-code':
+      return createClaudeUsageParserState();
+    case 'codex':
+      return createCodexUsageParserState();
+    case 'copilot':
+      return createCopilotUsageParserState();
+    case 'turn-log':
+      return { parserName, parserVersion: TURN_LOG_PARSER_VERSION };
+  }
 }
 
 /** Restores only the current bounded state contract; older versions are invalidated. */
@@ -156,6 +196,11 @@ export function restoreUsageParserState(
       ? { ...createClaudeUsageParserState(), lastSignature: signature }
       : null;
   }
+  if (parserName === 'copilot') return restoredCopilotState(record);
+  if (parserName === 'turn-log')
+    return record.parserVersion === TURN_LOG_PARSER_VERSION
+      ? { parserName, parserVersion: TURN_LOG_PARSER_VERSION }
+      : null;
   const activeSessionKey = stateString(record.activeSessionKey, MAX_STATE_STRING_LENGTH);
   const storedSessions = stateObject(record.sessions);
   const forkCopyAnchorMs = stateCount(record.forkCopyAnchorMs);
@@ -191,6 +236,20 @@ export function restoreUsageParserState(
     forkCopyAnchorMs,
     forkCopyWindowMs: record.forkCopyWindowMs,
   };
+}
+
+function restoredCopilotState(record: Record<string, unknown>): CopilotUsageParserState | null {
+  const sessionId = stateString(record.sessionId, MAX_STATE_STRING_LENGTH);
+  const project = stateString(record.project, MAX_STATE_STRING_LENGTH);
+  const sessionStartedAtMs = stateCount(record.sessionStartedAtMs);
+  if (
+    record.parserVersion !== COPILOT_USAGE_PARSER_VERSION ||
+    sessionId === undefined ||
+    project === undefined ||
+    sessionStartedAtMs === undefined
+  )
+    return null;
+  return { ...createCopilotUsageParserState(), sessionId, project, sessionStartedAtMs };
 }
 
 function restoredSession(value: unknown): UsageReducerSession | null {

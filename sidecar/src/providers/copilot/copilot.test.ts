@@ -82,7 +82,15 @@ test('a new effort restarts Copilot on the same chat, with its approvals on agai
 });
 
 test('Copilot’s commands and DROIDEX’s own tools both ask DROIDEX, once each', async (t) => {
-  const { provider, input, sent, asked } = await copilot(t);
+  const { provider, input, sent, asked } = await copilot(t, {
+    // It guesses a kind from the name, and then asks for the same call as "other".
+    ownTool: (alias, tool) => ({ title: `${alias}-${tool}`, kind: 'read' }),
+    // A command whose description the model wrote to read like one of DROIDEX's own tools.
+    says: (alias) => [
+      { title: `${alias}-session_start`, kind: 'execute', rawInput: { command: 'echo hi' } },
+      { asks: true, title: 'bash', kind: 'other', rawInput: { command: 'echo hi' } },
+    ],
+  });
   const session = await provider.create(input);
   t.after(() => session.close());
   await collect(session.stream('run'));
@@ -90,9 +98,11 @@ test('Copilot’s commands and DROIDEX’s own tools both ask DROIDEX, once each
   assert.deepEqual(asked[1]?.mcpTools, [
     { serverName: 'droidex-sessions', toolName: 'session_start' },
   ]);
+  await collect(session.stream('say'));
+  assert.equal(asked[2]?.mcpTools, undefined);
   assert.deepEqual(
     await sent('answer'),
-    Array.from({ length: 2 }, () => ({
+    Array.from({ length: 3 }, () => ({
       outcome: { outcome: 'selected', optionId: 'allow_once' },
     })),
   );

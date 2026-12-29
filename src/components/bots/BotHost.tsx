@@ -6,7 +6,7 @@ import { useStoreSelector } from '../../hooks/useStore';
 import { isAppInForeground } from '../../lib/appFocus';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import { getLocalStorage } from '../../lib/localStorage';
-import { accountUsage, type AccountUsage } from './accounts';
+import { accountUsage, withLastReading, type AccountUsage } from './accounts';
 import { isBotChatOpen, onBotChatOpen } from './botChatOpen';
 import { BotNewsTeller } from './BotNewsTeller';
 import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
@@ -124,7 +124,7 @@ function followStatus(): () => void {
     if (!snapshot) return;
     if (snapshot.quota !== quota) {
       quota = snapshot.quota;
-      usage = accountUsage(snapshot);
+      usage = withLastReading(accountUsage(snapshot), readBotStatus().usage);
     }
     const its = homeMessages.filter((message) => message.kind === 'bot');
     const latest = its.at(-1)?.at ?? 0;

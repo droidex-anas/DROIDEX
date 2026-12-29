@@ -5,9 +5,10 @@ import { providerSessionsDir } from '../../droidexPaths.js';
 import { paragraphs, toolDirectory, currentToolsNote } from '../../toolGuide.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
 
-// ACP has no system prompt, so guidance goes into the conversation, which keeps
-// it. What a conversation was last told is recorded here by hash: first its list
-// of tools, then each paragraph. A chat that opens again is told only what changed.
+// ACP has no system prompt of its own. Where a harness takes none either, guidance
+// goes into the conversation, which keeps it. What a conversation was last told is
+// recorded here by hash: first its list of tools, then each paragraph. A chat that
+// opens again is told only what changed.
 
 const toldPath = (provider: AcpProviderKind, sessionId: string) =>
   join(providerSessionsDir(), `${provider}-told`, `${encodeURIComponent(sessionId)}.txt`);

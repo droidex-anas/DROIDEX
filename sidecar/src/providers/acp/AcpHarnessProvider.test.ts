@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import {
   HARNESSES,
@@ -26,6 +28,9 @@ const runtime: AcpRuntime = {
   modes: { auto: 'agent', spec: 'plan' },
   pinnedOptions: { allow_all: 'off' },
   sessionMeta: { yolo: false },
+  systemPrompt: { meta: ['acme', 'append'], advertised: false, onResume: false },
+  turnUsageMeta: ['acme', 'turn'],
+  memoryOff: { args: ['--no-memory'], env: { ACME_MEMORY: '0' } },
   launchEffort: { flag: '--effort', levels: ['low', 'high'] },
   storedLogins: ['stored', 'api-key'],
   commandMcpServers: false,
@@ -68,14 +73,23 @@ const ALLOW_ALL = {
   values: ['on', 'off'],
 };
 
-async function setup(t: TestContext, profile: FakeHarness = {}, approvals?: HarnessApprovals) {
+async function setup(
+  t: TestContext,
+  profile: FakeHarness = {},
+  approvals?: HarnessApprovals,
+  withRuntime = runtime,
+) {
   const fake = await fakeHarness(t, definition, {
     options: [MODEL, MODE, ALLOW_ALL],
     ...profile,
   });
   const asked: ProviderApprovalRequest[] = [];
   let answer: PermissionOutcome = 'proceed_once';
-  const provider = new AcpHarnessProvider('opencode', definition, approvals);
+  const provider = new AcpHarnessProvider(
+    'opencode',
+    { ...definition, runtime: withRuntime },
+    approvals,
+  );
   const input = (extra: Partial<ProviderOpenInput> = {}) => ({
     ...harnessInput(fake.cwd, {
       requestApproval: (request) => {
@@ -434,12 +448,55 @@ test('a tool only titled like one of DROIDEX’s own is not trusted as one', asy
   assert.equal(asked[0]?.mcpTools, undefined);
 });
 
-test('a chat named after everything it was sent keeps only what the user wrote', async (t) => {
-  const { open } = await setup(t);
-  const events = await collect((await open()).stream('give me a title'));
+test('guidance goes into the harness’s system prompt, and a chat that keeps its first is told what changed', async (t) => {
+  const { open, provider, input, sent } = await setup(t);
+  const session = await open({ systemPromptAppend: 'Likes kiwis.' });
+  await collect(session.stream('hello'));
+  const resumed = await provider.resume(session.providerSessionId, {
+    ...input(),
+    systemPromptAppend: 'The memory header.\n\nLikes plums.',
+    memoryHeader: 'The memory header.',
+  });
+  t.after(() => resumed.close());
+  await collect(resumed.stream('again'));
+
+  const opened = JSON.stringify((await sent('session/new'))[0]?._meta);
+  assert.match(opened, /"yolo":false,"acme":\{"append":".*Likes kiwis\./);
+  assert.deepEqual((await sent('session/load'))[0]?._meta, { yolo: false });
+  const [first, second] = (await sent('session/prompt')).map((params) => params?.prompt);
+  assert.deepEqual(first, [{ type: 'text', text: 'hello' }]);
+  assert.match(JSON.stringify(second), /Likes plums\./);
+  assert.doesNotMatch(JSON.stringify(second), /memory header/);
+});
+
+test('a harness that reads folders of instructions gets one that lasts as long as the chat', async (t) => {
+  const { open, sent } = await setup(t, {}, undefined, {
+    ...runtime,
+    systemPrompt: { foldersEnv: 'ACME_INSTRUCTIONS' },
+  });
+  process.env.ACME_INSTRUCTIONS = '/mine';
+  t.after(() => Reflect.deleteProperty(process.env, 'ACME_INSTRUCTIONS'));
+  const session = await open({ systemPromptAppend: 'Likes kiwis.' });
+  await collect(session.stream('hello'));
+
+  const [folders] = await sent('instructions');
+  const [mine, own] = String(folders).split(',');
+  assert.equal(mine, '/mine');
+  const file = join(String(own), '.github', 'instructions', 'droidex.instructions.md');
+  assert.match(await readFile(file, 'utf8'), /^---\napplyTo: "\*\*"\n---\n[\s\S]*Likes kiwis\./);
+  assert.deepEqual((await sent('session/prompt'))[0]?.prompt, [{ type: 'text', text: 'hello' }]);
+  await session.close();
+  await assert.rejects(readFile(file, 'utf8'), { code: 'ENOENT' });
+});
+
+test('Library only turns the harness’s own memory off', async (t) => {
+  const { open, sent } = await setup(t);
+  await open({ disableNativeMemory: true });
+  await open();
+  assert.deepEqual(await sent('argv'), [['--acp', '--no-memory'], ['--acp']]);
   assert.deepEqual(
-    events.flatMap(({ sessionTitle }) => sessionTitle ?? []),
-    ['give me a title'],
+    (await sent('env')).map((names) => (names as unknown as string[]).includes('ACME_MEMORY')),
+    [true, false],
   );
 });
 

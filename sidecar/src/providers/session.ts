@@ -57,6 +57,8 @@ export interface ProviderOpenInput {
   appDesignSystem?: DesignSystemRef;
   /** Prompt-cache-stable system/developer prompt append (the Library memory header). */
   systemPromptAppend?: string;
+  /** The part of it that is the memory header, which must never go into a conversation. */
+  memoryHeader?: string;
   /** True when the user enabled Library-only mode for this harness. */
   disableNativeMemory?: boolean;
   interactionMode: SessionInteractionMode;
@@ -89,6 +91,8 @@ export interface ProviderResumeInput {
   appDesignSystem?: DesignSystemRef;
   /** Prompt-cache-stable system/developer prompt append re-supplied on resume. */
   systemPromptAppend?: string;
+  /** The part of it that is the memory header, which must never go into a conversation. */
+  memoryHeader?: string;
   disableNativeMemory?: boolean;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
@@ -384,8 +388,8 @@ export interface Provider {
   // a short-lived process, which `signal` ends. Absent when DROIDEX reads its files.
   savedChats?(signal: AbortSignal): Promise<SavedChat[]>;
   replaySavedChat?(chat: SavedChat, signal: AbortSignal): Promise<SavedChatReplay>;
-  // Reads the account's usage with no session to go through. Claude Code and
-  // Codex start a short-lived process for it, which `signal` ends.
+  // Reads the account's usage with no session to go through. A harness that starts a
+  // short-lived process for it ends that on `signal`.
   readUsage(signal: AbortSignal): Promise<UsageReading>;
   // Answers without tools and leaves no session behind. Absent on a harness that cannot.
   ask?(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer>;
