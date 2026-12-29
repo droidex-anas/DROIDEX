@@ -4,7 +4,7 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { cn } from '../../components/ui/cn';
 import { dateFromDayKey, heatFill } from './activityCalendar';
 import type { ProfileUsageSnapshot } from './profileShare';
-import { formatTokens, formatUsd } from './usageFormat';
+import { formatShare, formatTokens, formatUsd, isUnpriced } from './usageFormat';
 
 // A handful of entries without a count does not qualify a total of billions.
 const MATERIAL_GAP_SHARE = 0.01;
@@ -16,6 +16,15 @@ function hasMaterialTokenGap(usage: ProfileUsageSnapshot): boolean {
   };
   const missingEvents = Math.max(missing('inputTokens'), missing('outputTokens'));
   return usage.totals.events > 0 && missingEvents / usage.totals.events > MATERIAL_GAP_SHARE;
+}
+
+/** The share of all tokens from models without a price, when it is enough to qualify the cost. */
+function unpricedShare({ ranges }: ProfileUsageSnapshot): string | null {
+  const { costMicrousd, tokens, models } = ranges.all;
+  const unpriced = models.filter(isUnpriced).reduce((sum, model) => sum + model.tokens, 0);
+  return costMicrousd !== null && unpriced / tokens > MATERIAL_GAP_SHARE
+    ? formatShare(unpriced, tokens)
+    : null;
 }
 
 /** Only what the ledger measured: a value nothing reported has no row. */
@@ -129,6 +138,7 @@ function WeekRhythm({ usage, color }: { usage: ProfileUsageSnapshot; color: stri
 }
 
 export function ProfileInsights({ usage, color }: { usage: ProfileUsageSnapshot; color: string }) {
+  const unpriced = unpricedShare(usage);
   return (
     <section aria-label="Insights">
       <SectionHeader title="Insights" />
@@ -151,6 +161,8 @@ export function ProfileInsights({ usage, color }: { usage: ProfileUsageSnapshot;
         stored.
         {hasMaterialTokenGap(usage) &&
           ' Some agents did not report every token, so real totals are higher.'}
+        {unpriced &&
+          ` “Worth at API prices” leaves out models with no known price, at least ${unpriced} of your tokens.`}
       </p>
     </section>
   );

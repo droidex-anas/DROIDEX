@@ -200,7 +200,10 @@ micro-USD amounts so aggregation does not accumulate floating-point error.
 The bundled catalog uses exact model IDs, effective dates, and standard global
 API rates. Calculated cost remains unknown for an unrecognized alias or tier,
 an unsupported long-context price, incomplete token buckets, or an ambiguous
-cache-write duration. This avoids silently applying the wrong price. Any
+cache-write duration. This avoids silently applying the wrong price. Profile marks
+a model with no known cost "Not priced" and says what share of all tokens those
+models hold when it is over 1%. Grok's log totals a whole turn, so its turns always get the
+short-prompt rate. Any
 calculated cost shown for a subscription harness is labeled **API-equivalent
 estimate**; it is not a claim about the user’s bill.
 

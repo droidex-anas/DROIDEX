@@ -20,18 +20,24 @@ export interface UsagePriceResult {
 }
 
 export type UsagePricingInput = UsageTokenCounts &
-  Pick<UsageEvent, 'model' | 'serviceTier' | 'tsMs' | 'cacheWrite1hTokens'>;
+  Pick<UsageEvent, 'harnessId' | 'model' | 'serviceTier' | 'tsMs' | 'cacheWrite1hTokens'>;
 
 const MICROTOKENS_PER_MTOK = 1_000_000n;
 const MAX_SAFE_INTEGER = BigInt(Number.MAX_SAFE_INTEGER);
 const OPENAI_SHORT_CONTEXT_LIMIT = 272_000;
+// A Grok prompt that reaches 200k tokens is already long.
+const GROK_SHORT_CONTEXT_LIMIT = 199_999;
 
-// Standard, global API list prices checked 2026-12-22. The exact model IDs,
+// Standard, global API list prices checked 2026-12-29. The exact model IDs,
 // rates, and effective dates come from the providers' pricing and release notes:
 // https://platform.claude.com/docs/en/about-claude/pricing
 // https://platform.claude.com/docs/en/release-notes/overview
 // https://developers.openai.com/api/docs/pricing
 // https://developers.openai.com/api/docs/changelog
+// https://ai.google.dev/gemini-api/docs/pricing
+// https://ai.google.dev/gemini-api/docs/changelog
+// https://ai.google.dev/gemini-api/docs/caching
+// https://docs.x.ai/developers/models
 const OFFICIAL_PRICES: readonly ModelPrice[] = [
   anthropic('claude-opus-4-6', '2026-02-05', 5, 25, 0.5),
   anthropic('claude-opus-4-7', '2026-04-16', 5, 25, 0.5),
@@ -75,11 +81,35 @@ const OFFICIAL_PRICES: readonly ModelPrice[] = [
   openai('gpt-6.2-sol', '2026-11-17', 2, 10, 0.1, 2.5),
   openai('gpt-6.2-astra', '2026-11-17', 8, 40, 0.4, 10),
   openai('gpt-6.3-astra', '2026-12-11', 8, 40, 0.4, 10),
+  gemini('gemini-3-flash-preview', '2025-12-17', 0.5, 3, 0.05),
+  gemini('gemini-3.1-pro-preview', '2026-02-19', 2, 12, 0.2, 2, 200_000),
+  gemini('gemini-3.1-flash-lite', '2026-05-07', 0.25, 1.5, 0.025),
+  gemini('gemini-3.5-flash-lite', '2026-07-21', 0.3, 2.5, 0.03),
+  gemini('gemini-3.6-flash', '2026-07-21', 1.5, 7.5, 0.15),
+  gemini('gemini-3.6-flash', '2026-08-13', 0.75, 3.75, 0.075),
+  gemini('gemini-3.6-flash', '2027-01-01', 1.5, 7.5, 0.15),
+  gemini('gemini-3.7-flash', '2026-08-13', 0.75, 3.75, 0.075),
+  gemini('gemini-3.7-flash', '2027-01-01', 1.5, 7.5, 0.15),
+  gemini('gemini-3.8-flash', '2026-09-02', 0.75, 3.75, 0.075),
+  gemini('gemini-3.8-flash', '2027-01-01', 1.5, 7.5, 0.15),
+  gemini('gemini-4-carbon', '2026-11-10', 2, 10, 0.1),
+  gemini('gemini-4-carbon', '2026-12-01', 4, 20, 0.2),
+  gemini('gemini-4-neon', '2026-11-18', 3, 15, 0.15),
+  gemini('gemini-4-hydrogen', '2026-11-12', 1.5, 7.5, 0.075),
+  gemini('gemini-helium', '2026-12-18', 1.5, 7.5, 0.075),
+  // Google charges for Gemini 4 cache writes from this day.
+  gemini('gemini-4-carbon', '2027-01-12', 4, 20, 0.2, 5),
+  gemini('gemini-4-neon', '2027-01-12', 3, 15, 0.15, 3.75),
+  gemini('gemini-4-hydrogen', '2027-01-12', 1.5, 7.5, 0.075, 1.875),
+  gemini('gemini-helium', '2027-01-12', 1.5, 7.5, 0.075, 1.875),
+  grok('grok-4.5', '2026-07-08', 2, 6, 0.3),
+  grok('grok-4.6', '2026-08-12', 2, 6, 0.5),
+  grok('grok-4.7', '2026-09-21', 2, 6, 0.5),
 ];
 
 export function latestModelPrice(model: string): Readonly<ModelPrice> | undefined {
   const newest = (matches: (listed: string) => boolean) =>
-    OFFICIAL_PRICES.filter((price) => matches(price.model))
+    OFFICIAL_PRICES.filter((price) => matches(price.model) && price.effectiveFrom <= Date.now())
       .sort((a, b) => b.effectiveFrom - a.effectiveFrom)
       .at(0);
   // A Claude version released after this build ranks at its family's newest price.
@@ -129,16 +159,19 @@ export class UsagePricer {
     if (tierMultiplier === null) return unknownPrice();
     const price = this.catalog.get(model)?.find((listed) => listed.effectiveFrom <= event.tsMs);
     if (!price) return unknownPrice();
+    // Grok logs a whole turn at once, which says nothing about the size of any one prompt.
     const longContext =
+      event.harnessId !== 'grok' &&
       price.maxStandardInputTokens !== null &&
       event.inputTokens !== null &&
       event.inputTokens > price.maxStandardInputTokens;
     const haikuLong = longContext && model === 'claude-haiku-5-5';
+    const longOutput = model.startsWith('grok-') ? 2 : 1.5;
     let inputMultiplier = tierMultiplier;
     let outputMultiplier = tierMultiplier;
     if (longContext) {
       inputMultiplier *= haikuLong ? 5 : 2;
-      outputMultiplier *= haikuLong ? 5 : 1.5;
+      outputMultiplier *= haikuLong ? 5 : longOutput;
     }
     const estimatedCostMicrousd = calculateEstimatedCost(event, {
       inputMicrousdPerMtok: scale(price.inputMicrousdPerMtok, inputMultiplier),
@@ -232,14 +265,64 @@ function openai(
   cacheWriteUsdPerMtok: number,
   maxStandardInputTokens: number | null = OPENAI_SHORT_CONTEXT_LIMIT,
 ): ModelPrice {
+  return listed(
+    model,
+    effectiveDate,
+    `openai-${effectiveDate}-standard-short`,
+    [inputUsdPerMtok, outputUsdPerMtok, cacheWriteUsdPerMtok, cacheReadUsdPerMtok],
+    maxStandardInputTokens,
+  );
+}
+
+function gemini(
+  model: string,
+  effectiveDate: string,
+  inputUsdPerMtok: number,
+  outputUsdPerMtok: number,
+  cacheReadUsdPerMtok: number,
+  cacheWriteUsdPerMtok = inputUsdPerMtok,
+  maxStandardInputTokens: number | null = null,
+): ModelPrice {
+  return listed(
+    model,
+    effectiveDate,
+    `google-${effectiveDate}-standard`,
+    [inputUsdPerMtok, outputUsdPerMtok, cacheWriteUsdPerMtok, cacheReadUsdPerMtok],
+    maxStandardInputTokens,
+  );
+}
+
+function grok(
+  model: string,
+  effectiveDate: string,
+  inputUsdPerMtok: number,
+  outputUsdPerMtok: number,
+  cacheReadUsdPerMtok: number,
+): ModelPrice {
+  return listed(
+    model,
+    effectiveDate,
+    `xai-${effectiveDate}-standard-short`,
+    [inputUsdPerMtok, outputUsdPerMtok, inputUsdPerMtok, cacheReadUsdPerMtok],
+    GROK_SHORT_CONTEXT_LIMIT,
+  );
+}
+
+function listed(
+  model: string,
+  effectiveDate: string,
+  pricingVersion: string,
+  [input, output, cacheWrite, cacheRead]: [number, number, number, number],
+  maxStandardInputTokens: number | null,
+): ModelPrice {
   return {
     model,
     effectiveFrom: utcDate(effectiveDate),
-    pricingVersion: `openai-${effectiveDate}-standard-short`,
-    inputMicrousdPerMtok: microusd(inputUsdPerMtok),
-    outputMicrousdPerMtok: microusd(outputUsdPerMtok),
-    cacheWriteMicrousdPerMtok: microusd(cacheWriteUsdPerMtok),
-    cacheReadMicrousdPerMtok: microusd(cacheReadUsdPerMtok),
+    pricingVersion,
+    inputMicrousdPerMtok: microusd(input),
+    outputMicrousdPerMtok: microusd(output),
+    cacheWriteMicrousdPerMtok: microusd(cacheWrite),
+    cacheReadMicrousdPerMtok: microusd(cacheRead),
     maxStandardInputTokens,
   };
 }
