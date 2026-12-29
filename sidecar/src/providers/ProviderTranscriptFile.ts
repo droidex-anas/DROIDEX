@@ -10,10 +10,22 @@
 // events. Changing a shape here without reading those three is a silent
 // "session is empty after restart" bug.
 import { createReadStream } from 'node:fs';
-import { appendFile, copyFile, mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  copyFile,
+  mkdir,
+  open,
+  readFile,
+  stat,
+  truncate,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { providerSessionsDir } from '../droidexPaths.js';
+import { nativePositionAt } from '../nativePosition.js';
+import { readOutsideTurns, sessionFileOf } from '../outsideTurns.js';
 import { PERMISSION_SEMANTICS_REVISION } from '../permissionSemantics.js';
 import type { ContextWindowTokens, SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import type { StoredMessageLine, StoredSessionStart } from '../sessionTranscriptParser.js';
@@ -76,6 +88,8 @@ export class ProviderTranscriptFile {
   private pending: PendingMessage | null = null;
   private headWritten = false;
   private promptSeq = 0;
+  // Whether a turn was written since the last native position.
+  private positionDue = false;
   // The tail of the write queue. It never rejects: a line that fails is
   // reported to the caller that wrote it, and the lines after it still go out.
   private writes: Promise<void> = Promise.resolve();
@@ -159,11 +173,51 @@ export class ProviderTranscriptFile {
   // when a message it closed could not be written.
   async flush(): Promise<void> {
     const flushing = [this.sealMessage() ?? this.writes];
+    if (this.positionDue && !this.parentAppSessionId) flushing.push(this.writePosition());
     for (const child of this.children.values()) flushing.push(child.flush());
     const failed = (await Promise.allSettled(flushing)).find(
       (result) => result.status === 'rejected',
     );
     if (failed) throw failed.reason;
+  }
+
+  /**
+   * Appends the turns the session took outside DROIDEX since it was last here,
+   * unless `isIdle` turned false meanwhile. Resolves to whether there were any.
+   */
+  appendOutsideTurns(isIdle: () => boolean): Promise<boolean> {
+    const attempt = this.writes.then(async () => {
+      const outside = await readOutsideTurns(this.path, this.summary());
+      if (!outside || !isIdle()) return false;
+      const { lines, position, updatedAt } = outside;
+      const text = [...lines, JSON.stringify(position)].map((line) => `${line}\n`).join('');
+      const { size, atime, mtime } = await stat(this.path);
+      try {
+        await appendFile(this.path, (await lineBreakIfUnterminated(this.path)) + text);
+      } catch (error) {
+        // Half of the turns would pass for a DROIDEX turn, and the rest would never be read.
+        await truncate(this.path, size);
+        await utimes(this.path, atime, mtime);
+        throw error;
+      }
+      // The chat was last active when its last turn was, not when it was opened.
+      await utimes(this.path, new Date(), new Date(updatedAt)).catch(() => undefined);
+      return lines.length > 0;
+    });
+    const rereadFile = () => {
+      this.headWritten = false;
+      this.anchors = new ProviderTranscriptAnchors();
+    };
+    this.writes = attempt.then(rereadFile, rereadFile);
+    return attempt;
+  }
+
+  private async writePosition(): Promise<void> {
+    this.positionDue = false;
+    const turnEndedAt = Date.now();
+    const path = await sessionFileOf(this.summary());
+    if (path)
+      await this.writeLine(await nativePositionAt(path, (await stat(path)).size, turnEndedAt));
   }
 
   // Every line queued so far is on disk. Unlike flush, the message still
@@ -224,6 +278,7 @@ export class ProviderTranscriptFile {
   // it, when it is not. The queue carries on either way: one failed line must
   // not cost the session the lines after it, or hold its close.
   private writeLine(line: object): Promise<void> {
+    this.positionDue ||= 'message' in line;
     const attempt = this.writes.then(async () => {
       const head = await this.headIfMissing();
       const lineBreak = head || this.headWritten ? '' : await lineBreakIfUnterminated(this.path);
