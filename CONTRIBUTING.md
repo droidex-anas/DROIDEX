@@ -92,9 +92,8 @@ environment variable.
 ## Engineering standards
 
 **[`AGENTS.md`](AGENTS.md) is the authoritative engineering guide for this
-repository, and it applies to human contributors too.** It is long, but it is
-the difference between a patch that gets merged and one that sits in review. The
-short version:
+repository, and it applies to human contributors too.** It is the difference
+between a patch that gets merged and one that sits in review. The short version:
 
 - Deliver the smallest coherent solution. Fewest concepts, not fewest lines.
 - Read the implementation, its callers, and its existing tests before editing.
@@ -110,23 +109,21 @@ short version:
 - Delete what you supersede: no dead exports, unused props, or stale comments.
 - Comments explain *why*, sparingly. Prefer a clearer name over a comment.
 
-On tests, this project deliberately does **not** want padded pull requests. Add
-a test when it protects real behaviour, such as data integrity, session
-targeting, ordering, cancellation, cleanup, or a cross-process contract, or when
-it pins a nontrivial bug that existing coverage misses. Keep the existing suites
-green and update the tests your change affects. "No new tests" is a normal and
-accepted outcome.
+On tests, this project deliberately does **not** want padded pull requests. "No
+new tests" is a normal and accepted outcome, for a bug fix too. Write as many
+scratch tests as help you work, then commit only one that would catch a real
+failure nothing else catches, such as lost data, a wrong session target, broken
+ordering, cancellation, cleanup, or a cross-process contract. Keep the existing
+suites green and update the tests your change affects.
 
-The concrete limits, from `AGENTS.md`:
+The concrete limits:
 
 - One owner suite per contract, normally one suite per production module.
   Existing `SessionManager` topic suites cover distinct facade integration
   contracts; they are an exception, not a pattern for new splits.
-- Test files have an 800-line cap, excluding blank lines and comments. About
-  60 lines per test is a readability guideline. Only existing lint-suppressed
-  files may exceed the cap; justify any growth of those exceptions in the pull
-  request. Never trim valuable coverage just to reach a count.
-- An uncovered nontrivial bug gets one focused regression test at its owner.
+- Test files have an 800-line cap, excluding blank lines and comments. Only
+  existing lint-suppressed files may exceed the cap; justify any growth of those
+  exceptions in the pull request.
 - No sleeps or wall-clock thresholds in unit tests; timing belongs
   to `npm run quality:perf-gates`.
 - Coverage floors in `test:ci` are a floor, not a target. CI measures them on
@@ -274,7 +271,9 @@ git push --force-with-lease
    actually ran. Never claim a check you did not run.
 5. Include screenshots or a short recording for anything visual.
 
-Keep the diff reviewable. Unrelated reformatting, import reordering, and
+Keep the diff small. A one-line fix is a complete pull request, and nobody will
+ask you to pad it. Before you open it, read the whole diff and delete what the
+change works without. Unrelated reformatting, import reordering, and
 drive-by renames make a change harder to review and will be asked out. If a
 mechanical move and a behaviour change are both large, split them into separate
 commits so a reviewer is not hunting for logic inside a rename.
@@ -285,6 +284,12 @@ A maintainer reviews every pull request. CI must be green and the DCO check must
 pass before review. Expect questions about naming, ownership of state, failure
 handling, and whether a simpler version of the change exists. The bar is
 readability by the next person, not just working code.
+
+You do not have to accept every comment, from a bot or a person. Fix the real
+bugs in the fewest lines, and decline a request for extra tests, guards, or
+layers with one line of reason. A merge needs no open bug, not a perfect review.
+Reviewers follow the "Reviewing" section of
+[`AGENTS.md`](AGENTS.md).
 
 Push follow-up commits rather than force-pushing during review, so reviewers can
 see what changed. Squashing happens at merge.
