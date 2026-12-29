@@ -16,7 +16,7 @@ import {
 import { branchOf, catchUp, readChanges } from './childBase.js';
 import { askQuestionId, doneKey, lastDelivery } from './childDeliveries.js';
 import { hearsFromHelper, helperAtWork } from './childSupervision.js';
-import { recordOutput } from './commitments.js';
+import { helpersOf, recordOutput } from './commitments.js';
 import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';
@@ -109,8 +109,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         throw new Error(
           'Leave since out: it is for a helper, to see what its agent did meanwhile.',
         );
-      await catchUp(child, theirs);
-      return readChanges(child, path, since);
+      return readChanges(child, path, { since, head: await catchUp(child, theirs) });
     }),
     report: checked(async (input, requireCurrent) => {
       const { status, summary, next, wake, head, artifacts } = input as unknown as ReportInput;
@@ -198,6 +197,12 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
 
 /** What a helper says next could change what the agent it helps would report. */
 function requireHelpersDone(bot: Readonly<BotRecord>, chat: string): void {
+  // Nothing starts it by itself, unless DROIDEX does so now.
+  const unstarted = helpersOf(bot, chat).find(({ state }) => state === 'queued')?.child;
+  if (unstarted)
+    throw new Error(
+      `Your helper ${unstarted.appSessionId} (${unstarted.title}) has not started. Start it again with the inputs chat_read shows, or give it up with chat_stop.`,
+    );
   if (!hearsFromHelper(bot, chat)) return;
   const helper = helperAtWork(bot, chat);
   throw new Error(

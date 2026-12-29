@@ -24,6 +24,7 @@ async function setup(t: TestContext) {
   t.after(async () => {
     for (const { service, runtime } of runs) {
       runtime.stop();
+      await runtime.settled();
       await service.idle();
     }
   });
@@ -142,6 +143,9 @@ test("an agent runs its own helpers and nobody else's", async (t) => {
     ['low', true],
     ['low', true],
   ]);
+  // Their harnesses hear of it too.
+  assert.equal(childOf(h.service, chat)?.pending?.autonomy, 'low');
+  assert.equal(childOf(h.service, later.chat)?.autonomy, 'low');
 
   await tools('chat_stop', { chat });
   assert.equal(childOf(h.service, chat), undefined);
@@ -162,13 +166,18 @@ test('a reviewer looks again at what came since', async (t) => {
   const { chat } = await tools('chat_start', { ...TASK, kind: 'review', route: CLAUDE });
   const reviewer = toolsOf(h.runtime, chat, 'reader');
   assert.match(JSON.stringify((await reviewer('changes_read')).changed), /first\.ts/);
+  const theirs = childOf(h.service, chat)?.workspace.cwd ?? '';
   await commit('second.ts');
   const { changed } = await reviewer('changes_read', { since });
   assert.match(JSON.stringify(changed), /second\.ts/);
   assert.doesNotMatch(JSON.stringify(changed), /first\.ts/);
   // It reads the files as they are now, too.
-  const theirs = childOf(h.service, chat)?.workspace.cwd ?? '';
   assert.equal(await readFile(join(theirs, 'second.ts'), 'utf8'), 'second.ts');
+  // What someone wrote there is not overwritten.
+  await writeFile(join(theirs, 'third.ts'), 'mine');
+  await commit('third.ts');
+  await assert.rejects(reviewer('changes_read', { since }), /overwritten/);
+  assert.equal(await readFile(join(theirs, 'third.ts'), 'utf8'), 'mine');
 });
 
 test('a helper reports to its owner and Home stays asleep', async (t) => {
@@ -259,6 +268,21 @@ test('an agent that waits for its helper has not stopped', async (t) => {
   h.runtime.chatTurnEnded(owner, 'Good.');
   await h.waitFor(() => stops() === 1);
   await tools('report', done);
+});
+
+test('an agent hears that a helper did not start, and is not told to wait for it', async (t) => {
+  const h = await setup(t);
+  const { tools } = await h.agent();
+  const { create } = h.host;
+  h.host.create = () => Promise.resolve(false);
+  const start = { ...TASK, kind: 'review', route: CLAUDE };
+  await assert.rejects(tools('chat_start', start), /did not open/);
+  h.host.create = create;
+  const report = { status: 'done', summary: 'Done.', next: 'Nothing.' };
+  await assert.rejects(tools('report', report), /has not started.*chat_stop/);
+  const { chat } = await tools('chat_start', start);
+  await tools('chat_stop', { chat });
+  await tools('report', report);
 });
 
 test('only the agent that has a job gets helpers, and they end with it', async (t) => {

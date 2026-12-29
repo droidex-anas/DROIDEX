@@ -12,7 +12,7 @@ import {
 import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
 import { childrenOf, helpersOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
-import { waitsForRest } from './homeNews.js';
+import { hasNewsFor, waitsForRest } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
 // Nothing Bot started may stop without Home, or the agent it helps, hearing of it: neither a child that
@@ -54,10 +54,10 @@ export function waitsForHome(bot: Readonly<BotRecord>, chat: string): boolean {
   );
 }
 
-/** A helper of `chat` that is yet to report, or about to start or to get a message, and has asked it nothing. */
+/** A helper of `chat` that is yet to report, or to get a message, and has asked it nothing. */
 export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLaunch | undefined {
   return helpersOf(bot, chat).find(({ child: { appSessionId: helper }, state }) => {
-    if (state === 'queued' || hasOneOnItsWay(bot.intents, helper)) return true;
+    if (hasOneOnItsWay(bot.intents, helper)) return true;
     const awaited = awaitedDelivery(bot.intents, helper);
     const isAtWork = awaited !== undefined && !hasStopped(bot, awaited.actionId);
     return state === 'delivered' && isAtWork && openQuestion(bot.intents, helper) === undefined;
@@ -66,10 +66,7 @@ export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLa
 
 /** Whether a helper wakes `chat`: one at work, or one whose news is on its way to it. */
 export function hearsFromHelper(bot: Readonly<BotRecord>, chat: string): boolean {
-  return (
-    helperAtWork(bot, chat) !== undefined ||
-    bot.inbox.some((item) => item.to === chat && !waitsForRest(bot, item))
-  );
+  return helperAtWork(bot, chat) !== undefined || hasNewsFor(bot, chat);
 }
 
 /**

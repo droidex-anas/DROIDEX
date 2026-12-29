@@ -7,7 +7,7 @@ import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageInput } from './childMessages.js';
 import { readChild } from './childStatus.js';
 import type { ChildToolContext } from './childTools.js';
-import { autonomyNow } from './childScope.js';
+import { activeChild } from './botStore.js';
 import type { BotDecisions } from './decisions.js';
 
 // The agent that has a job runs helpers for it: agents on any harness, account
@@ -66,7 +66,10 @@ export function helperToolHandlers(context: HelperToolContext): Record<string, B
         );
       const start = from ?? branch;
       // It goes by itself as far as you do.
-      const autonomy = service.peek((bot) => autonomyNow(bot, owner));
+      const { autonomy } = service.peek((bot) => {
+        const now = activeChild(bot, ownerChat) ?? owner;
+        return now.pending ?? now;
+      });
       return children.start(
         {
           commitmentId,

@@ -23,6 +23,12 @@ export function newsForOwners(bot: Readonly<BotRecord>): Map<string, BotInboxIte
   return news;
 }
 
+/** Whether news of a helper is on its way to `chat`, or about to be. */
+export function hasNewsFor(bot: Readonly<BotRecord>, chat: string): boolean {
+  const sent = newsOnItsWay(bot.intents);
+  return bot.inbox.some((item) => item.to === chat && (sent.has(item.id) || isComplete(bot, item)));
+}
+
 /** The news Home or an agent is being handed now, which stays until what became of it is known. */
 export function newsBeingTold({
   delivery,

@@ -119,7 +119,7 @@ import {
 import { pushBranch } from './childBase.js';
 import { isFree, newsIn } from './childDeliveries.js';
 import { isLoginEnabled } from './botRoles.js';
-import { hasCurrentTools } from './childScope.js';
+import { hasCurrentTools, lowerHelpers } from './childScope.js';
 import { holdHome, releaseHome, shownHold } from './homeHolds.js';
 
 export const DROID_CORE_POOL = 'Droid Core';
@@ -1262,6 +1262,7 @@ export class BotService {
       const child = activeChild(draft, chat);
       if (!child) return;
       change(child);
+      lowerHelpers(draft, child);
       if (!isHeldByUser(draft, child)) return;
       const helpers = helpersOf(draft, chat).map((helper) => helper.child.appSessionId);
       for (const held of [chat, ...helpers]) askUserInstead(draft, held, Date.now());
@@ -1318,7 +1319,6 @@ export class BotService {
       }
       for (const intent of draft.intents.filter(isOutdated)) {
         if (!intent.child) continue;
-        const wasFree = isFree(draft.intents, intent.child.appSessionId);
         const {
           appSessionId: chat,
           commitmentId,
@@ -1327,9 +1327,14 @@ export class BotService {
           title,
           workspace,
         } = intent.child;
+        // Home heard all it had to say, and nobody follows its pull request.
+        const isOver =
+          isFree(draft.intents, chat) &&
+          !draft.watches.some(
+            (watch) => watch.kind === 'pr' && watch.chat === chat && watch.state === 'active',
+          );
         stopChild(draft, intent, now);
-        // Home heard all it had to say.
-        if (wasFree) continue;
+        if (isOver) continue;
         const changed =
           'branch' in workspace
             ? `Its work is on ${continues ?? workspace.branch}, which another child can continue, and what it did not push is in ${workspace.cwd}.`
@@ -1666,6 +1671,7 @@ export class BotService {
       }
       if (commitmentId !== undefined && !isOpenCommitment(findCommitment(draft, commitmentId)))
         throw new BotMutationError('refused', 'That Bot commitment is already closed.');
+      const child = 'chat' in subject ? activeChild(draft, subject.chat) : undefined;
       const decision: BotDecision = {
         id,
         ...(commitmentId !== undefined && { commitmentId }),
@@ -1676,7 +1682,8 @@ export class BotService {
         ...(criteriaChange && { criteriaChange }),
         ...(replaces !== undefined && { replaces }),
         ...(folder !== undefined && { folder }),
-        ...(forHome && { forHome }),
+        // The user may have set its level since it asked.
+        ...(forHome && child && !isHeldByUser(draft, child) && { forHome }),
         revision: 0,
         state: 'open',
         createdAt: Date.now(),

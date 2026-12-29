@@ -1,6 +1,6 @@
 import { isAutonomyHigher } from '../providers/sessionAutonomy.js';
 import { botToolSet } from './botMcpServer.js';
-import { childRole, isLoginEnabled } from './botRoles.js';
+import { autonomyRefusal, childRole, isLoginEnabled } from './botRoles.js';
 import {
   isOpenCommitment,
   ownerOf,
@@ -8,6 +8,7 @@ import {
   type BotChildLaunch,
   type BotRecord,
 } from './botStore.js';
+import { helpersOf } from './commitments.js';
 
 /** Whether a child was opened with the tools it would get now. A chat keeps the ones it started with. */
 export function hasCurrentTools({ kind, manifest }: BotChildLaunch): boolean {
@@ -23,6 +24,20 @@ export function autonomyNow(bot: Readonly<BotRecord>, child: BotChildLaunch) {
   const owner = ownerOf(bot, child.appSessionId);
   const limit = owner && (owner.pending ?? owner).autonomy;
   return limit && isAutonomyHigher(autonomy, limit) ? limit : autonomy;
+}
+
+/** Has the helpers of `owner` run no higher than it does, each from its next message on. */
+export function lowerHelpers(draft: BotRecord, owner: BotChildLaunch): void {
+  const { autonomy: limit } = owner.pending ?? owner;
+  for (const { child: helper } of helpersOf(draft, owner.appSessionId)) {
+    const { settings, autonomy } = helper.pending ?? helper;
+    // Some harnesses cannot run a writer at off. What it asks is judged by its owner's level anyway.
+    const isRefused = autonomyRefusal(helper.kind, settings.login.provider, limit) !== undefined;
+    const lowest = isRefused ? 'low' : limit;
+    if (!isAutonomyHigher(autonomy, lowest)) continue;
+    helper.pending = { settings, autonomy: lowest };
+    helper.settingsRevision += 1;
+  }
 }
 
 /**
