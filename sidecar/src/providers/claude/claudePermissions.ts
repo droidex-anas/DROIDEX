@@ -22,6 +22,15 @@ export function claudePermissionMode(autonomy: Autonomy): PermissionMode {
   return 'default';
 }
 
+/** The level that runs a saved chat as Claude Code last did, or undefined for a mode with none. */
+export function autonomyOfClaudeMode(mode: unknown): Autonomy | undefined {
+  if (mode === 'bypassPermissions') return 'bypass';
+  if (mode === 'auto') return 'medium';
+  if (mode === 'acceptEdits') return 'low';
+  if (mode === 'default') return 'off';
+  return undefined;
+}
+
 // Auto lets the CLI's classifier approve a tool before canUseTool is asked,
 // which would skip the rule DROIDEX keeps for its session tools. Asking hands
 // those calls to canUseTool.
