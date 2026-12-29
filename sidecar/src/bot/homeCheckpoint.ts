@@ -9,7 +9,6 @@ import {
 import { pushBranch } from './childBase.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
 import { briefOf } from './homeConversation.js';
-import { stillAhead } from './lineup.js';
 import { localTime, rhythmNote } from './reminders.js';
 import { childState, openDecisions } from './views.js';
 
@@ -65,13 +64,10 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
     .filter(isOpenCommitment)
     .sort((left, right) => right.changedAt - left.changedAt);
   const withheld = new Set(
-    [
-      ...bot.intents.flatMap(({ child }) =>
-        child ? [{ ...child, workspace: child.workspaceGrant }] : [],
-      ),
-      ...bot.lineup.map(({ input }) => input),
-    ].flatMap(({ workspace, commitmentId }) =>
-      bot.delegation.workspaces.includes(workspace) ? [] : [commitmentId],
+    bot.intents.flatMap(({ child }) =>
+      child && !bot.delegation.workspaces.includes(child.workspaceGrant)
+        ? [child.commitmentId]
+        : [],
     ),
   );
   const openIds = new Set(open.map(({ commitmentId }) => commitmentId));
@@ -81,7 +77,6 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
       open.map((item) => commitmentEntry(item, withheld.has(item.commitmentId))),
     ],
     ['Children still assigned:', childEntries(bot, openIds)],
-    ['Children lined up:', linedUpEntries(bot, openIds)],
     [
       'Decisions waiting on the user:',
       bot.decisions
@@ -153,12 +148,6 @@ function moversOf(
         `${kind} child ${chat} on ${settings.login.provider} is ${state}${forYou ? ' for your answer' : ''}`,
       ];
     }),
-    ...bot.lineup
-      .filter(({ input }) => isOwn(input))
-      .map(({ chat, input, after }) => {
-        const ahead = stillAhead(bot, after).join(' and ');
-        return `${input.kind} child ${chat} starts ${ahead ? `after ${ahead}` : 'next'}`;
-      }),
     ...bot.watches.flatMap((watch) => {
       if (watch.state !== 'active' || !isOwn(watch)) return [];
       if (watch.kind === 'time') return [`a reminder is due ${localTime(watch.at)}`];
@@ -209,15 +198,6 @@ function childEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
     return [
       `${assigned} on ${settings.login.provider} ${settings.modelId}, ${branch ? `branch ${branch}, ` : ''}workspace ${workspace.cwd}`,
     ];
-  });
-}
-
-function linedUpEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
-  return bot.lineup.flatMap(({ chat, input, after }) => {
-    const { commitmentId, kind, title, workspace } = input;
-    if (!openIds.has(commitmentId)) return [];
-    const named = bot.delegation.workspaces.includes(workspace) ? `, "${title}"` : '';
-    return [`- ${chat} for ${commitmentId}: ${kind}${named}, after ${after.join(' and ')}`];
   });
 }
 

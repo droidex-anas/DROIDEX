@@ -177,7 +177,7 @@ const childLaunchSchema = z
     base: z.object({ name: z.string(), since: z.string().optional() }).strict(),
     /** The branch of origin a writer adds to, when Home had it continue one. */
     continues: z.string().optional(),
-    /** The children it came after in the line. */
+    /** Written by versions that lined children up, and dropped on load. Goes with `lineup`. */
     after: z.array(z.string().uuid()).optional(),
     title: z.string(),
     prompt: z.string(),
@@ -192,36 +192,6 @@ const childLaunchSchema = z
 
 export type BotChildLaunch = z.infer<typeof childLaunchSchema>;
 
-/** A child Home lined up, which has no session, route or worktree before it starts. */
-const linedUpChildSchema = z
-  .object({
-    /** The chat it becomes. */
-    chat: z.string().uuid(),
-    /** What Home asked for. */
-    input: childLaunchSchema
-      .innerType()
-      .pick({
-        commitmentId: true,
-        title: true,
-        brief: true,
-        doneWhen: true,
-        from: true,
-        kind: true,
-        depth: true,
-        route: true,
-      })
-      .extend({
-        workspace: z.string(),
-        continue: z.boolean().optional(),
-        autonomy: autonomySchema.optional(),
-      }),
-    /** The children it comes after. */
-    after: z.array(z.string().uuid()).min(1),
-  })
-  .strict();
-
-export type BotLinedUpChild = z.infer<typeof linedUpChildSchema>;
-
 const intentSchema = z
   .object({
     actionId: z.string().min(1),
@@ -235,6 +205,11 @@ const intentSchema = z
   .strict();
 
 export type BotIntent = z.infer<typeof intentSchema>;
+
+/** Whether a commitment in this state takes another child. One that waits for the user still has other work. */
+export function takesChildren(status: BotCommitment['status'] | undefined): boolean {
+  return status === 'ready' || status === 'running' || status === 'needs-user';
+}
 
 export function isActiveChildIntent(intent: BotIntent): boolean {
   return (
@@ -514,8 +489,8 @@ const recordSchema = botSnapshotSchema
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
-    /** In the order Home lined them up. lineup.ts keeps it. */
-    lineup: z.array(linedUpChildSchema).default([]),
+    /** What an older version lined up and never started, for retireChildren to tell. Remove it one release after this one. */
+    lineup: z.array(z.object({ input: z.object({ title: z.string() }) })).optional(),
     /** `userRevision` counts the user's own edits, which a running Home has not seen. */
     memory: botSnapshotSchema.shape.memory.extend({ userRevision: counter }),
     grants: z.array(grantSchema),
@@ -588,7 +563,6 @@ export function newBotRecord(): BotRecord {
     commitments: [],
     decisions: [],
     intents: [],
-    lineup: [],
     grants: [],
     removedWorkspaces: [],
     chatWatches: [],
@@ -628,6 +602,7 @@ export class BotStore {
       const { bot } = documentSchema.parse(data);
       // Saved before that was the default, by a user who never said.
       bot.delegation.anyFolder ??= true;
+      for (const { child } of bot.intents) delete child?.after;
       return bot;
     } catch (cause) {
       throw new Error(

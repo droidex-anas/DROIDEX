@@ -467,8 +467,6 @@ const STILL_AT_WORK =
   'It has not reported on what you last gave it. Wait for its report, or stop it with chat_stop.';
 const WAITS =
   'It waits for an answer before it goes on. See to that with chat_read, or stop it with chat_stop.';
-const LINED_UP =
-  'It is lined up to start after another. Wait for it, or take it out with chat_stop.';
 const SELECT_OUTPUT = 'Give the evidenceId of the saved output that proves this.';
 const CHECK_YOURSELF = 'or check the result yourself and say in seen what you saw.';
 const UNREAD_PR = 'The current pull request could not be verified.';
@@ -533,9 +531,6 @@ function blockersOf(bot: BotRecord, { commitmentId, status, criteria }: BotCommi
     if (isWaiting(bot, chat)) blockers.push({ kind: 'agent', chat, reason: WAITS });
     else if (owesReport(bot, child)) blockers.push({ kind: 'agent', chat, reason: STILL_AT_WORK });
   }
-  for (const { chat, input } of bot.lineup)
-    if (input.commitmentId === commitmentId)
-      blockers.push({ kind: 'agent', chat, reason: LINED_UP });
   if (status === 'paused' || status === 'failed' || status === 'cancelled' || status === 'waiting')
     blockers.push({ kind: 'commitment', state: status });
   if (!criteria.length) blockers.push({ kind: 'commitment', state: 'empty' });

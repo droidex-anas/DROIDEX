@@ -1,7 +1,11 @@
 import { botToolSet } from './botMcpServer.js';
 import { childRole, isLoginEnabled } from './botRoles.js';
-import { isOpenCommitment, type BotChildLaunch, type BotRecord } from './botStore.js';
-import { takesChildren } from './lineup.js';
+import {
+  isOpenCommitment,
+  takesChildren,
+  type BotChildLaunch,
+  type BotRecord,
+} from './botStore.js';
 
 /** Whether a child was opened with the tools it would get now. A chat keeps the ones it started with. */
 export function hasCurrentTools({ kind, manifest }: BotChildLaunch): boolean {

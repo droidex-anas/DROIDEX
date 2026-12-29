@@ -13,10 +13,8 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
-import { isDone } from './childDeliveries.js';
 import { expireDecision, expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
-import { breakLine } from './lineup.js';
 import { removeReminders } from './reminders.js';
 import { showEvent } from './timeline.js';
 
@@ -123,15 +121,10 @@ export function endPrWatch(
 export function endCommitmentWatches(draft: BotRecord, commitmentId: string): void {
   removeReminders(draft, (watch) => watch.commitmentId === commitmentId);
   draft.chatWatches = draft.chatWatches.filter((watch) => watch.commitmentId !== commitmentId);
-  dropLineup(draft, commitmentId);
   for (const watch of draft.watches) {
     if (watch.kind === 'pr' && watch.commitmentId === commitmentId && watch.state === 'active')
       endPrWatch(watch, 'commitment-settled');
   }
-}
-
-function dropLineup(draft: BotRecord, commitmentId: string): void {
-  draft.lineup = draft.lineup.filter(({ input }) => input.commitmentId !== commitmentId);
 }
 
 /** Withdraws what still waits on the user, once nothing can act on the answer. */
@@ -159,20 +152,6 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
   const event = { commitmentId, at: now, kind: 'status', chat, text: `Stopped ${title}.` } as const;
   showEvent(draft, event, 'An agent was stopped.');
   refreshBlockers(draft, now);
-  if (!isDone(draft.intents, chat))
-    outOfLine(draft, chat, `Child ${chat} (${title}) was stopped before it was done.`, now);
-}
-
-/**
- * `chat` will not report done, for the reason in `why`, so Home decides about
- * those lined up after it. One that is itself lined up leaves the line too.
- */
-export function outOfLine(draft: BotRecord, chat: string, why: string, now: number): void {
-  const waiting = breakLine(draft, chat).filter((entry) => entry.chat !== chat);
-  if (waiting.length === 0) return;
-  const names = waiting.map((entry) => `${entry.chat} (${entry.input.title})`).join(', ');
-  const text = `${why} What was lined up after it will not start by itself any more: ${names}. Line up again with chat_start what is still wanted.`;
-  tellHome(draft, `line:${chat}`, text, now, waiting[0].input.commitmentId);
 }
 
 /** The agents of a commitment that nobody stopped, whether they work or not. */
@@ -214,7 +193,6 @@ export function cancelCommitment(
   byHome: boolean,
 ): string[] {
   const { commitmentId } = item;
-  dropLineup(draft, commitmentId);
   // The children first, since each stop writes the row's preview too.
   const children = childrenOf(draft, commitmentId);
   for (const intent of children) stopChild(draft, intent, now);

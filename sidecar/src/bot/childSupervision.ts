@@ -3,6 +3,7 @@ import {
   activeChild,
   COALESCE_MS,
   isOpenCommitment,
+  takesChildren,
   type BotChildLaunch,
   type BotCommitment,
   type BotRecord,
@@ -10,7 +11,6 @@ import {
 import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
 import { childrenOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
-import { takesChildren } from './lineup.js';
 import { showEvent } from './timeline.js';
 
 // Nothing Bot started may stop without Home hearing of it: neither a child that
@@ -78,7 +78,7 @@ export function childStopped(
   draft.intents.push({ actionId, fingerprint: actionId, state: 'delivered' });
   const { heard, shown, preview } = describe(chat, ending);
   const next = ending === 'held' ? 'Once it may go on, read it' : 'Read it';
-  const text = `${heard} ${next} with chat_read. If its work is complete, tell it with chat_message to report done: until it does, what you lined up after it does not start and this does not close. Otherwise have it go on, or stop it with chat_stop.`;
+  const text = `${heard} ${next} with chat_read. If its work is complete, tell it with chat_message to report done: until it does, this does not close. Otherwise have it go on, or stop it with chat_stop.`;
   tell(draft, item, { key: `stopped:${chat}`, text, shown, preview, chat }, now);
 }
 

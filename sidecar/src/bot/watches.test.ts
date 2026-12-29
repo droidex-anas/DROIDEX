@@ -279,7 +279,8 @@ for (const [found, resent, heard] of [
 
 test('watch_set binds only the PR of its own writer, which nothing else fixes', async (t) => {
   const h = await setup(t);
-  await h.reserveChild(READER_CHAT, 'investigate', BRANCH);
+  await h.saveSecondJob();
+  await h.reserveChild(READER_CHAT, 'investigate', BRANCH, 'c_2');
   const watches = new BotWatches(h.service, h.host.host, h.prWatch, now, { run: h.ghRun });
   const set = (more: object = {}) =>
     watches.setWatch(
@@ -287,7 +288,7 @@ test('watch_set binds only the PR of its own writer, which nothing else fixes', 
       'turn',
       now,
     );
-  await assert.rejects(set({ chat: READER_CHAT }), /read-only child/);
+  await assert.rejects(set({ commitmentId: 'c_2', chat: READER_CHAT }), /read-only child/);
   await assert.rejects(set({ pr: 'https://github.com/other/repo/pull/42' }), /another repository/);
   h.view.isCrossRepository = true;
   await assert.rejects(set(), /comes from a fork/);

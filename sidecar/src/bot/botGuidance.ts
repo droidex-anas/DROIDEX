@@ -55,8 +55,6 @@ export function childBrief(
     'base' | 'brief' | 'continues' | 'doneWhen' | 'from' | 'kind' | 'workspace'
   >,
   pr: string | undefined,
-  /** What those before it reported. */
-  before: readonly string[],
 ) {
   const isWriter = childRole(kind) === 'writer';
   const showsChanges = !isWriter && startsInWork({ base, workspace });
@@ -85,9 +83,6 @@ export function childBrief(
         : [`Open its pull request into: ${goesInto.replace(/^origin\//, '')}`]),
       ...(pr === undefined ? [] : [`Pull request: ${pr}`]),
       ...(showsChanges ? ['Changes: read what was changed there with changes_read.'] : []),
-      ...(before.length === 0
-        ? []
-        : ['Done before you, as reported by the agents that did it:', ...before]),
       `Task: ${brief}`,
       `Stop when: ${doneWhen}`,
       'Evidence Bot needs:',

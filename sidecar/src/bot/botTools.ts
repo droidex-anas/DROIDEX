@@ -558,7 +558,7 @@ async function saveItem(
       },
       requireCurrent,
     );
-    return { ...savedResult(service, commitmentId), next: SET_UP };
+    return savedResult(service, commitmentId);
   }
 
   const id = input.id;
@@ -682,10 +682,6 @@ async function withdrawChangeCards(service: BotService, id: string): Promise<voi
   );
   for (const card of cards) await service.withdrawDecision(card.id);
 }
-
-/** Said when Home is about to choose how to split the work, since a model that queues it all loses hours to one stuck agent. */
-const SET_UP =
-  'Set the whole of it up in this turn. If it has several parts, start all of them now, side by side, that can be made without what another part makes. An order to land in is no reason to wait: each makes its part on its own branch, and one last child, lined up after them, lands them in that order. Leave a step that needs the user’s yes, such as a push to the default branch, out of their briefs and to that last child too.';
 
 function savedResult(service: BotService, commitmentId: string) {
   const saved = service.peek((bot) =>

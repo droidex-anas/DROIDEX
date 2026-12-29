@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { git } from '../gitWorktrees.js';
@@ -13,7 +15,7 @@ import { homeToolHandlers } from './botTools.js';
 import { BotRuntime } from './BotRuntime.js';
 import { DROID_CORE_POOL } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
-import { fixture, launched, noPrs, onlyLogins } from './childLaunchTestSupport.js';
+import { fixture, noPrs, onlyLogins } from './childLaunchTestSupport.js';
 
 async function routingFixture(t: TestContext) {
   const f = await fixture(t);
@@ -160,7 +162,7 @@ test('a reserved child still accepts its first turn after Home ends and unrelate
   await f.delegation({ quotaShare: 85 });
   homeCurrent = false;
   accept.resolve();
-  assert.equal((await launched(started)).delivery, 'delivered');
+  assert.equal((await started).delivery, 'delivered');
   assert.equal(f.accepted.size, 1);
 });
 
@@ -177,6 +179,48 @@ test('an update that changes their tools closes the children, and Home hears of 
   const { inbox, intents } = updated.readRecord();
   assert.equal(intents.find(({ child }) => child?.appSessionId === chat)?.state, 'cancelled');
   assert.equal(inbox.filter(({ text }) => /was updated/.test(text)).length, 1);
+});
+
+test('a record with a line-up still loads, and Home hears once what did not start', async (t) => {
+  const f = await fixture(t);
+  const { chat } = await f.start();
+  await f.service.idle();
+  const path = join(f.dir, 'history', 'bot', 'bot.json');
+  const saved = JSON.parse(await readFile(path, 'utf8')) as {
+    bot: { lineup?: object[]; intents: { child: object }[] };
+  };
+  const { brief, commitmentId, doneWhen, kind, depth, workspace } = f.input;
+  const input = { brief, commitmentId, doneWhen, kind, depth, workspace, route: 'auto' };
+  saved.bot.lineup = [
+    { chat: randomUUID(), input: { ...input, title: 'Check the notes' }, after: [chat] },
+  ];
+  Object.assign(saved.bot.intents[0].child, { after: [randomUUID()] });
+  await writeFile(path, JSON.stringify(saved));
+
+  const updated = await f.open();
+  await updated.retireChildren();
+  await updated.retireChildren();
+  const { inbox, lineup } = updated.readRecord();
+  assert.equal(lineup, undefined);
+  assert.equal(inbox.filter(({ text }) => /Not started: Check the notes\./.test(text)).length, 1);
+});
+
+test('a writer goes on in the files of the one before it, once that is done', async (t) => {
+  const f = await fixture(t);
+  // Outside Git, both work in the folder itself.
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), 'bot-writers-')));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const start = (brief: string) =>
+    f.launcher().start({ ...f.input, kind: 'implement', workspace, brief }, () => undefined);
+  const { chat } = await start('Build');
+  await assert.rejects(start('Polish'), /would overwrite each other's files/);
+  const runtime = new BotRuntime(f.service, f.host);
+  t.after(() => runtime.stop());
+  await runtime
+    .serve(chat, 'writer')
+    .handlers.report?.({ status: 'done', summary: 'Built.', next: 'Polish it.' });
+  await start('Polish');
+  assert.deepEqual(f.stopped, [chat]);
 });
 
 test('Home opens during child reconciliation and keeps a single notice for an uncertain brief', async (t) => {
@@ -263,7 +307,7 @@ test('a writer that replaces a stopped one goes on in its worktree, with what it
     isProtected: () => Promise.resolve(false),
   });
   const input: ChildStartInput = { ...f.input, kind: 'implement' };
-  const first = await launched(launcher.start(input, () => undefined));
+  const first = await launcher.start(input, () => undefined);
   const left = f.reserved().workspace;
   await writeFile(join(left.cwd, 'half-done.md'), 'Half done.');
   const next = { ...input, brief: 'Finish the notes.', from: left.branch, continue: true };
@@ -273,7 +317,7 @@ test('a writer that replaces a stopped one goes on in its worktree, with what it
     /already owns branch/,
   );
   await launcher.stop(first.chat, () => undefined);
-  const second = await launched(launcher.start(next, () => undefined));
+  const second = await launcher.start(next, () => undefined);
   assert.notEqual(second.chat, first.chat);
   const child = f.service
     .readRecord()
@@ -294,16 +338,37 @@ test('recovery refuses a worktree on a different branch', async (t) => {
   assert.equal(await git(child.workspace.cwd, ['branch', '--show-current']), 'other');
 });
 
-test('concurrent retries share a child, and other work on the commitment gets its own', async (t) => {
+test('concurrent retries share a child, and other work on the commitment waits until it is done', async (t) => {
   const f = await fixture(t);
   const launcher = f.launcher();
   const start = (input: ChildStartInput) => launcher.start(input, () => undefined);
-  const first = start(f.input);
-  const second = start(f.input);
-  const other = start({ ...f.input, brief: 'Different work' });
-  assert.deepEqual(await first, await second);
-  assert.notEqual((await other).chat, (await first).chat);
+  const [first, second] = await Promise.all([start(f.input), start(f.input)]);
+  assert.deepEqual(first, second);
+  const other = { ...f.input, brief: 'Different work' };
+  await assert.rejects(start(other), /has this commitment and is not done/);
+  assert.equal(f.accepted.size, 1);
+
+  const runtime = new BotRuntime(f.service, f.host);
+  t.after(() => runtime.stop());
+  await runtime
+    .serve(first.chat, 'reader')
+    .handlers.report?.({ status: 'done', summary: 'Drafted.', next: 'Read it.' });
+  assert.notEqual((await start(other)).chat, first.chat);
   assert.equal(f.accepted.size, 2);
+});
+
+test('two agents asked for at once on one job start one', async (t) => {
+  const f = await fixture(t);
+  const launcher = f.launcher();
+  const outcomes = await Promise.allSettled(
+    ['One part', 'Another part'].map((brief) =>
+      launcher.start({ ...f.input, brief }, () => undefined),
+    ),
+  );
+  assert.deepEqual(outcomes.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+  const refused = outcomes.find((outcome) => outcome.status === 'rejected');
+  assert.match(String(refused?.reason), /has this commitment and is not done/);
+  assert.equal(f.accepted.size, 1);
 });
 
 test('owned child tools deduplicate progress and scope exact Library versions to the commitment', async (t) => {
@@ -455,13 +520,10 @@ test('recovery isolates a failing blocked-launch notice so subsequent queued lau
   const resume = f.holdBeforeWorktree();
   await assert.rejects(f.start(), /interrupted before creating the worktree/);
   const firstChild = f.reserved();
+  const [first] = f.service.readRecord().commitments;
+  await f.service.saveCommitment(undefined, { ...first, commitmentId: 'c_2' });
   await assert.rejects(
-    f
-      .launcher()
-      .start(
-        { ...f.input, kind: 'review', doneWhen: 'Review findings are reported.' },
-        () => undefined,
-      ),
+    f.launcher().start({ ...f.input, commitmentId: 'c_2', kind: 'review' }, () => undefined),
     /interrupted before creating the worktree/,
   );
   resume();

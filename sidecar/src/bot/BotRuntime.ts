@@ -1102,9 +1102,6 @@ export class BotRuntime {
       this.userApprovals?.committed();
       this.host.suggestions?.botChanged(this.service.peek(homeReply));
       this.host.suggestions?.botTasks.follows(this.service.peek(followedPullRequests));
-      this.children.startDue(async (chat, reason) => {
-        if (!this.stopped) await this.service.lineBroke(chat, reason);
-      });
     }
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);

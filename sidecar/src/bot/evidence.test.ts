@@ -190,8 +190,6 @@ test('finish accepts only green checks and requested PR state at the owned, clea
   assert.equal(reopened.readRecord().seq, seq);
 });
 
-const NEXT_CHAT = '33333333-3333-4333-8333-333333333333';
-
 test('a job is closed neither beside an agent at work nor on an output Bot was only handed', async (t) => {
   const h = await setup(t);
   const finish = h.finish();
@@ -211,28 +209,6 @@ test('a job is closed neither beside an agent at work nor on an output Bot was o
   const { evidence, blockers, status } = await finish();
   assert.deepEqual([status, blockers], ['unverified', []], 'Home has to say that it proves it');
 
-  await h.service.lineUpChild(
-    {
-      chat: NEXT_CHAT,
-      input: {
-        commitmentId: id,
-        title: 'Second look',
-        brief: 'Look again',
-        doneWhen: 'It holds',
-        workspace: h.worktree,
-        kind: 'review',
-        depth: 'standard',
-        route: 'auto',
-      },
-      after: [READER_CHAT],
-    },
-    () => undefined,
-  );
-  assert.deepEqual(
-    (await finish(evidence)).blockers.map(({ chat }) => chat),
-    [NEXT_CHAT],
-  );
-  await h.service.cancelChild(NEXT_CHAT);
   assert.equal((await finish(evidence)).status, 'verified');
   assert.deepEqual(h.runtime.commitment(id).detail.actions, []);
 });
@@ -339,6 +315,7 @@ test('a review without a PR and a review of an untargeted PR cannot verify a wri
   const finish = h.finish();
   await h.setCriteria(criterion('review', 'review'));
   await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.reportDone(WRITER_CHAT);
   await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
   await h.saveOutput({ title: 'Local review', kind: 'doc', content: 'This checkout looks fine.' });
   await writeFile(join(h.worktree, 'README.md'), 'new writer change\n');
@@ -377,6 +354,7 @@ test('an exact PR review requires a clean writer before and after watch_cancel',
   const finish = h.finish();
   await h.setCriteria(criterion('review', 'review', { pr: h.prUrl }));
   await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.reportDone(WRITER_CHAT);
   await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
   h.view.headRefOid = await h.head();
   await h.saveOutput({
@@ -637,6 +615,7 @@ test('clean CRLF and submodule checkouts retain PR and Library evidence', async 
   assert.equal((await run(h.readerWorktree, 'status', '--porcelain')).stdout, '');
   await h.setCriteria(criterion('ci', 'ci'), criterion('artifact', 'artifact'));
   await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.reportDone(WRITER_CHAT);
   await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
   h.view.headRefOid = await h.head();
   await h.tools().watch_set({

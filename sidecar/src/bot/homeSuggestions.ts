@@ -47,7 +47,7 @@ function lastExchanges(conversation: BotRecord['conversation']) {
  * Bot's open work and what it finished within a day, latest first, a line each,
  * and the folders of all the work that words said since `since` may be about.
  */
-function jobsIn({ commitments, intents, lineup }: Readonly<BotRecord>, since: number, now: number) {
+function jobsIn({ commitments, intents }: Readonly<BotRecord>, since: number, now: number) {
   const changedAfter = (time: number) =>
     commitments.filter((job) => isOpenCommitment(job) || job.changedAt > time - FINISHED_LATELY);
   const jobs = changedAfter(now).sort((left, right) => right.changedAt - left.changedAt);
@@ -57,12 +57,11 @@ function jobsIn({ commitments, intents, lineup }: Readonly<BotRecord>, since: nu
       const line = `- ${title} (${status}): ${blocker?.text ?? preview}`;
       return line.replace(/\s+/g, ' ').slice(0, JOB_CHARS);
     }),
-    folders: new Set([
-      ...intents.flatMap(({ child }) =>
+    folders: new Set(
+      intents.flatMap(({ child }) =>
         child && ids.has(child.commitmentId) ? [child.workspaceGrant] : [],
       ),
-      ...lineup.flatMap(({ input }) => (ids.has(input.commitmentId) ? [input.workspace] : [])),
-    ]),
+    ),
   };
 }
 

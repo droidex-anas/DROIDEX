@@ -622,13 +622,12 @@ evidence.
 the changes, runs what shows that it works. It does so where the child worked, which the
 child's report names, and changes nothing there. That proves an `artifact` criterion as
 `seen`, in Bot's words, bound to `own-check`. A change that is large, or touches data,
-money or access, also gets a reviewer on another harness, which Bot can line up from the
-start (4.9).
+money or access, also gets a reviewer on another harness (4.9).
 
 **A job closes in two calls.** `item_finish` with no claims reads everything and answers
 `ready`, with the claims to send back, when each criterion is `ci` or `pr` and one fact
 proves it. Otherwise it says what blocks, what is missing and what there is to choose from.
-A child at work, one that waits for an answer and one still lined up block it. With two
+A child at work and one that waits for an answer block it. With two
 writers on a commitment, a `ci` or `pr` criterion that names no pull request holds only once
 it holds for each of theirs. That goes for a writer stopped after it reported done as well,
 until GitHub closes its pull request.
@@ -666,16 +665,11 @@ The result lists up to five candidates with a reason each and the skipped
 logins with theirs. `chat_start` rechecks the candidate at admission. A
 running child never moves harness or login.
 
-**Several children, and later ones.** A commitment takes as many children as it has parts,
-and a retry of the same work finds the child it started. `chat_start` with `after` lines one
-up (`lineup.ts`, `BotRecord.lineup`): it starts by itself once each child it names reported
-done and nothing is on its way to them, with their reports in its brief. It is refused
-without `needs`, what the child takes from those before it: a model takes an order to land
-in for an order to work in, and then one stuck child holds the whole job. Such parts are
-made side by side, and a last child lands them. Two writers of one
-folder or branch must come one after the other, and the first is stopped only once the next
-can start. A pause keeps the line as it is. When a child ahead is stopped before it was
-done, or the start fails, what came after it leaves the line and Home hears why.
+**One child at a time.** A job has one child that owns it from start to end, and a retry of
+the same work finds the child it started. While that one is not done, another is refused
+(`requireFreeJob`, read in the write that reserves the child, so two starts at once cannot
+both pass). Once it reported done or was stopped, the next can go on, also in the same
+folder or on the same branch: the one before it is closed only once the next can start.
 
 **A message to a child at work** (`childMessages.ts`) goes in between two of its steps by
 default (`next-step`), once it is done (`after-turn`), or at once with its turn broken off
@@ -926,7 +920,6 @@ sidecar/src/bot/botTimers.ts            one timer, recomputed from the store aft
 sidecar/src/bot/childLaunch.ts          launch intent, exact worktree, create, adopt on restart
 sidecar/src/bot/childBase.ts            what a child starts from, and what the work it was given changed
 sidecar/src/bot/childMessages.ts        messages to a child: when they go in, their quota check and receipts
-sidecar/src/bot/lineup.ts               children that start once others are done
 sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
 sidecar/src/bot/childSteps.ts           which of a writer's steps run without the user
 sidecar/src/bot/checkoutGit.ts          Git with a checkout's own hooks and programs off
@@ -982,7 +975,6 @@ interface BotRecord {
   rules: StandingRule[];                // user-written only
   commitments: Commitment[];
   children: ChildBinding[];             // appSessionId, commitmentId, role, epoch, provider, login, workspace (a worktree and its branch, or a plain folder), autonomyCap, manifest, stoppedBy?
-  lineup: LinedUpChild[];               // chat, the chat_start input, and the children it comes after
   handedTasks: HandedTask[];            // the brief of a suggested task, kept with the message that handed it over
   intents: Intent[];                    // actionId, fingerprint, state (receipt vocabulary), destination, result
   inbox: InboxItem[];
@@ -1108,8 +1100,7 @@ this revision.
 
 **Activity detail.** The row plus its goal and scope, criteria with evidence
 state (verified, stale, missing) and the bound fact, the timeline, children with
-harness, model, effort, autonomy, a change that waits, role and status, the children
-lined up (`planned`), PRs with
+harness, model, effort, autonomy, a change that waits, role and status, PRs with
 head, state (`unknown` once Bot stopped following one) and CI, the decisions that
 await the user, and the source message.
 
@@ -1137,12 +1128,12 @@ content hash differs from the one recorded.
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId? or seen? }] }`, first with no claims | `verified`, `ready` with the claims to send back, or `unverified` with what blocks, what is missing or stale, and the evidence there is (4.8) |
 | `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
-| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto', after?, needs? }`, `needs` with `after`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }`, `{ chat, state: 'lined-up', stillWaitsFor }`, or a refusal with the fresh ranking |
+| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto' }`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }`, or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, its newest steps and how each went, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, when?: 'next-step' or 'after-turn' or 'now' }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
 | `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | the settings, the new `settingsRevision`, and per field `applied`, `pending` (before its next message) or `rejected` with a reason; autonomy moves either way, up to what the user set |
-| `chat_stop` | `{ chat }`, one that is lined up too | `{ stopped: true, epoch }` |
+| `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
 | `models` | `{ login, search? }` | `{ models, more? }`, each model with its efforts and which is the default |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, GitHub's merge state, owner chat |

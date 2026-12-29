@@ -459,10 +459,6 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       branch: nonEmptyStr.optional(),
     }),
   ),
-  /** The children lined up for it. Each starts by itself once those in `after` are done, and is in `children` from then on. */
-  planned: z
-    .array(z.object({ chat, title: z.string(), kind: childKindSchema, after: z.array(chat) }))
-    .optional(),
   pullRequests: z.array(
     z.object({
       url: z.string().regex(githubPrUrl),
