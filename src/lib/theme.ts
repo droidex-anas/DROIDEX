@@ -39,7 +39,7 @@ export interface ThemePreset {
 
 // Sentinel presetId for flattened colors that match no preset (manual edits).
 export const CUSTOM_THEME_ID = 'custom';
-export const DEFAULT_THEME_ID = 'droid';
+export const DEFAULT_THEME_ID = 'pitch-black';
 
 // Each preset carries a theme-matched neutral accent so switching scheme/preset
 // keeps the UI monochrome (the accent tracks the foreground tone) instead of
@@ -49,36 +49,18 @@ export const DEFAULT_THEME_ID = 'droid';
 // signature accent color, tuned per variant so it reads on its own canvas.
 //
 // Light variants read like paper: a softly tinted near-white canvas (warm for
-// Droid, cool blue for Midnight, etc.), a slightly deeper sidebar, and pure
+// Soft black, cool blue for Midnight, etc.), a slightly deeper sidebar, and pure
 // white raised layers. A mid-grey canvas makes the page look like an inverted
 // dark theme and drops text contrast, which is harder on the eyes than a soft
 // white; pure #ffffff everywhere glares and flattens every edge. Foregrounds
 // stay softened rather than black for the same reason.
 // Non-empty tuple so the default entry (index 0) is statically defined.
 export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
-  {
-    id: DEFAULT_THEME_ID,
-    name: 'Default',
-    dark: {
-      bg: '#0a0a0a',
-      fg: '#ededed',
-      surface: '#161616',
-      border: '#242424',
-      accent: '#f2f2f2',
-    },
-    light: {
-      bg: '#f8f7f4',
-      fg: '#2d2a26',
-      surface: '#fdfcfa',
-      border: '#e2ded6',
-      accent: '#2d2a26',
-    },
-  },
   // Black from edge to edge: the panel tone is too close to the page to see, so
   // the sidebar joins it and the shadows' rings part the window (see themeTokens). Its light
   // side is a neutral white paper.
   {
-    id: 'pitch-black',
+    id: DEFAULT_THEME_ID,
     name: 'Full black',
     dark: {
       bg: '#000000',
@@ -95,8 +77,27 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
       accent: '#1f1f1f',
     },
   },
-  // Default is a black page with grey panels. These two are grey throughout,
-  // each a clear step lighter than the one before.
+  // A near-black page with grey panels, and warm paper on its light side. The
+  // default up to v1.8.3, so its id stays in saved themes.
+  {
+    id: 'droid',
+    name: 'Soft black',
+    dark: {
+      bg: '#0a0a0a',
+      fg: '#ededed',
+      surface: '#161616',
+      border: '#242424',
+      accent: '#f2f2f2',
+    },
+    light: {
+      bg: '#f8f7f4',
+      fg: '#2d2a26',
+      surface: '#fdfcfa',
+      border: '#e2ded6',
+      accent: '#2d2a26',
+    },
+  },
+  // Grey throughout, each a clear step lighter than the one before.
   {
     id: 'neutral',
     name: 'Grey',

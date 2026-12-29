@@ -7,7 +7,7 @@ DROIDEX Library Memory is a single, local-first shared memory store used across 
 ## 1. Core Principles
 
 1. **Auto-active unified memory (no manual Review queue):**
-   When you or an agent saves a memory, it becomes active immediately. Exact duplicates in the same scope are coalesced automatically, and a new entry retires the one it supersedes (`status = 'retired'`, linked via `replaces_id`). Agents can also correct and retire entries; the Library shows every agent change and can undo it.
+   When you or an agent saves a memory, it becomes active immediately. Exact duplicates in the same scope are coalesced automatically, and a new entry that names one to replace retires it (`status = 'retired'`, linked via `replaces_id`). Agents can also correct and retire entries; the Library shows every agent change and can undo it.
 2. **Small, prompt-cache-stable session header (2,000-character hard cap):**
    DROIDEX builds a compact Memory Header at launch and resume for harnesses with a prompt slot. The header stays stable across turns on that runtime.
 3. **"No slot, no header" for harnesses without a native system slot:**
@@ -89,8 +89,7 @@ Every memory is written by `LibraryMemory.remember()` (`sidecar/src/library/Libr
 2. **Deduplication:**
    An entry with the same import `source_hash`, or an active entry with the same text (case-insensitive) in the same scope and place (`workspace_key` / `project_id`), is returned unchanged with `duplicate: true`.
 3. **Supersession:**
-   - A caller that knows which entry it replaces passes `replacesId`. That entry is retired and the new one records `replaces_id`.
-   - Otherwise a new `rule` retires one opposing active rule **of the same scope and place only**: opposite polarity (`always`, `prefer`, `use`, `enable`, `must`, `default to`, `require` against `never`, `don't`, `do not`, `avoid`, `no`, `stop`, `disable`, `without`) and at least two shared significant words. A preference can never retire a workspace rule, or the reverse.
+   A caller that knows which entry it replaces passes `replacesId`. That entry is retired and the new one records `replaces_id`. Without `replacesId`, saving a rule never retires an existing entry.
 4. **Agent corrections keep history:**
    `memory_update` calls `revise()`, which writes a new entry that supersedes the old one instead of rewriting it. `memory_retire` calls `retire()`, which records `retired_by` and `retired_reason`.
 5. **Undo:**

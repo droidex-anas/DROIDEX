@@ -97,6 +97,7 @@ function meterWindow(harness: ProviderKind, meter: LimitMeter) {
       meter.model ??
       (harness === 'droid' && meter.id.startsWith('standard_') ? STANDARD_POOL : null),
     window: meter.window ?? null,
+    ...(meter.durationMs !== undefined ? { durationMs: meter.durationMs } : {}),
     used_pct: meter.usedPercent,
     resets_at: isoTime(meter.resetsAt),
     ...(observedAt !== undefined ? { observedAt } : {}),

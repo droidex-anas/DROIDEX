@@ -34,10 +34,10 @@ export function resolveCliExecutable(
     afterLocalBin?: readonly string[];
     after?: readonly string[];
     pathFirst?: boolean;
-    requireFile?: boolean;
+    canRun?: (path: string) => boolean;
   } = {},
 ): string | undefined {
-  const check = options.requireFile ? isRunnableFile : isExecutable;
+  const check = options.canRun ?? isExecutable;
   const override = process.env[envVar];
   if (override && check(override)) return override;
   const standard = [
@@ -47,10 +47,7 @@ export function resolveCliExecutable(
     `/opt/homebrew/bin/${command}`,
     `/usr/local/bin/${command}`,
   ];
-  const findPath = () => {
-    const onPath = resolveOnPathSync(command);
-    return onPath && check(onPath) ? onPath : undefined;
-  };
+  const findPath = () => resolveOnPathSync(command, check);
   if (options.pathFirst) return findPath() ?? standard.find(check) ?? options.after?.find(check);
   return standard.find(check) ?? findPath() ?? options.after?.find(check);
 }
@@ -63,7 +60,7 @@ export function resolveHarnessCli({
 }: HarnessDefinition['cli']): string | undefined {
   return resolveCliExecutable(command, pathEnv, {
     pathFirst: true,
-    requireFile: true,
+    canRun: isRunnableFile,
     afterLocalBin: homeBins.map((folder) => join(homedir(), folder, command)),
   });
 }
@@ -102,21 +99,24 @@ export function buildDroidInvocation(args: string[]): { execPath: string; execAr
   return wrapDroidInvocation(resolveDroidPath(), args);
 }
 
-export function resolveOnPathSync(command: string): string | undefined {
+export function resolveOnPathSync(
+  command: string,
+  canRun: (path: string) => boolean = isExecutable,
+): string | undefined {
   const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
   if (process.platform === 'win32') {
     const exts = windowsExecutableExtensions(process.env.PATHEXT);
     for (const dir of dirs) {
       for (const ext of exts) {
         const candidate = join(dir, command + ext);
-        if (existsSync(candidate)) return candidate;
+        if (canRun(candidate)) return candidate;
       }
     }
     return undefined;
   }
   for (const dir of dirs) {
     const candidate = join(dir, command);
-    if (isExecutable(candidate)) return candidate;
+    if (canRun(candidate)) return candidate;
   }
   return undefined;
 }

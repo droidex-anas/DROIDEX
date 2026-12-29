@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { cn } from './cn';
 
 // How a usage window reads: plain, about to run out at its pace, or a figure
 // that could not be refreshed and must not read as current.
@@ -40,19 +41,36 @@ export function Meter({
           <span className="flex shrink-0 items-baseline gap-1 text-muted">{trailing}</span>
         )}
       </div>
-      <div
-        role="meter"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={used}
-        className="h-1 w-full overflow-hidden rounded-full bg-elevated"
-      >
-        <div
-          className={`h-full rounded-full ${FILL[tone]}`}
-          style={{ width: `${String(Math.min(100, Math.max(0, usedPercent)))}%` }}
-        />
-      </div>
+      <MeterBar label={label} usedPercent={usedPercent} tone={tone} className="bg-elevated" />
     </li>
+  );
+}
+
+/** The bar alone, for a host that writes its own words. The class is the track's tone. */
+export function MeterBar({
+  label,
+  usedPercent,
+  tone = 'normal',
+  className,
+}: {
+  label: string;
+  usedPercent: number;
+  tone?: MeterTone;
+  className: string;
+}) {
+  return (
+    <div
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(usedPercent)}
+      className={cn('h-1 w-full overflow-hidden rounded-full', className)}
+    >
+      <div
+        className={`h-full rounded-full ${FILL[tone]}`}
+        style={{ width: `${String(Math.min(100, Math.max(0, usedPercent)))}%` }}
+      />
+    </div>
   );
 }

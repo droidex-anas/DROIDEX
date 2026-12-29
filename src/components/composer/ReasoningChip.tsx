@@ -41,9 +41,13 @@ export function ReasoningChip({
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
   const canPick = offersEffortChoice(model);
-  // A chat with no effort of its own runs at its model's default.
-  const level = canPick ? (effort ?? model?.defaultReasoningEffort) : undefined;
+  // A chat with no effort of its own runs at its model's default, which some
+  // harnesses keep to themselves.
+  const level = canPick ? (effort ?? model?.defaultReasoningEffort ?? 'default') : undefined;
   const levelLabel = level ? `Reasoning: ${level}` : 'Reasoning';
+  const noChoice = model
+    ? 'This model has no reasoning levels to choose'
+    : 'Reasoning levels appear once this model is listed';
   const label = ultracode ? `${levelLabel}, Ultracode on` : levelLabel;
   if (compact && !canPick) return null;
 
@@ -57,7 +61,7 @@ export function ReasoningChip({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={label}
-        title={canPick ? label : 'This model has no reasoning levels to choose'}
+        title={canPick ? label : noChoice}
         onPointerEnter={() => {
           if (canPick) void loadReasoningPanel();
         }}
