@@ -3,6 +3,7 @@ import {
   COALESCE_MS,
   activeChild,
   isOpenCommitment,
+  ownerOf,
   type BotChildLaunch,
   type BotPrFix,
   type BotPrNotice,
@@ -12,6 +13,7 @@ import {
 import { pushBranch } from './childBase.js';
 import { endPrWatch, queueForHome } from './commitments.js';
 import { FIX_ACTION } from './childDeliveries.js';
+import { newsBeingTold } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
 // What a pull request watch records, as changes to a store draft. BotService
@@ -142,7 +144,17 @@ function tell(
     draft,
     { id: randomUUID(), source: 'pr', commitmentId, key, text, at },
     at + COALESCE_MS,
+    chat,
   );
+  show(draft, watch, { text, shown }, at);
+}
+
+function show(
+  draft: BotRecord,
+  { chat, commitmentId }: BotPrWatch,
+  { text, shown = text }: PrWords,
+  at: number,
+): void {
   showEvent(draft, { commitmentId, at, chat, kind: 'pr', text: shown }, shown);
 }
 
@@ -178,7 +190,7 @@ export function forgetReady(watch: BotPrWatch): void {
 /** Takes back what Home has not heard on `subject`, unless it still says `text`. */
 function withdraw(draft: BotRecord, { pr }: BotPrWatch, subject: string, text?: string): boolean {
   const key = prKey(pr, subject);
-  const claimed = new Set(draft.delivery?.itemIds);
+  const claimed = newsBeingTold(draft);
   const kept = draft.inbox.filter(
     (item) => item.key !== key || item.text === text || claimed.has(item.id),
   );
@@ -238,7 +250,7 @@ export function settlePrFix(
   );
 }
 
-/** Ends a watch for a reason Home has to hear. */
+/** Ends a watch for a reason that Home, or the agent its writer helps, has to hear. */
 export function closePrWatch(
   draft: BotRecord,
   watch: BotPrWatch,
@@ -246,5 +258,9 @@ export function closePrWatch(
   words: PrWords,
 ): void {
   endPrWatch(watch, reason);
-  tell(draft, watch, STATUS, words);
+  // The agent it helps merged it itself, so that only shows on the job.
+  if (reason === 'merged' && ownerOf(draft, watch.chat)) {
+    withdraw(draft, watch, STATUS);
+    show(draft, watch, words, Date.now());
+  } else tell(draft, watch, STATUS, words);
 }

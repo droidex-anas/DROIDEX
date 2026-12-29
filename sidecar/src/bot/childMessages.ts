@@ -14,6 +14,7 @@ import {
   chatProvider,
   COALESCE_MS,
   type BotChildLaunch,
+  type BotInboxItem,
   type BotIntent,
 } from './botStore.js';
 import {
@@ -22,6 +23,7 @@ import {
   lastDelivery,
   MESSAGE_ACTION,
   type MESSAGE_TIMES,
+  newsIn,
 } from './childDeliveries.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { applyPendingSettings, type ChildSettingsHost } from './childSettings.js';
@@ -51,6 +53,8 @@ export interface ChildMessageContext {
     >;
   decisions?: BotDecisions;
   requireCurrent: () => void;
+  /** The agent that `chat` helps sends this, not Home. */
+  byOwner?: true;
 }
 
 function isAskFrom(intents: readonly BotIntent[], chat: string, questionId: string): boolean {
@@ -118,7 +122,7 @@ async function reserveMessage(
   service: BotService,
   turnKey: string,
   { chat, text, questionId, when = 'next-step' }: ChildMessageInput,
-  { commitmentId, native }: { commitmentId: string; native: boolean },
+  sent: { commitmentId: string; native?: boolean; byOwner?: true; news?: string[] },
   requireBound: () => void,
 ) {
   const fingerprint = createHash('sha256')
@@ -129,10 +133,10 @@ async function reserveMessage(
   const reserved = await service.reserveEffect(
     key,
     {
+      ...sent,
       chat,
-      commitmentId,
       deliveryId: questionId ? botAnswerDeliveryId(generation) : randomUUID(),
-      ...(questionId !== undefined && { questionId, native }),
+      ...(questionId !== undefined && { questionId }),
     },
     () => {
       requireBound();
@@ -157,7 +161,7 @@ export async function messageChild(
   turnId: string,
   input: ChildMessageInput,
 ) {
-  const { service, requireCurrent } = context;
+  const { service, requireCurrent, byOwner } = context;
   const { chat, text, questionId, when = 'next-step' } = input;
   requireCurrent();
   const child = service.peek((bot) => activeChild(bot, chat));
@@ -168,7 +172,7 @@ export async function messageChild(
     service,
     `${MESSAGE_ACTION}:${turnId}`,
     input,
-    { commitmentId, native: kind === 'native' },
+    { commitmentId, ...(kind === 'native' && { native: true }), ...(byOwner && { byOwner }) },
     () => {
       requireCurrent();
       requireBinding(service, chat, child.epoch);
@@ -213,8 +217,43 @@ export async function messageChild(
   const settled = settleMessage(context, child, { key, deliveryId, input, event });
   const soon = await Promise.race([settled, delay(REPLY_WAIT_MS, undefined, { ref: false })]);
   if (soon) return reply(soon.state, question, soon.why);
-  void settled.then((outcome) => tellUndelivered(service, child, deliveryId, outcome));
+  void settled.then((outcome) => tellUndelivered(context, child, deliveryId, outcome));
   return reply('queued', undefined, onItsWay);
+}
+
+/**
+ * Sends the agent `chat` the news of its helpers as one message. It waits for the record of
+ * it alone, and what became of it decides whether Home hears the news instead.
+ */
+export async function tellOwner(
+  { service, ...context }: Omit<ChildMessageContext, 'requireCurrent'>,
+  chat: string,
+  news: readonly BotInboxItem[],
+): Promise<void> {
+  const child = service.peek((bot) => activeChild(bot, chat));
+  // Its end gave the news to Home.
+  if (!child) return;
+  const requireCurrent = () => {
+    requireBinding(service, chat, child.epoch);
+  };
+  const ids = news.map(({ id }) => id);
+  const input = { chat, text: ['From your helpers:', ...news.map(({ text }) => text)].join('\n') };
+  const { commitmentId } = child;
+  try {
+    const { key, intent, created } = await reserveMessage(
+      service,
+      `${MESSAGE_ACTION}:news:${ids.join()}`,
+      input,
+      { commitmentId, news: ids },
+      requireCurrent,
+    );
+    if (!created) return;
+    const deliveryId = String(objectValue(intent.destination)?.deliveryId);
+    void settleMessage({ service, ...context, requireCurrent }, child, { key, deliveryId, input });
+  } catch (error) {
+    console.error(`Bot could not send ${chat} the news of its helpers`, error);
+    await service.giveNewsToHome(ids);
+  }
 }
 
 /** How long Home's turn stays with a message before it goes on without its receipt. */
@@ -230,7 +269,7 @@ interface OutgoingMessage {
   key: { actionId: string; fingerprint: string };
   deliveryId: string;
   input: ChildMessageInput;
-  event: NonNullable<Parameters<BotService['recordEffect']>[4]>;
+  event?: Parameters<BotService['recordEffect']>[4];
 }
 
 /** Hands a message over and saves what became of it. It never rejects, since its call may have returned. */
@@ -260,7 +299,7 @@ async function settleMessage(
 
 /** Into the child's next turn when it is free, and otherwise as `when` says. */
 async function handOver(
-  { service, host }: ChildMessageContext,
+  { service, host, byOwner }: ChildMessageContext,
   child: BotChildLaunch,
   { key: { actionId }, deliveryId, input }: OutgoingMessage,
 ): Promise<MessageOutcome> {
@@ -279,7 +318,7 @@ async function handOver(
       const modelId = nextModel();
       if (modelId === admittedModel) return undefined;
       const refusal = await refuseTurn(service, host, chat);
-      if (refusal !== undefined) return `${refusal} ${NO_ROOM}`;
+      if (refusal !== undefined) return `${refusal} ${byOwner ? NO_ROOM_FOR_HELPER : NO_ROOM}`;
       admittedModel = modelId;
     }
   };
@@ -329,9 +368,9 @@ const UNCONFIRMED = 'It may have arrived. Check with chat_read before you send i
 const STOPPED_BY_USER =
   'The user stopped its turn in its own chat first. Ask them before you send it on.';
 
-/** Tells Home, whose call has returned, of a message its child surely or perhaps never got. */
+/** Tells whoever sent it, whose call has returned, of a message its child surely or perhaps never got. */
 async function tellUndelivered(
-  service: BotService,
+  { service, byOwner }: ChildMessageContext,
   { appSessionId: chat, commitmentId, title }: BotChildLaunch,
   deliveryId: string,
   { state, why }: MessageOutcome,
@@ -341,7 +380,13 @@ async function tellUndelivered(
   const text = `Your message to ${chat} (${title}) ${state === 'unknown' ? 'may not have arrived' : 'did not arrive'}.${why ? ` ${why}` : ''}`;
   await service
     .queueInboxItem(
-      { source: 'child', key: `message:${deliveryId}`, commitmentId, text },
+      {
+        source: 'child',
+        ...(byOwner && { about: chat }),
+        key: `message:${deliveryId}`,
+        commitmentId,
+        text,
+      },
       Date.now() + COALESCE_MS,
     )
     .catch((error: unknown) => {
@@ -377,6 +422,9 @@ async function answeredInPlace(
 
 const NO_ROOM =
   'Nothing was sent. Come back to it with watch_set, or stop this child and start the work on another account.';
+
+const NO_ROOM_FOR_HELPER =
+  'Nothing was sent. Stop this helper and start one on another account, or do the rest yourself.';
 
 /** What a child's next turn runs on: what Bot asked for last, once the chat takes it. */
 function nextSettings(child: BotChildLaunch | undefined) {
@@ -476,17 +524,20 @@ export async function recoverChildMessages(
   );
   for (const intent of pending) {
     const destination = objectValue(intent.destination);
-    const { chat, deliveryId, commitmentId, native, steered } = destination ?? {};
+    const { byOwner, chat, deliveryId, commitmentId, native, steered } = destination ?? {};
     if (typeof chat !== 'string' || typeof deliveryId !== 'string') continue;
     const provider = service.peek((bot) => chatProvider(bot, chat));
     const reconciled = await host.reconcile(chat, deliveryId, provider);
     // No transcript names a message given to a running turn, and one of Droid's no answer given in place.
     const isUnnamed = native === true || steered === true;
     const found = isUnnamed && reconciled !== 'delivered' ? 'unknown' : reconciled;
-    if (found !== 'delivered' && service.peek((bot) => activeChild(bot, chat))) {
+    // News of helpers goes to Home with the receipt itself.
+    const isMissed = found !== 'delivered' && newsIn(intent).length === 0;
+    if (isMissed && service.peek((bot) => activeChild(bot, chat))) {
       await service.queueInboxItem(
         {
           source: 'child',
+          ...(byOwner === true && { about: chat }),
           key: `message:${deliveryId}`,
           ...(typeof commitmentId === 'string' && { commitmentId }),
           text: `Your message to ${chat} ${found === 'unknown' ? 'may not have arrived' : 'did not arrive'} before DROIDEX stopped, and it was not resent. Check it with chat_read and send it again if it still matters.`,

@@ -441,12 +441,14 @@ export async function setupWatchHarness(
     kind: 'implement' | 'investigate' | 'review',
     childBranch: string,
     commitmentId = 'c_1',
+    owner?: string,
   ) => {
     await service.reserveChild(
       { actionId: `start:${chat}`, fingerprint: `fp:${chat}` },
       {
         appSessionId: chat,
         commitmentId,
+        ...(owner && { owner }),
         kind,
         title: chat,
         workspaceGrant: repo,

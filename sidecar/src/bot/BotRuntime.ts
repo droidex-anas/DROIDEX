@@ -65,6 +65,7 @@ import {
   type BotDelegationUpdate,
   type BotHomeSettingsCommand,
   type BotService,
+  type NewInboxItem,
 } from './BotService.js';
 import { childRole, isLoginEnabled } from './botRoles.js';
 import {
@@ -73,7 +74,6 @@ import {
   botName,
   chatProvider,
   isActiveChildIntent,
-  type BotInboxItem,
   type BotHomeDelivery,
   type BotRecord,
 } from './botStore.js';
@@ -85,13 +85,13 @@ import { botFolder } from './childFolder.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
-import { recoverChildMessages } from './childMessages.js';
+import { recoverChildMessages, tellOwner } from './childMessages.js';
 import { QuietChildren } from './childQuiet.js';
 import { RestingChildren } from './childRest.js';
 import { AwakeWhileWorking } from './keepAwake.js';
 import { followChildSettings, startedChild, updateChildSettings } from './childSettings.js';
 import { latestSteps } from './childStatus.js';
-import { childToolHandlers } from './childTools.js';
+import { childToolHandlers, type ChildToolContext } from './childTools.js';
 import { isControlNotice } from './commitments.js';
 import {
   checkDelegation,
@@ -103,7 +103,8 @@ import {
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint, openWork } from './homeCheckpoint.js';
 import { briefOf, HomeReply, homePage, userWords } from './homeConversation.js';
-import { newsForHome } from './homeNews.js';
+import { newsForHome, newsForOwners } from './homeNews.js';
+import { helperToolHandlers } from './helpers.js';
 import { heldUntil } from './homeHolds.js';
 import { followedPullRequests, handedOver, homeReply } from './homeSuggestions.js';
 import {
@@ -530,7 +531,9 @@ async function defaultHomeSettings(
 function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
     const heldUp = bot.holds.updates?.reason !== undefined && heldUntil(bot, 'updates') > now;
-    const items = heldUp ? newsForHome(bot) : bot.inbox.filter(isControlNotice);
+    const items = heldUp
+      ? newsForHome(bot)
+      : bot.inbox.filter((item) => item.to === undefined && isControlNotice(item));
     const words = userTurn(
       bot.home.queued.map(({ messageId, text }) => {
         const brief = briefOf(bot, messageId);
@@ -777,7 +780,7 @@ export class BotRuntime {
   }
 
   /** A background update for Home, coalesced with the ones that arrive close to it. */
-  async notify(item: Omit<BotInboxItem, 'id' | 'at'>): Promise<string> {
+  async notify(item: NewInboxItem): Promise<string> {
     const id = await this.service.queueInboxItem(item, Date.now() + COALESCE_MS);
     this.wake();
     return id;
@@ -946,8 +949,8 @@ export class BotRuntime {
 
   /** `bot.chat.stop` */
   async stopChat(chat: string, epoch: number): Promise<number> {
-    const seq = await this.service.stopChildByUser(chat, epoch);
-    await this.closeStopped([chat]);
+    const { value: chats, seq } = await this.service.stopChildByUser(chat, epoch);
+    await this.closeStopped(chats);
     return seq;
   }
 
@@ -1224,6 +1227,19 @@ export class BotRuntime {
         requireChildDispatch(bot, child);
       });
     };
+    const context: ChildToolContext = {
+      service: this.service,
+      library: this.library,
+      watches: this.watches,
+      child,
+      requireCurrent,
+      checkWorkspace,
+      requireDispatch,
+      wake: () => {
+        this.wake();
+      },
+    };
+    const { children, decisions, host } = this;
     return {
       guidance: childGuidance(role, child),
       validateWorkspace: async (cwd) => {
@@ -1232,18 +1248,10 @@ export class BotRuntime {
         await checkWorkspace();
         requireDispatch();
       },
-      handlers: childToolHandlers({
-        service: this.service,
-        library: this.library,
-        watches: this.watches,
-        child,
-        requireCurrent,
-        checkWorkspace,
-        requireDispatch,
-        wake: () => {
-          this.wake();
-        },
-      }),
+      handlers: {
+        ...childToolHandlers(context),
+        ...(role === 'writer' && helperToolHandlers({ ...context, children, decisions, host })),
+      },
     };
   }
 
@@ -1346,6 +1354,7 @@ export class BotRuntime {
         if (this.stopped) return;
         await this.notify({
           source: 'child',
+          about: child.appSessionId,
           commitmentId: child.commitmentId,
           key: `launch:${child.appSessionId}`,
           text: `Child ${child.appSessionId} could not resume its launch. ${errMsg(error)}`,
@@ -1414,9 +1423,20 @@ export class BotRuntime {
     }
   }
 
+  /** Hands each agent what is new of its helpers, whatever Home does meanwhile. */
+  private async tellOwners(): Promise<void> {
+    const { service, host } = this;
+    await Promise.all(
+      Array.from(service.peek(newsForOwners), ([chat, news]) =>
+        tellOwner({ service, host }, chat, news),
+      ),
+    );
+  }
+
   private async deliverNext(): Promise<void> {
     if (!this.recovered) return;
     await this.service.fireDue(Date.now(), this.host.isWorking);
+    await this.tellOwners();
     if (this.turn) {
       await this.steerTurn(this.turn);
       return;

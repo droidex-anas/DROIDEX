@@ -77,6 +77,31 @@ const childKind = z
     'implement is for all work that writes a file or runs a command, in Git or not. The others only read: review checks work, investigate finds something out, and write drafts a text it saves in the Library.',
   );
 const chat = text(128).describe('The child chat, by the appSessionId chat_start returned.');
+const childRoute = z
+  .union([
+    z.literal('auto'),
+    z
+      .object({
+        login: botLoginSchema,
+        modelId: text(200),
+        reasoningEffort: reasoningEffortSchema.optional(),
+      })
+      .strict(),
+  ])
+  .describe(
+    'The agent, account, model and reasoning effort it runs on. auto takes the best that has room.',
+  );
+const childMessage = {
+  chat,
+  text: text(BOT_MESSAGE_LIMIT),
+  questionId: text(128).optional(),
+  when: z
+    .enum(MESSAGE_TIMES)
+    .optional()
+    .describe(
+      'When a child at work gets it. next-step, the default: between two steps, and it works on. after-turn: once it is done with what it does now. now: its turn is broken off, for work that has to stop.',
+    ),
+};
 const revision = z.number().int().min(0);
 const projectId = text(200).describe('Id from project_read.');
 const projectLead = z
@@ -201,20 +226,7 @@ const HOME_TOOLS = [
         ),
       kind: childKind,
       depth: z.enum(BOT_DEPTHS),
-      route: z
-        .union([
-          z.literal('auto'),
-          z
-            .object({
-              login: botLoginSchema,
-              modelId: text(200),
-              reasoningEffort: reasoningEffortSchema.optional(),
-            })
-            .strict(),
-        ])
-        .describe(
-          'The agent, account, model and reasoning effort it runs on. auto takes the best that has room.',
-        ),
+      route: childRoute,
       autonomy: autonomySchema
         .optional()
         .describe(
@@ -233,17 +245,7 @@ const HOME_TOOLS = [
   declare(
     'chat_message',
     'Send a child chat a message, also while it works. With questionId it answers that open question.',
-    {
-      chat,
-      text: text(BOT_MESSAGE_LIMIT),
-      questionId: text(128).optional(),
-      when: z
-        .enum(MESSAGE_TIMES)
-        .optional()
-        .describe(
-          'When a child at work gets it. next-step, the default: between two steps, and it works on. after-turn: once it is done with what it does now. now: its turn is broken off, for work that has to stop.',
-        ),
-    },
+    childMessage,
   ),
   declare(
     'chat_update_settings',
@@ -551,14 +553,58 @@ const CHILD_ARTIFACT_SAVE = declare(
 const CHANGES_READ = declare(
   'changes_read',
   'Read what the work you were given changed: the files, or the patch of one.',
-  { path: text(4_096).optional() },
+  {
+    path: text(4_096).optional(),
+    since: z
+      .string()
+      .regex(/^[0-9a-f]{7,64}$/)
+      .optional()
+      .describe(
+        'For a helper that looks again: the commit it read last. It then gets what the agent it helps committed after that, and its folder holds those files.',
+      ),
+  },
 );
+
+const HELPER_TOOLS = [
+  declare(
+    'chat_start',
+    'Start a helper for your job: another agent with a brief of its own. In Git it works in a worktree from your last commit. It reports to you.',
+    {
+      title: text(200).describe('What it does, in the few words the user sees it by.'),
+      brief: text(BOT_MESSAGE_LIMIT).describe(
+        'What to do, and what you know that helps. It knows nothing else of the job but its goal and scope.',
+      ),
+      doneWhen: text(2_000),
+      kind: childKind,
+      depth: z.enum(BOT_DEPTHS),
+      route: childRoute,
+      from: text(500)
+        .optional()
+        .describe('A branch or pull request to start from instead of your own branch.'),
+    },
+  ),
+  declare(
+    'chat_read',
+    'Read a helper of yours: what it does now, its open question, its last report and what its checkout holds.',
+    { chat },
+  ),
+  declare(
+    'chat_message',
+    'Send a helper of yours a message, also while it works. With questionId it answers that open question.',
+    childMessage,
+  ),
+  declare('chat_stop', 'Stop a helper of yours. Its branch and files stay.', { chat }),
+  declare('route', 'Rank the harnesses, accounts and models that can take a helper’s work now.', {
+    kind: childKind,
+    depth: z.enum(BOT_DEPTHS),
+  }),
+];
 
 // Not every harness gives a reader Git, so it reads changes here.
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
   reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
-  writer: [REPORT, ASK, PR_REPLY, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
+  writer: [REPORT, ASK, PR_REPLY, CHILD_ARTIFACT_SAVE, ARTIFACT_READ, ...HELPER_TOOLS],
 };
 
 /** The tool set `declaration` hashes to for `role`: every field of it, as sent, and the servers beside it. */

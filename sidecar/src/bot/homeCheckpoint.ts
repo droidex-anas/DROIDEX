@@ -7,7 +7,8 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
+import { waitsForHome } from './childSupervision.js';
+import { askedBy, awaitsUser } from './decisions.js';
 import { briefOf } from './homeConversation.js';
 import { localTime, rhythmNote } from './reminders.js';
 import { childState, openDecisions } from './views.js';
@@ -141,11 +142,10 @@ function moversOf(
       const state = childState(bot, intent, chat, isWorking);
       // One that has said all it had to waits for nothing but Home.
       if (state === 'idle') return [];
-      const forYou =
-        state === 'waiting' &&
-        !decisionsOf(bot, chat).some((decision) => awaitsUser(decision, bot.policyRevision));
+      const forYou = state === 'waiting' && waitsForHome(bot, chat);
+      const role = child.owner ? 'helper' : 'child';
       return [
-        `${kind} child ${chat} on ${settings.login.provider} is ${state}${forYou ? ' for your answer' : ''}`,
+        `${kind} ${role} ${chat} on ${settings.login.provider} is ${state}${forYou ? ' for your answer' : ''}`,
       ];
     }),
     ...bot.watches.flatMap((watch) => {

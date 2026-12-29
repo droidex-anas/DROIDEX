@@ -28,12 +28,13 @@ import {
   COALESCE_MS,
   isOpenCommitment,
   isPaused,
+  ownerOf,
   type BotChildLaunch,
   type BotDecision,
   type BotGrant,
   type BotRecord,
 } from './botStore.js';
-import { childInScope } from './childScope.js';
+import { autonomyNow, childInScope } from './childScope.js';
 import {
   AGENT_PASSES,
   HOME_PASSES,
@@ -122,9 +123,14 @@ function bindingOf(bot: Readonly<BotRecord>, chat: string): Pick<BotGrant, 'epoc
   return child && { epoch: child.epoch };
 }
 
-/** Whether the user set how far this child may go, so that they answer for what is beyond it. */
-export function isHeldByUser({ autonomyLimit = 'high' }: BotChildLaunch): boolean {
-  return autonomyLimit !== 'high' && autonomyLimit !== 'bypass';
+/** Whether the user set how far this child, or the agent it helps, may go, so that they answer for what is beyond it. */
+export function isHeldByUser(bot: Readonly<BotRecord>, child: BotChildLaunch): boolean {
+  return [child, ownerOf(bot, child.appSessionId)].some(
+    (held) =>
+      held?.autonomyLimit !== undefined &&
+      held.autonomyLimit !== 'high' &&
+      held.autonomyLimit !== 'bypass',
+  );
 }
 
 /** What waits for the user, in words they can read. */
@@ -785,9 +791,10 @@ export class BotDecisions {
     const classified = botGate(approval, own);
     const gate = typeof classified === 'object' ? classified.kind : undefined;
     const child = this.service.peek((bot) => authorizedChild(bot, chat));
+    const isHeld = child !== undefined && this.service.peek((bot) => isHeldByUser(bot, child));
     // Its guide says that DROIDEX watches the PR. A step nobody can read, such as more
     // access for a whole turn, could hide a merge, and it can ask for the plain step instead.
-    const isUnclear = classified === 'unreadable' && !(child && isHeldByUser(child));
+    const isUnclear = classified === 'unreadable' && !isHeld;
     if (watchesCi(approval) || isUnclear) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
@@ -801,7 +808,7 @@ export class BotDecisions {
       await this.interactions.respondToApproval(chat, requestId, 'proceed_once');
       return;
     }
-    const forHome = isHomesToAllow && child !== undefined && !isHeldByUser(child);
+    const forHome = isHomesToAllow && child !== undefined && !isHeld;
     const command = singleShellCommand(approval, { worktree: own.cwd, provider });
     const isHomes = binding.commitmentId === undefined;
     const { title, detail } = approval.request;
@@ -949,6 +956,7 @@ export class BotDecisions {
     await this.service.queueInboxItem(
       {
         source: 'child',
+        about: chat,
         commitmentId: child.commitmentId,
         text: `Child ${chat} asks ${requestId}: ${asked} Answer it with chat_message and questionId ${requestId}.`,
       },
@@ -1122,8 +1130,8 @@ export class BotDecisions {
     const home = this.homeOwn(chat);
     if (home) return allowedMerges(approval, home, HOME_AUTONOMY);
     const child = this.activeWriterChild(chat);
-    // A new level holds from the next step, before the chat itself has taken it.
-    return child && allowedMerges(approval, this.ownOf(child), (child.pending ?? child).autonomy);
+    const autonomy = child && this.service.peek((bot) => autonomyNow(bot, child));
+    return child && autonomy && allowedMerges(approval, this.ownOf(child), autonomy);
   }
 
   private ownOf({ workspace }: BotChildLaunch) {

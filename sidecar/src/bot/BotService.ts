@@ -24,6 +24,8 @@ import {
   cancelCommitment,
   childrenOf,
   endCommitmentWatches,
+  giveToHome,
+  helpersOf,
   pauseCommitment,
   queueForHome,
   recordOutput,
@@ -95,6 +97,7 @@ import {
   isActiveChildIntent,
   isOpenCommitment,
   isPaused,
+  ownerOf,
   newBotRecord,
   newChatWatch,
   type BotChatWatch,
@@ -114,7 +117,7 @@ import {
   COALESCE_MS,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { isFree } from './childDeliveries.js';
+import { isFree, newsIn } from './childDeliveries.js';
 import { isLoginEnabled } from './botRoles.js';
 import { hasCurrentTools } from './childScope.js';
 import { holdHome, releaseHome, shownHold } from './homeHolds.js';
@@ -161,7 +164,9 @@ export class UserStopError extends BotMutationError {
   constructor(readonly stopped: BotChildLaunch) {
     super(
       'refused',
-      `The user stopped child ${stopped.appSessionId} in this role and has not allowed a replacement.`,
+      stopped.owner
+        ? `The user stopped your helper ${stopped.appSessionId} (${stopped.title}). Start none in its place: go on without it.`
+        : `The user stopped child ${stopped.appSessionId} in this role and has not allowed a replacement.`,
     );
   }
 }
@@ -609,6 +614,20 @@ function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
   return intent;
 }
 
+/** A background update. `about` is the child it speaks of, whose owner hears it in Home's place. */
+export type NewInboxItem = Omit<BotInboxItem, 'id' | 'at' | 'to'> & { about?: string };
+
+/**
+ * What became of a message that carried a helper's news (tellOwner in childMessages.ts): what
+ * arrived is done with, and what did not or may not have is Home's to hear.
+ */
+function settleOwnerNews(draft: BotRecord, intent: BotIntent): void {
+  const news = newsIn(intent);
+  const isCarried = ({ id, to }: BotInboxItem) => to !== undefined && news.includes(id);
+  if (intent.state === 'delivered') draft.inbox = draft.inbox.filter((item) => !isCarried(item));
+  else giveToHome(draft, isCarried);
+}
+
 /** The writer that has the files `child` would change: on its branch, or outside Git in its folder. */
 export function writerOnFilesOf(
   bot: Readonly<BotRecord>,
@@ -641,9 +660,19 @@ function writerBefore(bot: Readonly<BotRecord>, child: BotChildLaunch): BotInten
 }
 
 /** One agent has a job at a time, so nobody else answers for part of it. */
-function requireFreeJob(bot: Readonly<BotRecord>, { commitmentId }: BotChildLaunch): void {
+function requireFreeJob(bot: Readonly<BotRecord>, { commitmentId, owner }: BotChildLaunch): void {
+  if (owner !== undefined) {
+    const helped = activeChild(bot, owner);
+    if (
+      helped?.commitmentId !== commitmentId ||
+      helped.kind !== 'implement' ||
+      helped.owner !== undefined
+    )
+      throw new BotMutationError('refused', 'Only the agent that has a job starts helpers for it.');
+    return;
+  }
   const busy = childrenOf(bot, commitmentId).find(
-    ({ child }) => !isFree(bot.intents, child.appSessionId),
+    ({ child }) => child.owner === undefined && !isFree(bot.intents, child.appSessionId),
   )?.child;
   if (busy)
     throw new BotMutationError(
@@ -1233,14 +1262,25 @@ export class BotService {
       const child = activeChild(draft, chat);
       if (!child) return;
       change(child);
-      if (isHeldByUser(child)) askUserInstead(draft, chat, Date.now());
+      if (!isHeldByUser(draft, child)) return;
+      const helpers = helpersOf(draft, chat).map((helper) => helper.child.appSessionId);
+      for (const held of [chat, ...helpers]) askUserInstead(draft, held, Date.now());
     }, requireSaved);
   }
 
+  /** Gives Home the news of helpers that could not be sent to the agent they help. */
+  async giveNewsToHome(news: readonly string[]): Promise<void> {
+    await this.mutate((draft) => {
+      giveToHome(draft, ({ id }) => news.includes(id));
+    });
+  }
+
+  /** Stops a child and its helpers, and returns their chats for the caller to close. */
   async cancelChild(
     appSessionId: string,
     requireCurrent?: () => void,
-  ): Promise<{ chat: string; delivery: BotIntent['state']; stopped: boolean }> {
+    by?: 'owner',
+  ): Promise<{ delivery: BotIntent['state']; chats: string[] }> {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
       const now = Date.now();
@@ -1248,12 +1288,13 @@ export class BotService {
       if (!intent?.child) {
         throw new BotMutationError('not-found', 'Choose an owned child from chat_list.');
       }
-      stopChild(draft, intent, now);
-      return {
-        chat: appSessionId,
-        delivery: intent.state,
-        stopped: intent.state === 'cancelled',
-      };
+      const chats = stopChild(draft, intent, now);
+      const { commitmentId, title } = intent.child;
+      if (chats.length > 0 && by !== 'owner' && ownerOf(draft, appSessionId)) {
+        const text = `Bot stopped your helper ${appSessionId} (${title}). Go on without it.`;
+        tellHome(draft, appSessionId, text, now, commitmentId, appSessionId);
+      }
+      return { delivery: intent.state, chats };
     });
     return value;
   }
@@ -1277,6 +1318,7 @@ export class BotService {
       }
       for (const intent of draft.intents.filter(isOutdated)) {
         if (!intent.child) continue;
+        const wasFree = isFree(draft.intents, intent.child.appSessionId);
         const {
           appSessionId: chat,
           commitmentId,
@@ -1286,20 +1328,22 @@ export class BotService {
           workspace,
         } = intent.child;
         stopChild(draft, intent, now);
+        // Home heard all it had to say.
+        if (wasFree) continue;
         const changed =
           'branch' in workspace
             ? `Its work is on ${continues ?? workspace.branch}, which another child can continue, and what it did not push is in ${workspace.cwd}.`
             : `What it changed is in ${workspace.cwd}.`;
         const left = kind === 'implement' ? ` ${changed}` : '';
         const text = `DROIDEX was updated, so child ${chat} (${title}) was closed before it finished.${left}`;
-        tellHome(draft, chat, text, now, commitmentId);
+        tellHome(draft, chat, text, now, commitmentId, chat);
       }
     });
   }
 
-  /** The user's own stop. Home is told not to undo it. */
-  async stopChildByUser(chat: string, epoch: number): Promise<number> {
-    const { seq } = await this.mutate((draft) => {
+  /** The user's own stop. Whoever started it is told not to undo it. Returns the chats still to be closed. */
+  async stopChildByUser(chat: string, epoch: number): Promise<{ value: string[]; seq: number }> {
+    return this.mutate((draft) => {
       const intent = draft.intents.find(({ child }) => child?.appSessionId === chat);
       if (!intent?.child) throw new BotMutationError('not-found', 'That Bot child does not exist.');
       if (intent.child.epoch !== epoch) {
@@ -1311,12 +1355,14 @@ export class BotService {
         throw new BotMutationError('refused', 'That child is not running.');
       const now = Date.now();
       const { commitmentId, title } = intent.child;
-      stopChild(draft, intent, now);
+      const chats = stopChild(draft, intent, now);
       intent.child.stoppedByUser = true;
-      const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one; chat_start then has them allow it.`;
-      tellHome(draft, chat, text, now, commitmentId);
+      const text = intent.child.owner
+        ? `The user stopped your helper ${chat} (${title}). Go on without it, and start none in its place.`
+        : `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one; chat_start then has them allow it.`;
+      tellHome(draft, chat, text, now, commitmentId, chat);
+      return chats;
     });
-    return seq;
   }
 
   pauseCommitment(id: string, revision: number): Promise<number> {
@@ -1440,14 +1486,17 @@ export class BotService {
       }
       if (state === 'unknown' && intent.child) {
         const { appSessionId, commitmentId } = intent.child;
-        draft.inbox.push({
+        const at = Date.now();
+        const item = {
           id: randomUUID(),
-          at: Date.now(),
-          source: 'child',
+          at,
+          source: 'child' as const,
           commitmentId,
           text: `Delivery of the first brief to child ${appSessionId} could not be confirmed (delivery: unknown), so it was not resent. Inspect its reserved assignment and branch with chat_read, wait for a report if it started, or stop it with chat_stop before starting a replacement.`,
-        });
+        };
+        queueForHome(draft, item, at, appSessionId);
       }
+      settleOwnerNews(draft, intent);
       return intent;
     });
     return value;
@@ -2066,9 +2115,13 @@ export class BotService {
     return seq;
   }
 
-  /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. Without one it records only the effect. */
+  /**
+   * Stores a background update, replacing an unclaimed one with the same key, and opens a short
+   * coalescing window. It goes to the agent that `about` helps, if there is one. Without an
+   * item it records only the effect.
+   */
   async queueInboxItem(
-    item: Omit<BotInboxItem, 'id' | 'at'> | undefined,
+    item: NewInboxItem | undefined,
     coalesceUntil: number,
     effect?: {
       key: EffectKey;
@@ -2084,7 +2137,10 @@ export class BotService {
       effect?.requireCurrent?.();
       const existing = effect && findIntent(draft, effect.key)?.result;
       if (typeof existing === 'string') return existing;
-      if (item) queueForHome(draft, { ...structuredClone(item), id, at }, coalesceUntil);
+      if (item) {
+        const { about, ...news } = structuredClone(item);
+        queueForHome(draft, { ...news, id, at }, coalesceUntil, about);
+      }
       effect?.record?.(draft, at);
       if (effect) {
         const { key, destination } = effect;

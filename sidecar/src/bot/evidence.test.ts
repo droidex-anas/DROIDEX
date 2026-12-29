@@ -222,6 +222,14 @@ test('a job an agent worked on closes only on what it saved', async (t) => {
   const claim = { criterionId: 'works', seen: 'It looked right.' };
   await assert.rejects(finish([claim]), /An agent did this work/);
 
+  // Nor does what a helper of that agent saved.
+  await h.reserveChild(READER_CHAT, 'investigate', h.readerBranch, id, WRITER_CHAT);
+  await h.saveOutput({ title: 'Findings', content: 'It works.' });
+  await h.reportDone(READER_CHAT);
+  assert.equal((await finish()).evidence.length, 0);
+  await h.waitFor(() => h.service.readRecord().inbox.every(({ to }) => to === undefined));
+  await h.reportDone(WRITER_CHAT);
+
   const save = { title: 'Test run', content: 'It failed before, and passes now.' };
   await h.childTools(WRITER_CHAT).artifact_save(save);
   const { evidence } = await finish();

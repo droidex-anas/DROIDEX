@@ -105,7 +105,11 @@ export async function captureArtifactOrigin(
   if (!worktree) throw new Error('Could not bind the Library output to the child worktree.');
   if (pr && pr.snapshot.headRefOid !== worktree.head)
     throw new Error(
-      `You read ${worktree.head}, and the pull request is at ${pr.snapshot.headRefOid} now. Save your findings without reviewOf and report that. Bot can start a review of the new head.`,
+      `You read ${worktree.head}, and the pull request is at ${pr.snapshot.headRefOid} now. ${
+        child.owner
+          ? 'Once your agent has pushed all it committed, read the rest with changes_read and since, and save your review of that.'
+          : 'Save your findings without reviewOf and report that. Bot can start a review of the new head.'
+      }`,
     );
   return {
     chat: child.appSessionId,
@@ -144,7 +148,10 @@ interface Candidates {
 /** The pull requests of a commitment's writers, which its criteria are about unless they name another. */
 function watchedPrs(bot: BotRecord, item: BotCommitment): string[] {
   const writers = bot.intents.flatMap((intent) =>
-    intent.child?.commitmentId === item.commitmentId && intent.child.kind === 'implement'
+    intent.child?.commitmentId === item.commitmentId &&
+    intent.child.kind === 'implement' &&
+    // A helper's goes into the branch of the agent it helps.
+    intent.child.owner === undefined
       ? [
           {
             child: intent.child,
@@ -369,6 +376,8 @@ function collector(
       if (!ref) continue;
       const child = bot.intents.find((intent) => intent.child?.appSessionId === origin.chat)?.child;
       if (child?.commitmentId !== item.commitmentId) continue;
+      // A helper is not at the job's last commit. What it finds in a review still counts.
+      if (!isReview && child.owner !== undefined) continue;
       if (
         isReview &&
         (child.kind !== 'review' ||
