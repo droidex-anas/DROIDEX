@@ -1341,13 +1341,14 @@ Anchoring `require` is not a boundary on its own: node resolution also walks anc
 ## Update path
 
 Free macOS builds (self-signed when configured, otherwise ad-hoc) use Sparkle against architecture-specific,
-EdDSA-signed appcasts and ZIPs in the public
-`droidex-anas/droidex-releases` repository. With automatic updates on
+EdDSA-signed appcasts and ZIPs attached to this repository's GitHub releases.
+Installs up to 1.8.3 read the same feed from the `droidex-anas/droidex-releases`
+mirror. With automatic updates on
 (the default), DROIDEX checks for a new version and downloads it in the
 background, at most three times for one release; with them off, it does both only
 when the user asks. Either way it installs when they restart into it or next
 quit. The future Developer ID path uses `electron-updater` and
-`latest-mac.yml`. The source repository is never a client update feed.
+`latest-mac.yml`. The source archives GitHub adds to a release are never an update.
 
 `electron/appUpdater.cjs` owns the update from a found release to the restart
 and sends each state to the renderer, which shows it above the profile in the

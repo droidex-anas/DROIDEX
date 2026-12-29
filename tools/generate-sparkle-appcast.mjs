@@ -92,14 +92,14 @@ for (const architecture of ['arm64', 'x64']) {
       'generate_appcast',
       [
         '--download-url-prefix',
-        `https://github.com/droidex-anas/droidex-releases/releases/download/${releaseTag}/`,
+        `https://github.com/droidex-anas/DROIDEX/releases/download/${releaseTag}/`,
         // Only this release gets a feed item; the previous archives are delta bases.
         '--versions',
         packageVersion,
         '--maximum-deltas',
         String(maximumDeltas),
         '--link',
-        'https://github.com/droidex-anas/droidex-releases/releases/latest',
+        'https://github.com/droidex-anas/DROIDEX/releases/latest',
         '-o',
         appcastPath,
         stagingDirectory,
