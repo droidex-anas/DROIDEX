@@ -1,7 +1,9 @@
+import { isAutonomyHigher } from '../providers/sessionAutonomy.js';
 import { botToolSet } from './botMcpServer.js';
 import { childRole, isLoginEnabled } from './botRoles.js';
 import {
   isOpenCommitment,
+  ownerOf,
   takesChildren,
   type BotChildLaunch,
   type BotRecord,
@@ -12,15 +14,31 @@ export function hasCurrentTools({ kind, manifest }: BotChildLaunch): boolean {
   return manifest === botToolSet(childRole(kind));
 }
 
-/** Whether the user's delegation still covers this child: its open commitment, workspace, login and tools. */
+/**
+ * How far a child goes by itself from its next step on, before its chat has taken a new level.
+ * A helper goes no further than the agent it helps does now.
+ */
+export function autonomyNow(bot: Readonly<BotRecord>, child: BotChildLaunch) {
+  const { autonomy } = child.pending ?? child;
+  const owner = ownerOf(bot, child.appSessionId);
+  const limit = owner && (owner.pending ?? owner).autonomy;
+  return limit && isAutonomyHigher(autonomy, limit) ? limit : autonomy;
+}
+
+/**
+ * Whether the user's delegation still covers this child: its open commitment, workspace, login and
+ * tools, and those of the agent it helps.
+ */
 export function childInScope(bot: Readonly<BotRecord>, child: BotChildLaunch): boolean {
+  const owner = ownerOf(bot, child.appSessionId);
   const commitment = bot.commitments.find((item) => item.commitmentId === child.commitmentId);
   return (
     commitment !== undefined &&
     isOpenCommitment(commitment) &&
     bot.delegation.workspaces.includes(child.workspaceGrant) &&
     isLoginEnabled(child.settings.login, bot.delegation) &&
-    hasCurrentTools(child)
+    hasCurrentTools(child) &&
+    (owner === undefined || childInScope(bot, owner))
   );
 }
 

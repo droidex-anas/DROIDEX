@@ -389,7 +389,11 @@ export class BotChildLauncher {
             throw new Error(
               'The assignment or delegation changed. Re-read the commitment before starting a child.',
             );
-          const stopped = unreleasedUserStop(record, { ...input, workspaceGrant: input.workspace });
+          const stopped = unreleasedUserStop(record, {
+            ...input,
+            title: input.title ?? item.title,
+            workspaceGrant: input.workspace,
+          });
           if (stopped) throw new UserStopError(stopped);
         });
       };
@@ -419,8 +423,6 @@ export class BotChildLauncher {
         ...(continues !== undefined && { continues }),
         base,
         autonomy,
-        // How far the user lets an agent go holds for what it starts too.
-        ...(owner?.autonomyLimit && { autonomyLimit: owner.autonomyLimit }),
         settingsRevision: 0,
         workspace,
         manifest: botToolSet(childRole(input.kind)),

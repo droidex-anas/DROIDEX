@@ -25,6 +25,7 @@ import {
   childrenOf,
   endCommitmentWatches,
   giveToHome,
+  helpersOf,
   pauseCommitment,
   queueForHome,
   recordOutput,
@@ -163,7 +164,9 @@ export class UserStopError extends BotMutationError {
   constructor(readonly stopped: BotChildLaunch) {
     super(
       'refused',
-      `The user stopped child ${stopped.appSessionId} in this role and has not allowed a replacement.`,
+      stopped.owner
+        ? `The user stopped your helper ${stopped.appSessionId} (${stopped.title}). Start none in its place: go on without it.`
+        : `The user stopped child ${stopped.appSessionId} in this role and has not allowed a replacement.`,
     );
   }
 }
@@ -1259,7 +1262,9 @@ export class BotService {
       const child = activeChild(draft, chat);
       if (!child) return;
       change(child);
-      if (isHeldByUser(child)) askUserInstead(draft, chat, Date.now());
+      if (!isHeldByUser(draft, child)) return;
+      const helpers = helpersOf(draft, chat).map((helper) => helper.child.appSessionId);
+      for (const held of [chat, ...helpers]) askUserInstead(draft, held, Date.now());
     }, requireSaved);
   }
 
@@ -1313,6 +1318,7 @@ export class BotService {
       }
       for (const intent of draft.intents.filter(isOutdated)) {
         if (!intent.child) continue;
+        const wasFree = isFree(draft.intents, intent.child.appSessionId);
         const {
           appSessionId: chat,
           commitmentId,
@@ -1322,6 +1328,8 @@ export class BotService {
           workspace,
         } = intent.child;
         stopChild(draft, intent, now);
+        // Home heard all it had to say.
+        if (wasFree) continue;
         const changed =
           'branch' in workspace
             ? `Its work is on ${continues ?? workspace.branch}, which another child can continue, and what it did not push is in ${workspace.cwd}.`

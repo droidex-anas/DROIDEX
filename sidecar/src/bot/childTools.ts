@@ -13,7 +13,7 @@ import {
   type BotIntent,
   type BotRecord,
 } from './botStore.js';
-import { branchOf, readChanges } from './childBase.js';
+import { branchOf, catchUp, readChanges } from './childBase.js';
 import { askQuestionId, doneKey, lastDelivery } from './childDeliveries.js';
 import { hearsFromHelper, helperAtWork } from './childSupervision.js';
 import { recordOutput } from './commitments.js';
@@ -104,19 +104,16 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       const { path, since } = input as { path?: string; since?: string };
       if (since === undefined) return readChanges(child, path);
       const helped = service.peek((bot) => ownerOf(bot, chat));
-      const later = helped && branchOf(helped);
-      if (later === undefined)
+      const theirs = helped && branchOf(helped);
+      if (theirs === undefined)
         throw new Error(
           'Leave since out: it is for a helper, to see what its agent did meanwhile.',
         );
-      return readChanges(child, path, { since, branch: later });
+      await catchUp(child, theirs);
+      return readChanges(child, path, since);
     }),
     report: checked(async (input, requireCurrent) => {
       const { status, summary, next, wake, head, artifacts } = input as unknown as ReportInput;
-      if (status === 'done')
-        service.peek((bot) => {
-          requireHelpersDone(bot, chat);
-        });
       // Read first: a message that cuts this turn short meanwhile is not what it answers.
       const answering = lastDelivery(service, child.appSessionId);
       // Bot then hears of the pull request along with the work.
@@ -151,6 +148,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       const heard = status === 'working' && !wake ? undefined : text;
       const reportId = await queue(context, heard, key, requireCurrent, {
         record: (draft, at) => {
+          if (status === 'done') requireHelpersDone(draft, chat);
           const event = { commitmentId, at, chat, kind: 'report' as const, text: summary };
           showEvent(draft, event, `An agent reported ${REPORT_PREVIEW[status]}.`);
           for (const file of files) recordWorkspaceOutput(draft, child, file, at);

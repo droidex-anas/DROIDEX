@@ -105,7 +105,11 @@ export async function captureArtifactOrigin(
   if (!worktree) throw new Error('Could not bind the Library output to the child worktree.');
   if (pr && pr.snapshot.headRefOid !== worktree.head)
     throw new Error(
-      `You read ${worktree.head}, and the pull request is at ${pr.snapshot.headRefOid} now. Save your findings without reviewOf and report that. Bot can start a review of the new head.`,
+      `You read ${worktree.head}, and the pull request is at ${pr.snapshot.headRefOid} now. ${
+        child.owner
+          ? 'Once your agent has pushed all it committed, read the rest with changes_read and since, and save your review of that.'
+          : 'Save your findings without reviewOf and report that. Bot can start a review of the new head.'
+      }`,
     );
   return {
     chat: child.appSessionId,

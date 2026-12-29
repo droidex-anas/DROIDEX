@@ -15,7 +15,7 @@ import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
 import { waitsForRest } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
-// Nothing Bot started may stop without Home hearing of it: neither a child that
+// Nothing Bot started may stop without Home, or the agent it helps, hearing of it: neither a child that
 // ends its turn and says nothing, nor a commitment that nobody works on any more.
 
 const LAST_WORDS_CHARS = 600;
@@ -54,9 +54,10 @@ export function waitsForHome(bot: Readonly<BotRecord>, chat: string): boolean {
   );
 }
 
-/** A helper of `chat` that is yet to report, and has asked it nothing. */
+/** A helper of `chat` that is yet to report, or about to start or to get a message, and has asked it nothing. */
 export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLaunch | undefined {
   return helpersOf(bot, chat).find(({ child: { appSessionId: helper }, state }) => {
+    if (state === 'queued' || hasOneOnItsWay(bot.intents, helper)) return true;
     const awaited = awaitedDelivery(bot.intents, helper);
     const isAtWork = awaited !== undefined && !hasStopped(bot, awaited.actionId);
     return state === 'delivered' && isAtWork && openQuestion(bot.intents, helper) === undefined;
@@ -65,7 +66,10 @@ export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLa
 
 /** Whether a helper wakes `chat`: one at work, or one whose news is on its way to it. */
 export function hearsFromHelper(bot: Readonly<BotRecord>, chat: string): boolean {
-  return helperAtWork(bot, chat) !== undefined || bot.inbox.some(({ to }) => to === chat);
+  return (
+    helperAtWork(bot, chat) !== undefined ||
+    bot.inbox.some((item) => item.to === chat && !waitsForRest(bot, item))
+  );
 }
 
 /**
@@ -312,7 +316,12 @@ function waitsOn(
     return undefined;
   const delivery = bot.intents
     .flatMap(({ child, state }) =>
-      child && isOwn(child) && state === 'delivered' && !isWaiting(bot, child.appSessionId)
+      child &&
+      isOwn(child) &&
+      state === 'delivered' &&
+      !isWaiting(bot, child.appSessionId) &&
+      // One that waits for its helper goes on when that one does.
+      !helperAtWork(bot, child.appSessionId)
         ? (awaitedDelivery(bot.intents, child.appSessionId) ?? [])
         : [],
     )

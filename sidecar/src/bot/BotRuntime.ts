@@ -1425,10 +1425,10 @@ export class BotRuntime {
 
   /** Hands each agent what is new of its helpers, whatever Home does meanwhile. */
   private async tellOwners(): Promise<void> {
-    const { service, host, decisions } = this;
+    const { service, host } = this;
     await Promise.all(
       Array.from(service.peek(newsForOwners), ([chat, news]) =>
-        tellOwner({ service, host, decisions }, chat, news),
+        tellOwner({ service, host }, chat, news),
       ),
     );
   }

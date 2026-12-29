@@ -1,13 +1,13 @@
 import type { BotChildKind, BotDepth } from '@droidex/protocol';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotHomeHost } from './BotRuntime.js';
-import { activeChild } from './botStore.js';
 import { branchOf } from './childBase.js';
 import { lastDelivery } from './childDeliveries.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageInput } from './childMessages.js';
 import { readChild } from './childStatus.js';
 import type { ChildToolContext } from './childTools.js';
+import { autonomyNow } from './childScope.js';
 import type { BotDecisions } from './decisions.js';
 
 // The agent that has a job runs helpers for it: agents on any harness, account
@@ -66,7 +66,7 @@ export function helperToolHandlers(context: HelperToolContext): Record<string, B
         );
       const start = from ?? branch;
       // It goes by itself as far as you do.
-      const autonomy = service.peek((bot) => activeChild(bot, ownerChat))?.autonomy;
+      const autonomy = service.peek((bot) => autonomyNow(bot, owner));
       return children.start(
         {
           commitmentId,

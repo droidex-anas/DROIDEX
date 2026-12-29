@@ -560,7 +560,7 @@ const CHANGES_READ = declare(
       .regex(/^[0-9a-f]{7,64}$/)
       .optional()
       .describe(
-        'For a helper that looks again: the commit it read last. It then gets what the agent it helps committed after that.',
+        'For a helper that looks again: the commit it read last. It then gets what the agent it helps committed after that, and its folder holds those files.',
       ),
   },
 );
@@ -568,7 +568,7 @@ const CHANGES_READ = declare(
 const HELPER_TOOLS = [
   declare(
     'chat_start',
-    'Start a helper for your job: another agent with a brief of its own, in a worktree from your last commit. It reports to you.',
+    'Start a helper for your job: another agent with a brief of its own. In Git it works in a worktree from your last commit. It reports to you.',
     {
       title: text(200).describe('What it does, in the few words the user sees it by.'),
       brief: text(BOT_MESSAGE_LIMIT).describe(

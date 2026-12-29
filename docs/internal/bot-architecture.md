@@ -630,9 +630,9 @@ judgement, and no rule asks for a review.
 **A job closes in two calls.** `item_finish` with no claims reads everything and answers
 `ready`, with the claims to send back, when each criterion is `ci` or `pr` and one fact
 proves it. Otherwise it says what blocks, what is missing and what there is to choose from.
-A child at work and one that waits for an answer block it. With two
-writers on a commitment, a `ci` or `pr` criterion that names no pull request holds only once
-it holds for each of theirs. That goes for a writer stopped after it reported done as well,
+A child at work and one that waits for an answer block it. When
+one writer after another had the job, a `ci` or `pr` criterion that names no pull request holds
+only once it holds for each of theirs. A helper's does not count. That goes for a writer stopped after it reported done as well,
 until GitHub closes its pull request.
 
 `item_finish` rereads each bound fact; a head that moved makes `ci`, `pr` and
@@ -675,8 +675,8 @@ folder or on the same branch: the one before it is closed only once the next can
 
 **A child runs helpers of its own** (`helpers.ts`), on any harness, account and model the user
 gave Bot. A helper is a child with an `owner`: the same admission, quota, pins, worktrees and
-stops hold for it, it goes by itself no further than its owner, and it has no helpers. It
-starts from its owner's branch, and its owner merges what it made. Whether a job needs one is
+stops hold for it, and it has no helpers. It goes by itself no further than its owner does at
+that moment (`autonomyNow`), and is held when its owner is. In Git it starts from its owner's branch, and its owner merges what it made. Whether a job needs one is
 the owner's to judge; its guide advises and nothing requires it.
 
 - **Its news is its owner's.** What a helper reports, asks or fails at reaches the owner as one
@@ -688,7 +688,8 @@ the owner's to judge; its guide advises and nothing requires it.
 - **An owner that waits has not stopped.** It cannot report done while a helper works, and one
   that ends its turn meanwhile is shown as waiting. The helper's news wakes it.
 - **A second look goes to the same reviewer,** which reads what came after the commit it read
-  last with `changes_read { since }`.
+  last with `changes_read { since }`. That also brings its checkout to its owner's newest commit,
+  so what it saves then is a review of that one.
 
 **A message to a child at work** (`childMessages.ts`) goes in between two of its steps by
 default (`next-step`), once it is done (`after-turn`), or at once with its turn broken off

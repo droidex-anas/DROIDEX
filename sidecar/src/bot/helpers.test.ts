@@ -6,7 +6,10 @@ import { git } from '../gitWorktrees.js';
 import { BotRuntime } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { activeChild } from './botStore.js';
+import { openQuestion } from './childDeliveries.js';
 import { codexWithoutLimits, fixture } from './childLaunchTestSupport.js';
+import { autonomyNow } from './childScope.js';
+import { isHeldByUser } from './decisions.js';
 import { newsForHome } from './homeNews.js';
 import { createWaiter } from './watchesTestSupport.js';
 
@@ -117,6 +120,29 @@ test("an agent runs its own helpers and nobody else's", async (t) => {
     toolsOf(h.runtime, chat, 'writer')('chat_start', { ...TASK, kind: 'review', route: 'auto' }),
     /You help another agent/,
   );
+
+  // The user's word on how far the agent goes holds for its helpers at once.
+  await h.service.updateChildSettings(owner, (saved) => {
+    saved.autonomyLimit = 'low';
+    saved.pending = { settings: saved.settings, autonomy: 'low' };
+  });
+  const later = await tools('chat_start', {
+    ...TASK,
+    title: 'Later',
+    kind: 'implement',
+    route: CLAUDE,
+  });
+  const levels = h.service.peek((bot) =>
+    [chat, later.chat].map((id) => {
+      const child = activeChild(bot, id);
+      return child && [autonomyNow(bot, child), isHeldByUser(bot, child)];
+    }),
+  );
+  assert.deepEqual(levels, [
+    ['low', true],
+    ['low', true],
+  ]);
+
   await tools('chat_stop', { chat });
   assert.equal(childOf(h.service, chat), undefined);
   assert.ok(h.stopped.includes(chat));
@@ -140,6 +166,9 @@ test('a reviewer looks again at what came since', async (t) => {
   const { changed } = await reviewer('changes_read', { since });
   assert.match(JSON.stringify(changed), /second\.ts/);
   assert.doesNotMatch(JSON.stringify(changed), /first\.ts/);
+  // It reads the files as they are now, too.
+  const theirs = childOf(h.service, chat)?.workspace.cwd ?? '';
+  assert.equal(await readFile(join(theirs, 'second.ts'), 'utf8'), 'second.ts');
 });
 
 test('a helper reports to its owner and Home stays asleep', async (t) => {
@@ -157,6 +186,37 @@ test('a helper reports to its owner and Home stays asleep', async (t) => {
   await h.waitFor(() => h.service.readRecord().inbox.length === 0);
   assert.equal(h.heard(first.chat).length, 2);
   assert.deepEqual(h.heard(second.chat), []);
+});
+
+test('newer news does not lose what is on its way, and answers no question of the owner', async (t) => {
+  const h = await setup(t);
+  const { chat: owner, tools } = await h.agent();
+  const { questionId } = await tools('ask', { question: 'Which file?' });
+  const { chat } = await tools('chat_start', { ...TASK, kind: 'review', route: CLAUDE });
+  const { deliver } = h.host;
+  let letIn: () => void = () => undefined;
+  const free = new Promise<void>((resolve) => {
+    letIn = resolve;
+  });
+  h.host.deliver = async () => {
+    h.host.deliver = deliver;
+    await free;
+    return { status: 'unavailable', error: 'No room.' };
+  };
+  const helper = toolsOf(h.runtime, chat, 'reader');
+  const say = (summary: string) =>
+    helper('report', { status: 'working', wake: true, summary, next: 'More.' });
+  await say('One bug.');
+  await h.waitFor(() =>
+    h.service.readRecord().intents.some(({ actionId }) => actionId.includes(':news:')),
+  );
+  await say('Two bugs.');
+  letIn();
+  await h.waitFor(() => h.service.readRecord().inbox.every(({ to }) => to === undefined));
+  assert.match(h.heard(owner).join(), /Two bugs/);
+  assert.match(JSON.stringify(newsForHome(h.service.readRecord())), /One bug/);
+  const { intents } = h.service.readRecord();
+  assert.equal(openQuestion(intents, owner), questionId);
 });
 
 test('news that does not reach the owner goes to Home, once', async (t) => {

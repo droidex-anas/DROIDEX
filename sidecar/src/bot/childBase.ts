@@ -152,18 +152,24 @@ export function startsInWork({ base, workspace }: Pick<BotChildLaunch, 'base' | 
   );
 }
 
-/**
- * Reader tool `changes_read`: the files the work changed, or the patch of one. With `later`, what
- * came after a commit on a branch as it is now, whatever the child's own checkout holds.
- */
+/** Brings the checkout of a reader, which changes nothing in it, to the newest commit of `branch`. */
+export async function catchUp({ workspace: { cwd } }: BotChildLaunch, branch: string) {
+  const [head, newest] = await Promise.all([
+    resolveCommit(cwd, 'HEAD'),
+    resolveCommit(cwd, `refs/heads/${branch}`),
+  ]);
+  if (head !== newest) await git(cwd, [...HOOKS_OFF, 'reset', '--quiet', '--hard', newest]);
+}
+
+/** Reader tool `changes_read`: the files the work changed, or the patch of one, from `after` on when it is given. */
 export async function readChanges(
   child: BotChildLaunch,
   path?: string,
-  later?: { since: string; branch: string },
+  after?: string,
 ): Promise<object> {
   const { base, workspace } = child;
   const { name } = base;
-  const since = later?.since ?? base.since;
+  const since = after ?? base.since;
   if (since === undefined || !('baseCommit' in workspace))
     throw new Error(
       'Git does not know which branch this work left, so its changes cannot be listed. Read the files themselves.',
@@ -174,10 +180,8 @@ export async function readChanges(
     if (text === undefined) throw new Error('That could not be read. Read the files themselves.');
     return text;
   };
-  const head = later
-    ? (await read(['rev-parse', '--verify', `refs/heads/${later.branch}^{commit}`])).trim()
-    : workspace.baseCommit;
-  if (!later && !startsInWork(child))
+  const head = (await read(['rev-parse', 'HEAD'])).trim();
+  if (after === undefined && !startsInWork(child))
     return {
       startsAt: name,
       changed: [],

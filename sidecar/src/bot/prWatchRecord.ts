@@ -13,6 +13,7 @@ import {
 import { pushBranch } from './childBase.js';
 import { endPrWatch, queueForHome } from './commitments.js';
 import { FIX_ACTION } from './childDeliveries.js';
+import { newsBeingTold } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
 // What a pull request watch records, as changes to a store draft. BotService
@@ -189,7 +190,7 @@ export function forgetReady(watch: BotPrWatch): void {
 /** Takes back what Home has not heard on `subject`, unless it still says `text`. */
 function withdraw(draft: BotRecord, { pr }: BotPrWatch, subject: string, text?: string): boolean {
   const key = prKey(pr, subject);
-  const claimed = new Set(draft.delivery?.itemIds);
+  const claimed = newsBeingTold(draft);
   const kept = draft.inbox.filter(
     (item) => item.key !== key || item.text === text || claimed.has(item.id),
   );

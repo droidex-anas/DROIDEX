@@ -18,6 +18,7 @@ import { doneKey, isDone } from './childDeliveries.js';
 import { expireDecision, expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
+import { newsBeingTold } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
 // The user's controls over a commitment, and what ends with it
@@ -44,7 +45,7 @@ export function queueForHome(
   coalesceUntil: number,
   about?: string,
 ): void {
-  const claimed = new Set(draft.delivery?.itemIds);
+  const claimed = newsBeingTold(draft);
   draft.inbox = draft.inbox.filter(
     ({ id, key }) => item.key === undefined || key !== item.key || claimed.has(id),
   );
@@ -109,10 +110,13 @@ export const ALLOW_FOLDER = 'Let Bot work there';
 /** The answer that also lets Bot work in every other folder from then on, but not one the user took from it. */
 export const ALLOW_ANY_FOLDER = 'Let Bot work in any folder';
 
-/** The child the user stopped in the role `next` would fill, until they allow a replacement for it. */
+/**
+ * The child the user stopped in the role `next` would fill, until they allow a replacement for it.
+ * Helpers share a role, so for them it is the one with the same work.
+ */
 export function unreleasedUserStop(
   bot: Readonly<BotRecord>,
-  next: Pick<BotChildLaunch, 'commitmentId' | 'workspaceGrant' | 'kind' | 'owner'>,
+  next: Pick<BotChildLaunch, 'commitmentId' | 'workspaceGrant' | 'kind' | 'owner' | 'title'>,
 ): BotChildLaunch | undefined {
   const allowed = new Set(
     bot.decisions.flatMap(({ replaces, state, settlement }) =>
@@ -129,6 +133,7 @@ export function unreleasedUserStop(
       child.commitmentId === next.commitmentId &&
       child.workspaceGrant === next.workspaceGrant &&
       child.owner === next.owner &&
+      (child.owner === undefined || child.title === next.title) &&
       childRole(child.kind) === childRole(next.kind) &&
       !allowed.has(child.appSessionId),
   )?.child;

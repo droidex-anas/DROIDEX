@@ -142,7 +142,8 @@ export function openQuestion(intents: readonly BotIntent[], chat: string): strin
     actionId.startsWith(`child:${chat}:`) && objectValue(destination)?.done === true;
   const last = intents.findLast(
     (intent) =>
-      isDeliveryTo(intent, chat) ||
+      // The news of a helper is not Bot's answer.
+      (isDeliveryTo(intent, chat) && newsIn(intent).length === 0) ||
       intent.actionId.startsWith(native) ||
       isAsk(intent.actionId) ||
       saysDone(intent),
