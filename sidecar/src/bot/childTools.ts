@@ -12,11 +12,12 @@ import {
   type BotChildLaunch,
   type BotIntent,
   type BotRecord,
+  helpersOf,
 } from './botStore.js';
 import { branchOf, catchUp, readChanges } from './childBase.js';
 import { askQuestionId, doneKey, lastDelivery } from './childDeliveries.js';
 import { hearsFromHelper, helperAtWork } from './childSupervision.js';
-import { helpersOf, recordOutput } from './commitments.js';
+import { recordOutput } from './commitments.js';
 import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';

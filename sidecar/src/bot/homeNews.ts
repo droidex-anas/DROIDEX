@@ -29,14 +29,6 @@ export function hasNewsFor(bot: Readonly<BotRecord>, chat: string): boolean {
   return bot.inbox.some((item) => item.to === chat && (sent.has(item.id) || isComplete(bot, item)));
 }
 
-/** The news Home or an agent is being handed now, which stays until what became of it is known. */
-export function newsBeingTold({
-  delivery,
-  intents,
-}: Readonly<Pick<BotRecord, 'delivery' | 'intents'>>): Set<string> {
-  return new Set([...(delivery?.itemIds ?? []), ...newsOnItsWay(intents)]);
-}
-
 function isComplete(bot: Readonly<BotRecord>, item: BotInboxItem): boolean {
   // Home looks at what has not moved for hours, so it hears the rest too.
   const isLate = bot.commitments.some(

@@ -47,12 +47,13 @@ import {
   type BotIntent,
   type BotPrWatch,
   type BotRecord,
+  helpersOf,
 } from './botStore.js';
 import { childBrief } from './botGuidance.js';
 import { branchBase, branchOf, continuedBranch, namesPr, prBase, pushBranch } from './childBase.js';
 import { folderKind, FolderGrantError, isNamedByUser, isScratchFolder } from './childFolder.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
-import { helpersOf, unreleasedUserStop } from './commitments.js';
+import { unreleasedUserStop } from './commitments.js';
 import type { BotWatches } from './watches.js';
 
 export interface ChildStartInput {

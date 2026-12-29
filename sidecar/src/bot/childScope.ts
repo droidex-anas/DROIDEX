@@ -7,8 +7,8 @@ import {
   takesChildren,
   type BotChildLaunch,
   type BotRecord,
+  helpersOf,
 } from './botStore.js';
-import { helpersOf } from './commitments.js';
 
 /** Whether a child was opened with the tools it would get now. A chat keeps the ones it started with. */
 export function hasCurrentTools({ kind, manifest }: BotChildLaunch): boolean {

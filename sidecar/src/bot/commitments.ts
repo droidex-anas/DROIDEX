@@ -13,12 +13,12 @@ import {
   type BotOutput,
   type BotPrWatch,
   type BotRecord,
+  helpersOf,
 } from './botStore.js';
-import { doneKey, isDone } from './childDeliveries.js';
+import { doneKey, isDone, newsBeingTold } from './childDeliveries.js';
 import { expireDecision, expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
-import { newsBeingTold } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
 // The user's controls over a commitment, and what ends with it
@@ -202,14 +202,6 @@ export function childrenOf(bot: Readonly<BotRecord>, commitmentId: string) {
   return bot.intents.filter(
     (intent): intent is BotIntent & { child: BotChildLaunch } =>
       intent.child?.commitmentId === commitmentId && isActiveChildIntent(intent),
-  );
-}
-
-/** The agents that help `chat` and that nobody stopped. */
-export function helpersOf(bot: Readonly<BotRecord>, chat: string) {
-  return bot.intents.filter(
-    (intent): intent is BotIntent & { child: BotChildLaunch } =>
-      intent.child?.owner === chat && isActiveChildIntent(intent),
   );
 }
 

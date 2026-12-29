@@ -8,9 +8,10 @@ import {
   type BotChildLaunch,
   type BotCommitment,
   type BotRecord,
+  helpersOf,
 } from './botStore.js';
 import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
-import { childrenOf, helpersOf, queueForHome } from './commitments.js';
+import { childrenOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
 import { hasNewsFor, waitsForRest } from './homeNews.js';
 import { showEvent } from './timeline.js';
