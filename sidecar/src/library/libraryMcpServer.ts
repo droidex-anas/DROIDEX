@@ -370,7 +370,7 @@ export function createLibraryMcpServer(
       {
         name: 'memory_remember',
         description:
-          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. When the user asks you to remember something, call it right away: asking is their yes. When they only state a lasting preference or rule, ask first and call this on their yes. It is active at once and applies from the next session. Always quote the user; a file:line shows where a rule came from, not that they want it saved. Pass `replaces` when it supersedes an entry you can see; otherwise an opposing rule of the same scope is retired for you. The user sees every change and can undo it.',
+          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. When the user asks you to remember something, call it right away: asking is their yes. When they only state a lasting preference or rule, ask first and call this on their yes. It is active at once and applies from the next session. Always quote the user; a file:line shows where a rule came from, not that they want it saved. Pass `replaces` with the id of an existing entry when this one supersedes it. The user sees every change and can undo it.',
         inputSchema: memoryRememberShape,
         handler: (raw) => {
           refuseWhileTidying();
