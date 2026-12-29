@@ -1888,13 +1888,13 @@ function reduceAction(state: AppState, action: Action): AppState {
   );
 }
 
-interface StoreContextValue {
+export interface StoreContextValue {
   getState: () => AppState;
   subscribe: (listener: () => void) => () => void;
   dispatch: React.Dispatch<Action>;
 }
 
-const StoreContext = createContext<StoreContextValue | null>(null);
+export const StoreContext = createContext<StoreContextValue | null>(null);
 
 // Usage and context readings rewrite the sessions map on streaming frames,
 // but they are not a session-list change worth snapshotting. Keep the input
@@ -1911,37 +1911,24 @@ function useSnapshotSessions(sessions: AppState['sessions']): AppState['sessions
   return snapshot;
 }
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, reduceDispatch] = useReducer(reducer, initialState);
-  const stateRef = useRef(state);
-  const listenersRef = useRef(new Set<() => void>());
-  const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
-  const dispatch = useCallback<React.Dispatch<Action>>((action) => {
-    // A bridge event received before this local action must reduce first even
-    // when it is waiting in the current frame's follower batch.
-    const batcher = bridgeActionBatcherRef.current;
-    if (batcher) batcher.dispatchLocal(action);
-    else reduceDispatch(action);
-  }, []);
-  const [store] = useState<StoreContextValue>(() => ({
-    getState: () => stateRef.current,
-    subscribe: (listener) => {
-      listenersRef.current.add(listener);
-      return () => {
-        listenersRef.current.delete(listener);
-      };
-    },
-    dispatch,
-  }));
+/**
+ * `main` is the app's own window. A `companion` is a second window over the same
+ * saved state, such as the menu bar panel: it reads what the app saved, saves
+ * none of it, and leaves app-wide setup and notices to the main window.
+ */
+export type StoreRole = 'main' | 'companion';
+
+/**
+ * Everything the main window's store does beyond holding state: it saves what
+ * changed, settles draft attachments and tells the sidecar the compaction limits.
+ */
+function StoreKeeper({ state, stateRef }: { state: AppState; stateRef: { current: AppState } }) {
+  const dispatch = useStoreDispatch();
 
   const lifecycleStateRef = useRef(state);
   useLayoutEffect(() => {
-    stateRef.current = state;
     settleComposerDraftLifecycle(lifecycleStateRef.current, state);
     lifecycleStateRef.current = state;
-    // Closes the perf receive→commit leg for events reduced by this commit.
-    noteStoreCommitted();
-    for (const listener of listenersRef.current) listener();
   }, [state]);
 
   const persistedStateRef = useRef(state);
@@ -1960,7 +1947,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // markers changed, and that must still reach the sidecar.
   useEffect(() => {
     updateCompactionSettings(compactionSettingsSnapshot(stateRef.current));
-  }, [state.compactionSettingsRev]);
+  }, [stateRef, state.compactionSettingsRev]);
 
   // Persist the reload snapshot only when the session list or the active
   // transcript actually changed (references are immutable), debounced so
@@ -1998,6 +1985,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     [snapshotScheduler],
   );
+
+  return null;
+}
+
+export function StoreProvider({
+  role = 'main',
+  children,
+}: {
+  role?: StoreRole;
+  children: ReactNode;
+}) {
+  const isMain = role === 'main';
+  const [state, reduceDispatch] = useReducer(reducer, initialState);
+  const stateRef = useRef(state);
+  const listenersRef = useRef(new Set<() => void>());
+  const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
+  const dispatch = useCallback<React.Dispatch<Action>>((action) => {
+    // A bridge event received before this local action must reduce first even
+    // when it is waiting in the current frame's follower batch.
+    const batcher = bridgeActionBatcherRef.current;
+    if (batcher) batcher.dispatchLocal(action);
+    else reduceDispatch(action);
+  }, []);
+  const [store] = useState<StoreContextValue>(() => ({
+    getState: () => stateRef.current,
+    subscribe: (listener) => {
+      listenersRef.current.add(listener);
+      return () => {
+        listenersRef.current.delete(listener);
+      };
+    },
+    dispatch,
+  }));
+
+  useLayoutEffect(() => {
+    stateRef.current = state;
+    // Closes the perf receive→commit leg for events reduced by this commit.
+    noteStoreCommitted();
+    for (const listener of listenersRef.current) listener();
+  }, [state]);
 
   useEffect(() => {
     // Concurrent streams can deliver many bridge events per frame (token
@@ -2037,15 +2064,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     bridgeActionBatcherRef.current = batcher;
     const unsub = bridge.subscribeBatch((events, fromSnapshot) => {
       const actions: Action[] = fromSnapshot ? [{ type: 'BRIDGE_SNAPSHOT' }] : [];
-      for (const ev of events) {
+      // Reducing the defaults saves the compaction limits, which are the main window's.
+      const heard = isMain ? events : events.filter((ev) => ev.type !== 'settings.defaults');
+      for (const ev of heard) {
         // Verbose per-event logging runs on every streaming token and eagerly
         // deep-clones + redacts the whole event, so keep it to dev builds only;
         // production strips this branch entirely.
         if (import.meta.env.DEV) console.log('[bridge]', ev.type, sanitizeForLog(ev));
         applyHistoryServerEvent(ev);
-        const toastMessage = toastMessageForEvent(ev);
+        const toastMessage = isMain ? toastMessageForEvent(ev) : undefined;
         if (toastMessage !== undefined) toast.error(toastMessage);
-        if (ev.type === 'sessions.list' && ev.outsideDroidSessionsPruned) {
+        if (isMain && ev.type === 'sessions.list' && ev.outsideDroidSessionsPruned) {
           pushToast(
             'Outside Droid chats are no longer listed here. Bring any back anytime.',
             'info',
@@ -2083,9 +2112,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       batcher.dispose();
       if (bridgeActionBatcherRef.current === batcher) bridgeActionBatcherRef.current = null;
     };
-  }, []);
+  }, [isMain]);
 
-  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+  return (
+    <StoreContext.Provider value={store}>
+      {isMain && <StoreKeeper state={state} stateRef={stateRef} />}
+      {children}
+    </StoreContext.Provider>
+  );
 }
 
 export function StaticStoreProvider({
@@ -2107,7 +2141,7 @@ export function StaticStoreProvider({
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }
 
-function useStoreContext(): StoreContextValue {
+export function useStoreContext(): StoreContextValue {
   const context = useContext(StoreContext);
   if (!context) throw new Error('useStore must be used within StoreProvider');
   return context;

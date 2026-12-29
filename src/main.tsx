@@ -36,17 +36,23 @@ applyTheme(initialState.theme);
 const root = document.getElementById('root');
 if (!root) throw new Error('DROIDEX root element is missing.');
 
-// Every Motion animation honours the system's reduced-motion setting: what
-// moves or scales jumps to its end, and fades stay.
-createRoot(root).render(
-  <StrictMode>
-    <MotionConfig reducedMotion="user">
-      <StoreProvider>
-        <VoiceProvider>
-          <App />
-        </VoiceProvider>
-        <HoverTips />
-      </StoreProvider>
-    </MotionConfig>
-  </StrictMode>,
-);
+// The menu bar panel's page starts from this script too, so the bundler keeps
+// what the two share in the app's one entry chunk instead of splitting it up.
+if (document.documentElement.dataset.window === 'menu-bar') {
+  void import('./menu-bar/main');
+} else {
+  // Every Motion animation honours the system's reduced-motion setting: what
+  // moves or scales jumps to its end, and fades stay.
+  createRoot(root).render(
+    <StrictMode>
+      <MotionConfig reducedMotion="user">
+        <StoreProvider>
+          <VoiceProvider>
+            <App />
+          </VoiceProvider>
+          <HoverTips />
+        </StoreProvider>
+      </MotionConfig>
+    </StrictMode>,
+  );
+}

@@ -180,6 +180,11 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   ]),
   e('General', 'Diff view', ['unified', 'split', 'side by side', 'diff layout']),
   e('General', 'Diff theme', ['soft', 'focused', 'diff contrast', 'diff colors']),
+  e('General', 'Menu bar', ['status bar', 'tray', 'mac', 'top bar']),
+  e('General', 'DROIDEX in the menu bar', ['tray', 'recent chats', 'new chat', 'status bar']),
+  e('General', 'Bot in the menu bar', ['tray', 'drop down', 'status bar']),
+  e('General', 'Bot chat size', ['tray', 'height', 'expanded', 'menu bar']),
+  e('General', 'Drop down new messages', ['menu bar', 'peek', 'notification', 'focus']),
   e('General', 'Hardware acceleration', [
     'gpu',
     'graphics',

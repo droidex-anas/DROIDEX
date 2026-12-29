@@ -101,7 +101,7 @@ export function ChoiceBlock({
       first={first}
       last={last}
       arriving={arriving}
-      className="w-fit min-w-80 max-w-full p-1.5"
+      className="bot-choice w-fit min-w-80 max-w-full p-1.5"
     >
       <div className="px-2.5 pb-2.5 pt-1.5">
         <p className="text-prose">{question}</p>

@@ -110,6 +110,10 @@ const {
 const { getAppIconMode, applyAppIcon } = require('./appIcon.cjs');
 const { createNotificationActivation } = require('./notificationActivation.cjs');
 const { registerNotificationIpc } = require('./notificationIpc.cjs');
+const { createMenuBar } = require('./menuBar.cjs');
+const { assertAppRenderer, registerMenuBarIpc } = require('./menuBarIpc.cjs');
+const { getPanelWindow } = require('./menuBarPanel.cjs');
+const { preferenceFilePath: menuBarPreferenceFilePath } = require('./menuBarPreference.cjs');
 const { registerRendererStorageIpc } = require('./rendererStorageIpc.cjs');
 const { registerDiagnosticsIpc } = require('./diagnosticsIpc.cjs');
 const { registerAppPreferencesIpc } = require('./appPreferencesIpc.cjs');
@@ -143,7 +147,7 @@ const terminalManager = createTerminalManager({
   },
 });
 const terminalSubscriptions = createTerminalSubscriptionRegistry(terminalManager);
-const desktopIpc = createDesktopIpc({ ipcMain, assertRenderer: assertMainRenderer });
+const desktopIpc = createDesktopIpc({ ipcMain, assertRenderer: assertAppRenderer });
 const remoteDesktop = createRemoteDesktop({
   desktopIpc,
   MessageChannelMain,
@@ -245,9 +249,8 @@ const projectImageRequests = createProjectImageRequests(importCanvasImage, sidec
 sidecarSupervisor.subscribe((status) => {
   // Bot's work ends with its process, and the next one says when it starts again.
   if (!status.processAlive) keepAwakeForBot(false);
-  const mainWindow = getMainWindow();
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('sidecar-status', status);
+  for (const window of [getMainWindow(), getPanelWindow()]) {
+    if (isWindowUsable(window)) window.webContents.send('sidecar-status', status);
   }
   remoteDesktop.broadcast('sidecar-status', status);
 });
@@ -371,7 +374,10 @@ const hardwareAccelerationPreferencePath = hardwareAccelerationPreferenceFilePat
 const windowAppearancePreferencePath = windowAppearancePreferenceFilePath(app.getPath('userData'));
 const updateWindowAppearance = createWindowAppearanceUpdater({
   filePath: windowAppearancePreferencePath,
-  applyWindowAppearance: (appearance) => applyWindowAppearance(getMainWindow(), appearance),
+  applyWindowAppearance: (appearance) => {
+    applyWindowAppearance(getMainWindow(), appearance);
+    applyWindowAppearance(getPanelWindow(), appearance);
+  },
 });
 if (
   !readHardwareAccelerationPreferenceSync({ filePath: hardwareAccelerationPreferencePath }).enabled
@@ -404,6 +410,14 @@ const { registerLocalImageProtocol, registerFaviconProtocol, registerCanvasPrevi
   createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canvasPreviewHosts });
 const notificationActivation = createNotificationActivation({ openMainWindow });
 const { deliverPendingNotificationOpen } = notificationActivation;
+const menuBar = createMenuBar({
+  preferencePath: menuBarPreferenceFilePath(app.getPath('userData')),
+  getAppearance: () => updateWindowAppearance.getCurrent(),
+  openMainWindow,
+  openSession: notificationActivation.queueNotificationSessionOpen,
+  installWebviewAttachment,
+  isRestartingToUpdate,
+});
 const { createMainWindow, reloadFromMenu } = createMainWindowController({
   appName: APP_NAME,
   devInstance,
@@ -434,8 +448,15 @@ const previewSessionReady = app.whenReady().then(() => registerCanvasPreviewProt
 function openMainWindow() {
   return previewSessionReady.then(
     () => {
-      if (!getMainWindow()) createMainWindow();
-      else focusMainWindow();
+      if (getMainWindow()) {
+        focusMainWindow();
+        return;
+      }
+      createMainWindow();
+      // An update that did not install leaves the app without its bot's item.
+      menuBar.start();
+      // It may have stopped once the last window closed.
+      void sidecarSupervisor.start().catch((error) => console.error(error));
     },
     (error) => {
       console.error('Canvas preview session setup failed; no window was opened:', error);
@@ -452,7 +473,9 @@ app.whenReady().then(async () => {
     app,
     appName: APP_NAME,
     appUpdater,
-    reload: reloadFromMenu,
+    reload: (ignoreCache) => {
+      if (!menuBar.panel.reloadIfFocused()) reloadFromMenu(ignoreCache);
+    },
     shell,
     logError: (message) => console.error('[menu] %s', message),
   });
@@ -478,7 +501,8 @@ app.whenReady().then(async () => {
   }
   profileUsage.registerIpc(desktopIpc);
   sidecarSupervisor.registerIpc(desktopIpc);
-  registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivation });
+  registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivation, menuBar });
+  registerMenuBarIpc({ menuBar });
   desktopIpc.handle('get-performance-metrics', () => {
     return performanceMetrics.collect();
   });
@@ -571,7 +595,7 @@ const appQuit = installAppQuit({
   sidecar: sidecarSupervisor,
   getMainWindow: () => (isWindowUsable(getMainWindow()) ? getMainWindow() : null),
   openMainWindow,
-  keepsSidecarWithoutWindows: () => remoteAccess.isEnabled(),
+  keepsSidecarWithoutWindows: () => remoteAccess.isEnabled() || menuBar.hasBot(),
   hideWindows: () => {
     cancelMainWindowReveal();
     for (const window of BrowserWindow.getAllWindows()) {
@@ -587,6 +611,8 @@ const appQuit = installAppQuit({
     void remoteAccess.close().catch(() => console.error('[remote] Could not flush local state'));
     githubVcs.cancelSetup();
     closeAllDesktopNotifications();
+    // The panel only hides when closed, which would call the quit off.
+    menuBar.close();
     terminalManager.closeAll();
     terminalSubscriptions.clear();
     filesRootAccess.clear();

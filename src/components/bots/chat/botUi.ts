@@ -79,8 +79,33 @@ export function setPanel(patch: Partial<BotUi['panel']>): void {
   setBotUi({ panel: { ...ui.panel, ...patch } });
 }
 
+// A page of its browser is drawn by the app's own window. Another window says here how to get there.
+let openPageElsewhere: ((chat: string) => void) | null = null;
+
+export function openPagesElsewhere(open: (chat: string) => void): () => void {
+  openPageElsewhere = open;
+  return () => {
+    openPageElsewhere = null;
+  };
+}
+
+/** Whether this window can draw a page of its browser. */
+export function drawsPages(): boolean {
+  return openPageElsewhere === null;
+}
+
+/** Opens a page you took in a window of its own. */
+export function openPageWindow(chat: string): void {
+  if (openPageElsewhere) openPageElsewhere(chat);
+  else setBotUi({ pageWindow: chat });
+}
+
 /** Opens the panel on one of its pages. */
 export function showPage(page: PanelPage): void {
+  if (page.kind === 'browser' && openPageElsewhere) {
+    openPageElsewhere(page.chat);
+    return;
+  }
   setPanel({ open: true, page });
 }
 

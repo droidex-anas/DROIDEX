@@ -13,6 +13,7 @@ function harness({
   closeSimulators = () => {},
   unsaved = [],
   isRestarting = false,
+  keepsSidecar = () => false,
 }) {
   const calls = [];
   const dialogs = [];
@@ -62,7 +63,7 @@ function harness({
     sidecar,
     getMainWindow: () => window,
     openMainWindow: async () => calls.push('open window'),
-    keepsSidecarWithoutWindows: () => false,
+    keepsSidecarWithoutWindows: keepsSidecar,
     isRestartConfirmed: () => isRestarting,
     hideWindows: () => calls.push('hide windows'),
     saveDocuments: async () => unsaved,
@@ -164,6 +165,20 @@ test('closing the last window on macOS keeps the sidecar until its agents and re
     await settle();
     assert.deepEqual(calls, ['stop sidecar'], busy);
   }
+});
+
+test('what keeps the sidecar without windows, such as the menu bar bot, holds it until turned off', async () => {
+  let isKept = true;
+  const { app, calls } = harness({ working: 0, window: null, keepsSidecar: () => isKept });
+  app.emit('window-all-closed');
+  await settle();
+  assert.deepEqual(calls, []);
+
+  // Turning the bot off closes its panel, the last window.
+  isKept = false;
+  app.emit('window-all-closed');
+  await settle();
+  assert.deepEqual(calls, ['stop sidecar']);
 });
 
 test('a reminder still to come asks before DROIDEX closes, by a quit or by its last window', async () => {
