@@ -11,11 +11,14 @@ import type {
 import { resolveHarnessCli } from '../../Environment.js';
 import { requireInertCheckout } from '../inertCheckout.js';
 import { unavailableStatus } from '../providerStatus.js';
+import { inQuestionFolder } from '../questionFolder.js';
 import type {
   ProbedProvider,
+  ProviderAnswer,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderOpenInput,
+  ProviderQuestion,
   ProviderResumeInput,
   UsageReading,
 } from '../session.js';
@@ -28,12 +31,14 @@ import {
   HarnessUnsupportedError,
   isGated,
   isReadOnlyRole,
+  startedWith,
   type AcpHarness,
   type HarnessApprovals,
   type HarnessRole,
 } from './acpHarness.js';
 import { AcpHarnessSession } from './acpHarnessSession.js';
 import { configModelCatalog, effortMetadata } from './acpModels.js';
+import { askAcpHarness, type HarnessQuestions } from './acpQuestion.js';
 import { READ_ONLY_ENV } from './readOnlyCommand.js';
 import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from './acpProvider.js';
 
@@ -46,6 +51,7 @@ export class AcpHarnessProvider implements ProbedProvider {
     private readonly definition: HarnessDefinition,
     private readonly approvals?: HarnessApprovals,
     private readonly readPlanLimits?: (signal: AbortSignal) => Promise<UsageReading>,
+    private readonly questions?: HarnessQuestions,
   ) {
     if (definition.runtime.kind !== 'acp')
       throw new Error(`${definition.name} has no ACP runtime in its definition.`);
@@ -88,6 +94,14 @@ export class AcpHarnessProvider implements ProbedProvider {
       ...(sessionMeta ? { fallbackMeta: { ...sessionMeta } } : {}),
       mapError: (error) => harnessError(this.definition, error),
     });
+  }
+
+  async ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    const { definition, questions } = this;
+    if (!questions) throw new Error(`${definition.name} cannot answer outside a chat.`);
+    return inQuestionFolder((cwd) =>
+      askAcpHarness(this.harness(), questions, { ...question, cwd }, signal),
+    );
   }
 
   readUsage(signal: AbortSignal): Promise<UsageReading> {
@@ -200,26 +214,18 @@ export class AcpHarnessProvider implements ProbedProvider {
 
   private async controlledHarness(role: HarnessRole, cwd: string | undefined): Promise<AcpHarness> {
     const harness = this.harness();
-    const { approvals, definition, runtime } = this;
+    const { approvals, definition } = this;
     if (!approvals) {
       if (isGated(role)) throw new Error(`${definition.name} cannot run Bot or Project work.`);
       return harness;
     }
     if (role.botTools && approvals.actsByItself)
       await requireInertCheckout(cwd, definition.name, approvals.actsByItself);
-    const { launchArgs, env, sessionMeta, minimumVersion } = await approvals.start(role);
-    return {
-      ...harness,
-      env: isReadOnlyRole(role) ? { ...env, ...READ_ONLY_ENV } : env,
-      definition: launchArgs
-        ? { ...definition, cli: { ...definition.cli, launchArgs } }
-        : definition,
-      runtime: {
-        ...runtime,
-        minimumVersion: minimumVersion ?? runtime.minimumVersion,
-        sessionMeta: sessionMeta ? { ...runtime.sessionMeta, ...sessionMeta } : runtime.sessionMeta,
-      },
-    };
+    const start = await approvals.start(role);
+    return startedWith(
+      harness,
+      isReadOnlyRole(role) ? { ...start, env: { ...start.env, ...READ_ONLY_ENV } } : start,
+    );
   }
 
   private harness(executable = resolveHarnessCli(this.definition.cli)): AcpHarness {

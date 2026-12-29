@@ -7,6 +7,7 @@ import {
 } from '@droidex/protocol';
 
 import type { HarnessApprovals } from './acp/acpHarness.js';
+import type { HarnessQuestions } from './acp/acpQuestion.js';
 import { LazyProvider } from './lazyProvider.js';
 import type { ProbedProvider, ReportedMeter, UsageReading } from './session.js';
 
@@ -59,6 +60,13 @@ const PLAN_LIMITS: Partial<
     (await import('./antigravity/antigravityUsage.js')).readAntigravityUsage(signal),
 };
 
+/** What a harness on the shared provider needs to answer outside a chat. */
+const QUESTIONS: Partial<Record<HarnessCliProvider, () => Promise<HarnessQuestions>>> = {
+  copilot: async () => (await import('./copilot/copilotQuestions.js')).copilotQuestions,
+  antigravity: async () =>
+    (await import('./antigravity/antigravityQuestions.js')).antigravityQuestions,
+};
+
 function hasOwnProvider(provider: HarnessCliProvider): provider is OwnRuntimeHarness {
   return provider in OWN_PROVIDERS;
 }
@@ -70,11 +78,13 @@ export function harnessProviders(pushed: UsagePushed): Record<HarnessCliProvider
       if (hasOwnProvider(provider)) return OWN_PROVIDERS[provider](pushed);
       const { AcpHarnessProvider } = await import('./acp/AcpHarnessProvider.js');
       const approvals = await APPROVALS[provider]?.();
+      const questions = await QUESTIONS[provider]?.();
       return new AcpHarnessProvider(
         provider,
         harnessDefinition(provider),
         approvals,
         PLAN_LIMITS[provider],
+        questions,
       );
     });
   return Object.fromEntries(
