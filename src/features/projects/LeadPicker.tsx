@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  PROJECT_HARNESSES,
   catalogModel,
   type ModelInfo,
   type ProjectLead,
@@ -116,6 +117,7 @@ export function LeadPicker({
         <ModelPicker
           provider={lead.provider}
           statuses={statuses}
+          harnesses={PROJECT_HARNESSES}
           catalog={listed}
           selectedModelId={highlighted ?? model?.id}
           onHighlightModel={setHighlighted}

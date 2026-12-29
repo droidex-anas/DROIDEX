@@ -3,6 +3,9 @@ import { lstat, readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  mapHarnesses,
+  harnessDefinition,
+  PROJECT_HARNESSES,
   catalogModel,
   type DroidProfile,
   type PermissionOutcome,
@@ -61,7 +64,6 @@ import {
   workersOf,
   checkReview,
   checkTaskOrder,
-  projectHarnessNames as names,
   NEW_LEAD,
   type NewProject,
   type ProjectService,
@@ -87,6 +89,9 @@ import type {
   WorkerFailure,
 } from './types.js';
 import type { WorkerToolPort } from './workerTools.js';
+import { harnessNames as names } from '../providers/harnessNames.js';
+
+const runsRescue = (harness: ProviderKind) => harnessDefinition(harness).projects?.rescue === true;
 
 type Manager = Pick<
   SessionManager,
@@ -1578,11 +1583,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       }),
     );
     return {
+      ...mapHarnesses(availabilityFor),
       droid: { ...droid, profileModels, renewableLogins },
-      claude: availabilityFor('claude'),
-      codex: availabilityFor('codex'),
-      devin: availabilityFor('devin'),
-      opencode: availabilityFor('opencode'),
     };
   }
 
@@ -2370,7 +2372,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return readWorkerTranscript(session);
   }
 
-  /** The cheapest capable model on a harness with room. Devin cannot run a rescue. */
+  /** The cheapest capable model on a harness with room that can run a rescue. */
   private async rescueHarness() {
     const [{ harnesses }, availability] = await Promise.all([
       this.manager.harnessLimits.read(),
@@ -2380,7 +2382,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       {
         limits: harnesses,
         availability,
-        conflict: (harness) => (harness === 'devin' ? 'cannot run a rescue' : undefined),
+        conflict: (harness) => (runsRescue(harness) ? undefined : 'cannot run a rescue'),
       },
       'cost',
     );
@@ -2394,8 +2396,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     failure: WorkerFailure | undefined,
     isCurrent: () => boolean,
   ): Promise<{ harness: ProviderKind; model: string; appSessionId: string }> {
-    const noRoom =
-      "No harness with room can run a rescue right now (Devin can't run one). Try again after a reset.";
+    const without = PROJECT_HARNESSES.filter((harness) => !runsRescue(harness)).map(
+      (harness) => names[harness],
+    );
+    const noRoom = `No harness with room can run a rescue right now${
+      without.length ? ` (${without.join(', ')} can't run one)` : ''
+    }. Try again after a reset.`;
     const choice = await this.rescueHarness();
     if (!choice) throw new Error(noRoom);
     const { appSessionId: workerAppSessionId } = worker;

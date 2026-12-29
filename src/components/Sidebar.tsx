@@ -1,6 +1,6 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { organizeChat } from '../lib/commands';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
@@ -15,12 +15,11 @@ import { useViewportLayout } from '../hooks/useViewportLayout';
 import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
 import { SidebarCustomize } from './SidebarCustomize';
-import { SidebarPullRequests } from './SidebarPullRequests';
-import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
+import { nestChats, type FoldedStatus } from '../lib/nestedChats';
 import { SECTION_GAP, SECTION_GAP_BELOW } from './SidebarSectionHeading';
-import { SidebarWorkspaceList } from './SidebarWorkspaceList';
+import { Expand, SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
   chatDisplayTitle,
   forkNumbers,
@@ -37,7 +36,8 @@ import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { useForkChat } from '../hooks/useForkChat';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { toast } from '../lib/toast';
-import { SessionRow } from './SidebarSessionRow';
+import { asksUser } from './ActivityStatusGlyph';
+import { SessionRow, type SessionRowProps } from './SidebarSessionRow';
 import { prNewsAt, prWatchOn } from '../lib/prWatches';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isListedChat } from '../lib/listedChats';
@@ -59,6 +59,15 @@ const SessionContextMenu = lazy(loadSessionContextMenu);
 const SidebarBotRow = lazy(async () => {
   const module = await import('./bots/SidebarBotRow');
   return { default: module.SidebarBotRow };
+});
+// The views other than Workspaces load when picked, out of the first load too.
+const SidebarActivity = lazy(async () => {
+  const module = await import('./SidebarActivity');
+  return { default: module.SidebarActivity };
+});
+const SidebarPullRequests = lazy(async () => {
+  const module = await import('./SidebarPullRequests');
+  return { default: module.SidebarPullRequests };
 });
 // Reaching into the sidebar fetches the chat menu, so a right-click opens it at once.
 const preloadSessionContextMenu = () => {
@@ -234,25 +243,89 @@ export default function Sidebar({
     inScope,
     now,
   ]);
+  const { takenOut, unfolded } = preferences;
+  // Every listed chat in its open folder, before any is nested.
+  const sections = useMemo(
+    () =>
+      view === 'workspaces'
+        ? buildWorkspaceSections(
+            workspaceScopes.map((scope) => scope.cwd),
+            visibleSessions.filter((m) => !isChatPinned(chatMetadata[m.appSessionId])),
+            {
+              executionCwds: new Map(
+                workspaceScopes.map((scope) => [scope.cwd, scope.executionCwds]),
+              ),
+            },
+          )
+        : [],
+    [view, visibleSessions, chatMetadata, workspaceScopes],
+  );
+  const inFolders = useMemo(() => new Set(sections.flatMap((ws) => ws.sessions)), [sections]);
+  // Whether a chat would have a row of its own: Workspaces has none for one whose
+  // folder is not open.
+  const canStandAlone = useCallback(
+    (m: SessionSummary) =>
+      view !== 'workspaces' ||
+      !m.cwd ||
+      isChatPinned(chatMetadata[m.appSessionId]) ||
+      inFolders.has(m),
+    [view, chatMetadata, inFolders],
+  );
+  // Where a chat is placed by something other than who started it: by its state
+  // in Activity, by its pull requests in their view, by a pin, and by its folder
+  // when the folder of the row it would sit under is not open.
+  const hasOwnPlace = useCallback(
+    (chat: SessionSummary, row: SessionSummary) => {
+      const prUrls = (m: SessionSummary) =>
+        chatMetadata[m.appSessionId]?.pullRequests
+          ?.map((pr) => pr.url)
+          .sort()
+          .join('\n');
+      return (
+        inbox ||
+        isChatPinned(chatMetadata[chat.appSessionId]) ||
+        (view === 'pull-requests' && prUrls(chat) !== prUrls(row)) ||
+        !canStandAlone(row)
+      );
+    },
+    [inbox, view, chatMetadata, canStandAlone],
+  );
+  const { rows, nested, compareGroups } = useMemo(() => {
+    const nesting = nestChats(
+      visibleSessions,
+      (chat, row) =>
+        (takenOut.includes(chat.appSessionId) && canStandAlone(chat)) || hasOwnPlace(chat, row),
+    );
+    // Newest first, a row stands where its newest chat would, so what it folds
+    // away never sinks below "Show more" with it.
+    const newest = (row: SessionSummary) => {
+      const chat = nesting.nested.get(row.appSessionId)?.[0];
+      return order === 'recent' && chat && chat.updatedAt > row.updatedAt ? chat : row;
+    };
+    const compareGroups = (a: SessionSummary, b: SessionSummary) =>
+      compareRows(newest(a), newest(b));
+    return { rows: nesting.rows.sort(compareGroups), nested: nesting.nested, compareGroups };
+  }, [visibleSessions, takenOut, canStandAlone, hasOwnPlace, order, compareRows]);
   const { pinnedSessions, chatSessions, workspaces } = useMemo(() => {
     if (view !== 'workspaces') return { pinnedSessions: [], chatSessions: [], workspaces: [] };
-    const ordinarySessions = visibleSessions.filter(
-      (m) => !isChatPinned(chatMetadata[m.appSessionId]),
-    );
+    const listed = new Set(rows);
     return {
-      pinnedSessions: pinnedChats(visibleSessions, chatMetadata),
-      chatSessions: ordinarySessions.filter((m) => !m.cwd),
-      workspaces: buildWorkspaceSections(
-        workspaceScopes.map((scope) => scope.cwd),
-        ordinarySessions,
-        {
-          executionCwds: new Map(workspaceScopes.map((scope) => [scope.cwd, scope.executionCwds])),
-        },
-      )
-        .map((ws) => ({ ...ws, sessions: ws.sessions.sort(compareRows) }))
+      pinnedSessions: pinnedChats(rows, chatMetadata),
+      chatSessions: rows.filter((m) => !m.cwd && !isChatPinned(chatMetadata[m.appSessionId])),
+      workspaces: sections
+        .map((ws) => ({
+          ...ws,
+          sessions: ws.sessions.filter((m) => listed.has(m)).sort(compareGroups),
+        }))
         .filter((ws) => (!unreadOnly && filter === 'all') || ws.sessions.length > 0),
     };
-  }, [view, visibleSessions, chatMetadata, workspaceScopes, compareRows, unreadOnly, filter]);
+  }, [view, rows, sections, chatMetadata, compareGroups, unreadOnly, filter]);
+
+  const withNested = (row: SessionSummary) => [row, ...(nested.get(row.appSessionId) ?? [])];
+  // The row a chat is on: its own, or the one it is nested under.
+  const rowWith = (id: string | null) =>
+    rows.find((row) => withNested(row).some((m) => m.appSessionId === id));
+  const activeRowId = rowWith(state.activeAppSessionId)?.appSessionId ?? null;
 
   const handleSelectSession = useCallback(
     (appSessionId: string) => {
@@ -307,6 +380,14 @@ export default function Sidebar({
   const [menuTarget, setMenuTarget] = useState(rowMenu);
   if (rowMenu && rowMenu !== menuTarget) setMenuTarget(rowMenu);
   const forkChat = useForkChat();
+  const starterId =
+    rowMenuSession?.startedBy?.by === 'chat' ? rowMenuSession.startedBy.appSessionId : null;
+  const starterRow = rowWith(starterId);
+  const canRegroup =
+    rowMenuSession &&
+    starterRow &&
+    canStandAlone(rowMenuSession) &&
+    !hasOwnPlace(rowMenuSession, starterRow);
 
   // Read through a ref so the callback identity never changes and the row
   // memo keeps skipping unrelated store updates.
@@ -338,7 +419,24 @@ export default function Sidebar({
       counts.set(item.parentAppSessionId, (counts.get(item.parentAppSessionId) ?? 0) + 1);
     return counts;
   }, [state.needsYou]);
-  const renderRow = (m: SessionSummary) => {
+  const toggleNested = useCallback((appSessionId: string) => {
+    activityRef.current.toggleListed('unfolded', appSessionId);
+  }, []);
+  const agentsWorking = (m: SessionSummary) => Boolean(state.agentsWorkingByParent[m.appSessionId]);
+  const renderChat = (
+    m: SessionSummary,
+    nesting: Partial<
+      Pick<
+        SessionRowProps,
+        | 'nested'
+        | 'needsYouCount'
+        | 'nestedCount'
+        | 'nestedOpen'
+        | 'foldedStatus'
+        | 'onToggleNested'
+      >
+    > = {},
+  ) => {
     const status = statusFor(m);
     const section = inbox ? sectionFor(m) : null;
     const twoLine = section === 'attention' || section === 'review' || section === 'working';
@@ -354,7 +452,7 @@ export default function Sidebar({
         active={activeId === m.appSessionId}
         unread={isUnread(m)}
         running={sessionIsLive(m)}
-        agentsWorking={Boolean(state.agentsWorkingByParent[m.appSessionId])}
+        agentsWorking={agentsWorking(m)}
         activityStatus={status}
         modelLabel={model.modelLabel}
         modelReasoningEffort={model.reasoningEffort}
@@ -380,6 +478,7 @@ export default function Sidebar({
           state.pendingSecrets,
           sessionIsLive(m),
         )}
+        {...nesting}
         renaming={renamingId === m.appSessionId}
         now={now}
         onSelect={handleSelectSession}
@@ -390,6 +489,51 @@ export default function Sidebar({
         onReply={handleReply}
         {...(inbox && canSettleSession(status) ? { onToggleSettled: toggleSettled } : {})}
       />
+    );
+  };
+  const renderRow = (m: SessionSummary) => {
+    const chats = nested.get(m.appSessionId);
+    if (!chats) return renderChat(m);
+    const open = unfolded.includes(m.appSessionId);
+    // A folded row keeps the open chat in view, as "Show more" does.
+    const folded = open ? [] : chats.filter((chat) => chat.appSessionId !== activeId);
+    // The count of what waits on the user takes in the folded chats.
+    const asking = folded.filter((chat) => {
+      const status = statusFor(chat);
+      return (
+        (asksUser(status) || status === 'reports') &&
+        !state.needsYou.some((item) => item.sourceAppSessionId === chat.appSessionId)
+      );
+    });
+    const needsYouCount = [m, ...folded].reduce(
+      (sum, chat) => sum + (needsYouCounts.get(chat.appSessionId) ?? 0),
+      asking.length,
+    );
+    let foldedStatus: FoldedStatus | undefined;
+    if (folded.some((chat) => statusFor(chat) === 'failed')) foldedStatus = 'failed';
+    else if (folded.some((chat) => statusFor(chat) === 'working' || agentsWorking(chat)))
+      foldedStatus = 'working';
+    else if (folded.some(isUnread)) foldedStatus = 'unread';
+    return (
+      <Fragment key={m.appSessionId}>
+        {renderChat(m, {
+          nestedCount: chats.length,
+          nestedOpen: open,
+          needsYouCount,
+          foldedStatus,
+          onToggleNested: toggleNested,
+        })}
+        <div
+          role="group"
+          aria-label={`Started by ${chatDisplayTitle(m, chatMetadata[m.appSessionId])}`}
+        >
+          {chats.map((chat) => (
+            <Expand key={chat.appSessionId} open={!folded.includes(chat)}>
+              {renderChat(chat, { nested: true })}
+            </Expand>
+          ))}
+        </div>
+      </Fragment>
     );
   };
 
@@ -494,25 +638,7 @@ export default function Sidebar({
             {unreadOnly && unreadCount === 0 && (
               <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
             )}
-            {inbox ? (
-              <SidebarActivity
-                key={preferences.limit}
-                sessions={visibleSessions}
-                activeAppSessionId={state.activeAppSessionId}
-                sectionFor={sectionFor}
-                renderRow={renderRow}
-                limit={preferences.limit}
-              />
-            ) : view === 'pull-requests' ? (
-              <SidebarPullRequests
-                key={preferences.limit}
-                sessions={visibleSessions}
-                metadata={chatMetadata}
-                activeAppSessionId={state.activeAppSessionId}
-                renderRow={renderRow}
-                limit={preferences.limit}
-              />
-            ) : (
+            {view === 'workspaces' ? (
               <SidebarWorkspaceList
                 key={preferences.limit}
                 limit={preferences.limit}
@@ -521,12 +647,12 @@ export default function Sidebar({
                 pinnedSessions={pinnedSessions}
                 isFiltered={unreadOnly || filter !== 'all'}
                 hideEmptyChats={state.mainView === 'project'}
-                activeAppSessionId={state.activeAppSessionId}
+                activeAppSessionId={activeRowId}
                 renderRow={renderRow}
-                isWorking={(m) =>
-                  sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
+                isWorking={(row) =>
+                  withNested(row).some((m) => sessionIsLive(m) || agentsWorking(m))
                 }
-                isUnread={isUnread}
+                isUnread={(row) => withNested(row).some(isUnread)}
                 optionsSlot={setOptionsSlot}
                 onAddWorkspace={pickAndChat}
                 onNewChat={startChat}
@@ -537,6 +663,35 @@ export default function Sidebar({
                   dispatch({ type: 'REORDER_WORKSPACES', cwds });
                 }}
               />
+            ) : (
+              <LazyBoundary
+                key={view}
+                error={
+                  <p role="alert" className="px-3 py-2 text-body text-muted">
+                    This view could not load. Reload the window to try again.
+                  </p>
+                }
+              >
+                {inbox ? (
+                  <SidebarActivity
+                    key={preferences.limit}
+                    sessions={rows}
+                    activeAppSessionId={activeRowId}
+                    sectionFor={sectionFor}
+                    renderRow={renderRow}
+                    limit={preferences.limit}
+                  />
+                ) : (
+                  <SidebarPullRequests
+                    key={preferences.limit}
+                    sessions={rows}
+                    metadata={chatMetadata}
+                    activeAppSessionId={activeRowId}
+                    renderRow={renderRow}
+                    limit={preferences.limit}
+                  />
+                )}
+              </LazyBoundary>
             )}
           </div>
         </div>
@@ -570,6 +725,14 @@ export default function Sidebar({
               rowMenuSession && canSettleSession(statusFor(rowMenuSession))
                 ? () => {
                     toggleSettled(rowMenuSession);
+                  }
+                : undefined
+            }
+            takenOut={takenOut.includes(menuTarget.appSessionId)}
+            onToggleTakenOut={
+              canRegroup
+                ? () => {
+                    activity.toggleListed('takenOut', menuTarget.appSessionId);
                   }
                 : undefined
             }

@@ -43,6 +43,9 @@ as `"release-notes"`, to create a separate checkout from the repository's
 HEAD. The result names the new folder and branch. A failed start removes
 the checkout.
 
+The chat sits folded under its caller in the sidebar. **Take out of group** in
+its menu makes it an ordinary row, and **Put back in group** returns it.
+
 By default the caller follows the chat with `session_read` and `session_send`.
 With `report_back: true`, completed replies and failures go to the chat that
 started it. Reports wait for the starter to be idle and arrive in batches of
@@ -223,7 +226,8 @@ feature; that chat keeps working without in-app tools. Start a new Codex chat to
 Every chat reads one short guide, written by `toolGuide.ts` from the DROIDEX
 servers the chat was given. It names each server, what it is for, and a few rules
 for using them, such as starting a sidebar chat rather than a subagent. A server
-that is switched off is not in the guide.
+that is switched off is not in the guide, and `droidex-simulator` is in it only on a Mac
+whose Xcode has simulators ([the iOS Simulator](architecture.md#the-ios-simulator)).
 
 The guide is the same on every harness, and a harness needs no code of its own
 for it beyond passing `systemPromptAppend` to its model:
@@ -259,20 +263,24 @@ listeners cannot start (`SessionToolServers.ts`), except on Codex, which has non
 
 Settings > MCP servers reads Claude Code, Codex, OpenCode and Droid configuration
 files, Devin's `mcp list` metadata and DROIDEX's local tool definitions. Opening
-the page never starts a chat or connects to an MCP server; Refresh asks only the
-connectors for their tools.
+the page never starts a chat or a server that runs from a command. It asks the
+remote shared servers whether they let DROIDEX in. Opening it again for the same
+folder shows the last result; Refresh asks them and the connectors again. Chats
+and the composer use an answer for ten minutes, or for 15 seconds when a server
+failed or did not answer.
 Account, plugin and managed servers available only in a live chat can be absent.
 
 Each switch in `mcp-switches.json` names the consuming harness, the owner
 (DROIDEX, shared or native), the server and its project and plugin when applicable.
-A shared server comes from Droid's settings and can also be supplied to Claude
-Code, Devin and OpenCode. The top switch covers all the places that load that
-definition and any other verified matches for its connection. Only the sidecar
-compares connection details. Matching labels alone never link two switches.
+A shared server comes from Droid's settings and is given to every harness that can
+use its kind ([connectors](connectors.md#servers-from-droids-settings)). The top
+switch covers all the places that load that definition and any other verified
+matches for its connection. Only the sidecar compares connection details. Matching labels alone never link two switches.
 Switching leaves harness configuration files unchanged. Add and Remove are
-separate actions. Remove applies only to user-defined Droid servers. Every shared
-remote server offers Sign in, because the page does not connect to find out
-whether one needs it.
+separate actions. Remove applies only to user-defined Droid servers. A shared
+server that turned DROIDEX away offers Sign in, which connects it for every
+harness. The details of every added remote server without a connector also offer
+a sign-in for Droid alone.
 
 A server that is off does not start in a DROIDEX chat, and the model gets none
 of its tools, its name or its instructions:
@@ -297,8 +305,8 @@ DROIDEX's original tool declarations on resume, so changing these tools only
 affects new Codex chats and does not schedule a restart.
 
 Each harness implements one contract, `HarnessMcp` in `providers/mcpListing.ts`:
-how to list its servers, what a chat is sent of one at its start, and whether it
-takes the shared ones. `providers/mcpHarnesses.ts` holds them, and the switches,
+how to list its servers, what a chat is sent of one at its start, and which kinds
+of shared server it takes. `providers/mcpHarnesses.ts` holds them, and the switches,
 the totals and the page work from that alone. DROIDEX leaves its own and the
 shared servers out before a harness is given any, so a new harness, or one that
 speaks ACP, only leaves out what it loads by itself: the servers in

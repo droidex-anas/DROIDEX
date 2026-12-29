@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   openUtilityTool,
+  persistUtilityPanels,
+  sanitizeUtilityPanels,
   terminalTabIds,
   updateUtilityTab,
   utilityTerminalCwds,
@@ -35,4 +37,31 @@ test('running terminal tabs pin their worktree and terminal cleanup retains ever
     }),
     'terminal-a\nterminal-b',
   );
+});
+
+test('the open Files pane moves to the file and line asked for, and forgets the line with the file', () => {
+  const open = (
+    panel: ReturnType<typeof openUtilityTool> | undefined,
+    filePath: string,
+    line?: number,
+  ) =>
+    openUtilityTool(panel, 'files', () => 'files', {
+      filePath,
+      fileLine: line === undefined ? undefined : { line },
+    });
+  const first = open(undefined, 'App.swift', 261);
+  const again = open(first, 'App.swift', 261);
+  assert.notEqual(again.tabs[0].fileLine, first.tabs[0].fileLine);
+  assert.equal(open(again, 'App.swift', 12).tabs[0].fileLine?.line, 12);
+
+  const other = open(again, 'Other.swift');
+  assert.equal(other.tabs[0].filePath, 'Other.swift');
+  assert.equal(other.tabs[0].fileLine, null);
+  const picked = updateUtilityTab(again, 'files', { filePath: 'Other.swift' });
+  assert.equal(picked.tabs[0].fileLine, undefined);
+
+  const restored = sanitizeUtilityPanels(persistUtilityPanels({ session: again }));
+  assert.deepEqual(restored.session.tabs, [
+    { id: 'files', tool: 'files', label: 'Files', filePath: 'App.swift' },
+  ]);
 });

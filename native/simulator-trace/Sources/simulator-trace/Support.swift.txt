@@ -1,0 +1,148 @@
+// Added by DROIDEX to this build only. It is not in the project.
+//
+// The rest of the file may have a `Layout` or a `Color` of its own, so SwiftUI's names are written in full. The app's
+// views only get modifiers of SwiftUI's own. One with a body would make a single view of several, and would hide a tag,
+// a tab item or the background of a row from what holds the view.
+
+/// The library that DROIDEX loads into the app. Without it, nothing here does anything.
+private nonisolated enum __DXTrace {
+    /// Numbers the place that a site has in another place.
+    typealias Node = @convention(c) (_ parent: Int32, _ site: Int32) -> Int32
+    /// Takes 0 for a view that is new, and gives the number it has from then on.
+    typealias Update = @convention(c) (
+        _ instance: UInt64, _ node: Int32, _ x: Double, _ y: Double, _ width: Double, _ height: Double,
+        _ opacity: Double
+    ) -> UInt64
+    typealias Remove = @convention(c) (_ instance: UInt64) -> Void
+    /// Keeps the first key it is given, and writes that one over every later one.
+    typealias Key = @convention(c) (_ key: UnsafeMutableRawPointer) -> Void
+
+    static let node = find("droidex_trace_node", as: Node.self)
+    static let update = find("droidex_trace_update", as: Update.self)
+    static let remove = find("droidex_trace_remove", as: Remove.self)
+    /// Each module of the app has this code, and with a key of its own it would not know the views of the others.
+    nonisolated(unsafe) static let key: any SwiftUI.EnvironmentKey.Type = {
+        var key: any SwiftUI.EnvironmentKey.Type = __DXKey.self
+        if let share = find("droidex_trace_key", as: Key.self) { share(&key) }
+        return key
+    }()
+
+    private static func find<F>(_ name: String, as type: F.Type) -> F? {
+        // RTLD_DEFAULT, which Swift does not import.
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) }
+    }
+}
+
+/// The number of the place that a view is in, and how much of the view shows. The modules share it, so it cannot be a
+/// type of this one.
+private nonisolated struct __DXKey: SwiftUI.EnvironmentKey { static let defaultValue = SIMD2<Double>(0, 1) }
+extension SwiftUI.EnvironmentValues {
+    private nonisolated var __dx: SIMD2<Double> {
+        get {
+            func value<K: SwiftUI.EnvironmentKey>(_ key: K.Type) -> SIMD2<Double> { self[key] as! SIMD2<Double> }
+            return value(__DXTrace.key)
+        }
+        set {
+            func set<K: SwiftUI.EnvironmentKey>(_ key: K.Type) { self[key] = newValue as! K.Value }
+            set(__DXTrace.key)
+        }
+    }
+    fileprivate nonisolated var __dxNode: Int32 {
+        get { Int32(__dx.x) }
+        set { __dx.x = Double(newValue) }
+    }
+    fileprivate nonisolated var __dxOpacity: Double {
+        get { __dx.y }
+        set { __dx.y = newValue }
+    }
+}
+
+/// Where a view is on the screen, and how much it shows.
+private nonisolated struct __DXLook: Equatable {
+    let frame: CGRect
+    let opacity: Double
+}
+
+@MainActor private final class __DXInstance {
+    private var number: UInt64 = 0
+    var look: __DXLook?
+    var isVisible = false
+    nonisolated init() {}
+
+    func report(_ site: Int, in parent: Int32) {
+        guard isVisible, let look, let node = __DXTrace.node, let update = __DXTrace.update else { return }
+        number = update(
+            number, node(parent, Int32(site)), Double(look.frame.minX), Double(look.frame.minY),
+            Double(look.frame.width), Double(look.frame.height), look.opacity)
+    }
+    func remove() {
+        isVisible = false
+        __DXTrace.remove?(number)
+    }
+}
+
+/// Fills what it is given and has nothing in it. A clear color would widen the accessibility element around it.
+@available(iOS 16, *)
+private nonisolated struct __DXFill: SwiftUI.Layout {
+    func sizeThatFits(proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+    func placeSubviews(
+        in bounds: CGRect, proposal: SwiftUI.ProposedViewSize, subviews: SwiftUI.LayoutSubviews, cache: inout ()
+    ) {}
+}
+
+/// Lies behind a traced view and reports the frame they share.
+private struct __DXProbe: SwiftUI.View {
+    let site: Int
+    @SwiftUI.State private var instance: __DXInstance
+    @SwiftUI.Environment(\.__dxNode) private var parent
+    @SwiftUI.Environment(\.__dxOpacity) private var opacity
+
+    nonisolated init(_ site: Int) {
+        self.site = site
+        _instance = SwiftUI.State(initialValue: __DXInstance())
+    }
+
+    var body: some SwiftUI.View {
+        if #available(iOS 16, *), __DXTrace.update != nil {
+            __DXFill {}
+                .onGeometryChange(for: __DXLook.self) { [opacity] in
+                    __DXLook(frame: $0.frame(in: .global), opacity: opacity)
+                } action: { look in
+                    instance.look = look
+                    instance.report(site, in: parent)
+                }
+                .onAppear {
+                    instance.isVisible = true
+                    instance.report(site, in: parent)
+                }
+                .onDisappear { instance.remove() }
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+// What is wrapped may turn out not to be a view, or to be needed as the type it is. Then it is given back unchanged.
+// Those versions are disfavored, or the compiler would try every mix of them in nested code.
+
+@discardableResult nonisolated func __dx<V: SwiftUI.View>(_ site: Int, _ view: V) -> some SwiftUI.View {
+    __dx(via: site, view).background(__DXProbe(site))
+}
+@_disfavoredOverload @discardableResult nonisolated func __dx<T>(_ site: Int, _ value: T) -> T { value }
+
+/// The use of a helper, which passes its place on and has no frame of its own.
+@discardableResult nonisolated func __dx<V: SwiftUI.View>(via site: Int, _ view: V) -> some SwiftUI.View {
+    view.transformEnvironment(\.__dxNode) { $0 = __DXTrace.node?($0, Int32(site)) ?? 0 }
+}
+@_disfavoredOverload @discardableResult nonisolated func __dx<T>(via site: Int, _ value: T) -> T { value }
+
+extension SwiftUI.View {
+    nonisolated func __dxOpacity(_ value: Double) -> some SwiftUI.View {
+        opacity(value).transformEnvironment(\.__dxOpacity) { $0 *= value }
+    }
+    nonisolated func __dxHidden() -> some SwiftUI.View { hidden().transformEnvironment(\.__dxOpacity) { $0 = 0 } }
+}
+extension SwiftUI.Color {
+    nonisolated func __dxOpacity(_ value: Double) -> SwiftUI.Color { opacity(value) }
+}

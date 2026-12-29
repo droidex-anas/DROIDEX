@@ -7,7 +7,7 @@ import {
   resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
-import { rowFill } from './ui/Row';
+import { modelRowState } from './ModelCatalogList';
 import VirtualModelListbox from './VirtualModelListbox';
 
 /** The chat model picker's list: the virtualized, filtered catalog. */
@@ -64,26 +64,28 @@ function ModelRow({
   isDefault: boolean;
   onSelect: () => void;
 }) {
+  const { unavailableReason } = model;
   return (
     <div
       role="option"
       tabIndex={selected ? 0 : -1}
       aria-selected={selected}
+      aria-disabled={unavailableReason !== undefined}
       // A click must not focus the row: the popover walks models from a window
       // keydown, and a focusing click would draw the focus ring on the first arrow.
       onMouseDown={(e) => {
         e.preventDefault();
       }}
-      onClick={onSelect}
+      onClick={() => {
+        if (!unavailableReason) onSelect();
+      }}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
-        onSelect();
+        if (!unavailableReason) onSelect();
       }}
-      title={model.displayName}
-      className={`flex h-control-md items-center gap-2.5 rounded-md px-2 select-none focus-visible:-outline-offset-2 ${
-        selected ? 'relative cursor-default' : `cursor-pointer ${rowFill(false)}`
-      }`}
+      title={unavailableReason ?? model.displayName}
+      className={`flex h-control-md items-center gap-2.5 rounded-md px-2 select-none focus-visible:-outline-offset-2 ${modelRowState(model, selected)}`}
     >
       <span
         className={`flex h-4 w-4 shrink-0 items-center justify-center ${selected ? '' : 'opacity-70'}`}

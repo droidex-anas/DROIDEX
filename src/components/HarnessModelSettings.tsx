@@ -101,6 +101,7 @@ function HarnessModelRow({
     ...catalog.map((entry) => ({
       value: entry.id,
       label: entry.displayName,
+      disabledReason: entry.unavailableReason,
       icon: (
         <ModelIcon
           provider={resolveModelProvider(entry, undefined, PROVIDER_MARKS[provider])}

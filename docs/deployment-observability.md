@@ -111,7 +111,7 @@ Apple silicon packages, signs both Sparkle appcasts, verifies the artifacts,
 and generates `SHA256SUMS`.
 
 The workflow publishes these files as a release of this repository, then copies
-them to the `droidex-anas/droidex-releases` mirror for installs up to 1.8.2.
+them to the `droidex-anas/droidex-releases` mirror for installs up to 1.8.3.
 `tools/publish-release.sh` does both: it creates a draft, uploads the files,
 compares every remote digest with the local file, and publishes only after that
 succeeds. Keep immutable releases on in both repositories so published tags and
@@ -304,7 +304,7 @@ however often they downloaded it. GitHub counts downloads per release file:
 
     gh api repos/droidex-anas/DROIDEX/releases --paginate
 
-Releases up to 1.8.2 are counted in `droidex-anas/droidex-releases`. The numbers
+Releases up to 1.8.3 are counted in `droidex-anas/droidex-releases`. The numbers
 include repeated downloads, bots, and the files Sparkle fetches for updates, so do not
 present them as a number of people.
 

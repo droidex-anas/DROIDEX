@@ -17,6 +17,8 @@ import type {
   ProviderQuestion,
   ProviderResumeInput,
   ProviderSession,
+  SavedChat,
+  SavedChatReplay,
   UsageReading,
 } from './session.js';
 
@@ -60,6 +62,16 @@ export class LazyProvider implements ProbedProvider {
     publishModels?: (models: ModelInfo[]) => void,
   ): Promise<ProviderStatus> {
     return (await this.provider()).probe(signal, publishItems, publishModels);
+  }
+
+  async savedChats(signal: AbortSignal): Promise<SavedChat[]> {
+    return (await (await this.provider()).savedChats?.(signal)) ?? [];
+  }
+
+  async replaySavedChat(chat: SavedChat, signal: AbortSignal): Promise<SavedChatReplay> {
+    const provider = await this.provider();
+    if (!provider.replaySavedChat) throw new Error('This harness cannot replay a saved chat.');
+    return provider.replaySavedChat(chat, signal);
   }
 
   async readUsage(signal: AbortSignal): Promise<UsageReading> {

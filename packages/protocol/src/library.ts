@@ -1,4 +1,5 @@
-import type { ProviderKind } from './providers.js';
+import type { LibraryHarnessKey } from './harnessLists.js';
+import type { ProviderKind } from './harnesses.js';
 
 /** How many Library files one prompt may carry. */
 export const MAX_LIBRARY_ATTACHMENTS = 50;
@@ -84,8 +85,6 @@ export type MemoryKind = 'rule' | 'fact' | 'profile';
 export type MemoryStatus = 'active' | 'retired';
 
 export type MemorySourceKind = 'user' | 'agent' | 'import';
-
-export type LibraryHarnessKey = 'claude' | 'codex' | 'droid' | 'opencode';
 
 export interface MemoryEntry {
   id: string;

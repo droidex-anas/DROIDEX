@@ -127,7 +127,7 @@ test("Droid and Devin read what is off from files of DROIDEX's own, never the us
   }));
   await mcpSwitches.set(targets, false);
   try {
-    const droid = JSON.parse(readFileSync(droidOffSettings(config) ?? '', 'utf8'));
+    const droid = JSON.parse(readFileSync(droidOffSettings(config, []) ?? '', 'utf8'));
     assert.equal(droid.mcp.mcpServers.linear.disabled, true);
 
     const { env } = devinMcpOff({ XDG_CONFIG_HOME: config });
@@ -140,7 +140,7 @@ test("Droid and Devin read what is off from files of DROIDEX's own, never the us
     await mcpSwitches.set(targets, true);
     rmSync(config, { recursive: true, force: true });
   }
-  assert.equal(droidOffSettings(), undefined);
+  assert.equal(droidOffSettings(undefined, []), undefined);
   assert.deepEqual(devinMcpOff({}), { args: [], env: {} });
 });
 

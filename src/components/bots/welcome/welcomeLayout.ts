@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import { useViewportLayout } from '../../../hooks/useViewportLayout';
+import { FURTHEST } from './crewSpots';
 
 /** The stage the welcome is drawn for; a larger one enlarges everything alike. */
 const DRAWN_FOR = { width: 1280, height: 800 };
@@ -8,8 +9,7 @@ const MAX_SCALE = 1.7;
 const SHORT = 720;
 /** The bot takes no more of a narrow stage than this. */
 const FACE_SHARE = 0.23;
-/** How far out the furthest agent stands, and what it needs beside that. */
-const REACH = 404;
+/** What the furthest agent needs beside where it stands. */
 const REACH_MARGIN = 78;
 
 const TITLE_BAR = 44;
@@ -92,7 +92,7 @@ function stageLayout(width: number, height: number): StageLayout {
     speechTop: titleTop + TITLE + gap.title,
     sceneTop,
     feet: Math.round(gap.scene + size * FOOTROOM),
-    reach: Math.min(1, (drawnWidth / 2 - REACH_MARGIN) / REACH),
+    reach: Math.min(1, (drawnWidth / 2 - REACH_MARGIN) / FURTHEST),
     actionTop: sceneTop + SCENE + gap.action,
   };
 }

@@ -1,41 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProviderStatus } from '@droidex/protocol';
-import { offersFastMode } from '../../lib/fastMode';
-import {
-  PROVIDER_LABELS,
-  PROVIDER_MARKS,
-  PROVIDER_SIGN_IN_COMMANDS,
-  harnessChoice,
-  providerDefaultModel,
-  providerModelSelection,
-  sessionResumeCommand,
-  sessionResumeId,
-  supportsSpecMode,
-} from './providerIdentity';
-
-test('Devin identity uses its CLI login, native session handle and planning mode', () => {
-  assert.equal(PROVIDER_LABELS.devin, 'Devin');
-  assert.equal(PROVIDER_MARKS.devin, 'devin');
-  assert.equal(PROVIDER_SIGN_IN_COMMANDS.devin, 'devin auth login');
-  assert.equal(sessionResumeId({ provider: 'devin', providerSessionId: 'acp-id' }), 'acp-id');
-  assert.equal(sessionResumeCommand('devin', "'acp-id'"), "devin --resume 'acp-id'");
-  assert.equal(supportsSpecMode('devin'), true);
-  assert.equal(offersFastMode('devin'), false);
-});
-
-test('OpenCode identity uses its CLI login, session handle and planning mode', () => {
-  assert.equal(PROVIDER_LABELS.opencode, 'OpenCode');
-  assert.equal(PROVIDER_MARKS.opencode, 'opencode');
-  assert.equal(PROVIDER_SIGN_IN_COMMANDS.opencode, 'opencode auth login');
-  assert.equal(
-    sessionResumeId({ provider: 'opencode', providerSessionId: 'ses_4f2a1c' }),
-    'ses_4f2a1c',
-  );
-  assert.equal(sessionResumeCommand('opencode', "'ses_4f2a1c'"), "opencode --session 'ses_4f2a1c'");
-  assert.equal(supportsSpecMode('opencode'), true);
-  assert.equal(offersFastMode('opencode'), false);
-});
+import { stepModel } from '../../components/ModelCatalogList';
+import { harnessChoice, providerDefaultModel, providerModelSelection } from './providerIdentity';
 
 test("a provider default can come from the catalog's default row", () => {
   const catalog = [
@@ -77,6 +44,21 @@ test('a Claude model saved before exact versions selects the version it runs', (
   assert.equal(selected('claude-opus-4-6[1m]'), 'claude-opus-4-6');
   assert.equal(selected('claude-opus-4-6-20260205[1m]'), 'claude-opus-4-6');
   assert.equal(selected('sonnet'), undefined);
+});
+
+test('a model the account cannot run is neither a saved pick nor an arrow step', () => {
+  const models = ['a', 'locked', 'b'].map((id) => ({
+    id,
+    displayName: id,
+    isCustom: false,
+    ...(id === 'locked' && { unavailableReason: 'Paid plan' }),
+  }));
+  const statuses: ProviderStatus[] = [{ provider: 'copilot', readiness: 'ready', models }];
+  assert.equal(providerModelSelection('copilot', 'locked', models, statuses), undefined);
+  assert.equal(stepModel(models, 'a', true), 'b');
+  assert.equal(stepModel(models, 'b', false), 'a');
+  assert.equal(stepModel(models, 'b', true), undefined);
+  assert.equal(stepModel(models.slice(1), 'elsewhere', true), 'b');
 });
 
 test('an empty catalog drops a saved pin once its provider has answered, except for ready Droid', () => {

@@ -113,6 +113,60 @@ function subscribeTerminalPort(id) {
   return channel;
 }
 
+const STREAM_AGAIN_MS = 1000;
+
+// The port ends with the engine it leads to. The chat's simulator is live again
+// once there is another one, and then this asks for its pictures.
+function streamSimulator(appSessionId) {
+  let handler = () => {};
+  let isJpeg = false;
+  let isClosed = false;
+  let port;
+
+  function open() {
+    const { port1, port2 } = new MessageChannel();
+    port = port2;
+    port2.addEventListener('message', async ({ data }) => {
+      await handler(data);
+      // The engine waits for this when it is a few frames ahead.
+      port2.postMessage('seen');
+    });
+    port2.addEventListener('close', () => {
+      port = undefined;
+      // The next engine can be live before this one is known to be gone.
+      setTimeout(openIfLive, STREAM_AGAIN_MS);
+    });
+    port2.start();
+    if (isJpeg) port2.postMessage('jpeg');
+    ipcRenderer.postMessage('simulator-stream', { appSessionId }, [port1]);
+  }
+
+  async function openIfLive() {
+    if (isClosed) return;
+    const { phase } = await ipcRenderer.invoke('simulator-state', { appSessionId });
+    if (phase === 'live' && !port && !isClosed) open();
+  }
+
+  const stopListening = on('simulator-changed', (state) => {
+    if (state.appSessionId === appSessionId && state.phase === 'live' && !port) open();
+  });
+  open();
+  return {
+    onFrame: (next) => {
+      handler = next;
+    },
+    useJpeg: () => {
+      isJpeg = true;
+      port?.postMessage('jpeg');
+    },
+    close: () => {
+      isClosed = true;
+      stopListening();
+      port?.close();
+    },
+  };
+}
+
 function canvasImageReply(reply) {
   if (reply.ok) return reply.asset;
   throw { code: reply.error.code, message: reply.error.message };
@@ -197,6 +251,41 @@ contextBridge.exposeInMainWorld('droidex', {
   canvasCreateDesignSystemApp: (ref) =>
     ipcRenderer.invoke('canvas-create-design-system-app', { ref }),
   terminalSubscribe: (id) => subscribeTerminalPort(id),
+  simulator: {
+    support: () => ipcRenderer.invoke('simulator-support'),
+    hasProject: (folder) => ipcRenderer.invoke('simulator-has-project', { folder }),
+    devices: () => ipcRenderer.invoke('simulator-devices'),
+    bodies: (udid) => ipcRenderer.invoke('simulator-bodies', { udid }),
+    choices: () => ipcRenderer.invoke('simulator-choices'),
+    add: ({ typeId, runtimeId }) => ipcRenderer.invoke('simulator-add', { typeId, runtimeId }),
+    shutDown: (udid) => ipcRenderer.invoke('simulator-shut-down', { udid }),
+    restart: (appSessionId, udid) =>
+      ipcRenderer.invoke('simulator-restart', { appSessionId, udid }),
+    state: (appSessionId) => ipcRenderer.invoke('simulator-state', { appSessionId }),
+    onState: (handler) => on('simulator-changed', handler),
+    attach: (appSessionId, udid, { takeOverFrom } = {}) =>
+      ipcRenderer.invoke('simulator-attach', { appSessionId, udid, takeOverFrom }),
+    detach: (appSessionId) => ipcRenderer.invoke('simulator-detach', { appSessionId }),
+    setShown: (appSessionId, shown) =>
+      ipcRenderer.send('simulator-set-shown', { appSessionId, shown }),
+    stream: (appSessionId) => streamSimulator(appSessionId),
+    input: (appSessionId, event) => ipcRenderer.invoke('simulator-input', { appSessionId, event }),
+    dismissNote: (appSessionId, id) =>
+      ipcRenderer.invoke('simulator-dismiss-note', { appSessionId, id }),
+    restoreInput: (appSessionId) => ipcRenderer.invoke('simulator-restore-input', { appSessionId }),
+    read: (appSessionId) => ipcRenderer.invoke('simulator-read', { appSessionId }),
+    sourceOf: (appSessionId, { box, element }) =>
+      ipcRenderer.invoke('simulator-source', { appSessionId, box, element }),
+    app: (appSessionId) => ipcRenderer.invoke('simulator-app', { appSessionId }),
+    screenshot: (appSessionId) => ipcRenderer.invoke('simulator-screenshot', { appSessionId }),
+    setAppearance: (appSessionId, appearance) =>
+      ipcRenderer.invoke('simulator-set-appearance', { appSessionId, appearance }),
+    setTextSize: (appSessionId, size) =>
+      ipcRenderer.invoke('simulator-set-text-size', { appSessionId, size }),
+    run: (appSessionId, { folder, scheme }) =>
+      ipcRenderer.invoke('simulator-run', { appSessionId, folder, scheme }),
+    cancelRun: (appSessionId) => ipcRenderer.invoke('simulator-cancel-run', { appSessionId }),
+  },
   macPermissions: {
     status: () => ipcRenderer.invoke('mac-permissions-status'),
     request: (name) => ipcRenderer.invoke('mac-permissions-request', { name }),

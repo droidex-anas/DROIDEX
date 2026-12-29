@@ -72,7 +72,7 @@ export function BrowserHost() {
   const shownBrowsers = useRef(browsers);
   useEffect(() => {
     for (const appSessionId of Object.keys(shownBrowsers.current))
-      if (!(appSessionId in browsers)) dropDesignMarks(appSessionId);
+      if (!(appSessionId in browsers)) dropDesignMarks(appSessionId, 'page');
     shownBrowsers.current = browsers;
   }, [browsers]);
 

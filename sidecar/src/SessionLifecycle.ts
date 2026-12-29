@@ -14,6 +14,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import {
+  HARNESSES,
   botSessionMetadataValid,
   type BotToolSet,
   type CanvasTurnContext,
@@ -45,6 +46,7 @@ import { hasCanvas, withoutSwitchedOff, withoutUnusableMemory } from './chatMcpS
 import type { ChatConnectors } from './connectors/chatConnectors.js';
 import { connectorInteractions, withMissingConnectors } from './connectors/chatConnectors.js';
 import { mcpSwitches } from './mcpSwitches.js';
+import { isTurnPicture, type TurnAttachment } from './providers/turnAttachments.js';
 import { launchGuidance, toolGuide } from './toolGuide.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import { isCurrentBotToolSet } from './bot/botMcpServer.js';
@@ -68,9 +70,13 @@ import {
   resumeHandle,
 } from './sessionOpening.js';
 import type { ProviderInteractions } from './providers/interactions.js';
+import {
+  CONTEXT_WINDOW_UNSUPPORTED,
+  harnessesWithModels,
+  ULTRACODE_UNSUPPORTED,
+} from './providers/harnessNames.js';
 import { requireProviderKind } from './providers/providerKind.js';
 import { modelToRun } from './providers/providerStatus.js';
-import type { ResolvedTurnAttachment } from './library/LibraryService.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -103,7 +109,7 @@ export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.creat
   /** Set when the user typed the first prompt. */
   onUserDelivery?: SessionPrompt['onUserDelivery'];
   /** The Library files the first prompt carries, already resolved to exact versions. */
-  attachments?: readonly ResolvedTurnAttachment[];
+  attachments?: readonly TurnAttachment[];
 };
 
 export interface SessionBranch {
@@ -235,7 +241,7 @@ export interface SessionPrompt {
   // with the prompt wherever it waits, so a later selection change cannot
   // retarget it, and the turn that runs it mints its lease from this.
   canvasContext?: CanvasTurnContext;
-  attachments?: readonly ResolvedTurnAttachment[];
+  attachments?: readonly TurnAttachment[];
   delivery?: SteeredReportDelivery;
 }
 
@@ -262,9 +268,13 @@ export interface LiveSession {
   // turn ends so a lease never outlives the turn that pinned it.
   canvasTurn?: CanvasTurnLeases;
   restartBeforeNextTurn?: boolean;
+  /** The runtime predates turns taken outside DROIDEX, so a scheduled prompt restarts it too. */
+  missesOutsideTurns?: boolean;
   /** Which change to its harness's MCP switches it opened with. */
   readonly mcpChange?: number;
   readonly connectors?: ChatConnectors;
+  /** Codex keeps the tools a chat began with, whatever it is given when it is opened again. */
+  isResumed?: boolean;
   providerClosePromise?: Promise<void>;
   createAdmission?: SessionCreateAdmission;
   mcpServers: LocalMcpResource[];
@@ -347,6 +357,8 @@ export interface SessionLifecycleDependencies {
   recordLineage: (appSessionId: string, lineage: SessionLineage) => void;
   applyPendingSessionSettings: (appSessionId: string) => Promise<boolean>;
   waitForSettingsMutations?: (appSessionId: string) => Promise<void>;
+  /** Brings in the turns a chat's session took outside DROIDEX. Never rejects; undefined when there is nothing to wait for. */
+  syncOutsideTurns?: (appSessionId: string) => Promise<void> | undefined;
   runPrimaryTurn: (liveSession: LiveSession, request: PrimaryTurnRequest) => Promise<void>;
   canvasTurns: Pick<CanvasTurns, 'beginTurn' | 'endSession' | 'activeScope'>;
   projectExports: Pick<ProjectExports, 'endSession' | 'endAll'>;
@@ -606,7 +618,7 @@ export class SessionLifecycle {
         }),
       };
     }
-    if (input.kind === 'claude' || input.kind === 'codex') {
+    if (HARNESSES[input.kind].models.fastMode) {
       return {
         ultracode: input.command.ultracode,
         fastMode: input.command.fastMode ?? false,
@@ -1229,7 +1241,7 @@ export class SessionLifecycle {
     appSessionId: string,
     summary: SessionSummary,
   ): void {
-    if (kind === 'claude' || kind === 'devin' || kind === 'opencode') {
+    if (HARNESSES[kind].restartsUsage) {
       this.dependencies.context.preserveUsage(appSessionId, {
         tokensIn: summary.tokensIn,
         tokensOut: summary.tokensOut,
@@ -1395,6 +1407,7 @@ export class SessionLifecycle {
         openInput,
         workerPorts,
       );
+      liveSession.isResumed = true;
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
@@ -1499,6 +1512,7 @@ export class SessionLifecycle {
           canResume: () => !automatic || this.canStartAutomaticRuntime(),
           makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
           resume: (id) => this.resume(id, automatic),
+          release: (id) => this.close(id, 'preserve-pending'),
           prepare,
           stopCount: (id) => this.stopCount(id),
           start: (id, text, delivery, idForDelivery) =>
@@ -1601,7 +1615,7 @@ export class SessionLifecycle {
     steerId?: string,
     canvasContext?: CanvasTurnContext,
     sender?: Pick<SessionPrompt, 'onUserDelivery' | 'isCurrent'>,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
       ...sessionPrompt(text, mentions, steerId, canvasContext, attachments),
@@ -1678,7 +1692,7 @@ export class SessionLifecycle {
   ): boolean {
     // Prompts carrying structured Library attachments run as the next full turn so
     // native image/file delivery is preserved rather than downgraded to text-only steer.
-    if (prompt.attachments?.length) return false;
+    if (prompt.attachments?.some((att) => !isTurnPicture(att))) return false;
     if (!prompt.steerId || !isCurrent() || !liveSession.turn.streaming) return false;
     if (
       liveSession.compacting ||
@@ -1742,7 +1756,7 @@ export class SessionLifecycle {
     steerId: string,
   ): Promise<SteerOutcome> {
     try {
-      return await session.steer(prompt.text, prompt.mentions, steerId);
+      return await session.steer(prompt.text, prompt.mentions, steerId, prompt.attachments);
     } catch {
       return prompt.delivery ? 'unconfirmed' : false;
     }
@@ -2745,6 +2759,13 @@ export class SessionLifecycle {
 
   private async prepareRuntime(appSessionId: string): Promise<LiveSession | undefined> {
     if (this.refuseTurn(appSessionId)) return undefined;
+    const stops = this.stopCount(appSessionId);
+    const syncing = this.dependencies.syncOutsideTurns?.(appSessionId);
+    if (syncing) {
+      await syncing;
+      // The user closed the chat meanwhile, so it must not be opened again.
+      if (this.stopCount(appSessionId) !== stops) return undefined;
+    }
     const liveSession = await this.resolveLiveSessionForTurn(appSessionId);
     if (!liveSession) return undefined;
     const admission = liveSession.createAdmission;
@@ -3216,10 +3237,11 @@ export class SessionLifecycle {
     else await this.runTurn(liveSession, first);
   }
 
-  // A chat whose context window or MCP servers changed runs on a new process. The runtime is
-  // released and reopened the way an idle one is. The prompt that found it
-  // stale, what was queued behind it and what is sent meanwhile wait here in
-  // order, because for that long the chat has no runtime to queue them on.
+  // A chat whose context window, launch-fixed effort or MCP servers changed runs
+  // on a new process. The runtime is released and reopened the way an idle one
+  // is. The prompt that found it stale, what was queued behind it and what is
+  // sent meanwhile wait here in order, because for that long the chat has no
+  // runtime to queue them on.
   private async relaunch(
     stale: LiveSession,
     prompt?: SessionPrompt,
@@ -3266,7 +3288,7 @@ export class SessionLifecycle {
       const lost = waiting.length > 0 ? `, so ${unsent(waiting.length)} not sent` : '';
       d.emitError({
         appSessionId,
-        message: `The chat could not restart with its new settings${reason}${lost}.`,
+        message: `The chat could not restart${reason}${lost}.`,
       });
       return;
     }
@@ -3333,7 +3355,7 @@ function sessionPrompt(
   mentions?: ProviderMention[],
   steerId?: string,
   canvasContext?: CanvasTurnContext,
-  attachments?: readonly ResolvedTurnAttachment[],
+  attachments?: readonly TurnAttachment[],
 ): SessionPrompt {
   return {
     text,
@@ -3375,14 +3397,14 @@ function validateCreateCommand(command: SessionCreateCommand): {
   }
   if (kind === 'droid' && command.fastMode !== undefined)
     throw new Error('Droid does not support fast mode.');
-  if (kind !== 'droid' && kind !== 'claude' && kind !== 'codex' && command.fastMode !== undefined)
-    throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
-  if (command.ultracode !== undefined && kind !== 'claude')
-    throw new Error('Ultracode is only supported for Claude Code chats.');
+  if (command.fastMode !== undefined && !HARNESSES[kind].models.fastMode)
+    throw new Error(`Fast mode is supported only for ${harnessesWithModels('fastMode')} chats.`);
+  if (command.ultracode !== undefined && !HARNESSES[kind].models.ultracode)
+    throw new Error(ULTRACODE_UNSUPPORTED);
   if (command.reasoningEffort === 'ultra' && kind === 'claude')
     throw new Error('Claude Code has no reasoning level ultra. Turn on ultracode instead.');
-  if (command.contextWindowTokens !== undefined && kind !== 'claude')
-    throw new Error('Context window selection is only supported for Claude Code chats.');
+  if (command.contextWindowTokens !== undefined && !HARNESSES[kind].models.contextWindow)
+    throw new Error(CONTEXT_WINDOW_UNSUPPORTED);
   return { autonomy, kind };
 }
 

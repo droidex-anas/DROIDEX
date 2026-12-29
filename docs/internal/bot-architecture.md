@@ -258,8 +258,10 @@ never an instruction.
 Droid is described below. OpenCode denies a reader everything but reading, the web, the
 Bot tools and these two servers, whose calls it asks DROIDEX for. Devin runs a reader in
 its ask mode, whose commands DROIDEX refuses. That mode is why a reader's Bot tools say
-that they are read-only; it has no web. A writer on Droid, OpenCode and Devin asks DROIDEX
-before each step, whatever autonomy the chat shows.
+that they are read-only; it has no web. Copilot, Grok and Antigravity ask before every
+step of a reader too, and DROIDEX runs only what reads (`roleDecision`). A writer on
+these three, Droid, OpenCode and Devin asks DROIDEX before each step, whatever autonomy
+the chat shows.
 
 **Nothing in the checkout runs before DROIDEX sees a step.** A child can start from
 anyone's pull request, so what a repository sets up for an agent (hooks, plugins,
@@ -267,7 +269,9 @@ MCP servers, permission rules) is left out: Claude Code loads no settings files,
 Codex and Droid open on Bot's own homes, and OpenCode (1.2 or newer) starts without its
 project config. Devin has no switch for it, so Bot does not open Devin in a checkout with
 hooks, MCP servers or Devin permission rules, or a skill that approves its own steps
-(`providers/devin/devinBotContainment.ts`).
+(`providers/devin/devinBotContainment.ts`). Copilot and Grok are held to the same rule by the
+`actsByItself` of their approvals, less what a launch can turn off. Antigravity starts on
+an agent of DROIDEX's own that takes nothing from the checkout.
 Every child's guide tells it to read `AGENTS.md` or `CLAUDE.md` itself.
 
 **A command is read, not contained.** Codex starts a writer's commands in a sandbox, and
@@ -489,7 +493,8 @@ interface Decision {
   goes as a framed message.
 - **Merges.** `pr_merge` reads where a pull request that is ready goes. Into another branch
   than the default one, such as an integration branch, it merges at once and answers with
-  the result. Into the default branch it opens a `merge` decision, at the present head.
+  the result. Into the default branch it opens a `merge` decision, at the present head,
+  also when DROIDEX cannot account for every required check but GitHub says `CLEAN`.
   Once the user approves it, the sidecar merges it with their own GitHub login, the way the
   repository does by default, and only while its head, base and title are what the card
   showed, its commitment is open and the policy is unchanged. What GitHub says of it
@@ -1135,7 +1140,7 @@ content hash differs from the one recorded.
 | `chat_stop` | `{ chat }`, one that is lined up too | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
 | `models` | `{ login, search? }` | `{ models, more? }`, each model with its efforts and which is the default |
-| `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
+| `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, GitHub's merge state, owner chat |
 | `pr_merge` | `{ commitmentId, pr }` | the result of the merge, or the `decisionId` of the user's card into the default branch (4.4); refused until the pull request is ready |
 | `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time' or 'chat', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, a watch for a commitment ends with it, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |

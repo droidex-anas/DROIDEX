@@ -1,6 +1,4 @@
 import {
-  OUTSIDE_CHATS_SERVER,
-  OUTSIDE_SECRETS_SERVER,
   PROVIDER_KINDS,
   type McpServerGroup,
   type McpServerInfo,
@@ -13,15 +11,16 @@ import {
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 
-import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import type { OpenChats } from './chatMcpServers.js';
 import { connectorsAsServers } from './connectors/connectorListing.js';
 import { connectors } from './connectors/Connectors.js';
+import { isChatServer, sharedServers, type SharedStanding } from './connectors/sharedServers.js';
 import { LOAD_TOOLS, MCP_SERVER_DESCRIPTIONS } from './deferredTools.js';
 import { errMsg } from './errors.js';
+import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
 import { mcpSwitches, type SwitchedOffServer } from './mcpSwitches.js';
-import { harnessNames } from './providers/providerKind.js';
+import { harnessNames } from './providers/harnessNames.js';
 import { mcpHarnesses, type Harnesses } from './providers/mcpHarnesses.js';
 import {
   definitionsOf,
@@ -46,6 +45,7 @@ interface FoundServer {
 export class McpOverview {
   private found = new Map<McpServerOwner, FoundServer[]>();
   private groups = new Map<McpServerOwner, McpServerGroup>();
+  private standings = new Map<string, SharedStanding>();
   private cwd: string | undefined;
   private requestId = '';
   private run = 0;
@@ -65,7 +65,10 @@ export class McpOverview {
       return;
     }
     const run = ++this.run;
-    if (!isListed) this.found = new Map();
+    if (!isListed) {
+      this.found = new Map();
+      this.standings = new Map();
+    }
     this.groups = new Map(
       (['droidex', 'connector', ...PROVIDER_KINDS] as const).map((owner) => [
         owner,
@@ -81,12 +84,28 @@ export class McpOverview {
       }),
       this.settleConnectors(run, harnesses, refresh),
       ...PROVIDER_KINDS.map((kind) => this.listOne(run, kind, harnesses)),
+      this.settleShared(run, { refresh }),
     ]);
   }
 
-  /** Shows the connectors as they are now on the page that is open. */
+  /** Shows the connectors, and the added servers they stand in for, as they are now. */
   async listConnectors(): Promise<void> {
-    await this.settleConnectors(this.run, (this.harnesses ??= await mcpHarnesses()), false);
+    if (!this.groups.size) return;
+    await Promise.all([
+      this.settleConnectors(this.run, (this.harnesses ??= await mcpHarnesses()), false),
+      this.settleShared(this.run, { withinMs: 0 }),
+    ]);
+  }
+
+  /** Whether the servers of Droid's settings answer, want a sign-in or are connected here. */
+  private async settleShared(
+    run: number,
+    options: { withinMs?: number; refresh?: boolean },
+  ): Promise<void> {
+    const standings = await sharedServers.standings(loadFactoryMcpServers(this.cwd), options);
+    if (run !== this.run) return;
+    this.standings = standings;
+    this.publish();
   }
 
   /** Open chats keep the connectors they opened with; one harness does even after a restart. */
@@ -169,7 +188,8 @@ export class McpOverview {
     const connections = new Map<string, number>();
     const servers = [...this.groups.keys()].flatMap((owner) =>
       (this.found.get(owner) ?? []).map((row) => {
-        const info = serverInfo(row);
+        const standing = owner === 'droid' ? this.standings.get(row.server.name) : undefined;
+        const info = serverInfo(standing ? withStanding(row, standing) : row);
         const key = row.server.connection;
         if (key) {
           if (!connections.has(key)) connections.set(key, connections.size);
@@ -210,9 +230,10 @@ export class McpOverview {
         owner: server.shared ? 'shared' : owner,
         server,
         loads: server.shared
-          ? PROVIDER_KINDS.filter((kind) => harnesses[kind].takesShared).map((harness) => ({
-              harness,
-            }))
+          ? PROVIDER_KINDS.filter(
+              (kind) =>
+                !server.serverType || harnesses[kind].sharedTransports.includes(server.serverType),
+            ).map((harness) => ({ harness }))
           : [{ harness: owner, startTokens: server.startTokens, measured: server.measured }],
       }));
     } catch (error) {
@@ -233,11 +254,6 @@ export class McpOverview {
     this.publish();
   }
 }
-
-// Through these an agent outside DROIDEX reaches it, so no chat is given them.
-const OUTSIDE = new Set([OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName));
-export const isChatServer = ({ name }: { name: string }) =>
-  !OUTSIDE.has(normalizeMcpServerName(name));
 
 function ownServers(
   { inAppServers = [], guidance = '' }: Awaited<ReturnType<OpenChats['ownServers']>>,
@@ -287,9 +303,30 @@ function startEstimate(harness: HarnessMcp, server: ListedMcpServer, guide: stri
   return estimateTokens(line + harness.sentAtStart(server, description));
 }
 
+/** A server of Droid's settings with what DROIDEX found out about it. */
+function withStanding(row: FoundServer, standing: SharedStanding): FoundServer {
+  const found = (change: Partial<ListedMcpServer>): FoundServer => ({
+    ...row,
+    server: { ...row.server, ...change },
+  });
+  if (standing.state === 'connection') {
+    const { name, label, state } = standing.connection;
+    if (state === 'signed-out') return found({ status: 'disconnected', requiresAuth: true });
+    return found({
+      status: 'connected',
+      connector: { name, label },
+      fixed: `Chats get it from your ${label} connection, under Connectors.`,
+    });
+  }
+  if ('problem' in standing) return found({ status: 'failed', error: standing.problem });
+  if (standing.state === 'refused') return found({ status: 'disconnected', requiresAuth: true });
+  return standing.state === 'ready' ? found({ status: 'connected' }) : row;
+}
+
 function serverInfo({ owner, server, loads }: FoundServer): McpServerInfo {
   const { name, label, plugin, status, origin, serverType, url, error, requiresAuth, tools } =
     server;
+  const { connector } = server;
   const scope = server.project ? 'project' : 'user';
   return {
     name,
@@ -305,6 +342,7 @@ function serverInfo({ owner, server, loads }: FoundServer): McpServerInfo {
     ...(url && URL.canParse(url) ? { host: new URL(url).hostname } : {}),
     ...(error ? { error } : {}),
     ...(requiresAuth ? { requiresAuth } : {}),
+    ...(connector ? { connector } : {}),
     ...(tools ? { tools, toolCount: tools.length } : {}),
     loads: loads.map((load) => serverLoad(owner, server, load)),
   };
@@ -312,17 +350,22 @@ function serverInfo({ owner, server, loads }: FoundServer): McpServerInfo {
 
 function serverLoad(
   owner: McpServerOwner,
-  { name, plugin, project, status, fixed }: ListedMcpServer,
+  { name, plugin, project, status, fixed, connector }: ListedMcpServer,
   { harness, startTokens, measured, note }: FoundServer['loads'][number],
 ): McpServerLoad {
   const isOffInHarness = status === 'disabled';
   const definedBy = harnessNames[owner === 'shared' ? 'droid' : harness];
   const reason = isOffInHarness ? `Turned off in ${definedBy}’s own settings.` : fixed;
-  const isOn = fixed !== undefined || !mcpSwitches.isOff({ owner, harness, name, plugin, project });
+  const isOn = connector
+    ? !mcpSwitches.isOff({ owner: 'connector', harness, name: connector.name })
+    : fixed !== undefined || !mcpSwitches.isOff({ owner, harness, name, plugin, project });
   return {
     harness,
-    // A connector out of reach for now is still given to chats, and says so when it is used.
-    enabled: (status !== 'failed' || owner === 'connector') && !isOffInHarness && isOn,
+    // One out of reach for now is still given to chats. One with a broken entry is not.
+    enabled:
+      (status !== 'failed' || owner === 'connector' || (owner === 'shared' && !fixed)) &&
+      !isOffInHarness &&
+      isOn,
     ...(startTokens === undefined ? {} : { startTokens }),
     ...(measured ? { measured } : {}),
     ...(reason ? { fixed: reason } : {}),

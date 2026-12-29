@@ -1,6 +1,6 @@
+import { BOT_HARNESSES } from '@droidex/protocol';
 import { useEffect, useState } from 'react';
 import { prefersReducedMotion } from '../../../lib/motion';
-import { BOT_AGENTS } from '../kit/botAgents';
 import { sideOf } from './crewSpots';
 
 const ARRIVE_MS = 260;
@@ -14,7 +14,7 @@ export function useGathering(on: boolean): {
   /** Who the bot leans over to, as WelcomeFace takes it. */
   lean: number;
 } {
-  const everyone = BOT_AGENTS.length;
+  const everyone = BOT_HARNESSES.length;
   // Counts one past the last, so the bot has time to look at that one too.
   const [arrived, setArrived] = useState(() => (prefersReducedMotion() ? everyone + 1 : 0));
   useEffect(() => {

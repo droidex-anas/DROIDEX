@@ -74,6 +74,8 @@ const { registerAgentSecretsIpc } = require('./agentSecretsIpc.cjs');
 const { createBrowserSignInImport } = require('./browserSignInImport.cjs');
 const { registerBrowserSignInsIpc } = require('./browserSignInsIpc.cjs');
 const { createMacPermissions, registerMacPermissionsIpc } = require('./macPermissions.cjs');
+const { registerSimulatorIpc } = require('./simulatorIpc.cjs');
+const { createSimulatorRequests } = require('./simulatorRequests.cjs');
 const { createDesktopIpc } = require('./desktopIpc.cjs');
 const { createRemoteDesktop } = require('./remoteDesktop.cjs');
 const { createProfileUsage } = require('./profileUsage.cjs');
@@ -183,6 +185,39 @@ const macPermissions = createMacPermissions({
   isSignedRelease: buildMetadata.isSignedRelease,
   logError: (message, error) => console.error('[permissions] %s:', message, error),
 });
+let simulators = null;
+function loadSimulators() {
+  simulators ??= require('./simulators.cjs').createSimulators({
+    onChange: (state) => {
+      if (isWindowUsable(getMainWindow()))
+        getMainWindow().webContents.send('simulator-changed', state);
+    },
+  });
+  return simulators;
+}
+let simulatorBuilds = null;
+function loadSimulatorBuilds() {
+  simulatorBuilds ??= require('./simulatorBuild.cjs').createSimulatorBuilds({
+    simulators: loadSimulators(),
+    buildsFolder: path.join(app.getPath('userData'), 'simulator-builds'),
+  });
+  return simulatorBuilds;
+}
+const simulatorRequests = createSimulatorRequests({
+  simulators: loadSimulators,
+  builds: loadSimulatorBuilds,
+});
+const SIMULATORS_CLOSE_MS = 10_000;
+const forgetShownSimulators = () => simulators?.hideAll();
+/** Waits a while for builds to end, and for what DROIDEX started to shut down. */
+async function closeSimulators() {
+  const closed = Promise.all([simulatorBuilds?.cancelAll(), simulators?.closeAll()]);
+  try {
+    await Promise.race([closed, delay(SIMULATORS_CLOSE_MS)]);
+  } catch (error) {
+    console.error('[quit] Could not shut down a simulator:', error);
+  }
+}
 const keepAwakeForBot = createKeepAwake(powerSaveBlocker);
 const sidecarSupervisor = createSidecarSupervisor({
   initialEnvReady: loadLoginPath(),
@@ -200,6 +235,7 @@ const sidecarSupervisor = createSidecarSupervisor({
       return;
     }
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
+    if (simulatorRequests.handle(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
   },
@@ -379,12 +415,14 @@ const { createMainWindow, reloadFromMenu } = createMainWindowController({
     terminalManager.closeAll();
   },
   forgetBrowserWatchers: nativeBrowserManager.forgetWatchers,
+  forgetShownSimulators,
   cleanupClosedWindow: () => {
     nativeBrowserManager.closeAll();
     terminalManager.closeAll();
     terminalSubscriptions.clear();
     filesRootAccess.clear();
     canvasPreviewHosts.clear();
+    forgetShownSimulators();
   },
   attachPowerTier: powerTier.attachWindow,
   getInitialWindowAppearance: () => updateWindowAppearance.getCurrent(),
@@ -427,6 +465,12 @@ app.whenReady().then(async () => {
     logins: nativeBrowserManager.logins,
     profiles: nativeBrowserManager.profiles,
     signInImport: createBrowserSignInImport({ cookieStore: nativeBrowserManager.cookieStore }),
+  });
+  registerSimulatorIpc({
+    ipcMain,
+    assertRenderer: assertMainRenderer,
+    simulators: loadSimulators,
+    builds: loadSimulatorBuilds,
   });
   if (process.platform === 'darwin') {
     registerMacPermissionsIpc({ ipcMain, assertRenderer: assertMainRenderer, macPermissions });
@@ -536,6 +580,7 @@ const appQuit = installAppQuit({
   },
   isRestartConfirmed: isRestartingToUpdate,
   saveDocuments,
+  closeSimulators,
   closeServices: () => {
     if (isRestartingToUpdate()) quitReason = 'restarting into an update';
     logExit(quitReason ?? 'Quit from the app menu, the Dock, or a signal logged above');
@@ -545,6 +590,7 @@ const appQuit = installAppQuit({
     terminalManager.closeAll();
     terminalSubscriptions.clear();
     filesRootAccess.clear();
+    void closeSimulators();
   },
   logError: (message, error) => console.error('[quit] %s:', message, error),
 });

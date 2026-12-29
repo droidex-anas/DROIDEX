@@ -3,6 +3,7 @@ import {
   Download,
   FileText,
   GitPullRequest,
+  Phone,
   Settings,
   SquarePen,
   SquareTerminal,
@@ -12,6 +13,7 @@ import { activeProduct } from '../features/tabs/tabStrip';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { isEmbedded } from '../lib/embed';
+import { simulatorApi } from '../lib/simulator';
 import { formatChord } from '../lib/shortcuts';
 import type { UtilityTool } from '../lib/utilityPanel';
 
@@ -56,6 +58,16 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
         },
       });
     }
+    if (chatShown && !phone && simulatorApi()) {
+      commands.push({
+        label: 'iOS Simulator',
+        icon: Phone,
+        keywords: 'iphone ipad xcode',
+        run: () => {
+          onOpenTool('simulator');
+        },
+      });
+    }
     if (chatShown) {
       commands.push({
         label: 'New Doc',
@@ -69,7 +81,8 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
       {
         label: 'Import Session',
         icon: Download,
-        keywords: 'claude code codex opencode droid cli history transcript',
+        keywords:
+          'claude code codex opencode droid copilot grok antigravity cli history transcript',
         run: () => {
           dispatch({ type: 'OPEN_IMPORT_SESSION' });
         },

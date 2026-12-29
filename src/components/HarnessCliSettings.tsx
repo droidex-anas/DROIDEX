@@ -1,16 +1,18 @@
 import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
-  PROVIDER_SIGN_IN_COMMANDS,
+  readyProviderSignIn,
 } from '../features/providers/providerIdentity';
-import { HARNESS_CLI_PROVIDERS, useHarnessClis } from '../hooks/useHarnessClis';
+import { useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
 import { updateHarnessCli } from '../lib/commands';
-import type {
-  HarnessCliProvider,
-  HarnessCliState,
-  HarnessInstallSource,
-  ProviderStatus,
+import {
+  HARNESSES,
+  HARNESS_CLI_PROVIDERS,
+  type HarnessCliProvider,
+  type HarnessCliState,
+  type HarnessInstallSource,
+  type ProviderStatus,
 } from '@droidex/protocol';
 import { ModelIcon } from './ModelIcon';
 import { SettingRow } from './settingsKit';
@@ -110,7 +112,7 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
     >
       <div className="flex shrink-0 items-center gap-2">
         <span className="text-body tabular-nums text-muted">{cli.version ?? 'Installed'}</span>
-        {status?.readiness === 'ready' && <SignInStatus provider={cli.provider} status={status} />}
+        {status?.readiness === 'ready' && <SignInStatus status={status} />}
         {cli.source !== 'chatgpt' && (
           <Button
             size="sm"
@@ -127,21 +129,14 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
   );
 }
 
-// Claude and Codex can use a gateway without a CLI login. Devin's ready probe
-// already confirms its CLI login, even when it supplies no account label.
-function SignInStatus({
-  provider,
-  status,
-}: {
-  provider: HarnessCliProvider;
-  status: ProviderStatus;
-}) {
-  if (status.accountLabel || (provider === 'devin' && status.readiness === 'ready')) {
-    return <StatusText title={status.accountLabel ?? 'Devin CLI login'}>Signed in</StatusText>;
+function SignInStatus({ status }: { status: ProviderStatus }) {
+  const signIn = readyProviderSignIn(status);
+  if (signIn.state === 'ready') {
+    if (!signIn.account) return <StatusText>Ready</StatusText>;
+    return <StatusText title={signIn.account}>Signed in</StatusText>;
   }
+  const { command } = HARNESSES[status.provider].signIn;
   return (
-    <StatusText title={`Run \`${PROVIDER_SIGN_IN_COMMANDS[provider]}\` in a terminal to sign in.`}>
-      Not signed in
-    </StatusText>
+    <StatusText title={`Run \`${command}\` in a terminal to sign in.`}>Not signed in</StatusText>
   );
 }

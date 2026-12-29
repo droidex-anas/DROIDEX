@@ -14,7 +14,6 @@ import type {
   NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
-  ProviderKind,
   ProviderMention,
   ResponseFormat,
   ServerEvent,
@@ -119,20 +118,6 @@ export const listSkills = (providerSessionId?: string) => {
 export const listMcpServers = (requestId: string, cwd?: string) => {
   bridge.send({ type: 'mcp.list', requestId, ...(cwd ? { cwd } : {}) });
 };
-export const listTaggableServers = (
-  requestId: string,
-  taggableFor: ProviderKind,
-  appSessionId: string | null,
-  cwd: string | undefined,
-) => {
-  bridge.send({
-    type: 'mcp.list',
-    requestId,
-    taggableFor,
-    ...(cwd ? { cwd } : {}),
-    ...(appSessionId ? { appSessionId } : {}),
-  });
-};
 export const listFactoryDefaults = () => {
   bridge.send({ type: 'settings.defaults' });
 };
@@ -151,9 +136,18 @@ export const sendToSession = (
     steerId?: string;
     canvasContext?: CanvasTurnContext;
     libraryAttachments?: LibraryAttachmentRef[];
+    withoutSimulator?: true;
   } = {},
 ) => {
-  const { typed, responseFormat, mentions, steerId, canvasContext, libraryAttachments } = options;
+  const {
+    typed,
+    responseFormat,
+    mentions,
+    steerId,
+    canvasContext,
+    libraryAttachments,
+    withoutSimulator,
+  } = options;
   requireAgentWorkAvailable();
   bridge.send({
     type: 'session.send',
@@ -165,6 +159,7 @@ export const sendToSession = (
     ...(steerId ? { steerId } : {}),
     ...(canvasContext ? { canvasContext } : {}),
     ...(libraryAttachments?.length ? { libraryAttachments } : {}),
+    ...(withoutSimulator ? { withoutSimulator } : {}),
   });
 };
 
@@ -462,11 +457,11 @@ export const resizeBrowserViewport = (input: CommandInput<'browser.resizeViewpor
 };
 
 export const addDesignReference = (appSessionId: string, reference: DesignReference) => {
-  bridge.send({ type: 'browser.design.addReference', appSessionId, reference });
+  bridge.send({ type: 'design.addReference', appSessionId, reference });
 };
 
 export const removeDesignReferences = (appSessionId: string, ids: string[]) => {
-  bridge.send({ type: 'browser.design.removeReferences', appSessionId, ids });
+  bridge.send({ type: 'design.removeReferences', appSessionId, ids });
 };
 
 /** Sends a prompt with its marks, as sendToSession sends any other. */
@@ -479,12 +474,13 @@ export const sendDesignPrompt = (
     mentions?: ProviderMention[];
     canvasContext?: CanvasTurnContext;
     libraryAttachments?: LibraryAttachmentRef[];
+    withoutSimulator?: true;
   } = {},
 ) => {
-  const { responseFormat, mentions, canvasContext, libraryAttachments } = options;
+  const { responseFormat, mentions, canvasContext, libraryAttachments, withoutSimulator } = options;
   requireAgentWorkAvailable();
   bridge.send({
-    type: 'browser.design.sendPrompt',
+    type: 'design.sendPrompt',
     appSessionId,
     instruction,
     references,
@@ -492,6 +488,7 @@ export const sendDesignPrompt = (
     ...(responseFormat ? { responseFormat } : {}),
     ...(canvasContext ? { canvasContext } : {}),
     ...(libraryAttachments?.length ? { libraryAttachments } : {}),
+    ...(withoutSimulator ? { withoutSimulator } : {}),
   });
 };
 
@@ -513,6 +510,11 @@ export const setComputerUseLevel = (app: ComputerUseApp) =>
 /** Sets the level of every app without one of its own. */
 export const setOtherAppsLevel = (level: ComputerUseLevel) =>
   bridge.send({ type: 'computerUse.setOthers', level });
+
+export const listSimulatorFolders = () => bridge.send({ type: 'simulator.folders.list' });
+
+export const removeSimulatorFolder = (folder: string) =>
+  bridge.send({ type: 'simulator.folders.remove', folder });
 
 export const setAgentCursor = (cursor: AgentCursorLook) =>
   bridge.send({ type: 'computerUse.setCursor', cursor });

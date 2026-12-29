@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { designPromptDisplayFromText } from './designPromptDisplay.js';
 import { browserDesignReferenceDir } from './browserPaths.js';
 
-test('designPromptDisplayFromText extracts instruction and browser chips from a pack', () => {
+test('designPromptDisplayFromText reads a pack saved before kinds existed', () => {
   const dir = join(tmpdir(), `droid-display-${Date.now()}`);
   const packDir = browserDesignReferenceDir('m1', dir);
   mkdirSync(packDir, { recursive: true });

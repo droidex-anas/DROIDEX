@@ -7,13 +7,10 @@ import type { AutomationBridgeCommand } from './automations.js';
 import type { BotCommand } from './bot.js';
 import type { LibraryAttachmentRef, LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
-import type {
-  DroidProxyProviderKey,
-  HarnessCliProvider,
-  InstallChannel,
-  NativeImportProvider,
-} from './environment.js';
-import type { DroidProfile, ProviderKind } from './providers.js';
+import type { DroidProxyProviderKey, InstallChannel } from './environment.js';
+import type { HarnessCliProvider, NativeImportProvider } from './harnessLists.js';
+import type { ProviderKind } from './harnesses.js';
+import type { DroidProfile } from './providers.js';
 import type { ProviderMention } from './catalog.js';
 import type { CanvasTurnContext } from './canvas-state.js';
 import type {
@@ -127,6 +124,9 @@ export type ClientCommand =
       canvasContext?: CanvasTurnContext;
       // Exact versioned Library files attached to this turn only.
       libraryAttachments?: LibraryAttachmentRef[];
+      // The user took the simulator's picture out of this prompt. Otherwise one
+      // goes along while the chat's simulator is showing.
+      withoutSimulator?: true;
     }
   // Stops the running turn so a steer the model has not taken in yet goes first.
   | { type: 'session.sendNow'; appSessionId: string; steerId: string }
@@ -343,11 +343,11 @@ export type ClientCommand =
       /** The pane's size for Fit, taken only while the page is on Fit. */
       follow?: boolean;
     }
-  | { type: 'browser.design.addReference'; appSessionId: string; reference: DesignReference }
+  | { type: 'design.addReference'; appSessionId: string; reference: DesignReference }
   /** Marks the user took away or picked again, so design-mode reads only live ones. */
-  | { type: 'browser.design.removeReferences'; appSessionId: string; ids: string[] }
+  | { type: 'design.removeReferences'; appSessionId: string; ids: string[] }
   | {
-      type: 'browser.design.sendPrompt';
+      type: 'design.sendPrompt';
       appSessionId: string;
       instruction: string;
       /** The prompt's own snapshots of its marks, each under an id no other pick has. */
@@ -357,9 +357,13 @@ export type ClientCommand =
       // What the prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
       libraryAttachments?: LibraryAttachmentRef[];
+      withoutSimulator?: true;
     }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
   | ComputerUseCommand
+  /** The project folders whose apps agents may use in the simulator; answered by `simulator.folders`. */
+  | { type: 'simulator.folders.list' }
+  | { type: 'simulator.folders.remove'; folder: string }
   | SuggestionsCommand
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap }

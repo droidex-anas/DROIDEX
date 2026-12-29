@@ -127,11 +127,15 @@ export function PreviewCard({
   );
 }
 
+const ENABLED_OPTION = '[role="option"]:not([aria-disabled="true"])';
+
 /* ── generic in-app dropdown (replaces native <select>) ── */
 export interface DropdownOption {
   value: string;
   label: React.ReactNode;
   icon?: React.ReactNode;
+  /** Why it cannot be chosen. It stays in the list, dimmed. */
+  disabledReason?: string | undefined;
 }
 
 export function Dropdown({
@@ -166,7 +170,7 @@ export function Dropdown({
     const list = listRef.current;
     const selected =
       list?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]') ??
-      list?.querySelector<HTMLElement>('[role="option"]');
+      list?.querySelector<HTMLElement>(ENABLED_OPTION);
     if (!list || !selected) return;
     selected.focus({ preventScroll: true });
     // The popover's position pass sizes the list after this effect runs, so
@@ -184,9 +188,7 @@ export function Dropdown({
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = Array.from(
-      listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
-    );
+    const items = Array.from(listRef.current?.querySelectorAll<HTMLElement>(ENABLED_OPTION) ?? []);
     if (items.length === 0) return;
     event.preventDefault();
     const index = items.indexOf(document.activeElement as HTMLElement);
@@ -247,11 +249,18 @@ export function Dropdown({
                 type="button"
                 role="option"
                 aria-selected={active}
+                aria-disabled={o.disabledReason !== undefined}
+                title={o.disabledReason}
                 onClick={() => {
+                  if (o.disabledReason) return;
                   onChange(o.value);
                   close();
                 }}
-                className={cn(ITEM_ROW, 'text-primary', ITEM_HIGHLIGHT.pointer)}
+                className={cn(
+                  ITEM_ROW,
+                  'text-primary',
+                  !o.disabledReason && ITEM_HIGHLIGHT.pointer,
+                )}
               >
                 {o.icon}
                 <span className="min-w-0 flex-1 truncate">{o.label}</span>

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { HARNESSES } from '@droidex/protocol';
 import { childEnv } from '../../childEnv.js';
 import { isExecutable, resolveCliExecutable, resolveOnPathSync } from '../../Environment.js';
 
@@ -13,7 +14,8 @@ const CHATGPT_BUNDLED_CLIS = ['/Applications', join(homedir(), 'Applications')].
 );
 
 export function resolveCodexPath(): string | undefined {
-  return resolveCliExecutable('codex', 'CODEX_PATH', { after: CHATGPT_BUNDLED_CLIS });
+  const { command, pathEnv } = HARNESSES.codex.cli;
+  return resolveCliExecutable(command, pathEnv, { after: CHATGPT_BUNDLED_CLIS });
 }
 
 // The npm package's JavaScript shim only picks the native binary for this

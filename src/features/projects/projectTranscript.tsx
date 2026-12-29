@@ -1,3 +1,4 @@
+import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { Clock } from '@droidex/icons';
 import { canonicalPrUrl, type ProjectView } from '@droidex/protocol';
 import {
@@ -38,8 +39,9 @@ const LEAD_STOPPED = /^You stopped: ([\s\S]+?) Carry on from where you were\.$/;
 // How a lead chat that takes over is first woken (ProjectService.ts), below the divider that names it.
 const NEW_LEAD = "You are the Project's lead now";
 // Match the harness and Droid profile labels written by leadTools.ts.
-const LIMIT_RESET =
-  /^(?:Droid(?: Alt(?: 2)?)?|Claude Code|Codex|Devin|OpenCode) limit reset: ([\s\S]+)$/;
+const LIMIT_RESET = new RegExp(
+  `^(?:${Object.values(PROVIDER_LABELS).join('|')})(?: Alt(?: 2)?)? limit reset: ([\\s\\S]+)$`,
+);
 const WAITED = 'The user chose to wait for the reset.';
 const WOKE = 'The lead woke at the time it set';
 const RESET = 'The lead woke after a limit reset';

@@ -1,4 +1,5 @@
 import type { AgentCursorLook } from './computerUse.js';
+import type { SimulatorReference } from './simulator.js';
 
 export interface BrowserViewport {
   width: number;
@@ -259,7 +260,9 @@ export interface DesignAnchorDetail {
   html?: string;
 }
 
-export interface DesignReference {
+/** A mark on a web page. */
+export interface PageReference {
+  kind: 'page';
   id: string;
   anchor: DesignAnchor;
   detail?: DesignAnchorDetail;
@@ -270,6 +273,9 @@ export interface DesignReference {
   screenshot?: DesignSelectionScreenshot;
   createdAt?: string;
 }
+
+/** Something the user marked for a prompt, told apart by where it is. */
+export type DesignReference = PageReference | SimulatorReference;
 
 export type PermissionOutcome =
   | 'proceed_once'

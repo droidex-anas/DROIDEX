@@ -119,6 +119,7 @@ import {
   LazyLibraryRoute,
   LazyProfilePage,
   LazyBrowserFocusWorkspace,
+  LazySimulatorWorkspace,
   LazyCanvasChatBootstrap,
   LazyCanvasHeader,
   LazyCanvasWorkspace,
@@ -169,6 +170,7 @@ if (window.matchMedia(PHONE_QUERY).matches) {
   });
 }
 const LazyPhoneNavDrawer = lazy(() => import('./components/PhoneNavDrawer'));
+const LazySimulatorOpener = lazy(() => import('./components/simulator/SimulatorOpener'));
 const LazyPublicProfileKeeper = lazy(() =>
   import('./features/profile/PublicProfileKeeper').then((module) => ({
     default: module.PublicProfileKeeper,
@@ -812,6 +814,7 @@ function AppShell() {
     >
       <LazyUtilityPane
         panel={utilityPanel}
+        cwd={workingDirectory}
         expanded={paneExpanded}
         {...(paneExpanded && activeUtilityTab?.tool === 'canvas'
           ? {
@@ -938,6 +941,14 @@ function AppShell() {
                 />
               );
             }
+            if (tab.tool === 'simulator') {
+              return (
+                <LazySimulatorWorkspace
+                  appSessionId={activeSession.appSessionId}
+                  cwd={workingDirectory}
+                />
+              );
+            }
             if (tab.tool === 'pull-request') {
               if (!tab.cwd || tab.prNumber === undefined) return null;
               return (
@@ -1012,6 +1023,7 @@ function AppShell() {
               <LazyFilesWorkspace
                 root={workingDirectory}
                 selectedPath={tab.filePath}
+                fileLine={tab.fileLine}
                 onSelectPath={(filePath) => {
                   dispatch({
                     type: 'UPDATE_UTILITY_TAB',
@@ -1454,6 +1466,11 @@ function AppShell() {
       <Suspense fallback={null}>
         <LazyRemoteApprovalPanel />
       </Suspense>
+      {!isRemoteClient() && (
+        <Suspense fallback={null}>
+          <LazySimulatorOpener />
+        </Suspense>
+      )}
       {!isRemoteClient() && !embedded && (
         <Suspense fallback={null}>
           <LazyPublicProfileKeeper />

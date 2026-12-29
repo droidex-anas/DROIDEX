@@ -1,6 +1,9 @@
 import type {
   InitializeResponse,
+  NewSessionResponse,
+  PromptResponse,
   RequestPermissionRequest,
+  ResumeSessionResponse,
   RequestPermissionResponse,
   SessionConfigOption,
   SessionNotification,
@@ -12,6 +15,7 @@ import type {
   SessionInteractionMode,
   SkillInfo,
 } from '@droidex/protocol';
+import type { TurnAttachment } from '../turnAttachments.js';
 import type {
   CanSend,
   ProviderModelSettings,
@@ -34,7 +38,6 @@ import { startAcpMcp, type StartedAcpMcp } from './acpMcp.js';
 import { toolGuide } from '../../toolGuide.js';
 import { forgetTold, recordTold, untold } from './acpToldGuidance.js';
 import { selectValues } from './acpModels.js';
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { acpPromptContent, type AcpPromptContext } from './acpPrompt.js';
 
 export type AcpSessionInput = ProviderOpenInput | ProviderResumeInput;
@@ -43,6 +46,8 @@ export interface AcpClientHandlers {
   update: (notification: SessionNotification) => void;
   permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
   isClosed: () => boolean;
+  /** The prompt being answered, aborted once it is stopped. Nothing is asked outside one. */
+  turnSignal: () => AbortSignal | undefined;
   isActiveSession: (sessionId: string) => boolean;
 }
 
@@ -50,10 +55,12 @@ export interface AcpSessionConfig {
   provider: AcpProviderKind;
   label: string;
   closedMessage: string;
-  effortConfigId: 'thought_level' | 'effort';
+  /** The option that sets the effort, unless the session overrides `optionId`. */
+  effortConfigId: string;
   eventsConfig: AcpEventsConfig;
   catalogOptions: AcpCatalogOptions;
   mcpCheckCapabilities?: boolean;
+  mcpUrlOnly?: boolean;
   mcpAliasOwned?: boolean;
   deferSeedUntilAck?: boolean;
   /** For a harness that names a chat after how its first prompt starts. */
@@ -62,7 +69,8 @@ export interface AcpSessionConfig {
 
 interface AcpSessionHooks {
   afterInitialize?: (initialized: InitializeResponse, abort: AbortSignal) => Promise<void>;
-  newSessionMeta?: () => Record<string, unknown> | undefined;
+  /** `_meta` for the request that opens or resumes the session. */
+  sessionMeta?: () => Readonly<Record<string, unknown>> | undefined;
   afterSessionOpened?: () => void;
   onTurnStart?: () => void;
   /** The agent answered or failed; the turn still takes updates. */
@@ -74,6 +82,8 @@ interface AcpSessionHooks {
     canSend?: CanSend,
   ) => Promise<boolean | undefined>;
   afterPrompt?: (completed: boolean) => Promise<void>;
+  /** What to send, in the same turn, to an agent that stopped before it was done. */
+  carryOn?: (signal: AbortSignal) => string | undefined;
   takeInitialBackgroundEvents?: () => NormalizedEvent[];
   onInterruptStart?: () => Promise<void>;
   onClosingSync?: () => void;
@@ -100,12 +110,14 @@ export abstract class AcpSession implements ProviderSession {
   // What the chat is told once, and again when its conversation has lost it.
   private guidance: string;
   private pendingGuidance?: string;
+  protected sentGuidance?: string;
   protected mapper?: AcpEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   protected capabilities?: InitializeResponse['agentCapabilities'];
   protected queue?: MessageQueue<NormalizedEvent>;
   private runningTurn = false;
   protected permissionAbort = new AbortController();
+  protected promptSignal?: AbortSignal;
   private closing = false;
   private closePromise?: Promise<void>;
   private mcpRelease?: Promise<void>;
@@ -143,6 +155,7 @@ export abstract class AcpSession implements ProviderSession {
       },
       permission: (request) => this.handlePermission(request),
       isClosed: () => this.isClosed,
+      turnSignal: () => this.promptSignal,
       isActiveSession: (sessionId) =>
         !this.isClosed && sessionId === this.sessionId && input.interactions.isActive(),
     });
@@ -178,7 +191,7 @@ export abstract class AcpSession implements ProviderSession {
     return this.client.process;
   }
 
-  private get wholeGuidance(): string {
+  protected get wholeGuidance(): string {
     const { projectRole, sessionPurpose } = this.input;
     const visuals = projectRole || sessionPurpose === 'design' ? undefined : VISUALS_GUIDANCE;
     return [visuals, this.guidance].filter(Boolean).join('\n\n');
@@ -244,7 +257,7 @@ export abstract class AcpSession implements ProviderSession {
     mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.isClosed) {
       if (canSend && !canSend()) return;
@@ -352,17 +365,27 @@ export abstract class AcpSession implements ProviderSession {
           !this.client.connection.signal.aborted &&
           this.capabilities?.sessionCapabilities?.close
         )
-          await this.client.connection.agent.request(
-            'session/close',
-            { sessionId: this.sessionId },
-            { cancellationSignal: AbortSignal.timeout(1000), stopWaitingOnCancel: true },
-          );
+          await this.requestClose(this.sessionId);
       } finally {
         await this.client.stop();
         await this.releaseMcp();
       }
     })();
     return this.closePromise;
+  }
+
+  // The process is stopped next, so a harness too busy to answer closes all the same.
+  private async requestClose(sessionId: string): Promise<void> {
+    const timeout = AbortSignal.timeout(1000);
+    try {
+      await this.client.connection.agent.request(
+        'session/close',
+        { sessionId },
+        { cancellationSignal: timeout, stopWaitingOnCancel: true },
+      );
+    } catch (error) {
+      if (!timeout.aborted) throw error;
+    }
   }
 
   protected abstract handlePermission(
@@ -378,6 +401,14 @@ export abstract class AcpSession implements ProviderSession {
     });
     this.requireOpen();
     this.configOptions = result.configOptions;
+  }
+
+  protected optionId(option: 'model' | 'effort'): string {
+    return option === 'model' ? 'model' : this.config.effortConfigId;
+  }
+
+  protected skipsUnlistedEffort(): boolean {
+    return false;
   }
 
   protected change<T>(apply: () => Promise<T>): Promise<T> {
@@ -431,22 +462,39 @@ export abstract class AcpSession implements ProviderSession {
     return this.client.initialize(abort);
   }
 
-  protected abstract openResumedSession(
+  protected async openResumedSession(
     resumeId: string,
     cwd: string,
     mcpServers: StartedAcpMcp['servers'],
-  ): Promise<void>;
+  ): Promise<ResumeSessionResponse> {
+    const resumes = this.capabilities?.sessionCapabilities?.resume;
+    if (!resumes && !this.capabilities?.loadSession)
+      throw new Error(`${this.config.label} cannot resume saved conversations.`);
+    this.sessionId = resumeId;
+    const meta = this.hooks?.sessionMeta?.();
+    const resumed = await this.client.connection.agent.request(
+      resumes ? 'session/resume' : 'session/load',
+      { sessionId: resumeId, cwd, mcpServers, ...(meta ? { _meta: { ...meta } } : {}) },
+    );
+    this.requireOpen();
+    if (resumed.configOptions) this.configOptions = resumed.configOptions;
+    return resumed;
+  }
 
-  protected async openNewSession(cwd: string, mcpServers: StartedAcpMcp['servers']): Promise<void> {
-    const meta = this.hooks?.newSessionMeta?.();
+  protected async openNewSession(
+    cwd: string,
+    mcpServers: StartedAcpMcp['servers'],
+  ): Promise<NewSessionResponse> {
+    const meta = this.hooks?.sessionMeta?.();
     const created = await this.client.connection.agent.request('session/new', {
       cwd,
       mcpServers,
-      ...(meta ? { _meta: meta } : {}),
+      ...(meta ? { _meta: { ...meta } } : {}),
     });
     this.requireOpen();
     this.sessionId = created.sessionId;
     if (created.configOptions) this.configOptions = created.configOptions;
+    return created;
   }
 
   protected diagnoseOpenError(error: unknown): Promise<Error> {
@@ -472,6 +520,7 @@ export abstract class AcpSession implements ProviderSession {
       configs: this.input.mcpServers ?? [],
       servers: this.input.inAppMcpServers ?? [],
       checkCapabilities: this.config.mcpCheckCapabilities,
+      urlOnly: this.config.mcpUrlOnly,
       capabilities: this.capabilities?.mcpCapabilities,
       ownedServerNames: this.input.ownedMcpServerNames ?? [],
       aliasOwned: this.config.mcpAliasOwned,
@@ -497,7 +546,7 @@ export abstract class AcpSession implements ProviderSession {
     signal: AbortSignal,
     autoFix: boolean,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): Promise<void> {
     try {
       await this.changes;
@@ -515,12 +564,21 @@ export abstract class AcpSession implements ProviderSession {
       }
       this.hooks?.onTurnStart?.();
       this.queue = queue;
-      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue).finally(() =>
-        this.hooks?.onTurnEnd?.(),
-      );
-      if (!this.config.eventsConfig.cumulativeUsageMeta) {
-        for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
+      const report = ({ usage }: PromptResponse) => {
+        if (this.config.eventsConfig.cumulativeUsageMeta) return;
+        for (const event of this.mapper?.usage(usage) ?? []) queue.push(event);
+      };
+      let response: PromptResponse;
+      try {
+        response = await this.dispatchPrompt(prompt, mentions, attachments, queue);
+        for (let next; (next = this.hooks?.carryOn?.(signal)); ) {
+          report(response);
+          response = await this.dispatchPrompt(next, undefined, undefined, queue);
+        }
+      } finally {
+        this.hooks?.onTurnEnd?.();
       }
+      report(response);
       if (response.stopReason === 'refusal')
         throw new Error(`${this.config.label} refused this request.`);
       if (response.stopReason === 'cancelled')
@@ -536,7 +594,7 @@ export abstract class AcpSession implements ProviderSession {
   private async dispatchPrompt(
     prompt: string,
     mentions: ProviderMention[] | undefined,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
     queue?: MessageQueue<NormalizedEvent>,
   ) {
     const defer = Boolean(this.config.deferSeedUntilAck);
@@ -565,8 +623,10 @@ export abstract class AcpSession implements ProviderSession {
     if (queue && this.mapper) {
       for (const notice of attachmentNotices) queue.push(this.mapper.status(notice));
     }
-    if (guidance !== undefined && isLast)
+    if (guidance !== undefined && isLast) {
       content.push({ type: 'text', text: guidance, annotations: { audience: ['assistant'] } });
+      this.sentGuidance = guidance;
+    }
     const consumeSeed = () => {
       if (this.pendingSeed === undefined) return;
       consumeAcpForkSeed(this.provider, this.providerSessionId);
@@ -574,10 +634,12 @@ export abstract class AcpSession implements ProviderSession {
     };
     if (!defer && seed !== undefined) consumeSeed();
     this.mapper?.startTurn();
-    const promptResponse = this.client.connection.agent.request('session/prompt', {
-      sessionId: this.providerSessionId,
-      prompt: content,
-    });
+    this.promptSignal = this.permissionAbort.signal;
+    const promptResponse = this.client.connection.agent
+      .request('session/prompt', { sessionId: this.providerSessionId, prompt: content })
+      .finally(() => {
+        this.promptSignal = undefined;
+      });
     const ack = defer && seed !== undefined ? consumeSeed : undefined;
     this.acknowledgeSeedInFlight = ack;
     // Cleared first, since a compaction during the turn sets it again.
@@ -597,18 +659,25 @@ export abstract class AcpSession implements ProviderSession {
   }
 
   private async applyModelSettings(settings: ProviderModelSettings): Promise<void> {
-    const effortId = this.config.effortConfigId;
-    const currentModel = this.configOptions.find((option) => option.id === 'model')?.currentValue;
-    const currentEffort = this.configOptions.find((option) => option.id === effortId)?.currentValue;
+    const modelId = this.optionId('model');
+    const previousEffortId = this.optionId('effort');
+    const currentModel = this.configOptions.find((option) => option.id === modelId)?.currentValue;
+    const currentEffort = this.configOptions.find(
+      (option) => option.id === previousEffortId,
+    )?.currentValue;
     const previousModel = typeof currentModel === 'string' ? currentModel : undefined;
     const previousEffort = typeof currentEffort === 'string' ? currentEffort : undefined;
     let modelChanged = false;
     try {
       if (settings.modelId) {
-        await this.configure('model', settings.modelId);
+        await this.configure(modelId, settings.modelId);
         modelChanged = true;
       }
+      // Another model can offer its effort under another option.
+      const effortId = this.optionId('effort');
+      const offered = selectValues(this.configOptions.find((value) => value.id === effortId));
       if (settings.reasoningEffort) {
+        if (this.skipsUnlistedEffort() && !offered.includes(settings.reasoningEffort)) return;
         await this.configure(effortId, settings.reasoningEffort);
         this.selectedReasoningEffort = settings.reasoningEffort;
         return;
@@ -619,8 +688,7 @@ export abstract class AcpSession implements ProviderSession {
       }
       const effort = this.selectedReasoningEffort;
       if (!settings.modelId || !effort) return;
-      const option = this.configOptions.find((value) => value.id === effortId);
-      if (selectValues(option).includes(effort)) await this.configure(effortId, effort);
+      if (offered.includes(effort)) await this.configure(effortId, effort);
     } catch (error) {
       if (modelChanged && previousModel && previousModel !== settings.modelId) {
         await this.rollbackModel(previousModel, previousEffort);
@@ -631,8 +699,8 @@ export abstract class AcpSession implements ProviderSession {
 
   private async rollbackModel(previousModel: string, previousEffort?: string): Promise<void> {
     try {
-      await this.configure('model', previousModel);
-      const effortId = this.config.effortConfigId;
+      await this.configure(this.optionId('model'), previousModel);
+      const effortId = this.optionId('effort');
       const option = this.configOptions.find((value) => value.id === effortId);
       if (previousEffort && selectValues(option).includes(previousEffort))
         await this.configure(effortId, previousEffort);

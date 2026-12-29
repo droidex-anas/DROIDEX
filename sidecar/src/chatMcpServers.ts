@@ -3,7 +3,6 @@ import type { ProviderKind, SessionPurpose } from '@droidex/protocol';
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
 import { LIBRARY_MCP_SERVER_NAME } from './library/libraryMcpPolicy.js';
-import { sharedServersOff } from './providers/droid/droidOff.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from './projects/projectMcpPolicy.js';
 import { requireProviderKind } from './providers/providerKind.js';
@@ -15,9 +14,10 @@ import type {
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 
 /**
- * A chat's servers without the ones switched off for its harness. A Bot session
- * keeps its whole set and a Project its own tools, because neither can do its
- * job without them, and a Canvas chat keeps Canvas.
+ * A chat's servers without the ones switched off for its harness, and of Droid's
+ * only the ones this harness can use as they are. A Bot session keeps its whole
+ * set and a Project its own tools, because neither can do its job without them,
+ * and a Canvas chat keeps Canvas.
  */
 export async function withoutSwitchedOff(
   mcp: StartedLocalMcpResources,
@@ -33,7 +33,12 @@ export async function withoutSwitchedOff(
     return !mcpSwitches.isOff({ owner: 'droidex', harness: kind, name });
   };
   const names = mcp.ownedMcpServerNames ?? [];
-  const sharedOff = sharedServersOff(kind, cwd);
+  const { sharedServers } = await import('./connectors/sharedServers.js');
+  const { servers: shared, unanswered } = await sharedServers.given(
+    kind,
+    cwd,
+    mcp.configs.filter(({ name }) => !names.includes(name)),
+  );
   const isServerOn = (_: unknown, index: number) =>
     index >= names.length || isOn({ name: names[index] });
   await Promise.all(
@@ -45,9 +50,10 @@ export async function withoutSwitchedOff(
     ...mcp,
     servers: mcp.servers.filter(isServerOn),
     configs: mcp.configs.filter((config) =>
-      names.includes(config.name) ? isOn(config) : !sharedOff.has(config.name),
+      names.includes(config.name) ? isOn(config) : shared.includes(config),
     ),
     ...(mcp.inAppServers ? { inAppServers: mcp.inAppServers.filter(isOn) } : {}),
+    ...(unanswered.length ? { connectors: { names: [], missing: unanswered } } : {}),
     ...(mcp.ownedMcpServerNames
       ? { ownedMcpServerNames: names.filter((name) => isOn({ name })) }
       : {}),
@@ -66,7 +72,9 @@ export interface OpenChats {
   behind(): { chatsBehind: number; chatsPendingRestart: number };
   /** Has those chats reopen, with their history, on their next message. */
   restartBehind(): void;
-  /** What an open chat was given. Nothing for one whose next message opens it anew. */
+  /** Has this chat reopen, with its history, on its next message. */
+  restart(appSessionId: string): void;
+  /** What an open chat was given. */
   serversOf(appSessionId: string): ChatServers | undefined;
 }
 
@@ -74,6 +82,10 @@ export interface ChatServers {
   names: readonly string[];
   /** The ones its harness could not start. */
   failed: readonly string[];
+  /** Its next message opens it anew. */
+  isReopening: boolean;
+  /** It began before it was last opened, maybe with other servers. */
+  isResumed: boolean;
 }
 
 export function openChats(
@@ -87,6 +99,8 @@ export function openChats(
         mcpChange !== undefined &&
         mcpChange < mcpSwitches.changesTo(requireProviderKind(summary.provider), summary.cwd),
     );
+  const openChat = (id: string) =>
+    liveSessions().find(({ summary }) => summary.appSessionId === id);
   return {
     // Codex takes these in-app, so listing them opens no listener.
     ownServers: (cwd) => startLocalMcpServers({ id: '', isCurrent: () => false }, 'codex', cwd),
@@ -100,14 +114,20 @@ export function openChats(
     restartBehind: () => {
       for (const chat of chatsBehind()) chat.restartBeforeNextTurn = true;
     },
+    restart: (appSessionId) => {
+      const chat = openChat(appSessionId);
+      if (chat) chat.restartBeforeNextTurn = true;
+    },
     serversOf: (appSessionId) => {
-      const chat = liveSessions().find(({ summary }) => summary.appSessionId === appSessionId);
-      if (!chat || chat.restartBeforeNextTurn) return undefined;
+      const chat = openChat(appSessionId);
+      if (!chat) return undefined;
       const { connectors, mcpConfigs, summary } = chat;
       return {
         // A connector is not among the configs of a harness that takes it in-app.
         names: [...(connectors?.names ?? []), ...mcpConfigs.map(({ name }) => name)],
         failed: summary.failedMcpServers ?? [],
+        isReopening: chat.restartBeforeNextTurn === true,
+        isResumed: chat.isResumed === true,
       };
     },
   };

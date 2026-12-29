@@ -15,6 +15,7 @@ export const OWN_SERVERS: Partial<Record<string, { label: string; about: string 
   'droidex-canvas': { label: 'Canvas', about: 'Draws and edits your boards' },
   'droidex-browser': { label: 'Browser', about: 'Reads and clicks pages in the DROIDEX browser' },
   'droidex-computer': { label: 'Computer use', about: 'Works in your Mac apps' },
+  'droidex-simulator': { label: 'Simulator', about: 'Builds and uses your iOS app' },
   'droidex-library': { label: 'Library', about: 'Shared memory and saved files' },
   'droidex-automations': { label: 'Automations', about: 'Schedules prompts and tasks' },
   'droidex-sessions': { label: 'Chats', about: 'Starts, reads and messages your other chats' },
@@ -25,6 +26,10 @@ export const isConnector = (server: McpServerInfo) => server.owner === 'connecto
 export const isPreset = ({ name }: McpServerInfo) => connectorPreset(name) !== undefined;
 
 export const isOwn = (server: McpServerInfo) => server.owner === 'droidex';
+
+/** What taking it away is called: a connector is signed out, a server leaves the settings. */
+export const removeVerb = (server: McpServerInfo) =>
+  isConnector(server) ? 'Disconnect' : 'Remove';
 
 export const serverLabel = (server: McpServerInfo) =>
   (isOwn(server) ? OWN_SERVERS[server.name]?.label : undefined) ?? server.label ?? server.name;
@@ -124,7 +129,7 @@ export function serverSections(
     sections.push({
       id: 'shared',
       title: 'Added servers',
-      description: `From Droid’s settings. DROIDEX also gives them to ${sharedWith(shared)}, but a sign-in made here is only Droid’s.`,
+      description: `From Droid’s settings. DROIDEX also gives them to ${sharedWith(shared)}. Sign in once here to use one that needs it on every harness.`,
       servers: shared.sort(bySize),
       isLoading: false,
     });

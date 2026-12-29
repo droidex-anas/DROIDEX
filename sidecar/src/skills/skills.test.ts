@@ -16,7 +16,12 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import type { ProviderKind, SkillCatalog, SkillCommand } from '@droidex/protocol';
+import {
+  HARNESSES,
+  type ProviderKind,
+  type SkillCatalog,
+  type SkillCommand,
+} from '@droidex/protocol';
 
 import { skillsOff } from '../providers/codex/appServer.js';
 import { droidOffSettings } from '../providers/droid/droidOff.js';
@@ -35,10 +40,9 @@ function workspace(t: TestContext) {
     USERPROFILE: home,
     DROIDEX_USER_DATA_DIR: join(home, 'data'),
   });
-  for (const name of ['CLAUDE', 'CODEX', 'DEVIN', 'DROID', 'OPENCODE'])
-    process.env[`${name}_PATH`] = process.execPath;
-  for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME'])
-    Reflect.deleteProperty(process.env, name);
+  for (const { cli } of Object.values(HARNESSES)) process.env[cli.pathEnv] = process.execPath;
+  const homes = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'COPILOT_HOME', 'GROK_HOME', 'XDG_CONFIG_HOME'];
+  for (const name of homes) Reflect.deleteProperty(process.env, name);
   t.after(() => {
     for (const name of Object.keys(process.env))
       if (!(name in before)) Reflect.deleteProperty(process.env, name);
@@ -105,7 +109,10 @@ test('copies of a skill are grouped by name, with the one each harness loads', a
       '~/.agents/skills/deploy',
       '~/.claude/skills/deploy',
     ],
+    antigravity: [join(repo, '.agents/skills/deploy')],
+    copilot: [join(repo, '.agents/skills/deploy')],
     droid: [join(repo, '.agents/skills/deploy')],
+    grok: [join(repo, '.agents/skills/deploy')],
     opencode: [join(repo, '.agents/skills/deploy')],
   });
   const plan = find(catalog, 'plan');
@@ -142,16 +149,22 @@ test('a skill that is off is left out per chat, and only where its project is', 
     ask({ type: 'mcp.toggle', skillName, harnesses: kinds, enabled: on } as SkillCommand);
 
   await toggle('ship', false, harnesses);
+  // Copilot's own setting is the only one that turns a skill off there.
+  mkdirSync(join(home, '.copilot'));
+  writeFileSync(join(home, '.copilot/settings.json'), '{"disabledSkills":["ship"]}');
   const catalog = await toggle('seed', false, ['codex', 'droid']);
   assert.deepEqual(
     find(catalog, 'ship')
       .loads.map(({ harness, enabled }) => [harness, enabled])
       .sort(),
     [
+      ['antigravity', true],
       ['claude', false],
       ['codex', false],
+      ['copilot', false],
       ['devin', true],
       ['droid', false],
+      ['grok', true],
       ['opencode', false],
     ],
   );
@@ -163,7 +176,7 @@ test('a skill that is off is left out per chat, and only where its project is', 
     ],
   });
   assert.deepEqual(skillSwitches.offFor('codex', elsewhere), ['ship']);
-  assert.deepEqual(JSON.parse(readFileSync(droidOffSettings(repo) ?? '', 'utf8')), {
+  assert.deepEqual(JSON.parse(readFileSync(droidOffSettings(repo, []) ?? '', 'utf8')), {
     disabledSkills: ['seed', 'ship'],
   });
   const config = (version: string) =>

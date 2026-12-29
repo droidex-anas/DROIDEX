@@ -1,8 +1,11 @@
 import { pathToFileURL } from 'node:url';
 import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk/unstable';
 import type { ProviderMention } from '@droidex/protocol';
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
-import { buildAcpAttachmentBlocks, promptWithTurnAttachments } from '../turnAttachments.js';
+import {
+  buildAcpAttachmentBlocks,
+  promptWithTurnAttachments,
+  type TurnAttachment,
+} from '../turnAttachments.js';
 
 interface AcpForkContext {
   sessionId: string;
@@ -22,7 +25,7 @@ export function acpPromptContent(
   mentions: readonly ProviderMention[] | undefined,
   context: AcpPromptContext | undefined,
   capabilities: PromptCapabilities | undefined,
-  attachments?: readonly ResolvedTurnAttachment[],
+  attachments?: readonly TurnAttachment[],
   noticesOut?: string[],
   harnessLabel?: string,
 ): ContentBlock[] {

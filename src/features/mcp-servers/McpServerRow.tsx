@@ -8,6 +8,7 @@ import {
   DesignCanvas,
   Lock,
   Mcp,
+  Phone,
   type IconComponent,
 } from '@droidex/icons';
 import type { McpServerInfo, McpSwitchTarget } from '@droidex/protocol';
@@ -21,12 +22,14 @@ import { RowCaret } from '../../components/ui/Row';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { connectorHost } from '../../lib/appTools';
 import { ConnectorMark } from './connectors/ConnectorMark';
+import { RemoveServerDialog } from './RemoveServerDialog';
 import {
   everywhere,
   isConnector,
   isOwn,
   isPreset,
   OWN_SERVERS,
+  removeVerb,
   serverLabel,
   switchTarget,
   tokenCount,
@@ -37,6 +40,7 @@ const OWN_ICONS: Partial<Record<string, IconComponent>> = {
   'droidex-canvas': DesignCanvas,
   'droidex-browser': Browser,
   'droidex-computer': ComputerUse,
+  'droidex-simulator': Phone,
   'droidex-library': Books,
   'droidex-automations': Automation,
   'droidex-sessions': Chat,
@@ -45,7 +49,10 @@ const OWN_ICONS: Partial<Record<string, IconComponent>> = {
 export interface McpServerActions {
   onSwitch: (targets: McpSwitchTarget[], enabled: boolean) => void;
   onRemove: (serverName: string) => void;
-  onAuthenticate: (serverName: string) => void;
+  /** Signs DROIDEX in, for the chats of every harness. */
+  onSignIn: (serverName: string) => void;
+  /** Signs in Droid alone. Only the added servers have it. */
+  onSignInDroid?: (serverName: string) => void;
 }
 
 /**
@@ -57,12 +64,15 @@ export function McpServerRow({
   servers,
   actions,
   problem,
+  onCancelSignIn,
 }: {
   server: McpServerInfo;
   servers: readonly McpServerInfo[];
   actions: McpServerActions;
   /** Why the last thing the user asked of it failed. It shows without opening the row. */
   problem?: string;
+  /** Set while it waits for the user to sign in. */
+  onCancelSignIn?: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const label = serverLabel(server);
@@ -101,7 +111,7 @@ export function McpServerRow({
               </span>
               <RowCaret open={isOpen} />
             </span>
-            <Summary server={server} fixed={fixed} />
+            <Summary server={server} fixed={fixed} isSigningIn={onCancelSignIn !== undefined} />
           </span>
           <span
             className={cn(
@@ -117,6 +127,7 @@ export function McpServerRow({
           label={`${label}${only ? ` in ${PROVIDER_LABELS[only.harness]}` : ' everywhere'}`}
           isOn={isOn}
           switchable={switchable}
+          onCancelSignIn={onCancelSignIn}
           actions={actions}
         />
       </div>
@@ -137,20 +148,34 @@ function RowControl({
   label,
   isOn,
   switchable,
+  onCancelSignIn,
   actions,
 }: {
   server: McpServerInfo;
   label: string;
   isOn: boolean;
   switchable: ReturnType<typeof everywhere>;
+  onCancelSignIn?: () => void;
   actions: McpServerActions;
 }) {
-  if (isConnector(server) && server.requiresAuth)
+  if (onCancelSignIn)
     return (
       <Button
         size="sm"
+        variant="ghost"
+        aria-label={`Cancel signing in to ${serverLabel(server)}`}
+        onClick={onCancelSignIn}
+      >
+        Cancel
+      </Button>
+    );
+  if (server.requiresAuth && (isConnector(server) || isAdded(server)))
+    return (
+      <Button
+        size="sm"
+        aria-label={`Sign in to ${serverLabel(server)}`}
         onClick={() => {
-          actions.onAuthenticate(server.name);
+          actions.onSignIn(server.name);
         }}
       >
         Sign in
@@ -182,6 +207,13 @@ function ServerIcon({ server }: { server: McpServerInfo }) {
   return <Icon className="size-icon-md" aria-hidden="true" />;
 }
 
+/** Added through DROIDEX, or with Droid's own command: the same file either way. */
+const isAdded = (server: McpServerInfo) => server.owner === 'shared';
+
+/** Its entry in the settings file cannot be used, or read at all. */
+const isBroken = ({ status, loads = [] }: McpServerInfo) =>
+  status === 'failed' && loads.every(({ fixed }) => fixed !== undefined);
+
 function about(server: McpServerInfo): string | undefined {
   if (isOwn(server)) return OWN_SERVERS[server.name]?.about;
   if (isConnector(server)) return server.status === 'connected' ? 'Connected' : undefined;
@@ -189,7 +221,15 @@ function about(server: McpServerInfo): string | undefined {
 }
 
 /** The line under the name: what it is or where it is from, then how it stands. */
-function Summary({ server, fixed }: { server: McpServerInfo; fixed?: string }) {
+function Summary({
+  server,
+  fixed,
+  isSigningIn,
+}: {
+  server: McpServerInfo;
+  fixed?: string;
+  isSigningIn: boolean;
+}) {
   const loads = server.loads ?? [];
   const off = loads.filter((load) => !load.enabled);
   const parts = [
@@ -205,7 +245,8 @@ function Summary({ server, fixed }: { server: McpServerInfo; fixed?: string }) {
       ? `Off in ${off.map(({ harness }) => PROVIDER_LABELS[harness]).join(', ')}`
       : '',
   ].filter(Boolean);
-  const problem = fixed ? undefined : statusProblem(server);
+  const waiting = isSigningIn ? 'Finish signing in in your browser' : statusProblem(server);
+  const problem = fixed ? undefined : waiting;
   return (
     <span className="mt-0.5 block text-pretty text-caption tabular-nums text-muted">
       {parts.join(' · ')}
@@ -244,13 +285,14 @@ function Details({
   servers: readonly McpServerInfo[];
   actions: McpServerActions;
 }) {
+  const [isRemoving, setIsRemoving] = useState(false);
   const places = everywhere(servers, server);
-  // Added through DROIDEX, or with Droid's own command: the same file either way.
-  const isAdded = server.owner === 'shared';
-  const canSignIn = isAdded && (server.serverType === 'http' || server.serverType === 'sse');
+  const added = isAdded(server);
+  const canSignInDroid =
+    added && !server.connector && (server.serverType === 'http' || server.serverType === 'sse');
   const canRemove =
     isConnector(server) ||
-    (isAdded && server.source === 'user' && !server.isManaged && server.status !== 'failed');
+    (added && server.source === 'user' && !server.isManaged && !isBroken(server));
   const label = serverLabel(server);
   return (
     <div className="space-y-4 pb-4 pl-11 pr-4 pt-1">
@@ -290,16 +332,17 @@ function Details({
         </div>
       )}
       <ToolNames server={server} />
-      {(canRemove || canSignIn) && (
+      {(canRemove || canSignInDroid) && (
         <div className="flex flex-wrap gap-2">
-          {canSignIn && (
+          {canSignInDroid && (
             <Button
               size="sm"
+              variant="ghost"
               onClick={() => {
-                actions.onAuthenticate(server.name);
+                actions.onSignInDroid?.(server.name);
               }}
             >
-              Sign in
+              Sign in for Droid only
             </Button>
           )}
           {canRemove && (
@@ -307,13 +350,25 @@ function Details({
               size="sm"
               variant="ghost"
               onClick={() => {
-                actions.onRemove(server.name);
+                setIsRemoving(true);
               }}
             >
-              {isConnector(server) ? 'Disconnect' : 'Remove'}
+              {removeVerb(server)}
             </Button>
           )}
         </div>
+      )}
+      {isRemoving && (
+        <RemoveServerDialog
+          server={server}
+          onCancel={() => {
+            setIsRemoving(false);
+          }}
+          onConfirm={() => {
+            setIsRemoving(false);
+            actions.onRemove(server.name);
+          }}
+        />
       )}
     </div>
   );

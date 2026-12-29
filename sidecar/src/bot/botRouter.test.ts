@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import {
-  PROVIDER_KINDS,
+  BOT_HARNESSES,
   type BotLogin,
   type DroidProfile,
   type ModelInfo,
@@ -214,18 +214,18 @@ async function tempHistory(t: TestContext): Promise<string> {
 }
 
 test('every signed-in harness may take any work, code included', () => {
-  const limits = PROVIDER_KINDS.map((harness) => limitRow({ harness, observedAt: FRESH_AT }));
   const ready = { readiness: 'ready' as const, defaultModelId: CODEX_SOL.id, models: [CODEX_SOL] };
-  for (const kind of ['implement', 'review'] as const) {
-    const result = route({
-      commitmentId: 'c_1',
-      kind,
-      delegation: delegation({ unmetered: true }),
-      availability: availability({ opencode: ready, devin: ready }),
-      limits,
-    });
-    assert.deepEqual(candidateProviders(result).sort(), [...PROVIDER_KINDS].sort(), kind);
-  }
+  for (const kind of ['implement', 'review'] as const)
+    for (const harness of BOT_HARNESSES) {
+      const result = route({
+        commitmentId: 'c_1',
+        kind,
+        delegation: delegation({ unmetered: true }),
+        availability: { [harness]: ready },
+        limits: [limitRow({ harness, observedAt: FRESH_AT })],
+      });
+      assert.deepEqual(candidateProviders(result), [harness], kind);
+    }
 });
 
 test('effortForDepth maps standard, deep (below max), and light across advertised efforts', () => {

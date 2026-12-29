@@ -4,7 +4,7 @@
 import { realpathSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import type { NormalizedEvent } from '../../normalize.js';
-import type { SdkMcpServer } from '@factory/droid-sdk/node';
+import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import {
   isRecord,
@@ -31,6 +31,7 @@ import type {
 import {
   effectiveConfig,
   executionRuleFiles,
+  givenServers,
   outsideServersOff,
   skillsOff,
   type AppServerClient,
@@ -70,8 +71,7 @@ import { CodexChildThreads } from './codexChildThreads.js';
 import { threadItem } from './codexItems.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { CodexVoice } from './codexVoice.js';
-import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
-import { buildCodexImageInputs } from '../turnAttachments.js';
+import { buildCodexImageInputs, type TurnAttachment } from '../turnAttachments.js';
 import {
   harnessCommand,
   reviewStartParams,
@@ -98,6 +98,8 @@ export interface CodexSessionInput {
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
   inAppMcpServers?: SdkMcpServer[];
+  /** The servers of Droid's settings this chat is given. */
+  mcpServers?: McpServerConfig[];
   onUsage?: UsageMetersListener;
 }
 
@@ -198,6 +200,7 @@ export class CodexSession implements ProviderSession {
   private readonly tools: CodexToolBridge;
   private readonly role?: LaunchRole;
   private readonly botTools?: BotToolSet;
+  private readonly mcpServers: readonly McpServerConfig[];
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private readonly heldBackgroundEvents: NormalizedEvent[] = [];
   private readonly delegatedListeners = new Set<
@@ -229,6 +232,7 @@ export class CodexSession implements ProviderSession {
     this.cwd = input.cwd;
     this.role = botToolRole(input.botTools) ?? input.projectRole;
     this.botTools = input.botTools;
+    this.mcpServers = input.mcpServers ?? [];
     const trimmedTitle = input.title?.trim();
     this.initialTitle = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : undefined;
     this.disableNativeMemory = input.disableNativeMemory === true;
@@ -372,6 +376,7 @@ export class CodexSession implements ProviderSession {
     // Given again on resume too: Codex applies config overrides per load.
     const threadConfig = {
       ...outsideServersOff(config, contained, this.cwd).config,
+      ...givenServers(config, this.mcpServers),
       ...skillsOff(this.cwd),
       ...(botRole ? BOT_THREAD_CONFIG : {}),
     };
@@ -462,7 +467,7 @@ export class CodexSession implements ProviderSession {
     mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.startingTurn || this.turn)
       throw new Error('This Codex session is already running a turn.');
@@ -541,7 +546,7 @@ export class CodexSession implements ProviderSession {
     prompt: string,
     mentions: ProviderMention[] | undefined,
     autonomy: Autonomy,
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): Promise<string | undefined> {
     const command = attachments?.length ? undefined : harnessCommand(prompt);
     if (command?.kind === 'compact') {
@@ -732,6 +737,7 @@ export class CodexSession implements ProviderSession {
     text: string,
     mentions: ProviderMention[] | undefined,
     steerId: string,
+    attachments?: readonly TurnAttachment[],
   ): Promise<SteerOutcome> {
     // Harness commands steer nowhere: Codex would echo their text without
     // running them. Refusing queues them behind the turn, where stream()
@@ -768,7 +774,7 @@ export class CodexSession implements ProviderSession {
           threadId,
           expectedTurnId: turnId,
           clientUserMessageId,
-          input: turnInput(text, mentions),
+          input: turnInput(text, mentions, attachments),
         });
         await delivered;
       } catch {

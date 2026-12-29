@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useStoreDispatch } from '../../hooks/useStore';
-import { onNativeBrowserDesignEvent } from '../../lib/nativeBrowser';
-import type { BrowserBox, DesignReference } from '@droidex/protocol';
+import type { BrowserBox, DesignReference, SimulatorSource } from '@droidex/protocol';
+import { Button } from '../ui/Button';
 import { CompactComposer } from '../composer/CompactComposer';
 import type { Size } from './browserGeometry';
 import { useElementSize } from './useElementSize';
@@ -11,10 +11,15 @@ import { useElementSize } from './useElementSize';
 // right there. It sends through the composer, as the composer's own prompt
 // with every mark; closed unsent, what it holds goes on in the composer's draft.
 
+/** What a surface with marks, a page or a simulator, reports to the box. */
+export type MarkEvent =
+  | { type: 'select'; id: string; box: BrowserBox; sketch: boolean }
+  | { type: 'boxes'; boxes: { id: string; box: BrowserBox | null }[] };
+
 interface QuickPrompt {
-  /** The chat that owns the browser and its marks, which the text goes to. */
+  /** The chat that owns the surface and its marks, which the text goes to. */
   appSessionId: string;
-  browserSessionId: string;
+  surfaceId: string;
   anchorId: string;
   /** The mark's box in the page, as the page last reported it; null while it is not shown. */
   box: BrowserBox | null;
@@ -36,13 +41,16 @@ interface DesignQuickPromptState {
 
 export function useDesignQuickPrompt({
   appSessionId,
-  browserSessionId,
+  surfaceId,
+  subscribe,
   designMode,
   drawing,
   marks,
 }: {
   appSessionId?: string;
-  browserSessionId?: string;
+  surfaceId?: string;
+  /** Reports the surface's picks and where its marks now are. Has to be stable. */
+  subscribe: (listener: (event: MarkEvent) => void) => () => void;
   designMode: boolean;
   drawing: boolean;
   marks: readonly DesignReference[];
@@ -59,16 +67,16 @@ export function useDesignQuickPrompt({
   // Another pick moves the box to its mark, keeping what was typed.
   const show = useCallback(
     ({ anchorId, box }: Target) => {
-      if (!appSessionId || !browserSessionId) return;
+      if (!appSessionId || !surfaceId) return;
       setPrompt((current) => ({
         appSessionId,
-        browserSessionId,
+        surfaceId,
         anchorId,
         box,
         text: current?.text ?? '',
       }));
     },
-    [appSessionId, browserSessionId],
+    [appSessionId, surfaceId],
   );
 
   const close = useCallback(() => {
@@ -104,15 +112,14 @@ export function useDesignQuickPrompt({
   }, []);
 
   useEffect(() => {
-    if (!browserSessionId || !designMode) return;
-    return onNativeBrowserDesignEvent((event) => {
-      if (event.browserSessionId !== browserSessionId) return;
+    if (!surfaceId || !designMode) return;
+    return subscribe((event) => {
       if (event.type === 'select') {
-        const { id, box, strokes } = event.selection.anchor;
+        const { id, box } = event;
         // A sketch still being drawn gets the box once drawing stops.
-        if (strokes && drawingRef.current) sketch.current = { anchorId: id, box };
+        if (event.sketch && drawingRef.current) sketch.current = { anchorId: id, box };
         else show({ anchorId: id, box });
-      } else if (event.type === 'boxes') {
+      } else {
         // A sketch scrolled while it is drawn opens its box where it now is, and
         // one the page no longer draws opens none.
         const drawn = sketch.current;
@@ -128,7 +135,7 @@ export function useDesignQuickPrompt({
         );
       }
     });
-  }, [browserSessionId, designMode, show]);
+  }, [surfaceId, subscribe, designMode, show]);
 
   useEffect(() => {
     const drawn = sketch.current;
@@ -142,10 +149,7 @@ export function useDesignQuickPrompt({
   // from the composer, or taken away.
   const stale =
     prompt !== null &&
-    (!designMode ||
-      drawing ||
-      number === undefined ||
-      prompt.browserSessionId !== browserSessionId);
+    (!designMode || drawing || number === undefined || prompt.surfaceId !== surfaceId);
   useEffect(() => {
     if (stale) close();
   }, [close, stale]);
@@ -163,12 +167,17 @@ export function DesignQuickPrompt({
   quick,
   page,
   floor,
+  source,
+  onOpenSource,
 }: {
   quick: DesignQuickPromptState;
   /** The page's place in the pane, and the scale it is drawn at. */
   page: Size & { left: number; top: number; scale?: number };
   /** How far down the pane the box may reach. */
   floor: number;
+  /** Where the marked view is in the user's code. */
+  source?: SimulatorSource;
+  onOpenSource?: (file: string, line: number) => void;
 }) {
   return (
     <AnimatePresence>
@@ -179,6 +188,8 @@ export function DesignQuickPrompt({
           prompt={quick.prompt}
           page={page}
           floor={floor}
+          source={source}
+          onOpenSource={onOpenSource}
         />
       )}
     </AnimatePresence>
@@ -190,11 +201,15 @@ function QuickPromptBox({
   prompt,
   page,
   floor,
+  source,
+  onOpenSource,
 }: {
   quick: DesignQuickPromptState;
   prompt: QuickPrompt;
   page: Size & { left: number; top: number; scale?: number };
   floor: number;
+  source?: SimulatorSource;
+  onOpenSource?: (file: string, line: number) => void;
 }) {
   const still = useReducedMotion();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -212,7 +227,7 @@ function QuickPromptBox({
   useEffect(() => {
     const onPress = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (target instanceof HTMLElement && target.tagName === 'WEBVIEW') return;
+      if (target instanceof HTMLElement && target.closest('webview, [data-marking]')) return;
       if (!boxRef.current?.contains(target)) close();
     };
     document.addEventListener('pointerdown', onPress, true);
@@ -274,6 +289,21 @@ function QuickPromptBox({
         // Over the page it floats, so it takes a deeper shadow.
         className="bg-elevated shadow-lg"
       />
+      {source && (
+        <Button
+          variant="secondary"
+          size="sm"
+          shrinkable
+          className="mt-1 max-w-full"
+          title={`Open ${source.file} at line ${String(source.line)}`}
+          onClick={() => onOpenSource?.(source.file, source.line)}
+        >
+          <span className="truncate">
+            {source.confidence === 'likely' && 'Likely '}
+            {source.file.split('/').at(-1)}:{source.line}
+          </span>
+        </Button>
+      )}
     </motion.div>
   );
 }

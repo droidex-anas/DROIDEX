@@ -217,6 +217,7 @@ export class BotWatches {
       },
       unresolvedThreads: new Set(snapshot.threads.map(({ threadId }) => threadId)).size,
       mergeable: snapshot.mergeable,
+      mergeState: snapshot.mergeStateStatus,
       reviewDecision: snapshot.reviewDecision,
       ...(owner && { chat: owner.chat, watchId: owner.watchId }),
     };

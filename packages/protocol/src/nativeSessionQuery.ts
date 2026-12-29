@@ -1,4 +1,8 @@
-import type { NativeImportProvider } from './environment.js';
+import {
+  harnessDefinition,
+  NATIVE_IMPORT_PROVIDERS,
+  type NativeImportProvider,
+} from './harnessLists.js';
 
 export interface ParsedNativeSessionLookup {
   nativeSessionId: string;
@@ -244,20 +248,21 @@ const PROVIDER_RESUME_EXTRACTORS: Record<
     extractFlagValue(tokens, argStart, ['-r'], ['--resume']) ??
     extractPositionalAfterSubcommand(tokens, argStart, 'resume', DROID_VALUE_FLAGS),
   opencode: (tokens, argStart) => extractFlagValue(tokens, argStart, ['-s'], ['--session']),
+  copilot: (tokens, argStart) =>
+    extractFlagValue(tokens, argStart, ['-r'], ['--resume', '--session-id']),
+  grok: (tokens, argStart) => extractFlagValue(tokens, argStart, ['-r'], ['--resume']),
+  antigravity: (tokens, argStart) => extractFlagValue(tokens, argStart, ['-r'], ['--conversation']),
 };
-
-function isNativeImportProvider(exe: string): exe is NativeImportProvider {
-  return exe === 'claude' || exe === 'codex' || exe === 'droid' || exe === 'opencode';
-}
 
 function extractProviderResumeId(
   exe: string,
   tokens: readonly string[],
   argStart: number,
 ): { provider: NativeImportProvider; nativeSessionId: string } | null {
-  if (!isNativeImportProvider(exe)) return null;
-  const nativeSessionId = PROVIDER_RESUME_EXTRACTORS[exe](tokens, argStart);
-  return nativeSessionId ? { provider: exe, nativeSessionId } : null;
+  const provider = NATIVE_IMPORT_PROVIDERS.find((id) => harnessDefinition(id).cli.command === exe);
+  if (!provider) return null;
+  const nativeSessionId = PROVIDER_RESUME_EXTRACTORS[provider](tokens, argStart);
+  return nativeSessionId ? { provider, nativeSessionId } : null;
 }
 
 function parseResumeCommandLine(rawLine: string): ParsedNativeSessionLookup | null {
@@ -294,7 +299,7 @@ function parseBareSessionId(raw: string): ParsedNativeSessionLookup | null {
 
 // Pure text parser for a bare session ID or pasted harness resume command
 // (`claude --resume <id>`, `codex resume <id>`, `droid --resume <id>`,
-// `opencode --session <id>` / `opencode -s <id>`). Never executes anything.
+// `opencode --session <id>`, `agy --conversation <id>`). Never executes anything.
 export function parseNativeSessionLookup(input: string): ParsedNativeSessionLookup | null {
   const trimmed = input.trim();
   if (!trimmed) return null;

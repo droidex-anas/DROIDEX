@@ -70,6 +70,7 @@ function createMainWindowController({
   reloadFocusedBrowser,
   closeRendererOwnedTerminals,
   forgetBrowserWatchers,
+  forgetShownSimulators,
   cleanupClosedWindow,
   attachPowerTier,
   getInitialWindowAppearance = defaultWindowAppearance,
@@ -195,6 +196,7 @@ function createMainWindowController({
       githubVcs.cancelSetup();
       closeRendererOwnedTerminals();
       forgetBrowserWatchers();
+      forgetShownSimulators();
     };
 
     contents.on('did-finish-load', () => {

@@ -1,4 +1,4 @@
-import type { AnsweringProvider } from './providers.js';
+import type { AnsweringProvider } from './harnessLists.js';
 import type { ReasoningEffort } from './sessions.js';
 
 /** How often a model looks for tasks by itself in a repository the user works in. */

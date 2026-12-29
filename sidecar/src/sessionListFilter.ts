@@ -44,7 +44,21 @@ export function filterSessionListSummaries(
     if (requested.has(canonicalCwd)) listed.push(summary);
   }
 
-  return { sessions: listed.sort(byNewestFirst) };
+  return { sessions: withStartedChats(listed, summaries).sort(byNewestFirst) };
+}
+
+// The sidebar seats a chat under the one that started it, so it is listed with
+// that one even when its own folder is not requested.
+function withStartedChats(listed: SessionSummary[], summaries: SessionSummary[]): SessionSummary[] {
+  const started = summaries.filter((summary) => summary.startedBy?.by === 'chat');
+  const ids = new Set(listed.map((summary) => summary.appSessionId));
+  // A set also visits what is added on the way, so a chain is followed whole.
+  for (const id of ids) {
+    for (const { appSessionId, startedBy } of started) {
+      if (startedBy?.by === 'chat' && startedBy.appSessionId === id) ids.add(appSessionId);
+    }
+  }
+  return summaries.filter((summary) => ids.has(summary.appSessionId));
 }
 
 function byNewestFirst(left: SessionSummary, right: SessionSummary): number {

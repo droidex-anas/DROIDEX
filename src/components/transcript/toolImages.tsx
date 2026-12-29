@@ -11,10 +11,11 @@ import { useProseWorkspaceRoot } from './ProseFileLink';
 
 /**
  * Whether a call's pictures wait inside its row until the reader opens it. The
- * chat's card already shows the app an agent works in.
+ * chat's card already shows the app an agent works in, on the Mac or in the simulator.
  */
 export function keepsPicturesInRow(call: TranscriptEvent): boolean {
-  return agentScreenOf(call) === 'computer';
+  const screen = agentScreenOf(call);
+  return screen === 'computer' || screen === 'simulator';
 }
 
 /**

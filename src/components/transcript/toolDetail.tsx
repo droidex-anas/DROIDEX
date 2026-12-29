@@ -8,6 +8,7 @@ import {
   type LoadedTool,
 } from '../../lib/tools';
 import { isComputerUseTool } from '../../lib/computerUseTool';
+import { isSimulatorTool } from '../../lib/simulatorTool';
 import { fileImageReference } from '../../lib/localImage';
 import { pathFileName } from '../../lib/pathDisplay';
 import { Markdown } from '../Markdown';
@@ -301,6 +302,22 @@ function AnswerView({ answer }: { answer: Answer }) {
   return (
     <DetailValue className="font-mono text-code text-muted">{linkify(answer.text)}</DetailValue>
   );
+}
+
+/** What a call was asked that its row does not already say. */
+function unsaidArgs(toolName: string | undefined, args: Fields): Fields {
+  if (isComputerUseTool(toolName)) return { ...args, action: undefined, app: undefined };
+  // A ref and how the call was made mean nothing to the reader.
+  if (isSimulatorTool(toolName))
+    return {
+      ...args,
+      action: undefined,
+      ref: undefined,
+      to_ref: undefined,
+      then_read: undefined,
+      wait: undefined,
+    };
+  return args;
 }
 
 function callPreview(args: Fields, answer: Answer): ReactNode {
@@ -1234,11 +1251,7 @@ export default function ToolDetail({
   } else if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event, project) ?? <AnswerView answer={answer} />;
   } else if (!droidex) {
-    // A computer use row already says what was done, and in which app.
-    const asked = isComputerUseTool(event.toolName)
-      ? { ...args, action: undefined, app: undefined }
-      : args;
-    body = callPreview(asked, error ? { kind: 'none' } : answer);
+    body = callPreview(unsaidArgs(event.toolName, args), error ? { kind: 'none' } : answer);
   }
   return (
     <div ref={ref} className="space-y-2">

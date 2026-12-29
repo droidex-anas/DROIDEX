@@ -78,7 +78,7 @@ function requiredString(value: unknown, field: string): string {
 }
 
 // The commands that carry a prompt, and so may carry the rows staged with it.
-const MENTION_COMMANDS = new Set(['session.send', 'session.create', 'browser.design.sendPrompt']);
+const MENTION_COMMANDS = new Set(['session.send', 'session.create', 'design.sendPrompt']);
 
 /**
  * Whether a harness would read the prompt as a command. A prompt that opens with

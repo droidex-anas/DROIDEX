@@ -1,6 +1,8 @@
 import type { MARK_PATHS } from '../../components/ModelIcon';
 import {
+  HARNESSES,
   catalogModel,
+  mapHarnesses,
   type DroidProfile,
   type ModelInfo,
   type ProviderKind,
@@ -8,13 +10,7 @@ import {
   type ProviderStatus,
 } from '@droidex/protocol';
 
-export const PROVIDER_LABELS: Record<ProviderKind, string> = {
-  droid: 'Droid',
-  claude: 'Claude Code',
-  codex: 'Codex',
-  devin: 'Devin',
-  opencode: 'OpenCode',
-};
+export const PROVIDER_LABELS = mapHarnesses<string>((provider) => HARNESSES[provider].name);
 
 // Each Alt profile is signed in through its own wrapper command.
 export const DROID_PROFILE_LOGINS: Record<DroidProfile, { label: string; command: string }> = {
@@ -22,40 +18,25 @@ export const DROID_PROFILE_LOGINS: Record<DroidProfile, { label: string; command
   alt2: { label: 'Alt 2', command: 'droid-alt2' },
 };
 
-// Where each harness's account usage is managed: the page its own limit
-// message sends people to.
-export const PROVIDER_USAGE_URLS: Record<ProviderKind, string> = {
-  droid: 'https://app.factory.ai/settings/usage',
-  claude: 'https://claude.ai/settings/usage',
-  codex: 'https://chatgpt.com/codex/settings/usage',
-  devin: 'https://app.devin.ai',
-  opencode: 'https://opencode.ai/console',
-};
-
-// What each harness's own CLI runs to sign in, typed in a terminal.
-export const PROVIDER_SIGN_IN_COMMANDS: Record<ProviderKind, string> = {
-  droid: 'droid',
-  claude: 'claude',
-  codex: 'codex login',
-  devin: 'devin auth login',
-  opencode: 'opencode auth login',
-};
-
-// Harness marks share one size across the provider pickers.
-export const PROVIDER_MARKS: Record<ProviderKind, keyof typeof MARK_PATHS> = {
-  droid: 'factory',
-  claude: 'claude',
-  codex: 'openai',
-  devin: 'devin',
-  opencode: 'opencode',
-};
+// Every definition's mark has to be one ModelIcon draws.
+export const PROVIDER_MARKS = mapHarnesses<keyof typeof MARK_PATHS>(
+  (provider) => HARNESSES[provider].mark,
+);
 
 // A provider whose sessions can plan before they act, so the composer offers
 // the Spec toggle for a chat on it.
-const PLANNING_PROVIDERS = new Set<ProviderKind>(['droid', 'claude', 'devin', 'opencode']);
-
 export function supportsSpecMode(provider: ProviderKind): boolean {
-  return PLANNING_PROVIDERS.has(provider);
+  return HARNESSES[provider].autonomy.specMode;
+}
+
+// A successful probe can establish readiness without identifying an account.
+export function readyProviderSignIn(
+  status: ProviderStatus,
+): { state: 'ready'; account?: string } | { state: 'signin' } {
+  const { readyAccount, reportsAccount } = HARNESSES[status.provider].signIn;
+  const account = status.accountLabel ?? readyAccount;
+  if (account) return { state: 'ready', account };
+  return reportsAccount ? { state: 'signin' } : { state: 'ready' };
 }
 
 const READINESS_REASONS: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
@@ -143,7 +124,8 @@ export function providerDefaultModel(
   return catalog.find((model) => model.isDefault && !model.isCustom);
 }
 
-// A model that is not in this provider's catalog is not a selection here — a
+// A model that is not in this provider's catalog, or that the account cannot run,
+// is not a selection here — a
 // stale pick, or one belonging to another provider — so it reads as "no
 // selection" and the provider's own default is used instead. The stored
 // preference is left alone; only what is sent is narrowed. An empty catalog is
@@ -163,31 +145,21 @@ export function providerModelSelection(
   // means the id is not theirs.
   if (catalog.length === 0)
     return !status || (provider === 'droid' && status.readiness === 'ready') ? modelId : undefined;
-  return catalogModel(catalog, modelId)?.id;
+  const model = catalogModel(catalog, modelId);
+  return model?.unavailableReason ? undefined : model?.id;
 }
 
-// How each harness's own CLI picks a conversation back up, and the id it takes.
-// Droid, Claude Code, Devin and OpenCode resume by the session id DROIDEX pinned;
-// Codex mints its own thread id, which is the only one its CLI knows.
+/** The id the harness's own CLI picks a conversation back up by. */
 export function sessionResumeId(session: {
   provider: ProviderKind;
   providerSessionId?: string;
   resumeId?: string;
 }): string | undefined {
-  return session.provider === 'codex' ? session.resumeId : session.providerSessionId;
+  return HARNESSES[session.provider].cli.resumesByOwnId
+    ? session.resumeId
+    : session.providerSessionId;
 }
 
 export function sessionResumeCommand(provider: ProviderKind, quotedId: string): string {
-  switch (provider) {
-    case 'droid':
-      return `droid -r ${quotedId}`;
-    case 'claude':
-      return `claude --resume ${quotedId}`;
-    case 'codex':
-      return `codex resume ${quotedId}`;
-    case 'devin':
-      return `devin --resume ${quotedId}`;
-    case 'opencode':
-      return `opencode --session ${quotedId}`;
-  }
+  return `${HARNESSES[provider].cli.resume}${quotedId}`;
 }

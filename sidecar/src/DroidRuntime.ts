@@ -32,6 +32,7 @@ import {
   SessionPlatform,
   ToolConfirmationOutcome,
   type AskUserResult,
+  type Base64ImageSource,
   type ClientAskUserHandler,
   type ClientPermissionHandler,
   type DaemonAuthenticationCredential,
@@ -152,7 +153,12 @@ export interface FactoryRuntime {
     session: FactorySession,
     listener: (error: Error, cleanExit: boolean) => void,
   ): void;
-  steer(session: FactorySession, text: string, steerId: string): Promise<SteerOutcome>;
+  steer(
+    session: FactorySession,
+    text: string,
+    steerId: string,
+    images?: Base64ImageSource[],
+  ): Promise<SteerOutcome>;
   withdrawSteer(session: FactorySession, steerId: string): Promise<boolean>;
   streamTurn(
     session: FactorySession,
@@ -676,7 +682,12 @@ export class DroidRuntime implements FactoryRuntime {
     this.explicitApiKey = initialApiKey ?? '';
   }
 
-  steer(session: FactorySession, text: string, steerId: string): Promise<SteerOutcome> {
+  steer(
+    session: FactorySession,
+    text: string,
+    steerId: string,
+    images: Base64ImageSource[] = [],
+  ): Promise<SteerOutcome> {
     const owned = this.sessionHosts.get(session);
     const turn = this.turns.get(session);
     if (!owned || !turn || owned.host.closed) return Promise.resolve(false);
@@ -688,6 +699,7 @@ export class DroidRuntime implements FactoryRuntime {
             {
               text: escapeVisualize(promptText),
               messageId,
+              ...(images.length > 0 ? { images } : {}),
               queuePlacement: QueuePlacement.EndOfTurn,
               withdrawable: true,
             },
@@ -1397,7 +1409,7 @@ export function createInitializeSessionParams(
 // session's own Factory home has none of the user's servers.
 function droidOff(options: RuntimeHandlers): { runtimeSettingsPath?: string } {
   if (!options.permissionHandler || options.fencedFolder) return {};
-  const runtimeSettingsPath = droidOffSettings(options.cwd);
+  const runtimeSettingsPath = droidOffSettings(options.cwd, options.mcpServers ?? []);
   return runtimeSettingsPath ? { runtimeSettingsPath } : {};
 }
 

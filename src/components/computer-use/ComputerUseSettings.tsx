@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { MacPermission } from '../../lib/desktopContract';
 import { relaunchApp } from '../../lib/onboarding';
 import { AppLevels } from './AppLevels';
+import { SimulatorFolders } from './SimulatorFolders';
 import { SettingFold, SettingRow } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -37,6 +38,7 @@ export function ComputerUseSettings() {
       />
       <MacPermissions />
       <AppLevels />
+      <SimulatorFolders />
     </div>
   );
 }

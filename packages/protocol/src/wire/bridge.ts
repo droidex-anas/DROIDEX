@@ -2,7 +2,6 @@ import { z } from 'zod/v3';
 import { AGENT_CURSORS, COMPUTER_USE_LEVELS } from '../computerUse.js';
 import { isRecord } from '../record.js';
 import type { ServerEvent, ServerWireMessage } from '../events.js';
-import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
 import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
 import { botSessionMetadataValid, isBotToolSet, type BotToolSet } from '../bot.js';
@@ -20,7 +19,11 @@ import {
   reasoningEffortSchema,
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
-import { ANSWERING_PROVIDERS } from '../providers.js';
+import {
+  ANSWERING_PROVIDERS,
+  HARNESS_CLI_PROVIDERS,
+  NATIVE_IMPORT_PROVIDERS,
+} from '../harnessLists.js';
 import { BOT_TASK_KINDS, GUESS_OUTCOMES, TASK_SEARCHES } from '../suggestions.js';
 import {
   projectFileResultSchema,
@@ -194,6 +197,7 @@ const permissionRequestSchema = z
     canAlwaysAllow: z.boolean(),
     app: computerUseAppSchema.optional(),
     access: computerAccessSchema.optional(),
+    simulatorFolder: z.string().optional(),
     diff: z.string().optional(),
     raw: z.unknown(),
   })
@@ -466,7 +470,7 @@ const environmentReportSchema = z.object({
   availableChannels: z.array(z.string()),
 });
 
-export const harnessCliProviderSchema = z.enum(['claude', 'codex', 'devin', 'opencode']);
+export const harnessCliProviderSchema = z.enum(HARNESS_CLI_PROVIDERS);
 export const harnessInstallSourceSchema = z.enum(['homebrew', 'npm', 'native', 'chatgpt']);
 
 export const harnessCliStateSchema = z.discriminatedUnion('installed', [
@@ -803,6 +807,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         checkedProviders: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)),
       })
       .optional(),
+    stillReading: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)).optional(),
+    unread: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)).optional(),
   }),
   'sessions.nativeImported': z.discriminatedUnion('ok', [
     z.object({
@@ -834,6 +840,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     apps: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'computerUse.picture': computerUsePictureSchema,
+  'simulator.folders': z.object({ folders: z.array(z.string()) }),
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'suggestions.settings': z.object({
     settings: z.object({

@@ -1,6 +1,7 @@
 // The `codex app-server` stdio transport: one JSON object per line, in
 // JSON-RPC's envelope shapes but without its `jsonrpc` field. Owns the framing,
 // request correlation and the lifetime of the one process it speaks to.
+import type { McpServerConfig } from '@factory/droid-sdk';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -13,7 +14,7 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
-import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import { HARNESSES, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { wrapCodexInvocation } from './codexExecutable.js';
 
 // A line this long is a runaway payload rather than a message: fail the client
@@ -66,7 +67,7 @@ export class AppServerClient {
       // Codex offers its plan tool only when asked; its updates feed the plan card.
       '-c',
       'tools.update_plan.enabled=true',
-      'app-server',
+      ...HARNESSES.codex.cli.launchArgs,
     ]);
     const env = { ...invocation.env, ...extraEnv };
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
@@ -398,6 +399,31 @@ export function outsideServersOff(
   if (switchedOff.some(({ name }) => name === CODEX_APPS_SERVER))
     overrides['features.apps'] = false;
   return Object.keys(overrides).length ? { config: overrides } : {};
+}
+
+/**
+ * Config that adds the servers a chat is given. Codex merges it into its own, so a server
+ * it already has under that name is left alone: two transports in one entry fail the thread.
+ */
+export function givenServers(
+  config: CodexConfig | undefined,
+  servers: readonly McpServerConfig[],
+): Record<string, unknown> {
+  const isFree = ({ name }: McpServerConfig) =>
+    /^[\w-]+$/.test(name) && !Object.hasOwn(config?.mcp_servers ?? {}, name);
+  return Object.fromEntries(
+    servers.filter(isFree).map((server) => [
+      `mcp_servers.${server.name}`,
+      'url' in server
+        ? {
+            url: server.url,
+            http_headers: Object.fromEntries(
+              server.headers.map(({ name, value }) => [name, value]),
+            ),
+          }
+        : { command: server.command, args: server.args, env: server.env },
+    ]),
+  );
 }
 
 /** Config that leaves out the skills switched off for Codex. The user's own disabled ones stay so. */

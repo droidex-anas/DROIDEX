@@ -1,9 +1,11 @@
+import { HARNESSES, type ProviderKind } from '@droidex/protocol';
 import { unlinkSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { providerSessionsDir } from '../../droidexPaths.js';
 
-export type AcpProviderKind = 'devin' | 'opencode';
+/** The harnesses on the shared ACP client. */
+export type AcpProviderKind = Exclude<ProviderKind, 'droid' | 'claude' | 'codex'>;
 
 function seedPath(provider: AcpProviderKind, sessionId: string): string {
   return join(
@@ -34,7 +36,7 @@ export async function readAcpForkSeed(
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
     throw error;
   }
-  const label = provider === 'devin' ? 'Devin' : 'OpenCode';
+  const label = HARNESSES[provider].name;
   if (!seed.trim()) throw new Error(`The pending ${label} fork context is empty.`);
   return seed;
 }

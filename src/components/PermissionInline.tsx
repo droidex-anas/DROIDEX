@@ -1,11 +1,12 @@
 import { AnimatePresence } from 'framer-motion';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { respondPermission } from '../lib/commands';
-import type {
-  PermissionKind,
-  PermissionOutcome,
-  PermissionRequest,
-  ProviderKind,
+import {
+  harnessDefinition,
+  type PermissionKind,
+  type PermissionOutcome,
+  type PermissionRequest,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { levelLabel, MEANING } from '../lib/computerUseLevels';
@@ -78,12 +79,15 @@ function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
   return level === 'click' || level === 'full' ? ', which can change or delete things' : '';
 }
 
-/** What Always allow covers. Codex holds it to the request, for the chat; the
-    other harnesses keep rules of their own, so nothing narrower is promised. */
+/** What Always allow covers. Codex holds it to the request, for the chat, and on the
+    shared ACP runtime DROIDEX does so itself; the other harnesses keep rules of
+    their own, so nothing narrower is promised. */
 function alwaysMeans({ app, connector, kind }: PermissionRequest, provider: ProviderKind): string {
   if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
   // DROIDEX keeps this one itself, whatever the harness.
   if (connector) return 'Stop asking about this tool in this chat.';
+  if (harnessDefinition(provider).runtime.kind === 'acp')
+    return 'Stop asking about this exact request in this chat.';
   if (provider !== 'codex')
     return `${PROVIDER_LABELS[provider]} decides what to remember, which can go beyond this request and chat.`;
   if (kind === 'exec') return 'Stop asking about this command in this chat.';
@@ -98,7 +102,7 @@ function allowAnswers(
   respond: (outcome: PermissionOutcome) => void,
   openSettings: () => void,
 ): ApprovalAnswer[] {
-  const { access, app, canAlwaysAllow, kind } = request;
+  const { access, app, canAlwaysAllow, kind, simulatorFolder } = request;
   const always = () => {
     respond('proceed_always');
   };
@@ -110,6 +114,10 @@ function allowAnswers(
         ? { label: 'Allow', means, lasting: true, onPick: always }
         : { label: 'Open Settings', means, onPick: openSettings },
     ];
+  }
+  if (simulatorFolder) {
+    const means = 'In every chat in this project. You can change this in Settings.';
+    return [{ label: 'Allow', means, lasting: true, onPick: always }];
   }
   const once = {
     label: 'Allow once',
@@ -191,7 +199,7 @@ function PermissionCard({
   waiting: number;
 }) {
   const dispatch = useStoreDispatch();
-  const { access, app, appSessionId, connector, kind, requestId } = request;
+  const { access, app, appSessionId, connector, kind, requestId, simulatorFolder } = request;
   const agent = PROVIDER_LABELS[provider];
   const detail = cleanDetail(request);
   const title = readableTitle(request.title);
@@ -218,6 +226,19 @@ function PermissionCard({
     return (
       <Approval asks={`${agent} wants to use ${app.name}`} why={access?.reason} waiting={waiting}>
         <AppSubject app={app} access={access} step={detail} />
+        <ApprovalAnswers answers={[...answers, deny]} />
+      </Approval>
+    );
+  if (simulatorFolder)
+    return (
+      <Approval
+        asks={`${agent} wants to build and use this app in the simulator`}
+        why={detail}
+        waiting={waiting}
+      >
+        <ToolPanel className="text-body text-muted">
+          <FilePath>{simulatorFolder}</FilePath>
+        </ToolPanel>
         <ApprovalAnswers answers={[...answers, deny]} />
       </Approval>
     );

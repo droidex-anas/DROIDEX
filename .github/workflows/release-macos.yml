@@ -15,7 +15,7 @@ permissions:
 env:
   CI: true
   NODE_VERSION: '22'
-  # Installs up to 1.8.2 read their update feed here, so it gets every release too.
+  # Installs up to 1.8.3 read their update feed here, so it gets every release too.
   MIRROR_REPOSITORY: droidex-anas/droidex-releases
   DROIDEX_ALLOW_AD_HOC_RELEASE: ${{ vars.DROIDEX_ALLOW_AD_HOC_RELEASE }}
   DROIDEX_SIGNING_CERT_SHA256: ${{ vars.DROIDEX_SIGNING_CERT_SHA256 }}
@@ -50,7 +50,8 @@ jobs:
     # Everything that needs a Mac shares this one. GitHub often has no second Mac
     # free, and it cancels a job that waits 15 minutes for one.
     runs-on: macos-15
-    timeout-minutes: 45
+    # The simulator tracer and its tests take up to ten of these to build.
+    timeout-minutes: 60
     environment: macos-release
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -75,6 +76,7 @@ jobs:
         run: |
           npm run test:all
           npm run security:audit-report
+          xcrun swift test --package-path native/simulator-trace --disable-experimental-prebuilts
 
       - name: Import stable self-signed release certificate
         shell: bash
@@ -240,7 +242,7 @@ jobs:
   # Second, because the feed it copies points at the files published above. Its own
   # job, so a failure turns the run red and can be run again by itself.
   mirror:
-    name: Mirror for installs up to 1.8.2
+    name: Mirror for installs up to 1.8.3
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -265,6 +267,6 @@ jobs:
       - name: Say who is missing the update
         if: failure()
         run: |
-          MESSAGE="Installs up to 1.8.2 cannot see $GITHUB_REF_NAME yet. Use Re-run failed jobs."
+          MESSAGE="Installs up to 1.8.3 cannot see $GITHUB_REF_NAME yet. Use Re-run failed jobs."
           echo "::error::$MESSAGE"
           echo "$MESSAGE" >> "$GITHUB_STEP_SUMMARY"

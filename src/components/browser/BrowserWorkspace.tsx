@@ -21,7 +21,7 @@ import {
   viewportFromFrame,
 } from './browserViewport';
 import { EmptyState } from '../ui/EmptyState';
-import { PageNotice } from './PageNotice';
+import { Notice } from '../ui/Notice';
 import { PasskeyNote } from './PasskeyNote';
 import { ImportSignInsButton } from '../../features/sign-ins/ImportSignInsButton';
 import { ProfileMenu } from '../../features/sign-ins/ProfileMenu';
@@ -32,10 +32,11 @@ import {
   goForwardNativeBrowser,
   hasNativeBrowser,
   type NativeBrowserLoadFailed,
+  onNativeBrowserDesignEvent,
 } from '../../lib/nativeBrowser';
 import { BrowserToolbar } from './BrowserToolbar';
 import { DesignModePill } from './DesignModePill';
-import { DesignQuickPrompt, useDesignQuickPrompt } from './DesignQuickPrompt';
+import { DesignQuickPrompt, useDesignQuickPrompt, type MarkEvent } from './DesignQuickPrompt';
 import { useDesignMarks } from './designMarks';
 import { browserKeyForSession } from '../../lib/browserSessionIdentity';
 import { setBrowserPageCrashed, useBrowserPageCrashed } from '../../lib/browserHost';
@@ -260,9 +261,23 @@ export default function BrowserWorkspace({
   // Laid out from the size the page has, as the Browser host draws it.
   const shownViewport = browser?.viewport ?? requestedViewport;
   const pageFrame = viewportMode === 'fit' ? frameSize : roomSize;
+  const browserSessionId = browser?.browserSessionId;
+  const subscribeToMarks = useCallback(
+    (listener: (event: MarkEvent) => void) =>
+      onNativeBrowserDesignEvent((event) => {
+        if (event.browserSessionId !== browserSessionId) return;
+        if (event.type === 'boxes') listener({ type: 'boxes', boxes: event.boxes });
+        else if (event.type === 'select') {
+          const { id, box, strokes } = event.selection.anchor;
+          listener({ type: 'select', id, box, sketch: strokes !== undefined });
+        }
+      }),
+    [browserSessionId],
+  );
   const quickPrompt = useDesignQuickPrompt({
     appSessionId: browserKey,
-    browserSessionId: browser?.browserSessionId,
+    surfaceId: browserSessionId,
+    subscribe: subscribeToMarks,
     designMode,
     drawing: designMode && pencilMode,
     marks: designMarks,
@@ -467,25 +482,32 @@ export default function BrowserWorkspace({
         />
         <div className="pointer-events-none absolute inset-x-3 top-3 z-10 mx-auto flex max-w-lg flex-col gap-2">
           {browserError && (
-            <PageNotice
-              message={browserError}
+            <Notice
+              problem
               onDismiss={() => {
                 dispatch({ type: 'BROWSER_ERROR_DISMISSED', appSessionId: browserKey });
               }}
-            />
+            >
+              {browserError}
+            </Notice>
           )}
           {browser && <PasskeyNote browserSessionId={browser.browserSessionId} url={activeUrl} />}
           {pageProblem && (
-            <PageNotice
-              message={pageProblem}
-              onRetry={() => {
-                clearPageProblem();
-                startLoading();
-                if (browserKey && browser) reloadBrowser(browserKey);
-                else openCurrentUrl();
+            <Notice
+              problem
+              action={{
+                label: 'Retry',
+                onClick: () => {
+                  clearPageProblem();
+                  startLoading();
+                  if (browserKey && browser) reloadBrowser(browserKey);
+                  else openCurrentUrl();
+                },
               }}
               onDismiss={clearPageProblem}
-            />
+            >
+              {pageProblem}
+            </Notice>
           )}
         </div>
         {browserKey && frameReady ? (

@@ -1,7 +1,6 @@
 import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 
 import type { NormalizedEvent } from '../normalize.js';
-import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 import type { PersistedChildSpawnLink } from '../history.js';
 import type {
   Autonomy,
@@ -23,6 +22,8 @@ import type {
   DroidProfile,
   ProviderKind,
 } from '@droidex/protocol';
+import type { StoredMessageLine } from '../sessionTranscriptParser.js';
+import type { TurnAttachment } from './turnAttachments.js';
 
 import type { ProjectRole } from '../projects/projectMcpPolicy.js';
 import type { DroidLaunchSettings } from './droid/droidLaunch.js';
@@ -279,7 +280,7 @@ export interface ProviderSession {
     // Providers with async setup recheck admission immediately before sending.
     canSend?: CanSend,
     // Exact versioned Library files scoped to this single turn only.
-    attachments?: readonly ResolvedTurnAttachment[],
+    attachments?: readonly TurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined>;
   // Events delivered between turns, never duplicated by stream().
   onBackgroundEvent?(listener: (event: NormalizedEvent) => void): () => void;
@@ -302,6 +303,7 @@ export interface ProviderSession {
     text: string,
     mentions: ProviderMention[] | undefined,
     steerId: string,
+    attachments?: readonly TurnAttachment[],
   ): Promise<SteerOutcome>;
   // True only after the harness confirms the model can no longer take it in.
   withdrawSteer?(steerId: string): Promise<boolean>;
@@ -319,6 +321,8 @@ export interface ProviderSession {
   rename?(title: string): Promise<void>;
   // Present only on a provider that can hold a voice conversation.
   readonly voice?: ProviderVoice;
+  /** Whether a new effort takes a fresh process, which the next turn then starts. */
+  effortNeedsRestart?(effort: ReasoningEffort | null): boolean;
   // Present when the session's own connection can read the account's usage.
   readonly usage?: { read(signal: AbortSignal): Promise<UsageReading> };
   interrupt(): Promise<void>;
@@ -347,6 +351,20 @@ export interface ProviderAnswer {
   tokens: number;
 }
 
+/** A chat a harness keeps itself, whether or not DROIDEX started it. */
+export interface SavedChat {
+  id: string;
+  cwd: string;
+  /** Empty for one the harness never named. */
+  title: string;
+  updatedAt: number;
+}
+
+export interface SavedChatReplay {
+  modelId?: string;
+  lines: StoredMessageLine[];
+}
+
 export interface Provider {
   readonly kind: ProviderKind;
   validateModelSettings?(settings: ProviderModelSettings): void | Promise<void>;
@@ -362,6 +380,10 @@ export interface Provider {
   readAgentTranscript?(
     source: ProviderAgentTranscriptSource,
   ): Promise<TranscriptEvent[] | undefined>;
+  // The chats the harness's own server lists, and what was said in one. Both start
+  // a short-lived process, which `signal` ends. Absent when DROIDEX reads its files.
+  savedChats?(signal: AbortSignal): Promise<SavedChat[]>;
+  replaySavedChat?(chat: SavedChat, signal: AbortSignal): Promise<SavedChatReplay>;
   // Reads the account's usage with no session to go through. Claude Code and
   // Codex start a short-lived process for it, which `signal` ends.
   readUsage(signal: AbortSignal): Promise<UsageReading>;

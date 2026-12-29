@@ -22,6 +22,7 @@ import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
 import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js';
+import { createDesktopSimulatorChannel } from './simulator/desktopSimulatorChannel.js';
 import { startOutsideEndpoint } from './secrets/outsideEndpoint.js';
 import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
@@ -34,6 +35,7 @@ import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
 import { droidSettingsRoots } from './usage/DroidSettingsIngest.js';
 import { altSessionRoots } from './droidProfiles.js';
+import { assertAutomationSelectionSupported } from './modelCatalog.js';
 import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
@@ -305,6 +307,7 @@ manager = new SessionManager(
     kitPreviews,
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
+    requestSimulator: process.connected ? createDesktopSimulatorChannel() : undefined,
     secretsChannel,
     agentDesktop: agentDesktop
       ? {
@@ -601,8 +604,9 @@ function loadAutomationManager(): Promise<AutomationManager> {
             manager.lifecycle.deliverScheduled(id, prompt, isCurrent),
           closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),
           resolveSessionContext: (appSessionId) => manager.automationSessionContext(appSessionId),
-          validateSelection: (modelId, reasoningEffort) =>
-            manager.validateAutomationSelection(modelId, reasoningEffort),
+          validateSelection: async (modelId, reasoningEffort) => {
+            assertAutomationSelectionSupported(modelId, reasoningEffort, await manager.getModels());
+          },
         });
         automationManager = automations;
         if (shuttingDown) void automations.shutdown();

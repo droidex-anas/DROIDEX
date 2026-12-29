@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
 const releaseRepository = 'droidex-anas/DROIDEX';
-// Installs up to 1.8.2 read their update feed here.
+// Installs up to 1.8.3 read their update feed here.
 const mirrorRepository = 'droidex-anas/droidex-releases';
 const releaseEnvironment = 'macos-release';
 const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;

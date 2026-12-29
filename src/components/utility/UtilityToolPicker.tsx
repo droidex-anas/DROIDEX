@@ -9,6 +9,7 @@ import { UTILITY_TOOL_OPTIONS } from './utilityToolOptions';
 const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
   review: 'review',
   browser: 'browser',
+  simulator: 'simulator',
   terminal: 'terminal',
   files: 'files',
   canvas: 'canvas',

@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { browserDesignReferenceDir } from './browserPaths.js';
 import { normalizeBrowserUrl } from './browserUrl.js';
-import { formatDesignPrompt, writeDesignPromptPack } from './designPromptPacks.js';
+import { DesignReferences } from '../design/designReferences.js';
 import type {
   BrowserColorScheme,
   ClientCommand,
@@ -14,9 +13,6 @@ import type {
   BrowserViewport,
   BrowserSignIn,
   BrowserViewportMode,
-  DesignAnchor,
-  DesignAnchorDetail,
-  DesignSelectionScreenshot,
 } from '@droidex/protocol';
 import type {
   BrowserActionResult,
@@ -32,7 +28,7 @@ import type {
   BrowserTextRange,
   BrowserTypeOptions,
   BrowserWaitCondition,
-  StoredDesignReference,
+  StoredPageReference,
   ScrollDirection,
 } from './types.js';
 
@@ -48,6 +44,8 @@ export interface BrowserSessionManagerOptions {
     appSessionId: string,
   ) => BrowserRuntime;
   browserDataDir?: string;
+  /** The chats' marks, which a page's go from when it closes. */
+  references?: DesignReferences;
 }
 
 export interface BrowserRuntime {
@@ -89,25 +87,11 @@ export interface BrowserRuntime {
   close(): Promise<void>;
 }
 
-/** A pick as the app sends it, with the page it was made on when known. */
-interface ReferenceInput {
-  id?: string;
-  anchor: DesignAnchor;
-  detail?: DesignAnchorDetail;
-  url?: string;
-  title?: string;
-  viewport?: BrowserViewport;
-  scroll?: { x: number; y: number };
-}
-
 interface ManagedBrowserSession {
   id: string;
   appSessionId: string;
   runtime: BrowserRuntime;
   state: BrowserState;
-  references: Map<string, StoredDesignReference>;
-  /** Marks taken away, so a pick still being saved when it went is not brought back. */
-  removed: Set<string>;
   /** The size change in progress; the next one starts after it. */
   sizing: Promise<unknown>;
 }
@@ -131,10 +115,6 @@ const STANDARD_VIEWPORTS: Record<Exclude<BrowserViewportMode, 'fit'>, BrowserVie
   mobile: { width: 390, height: 844, deviceScaleFactor: 2 },
 };
 const DEFAULT_BROWSER_VIEWPORT = STANDARD_VIEWPORTS.desktop;
-// How many sent references each chat keeps for design_reference, and how
-// many all chats keep together, the chat that sent least recently going first.
-const SENT_REFERENCES_KEPT = 50;
-const SENT_REFERENCES_KEPT_IN_ALL = 200;
 const USER_HAS_CONTROL =
   'The user has taken control of this browser, so you can neither use nor see its page until they give it back. Go on with what does not need it, or end your turn and say what you still have to do there.';
 
@@ -143,13 +123,11 @@ export class BrowserSessionManager {
   // Browsers closed in this run, by browser session id. A restore sent before
   // the app heard of the close must not bring one back over its closing page.
   private readonly closed = new Set<string>();
-  // The references each chat's prompts went with, newest last, so the agent can
-  // still read one the prompt names once its mark is gone or its browser closed.
-  private readonly sent = new Map<string, Map<string, StoredDesignReference>>();
-  // Set when the final cleanup begins, so a prompt still being written keeps nothing.
-  private shutDown = false;
+  readonly references: DesignReferences;
 
-  constructor(private readonly options: BrowserSessionManagerOptions = {}) {}
+  constructor(private readonly options: BrowserSessionManagerOptions = {}) {
+    this.references = options.references ?? new DesignReferences(options.browserDataDir);
+  }
 
   async open(input: {
     appSessionId: string;
@@ -431,79 +409,6 @@ export class BrowserSessionManager {
     return { ...shot, path };
   }
 
-  async addReference(
-    appSessionId: string,
-    input: ReferenceInput,
-    screenshot?: DesignSelectionScreenshot,
-  ): Promise<StoredDesignReference> {
-    const session = this.requireSession(appSessionId);
-    const reference = await this.snapshot(appSessionId, session, input, screenshot);
-    // A pick saved as its browser closed or was replaced is not that browser's.
-    this.assertCurrent(session);
-    if (!session.removed.has(reference.id)) session.references.set(reference.id, reference);
-    return reference;
-  }
-
-  /** Forgets marks the user took away or picked again; a closed browser has none. */
-  removeReferences(appSessionId: string, ids: string[]): void {
-    const session = this.resolveSession(appSessionId);
-    for (const id of ids) {
-      session?.references.delete(id);
-      session?.removed.add(id);
-    }
-  }
-
-  /** A live mark, or one a prompt of the chat went with. */
-  referenceDetail(appSessionId: string, id: string): StoredDesignReference | undefined {
-    return (
-      this.resolveSession(appSessionId)?.references.get(id) ?? this.sent.get(appSessionId)?.get(id)
-    );
-  }
-
-  async designPrompt(input: {
-    appSessionId: string;
-    instruction: string;
-    references: Extract<ClientCommand, { type: 'browser.design.sendPrompt' }>['references'];
-    /** Frames the instruction as its chat sends text; the pack itself keeps it plain. */
-    frame?: (instruction: string) => string;
-  }): Promise<{ path: string; prompt: string }> {
-    // A prompt goes from its own snapshots, so one queued before its browser
-    // closed, or sent as it closes, still goes.
-    const session = this.resolveSession(input.appSessionId);
-    const instruction = input.instruction.trim();
-    if (!instruction) throw new Error('Browser prompt cannot be empty.');
-    if (input.references.length === 0)
-      throw new Error(
-        'Select or sketch at least one browser reference before sending a Design Mode prompt.',
-      );
-    // Every pick has its own id, so one already here is the same snapshot,
-    // unless the prompt has the crop it is still saving. One that has not
-    // arrived yet, was taken away since, or was lost with a restart comes with
-    // the prompt, which keeps its own copy.
-    const references: StoredDesignReference[] = [];
-    for (const reference of input.references) {
-      const live = session?.references.get(reference.id);
-      references.push(
-        live && (live.screenshot || !reference.screenshot)
-          ? live
-          : await this.snapshot(input.appSessionId, session, reference, reference.screenshot),
-      );
-    }
-    const { path } = await writeDesignPromptPack({
-      appSessionId: input.appSessionId,
-      browserSessionId: session?.id,
-      instruction,
-      references,
-    });
-    // Each reference carries its own page, so a browser closed or replaced
-    // while the pack was written does not stop the prompt the user sent.
-    this.keepSent(input.appSessionId, references);
-    return {
-      path,
-      prompt: formatDesignPrompt(path, input.frame?.(instruction) ?? instruction, references),
-    };
-  }
-
   state(appSessionId: string): BrowserState | undefined {
     return this.resolveSession(appSessionId)?.state;
   }
@@ -514,12 +419,12 @@ export class BrowserSessionManager {
 
   designContext(appSessionId: string): {
     state: BrowserState;
-    references: StoredDesignReference[];
+    references: StoredPageReference[];
   } {
     const session = this.agentSession(appSessionId);
     return {
       state: session.state,
-      references: [...session.references.values()],
+      references: this.references.list(appSessionId, 'page'),
     };
   }
 
@@ -561,15 +466,14 @@ export class BrowserSessionManager {
     // Gone before it shuts down, so nothing it answers meanwhile is shown.
     this.sessions.delete(appSessionId);
     this.closed.add(session.id);
+    this.references.dropKind(appSessionId, 'page');
     await session.runtime.close();
   }
 
-  /** The final cleanup: every browser closes and no sent reference is kept. */
+  /** The final cleanup: every browser closes. */
   async closeAll(): Promise<void> {
-    this.shutDown = true;
     const closing = [...this.sessions.values()];
     this.sessions.clear();
-    this.sent.clear();
     await Promise.all(closing.map((session) => session.runtime.close().catch(() => undefined)));
   }
 
@@ -604,8 +508,6 @@ export class BrowserSessionManager {
       id,
       appSessionId,
       runtime,
-      references: new Map(),
-      removed: new Set(),
       sizing: Promise.resolve(),
       state: {
         browserSessionId: id,
@@ -649,65 +551,6 @@ export class BrowserSessionManager {
       scrolled: result.scrolled,
       signIn: result.signIn,
     };
-  }
-
-  // A pick as the agent reads it: on the page, title and scroll it was made
-  // on, with the crop the app took, sensitive fields painted over, saved
-  // under a name of its own. A pick the app could not crop safely has none.
-  private async snapshot(
-    appSessionId: string,
-    session: ManagedBrowserSession | undefined,
-    input: ReferenceInput,
-    screenshot?: DesignSelectionScreenshot,
-  ): Promise<StoredDesignReference> {
-    const id = input.id ?? input.anchor.id;
-    const anchor: DesignAnchor = { ...input.anchor, id };
-    if (screenshot && !anchor.screenshotPath) {
-      anchor.screenshotPath = await this.persistImage(
-        appSessionId,
-        `anchor-${randomUUID()}.png`,
-        screenshot.base64,
-      ).catch(() => undefined);
-    }
-    return {
-      id,
-      anchor,
-      detail: input.detail ? { ...input.detail, id } : undefined,
-      url: input.url ?? session?.state.url ?? 'about:blank',
-      title: input.title ?? session?.state.title,
-      viewport: input.viewport ?? session?.state.viewport ?? DEFAULT_BROWSER_VIEWPORT,
-      scroll: input.scroll ?? session?.state.scroll ?? { x: 0, y: 0 },
-      screenshot,
-      createdAt: new Date().toISOString(),
-    };
-  }
-
-  private keepSent(appSessionId: string, references: StoredDesignReference[]): void {
-    if (this.shutDown) return;
-    const kept = this.sent.get(appSessionId) ?? new Map<string, StoredDesignReference>();
-    for (const reference of references) {
-      kept.delete(reference.id);
-      kept.set(reference.id, reference);
-    }
-    // The prompt just sent keeps all of its own, up to the cap for every chat.
-    const limit = Math.min(
-      SENT_REFERENCES_KEPT_IN_ALL,
-      Math.max(SENT_REFERENCES_KEPT, references.length),
-    );
-    for (const id of kept.keys()) {
-      if (kept.size <= limit) break;
-      kept.delete(id);
-    }
-    // Set again so the chats stay in the order they last sent in.
-    this.sent.delete(appSessionId);
-    this.sent.set(appSessionId, kept);
-    let total = 0;
-    for (const references of this.sent.values()) total += references.size;
-    for (const [chat, references] of this.sent) {
-      if (total <= SENT_REFERENCES_KEPT_IN_ALL || chat === appSessionId) break;
-      this.sent.delete(chat);
-      total -= references.size;
-    }
   }
 
   private assertCurrent(session: ManagedBrowserSession): void {

@@ -113,10 +113,16 @@ export async function readSkills(cwd: string | undefined): Promise<FoundSkills> 
   const fixed = (kind: ProviderKind, name: string) =>
     harnesses[kind].fixed ??
     (PLAIN_NAME.test(name) ? undefined : 'Its name has characters a switch cannot match.');
+  const offIn = new Map(
+    installed.map(({ harness }) => [
+      harness,
+      [...skillSwitches.offFor(harness, cwd), ...(harnesses[harness].off?.() ?? [])],
+    ]),
+  );
   const skills = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
   return {
     skills,
-    catalog: { harnesses: installed, skills: skills.map((skill) => entryOf(skill, cwd, fixed)) },
+    catalog: { harnesses: installed, skills: skills.map((skill) => entryOf(skill, offIn, fixed)) },
   };
 }
 
@@ -141,7 +147,7 @@ export function switchesOf({ loads }: FoundSkill, harness: ProviderKind): Switch
 
 function entryOf(
   { name, copies, loads }: FoundSkill,
-  cwd: string | undefined,
+  offIn: ReadonlyMap<ProviderKind, readonly string[]>,
   fixedIn: (kind: ProviderKind, name: string) => string | undefined,
 ): SkillEntry {
   return {
@@ -153,7 +159,7 @@ function entryOf(
     })),
     differs: new Set(copies.map(({ skill }) => skill.hash)).size > 1,
     loads: [...loads].map(([harness, used]) => {
-      const off = skillSwitches.offFor(harness, cwd);
+      const off = offIn.get(harness) ?? [];
       const names = namesOf(used);
       const fixed = names.map((known) => fixedIn(harness, known)).find(Boolean);
       // A copy it finds twice, through a link, is one copy at the first place.
@@ -164,7 +170,7 @@ function entryOf(
       return {
         harness,
         from: first.map(({ skill }) => homeRelative(skill.path)),
-        enabled: fixed !== undefined || !names.every((known) => off.includes(known)),
+        enabled: !names.every((known) => off.includes(known)),
         ...(fixed ? { fixed } : {}),
       };
     }),

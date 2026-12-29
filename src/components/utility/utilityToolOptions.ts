@@ -6,6 +6,7 @@ import {
   Files,
   GitPullRequest,
   DesignCanvas,
+  Phone,
   FileText,
   SideChat,
   SquareTerminal,
@@ -41,6 +42,7 @@ export const UTILITY_TOOL_OPTIONS: Record<UtilityTool, UtilityToolOption> = {
     shortcut: '⌘⇧B',
     description: 'Preview a page beside the chat',
   },
+  simulator: { label: 'Simulator', icon: Phone, description: 'Run your iOS app beside the chat' },
   files: {
     label: 'Files',
     icon: Files,
@@ -70,7 +72,14 @@ export const UTILITY_TOOL_OPTIONS: Record<UtilityTool, UtilityToolOption> = {
 };
 
 /** What the picker offers in every chat. The other tools open from what they show. */
-const PICKER_TOOLS: UtilityTool[] = ['review', 'terminal', 'browser', 'files', 'document'];
+const PICKER_TOOLS: UtilityTool[] = [
+  'review',
+  'terminal',
+  'browser',
+  'simulator',
+  'files',
+  'document',
+];
 
 /** Where the pane runs: a phone-width layout, and a Remote client rather than the laptop. */
 interface ToolHost {
@@ -80,15 +89,22 @@ interface ToolHost {
 
 // A phone has no terminal and no Canvas, by product decision, and neither a
 // phone nor a Remote browser has the laptop window's native webview.
-const NOT_ON_PHONE: ReadonlySet<UtilityTool> = new Set(['terminal', 'browser', 'canvas']);
+const NOT_ON_PHONE: ReadonlySet<UtilityTool> = new Set([
+  'terminal',
+  'browser',
+  'simulator',
+  'canvas',
+]);
 
 /** Whether the tool can open, or show an open tab, on this host. */
 export function toolAvailable(tool: UtilityTool, host: ToolHost): boolean {
   if (host.phone && NOT_ON_PHONE.has(tool)) return false;
-  return !(host.remote && tool === 'browser');
+  return !(host.remote && (tool === 'browser' || tool === 'simulator'));
 }
 
-/** The tools the picker offers on this host. */
-export function pickerTools(host: ToolHost): UtilityTool[] {
-  return PICKER_TOOLS.filter((tool) => toolAvailable(tool, host));
+/** The tools the picker offers on this host; the simulator only beside an iOS project. */
+export function pickerTools(host: ToolHost, hasIosProject: boolean): UtilityTool[] {
+  return PICKER_TOOLS.filter(
+    (tool) => toolAvailable(tool, host) && (tool !== 'simulator' || hasIosProject),
+  );
 }

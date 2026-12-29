@@ -6,7 +6,7 @@ its update feed from `releases/latest` here, so publish nothing but app releases
 
 Every release is also copied to
 [`droidex-releases`](https://github.com/droidex-anas/droidex-releases). Installs up
-to 1.8.2 read their update feed there, so keep that repository and its releases:
+to 1.8.3 read their update feed there, so keep that repository and its releases:
 without them those installs never update again.
 
 ## Before you start
@@ -95,7 +95,7 @@ workflow's own token, then in the mirror with `DROIDEX_RELEASE_TOKEN`. A normal
 merge to `main` runs CI but does not publish a release.
 
 The mirror comes second because both repositories serve the same signed feed, and
-its download links point here. If only **Mirror for installs up to 1.8.2** fails,
+its download links point here. If only **Mirror for installs up to 1.8.3** fails,
 the release is out but those installs cannot see it: use **Re-run failed jobs**.
 The phone app deploys once the whole run is green.
 

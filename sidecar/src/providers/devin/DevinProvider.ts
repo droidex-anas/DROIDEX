@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { childEnv } from '../../childEnv.js';
-import type { ModelInfo, ProviderStatus, SkillInfo } from '@droidex/protocol';
+import { HARNESSES, type ModelInfo, type ProviderStatus, type SkillInfo } from '@droidex/protocol';
 import type {
   ProviderForkHandle,
   ProviderForkSource,
@@ -12,8 +12,8 @@ import type {
 } from '../session.js';
 import { unavailableStatus } from '../providerStatus.js';
 import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from '../acp/acpProvider.js';
-import { resolveCliExecutable } from '../../Environment.js';
-import { requireInertCheckout } from './devinBotContainment.js';
+import { resolveHarnessCli } from '../../Environment.js';
+import { requireInertDevinCheckout } from './devinBotContainment.js';
 import { createDevinClient, DevinSession } from './devinSession.js';
 import { DevinTerminals } from './devinTerminals.js';
 import { authenticateDevin, readDevinLogin } from './devinCredentials.js';
@@ -27,8 +27,7 @@ import {
 
 const exec = promisify(execFile);
 const INSTALL_HINT = 'Install Devin CLI from https://cli.devin.ai, then run devin auth login.';
-export const resolveDevinPath = () =>
-  resolveCliExecutable('devin', 'DEVIN_PATH', { pathFirst: true, requireFile: true });
+export const resolveDevinPath = () => resolveHarnessCli(HARNESSES.devin.cli);
 
 interface DevinCommandOptions {
   env: Record<string, string>;
@@ -49,7 +48,7 @@ export class DevinProvider implements ProbedProvider {
   };
 
   async create(input: ProviderOpenInput): Promise<DevinSession> {
-    if (input.botTools) await requireInertCheckout(input.cwd);
+    if (input.botTools) await requireInertDevinCheckout(input.cwd);
     // A chat must remain resumable even if the sidecar stops before its first turn.
     const session = new DevinSession(this.executable(), input, true);
     await session.open();
@@ -57,7 +56,7 @@ export class DevinProvider implements ProbedProvider {
   }
 
   async resume(providerSessionId: string, input: ProviderResumeInput): Promise<DevinSession> {
-    if (input.botTools) await requireInertCheckout(input.cwd);
+    if (input.botTools) await requireInertDevinCheckout(input.cwd);
     const session = new DevinSession(this.executable(), input);
     await session.open(providerSessionId);
     return session;

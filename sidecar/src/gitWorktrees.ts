@@ -14,6 +14,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 import { childEnv } from './childEnv.js';
+import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { isPathInside } from './usage/isPathInside.js';
 
 /* The git plumbing DROIDEX uses whenever it runs work in its own worktree:
@@ -167,6 +168,20 @@ async function registeredWorktreePath(
     if ((await realpath(worktree).catch(() => '')) === targetPath) return worktree;
   }
   return null;
+}
+
+/** For a folder in one of a repository's worktrees, the same folder in its main checkout. */
+export async function folderInMainCheckout(folder: string): Promise<string> {
+  const root = await repositoryRoot(folder);
+  if (!root) return folder;
+  const main = await worktreeHome(root);
+  if (main === root) return folder;
+  // The folder's own .git file could name any repository, so that one has to know it.
+  const listed = await git(main, ['worktree', 'list', '--porcelain', '-z']).catch(() => '');
+  if (!(await registeredWorktreePath(parseWorktreePaths(listed, '\0'), root))) return folder;
+  const same = join(main, relative(root, await realpath(folder)));
+  // A link there leads to a folder that answers only for itself.
+  return pathWithin(canonicalPath(main), canonicalPath(same)) ? same : folder;
 }
 
 /** True when the path is one DROIDEX made: `<repo>/.worktrees/<name>/<repo>`. */

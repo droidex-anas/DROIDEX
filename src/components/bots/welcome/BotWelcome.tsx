@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import {
+  BOT_HOME_HARNESSES,
   BOT_DEFAULT_NAME,
   BOT_NAME_LIMIT,
   type BotReaction,
@@ -31,7 +32,6 @@ import { whyNot } from '../chat/act';
 import { coverWithWelcome } from '../botChatOpen';
 import { setBotUi, useBotUi } from '../chat/botUi';
 import { useBotEscape } from '../chat/useBotEscape';
-import { HOME_AGENTS } from '../kit/botAgents';
 import { Crew } from './Crew';
 import { finishWelcome } from './finishWelcome';
 import { MeetStep } from './MeetStep';
@@ -248,7 +248,7 @@ export default function BotWelcome({
       step={step}
       arrived={arrived}
       team={team}
-      thinksWith={HOME_AGENTS.find((agent) => agent === home?.login.provider) ?? null}
+      thinksWith={BOT_HOME_HARNESSES.find((agent) => agent === home?.login.provider) ?? null}
       layout={layout}
       logins={logins}
       customize={customize}

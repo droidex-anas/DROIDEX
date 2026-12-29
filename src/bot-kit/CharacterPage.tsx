@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import type { BotLook, BotMood, BotSnapshot } from '@droidex/protocol';
+import { BOT_HARNESSES, type BotLook, type BotMood, type BotSnapshot } from '@droidex/protocol';
 import { BotAvatar } from '../components/bots/BotAvatar';
 import { BotGlyph } from '../components/bots/BotGlyph';
 import { reactBot } from '../components/bots/botReactions';
@@ -8,7 +8,6 @@ import { attempt } from '../components/bots/chat/act';
 import { CURATED_LOOKS } from '../components/bots/chat/curatedLooks';
 import { LookChooser, NameField } from '../components/bots/chat/LookChooser';
 import { HarnessMark } from '../components/bots/kit/BotCard';
-import { BOT_AGENTS } from '../components/bots/kit/botAgents';
 import { MoodMark } from '../components/bots/kit/MoodMark';
 import { STATUS, StatusIcon, type BotStatus } from '../components/bots/kit/status';
 import { MOOD_LABEL } from '../components/bots/moodLabels';
@@ -79,7 +78,7 @@ export function CharacterPage({ snapshot }: { snapshot: BotSnapshot }) {
         </Specimen>
         <Specimen name="HarnessMark" from="bots/kit/BotCard.tsx">
           <ul className="flex flex-wrap gap-x-6 gap-y-3">
-            {BOT_AGENTS.map((provider) => (
+            {BOT_HARNESSES.map((provider) => (
               <Named key={provider} name={PROVIDER_LABELS[provider]}>
                 <HarnessMark provider={provider} />
               </Named>

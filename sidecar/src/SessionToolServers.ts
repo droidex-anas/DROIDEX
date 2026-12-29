@@ -22,8 +22,8 @@ import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import type { ComputerUse } from './computerUse/ComputerUse.js';
+import { isChatServer } from './connectors/sharedServers.js';
 import type { LibraryService } from './library/LibraryService.js';
-import { isChatServer } from './McpOverview.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import type {
   ProjectMcpServerResource,
@@ -36,6 +36,7 @@ import { OutsideCards } from './secrets/outsideCards.js';
 import { SECRETS_GUIDANCE } from './secrets/secretsGuidance.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
+import type { SimulatorTools } from './simulator/simulatorTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import type { WorktreeHost } from './sidebar/worktreeTools.js';
@@ -59,6 +60,8 @@ export interface SessionToolServersDependencies {
   };
   browsers: BrowserSessionManager | undefined;
   computerUse: ComputerUse | undefined;
+  /** Absent where this Mac can show no simulator. */
+  simulatorFor: (appSessionId: string) => Promise<SimulatorTools | undefined>;
   library: LibraryService | undefined;
   projectTools: ProjectSessionTools | undefined;
   prWatch: PrWatchService | undefined;
@@ -127,6 +130,8 @@ export class SessionToolServers {
       );
       return { ...mcp, retainWorkerPorts: project.retainWorkerPorts };
     }
+    // Asked now, since the app takes a moment to look the first time.
+    const simulatorTools = this.d.simulatorFor(ref.id);
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
     const [{ createAutomationMcpServer }, { createSessionsMcpServer }] = await Promise.all([
@@ -145,6 +150,9 @@ export class SessionToolServers {
     const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
     const managesChats =
       ordinary && (await this.d.projectsKnown()) && !this.d.isOwnedSession(ref.id);
+    const simulatorServer = managesChats
+      ? await simulatorMcpServer(await simulatorTools, appSessionId)
+      : undefined;
     const tasks = managesChats ? this.d.taskSuggester(cwd) : undefined;
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
@@ -167,14 +175,16 @@ export class SessionToolServers {
         ...(libraryServer ? [libraryServer] : []),
         canvas,
         ...(await this.agentToolServers(appSessionId, attended)),
+        ...(simulatorServer ? [simulatorServer] : []),
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
-      return { servers: [], configs: [], inAppServers, guidance };
+      return { servers: [], configs: this.configuredMcpServers(cwd), inAppServers, guidance };
     }
-    const { describedMcpServer } = await import('./onDemandMcpServer.js');
+    const { describedMcpServer, lightMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
       canvas,
       ...(await this.localAgentToolServers(kind, appSessionId, attended)),
+      ...(simulatorServer ? [lightMcpServer(kind, simulatorServer)] : []),
       ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
@@ -211,7 +221,7 @@ export class SessionToolServers {
     if (kind === 'codex')
       return {
         servers: [],
-        configs: [],
+        configs: this.configuredMcpServers(cwd),
         inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId, false))],
         projectRole: role,
       };
@@ -401,6 +411,13 @@ export class SessionToolServers {
       throw err;
     }
   }
+}
+
+/** Only for a chat of the user's own, whose pane shows the simulator. */
+async function simulatorMcpServer(tools: SimulatorTools | undefined, chat: () => string) {
+  if (!tools) return undefined;
+  const { createSimulatorMcpServer } = await import('./simulator/simulatorMcpServer.js');
+  return createSimulatorMcpServer(tools, chat);
 }
 
 function requireUniqueMcpNames(names: readonly string[]): void {
