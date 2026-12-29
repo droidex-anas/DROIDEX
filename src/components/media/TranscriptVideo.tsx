@@ -77,7 +77,14 @@ function Player({ src, name, onFail }: { src: string; name: string; onFail: () =
   // Not a prop: React would start the load before the player is on the page, and
   // drop what the video says of itself until then.
   useEffect(() => {
-    if (videoRef.current) videoRef.current.src = src;
+    const video = videoRef.current;
+    if (!video) return;
+    video.src = src;
+    return () => {
+      // Chromium keeps loading a video that has left the page.
+      video.removeAttribute('src');
+      video.load();
+    };
   }, [src]);
 
   const toggle = () => {

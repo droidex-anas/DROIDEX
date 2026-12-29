@@ -26,7 +26,7 @@ function readInlineVideos(children: MarkdownNode[]): void {
     const { type, value = '' } = children[index];
     if (type !== 'html' || !/^<video\b/i.test(value)) continue;
     const next = children.findIndex(
-      (node, at) => at > index && node.type === 'html' && /^<\/?video\b/i.test(node.value ?? ''),
+      (node, at) => at > index && node.type === 'html' && /^<\/?video[\s>]/i.test(node.value ?? ''),
     );
     const last = next !== -1 && children[next].value?.startsWith('</') ? next : index;
     const tag = children
