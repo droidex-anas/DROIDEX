@@ -125,6 +125,9 @@ export function canonicalModel(model: string, aliases: ReadonlyMap<string, strin
   return (aliases.get(model) ?? model).replace(/^claude-([a-z]+)-(\d+)\.(\d+)$/, 'claude-$1-$2-$3');
 }
 
+/** Their entries add up many requests, which says nothing about the size of any one prompt. */
+const SUMMED_HARNESSES: ReadonlySet<string> = new Set(['antigravity', 'droid', 'grok']);
+
 export class UsagePricer {
   /** Each model's prices, newest first. */
   private readonly catalog = new Map<string, ModelPrice[]>();
@@ -141,7 +144,7 @@ export class UsagePricer {
       left < right ? -1 : left > right ? 1 : 0,
     );
     this.fingerprint = createHash('sha256')
-      .update(JSON.stringify(['canonical-model-rollups-v1', catalog, sortedAliases]))
+      .update(JSON.stringify(['canonical-model-rollups-v2', catalog, sortedAliases]))
       .digest('hex');
     // Only this constructor writes the catalog, so pricing an event needs no query.
     for (const row of catalog) {
@@ -159,9 +162,8 @@ export class UsagePricer {
     if (tierMultiplier === null) return unknownPrice();
     const price = this.catalog.get(model)?.find((listed) => listed.effectiveFrom <= event.tsMs);
     if (!price) return unknownPrice();
-    // Grok logs a whole turn at once, which says nothing about the size of any one prompt.
     const longContext =
-      event.harnessId !== 'grok' &&
+      !SUMMED_HARNESSES.has(event.harnessId) &&
       price.maxStandardInputTokens !== null &&
       event.inputTokens !== null &&
       event.inputTokens > price.maxStandardInputTokens;

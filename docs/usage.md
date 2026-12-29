@@ -202,8 +202,8 @@ API rates. Calculated cost remains unknown for an unrecognized alias or tier,
 an unsupported long-context price, incomplete token buckets, or an ambiguous
 cache-write duration. This avoids silently applying the wrong price. Profile marks
 a model with no known cost "Not priced" and says what share of all tokens those
-models hold when it is over 1%. Grok's log totals a whole turn, so its turns always get the
-short-prompt rate. Any
+models hold when it is over 1%. Grok, Antigravity and Droid entries each
+add up many requests, so they always get the short-prompt rate. Any
 calculated cost shown for a subscription harness is labeled **API-equivalent
 estimate**; it is not a claim about the user’s bill.
 
@@ -216,9 +216,10 @@ as logged. An exact match in multiple profiles uses the first configured root.
 The ledger loads the price catalog into memory when it opens, so pricing an
 event runs no query; a catalog written by anything else applies from the next
 open. At startup the worker fingerprints the catalog and sorted alias map. When the
-fingerprint changes, it revisits only events with a missing estimate in bounded
-batches and rebuilds daily totals and model-session attribution using canonical
-model IDs. Existing estimates stay fixed. Provider
+fingerprint changes, it revisits, in bounded batches, events with a missing
+estimate and Droid entries that 1.8.3 and earlier saved at the long-prompt rate.
+It then rebuilds daily totals and model-session attribution using canonical
+model IDs. Other existing estimates stay fixed. Provider
 cost takes precedence wherever it is available.
 
 [`ccusage`](https://github.com/ccusage/ccusage) remains a useful reference and

@@ -135,10 +135,12 @@ test('pricing resolves exact aliases and Claude spelling and covers the December
       estimatedCostMicrousd: 1_332_000,
       pricingVersion: 'openai-2026-11-17-standard-short:long',
     });
-    // The same tokens are one long prompt in OpenCode's log and a whole turn in Grok's.
+    // The same tokens are one long prompt in OpenCode's log and a sum of prompts in these.
     const long = { ...event, model: 'grok-4.7', inputTokens: 200_000 };
     assert.equal(pricer.price(long).estimatedCostMicrousd, 890_000);
-    assert.equal(pricer.price({ ...long, harnessId: 'grok' }).estimatedCostMicrousd, 445_000);
+    for (const harnessId of ['antigravity', 'droid', 'grok']) {
+      assert.equal(pricer.price({ ...long, harnessId }).estimatedCostMicrousd, 445_000, harnessId);
+    }
   } finally {
     db.close();
   }
