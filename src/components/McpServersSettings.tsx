@@ -130,6 +130,7 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
       onRefresh={() => {
         list(true);
       }}
+      cwd={cwd}
       onAdd={(server) => {
         start(true, (requestId) => {
           addMcpServer(requestId, server, cwd);
@@ -143,7 +144,6 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
       }}
       actions={{
         onRemove: (serverName) => {
-          if (!window.confirm(`Remove the user MCP server “${serverName}”?`)) return;
           start(true, (requestId) => {
             removeMcpServer(requestId, serverName, cwd);
           });
@@ -153,7 +153,7 @@ export function McpServersSettings({ cwd }: { cwd?: string }) {
             switchMcpServers(requestId, { targets, enabled }, cwd);
           });
         },
-        onAuthenticate: (serverName) => {
+        onSignInDroid: (serverName) => {
           start(true, (requestId) => {
             authenticateMcpServer(requestId, serverName, cwd);
           });
@@ -173,7 +173,8 @@ interface McpServersSectionProps extends Listing {
   onRefresh: () => void;
   onAdd: (server: McpServerInput) => void;
   onRestart: () => void;
-  actions: McpServerActions;
+  cwd: string | undefined;
+  actions: Omit<McpServerActions, 'onSignIn'>;
 }
 
 function McpServersSection(props: McpServersSectionProps) {
@@ -236,7 +237,13 @@ function McpServersSection(props: McpServersSectionProps) {
         onRestart={props.onRestart}
       />
 
-      <McpServerList servers={props.servers} groups={props.groups} actions={props.actions} />
+      <McpServerList
+        servers={props.servers}
+        groups={props.groups}
+        actions={props.actions}
+        requests={props.connectors}
+        cwd={props.cwd}
+      />
 
       <AnimatePresence>
         {isAdding && (

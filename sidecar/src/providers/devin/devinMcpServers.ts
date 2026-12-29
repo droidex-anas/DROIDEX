@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 
 import { childEnv } from '../../childEnv.js';
 import {
+  EVERY_TRANSPORT,
   addressOf,
   estimateTokens,
   homeRelative,
@@ -21,7 +22,7 @@ const PROJECT_FILE = /(^|\/)(\.mcp\.json|\.devin\/[^/]+)$/;
 export const devinMcp: HarnessMcp = {
   list: listDevinMcpServers,
   sentAtStart: sentAsLine,
-  takesShared: true,
+  sharedTransports: EVERY_TRANSPORT,
   note: 'Devin lists its servers without connecting to them.',
 };
 

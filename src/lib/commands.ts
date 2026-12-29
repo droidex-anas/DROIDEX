@@ -14,7 +14,6 @@ import type {
   NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
-  ProviderKind,
   ProviderMention,
   ResponseFormat,
   ServerEvent,
@@ -118,20 +117,6 @@ export const listSkills = (providerSessionId?: string) => {
 };
 export const listMcpServers = (requestId: string, cwd?: string) => {
   bridge.send({ type: 'mcp.list', requestId, ...(cwd ? { cwd } : {}) });
-};
-export const listTaggableServers = (
-  requestId: string,
-  taggableFor: ProviderKind,
-  appSessionId: string | null,
-  cwd: string | undefined,
-) => {
-  bridge.send({
-    type: 'mcp.list',
-    requestId,
-    taggableFor,
-    ...(cwd ? { cwd } : {}),
-    ...(appSessionId ? { appSessionId } : {}),
-  });
 };
 export const listFactoryDefaults = () => {
   bridge.send({ type: 'settings.defaults' });

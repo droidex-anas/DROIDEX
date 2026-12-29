@@ -22,8 +22,8 @@ import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import type { ComputerUse } from './computerUse/ComputerUse.js';
+import { isChatServer } from './connectors/sharedServers.js';
 import type { LibraryService } from './library/LibraryService.js';
-import { isChatServer } from './McpOverview.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import type {
   ProjectMcpServerResource,
@@ -178,7 +178,7 @@ export class SessionToolServers {
         ...(simulatorServer ? [simulatorServer] : []),
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
-      return { servers: [], configs: [], inAppServers, guidance };
+      return { servers: [], configs: this.configuredMcpServers(cwd), inAppServers, guidance };
     }
     const { describedMcpServer, lightMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
@@ -221,7 +221,7 @@ export class SessionToolServers {
     if (kind === 'codex')
       return {
         servers: [],
-        configs: [],
+        configs: this.configuredMcpServers(cwd),
         inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId, false))],
         projectRole: role,
       };

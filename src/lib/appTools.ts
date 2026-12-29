@@ -42,27 +42,19 @@ export const connectorHost = ({ name, host }: Pick<McpServerInfo, 'name' | 'host
   connectorPreset(name)?.host ?? host?.replace(/^mcp\.(?=[^.]+\.)/, '');
 
 /** A service or server the user added, tagged in a prompt the way DROIDEX's own tools are. */
-export function connectorTag({
-  name: serverName,
-  label,
-  host,
-  owner,
-  status,
-}: Pick<McpServerInfo, 'name' | 'label' | 'host'> &
-  Partial<Pick<McpServerInfo, 'owner' | 'status'>>): SkillInfo {
+export function connectorTag(
+  { name: serverName, label, host }: Pick<McpServerInfo, 'name' | 'label' | 'host'>,
+  description = 'Use this connected service',
+): SkillInfo {
   const name = plainName(label ?? '') || serverName.charAt(0).toUpperCase() + serverName.slice(1);
   const iconHost = connectorHost({ name: serverName, host });
-  const about = owner === 'shared' ? 'Use this server you added' : 'Use this connected service';
   return {
-    ...appTool(name, status === 'failed' ? 'It did not start in this chat' : about),
+    ...appTool(name, description),
     displayName: name,
     filePath: `${CONNECTOR_SCHEME}${serverName}`,
     ...(iconHost ? { icon: { host: iconHost } } : {}),
   };
 }
-
-/** Whether a server's name can stand in a prompt and be read back out of it. */
-export const isTaggable = ({ name }: Pick<McpServerInfo, 'name'>) => /^[\w.-]+$/.test(name);
 
 /** The MCP server a connector's tag stands for. */
 export function taggedConnector({ filePath }: SkillInfo): string | null {

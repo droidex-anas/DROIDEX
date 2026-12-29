@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { extractWWWAuthenticateParams } from '@modelcontextprotocol/sdk/client/auth.js';
+import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import {
   StreamableHTTPClientTransport,
   StreamableHTTPError,
@@ -52,6 +54,7 @@ export class ConnectorClient {
     private readonly label: string,
     private readonly url: string,
     private readonly access: ConnectorAccess,
+    private readonly type: 'http' | 'sse' = 'http',
   ) {}
 
   async listTools(): Promise<Tool[]> {
@@ -140,14 +143,29 @@ export class ConnectorClient {
 
   private async connect(): Promise<Client> {
     const client = new Client({ name: 'droidex', title: 'DROIDEX', version: '1.0.0' });
-    const transport = new StreamableHTTPClientTransport(new URL(this.url), {
-      fetch: (url, init) => this.fetch(url, init),
+    // An SSE connection reports only the text of what its request threw.
+    let refusal: SignInNeeded | undefined;
+    const options = {
+      fetch: (url: string | URL, init?: RequestInit) =>
+        this.fetch(url, init).catch((error: unknown) => {
+          if (error instanceof SignInNeeded) refusal = error;
+          throw error;
+        }),
+    };
+    const transport =
+      this.type === 'sse'
+        ? // oxlint-disable-next-line typescript/no-deprecated -- Some servers still offer only SSE.
+          new SSEClientTransport(new URL(this.url), options)
+        : new StreamableHTTPClientTransport(new URL(this.url), options);
+    // The SDK's own limit starts only once an SSE stream has said where to send requests.
+    const expired = delay(CONNECT_TIMEOUT_MS, undefined, { ref: false }).then(() => {
+      throw new McpError(ErrorCode.RequestTimeout, 'No connection in time');
     });
     try {
-      await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
+      await Promise.race([client.connect(transport, { timeout: CONNECT_TIMEOUT_MS }), expired]);
     } catch (error) {
       await client.close().catch(() => undefined);
-      throw error;
+      throw refusal ?? error;
     }
     return client;
   }
@@ -196,6 +214,17 @@ const UNANSWERED = new Set<number>([ErrorCode.ConnectionClosed, ErrorCode.Reques
 export const isRefusedRequest = (error: unknown): boolean =>
   error instanceof McpError && !UNANSWERED.has(error.code);
 
+/** Nothing came back in the time it was given. */
+export const isTimeout = (error: unknown): boolean =>
+  error instanceof McpError && error.code === (ErrorCode.RequestTimeout as number);
+
+/** The service moved. DROIDEX does not follow it there. */
+export const isRedirect = (error: unknown): boolean =>
+  error instanceof StreamableHTTPError &&
+  error.code !== undefined &&
+  error.code >= 300 &&
+  error.code < 400;
+
 const REFUSALS: Partial<Record<number, string>> = {
   [ErrorCode.MethodNotFound]: 'does not offer this any more',
   [ErrorCode.RequestTimeout]: 'did not answer in time',
@@ -206,10 +235,10 @@ const REFUSALS: Partial<Record<number, string>> = {
 export function connectorProblem(label: string, error: unknown): string {
   if (error instanceof ConnectorFault)
     return error.message.includes(label) ? error.message : `${label}: ${error.message}`;
+  if (isRedirect(error))
+    return `${label} sends DROIDEX on to another address, which it does not follow. Connect the address it moved to.`;
   if (error instanceof StreamableHTTPError) {
     const { code = 0 } = error;
-    if (code >= 300 && code < 400)
-      return `${label} sends DROIDEX on to another address, which it does not follow. Connect the address it moved to.`;
     if (code === 403) return `${label} does not allow this with the access it was given.`;
     if (code === 404 || code === 405) return `There is no MCP server at ${label}’s address.`;
     return `${label} answered with an error${code > 0 ? ` (${String(code)})` : ''}. Try again later.`;

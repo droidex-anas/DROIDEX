@@ -75,21 +75,6 @@ test('a server of its own that is switched off is closed and left out, except wh
   }
 });
 
-test('Droid’s servers stay out of a harness that opens a browser to sign in to them', async () => {
-  const [own, shared] = ['droidex-sessions', 'sentry'].map((name) => ({
-    name,
-    type: 'http' as const,
-    url: 'http://127.0.0.1:1',
-    headers: [],
-  }));
-  const given = async (kind: ProviderKind) => {
-    const mcp = { servers: [], configs: [own, shared], ownedMcpServerNames: [own.name] };
-    return (await withoutSwitchedOff(mcp, kind, undefined)).configs;
-  };
-  assert.deepEqual(await given('copilot'), [own]);
-  assert.deepEqual(await given('devin'), [own, shared]);
-});
-
 test('Codex is told to leave out a server, a plugin server and the ChatGPT apps', async () => {
   const targets = [
     { owner: 'codex' as const, harness: 'codex' as const, name: 'droidex-custom' },
@@ -142,7 +127,7 @@ test("Droid and Devin read what is off from files of DROIDEX's own, never the us
   }));
   await mcpSwitches.set(targets, false);
   try {
-    const droid = JSON.parse(readFileSync(droidOffSettings(config) ?? '', 'utf8'));
+    const droid = JSON.parse(readFileSync(droidOffSettings(config, []) ?? '', 'utf8'));
     assert.equal(droid.mcp.mcpServers.linear.disabled, true);
 
     const { env } = devinMcpOff({ XDG_CONFIG_HOME: config });
@@ -155,7 +140,7 @@ test("Droid and Devin read what is off from files of DROIDEX's own, never the us
     await mcpSwitches.set(targets, true);
     rmSync(config, { recursive: true, force: true });
   }
-  assert.equal(droidOffSettings(), undefined);
+  assert.equal(droidOffSettings(undefined, []), undefined);
   assert.deepEqual(devinMcpOff({}), { args: [], env: {} });
 });
 

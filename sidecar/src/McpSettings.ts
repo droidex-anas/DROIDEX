@@ -14,18 +14,16 @@ import {
   type McpServerInfo,
   type McpStatusSummary,
   type McpToolInfo,
-  type ProviderKind,
   type ServerEvent,
   type SkillCommand,
 } from '@droidex/protocol';
-import type { ChatServers, OpenChats } from './chatMcpServers.js';
+import type { OpenChats } from './chatMcpServers.js';
 import { connectors } from './connectors/Connectors.js';
+import { isChatServer, sharedServers } from './connectors/sharedServers.js';
 import { readFactoryMcpServers } from './FactoryMcpConfig.js';
 import { errMsg } from './errors.js';
-import { isChatServer, McpOverview } from './McpOverview.js';
+import { McpOverview } from './McpOverview.js';
 import { mcpSwitches } from './mcpSwitches.js';
-import { sharedServersOff } from './providers/droid/droidOff.js';
-import { mcpHarnesses } from './providers/mcpHarnesses.js';
 
 type McpCommand = Extract<ClientCommand, { type: `mcp.${string}` }>;
 type Emit = (event: ServerEvent) => void;
@@ -70,29 +68,31 @@ export class McpSettings {
       }
       if (command.type === 'mcp.list') {
         if ('taggableFor' in command) {
-          const { taggableFor, appSessionId } = command;
-          const chat = appSessionId ? this.chats.serversOf(appSessionId) : undefined;
-          const { usableConnectors } = await import('./connectors/connectorGateway.js');
-          const servers = [
-            ...(await usableConnectors(taggableFor, chat?.names)),
-            ...(await this.usableAddedServers(taggableFor, cwd, chat)),
-          ];
-          const count = (status: McpServerInfo['status']) =>
-            servers.filter((server) => server.status === status).length;
-          this.emit({
-            type: 'mcp.catalog',
-            requestId,
-            servers,
-            tools: [],
-            summary: {
-              total: servers.length,
-              connected: count('connected'),
-              connecting: count('connecting'),
-              failed: count('failed'),
-            },
-          });
+          const { taggableFor: harness, appSessionId } = command;
+          const taggable = await this.taggable();
+          const chat = { harness, cwd, appSessionId };
+          // What is known already shows at once, and the rest as soon as it is.
+          const { servers, isComplete } = await taggable.list(chat, 0);
+          this.emitServers(requestId, servers);
+          if (!isComplete) this.emitServers(requestId, (await taggable.list(chat)).servers);
         } else if (command.overview) await this.overview.list(requestId, cwd, command.refresh);
         else await this.listDroidCatalog(requestId, cwd);
+        return;
+      }
+      if (command.type === 'mcp.prepare') {
+        const { serverName, owner, taggableFor: harness, appSessionId } = command;
+        const server = await (
+          await this.taggable()
+        ).prepare(
+          { name: serverName, owner },
+          { harness, cwd, appSessionId },
+          this.openUrl(requestId),
+          async () => {
+            await this.overview.noteConnectorsChanged();
+            await this.overview.listConnectors();
+          },
+        );
+        this.emitServers(requestId, server ? [server] : []);
         return;
       }
       if ('connector' in command || ('owner' in command && command.owner)) {
@@ -132,33 +132,31 @@ export class McpSettings {
     }
   }
 
-  /** The servers of Droid's settings that a new chat on this harness gets, or this open one has. */
-  private async usableAddedServers(
-    harness: ProviderKind,
-    cwd: string | undefined,
-    chat: ChatServers | undefined,
-  ): Promise<McpServerInfo[]> {
-    if (!(await mcpHarnesses())[harness].takesShared) return [];
-    const off = sharedServersOff(harness, cwd);
-    const servers = readFactoryMcpServers(cwd)
-      .servers.map(({ config }) => config)
-      .filter(
-        (server) =>
-          isChatServer(server) &&
-          !off.has(server.name) &&
-          (chat?.names.includes(server.name) ?? true),
-      );
-    const hosts = configuredHosts(servers);
-    return servers.map(({ name }) => {
-      const host = hosts.get(name);
-      return {
-        name,
-        status: chat?.failed.includes(name) ? 'failed' : 'unchecked',
-        source: 'user',
-        isManaged: false,
-        owner: 'shared',
-        ...(host ? { host } : {}),
-      };
+  private async taggable() {
+    const { TaggableServers } = await import('./taggableServers.js');
+    return new TaggableServers(this.chats);
+  }
+
+  private openUrl(requestId: string) {
+    return (authUrl: string, serverName: string) => {
+      this.emit({ type: 'mcp.authRequested', requestId, serverName, authUrl });
+    };
+  }
+
+  private emitServers(requestId: string, servers: McpServerInfo[]): void {
+    const count = (status: McpServerInfo['status']) =>
+      servers.filter((server) => server.status === status).length;
+    this.emit({
+      type: 'mcp.catalog',
+      requestId,
+      servers,
+      tools: [],
+      summary: {
+        total: servers.length,
+        connected: count('connected'),
+        connecting: count('connecting'),
+        failed: count('failed'),
+      },
     });
   }
 
@@ -166,13 +164,11 @@ export class McpSettings {
   private async changeConnector(
     command: Exclude<
       McpCommand,
-      SkillCommand | { type: 'mcp.list' | 'mcp.toggle' } | { server: unknown }
+      SkillCommand | { type: 'mcp.list' | 'mcp.toggle' | 'mcp.prepare' } | { server: unknown }
     >,
   ): Promise<void> {
-    const { requestId } = command;
-    const openUrl = (authUrl: string, serverName: string) => {
-      this.emit({ type: 'mcp.authRequested', requestId, serverName, authUrl });
-    };
+    const { requestId, cwd } = command;
+    const openUrl = this.openUrl(requestId);
     try {
       if (command.type === 'mcp.add') {
         await connectors.add(command.connector, openUrl);
@@ -189,6 +185,13 @@ export class McpSettings {
         );
       } else if (command.cancel) {
         connectors.cancelSignIn(command.serverName);
+      } else if (command.owner === 'shared') {
+        const config = this.loadConfiguredServers(cwd).find(
+          (server) => server.name === command.serverName && isChatServer(server),
+        );
+        if (!config || !('url' in config))
+          throw new Error(`${command.serverName} is no longer among your added servers.`);
+        await sharedServers.connect(config, cwd, openUrl);
       } else {
         await connectors.signIn(command.serverName, openUrl);
       }

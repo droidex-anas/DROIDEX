@@ -3,7 +3,7 @@ import { definitionsOf, type ListedMcpServer } from '../providers/mcpListing.js'
 import { connectorAsks } from './connectorPolicy.js';
 import { connectorDescription, type ConnectorState } from './Connectors.js';
 
-export const CONNECTOR_STATUS = {
+const CONNECTOR_STATUS = {
   connected: 'connected',
   'signed-out': 'disconnected',
   'signing-in': 'connecting',

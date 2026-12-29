@@ -17,9 +17,10 @@ Supervised and Auto-accept edits: it has no mode that asks before edits.
 
 ## Copilot CLI, Grok Build and Antigravity
 
-All three use the MCP servers set up in their own CLI. DROIDEX does not pass them the
-servers in Droid's settings, because each would open a browser sign-in for the
-ones that need it.
+All three use the MCP servers set up in their own CLI, and get
+[the ones in Droid's settings](connectors.md#servers-from-droids-settings) like every
+other harness. Copilot gets only those reached by an address, since it does not start
+a server that runs from a command.
 
 Grok also reads Claude Code's settings. On its own, it takes
 `"defaultMode": "bypassPermissions"` there as leave to edit files and run tools
