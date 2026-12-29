@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
-const sourceRepository = 'droidex-anas/droid-maxxing';
-const releaseRepository = 'droidex-anas/droidex-releases';
+const releaseRepository = 'droidex-anas/DROIDEX';
+// Installs up to 1.8.3 read their update feed here.
+const mirrorRepository = 'droidex-anas/droidex-releases';
 const releaseEnvironment = 'macos-release';
 const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const requiredSecrets = [
@@ -41,33 +42,33 @@ function check(name, run) {
   }
 }
 
-check('source repository is public', () => {
-  const repository = readJson('gh', [
-    'repo',
-    'view',
-    sourceRepository,
-    '--json',
-    'visibility',
-  ]);
-  if (repository.visibility !== 'PUBLIC') throw new Error(`found ${repository.visibility}`);
-  return sourceRepository;
-});
-
-check('release repository is public and issue-free', () => {
+check('release repository is public', () => {
   const repository = readJson('gh', [
     'repo',
     'view',
     releaseRepository,
     '--json',
+    'visibility',
+  ]);
+  if (repository.visibility !== 'PUBLIC') throw new Error(`found ${repository.visibility}`);
+  return releaseRepository;
+});
+
+check('mirror is public and issue-free', () => {
+  const repository = readJson('gh', [
+    'repo',
+    'view',
+    mirrorRepository,
+    '--json',
     'visibility,hasIssuesEnabled',
   ]);
   if (repository.visibility !== 'PUBLIC') throw new Error(`found ${repository.visibility}`);
   if (repository.hasIssuesEnabled) throw new Error('public issue intake is enabled');
-  return releaseRepository;
+  return mirrorRepository;
 });
 
-check('release repository contains public docs only', () => {
-  const entries = readJson('gh', ['api', `repos/${releaseRepository}/contents`]);
+check('mirror contains public docs only', () => {
+  const entries = readJson('gh', ['api', `repos/${mirrorRepository}/contents`]);
   const names = entries.map(({ name }) => name).sort();
   const expected = ['README.md', 'SECURITY.md'];
   if (JSON.stringify(names) !== JSON.stringify(expected)) {
@@ -77,14 +78,16 @@ check('release repository contains public docs only', () => {
 });
 
 check('immutable releases are enabled', () => {
-  const setting = readJson('gh', [
-    'api',
-    '-H',
-    'X-GitHub-Api-Version: 2026-03-10',
-    `repos/${releaseRepository}/immutable-releases`,
-  ]);
-  if (setting.enabled !== true) throw new Error('disabled');
-  return setting.enforced_by_owner ? 'owner-enforced' : 'repository-enforced';
+  for (const repository of [releaseRepository, mirrorRepository]) {
+    const setting = readJson('gh', [
+      'api',
+      '-H',
+      'X-GitHub-Api-Version: 2026-03-10',
+      `repos/${repository}/immutable-releases`,
+    ]);
+    if (setting.enabled !== true) throw new Error(`disabled in ${repository}`);
+  }
+  return `${releaseRepository}, ${mirrorRepository}`;
 });
 
 check('macos-release environment has every required secret', () => {
@@ -92,7 +95,7 @@ check('macos-release environment has every required secret', () => {
     'secret',
     'list',
     '--repo',
-    sourceRepository,
+    releaseRepository,
     '--env',
     releaseEnvironment,
     '--json',
@@ -109,7 +112,7 @@ check('macos-release environment only admits version tags', () => {
     'api',
     '-H',
     'X-GitHub-Api-Version: 2026-03-10',
-    `repos/${sourceRepository}/environments/${releaseEnvironment}`,
+    `repos/${releaseRepository}/environments/${releaseEnvironment}`,
   ]);
   if (environment.can_admins_bypass !== false) throw new Error('administrator bypass is enabled');
   if (
@@ -122,7 +125,7 @@ check('macos-release environment only admits version tags', () => {
     'api',
     '-H',
     'X-GitHub-Api-Version: 2026-03-10',
-    `repos/${sourceRepository}/environments/${releaseEnvironment}/deployment-branch-policies`,
+    `repos/${releaseRepository}/environments/${releaseEnvironment}/deployment-branch-policies`,
   ]);
   const configuredPolicies = policies.branch_policies ?? [];
   if (
