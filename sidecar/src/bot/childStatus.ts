@@ -85,11 +85,12 @@ export function latestSteps(events: readonly TranscriptEvent[]) {
 }
 
 function summary(bot: BotRecord, intent: BotIntent, child: BotChildLaunch, host: ChildStatusHost) {
-  const { appSessionId: chat, commitmentId, kind, title, workspaceGrant } = child;
+  const { appSessionId: chat, commitmentId, kind, owner, title, workspaceGrant } = child;
   return {
     chat,
     title,
     commitmentId,
+    ...(owner && { helps: owner }),
     kind,
     state: childState(bot, intent, chat, host.isWorking),
     delivery: intent.state,

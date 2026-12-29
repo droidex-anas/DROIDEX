@@ -132,12 +132,17 @@ async function workBegan(
   return author && 'baseCommit' in author ? author.baseCommit : leftDefault(root, commit);
 }
 
+/** The branch of its worktree, which holds its newest commit whether or not it is pushed. */
+export function branchOf({ workspace }: Pick<BotChildLaunch, 'workspace'>): string | undefined {
+  return 'branch' in workspace ? workspace.branch : undefined;
+}
+
 /** The branch of origin a writer's commits go to: its own, unless it continues another. Outside Git there is none. */
 export function pushBranch({
   workspace,
   continues,
 }: Pick<BotChildLaunch, 'workspace' | 'continues'>): string | undefined {
-  return continues ?? ('branch' in workspace ? workspace.branch : undefined);
+  return continues ?? branchOf({ workspace });
 }
 
 /** Whether the child starts from work somebody did, which there is something to read of. */
@@ -147,23 +152,32 @@ export function startsInWork({ base, workspace }: Pick<BotChildLaunch, 'base' | 
   );
 }
 
-/** Reader tool `changes_read`: the files the work changed, or the patch of one. */
-export async function readChanges(child: BotChildLaunch, path?: string): Promise<object> {
-  const {
-    base: { name, since },
-    workspace,
-  } = child;
+/**
+ * Reader tool `changes_read`: the files the work changed, or the patch of one. With `later`, what
+ * came after a commit on a branch as it is now, whatever the child's own checkout holds.
+ */
+export async function readChanges(
+  child: BotChildLaunch,
+  path?: string,
+  later?: { since: string; branch: string },
+): Promise<object> {
+  const { base, workspace } = child;
+  const { name } = base;
+  const since = later?.since ?? base.since;
   if (since === undefined || !('baseCommit' in workspace))
     throw new Error(
       'Git does not know which branch this work left, so its changes cannot be listed. Read the files themselves.',
     );
-  const { cwd, baseCommit: head } = workspace;
+  const { cwd } = workspace;
   const read = async (args: string[]) => {
     const text = await readCheckoutGit(cwd, args, MAX_BUFFER);
     if (text === undefined) throw new Error('That could not be read. Read the files themselves.');
     return text;
   };
-  if (!startsInWork(child))
+  const head = later
+    ? (await read(['rev-parse', '--verify', `refs/heads/${later.branch}^{commit}`])).trim()
+    : workspace.baseCommit;
+  if (!later && !startsInWork(child))
     return {
       startsAt: name,
       changed: [],

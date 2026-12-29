@@ -593,8 +593,9 @@ Home also has servers the user's own chats have, for the user's side of DROIDEX
   user's own, in their list and on their default account, so the accounts and folders of 4.3 do
   not hold it.
 
-Twenty-nine Bot verbs. Children get `report` and `ask`, readers `changes_read`, writers `pr_reply`, plus the scoped
-Library server. Fast mode, context window and
+Twenty-nine Bot verbs. Children get `report` and `ask`, readers `changes_read`, and writers `pr_reply`
+and the tools for their helpers (`chat_start`, `chat_read`, `chat_message`, `chat_stop`, `route`), plus the
+scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr`, `time` and `chat`.
 
@@ -622,7 +623,7 @@ evidence.
 what shows the result: a picture, a test that failed before and passes now, the output of a
 check. Bot reads that once against what the user asked for and does not run the checks again.
 An `artifact` criterion of a commitment any child ever worked on takes only such an output,
-bound to the worktree and commit it was saved at. `seen`, in Bot's own words and bound to
+bound to the worktree and commit it was saved at. What a helper saved proves only a `review`. `seen`, in Bot's own words and bound to
 `own-check`, proves only what Bot did itself. Whether a change needs a second look is a
 judgement, and no rule asks for a review.
 
@@ -671,6 +672,23 @@ the same work finds the child it started. While that one is not done, another is
 (`requireFreeJob`, read in the write that reserves the child, so two starts at once cannot
 both pass). Once it reported done or was stopped, the next can go on, also in the same
 folder or on the same branch: the one before it is closed only once the next can start.
+
+**A child runs helpers of its own** (`helpers.ts`), on any harness, account and model the user
+gave Bot. A helper is a child with an `owner`: the same admission, quota, pins, worktrees and
+stops hold for it, it goes by itself no further than its owner, and it has no helpers. It
+starts from its owner's branch, and its owner merges what it made. Whether a job needs one is
+the owner's to judge; its guide advises and nothing requires it.
+
+- **Its news is its owner's.** What a helper reports, asks or fails at reaches the owner as one
+  message, also while Home works, and Home is not woken (`to` on the inbox item, `tellOwners`).
+  When that message surely or perhaps did not arrive, or the owner is gone, Home hears the news
+  and whom it was meant for. Steps a helper may not take by itself still go to Home (4.3).
+- **It ends with its owner,** however that one ends: stopped by Home or the user, replaced,
+  closed by an update, or its job cancelled. A restart ends neither.
+- **An owner that waits has not stopped.** It cannot report done while a helper works, and one
+  that ends its turn meanwhile is shown as waiting. The helper's news wakes it.
+- **A second look goes to the same reviewer,** which reads what came after the commit it read
+  last with `changes_read { since }`.
 
 **A message to a child at work** (`childMessages.ts`) goes in between two of its steps by
 default (`next-step`), once it is done (`after-turn`), or at once with its turn broken off

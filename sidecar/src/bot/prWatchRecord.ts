@@ -3,6 +3,7 @@ import {
   COALESCE_MS,
   activeChild,
   isOpenCommitment,
+  ownerOf,
   type BotChildLaunch,
   type BotPrFix,
   type BotPrNotice,
@@ -142,7 +143,17 @@ function tell(
     draft,
     { id: randomUUID(), source: 'pr', commitmentId, key, text, at },
     at + COALESCE_MS,
+    chat,
   );
+  show(draft, watch, { text, shown }, at);
+}
+
+function show(
+  draft: BotRecord,
+  { chat, commitmentId }: BotPrWatch,
+  { text, shown = text }: PrWords,
+  at: number,
+): void {
   showEvent(draft, { commitmentId, at, chat, kind: 'pr', text: shown }, shown);
 }
 
@@ -238,7 +249,7 @@ export function settlePrFix(
   );
 }
 
-/** Ends a watch for a reason Home has to hear. */
+/** Ends a watch for a reason that Home, or the agent its writer helps, has to hear. */
 export function closePrWatch(
   draft: BotRecord,
   watch: BotPrWatch,
@@ -246,5 +257,9 @@ export function closePrWatch(
   words: PrWords,
 ): void {
   endPrWatch(watch, reason);
-  tell(draft, watch, STATUS, words);
+  // The agent it helps merged it itself, so that only shows on the job.
+  if (reason === 'merged' && ownerOf(draft, watch.chat)) {
+    withdraw(draft, watch, STATUS);
+    show(draft, watch, words, Date.now());
+  } else tell(draft, watch, STATUS, words);
 }

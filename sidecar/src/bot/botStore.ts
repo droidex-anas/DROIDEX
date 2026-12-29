@@ -139,6 +139,8 @@ const childLaunchSchema = z
     commitmentId: z.string().regex(BOT_COMMITMENT_ID),
     /** It was stopped before its first brief reached it, so it did nothing. */
     unstarted: z.literal(true).optional(),
+    /** The agent this one helps, which briefs it, answers it and hears its news. It ends with that agent. */
+    owner: z.string().uuid().optional(),
     kind: z.enum(BOT_CHILD_KINDS),
     depth: z.enum(BOT_DEPTHS),
     route: z.union([z.literal('auto'), botHomeSettingsSchema]),
@@ -248,6 +250,12 @@ export function activeChild(
 ): BotChildLaunch | undefined {
   const intent = bot.intents.find(({ child }) => child?.appSessionId === chat);
   return intent && isActiveChildIntent(intent) ? intent.child : undefined;
+}
+
+/** The agent `chat` helps, while that one may still act. */
+export function ownerOf(bot: Pick<BotRecord, 'intents'>, chat: string): BotChildLaunch | undefined {
+  const owner = bot.intents.find(({ child }) => child?.appSessionId === chat)?.child?.owner;
+  return owner === undefined ? undefined : activeChild(bot, owner);
 }
 
 /** The harness a Home segment or a child was opened on, known even when its session or binding is gone. */
@@ -423,6 +431,8 @@ const inboxItemSchema = z
     at: counter,
     commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
     key: z.string().min(1).optional(),
+    /** The agent whose helper it is about, which hears it instead of Home. Always one at work. */
+    to: z.string().uuid().optional(),
   })
   .strict();
 

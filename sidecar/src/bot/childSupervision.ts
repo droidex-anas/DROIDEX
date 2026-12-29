@@ -3,13 +3,14 @@ import {
   activeChild,
   COALESCE_MS,
   isOpenCommitment,
+  ownerOf,
   takesChildren,
   type BotChildLaunch,
   type BotCommitment,
   type BotRecord,
 } from './botStore.js';
 import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
-import { childrenOf, queueForHome } from './commitments.js';
+import { childrenOf, helpersOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
 import { waitsForRest } from './homeNews.js';
 import { showEvent } from './timeline.js';
@@ -45,15 +46,30 @@ export function isWaiting(bot: Readonly<BotRecord>, chat: string): boolean {
   );
 }
 
-function waitsForHome(bot: Readonly<BotRecord>, chat: string): boolean {
+/** Whether only Home can let `chat` go on. A helper's questions are for the agent it helps. */
+export function waitsForHome(bot: Readonly<BotRecord>, chat: string): boolean {
   return (
-    openQuestion(bot.intents, chat) !== undefined ||
+    (openQuestion(bot.intents, chat) !== undefined && !ownerOf(bot, chat)) ||
     decisionsOf(bot, chat).some(({ forHome }) => forHome)
   );
 }
 
+/** A helper of `chat` that is yet to report, and has asked it nothing. */
+export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLaunch | undefined {
+  return helpersOf(bot, chat).find(({ child: { appSessionId: helper }, state }) => {
+    const awaited = awaitedDelivery(bot.intents, helper);
+    const isAtWork = awaited !== undefined && !hasStopped(bot, awaited.actionId);
+    return state === 'delivered' && isAtWork && openQuestion(bot.intents, helper) === undefined;
+  })?.child;
+}
+
+/** Whether a helper wakes `chat`: one at work, or one whose news is on its way to it. */
+export function hearsFromHelper(bot: Readonly<BotRecord>, chat: string): boolean {
+  return helperAtWork(bot, chat) !== undefined || bot.inbox.some(({ to }) => to === chat);
+}
+
 /**
- * Tells Home that `chat` stopped without answering a brief, message or fix,
+ * Tells Home, or the agent it helps, that `chat` stopped without answering a brief, message or fix,
  * once for each. One that asked something is waiting, not stopped, unless its
  * question ended with its turn.
  */
@@ -74,6 +90,8 @@ export function childStopped(
     (isWaiting(draft, chat) || hasOneOnItsWay(draft.intents, chat, deliveryActionId))
   )
     return;
+  const hasFailed = typeof ending === 'object' && ending.error !== undefined;
+  if (!hasFailed && ending !== 'held' && hearsFromHelper(draft, chat)) return;
   if (hasStopped(draft, deliveryActionId)) return;
   const actionId = stoppedKey(deliveryActionId);
   draft.intents.push({ actionId, fingerprint: actionId, state: 'delivered' });
@@ -83,7 +101,7 @@ export function childStopped(
   tell(draft, item, { key: `stopped:${chat}`, text, shown, preview, chat }, now);
 }
 
-/** Tells Home that nothing came from `chat` for a while, though its turn runs on. */
+/** Tells Home, or the agent it helps, that nothing came from `chat` for a while, though its turn runs on. */
 export function childQuiet(draft: BotRecord, chat: string, minutes: number, now: number): void {
   const child = activeChild(draft, chat);
   const item = draft.commitments.find(({ commitmentId }) => commitmentId === child?.commitmentId);
@@ -186,7 +204,8 @@ export function tellStandstills(
     const { text, shown } = asking
       ? describeQuestion(asking)
       : describeWait(draft, item, standstill, child);
-    tell(draft, item, { key: standstillKey(item), text, shown, preview: shown }, now);
+    const chat = asking ? undefined : child?.appSessionId;
+    tell(draft, item, { key: standstillKey(item), text, shown, preview: shown, chat }, now);
   }
 }
 
@@ -341,7 +360,7 @@ function standstillKey({ commitmentId }: Pick<BotCommitment, 'commitmentId'>): s
   return `standstill:${commitmentId}`;
 }
 
-/** `text` is Home's; `shown` and `preview` are what the user sees in the timeline and on the row. */
+/** `text` is for Home, or for the agent that `chat` helps; `shown` and `preview` are what the user sees in the timeline and on the row. */
 function tell(
   draft: BotRecord,
   { commitmentId }: BotCommitment,
@@ -350,7 +369,7 @@ function tell(
 ): void {
   const { key, text, shown, preview, chat } = notice;
   const item = { id: randomUUID(), at: now, source: 'child' as const, commitmentId, key, text };
-  queueForHome(draft, item, now + COALESCE_MS);
+  queueForHome(draft, item, now + COALESCE_MS, chat);
   const event = { commitmentId, at: now, kind: 'status' as const, text: shown };
   showEvent(draft, { ...event, ...(chat && { chat }) }, preview);
 }

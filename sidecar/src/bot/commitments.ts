@@ -4,6 +4,7 @@ import { childRole } from './botRoles.js';
 import {
   COALESCE_MS,
   isActiveChildIntent,
+  ownerOf,
   type BotChildLaunch,
   type BotCommitment,
   type BotDecision,
@@ -33,12 +34,25 @@ export function recordOutput(draft: BotRecord, output: BotOutput): void {
   draft.outputs.push(output);
 }
 
-/** Queues a background item for Home, replacing an unclaimed one with the same key. */
-export function queueForHome(draft: BotRecord, item: BotInboxItem, coalesceUntil: number): void {
+/**
+ * Queues a background item, replacing an unclaimed one with the same key. It is for Home,
+ * or for the agent that `about` helps.
+ */
+export function queueForHome(
+  draft: BotRecord,
+  item: BotInboxItem,
+  coalesceUntil: number,
+  about?: string,
+): void {
   const claimed = new Set(draft.delivery?.itemIds);
   draft.inbox = draft.inbox.filter(
     ({ id, key }) => item.key === undefined || key !== item.key || claimed.has(id),
   );
+  const owner = about === undefined ? undefined : ownerOf(draft, about);
+  if (owner) {
+    draft.inbox.push({ ...item, to: owner.appSessionId });
+    return;
+  }
   draft.inbox.push(item);
   holdHome(draft, 'updates', { until: coalesceUntil });
 }
@@ -57,13 +71,23 @@ export function withdrawNotice(draft: BotRecord, subject: string): void {
   draft.inbox = draft.inbox.filter(({ key }) => key !== controlKey(subject));
 }
 
-/** Tells Home what the user did with a control, the latest one per subject. */
+/** News of a helper that the agent it helps did not surely hear, so that Home hears it. */
+export function giveToHome(draft: BotRecord, matches: (item: BotInboxItem) => boolean): void {
+  for (const item of draft.inbox) {
+    if (item.to === undefined || !matches(item)) continue;
+    item.text = `Meant for child ${item.to}, which may not have heard it: ${item.text}`;
+    delete item.to;
+  }
+}
+
+/** Tells Home, or the agent that `about` helps, what the user did with a control, the latest one per subject. */
 export function tellHome(
   draft: BotRecord,
   subject: string,
   text: string,
   now: number,
   commitmentId?: string,
+  about?: string,
 ): void {
   const item: BotInboxItem = {
     id: randomUUID(),
@@ -73,7 +97,7 @@ export function tellHome(
     text,
     ...(commitmentId && { commitmentId }),
   };
-  queueForHome(draft, item, now + COALESCE_MS);
+  queueForHome(draft, item, now + COALESCE_MS, about);
 }
 
 /** The answer that lets another child take the place of one the user stopped. Nothing else does. */
@@ -88,7 +112,7 @@ export const ALLOW_ANY_FOLDER = 'Let Bot work in any folder';
 /** The child the user stopped in the role `next` would fill, until they allow a replacement for it. */
 export function unreleasedUserStop(
   bot: Readonly<BotRecord>,
-  next: BotChildLaunch,
+  next: Pick<BotChildLaunch, 'commitmentId' | 'workspaceGrant' | 'kind' | 'owner'>,
 ): BotChildLaunch | undefined {
   const allowed = new Set(
     bot.decisions.flatMap(({ replaces, state, settlement }) =>
@@ -104,6 +128,7 @@ export function unreleasedUserStop(
       child?.stoppedByUser &&
       child.commitmentId === next.commitmentId &&
       child.workspaceGrant === next.workspaceGrant &&
+      child.owner === next.owner &&
       childRole(child.kind) === childRole(next.kind) &&
       !allowed.has(child.appSessionId),
   )?.child;
@@ -136,9 +161,12 @@ function expireDecisions(draft: BotRecord, matches: (decision: BotDecision) => b
   }
 }
 
-/** Ends a child's binding: its approvals, grants and watch go with it, and it never acts again. */
-export function stopChild(draft: BotRecord, intent: BotIntent, now: number): void {
-  if (!intent.child || !isActiveChildIntent(intent)) return;
+/**
+ * Ends a child's binding: its approvals, grants and watch go with it, and it never acts again.
+ * Its helpers end too, since nobody would hear them. Returns the chats still to be closed.
+ */
+export function stopChild(draft: BotRecord, intent: BotIntent, now: number): string[] {
+  if (!intent.child || !isActiveChildIntent(intent)) return [];
   const { appSessionId: chat, commitmentId, title } = intent.child;
   if (intent.state === 'queued') intent.child.unstarted = true;
   // A done that waited for its pull request is out of date once a fix or a message asked for more.
@@ -156,7 +184,10 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
   }
   const event = { commitmentId, at: now, kind: 'status', chat, text: `Stopped ${title}.` } as const;
   showEvent(draft, event, 'An agent was stopped.');
+  giveToHome(draft, ({ to }) => to === chat);
+  const helpers = helpersOf(draft, chat).flatMap((helper) => stopChild(draft, helper, now));
   refreshBlockers(draft, now);
+  return [chat, ...helpers];
 }
 
 /** The agents of a commitment that nobody stopped, whether they work or not. */
@@ -164,6 +195,14 @@ export function childrenOf(bot: Readonly<BotRecord>, commitmentId: string) {
   return bot.intents.filter(
     (intent): intent is BotIntent & { child: BotChildLaunch } =>
       intent.child?.commitmentId === commitmentId && isActiveChildIntent(intent),
+  );
+}
+
+/** The agents that help `chat` and that nobody stopped. */
+export function helpersOf(bot: Readonly<BotRecord>, chat: string) {
+  return bot.intents.filter(
+    (intent): intent is BotIntent & { child: BotChildLaunch } =>
+      intent.child?.owner === chat && isActiveChildIntent(intent),
   );
 }
 
@@ -199,8 +238,7 @@ export function cancelCommitment(
 ): string[] {
   const { commitmentId } = item;
   // The children first, since each stop writes the row's preview too.
-  const children = childrenOf(draft, commitmentId);
-  for (const intent of children) stopChild(draft, intent, now);
+  const chats = childrenOf(draft, commitmentId).flatMap((intent) => stopChild(draft, intent, now));
   item.status = 'cancelled';
   item.preview = 'Cancelled by you.';
   item.revision += 1;
@@ -211,5 +249,5 @@ export function cancelCommitment(
   const text =
     'The user cancelled this commitment and its children were stopped. Do not restart it.';
   if (!byHome) tellHome(draft, commitmentId, text, now, commitmentId);
-  return children.map(({ child }) => child.appSessionId);
+  return chats;
 }

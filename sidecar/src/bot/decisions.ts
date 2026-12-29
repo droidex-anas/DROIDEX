@@ -949,6 +949,7 @@ export class BotDecisions {
     await this.service.queueInboxItem(
       {
         source: 'child',
+        about: chat,
         commitmentId: child.commitmentId,
         text: `Child ${chat} asks ${requestId}: ${asked} Answer it with chat_message and questionId ${requestId}.`,
       },

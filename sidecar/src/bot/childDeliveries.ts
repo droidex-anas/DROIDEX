@@ -58,6 +58,16 @@ export function hasOneOnItsWay(
   );
 }
 
+/** The news of helpers, by inbox item, that a message is taking to the agent they help. */
+export function newsOnItsWay(intents: readonly BotIntent[]): Set<string> {
+  return new Set(intents.flatMap((intent) => (intent.state === 'queued' ? newsIn(intent) : [])));
+}
+
+export function newsIn({ destination }: Pick<BotIntent, 'destination'>): string[] {
+  const news = objectValue(destination)?.news;
+  return Array.isArray(news) ? news.filter((id) => typeof id === 'string') : [];
+}
+
 function isMessageTo({ actionId, destination }: BotIntent, chat: string): boolean {
   const isMessage =
     actionId.startsWith(`${MESSAGE_ACTION}:`) || actionId.startsWith(`${FIX_ACTION}:`);

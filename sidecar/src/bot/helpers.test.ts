@@ -1,0 +1,249 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { git } from '../gitWorktrees.js';
+import { BotRuntime } from './BotRuntime.js';
+import type { BotService } from './BotService.js';
+import { activeChild } from './botStore.js';
+import { codexWithoutLimits, fixture } from './childLaunchTestSupport.js';
+import { newsForHome } from './homeNews.js';
+import { createWaiter } from './watchesTestSupport.js';
+
+const CODEX = { login: { provider: 'codex' as const }, modelId: 'gpt-x' };
+const CLAUDE = { login: { provider: 'claude' as const }, modelId: 'opus-x' };
+const TASK = { title: 'Check it', brief: 'Look.', doneWhen: 'Looked.', depth: 'standard' };
+
+/** Bot with a job on Codex, whose agent may start helpers on Claude Code too. */
+async function setup(t: TestContext) {
+  const runs: { service: BotService; runtime: BotRuntime }[] = [];
+  // Before the fixture removes the folder they write in.
+  t.after(async () => {
+    for (const { service, runtime } of runs) {
+      runtime.stop();
+      await service.idle();
+    }
+  });
+  const f = await fixture(t);
+  f.rows.push({ ...codexWithoutLimits, harness: 'claude', label: 'Claude Code' });
+  const { delegation } = f.service.readRecord();
+  const logins = [CODEX, CLAUDE].map(({ login }) => ({ login, enabled: true }));
+  await f.service.updateDelegation(delegation.revision, { ...delegation, logins });
+  await f.service.idle();
+  f.host.catalog = () =>
+    Promise.resolve(
+      [CODEX, CLAUDE].map(({ login: { provider }, modelId: id }) => ({
+        provider,
+        readiness: 'ready' as const,
+        defaultModelId: id,
+        models: [{ id, displayName: id, isCustom: false }],
+      })),
+    );
+  const sent: { chat: string; prompt: string }[] = [];
+  const { progressed, waitFor } = createWaiter();
+  f.host.deliver = async (chat, prompt, isCurrent, _deliveryId, prepare) => {
+    if (!isCurrent()) return { status: 'cancelled' };
+    const error = await prepare?.();
+    if (error) return { status: 'unavailable', error };
+    sent.push({ chat, prompt });
+    progressed();
+    return { status: 'accepted', settled: Promise.resolve() };
+  };
+  const run = async () => {
+    const holder: { runtime?: BotRuntime } = {};
+    const service = await f.open(() => {
+      holder.runtime?.committed();
+      progressed();
+    });
+    const runtime = (holder.runtime = new BotRuntime(service, f.host));
+    runs.push({ service, runtime });
+    await runtime.start();
+    return { service, runtime };
+  };
+  const { service, runtime } = await run();
+  /** The agent of a job, with the tools it has. */
+  const agent = async (commitmentId = f.input.commitmentId) => {
+    const { chat } = await f
+      .launcher(service)
+      .start(
+        { ...f.input, commitmentId, kind: 'implement', autonomy: 'medium', route: CODEX },
+        () => undefined,
+      );
+    return { chat, tools: toolsOf(runtime, chat, 'writer') };
+  };
+  const job = async (commitmentId: string) => {
+    const [like] = service.readRecord().commitments;
+    await service.saveCommitment(undefined, { ...like, commitmentId, outputs: [] });
+    return commitmentId;
+  };
+  const heard = (chat: string) =>
+    sent.filter((message) => message.chat === chat).map(({ prompt }) => prompt);
+  return { ...f, service, runtime, run, job, agent, heard, waitFor };
+}
+
+function toolsOf(runtime: BotRuntime, chat: string, role: 'writer' | 'reader') {
+  const { handlers } = runtime.serve(chat, role);
+  return async (name: string, input: object = {}) => {
+    const handler = handlers[name];
+    assert.ok(handler, `${role} has no ${name}`);
+    return (await handler({ ...input })) as Record<string, unknown> & { chat: string };
+  };
+}
+
+const childOf = (service: BotService, chat: string) =>
+  service.peek((bot) => activeChild(bot, chat));
+
+test("an agent runs its own helpers and nobody else's", async (t) => {
+  const h = await setup(t);
+  const { chat: owner, tools } = await h.agent();
+  const { chat } = await tools('chat_start', { ...TASK, kind: 'implement', route: CLAUDE });
+  const [boss, helper] = [owner, chat].map((id) => childOf(h.service, id));
+  assert.ok(boss && helper && 'branch' in boss.workspace);
+  assert.equal(helper.owner, owner);
+  assert.equal(helper.commitmentId, boss.commitmentId);
+  assert.equal(helper.settings.login.provider, 'claude');
+  assert.equal(helper.from, boss.workspace.branch);
+  // It goes no further by itself than the agent it helps.
+  assert.equal(helper.autonomy, 'medium');
+
+  assert.equal((await tools('chat_read', { chat })).helps, owner);
+  await tools('chat_message', { chat, text: 'Use the other file.' });
+  assert.match(h.heard(chat)[0], /Use the other file\./);
+  await assert.rejects(
+    tools('chat_read', { chat: owner }),
+    /Choose a helper you started: .*Check it/,
+  );
+  await assert.rejects(
+    toolsOf(h.runtime, chat, 'writer')('chat_start', { ...TASK, kind: 'review', route: 'auto' }),
+    /You help another agent/,
+  );
+  await tools('chat_stop', { chat });
+  assert.equal(childOf(h.service, chat), undefined);
+  assert.ok(h.stopped.includes(chat));
+});
+
+test('a reviewer looks again at what came since', async (t) => {
+  const h = await setup(t);
+  const { chat: owner, tools } = await h.agent();
+  const cwd = childOf(h.service, owner)?.workspace.cwd ?? '';
+  const commit = async (file: string) => {
+    await writeFile(join(cwd, file), file);
+    await git(cwd, ['add', file]);
+    await git(cwd, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', `-m${file}`]);
+    return git(cwd, ['rev-parse', 'HEAD']);
+  };
+  const since = await commit('first.ts');
+  const { chat } = await tools('chat_start', { ...TASK, kind: 'review', route: CLAUDE });
+  const reviewer = toolsOf(h.runtime, chat, 'reader');
+  assert.match(JSON.stringify((await reviewer('changes_read')).changed), /first\.ts/);
+  await commit('second.ts');
+  const { changed } = await reviewer('changes_read', { since });
+  assert.match(JSON.stringify(changed), /second\.ts/);
+  assert.doesNotMatch(JSON.stringify(changed), /first\.ts/);
+});
+
+test('a helper reports to its owner and Home stays asleep', async (t) => {
+  const h = await setup(t);
+  const [first, second] = [await h.agent(), await h.agent(await h.job('c_other'))];
+  const start = { ...TASK, kind: 'review', route: CLAUDE };
+  const { chat } = await first.tools('chat_start', start);
+  await second.tools('chat_start', start);
+  const helper = toolsOf(h.runtime, chat, 'reader');
+  const { questionId } = await helper('ask', { question: 'Which file?' });
+  await h.waitFor(() => h.heard(first.chat).some((text) => text.includes('Which file?')));
+  await first.tools('chat_message', { chat, text: 'All of them.', questionId });
+  await helper('report', { status: 'done', summary: 'No bugs.', next: 'Merge.' });
+  await h.waitFor(() => h.heard(first.chat).some((text) => text.includes('No bugs.')));
+  await h.waitFor(() => h.service.readRecord().inbox.length === 0);
+  assert.equal(h.heard(first.chat).length, 2);
+  assert.deepEqual(h.heard(second.chat), []);
+});
+
+test('news that does not reach the owner goes to Home, once', async (t) => {
+  const h = await setup(t);
+  const { chat: owner, tools } = await h.agent();
+  const { chat } = await tools('chat_start', { ...TASK, kind: 'review', route: CLAUDE });
+  h.host.deliver = () => Promise.resolve({ status: 'unavailable', error: 'No room.' });
+  await toolsOf(
+    h.runtime,
+    chat,
+    'reader',
+  )('report', {
+    status: 'blocked',
+    summary: 'No access.',
+    next: 'Help.',
+  });
+  const told = (service: BotService) =>
+    newsForHome(service.readRecord()).filter(({ text }) => text.includes('No access.'));
+  await h.waitFor(() => told(h.service).length === 1);
+  assert.match(told(h.service)[0].text, new RegExp(`Meant for child ${owner}`));
+  h.runtime.stop();
+  await h.service.idle();
+  assert.equal(told((await h.run()).service).length, 1);
+});
+
+test('an agent that waits for its helper has not stopped', async (t) => {
+  const h = await setup(t);
+  const { chat: owner, tools } = await h.agent();
+  const { chat } = await tools('chat_start', { ...TASK, kind: 'review', route: CLAUDE });
+  const done = { status: 'done', summary: 'Built.', next: 'Merge.' };
+  await assert.rejects(tools('report', done), /still at work/);
+  const stops = () =>
+    h.service.readRecord().timeline.filter(({ text }) => text.includes('ended its turn')).length;
+  h.runtime.chatTurnEnded(owner, 'My reviewer reads it.');
+  await h.service.idle();
+  assert.equal(stops(), 0);
+  await toolsOf(h.runtime, chat, 'reader')('report', { ...done, summary: 'Fine.' });
+  await assert.rejects(tools('report', done), /on its way to you/);
+  await h.waitFor(() => h.heard(owner).length === 1 && h.service.readRecord().inbox.length === 0);
+  h.runtime.chatTurnEnded(owner, 'Good.');
+  await h.waitFor(() => stops() === 1);
+  await tools('report', done);
+});
+
+test('only the agent that has a job gets helpers, and they end with it', async (t) => {
+  const h = await setup(t);
+  const start = { ...TASK, kind: 'review', route: CLAUDE };
+  const { service, runtime } = h;
+  const epoch = (chat: string) => childOf(service, chat)?.epoch ?? 0;
+  const ends: Record<string, (chat: string, commitmentId: string) => Promise<unknown>> = {
+    'Home stops it': (chat) => h.launcher(service).stop(chat, () => undefined),
+    'the user stops it': (chat) => runtime.stopChat(chat, epoch(chat)),
+    'the job is dropped': (_chat, commitmentId) =>
+      runtime.cancelCommitment(
+        commitmentId,
+        service.readRecord().commitments.find((item) => item.commitmentId === commitmentId)
+          ?.revision ?? 0,
+      ),
+  };
+  for (const [index, [name, end]] of Object.entries(ends).entries()) {
+    const commitmentId = await h.job(`c_${String(index)}`);
+    const { chat: owner, tools } = await h.agent(commitmentId);
+    const { chat } = await tools('chat_start', start);
+    await end(owner, commitmentId);
+    assert.equal(childOf(service, chat), undefined, name);
+    assert.ok(h.stopped.includes(owner) && h.stopped.includes(chat), name);
+    await assert.rejects(tools('chat_start', start));
+  }
+});
+
+test('helpers go on after a restart, and an update that closes their agent closes them', async (t) => {
+  const h = await setup(t);
+  const { chat: owner, tools } = await h.agent();
+  const { chat } = await tools('chat_start', { ...TASK, kind: 'review', route: CLAUDE });
+  h.runtime.stop();
+  await h.service.idle();
+  const again = await h.run();
+  assert.ok(childOf(again.service, owner) && childOf(again.service, chat));
+  again.runtime.stop();
+  await again.service.idle();
+  const path = join(h.dir, 'history', 'bot', 'bot.json');
+  const saved = JSON.parse(await readFile(path, 'utf8')) as {
+    bot: { intents: { child?: { appSessionId: string; manifest: string } }[] };
+  };
+  for (const { child } of saved.bot.intents)
+    if (child?.appSessionId === owner) child.manifest = 'writer-00000000';
+  await writeFile(path, JSON.stringify(saved));
+  const updated = await h.run();
+  assert.equal(childOf(updated.service, chat), undefined);
+});

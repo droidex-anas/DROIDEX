@@ -8,12 +8,14 @@ import type { BotService } from './BotService.js';
 import {
   COALESCE_MS,
   activeChild,
+  ownerOf,
   type BotChildLaunch,
   type BotIntent,
   type BotRecord,
 } from './botStore.js';
-import { readChanges } from './childBase.js';
+import { branchOf, readChanges } from './childBase.js';
 import { askQuestionId, doneKey, lastDelivery } from './childDeliveries.js';
+import { hearsFromHelper, helperAtWork } from './childSupervision.js';
 import { recordOutput } from './commitments.js';
 import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
@@ -23,7 +25,7 @@ import { showEvent } from './timeline.js';
 import type { BotWatches } from './watches.js';
 import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './workspaceFiles.js';
 
-interface ChildToolContext {
+export interface ChildToolContext {
   service: BotService;
   library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
   watches?: Pick<BotWatches, 'findPr' | 'readEvidencePr' | 'replyOnPr'>;
@@ -82,6 +84,7 @@ function scopeEffect(child: BotChildLaunch, name: string, payload: readonly unkn
 export function childToolHandlers(context: ChildToolContext): Record<string, BotToolHandler> {
   const { child, service } = context;
   const { appSessionId: chat, commitmentId } = child;
+  const branch = branchOf(child);
   const checked =
     (
       handler: (input: Record<string, unknown>, requireCurrent: () => void) => Promise<object>,
@@ -98,10 +101,22 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
   return {
     changes_read: checked(async (input) => {
       await context.checkWorkspace();
-      return readChanges(child, input.path as string | undefined);
+      const { path, since } = input as { path?: string; since?: string };
+      if (since === undefined) return readChanges(child, path);
+      const helped = service.peek((bot) => ownerOf(bot, chat));
+      const later = helped && branchOf(helped);
+      if (later === undefined)
+        throw new Error(
+          'Leave since out: it is for a helper, to see what its agent did meanwhile.',
+        );
+      return readChanges(child, path, { since, branch: later });
     }),
     report: checked(async (input, requireCurrent) => {
       const { status, summary, next, wake, head, artifacts } = input as unknown as ReportInput;
+      if (status === 'done')
+        service.peek((bot) => {
+          requireHelpersDone(bot, chat);
+        });
       // Read first: a message that cuts this turn short meanwhile is not what it answers.
       const answering = lastDelivery(service, child.appSessionId);
       // Bot then hears of the pull request along with the work.
@@ -111,7 +126,9 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         head && `Reported head: ${head}.`,
         artifacts?.length && `Reported artifacts: ${artifacts.join(', ')}.`,
         // Home checks it there rather than in the user's own checkout.
-        status === 'done' && child.kind === 'implement' && `It worked in ${child.workspace.cwd}.`,
+        status === 'done' &&
+          child.kind === 'implement' &&
+          `It worked in ${child.workspace.cwd}${child.owner && branch ? `, on ${branch}` : ''}.`,
         `Next: ${next}`,
       ]
         .filter(Boolean)
@@ -181,6 +198,17 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
   };
 }
 
+/** What a helper says next could change what the agent it helps would report. */
+function requireHelpersDone(bot: Readonly<BotRecord>, chat: string): void {
+  if (!hearsFromHelper(bot, chat)) return;
+  const helper = helperAtWork(bot, chat);
+  throw new Error(
+    helper
+      ? `Your helper ${helper.appSessionId} (${helper.title}) is still at work. End your turn to wait for it, since its report wakes you, or stop it with chat_stop.`
+      : 'News from a helper of yours is on its way to you. End your turn: it wakes you.',
+  );
+}
+
 async function queue(
   { child, service, wake }: ChildToolContext,
   text: string | undefined,
@@ -199,7 +227,13 @@ async function queue(
   const id = await service.queueInboxItem(
     text === undefined
       ? undefined
-      : { source: 'child', commitmentId: child.commitmentId, text, ...(key && { key }) },
+      : {
+          source: 'child',
+          about: child.appSessionId,
+          commitmentId: child.commitmentId,
+          text,
+          ...(key && { key }),
+        },
     Date.now() + COALESCE_MS,
     { key: effectKey, requireCurrent, destination, record },
   );

@@ -144,7 +144,10 @@ interface Candidates {
 /** The pull requests of a commitment's writers, which its criteria are about unless they name another. */
 function watchedPrs(bot: BotRecord, item: BotCommitment): string[] {
   const writers = bot.intents.flatMap((intent) =>
-    intent.child?.commitmentId === item.commitmentId && intent.child.kind === 'implement'
+    intent.child?.commitmentId === item.commitmentId &&
+    intent.child.kind === 'implement' &&
+    // A helper's goes into the branch of the agent it helps.
+    intent.child.owner === undefined
       ? [
           {
             child: intent.child,
@@ -369,6 +372,8 @@ function collector(
       if (!ref) continue;
       const child = bot.intents.find((intent) => intent.child?.appSessionId === origin.chat)?.child;
       if (child?.commitmentId !== item.commitmentId) continue;
+      // A helper is not at the job's last commit. What it finds in a review still counts.
+      if (!isReview && child.owner !== undefined) continue;
       if (
         isReview &&
         (child.kind !== 'review' ||

@@ -42,20 +42,23 @@ import {
   hasWorked,
   isActiveChildIntent,
   takesChildren,
+  watchedPr,
   type BotChildLaunch,
   type BotIntent,
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
 import { childBrief } from './botGuidance.js';
-import { branchBase, continuedBranch, namesPr, prBase, pushBranch } from './childBase.js';
+import { branchBase, branchOf, continuedBranch, namesPr, prBase, pushBranch } from './childBase.js';
 import { folderKind, FolderGrantError, isNamedByUser, isScratchFolder } from './childFolder.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
-import { unreleasedUserStop } from './commitments.js';
+import { helpersOf, unreleasedUserStop } from './commitments.js';
 import type { BotWatches } from './watches.js';
 
 export interface ChildStartInput {
   commitmentId: string;
+  /** The agent it helps, when that one starts it. */
+  owner?: string;
   /** What this child does, when that is not the whole of the commitment. */
   title?: string;
   brief: string;
@@ -165,6 +168,7 @@ function normalizeRoute(route: ChildStartInput['route']): ChildStartInput['route
 function workKey({ autonomy, route, ...input }: ChildStartInput): string {
   return digest([
     input.commitmentId,
+    ...(input.owner === undefined ? [] : [input.owner]),
     input.workspace,
     input.from,
     input.continue === true,
@@ -205,6 +209,7 @@ function implementationHarness(intents: readonly BotIntent[], commitmentId: stri
     (intent) =>
       intent.child?.commitmentId === commitmentId &&
       intent.child.kind === 'implement' &&
+      intent.child.owner === undefined &&
       hasWorked(intent),
   );
   return author?.child?.settings.login.provider;
@@ -384,14 +389,7 @@ export class BotChildLauncher {
             throw new Error(
               'The assignment or delegation changed. Re-read the commitment before starting a child.',
             );
-          const previous = record.intents.find(
-            ({ child }) =>
-              child?.stoppedByUser &&
-              child.commitmentId === item.commitmentId &&
-              child.workspaceGrant === input.workspace &&
-              childRole(child.kind) === childRole(input.kind),
-          )?.child;
-          const stopped = previous && unreleasedUserStop(record, previous);
+          const stopped = unreleasedUserStop(record, { ...input, workspaceGrant: input.workspace });
           if (stopped) throw new UserStopError(stopped);
         });
       };
@@ -400,6 +398,7 @@ export class BotChildLauncher {
       requireAssignment();
       const appSessionId = randomUUID();
       const { title = item.title } = input;
+      const owner = input.owner === undefined ? undefined : activeChild(bot, input.owner);
       const { workspace, base, continues } =
         folder === 'plain'
           ? workInPlace(input)
@@ -409,6 +408,7 @@ export class BotChildLauncher {
       const child: Omit<BotChildLaunch, 'settings' | 'pool'> = {
         appSessionId,
         commitmentId: item.commitmentId,
+        ...(owner && { owner: owner.appSessionId }),
         title,
         kind: input.kind,
         depth: input.depth,
@@ -419,6 +419,8 @@ export class BotChildLauncher {
         ...(continues !== undefined && { continues }),
         base,
         autonomy,
+        // How far the user lets an agent go holds for what it starts too.
+        ...(owner?.autonomyLimit && { autonomyLimit: owner.autonomyLimit }),
         settingsRevision: 0,
         workspace,
         manifest: botToolSet(childRole(input.kind)),
@@ -428,18 +430,24 @@ export class BotChildLauncher {
         prompt: childBrief(
           item,
           { ...input, base, workspace, continues },
-          pullRequestOf(bot, { from, workspace }),
+          (owner && from === branchOf(owner) ? watchedPr(bot, owner.appSessionId) : undefined) ??
+            pullRequestOf(bot, { from, workspace }),
         ),
       };
-      const previous = this.service.peek((record) => writerOnFilesOf(record, child))?.appSessionId;
+      const before = this.service.peek((record) => {
+        const writer = writerOnFilesOf(record, child)?.appSessionId;
+        return writer === undefined
+          ? []
+          : [writer, ...helpersOf(record, writer).map((helper) => helper.child.appSessionId)];
+      });
       const reserved = await this.reserveRoute(
         { actionId: `chat_start:${appSessionId}`, fingerprint },
         child,
         requireAssignment,
       );
       // It took the files over from one that is done with them.
-      if (previous !== undefined && !this.service.peek((record) => activeChild(record, previous)))
-        await this.host.stop(previous);
+      const ended = before.filter((chat) => !this.service.peek((bot) => activeChild(bot, chat)));
+      await Promise.all(ended.map((chat) => this.host.stop(chat)));
       return this.launch(reserved, requireHome, appSessionId);
     });
   }
@@ -567,15 +575,18 @@ export class BotChildLauncher {
     throw new Error(`No child route is available. ${reasons || 'No eligible harness is ready.'}`);
   }
 
-  async stop(chat: string, requireHome: () => void) {
+  /** Ends a child and its helpers, for Home or for the agent it helps. */
+  async stop(chat: string, requireCurrent: () => void, by?: 'owner') {
     this.requireRunning();
-    requireHome();
-    const stopped = await this.service.cancelChild(chat, () => {
+    requireCurrent();
+    const requireBoth = () => {
       this.requireRunning();
-      requireHome();
-    });
-    await this.host.stop(chat);
-    return stopped;
+      requireCurrent();
+    };
+    const { delivery, chats } = await this.service.cancelChild(chat, requireBoth, by);
+    // One already stopped may still be closing.
+    await Promise.all([...new Set([chat, ...chats])].map((ended) => this.host.stop(ended)));
+    return { chat, delivery, stopped: delivery === 'cancelled' };
   }
 
   /** Recovery uses the original target, settings and delivery identity, even on a different Home. */

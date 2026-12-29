@@ -27,7 +27,7 @@ import {
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { awaitedDelivery, isDone } from './childDeliveries.js';
-import { hasStopped, isWaiting } from './childSupervision.js';
+import { hasStopped, helperAtWork, isWaiting } from './childSupervision.js';
 import { childrenOf } from './commitments.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
@@ -202,7 +202,8 @@ export function childState(
   if (intent.state === 'cancelled') return isDone(bot.intents, chat) ? 'finished' : 'stopped';
   if (!isActiveChildIntent(intent)) return 'failed';
   if (isWaiting(bot, chat)) return 'waiting';
-  return isWorking(chat) ? 'running' : 'idle';
+  if (isWorking(chat)) return 'running';
+  return helperAtWork(bot, chat) ? 'waiting' : 'idle';
 }
 
 /** The stored events, with what the decisions and criteria themselves already record. */
