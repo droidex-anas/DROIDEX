@@ -512,20 +512,17 @@ function reviseCriteria(current: BotCommitment, inputs: readonly CriterionInput[
   return { criteria, removed: unused };
 }
 
-/** The user's message a new commitment comes from: the only one of this turn with the words `asked`, or the newest. */
+/** The user's message a new commitment comes from: the last with the words `asked`, also from before a restart, or the newest this turn answers. */
 function sourceOf(
   service: BotService,
-  { messageIds = [], sourceMessageId }: NonNullable<ReturnType<HomeToolContext['turn']>>,
+  sourceMessageId: string | undefined,
   asked: string | undefined,
 ): string | undefined {
   if (asked === undefined) return sourceMessageId;
   const quoted = service.peek(({ conversation }) =>
-    conversation.filter(
-      (message) =>
-        message.kind === 'user' && messageIds.includes(message.id) && message.text.includes(asked),
-    ),
+    conversation.findLast((message) => message.kind === 'user' && message.text.includes(asked)),
   );
-  return quoted.length === 1 ? quoted[0]?.id : sourceMessageId;
+  return quoted?.id ?? sourceMessageId;
 }
 
 async function saveItem(
@@ -551,7 +548,7 @@ async function saveItem(
   }
   if (input.id === undefined) {
     const turn = context.turn();
-    const sourceMessageId = turn && sourceOf(service, turn, input.asked);
+    const sourceMessageId = sourceOf(service, turn?.sourceMessageId, input.asked);
     if (!turn || !sourceMessageId) {
       throw new Error('A commitment answers something the user asked; save one after they ask.');
     }
