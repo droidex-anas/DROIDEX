@@ -69,12 +69,13 @@ function createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canv
     session.defaultSession.protocol.handle(localImages.LOCAL_IMAGE_SCHEME, async (request) => {
       try {
         const filePath = localImages.localImageRequestPath(request.url);
+        const width = localImages.localImageRequestWidth(request.url);
+        // With a width it is a video's poster that is asked for, not the video.
+        if (width === null && localImages.videoMimeForPath(filePath) !== null) {
+          return await localImages.localVideoResponse(filePath, request.headers.get('range'));
+        }
         if (PREVIEWED_FILE.test(filePath)) {
-          const png = await fileThumbnail(
-            nativeImage,
-            filePath,
-            localImages.localImageRequestWidth(request.url),
-          ).catch(() => null);
+          const png = await fileThumbnail(nativeImage, filePath, width).catch(() => null);
           if (!png) return new Response('No preview', { status: 404 });
           return imageResponse('image/png', png, immutableHashForPath(filePath) !== null);
         }

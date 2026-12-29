@@ -18,10 +18,13 @@ const KIND_NAMES: Partial<Record<NonNullable<ToolCallUpdate['kind']>, string>> =
   fetch: 'webfetch',
 };
 
+export function valueAt(meta: unknown, path: readonly string[]): unknown {
+  return path.reduce<unknown>((value, key) => objectValue(value)?.[key], meta);
+}
+
 function metaToolName(tool: ToolCallUpdate, path: AcpRuntime['toolNameMeta']): string | undefined {
   if (!path) return undefined;
-  let value: unknown = tool._meta;
-  for (const key of path) value = objectValue(value)?.[key];
+  const value = valueAt(tool._meta, path);
   return typeof value === 'string' && value ? value : undefined;
 }
 
@@ -79,8 +82,15 @@ export function harnessCall(
   const saidKind = tool.kind ?? before?.kind;
   // The model can write a title, so it only counts when the harness gives no name.
   let owned = ownedTool(calledName, aliases);
-  if (!target && !calledName && (!saidKind || saidKind === 'other'))
-    owned = ownedTool(tool.title, aliases) ?? before?.owned;
+  if (!target && !calledName && (!saidKind || saidKind === 'other')) {
+    // Copilot guesses a kind from an MCP tool's name, then asks for it as "other" by the
+    // tool's bare name. An earlier title counts only when that names the same tool.
+    const announced = ownedTool(before?.title, aliases);
+    owned =
+      ownedTool(tool.title, aliases) ??
+      before?.owned ??
+      (announced?.toolName === tool.title ? announced : undefined);
+  }
   // What it says of its own dispatcher is not about the tool: Antigravity calls that a command.
   const kind = target || owned ? 'other' : saidKind;
   return {

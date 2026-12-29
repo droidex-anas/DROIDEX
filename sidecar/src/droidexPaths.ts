@@ -23,6 +23,14 @@ export function providerSessionsDir(): string {
   return join(droidexUserDataDir(), 'provider-sessions');
 }
 
+export const copilotHome = () => nonEmptyEnv(process.env.COPILOT_HOME, join(homedir(), '.copilot'));
+export const grokHome = () => nonEmptyEnv(process.env.GROK_HOME, join(homedir(), '.grok'));
+
+// The tokens of each turn, for a harness that keeps no count DROIDEX can read.
+export function turnLogDir(): string {
+  return join(droidexUserDataDir(), 'turn-usage');
+}
+
 // Canvas boards, their immutable source revisions and owned assets (spec §7).
 // Beside the profile so a dev instance launched with its own
 // DROIDEX_USER_DATA_DIR designs against its own boards.

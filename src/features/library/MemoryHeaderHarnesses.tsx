@@ -37,6 +37,11 @@ const HEADERLESS = LISTED_HARNESSES.filter(
   (provider) => harnessDefinition(provider).library === null,
 ).map((provider) => PROVIDER_LABELS[provider]);
 
+const LIBRARY_ONLY_SWITCHES = LIBRARY_HARNESSES.flatMap((harness) => {
+  const { note } = HARNESSES[harness].library;
+  return note ? [{ harness, note }] : [];
+});
+
 export function PersonalReadLog({ reads }: { reads: readonly PersonalAccessEntry[] }) {
   if (reads.length === 0) {
     return (
@@ -215,7 +220,7 @@ export function HeaderAndHarnessesPanel({
           description="Avoid split-brain memory by turning off built-in auto-memory inside harnesses started from DROIDEX."
         />
         <Card>
-          {LIBRARY_HARNESSES.map((harness) => (
+          {LIBRARY_ONLY_SWITCHES.map(({ harness, note }) => (
             <SettingRow
               key={harness}
               label={
@@ -224,7 +229,7 @@ export function HeaderAndHarnessesPanel({
                   <span>{PROVIDER_LABELS[harness]}</span>
                 </span>
               }
-              description={HARNESSES[harness].library.note}
+              description={note}
             >
               <Switch
                 label={`Use Library only for ${PROVIDER_LABELS[harness]}`}

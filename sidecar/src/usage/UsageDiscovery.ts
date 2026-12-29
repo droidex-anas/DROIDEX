@@ -2,11 +2,14 @@ import { lstat, opendir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { nonEmptyEnv } from '../droidexPaths.js';
+import { copilotHome, grokHome, nonEmptyEnv, turnLogDir } from '../droidexPaths.js';
 import type { UsageParserName } from './types.js';
 
+/** Grok rewrites one JSON file for each session, which `grokUsageFile.ts` reads whole. */
+export type UsageFileKind = UsageParserName | 'grok';
+
 export interface UsageSourceRoot {
-  parserName: UsageParserName;
+  parserName: UsageFileKind;
   path: string;
 }
 
@@ -16,11 +19,12 @@ export interface UsageSourceFile extends UsageSourceRoot {
 
 export type UsageDiscoveryItem = UsageSourceFile | 'entry' | 'unavailable';
 
-export function isCompressedCodexRollout(parserName: UsageParserName, path: string): boolean {
+export function isCompressedCodexRollout(parserName: UsageFileKind, path: string): boolean {
   return parserName === 'codex' && /^rollout-.*\.jsonl\.zst$/.test(basename(path));
 }
 
-export function isUsageFile(parserName: UsageParserName, path: string): boolean {
+export function isUsageFile(parserName: UsageFileKind, path: string): boolean {
+  if (parserName === 'grok') return basename(path) === 'usage.json';
   return path.endsWith('.jsonl') || isCompressedCodexRollout(parserName, path);
 }
 
@@ -32,6 +36,9 @@ export function defaultUsageRoots(): UsageSourceRoot[] {
     { parserName: 'claude-code', path: join(claudeHome, 'projects') },
     { parserName: 'codex', path: join(codexHome, 'sessions') },
     { parserName: 'codex', path: join(codexHome, 'archived_sessions') },
+    { parserName: 'copilot', path: join(copilotHome(), 'session-state') },
+    { parserName: 'grok', path: join(grokHome(), 'agent-host', 'sessions') },
+    { parserName: 'turn-log', path: turnLogDir() },
   ];
 }
 
@@ -57,7 +64,7 @@ export async function* discoverUsageFiles(
 }
 
 async function* walkDirectory(
-  parserName: UsageParserName,
+  parserName: UsageFileKind,
   rootPath: string,
   directoryPath: string,
 ): AsyncGenerator<UsageDiscoveryItem> {

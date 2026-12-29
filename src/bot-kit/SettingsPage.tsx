@@ -30,7 +30,7 @@ export function SettingsPage({ snapshot }: { snapshot: BotSnapshot }) {
       <Section title="What it uses">
         <Specimen name="UsageList" from="bots/UsageList.tsx">
           <BotCard label="Usage">
-            <UsageList usage={accountUsage(snapshot)} />
+            <UsageList usage={accountUsage(snapshot)} share={snapshot.delegation.quotaShare} />
           </BotCard>
         </Specimen>
       </Section>

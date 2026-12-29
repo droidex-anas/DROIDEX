@@ -30,10 +30,10 @@ export interface HarnessLimitsReadOptions {
 
 export type HarnessLimitRow = Awaited<ReturnType<HarnessLimits['read']>>['harnesses'][number];
 
-function usageState(five?: number, week?: number) {
-  if (five === undefined && week === undefined) return 'unknown';
-  if ((five ?? 0) >= 100 || (week ?? 0) >= 100) return 'over';
-  if ((five ?? 0) > 80 || (week ?? 0) >= 90) return 'near';
+function usageState(five?: number, longer?: number) {
+  if (five === undefined && longer === undefined) return 'unknown';
+  if ((five ?? 0) >= 100 || (longer ?? 0) >= 100) return 'over';
+  if ((five ?? 0) > 80 || (longer ?? 0) >= 90) return 'near';
   return 'room';
 }
 
@@ -74,7 +74,9 @@ function windows(harness: ProviderKind, reading?: LimitReading) {
   const general = meters.filter((meter) => !meter.model);
   const five = general.find((meter) => meter.window === 'five_hour');
   const week = general.find((meter) => meter.window === 'weekly');
-  const state = usageState(five?.usedPercent, week?.usedPercent);
+  // A plan counted by the month, or by a window its harness does not name, is no less used up.
+  const longer = general.filter((meter) => meter !== five).map((meter) => meter.usedPercent);
+  const state = usageState(five?.usedPercent, longer.length ? Math.max(...longer) : undefined);
   return {
     usage: state === 'unknown' ? 'unknown' : 'known',
     state,
@@ -95,6 +97,7 @@ function meterWindow(harness: ProviderKind, meter: LimitMeter) {
       meter.model ??
       (harness === 'droid' && meter.id.startsWith('standard_') ? STANDARD_POOL : null),
     window: meter.window ?? null,
+    ...(meter.durationMs !== undefined ? { durationMs: meter.durationMs } : {}),
     used_pct: meter.usedPercent,
     resets_at: isoTime(meter.resetsAt),
     ...(observedAt !== undefined ? { observedAt } : {}),

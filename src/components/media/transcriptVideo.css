@@ -1,0 +1,35 @@
+/* A thin track inside a control-sm hit area. The thumb shows once the pointer or
+   the keyboard is on it, and always covers the end of the played part. */
+.video-timeline {
+  background: none;
+  border-radius: theme('borderRadius.xs');
+  appearance: none;
+  cursor: pointer;
+}
+.video-timeline:disabled {
+  cursor: default;
+}
+.video-timeline::-webkit-slider-runnable-track {
+  height: 4px;
+  background: linear-gradient(
+    to right,
+    var(--text) calc(var(--played) * 100%),
+    var(--raised-pressed) 0
+  );
+  border-radius: theme('borderRadius.full');
+}
+.video-timeline::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  appearance: none;
+  background: var(--text);
+  border-radius: theme('borderRadius.full');
+  opacity: 0;
+  transition: opacity var(--duration-quick) ease-out;
+}
+.video-timeline:hover:enabled::-webkit-slider-thumb,
+.video-timeline:active::-webkit-slider-thumb,
+.video-timeline:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}

@@ -1246,8 +1246,9 @@ in IndexedDB. Generic Web Push is sent directly by the laptop using locally
 generated VAPID keys. There is no cloud agent job, offline message store or
 provider credential in the client.
 
-The sidecar's dedicated usage worker incrementally ingests Claude Code and Codex
-JSONL, Factory Droid's mutable settings metadata, and OpenCode's read-only
+The sidecar's dedicated usage worker incrementally ingests Claude Code, Codex
+and Copilot CLI JSONL, Grok Build's per-session usage files, the turns DROIDEX logs
+for Antigravity, Factory Droid's mutable settings metadata, and OpenCode's read-only
 SQLite usage rows into the profile-scoped `usage.sqlite` ledger.
 Normalized events and their cursors commit together; harness-specific dedupe
 keys make replay and rotation idempotent. Each adapter has an independent
@@ -1262,7 +1263,7 @@ Remote host event loops.
 #### How usage counting works
 
 The usage worker starts with the sidecar, independently of opening Profile.
-Claude/Codex JSONL, Droid settings and OpenCode database/WAL changes wake
+Claude/Codex/Copilot JSONL, Grok usage files, Droid settings and OpenCode database/WAL changes wake
 incremental ingest; each source also reconciles every minute. Persisted cursors
 and request identities make scans, file rotation and restarts idempotent.
 Claude uses message ID plus request ID and retains the largest streamed usage

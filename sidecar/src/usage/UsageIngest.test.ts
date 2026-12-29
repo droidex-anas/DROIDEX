@@ -298,6 +298,70 @@ test('Claude replaces a larger partial with terminal usage and ignores a partial
   assert.equal(harness.database.snapshot().totals.outputTokens, 80);
 });
 
+test('Copilot requests, Grok turns and logged turns each count once, with their chat and model', async (t) => {
+  const harness = await createHarness(t);
+  const folder = (name: string) => join(harness.directory, name);
+  await harness.ingest.close();
+  harness.ingest = new UsageIngest({
+    database: harness.database,
+    roots: [
+      { parserName: 'copilot', path: folder('copilot') },
+      { parserName: 'grok', path: folder('grok') },
+      { parserName: 'turn-log', path: folder('turns') },
+    ],
+  });
+  for (const path of ['copilot/a', 'grok/b', 'turns'])
+    await mkdir(folder(path), { recursive: true });
+  const timestamp = '2026-12-27T12:32:48.695Z';
+  await writeFile(
+    folder('copilot/a/events.jsonl'),
+    [
+      { type: 'session.start', data: { sessionId: 'a', context: { cwd: '/work' } } },
+      { type: 'user.message', id: 'said', timestamp, data: { content: 'hi' } },
+      {
+        type: 'session.usage_record',
+        id: 'request',
+        timestamp,
+        data: {
+          usage: { model: 'mai-code', inputTokens: 100, cacheReadTokens: 40, outputTokens: 5 },
+        },
+      },
+    ]
+      .map((record) => `${JSON.stringify(record)}\n`)
+      .join(''),
+  );
+  const turn = (turnId: string) => ({
+    turnId,
+    endedAt: '2026-12-27T12:32:48.695845+00:00',
+    modelUsage: { 'grok-4.7': { inputTokens: 200, cachedReadTokens: 90, outputTokens: 10 } },
+  });
+  const writeGrok = (...turns: string[]) =>
+    writeFile(
+      folder('grok/b/usage.json'),
+      JSON.stringify({ sessionId: 'b', turns: turns.map(turn) }),
+    );
+  await writeGrok('one');
+  await writeFile(
+    folder('turns/antigravity.jsonl'),
+    `${JSON.stringify({ id: 'x', at: timestamp, harness: 'antigravity', sessionId: 'c', model: 'gemini', inputTokens: 300, outputTokens: 20 })}\n`,
+  );
+  assert.equal((await harness.ingest.reconcile()).insertedEvents, 3);
+  // Grok writes the whole file again after each turn.
+  await writeGrok('one', 'two');
+  assert.equal((await harness.ingest.reconcile()).insertedEvents, 1);
+
+  const { harnesses, models } = harness.database.snapshot();
+  assert.deepEqual(
+    harnesses.map(({ id, tokens, sessions }) => [id, tokens, sessions]),
+    [
+      ['grok', 420, 1],
+      ['antigravity', 320, 1],
+      ['copilot', 105, 1],
+    ],
+  );
+  assert.deepEqual(models.map(({ id }) => id).sort(), ['gemini', 'grok-4.7', 'mai-code']);
+});
+
 async function createHarness(
   t: TestContext,
   parserName: 'claude-code' | 'codex' = 'claude-code',

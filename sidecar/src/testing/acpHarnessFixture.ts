@@ -54,6 +54,8 @@ const log=(entry)=>fs.appendFileSync(path.join(__dirname,'log.jsonl'),JSON.strin
 if(process.argv.includes('--version')){console.log('Fake CLI '+profile.version+'.\\nRun update to check.');process.exit(0)}
 log({method:'argv',params:process.argv.slice(2)});
 log({method:'env',params:Object.keys(process.env)});
+const {ACME_INSTRUCTIONS}=process.env;
+if(ACME_INSTRUCTIONS)log({method:'instructions',params:ACME_INSTRUCTIONS});
 if(profile.withoutAcp){console.error("error: unknown option");process.exit(1)}
 const options=structuredClone(profile.options??[]);
 let modes=structuredClone(profile.modes);
@@ -70,7 +72,6 @@ async function turn(id,{sessionId,prompt}){
  const update=(update)=>send({method:'session/update',params:{sessionId,update}});
  const permission=async(toolCall,options=OPTIONS)=>(await ask('session/request_permission',{sessionId,toolCall,options,...(profile.hookAsk?{_meta:{hookAsk:{hookName:profile.hookAsk}}}:{})})).outcome;
  update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'working'}});
- if(word==='title')update({sessionUpdate:'session_info_update',title:prompt.map((block)=>block.text).join(' ')});
  if(word==='hold'){held={id,sessionId};return}
  if(word==='unpin'){held={id,sessionId};options.find((option)=>option.id==='allow_all').currentValue='on';update({sessionUpdate:'config_option_update',configOptions:configOptions()});return}
  const call=word+'-'+id;

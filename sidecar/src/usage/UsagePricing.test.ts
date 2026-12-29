@@ -26,6 +26,7 @@ test('UsagePricer applies catalog rates, effective dates, and service multiplier
     const pricer = new UsagePricer(db);
     const event = {
       ...TOKENS,
+      harnessId: 'claude-code',
       model: 'claude-opus-5-5',
       serviceTier: null,
       tsMs: Date.parse('2026-10-14T10:00:00Z'),
@@ -98,6 +99,7 @@ test('pricing resolves exact aliases and Claude spelling and covers the December
     const aliases = new Map([['custom:droidproxy:opus-5-5', 'claude-opus-5-5']]);
     const pricer = new UsagePricer(db, aliases);
     const event = {
+      harnessId: 'opencode',
       inputTokens: 100_000,
       outputTokens: 10_000,
       cacheWriteTokens: 20_000,
@@ -114,6 +116,8 @@ test('pricing resolves exact aliases and Claude spelling and covers the December
       ['gpt-6.2-astra', 1_164_000],
       ['gpt-6.3-astra', 1_164_000],
       ['custom:droidproxy:opus-5-5', 582_000],
+      ['gemini-helium', 210_750],
+      ['grok-4.7', 245_000],
       ['claude-gpt-6-astra', null],
     ] as const;
     for (const [model, expected] of cases) {
@@ -131,6 +135,12 @@ test('pricing resolves exact aliases and Claude spelling and covers the December
       estimatedCostMicrousd: 1_332_000,
       pricingVersion: 'openai-2026-11-17-standard-short:long',
     });
+    // The same tokens are one long prompt in OpenCode's log and a sum of prompts in these.
+    const long = { ...event, model: 'grok-4.7', inputTokens: 200_000 };
+    assert.equal(pricer.price(long).estimatedCostMicrousd, 890_000);
+    for (const harnessId of ['antigravity', 'droid', 'grok']) {
+      assert.equal(pricer.price({ ...long, harnessId }).estimatedCostMicrousd, 445_000, harnessId);
+    }
   } finally {
     db.close();
   }

@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { HEAT_MIX_PERCENT } from './activityCalendar';
+import { formatShare } from './usageFormat';
 
 const SHOWN = 5;
 
@@ -15,6 +16,8 @@ export interface RankedRow {
   /** What the rows are ranked and shared by. */
   amount: number;
   amountText: string;
+  /** What the reader should know about this row's numbers. */
+  note?: string;
 }
 
 /** An agent's own mark, from an id or name that starts with its provider. */
@@ -31,11 +34,6 @@ export function modelMark(model: string): ReactNode {
 function shareTone(index: number, color: string): string {
   const mix = HEAT_MIX_PERCENT[Math.max(1, HEAT_MIX_PERCENT.length - 1 - index)];
   return `color-mix(in srgb, ${color} ${String(mix)}%, var(--elevated))`;
-}
-
-function formatShare(amount: number, total: number): string {
-  const percent = (amount / total) * 100;
-  return percent < 1 ? '<1%' : `${String(Math.round(percent))}%`;
 }
 
 /** One bar split by share over the list it stands for; pointing at either lights both. */
@@ -102,6 +100,7 @@ export function UsageRanking({
               <span className="min-w-0 flex-1 truncate text-primary" title={row.name}>
                 {row.name}
               </span>
+              {row.note && <span className="shrink-0 text-caption text-muted">{row.note}</span>}
               <span className="shrink-0 tabular-nums text-muted">{row.amountText}</span>
               {row.amount > 0 && (
                 <span className="w-10 shrink-0 text-right tabular-nums text-primary">

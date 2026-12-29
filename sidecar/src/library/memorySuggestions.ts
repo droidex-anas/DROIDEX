@@ -35,11 +35,7 @@ export class MemorySuggestions {
   offered(): MemorySuggestion[] {
     return this.rows('offered = 1').flatMap((row) => {
       if (this.isStale(row)) return [];
-      const target = row.target_id ? this.memory.find(row.target_id) : undefined;
-      const was =
-        row.change === 'add'
-          ? this.memory.opposingRule(row.text, row.workspace_key)?.text
-          : target?.text;
+      const was = row.target_id ? this.memory.find(row.target_id)?.text : undefined;
       return [
         {
           id: row.id,

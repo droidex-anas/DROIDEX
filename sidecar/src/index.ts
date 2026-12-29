@@ -32,6 +32,7 @@ import { readRemovalIntents } from './worktreeRemovalIntents.js';
 import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown.js';
 import type { BotCommand, BotReply, ClientCommand } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
+import { turnsLogged } from './usage/turnLog.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
 import { droidSettingsRoots } from './usage/DroidSettingsIngest.js';
 import { altSessionRoots } from './droidProfiles.js';
@@ -817,6 +818,7 @@ async function shutdown(): Promise<void> {
       shutdownUsage: async () => {
         try {
           await usageSessions.flushIfStarted();
+          await turnsLogged();
         } finally {
           try {
             library.close();

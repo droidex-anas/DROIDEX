@@ -1,5 +1,8 @@
+import { isVideoPath } from './localImage';
+
 interface MarkdownNode {
   type: string;
+  url?: string;
   value?: string;
   children?: MarkdownNode[];
   data?: { hProperties?: Record<string, unknown> };
@@ -16,7 +19,7 @@ function isImageOnlyParagraph(node: MarkdownNode): boolean {
   return (
     node.type === 'paragraph' &&
     children.some((child) => child.type === 'image') &&
-    !children.some(isWords)
+    !children.some((child) => isWords(child) || isVideoPath(child.url ?? ''))
   );
 }
 
