@@ -310,7 +310,8 @@ raised to `medium` in the middle of a turn still asks until the next.
 **Git is the writer's own.** It commits, rebases, pushes and opens its pull request in its
 shell with `git` and `gh`, like any session of its harness. It may also force-push any branch
 but a default one, comment on pull requests, and reset its worktree and delete its branch,
-which was made for it alone. A Project worker may do none of that (`passes` and `ownBranch` in
+which was made for it alone. `gh pr merge --delete-branch` also takes the branch it merged,
+which GitHub can restore. A Project worker may do none of that (`passes` and `ownBranch` in
 `gateNet.ts`). It may
 make an integration branch too, and merge into it: with Git, or with `gh pr merge`, which
 runs once GitHub says that the pull request's base is not a default branch
@@ -1350,13 +1351,13 @@ routing.
    test (writer child on any harness), review an open PR (read-only child on
    Claude Code, review saved to the Library), and draft release notes and
    publish them as a draft GitHub release (read-only child for the draft;
-   publishing is a gate the outcome requires). Three commitments, three
+   Home publishes it by itself). Three commitments, three
    children on two harnesses, started concurrently.
 3. A child asks through `ask` and through its native question tool; Bot
    answers both; both rows carry `answeredBy`; no approval was settled.
-4. The publish gate and the fix child's attempt to merge its own PR arrive as
-   one bundle. Restart with both pending: both `stale`. Approve publish, deny
-   merge; the publish command runs once on re-ask, the merge never.
+4. The draft release needs no answer. The fix child's attempt to merge its own PR
+   puts up a card. Restart with it pending: it is `stale`. Deny the one it puts
+   up again, and the merge never runs.
 5. The writer child's attempt to version a Library artifact the user made is
    refused without a prompt; its new artifact is saved under the standing
    grant and reads back at its version.
@@ -1364,8 +1365,8 @@ routing.
    owning child fixes both; CI evidence is bound to the new head.
 7. One final Home message links the fix PR, the review and the draft release
    at their versions. Nothing merged or deployed; the only publish is the
-   approved draft release.
-8. Sibling scenario (separate run): deny the publish gate. That commitment
+   draft release.
+8. Sibling scenario (separate run): deny a merge the outcome needs. That commitment
    ends `needs-user` with the reason; the other two verify.
 9. Rename to Scout and set a personality in Customize while children run;
    restart; replace Home Codex → Claude Code and back, once with a forced

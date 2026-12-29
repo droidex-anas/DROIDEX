@@ -215,7 +215,7 @@ export default function BotWelcome({
       break;
     case 'yours':
       title = 'I won’t merge without you';
-      line = 'Everything else I do myself, deploying and publishing too.';
+      line = 'Deploying and publishing I do by myself.';
       scene = <YoursStep share={quotaShare} onShare={setQuotaShare} say={say} />;
       break;
   }
