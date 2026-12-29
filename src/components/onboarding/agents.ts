@@ -1,4 +1,7 @@
-import { providerUnavailableReason } from '../../features/providers/providerIdentity';
+import {
+  providerUnavailableReason,
+  readyProviderSignIn,
+} from '../../features/providers/providerIdentity';
 import {
   HARNESSES,
   PROVIDER_KINDS,
@@ -30,7 +33,7 @@ export type AgentStatus =
   | { state: 'missing' }
   | { state: 'unavailable'; reason: string }
   | { state: 'signin'; install: AgentInstall; canRun: boolean }
-  | { state: 'ready'; install: AgentInstall; account: string };
+  | { state: 'ready'; install: AgentInstall; account?: string };
 
 export type AgentStatuses = Record<ProviderKind, AgentStatus>;
 
@@ -65,7 +68,6 @@ export function harnessStatus(
     ...(cli?.installed ? { path: cli.path, source: SOURCE_LABELS[cli.source] } : {}),
     ...(version ? { version } : {}),
   };
-  const { readyAccount } = HARNESSES[status.provider].signIn;
   switch (status.readiness) {
     case 'missing':
       return { state: 'missing' };
@@ -74,10 +76,12 @@ export function harnessStatus(
       return { state: 'unavailable', reason: providerUnavailableReason(status) ?? 'Unavailable' };
     case 'unauthenticated':
       return { state: 'signin', install, canRun: false };
-    case 'ready':
-      if (status.accountLabel) return { state: 'ready', install, account: status.accountLabel };
-      if (readyAccount) return { state: 'ready', install, account: readyAccount };
-      return { state: 'signin', install, canRun: true };
+    case 'ready': {
+      const signIn = readyProviderSignIn(status);
+      return signIn.state === 'signin'
+        ? { state: 'signin', install, canRun: true }
+        : { ...signIn, install };
+    }
   }
 }
 
