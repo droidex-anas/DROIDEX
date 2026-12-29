@@ -14,6 +14,7 @@
 import { parseArgs } from 'node:util';
 import { ANSWERING_PROVIDERS, type AnsweringProvider } from '@droidex/protocol';
 import { droidexHistoryDir } from '../../droidexPaths.js';
+import { harnessProviders } from '../../providers/harnessProviders.js';
 import type { Provider } from '../../providers/session.js';
 import { recentCommits } from '../tasks/recentCommits.js';
 import { LOOK_BACK } from '../tasks/SuggestedTasks.js';
@@ -68,19 +69,10 @@ async function replayBotReplies(harness: string): Promise<void> {
 }
 
 async function openProvider(kind: AnsweringProvider): Promise<Required<Pick<Provider, 'ask'>>> {
-  switch (kind) {
-    case 'claude':
-      return new (await import('../../providers/claude/ClaudeProvider.js')).ClaudeProvider();
-    case 'codex':
-      return new (await import('../../providers/codex/CodexProvider.js')).CodexProvider();
-    case 'opencode':
-      return new (await import('../../providers/opencode/OpenCodeProvider.js')).OpenCodeProvider();
-    case 'droid': {
-      const { DroidProvider } = await import('../../providers/droid/DroidProvider.js');
-      const { DroidRuntime } = await import('../../DroidRuntime.js');
-      return new DroidProvider(new DroidRuntime(), () => undefined);
-    }
-  }
+  if (kind !== 'droid') return harnessProviders(() => undefined)[kind];
+  const { DroidProvider } = await import('../../providers/droid/DroidProvider.js');
+  const { DroidRuntime } = await import('../../DroidRuntime.js');
+  return new DroidProvider(new DroidRuntime(), () => undefined);
 }
 
 function printGuesses(guesses: readonly BotReplyGuess[]): void {

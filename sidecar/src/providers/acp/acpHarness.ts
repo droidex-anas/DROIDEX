@@ -39,8 +39,8 @@ export const isGated = ({ projectRole, botTools }: HarnessRole): boolean =>
 export const isReadOnlyRole = ({ projectRole, botTools }: HarnessRole): boolean =>
   projectRole === 'rescue' || isReadOnlyBot(botTools);
 
-/** What a chat's process and session start with, over what the definition says. */
-interface HarnessStart {
+/** What a process and its session start with, over what the definition says. */
+export interface HarnessStart {
   launchArgs?: readonly string[];
   env?: Readonly<Record<string, string>>;
   /** Joins the definition's `_meta`. */
@@ -70,6 +70,23 @@ export interface AcpHarness {
   executable: string;
   env?: Readonly<Record<string, string>> | undefined;
   approvals?: HarnessApprovals | undefined;
+}
+
+export function startedWith(
+  harness: AcpHarness,
+  { launchArgs, env, sessionMeta, minimumVersion }: HarnessStart,
+): AcpHarness {
+  const { definition, runtime } = harness;
+  return {
+    ...harness,
+    env,
+    definition: launchArgs ? { ...definition, cli: { ...definition.cli, launchArgs } } : definition,
+    runtime: {
+      ...runtime,
+      minimumVersion: minimumVersion ?? runtime.minimumVersion,
+      sessionMeta: sessionMeta ? { ...runtime.sessionMeta, ...sessionMeta } : runtime.sessionMeta,
+    },
+  };
 }
 
 export class HarnessUnsupportedError extends Error {
