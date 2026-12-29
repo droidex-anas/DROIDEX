@@ -2080,7 +2080,7 @@ export class SessionManager {
         this.runCliAction('install', buildInstallCommand('droid', cmd.channel)),
       'cli.update': (cmd) => this.runCliUpdate(cmd.channel),
       'catalog.models': async (cmd) => {
-        if (!this.modelRefresh || this.droidModels.hasSessionCatalog()) {
+        if (!this.modelRefresh || this.droidModels.hasAccountCatalog()) {
           this.emit({
             type: 'catalog.updated',
             catalog: 'models',
@@ -2488,7 +2488,7 @@ export class SessionManager {
     void this.refreshModelCatalog();
   }
 
-  private refreshModelCatalog(freshSession = false): Promise<ModelInfo[] | null> {
+  private refreshModelCatalog(): Promise<ModelInfo[] | null> {
     this.startupCatalogDeferral.cancel();
     if (this.modelRefresh) return this.modelRefresh;
     if (this.shutdownStarted) return Promise.resolve(null);
@@ -2499,22 +2499,9 @@ export class SessionManager {
         const help = await this.droidModels.readHelp(this.shutdownController.signal);
         catalogChanged = help.changed;
         if (this.isShuttingDown()) return help.models;
-        if (this.droidModels.needsSessionCatalog()) {
-          const freshCatalogSession = freshSession || this.droidModels.isSessionInvalidated();
-          const { session, close } = await this.catalogSession(undefined, freshCatalogSession);
-          try {
-            if (
-              !this.isShuttingDown() &&
-              this.droidModels.adoptSession(session.initResult.availableModels ?? [], {
-                clearInvalidation: freshCatalogSession,
-              })
-            ) {
-              catalogChanged = true;
-            }
-          } finally {
-            await close();
-          }
-        }
+        const available = await this.runtime.readModels();
+        if (!this.isShuttingDown() && this.droidModels.adoptAccount(available))
+          catalogChanged = true;
         return this.droidModels.known();
       } catch (err) {
         failure = err;
@@ -2550,10 +2537,7 @@ export class SessionManager {
         while (dirty && !this.isShuttingDown()) {
           this.factoryRefreshDirty = false;
           if (this.modelRefresh) await this.modelRefresh;
-          if (!this.isShuttingDown()) {
-            this.droidModels.invalidate();
-            await this.refreshModelCatalog(true);
-          }
+          if (!this.isShuttingDown()) await this.refreshModelCatalog();
           dirty = this.factoryRefreshDirty;
         }
       } finally {
@@ -2565,7 +2549,7 @@ export class SessionManager {
   }
 
   private adoptSessionModels(available: readonly Record<string, unknown>[]): void {
-    if (!this.droidModels.adoptSession(available)) return;
+    if (!this.droidModels.adoptAccount(available)) return;
     this.emit({ type: 'catalog.updated', catalog: 'models', items: this.droidModels.known() });
     void this.emitProviderStatus();
   }
@@ -3280,19 +3264,14 @@ export class SessionManager {
 
   private async catalogSession(
     providerSessionId?: string,
-    freshSession = false,
   ): Promise<{ session: FactorySession; close: () => Promise<void> }> {
-    if (!freshSession) {
-      const first = this.registry
-        .liveSessionsSnapshot()
-        .find(
-          (entry) => entry.summary.droidProfile === undefined && !this.botChats.owns(entry.summary),
-        );
-      const live = providerSessionId
-        ? this.registry.getLive(providerSessionId)?.droid
-        : first?.droid;
-      if (live) return { session: live, close: () => Promise.resolve() };
-    }
+    const first = this.registry
+      .liveSessionsSnapshot()
+      .find(
+        (entry) => entry.summary.droidProfile === undefined && !this.botChats.owns(entry.summary),
+      );
+    const live = providerSessionId ? this.registry.getLive(providerSessionId)?.droid : first?.droid;
+    if (live) return { session: live, close: () => Promise.resolve() };
     const droidProfile = providerSessionId
       ? this.registry.resolveSummary(providerSessionId)?.droidProfile
       : undefined;

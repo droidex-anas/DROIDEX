@@ -219,6 +219,10 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
 
   readonly readLogin = storedDroidLogin;
 
+  readModels(): Promise<LoginModels['models']> {
+    return Promise.resolve([]);
+  }
+
   readLoginModels(): Promise<LoginModels> {
     return Promise.resolve({ models: [] });
   }

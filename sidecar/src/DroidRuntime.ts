@@ -144,6 +144,8 @@ export interface FactoryRuntime {
   loadSession(providerSessionId: string, handlers?: RuntimeHandlers): Promise<FactorySession>;
   readContextBreakdown(session: FactorySession): Promise<unknown>;
   readLogin(droidProfile?: DroidProfile): Promise<DroidLogin>;
+  /** The models the main login can run now, as its daemon lists them. */
+  readModels(): Promise<LoginModels['models']>;
   readLoginModels(droidProfile: DroidProfile): Promise<LoginModels>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
@@ -865,6 +867,17 @@ export class DroidRuntime implements FactoryRuntime {
       console.error('Droid could not start to renew a login', error);
     }
     return readDroidLogin(home);
+  }
+
+  // A scratch session would answer too, but would leave a transcript.
+  async readModels(): Promise<LoginModels['models']> {
+    const host = await this.acquireHostForSession({});
+    try {
+      return (await host.controller.getDefaultSettings()).availableModels ?? [];
+    } finally {
+      host.endAdmission();
+      this.retireHostIfEmpty(host);
+    }
   }
 
   /**
