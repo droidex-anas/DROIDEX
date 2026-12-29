@@ -73,11 +73,6 @@ export interface AcpRuntime {
   /** Where a tool call's `_meta` keeps the tool's own name. Null when it sends none. */
   toolNameMeta: readonly string[] | null;
   /**
-   * Where the `_meta` of a saved chat's updates says when each happened, in
-   * milliseconds. Null when it does not say.
-   */
-  replayTimeMeta: string | null;
-  /**
    * Where a model's `_meta` says whether the account can run it, and the value for
    * yes. Null when it does not say, or lists only the models that can run.
    */
@@ -587,7 +582,6 @@ export const HARNESSES = {
       // The same as launching with --allow-all, which turning allow_all off leaves in place.
       clearedEnv: ['COPILOT_ALLOW_ALL'],
       toolNameMeta: null,
-      replayTimeMeta: null,
       modelAccessMeta: { key: 'copilotEnablement', usable: 'enabled' },
       mcpDispatcher: null,
       planRequest: null,
@@ -680,7 +674,6 @@ export const HARNESSES = {
         'GROK_FOLDER_TRUST',
       ],
       toolNameMeta: ['x.ai/tool', 'name'],
-      replayTimeMeta: 'agentTimestampMs',
       modelAccessMeta: null,
       mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
       // Grok cancels the turn when a client does not know it.
@@ -767,7 +760,6 @@ export const HARNESSES = {
       commandMcpServers: true,
       clearedEnv: [],
       toolNameMeta: null,
-      replayTimeMeta: null,
       modelAccessMeta: null,
       mcpDispatcher: {
         name: 'call_mcp_tool',

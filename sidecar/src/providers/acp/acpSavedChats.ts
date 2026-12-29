@@ -175,7 +175,8 @@ function chatReplay(harness: AcpHarness, chat: SavedChat) {
 
   return {
     take({ update, _meta }: SessionNotification) {
-      const said = runtime.replayTimeMeta ? _meta?.[runtime.replayTimeMeta] : undefined;
+      // Grok says when each update happened. The others do not.
+      const said = _meta?.agentTimestampMs;
       const ts = typeof said === 'number' ? said : chat.updatedAt;
       if (update.sessionUpdate === 'user_message_chunk') {
         addPrompt(update, ts);

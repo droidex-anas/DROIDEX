@@ -31,7 +31,6 @@ const runtime: AcpRuntime = {
   commandMcpServers: false,
   clearedEnv: ['ACME_ALLOW_ALL'],
   toolNameMeta: ['acme/tool', 'name'],
-  replayTimeMeta: 'acmeTime',
   modelAccessMeta: { key: 'acme/access', usable: 'yes' },
   mcpDispatcher: { name: 'use_tool', server: null, tool: 'tool_name', input: 'tool_input' },
   planRequest: '_acme/exit_plan',
@@ -564,7 +563,7 @@ test('a saved chat is listed and replayed as it was said, without what DROIDEX o
       said('agent_message_chunk', 'Welcome back'),
       {
         ...said('user_message_chunk', `${VISUALS_GUIDANCE}\n\nPrint hi`),
-        _meta: { acmeTime: Date.parse('2026-01-01T00:00:00Z') },
+        _meta: { agentTimestampMs: Date.parse('2026-01-01T00:00:00Z') },
       },
       said('user_message_chunk', 'and nothing else'),
       call('ran', { sessionUpdate: 'tool_call', status: 'pending', rawInput: { command: 'hi' } }),
