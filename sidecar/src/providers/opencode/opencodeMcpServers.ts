@@ -3,13 +3,18 @@ import { join } from 'node:path';
 import { parse, type ParseError } from 'jsonc-parser';
 import { objectValue } from '../../values.js';
 import { configuredServer, projectFolders, readConfig } from '../mcpConfig.js';
-import { homeRelative, type HarnessMcp, type ListedMcpServer } from '../mcpListing.js';
+import {
+  EVERY_TRANSPORT,
+  homeRelative,
+  type HarnessMcp,
+  type ListedMcpServer,
+} from '../mcpListing.js';
 import { resolveOpenCodePath } from './opencodeExecutable.js';
 
 export const openCodeMcp: HarnessMcp = {
   list: (cwd) => (resolveOpenCodePath() ? openCodeServers(cwd) : undefined),
   sentAtStart: ({ definitions = '' }, about) => definitions + about,
-  takesShared: true,
+  sharedTransports: EVERY_TRANSPORT,
   note: 'OpenCode sends tools in full. Their sizes are unknown until they connect.',
 };
 

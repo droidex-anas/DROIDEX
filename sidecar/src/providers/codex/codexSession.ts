@@ -4,7 +4,7 @@
 import { realpathSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import type { NormalizedEvent } from '../../normalize.js';
-import type { SdkMcpServer } from '@factory/droid-sdk/node';
+import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import {
   isRecord,
@@ -31,6 +31,7 @@ import type {
 import {
   effectiveConfig,
   executionRuleFiles,
+  givenServers,
   outsideServersOff,
   skillsOff,
   type AppServerClient,
@@ -97,6 +98,8 @@ export interface CodexSessionInput {
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
   inAppMcpServers?: SdkMcpServer[];
+  /** The servers of Droid's settings this chat is given. */
+  mcpServers?: McpServerConfig[];
   onUsage?: UsageMetersListener;
 }
 
@@ -197,6 +200,7 @@ export class CodexSession implements ProviderSession {
   private readonly tools: CodexToolBridge;
   private readonly role?: LaunchRole;
   private readonly botTools?: BotToolSet;
+  private readonly mcpServers: readonly McpServerConfig[];
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private readonly heldBackgroundEvents: NormalizedEvent[] = [];
   private readonly delegatedListeners = new Set<
@@ -228,6 +232,7 @@ export class CodexSession implements ProviderSession {
     this.cwd = input.cwd;
     this.role = botToolRole(input.botTools) ?? input.projectRole;
     this.botTools = input.botTools;
+    this.mcpServers = input.mcpServers ?? [];
     const trimmedTitle = input.title?.trim();
     this.initialTitle = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : undefined;
     this.disableNativeMemory = input.disableNativeMemory === true;
@@ -371,6 +376,7 @@ export class CodexSession implements ProviderSession {
     // Given again on resume too: Codex applies config overrides per load.
     const threadConfig = {
       ...outsideServersOff(config, contained, this.cwd).config,
+      ...givenServers(config, this.mcpServers),
       ...skillsOff(this.cwd),
       ...(botRole ? BOT_THREAD_CONFIG : {}),
     };

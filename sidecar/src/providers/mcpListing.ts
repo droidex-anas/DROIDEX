@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import type { McpServerStatus, McpServerType } from '@droidex/protocol';
+import type { McpServerInfo, McpServerStatus, McpServerType } from '@droidex/protocol';
 
 /** A server a harness loads into its chats, as that harness reports it. */
 export interface ListedMcpServer {
@@ -21,6 +21,8 @@ export interface ListedMcpServer {
   url?: string;
   error?: string;
   requiresAuth?: boolean;
+  /** The connector every chat gets in its place. */
+  connector?: McpServerInfo['connector'];
   tools?: { name: string; description?: string; asksFirst?: boolean }[];
   /** The tools in full, where known: what a harness that defers none of them sends. */
   definitions?: string;
@@ -52,13 +54,15 @@ export interface HarnessMcp {
   ) => ListedMcpServer[] | undefined | Promise<ListedMcpServer[] | undefined>;
   /** What a chat is sent of a server before the model asks for its tools. */
   sentAtStart: (server: ListedMcpServer, about: string) => string;
-  /** Its chats get the servers of Droid's settings. */
-  takesShared: boolean;
+  /** The servers of Droid's settings its chats can be given, by how they are reached. */
+  sharedTransports: readonly McpServerType[];
   /** What to know about how it loads its servers. */
   note?: string;
   /** The harness restores its original in-app tool declarations on resume. */
   ownNewChatsOnly?: boolean;
 }
+
+export const EVERY_TRANSPORT = ['stdio', 'http', 'sse'] as const;
 
 /** For a harness that names a server on one line, with what the server says of itself. */
 export const sentAsLine: HarnessMcp['sentAtStart'] = ({ name }, about) => `- ${name}: ${about}\n`;

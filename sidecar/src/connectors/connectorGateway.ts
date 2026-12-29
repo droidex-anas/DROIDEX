@@ -1,7 +1,7 @@
 import type { McpServerConfig } from '@factory/droid-sdk';
 import { SdkMcpServer } from '@factory/droid-sdk/node';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { McpServerInfo, ProviderKind } from '@droidex/protocol';
+import type { ProviderKind } from '@droidex/protocol';
 
 import { normalizeMcpServerName } from '../automations/permissionPolicy.js';
 import { errMsg } from '../errors.js';
@@ -10,7 +10,6 @@ import { mcpSwitches } from '../mcpSwitches.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../providers/interactions.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { ConnectorFault } from './connectorFault.js';
-import { CONNECTOR_STATUS } from './connectorListing.js';
 import { CONNECTOR_CONFIRMATION, connectorAsks } from './connectorPolicy.js';
 import {
   connectorDescription,
@@ -66,7 +65,10 @@ export async function withConnectors(
   );
   const wanted = switchedOnConnectors(listed, kind);
   const isUsable = ({ name, state }: ConnectorState) => state !== 'signed-out' && !taken.has(name);
-  const missing = wanted.filter((connector) => !isUsable(connector)).map(({ label }) => label);
+  const missing = [
+    ...(mcp.connectors?.missing ?? []),
+    ...wanted.filter((connector) => !isUsable(connector)).map(({ label }) => label),
+  ];
   const servers = wanted
     .filter(isUsable)
     .map((connector) => new ConnectorServer(connector, chat, service));
@@ -100,30 +102,11 @@ export async function withConnectors(
   };
 }
 
-const switchedOnConnectors = (listed: readonly ConnectorState[], harness: ProviderKind) =>
+export const switchedOnConnectors = (listed: readonly ConnectorState[], harness: ProviderKind) =>
   listed.filter(
     ({ name, tools }) =>
       tools.length > 0 && !mcpSwitches.isOff({ owner: 'connector', harness, name }),
   );
-
-/** The connectors a new chat on this harness gets, or those of an open chat it can still use. */
-export async function usableConnectors(
-  harness: ProviderKind,
-  given: readonly string[] | undefined,
-  service: Connectors = connectors,
-): Promise<McpServerInfo[]> {
-  return switchedOnConnectors(await service.list(), harness)
-    .filter(({ name, state }) => state !== 'signed-out' && (given?.includes(name) ?? true))
-    .map(({ name, label, state, url }) => ({
-      name,
-      label,
-      status: CONNECTOR_STATUS[state],
-      source: 'user',
-      isManaged: false,
-      owner: 'connector',
-      host: new URL(url).hostname,
-    }));
-}
 
 function served(
   connector: ConnectorState,

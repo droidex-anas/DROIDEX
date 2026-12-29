@@ -10,7 +10,10 @@ export function readConfig(
   parse: (text: string) => unknown = JSON.parse,
 ): Record<string, unknown> {
   try {
-    const config = objectValue(parse(readFileSync(file, 'utf8')));
+    const text = readFileSync(file, 'utf8');
+    // Antigravity makes its file empty and leaves it so until a server is added.
+    if (!text.trim()) return {};
+    const config = objectValue(parse(text));
     if (config) return config;
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};

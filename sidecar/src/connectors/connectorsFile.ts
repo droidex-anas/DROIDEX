@@ -45,6 +45,8 @@ export interface StoredConnector {
   label: string;
   preset?: ConnectorPreset;
   url: string;
+  /** Set for a service that speaks MCP's older transport. */
+  transport?: 'sse';
   headers?: Record<string, string>;
   /** The OAuth app the user registered, kept when a sign-in ends. */
   ownClient?: { id: string; secret?: string };

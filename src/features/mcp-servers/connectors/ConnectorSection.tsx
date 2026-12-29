@@ -15,6 +15,7 @@ import { SectionHeader } from '../../../components/ui/SectionHeader';
 import { connectorHost } from '../../../lib/appTools';
 import { McpServerRow, type McpServerActions } from '../McpServerRow';
 import { isPreset, serverLabel } from '../mcpServers';
+import { useRowProblems } from '../useRowProblems';
 import { AnyAddressDialog } from './AnyAddressDialog';
 import { ConnectorMark } from './ConnectorMark';
 import { GmailSetupDialog } from './GmailSetupDialog';
@@ -39,26 +40,15 @@ export function ConnectorSection({
   onSwitch: McpServerActions['onSwitch'];
 }) {
   const [openDialog, setOpenDialog] = useState<'gmail' | 'address'>();
-  const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
+  const { problems, run } = useRowProblems();
   const connectors = servers.filter(({ owner }) => owner === 'connector');
 
-  const run = (name: string, start: () => Promise<boolean>) => {
-    setProblems((shown) => ({ ...shown, [name]: undefined }));
-    start().catch((error: unknown) => {
-      const problem = error instanceof Error ? error.message : String(error);
-      setProblems((shown) => ({ ...shown, [name]: problem }));
-    });
-  };
   const actions: McpServerActions = {
     onSwitch,
-    onAuthenticate: (name) => {
+    onSignIn: (name) => {
       run(name, () => requests.signIn(name));
     },
     onRemove: (name) => {
-      const connector = connectors.find((candidate) => candidate.name === name);
-      const label = connector ? serverLabel(connector) : name;
-      if (!window.confirm(`Disconnect ${label}? DROIDEX forgets its sign-in, and chats lose it.`))
-        return;
       run(name, () => requests.disconnect(name));
     },
   };
