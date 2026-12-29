@@ -11,22 +11,26 @@ const VISIBLE_ROWS = 6;
 
 export default function VirtualModelListbox({
   models,
-  hasRealModels,
+  unlistedReason,
   selectedModelId,
   query,
   renderRow,
 }: {
   models: ModelInfo[];
-  hasRealModels: boolean;
+  /** Why the harness has no models to list, when it has none. */
+  unlistedReason: string | undefined;
   selectedModelId: string | undefined;
   query: string;
   renderRow: (model: ModelInfo, selected: boolean) => ReactNode;
 }) {
-  const rows = hasRealModels ? models : [];
   // -1 when the active model is filtered out: nothing is highlighted then.
-  const selectedIndex = rows.findIndex((model) => model.id === selectedModelId);
+  const selectedIndex = models.findIndex((model) => model.id === selectedModelId);
   const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.spacing));
-  const { scrollRef, virtualizer } = useModelListVirtualizer(rows.length, selectedIndex, rowHeight);
+  const { scrollRef, virtualizer } = useModelListVirtualizer(
+    models.length,
+    selectedIndex,
+    rowHeight,
+  );
   const { phone } = useViewportLayout();
 
   return (
@@ -47,7 +51,7 @@ export default function VirtualModelListbox({
       >
         <SelectionHighlight index={selectedIndex} rowHeight={rowHeight} />
         {virtualizer.getVirtualItems().map((item) => {
-          const model = rows[item.index];
+          const model = models[item.index];
           return (
             <div
               key={model.id}
@@ -59,7 +63,11 @@ export default function VirtualModelListbox({
           );
         })}
       </div>
-      <ModelListStatus hasRealModels={hasRealModels} empty={models.length === 0} query={query} />
+      {models.length === 0 && (
+        <div className="px-2 py-3 text-center text-caption text-pretty text-muted">
+          {unlistedReason ?? `No matches for “${query}”`}
+        </div>
+      )}
     </div>
   );
 }
@@ -103,31 +111,6 @@ function SelectionHighlight({ index, rowHeight }: { index: number; rowHeight: nu
       }}
     >
       <div className="h-full rounded-md bg-raised-pressed" />
-    </div>
-  );
-}
-
-/** The line under a list that has nothing to show yet, or nothing that matches. */
-function ModelListStatus({
-  hasRealModels,
-  empty,
-  query,
-}: {
-  hasRealModels: boolean;
-  empty: boolean;
-  query: string;
-}) {
-  if (!hasRealModels) {
-    return (
-      <div className="px-2 py-3 text-center text-caption text-pretty text-muted">
-        Loading models…
-      </div>
-    );
-  }
-  if (!empty) return null;
-  return (
-    <div className="px-2 py-3 text-center text-caption text-pretty text-muted">
-      No matches for “{query}”
     </div>
   );
 }

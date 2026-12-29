@@ -34,10 +34,10 @@ export function resolveCliExecutable(
     afterLocalBin?: readonly string[];
     after?: readonly string[];
     pathFirst?: boolean;
-    requireFile?: boolean;
+    canRun?: (path: string) => boolean;
   } = {},
 ): string | undefined {
-  const check = options.requireFile ? isRunnableFile : isExecutable;
+  const check = options.canRun ?? isExecutable;
   const override = process.env[envVar];
   if (override && check(override)) return override;
   const standard = [
@@ -63,7 +63,7 @@ export function resolveHarnessCli({
 }: HarnessDefinition['cli']): string | undefined {
   return resolveCliExecutable(command, pathEnv, {
     pathFirst: true,
-    requireFile: true,
+    canRun: isRunnableFile,
     afterLocalBin: homeBins.map((folder) => join(homedir(), folder, command)),
   });
 }

@@ -1424,7 +1424,12 @@ export class SessionLifecycle {
         workerPorts,
       );
       if (!isOpenAdmissionClosed(error))
-        d.emitError({ appSessionId, providerSessionId, message: errMsg(error) });
+        d.emitError({
+          code: 'session.resume_failed',
+          appSessionId,
+          providerSessionId,
+          message: errMsg(error),
+        });
       return undefined;
     }
   }
