@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { GateContext } from './gateNet.js';
 import type { PermissionKind } from '@droidex/protocol';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import {
@@ -324,11 +325,11 @@ test('OpenCode and Devin use ACP commands and locations, never opaque display JS
   }
 });
 
-const merges = (command: string, ownBranch?: string) =>
+const merges = (command: string, passes?: GateContext['passes']) =>
   approvalMerges(approval('exec', { command }), {
     worktree: '/work',
     currentBranch: 'task',
-    ownBranch,
+    passes,
     branchForDir: (dir) => (dir === '/live' ? 'main' : 'task'),
   });
 
@@ -352,11 +353,9 @@ test('a merge is noted with what gh finds its pull request by, whatever ungated 
   }
 });
 
-test('a merge that deletes its branch too is noted with the only branch that may be', () => {
+test('a merge that deletes its branch too is noted only for an agent whose Git work is its own', () => {
   for (const command of ['gh pr merge 7 -sd', 'gh pr merge 7 --squash --delete-branch']) {
-    assert.deepEqual(merges(command, 'task'), [
-      { pr: '7', repo: undefined, cwd: '/work', head: 'task' },
-    ]);
+    assert.deepEqual(merges(command, ['deploy']), [{ pr: '7', repo: undefined, cwd: '/work' }]);
     assert.equal(merges(command), undefined);
   }
 });
@@ -376,6 +375,7 @@ test('a merge that a lookup beforehand cannot answer for waits for the user', ()
     'pushd ../other && gh pr merge 7',
     'gh repo set-default o/other && gh pr merge 7',
     'gh pr edit 7 --base main && gh pr merge 7',
+    'gh api -X PATCH repos/o/r/pulls/7 -f base=main && gh pr merge 7',
     'gh pr create --fill && gh pr merge 7',
     'git checkout main && gh pr merge',
     '(git switch topic); gh pr merge',

@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { ArtifactKind } from '@droidex/protocol';
 import type { BotArtifactDestination, LibraryService } from '../library/LibraryService.js';
-import { isCiWatch, withoutOwnFolder } from '../projects/gateApproval.js';
 import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
@@ -16,7 +15,7 @@ import {
 import { readChanges } from './childBase.js';
 import { askQuestionId, lastDelivery } from './childDeliveries.js';
 import { recordOutput } from './commitments.js';
-import { dropGoneRequests, type BotDecisions } from './decisions.js';
+import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';
 import type { PrReplyInput } from './prReply.js';
@@ -28,7 +27,6 @@ interface ChildToolContext {
   service: BotService;
   library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
   watches?: Pick<BotWatches, 'findPr' | 'readEvidencePr' | 'replyOnPr'>;
-  decisions?: BotDecisions;
   child: BotChildLaunch;
   requireCurrent: () => void;
   checkWorkspace: () => Promise<void>;
@@ -52,10 +50,6 @@ const REPORT_PREVIEW: Record<ReportInput['status'], string> = {
   blocked: 'that it is blocked',
   'needs-input': 'that it needs input',
 };
-
-/** A command shows no gate that sits in a script it runs, so the child says so itself. */
-const NOT_GATED =
-  "Nothing in this command is the user's to allow, so no card was opened. If it does something of theirs that it does not show, such as a deploy inside a script, call request_gate again without command. Otherwise run it yourself now.";
 
 interface AskInput {
   question: string;
@@ -82,27 +76,6 @@ function scopeEffect(child: BotChildLaunch, name: string, payload: readonly unkn
     actionId: `child:${child.appSessionId}:${String(child.epoch)}:${name}:${fingerprint}`,
     fingerprint,
   };
-}
-
-/**
- * The gate this exact request opens or repeats. An approval of it that ended
- * unspent, as a pause ends it, makes the next ask a new gate; no other request counts.
- */
-function gateDecisionId(
-  { decisions }: Readonly<BotRecord>,
-  child: BotChildLaunch,
-  request: readonly unknown[],
-): string {
-  for (let attempt = 0; ; attempt += 1) {
-    const key = scopeEffect(child, 'gate', attempt === 0 ? request : [...request, attempt]);
-    const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
-    const known = decisions.find(({ id }) => id === decisionId);
-    const hasEnded =
-      known?.state === 'expired' ||
-      known?.result === 'refused' ||
-      known?.result === 'grant-expired';
-    if (!hasEnded) return decisionId;
-  }
 }
 
 export function childToolHandlers(context: ChildToolContext): Record<string, BotToolHandler> {
@@ -193,49 +166,6 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         requireCurrent();
         context.requireDispatch();
       });
-    }),
-    request_gate: checked(async (input, requireCurrent) => {
-      if (child.kind !== 'implement')
-        throw new Error('This assignment cannot request a write gate.');
-      const { action, reason, ...request } = input as {
-        action: string;
-        command?: string;
-        reason: string;
-      };
-      // As the step itself will read, so the grant matches it.
-      const command = request.command && withoutOwnFolder(request.command, child.workspace.cwd);
-      if (command && isCiWatch(command))
-        throw new Error(
-          'DROIDEX watches the pull request and brings you what fails, so do not wait for its checks.',
-        );
-      if (command && (await context.decisions?.isUngated(child, command)))
-        return { state: 'not-gated', next: NOT_GATED };
-      // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
-      const policyRevision = service.peek((bot) => bot.policyRevision);
-      const decisionId = service.peek((bot) =>
-        gateDecisionId(bot, child, [action, command, reason, policyRevision]),
-      );
-      const decision = await service.openDecision(
-        {
-          id: decisionId,
-          policyRevision,
-          commitmentId: child.commitmentId,
-          bindingEpoch: child.epoch,
-          subject: {
-            kind: 'gate-request',
-            chat: child.appSessionId,
-            toolCallId: decisionId,
-            action,
-            ...(command && { command }),
-            reason,
-          },
-        },
-        requireCurrent,
-        () =>
-          `Child ${child.appSessionId} requested a user decision (${decisionId}) for "${action}": ${reason}`,
-      );
-      context.wake();
-      return { decisionId, state: decision.state };
     }),
     artifact_save: checked((input, requireCurrent) =>
       saveArtifact(context, input as unknown as SaveInput, requireCurrent),

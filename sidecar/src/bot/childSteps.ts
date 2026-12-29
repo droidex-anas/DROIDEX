@@ -10,7 +10,7 @@ import {
   type ApprovalGate,
   type GateApproval,
 } from '../projects/gateApproval.js';
-import type { GateContext, PullRequestMerge } from '../projects/gateNet.js';
+import type { GateContext, PassableGate, PullRequestMerge } from '../projects/gateNet.js';
 import { mergesElsewhere } from '../projects/mergeBases.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { GhRunner } from '../pullRequests/prSnapshot.js';
@@ -18,14 +18,17 @@ import { canonicalPath } from '../filesystemPaths.js';
 import { isPathInside } from '../usage/isPathInside.js';
 import { isScratchFolder } from './childFolder.js';
 
-/**
- * What is a Bot chat's own: the folder it works in and, for a writer in a
- * worktree, its branch and the pull request DROIDEX watches.
- */
+/** What Bot's agents do by themselves. A merge waits for the user, and a delete of what may not be theirs for Home. */
+export const AGENT_PASSES: readonly PassableGate[] = ['deploy', 'spend', 'send-outside'];
+/** Home also deletes what others left behind, so it may allow an agent to. */
+export const HOME_PASSES: readonly PassableGate[] = [...AGENT_PASSES, 'delete'];
+
+/** What is a chat's own: the folder it works in and, for a writer in a worktree, its branch. */
 interface Own {
   cwd: string;
   branch?: string;
-  pr?: string;
+  /** What Bot lets it do by itself. A chat of the user's own passes nothing. */
+  passes?: readonly PassableGate[];
   /** The user said yes to this very step, so what it deletes in the folder is theirs to lose. */
   isAgreed?: true;
 }
@@ -33,12 +36,11 @@ interface Own {
 /** A worktree is in a folder made for it alone, any other folder has neighbours, and the tools use the temporary ones. */
 const ownFolders = ({ cwd, branch }: Own) => [branch ? dirname(cwd) : cwd, tmpdir(), '/tmp'];
 
-/** What is its own, a Bot chat may rewrite and answer on. */
 function gateContext(own: Own): GateContext {
   return {
     ...worktreeGateContext(own.cwd),
     ownBranch: own.branch,
-    ownPr: own.pr,
+    passes: own.passes,
     ownFolders: ownFolders(own),
     inPlace: !own.branch && !own.isAgreed && !isScratchFolder(own.cwd),
   };
@@ -61,7 +63,7 @@ export function botMerges(approval: GateApproval, own: Own): PullRequestMerge[] 
  * What a writer's or Home's native step merges, when it runs without waiting for
  * the user but for that. Its autonomy decides (Section 4.3): edits in its own
  * folder from `low`, any command at `medium`, Git and what leaves a sandbox
- * included, and all of it at `high`. A gated or unreadable step always waits. A
+ * included, and all of it at `high`. A merge into a default branch, or a step nobody can read, never runs so. A
  * command is read, never confined, so this keeps an honest agent on its task and
  * is no boundary.
  */

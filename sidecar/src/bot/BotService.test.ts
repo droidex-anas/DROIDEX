@@ -134,6 +134,18 @@ test('reopening ignores interrupted temp writes and preserves unsupported or mal
   }
 });
 
+test('Bot works in any folder, also for a user it asked before, unless they turned that off', async (t) => {
+  const directory = await history(t);
+  const store = new BotStore(directory);
+  for (const saved of [undefined, true, false]) {
+    const record = (await BotService.open(directory, () => {})).readRecord();
+    record.delegation.anyFolder = saved;
+    await store.save(record);
+    const { delegation } = (await BotService.open(directory, () => {})).readRecord();
+    assert.equal(delegation.anyFolder, saved ?? true);
+  }
+});
+
 test('delegation, standing rules and commitments reject stale revisions independently', async (t) => {
   const bot = await BotService.open(await history(t), () => {});
   const { revision, ...delegation } = bot.snapshot().delegation;

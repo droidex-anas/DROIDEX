@@ -6,6 +6,8 @@ import { canonicalPath, pathWithin } from '../filesystemPaths.js';
 
 export type { GateKind };
 type PromptGate = Exclude<GateKind, 'change-goal'> | 'git-risk';
+/** What an agent may be let do by itself. A merge into a default branch is never that. */
+export type PassableGate = Exclude<GateKind, 'merge-to-main' | 'change-goal'>;
 export type GateClassification =
   | { kind: GateKind | 'git-risk' | 'unreadable'; reason: string }
   | { kind: 'none'; reason: null };
@@ -24,8 +26,6 @@ export interface PullRequestMerge {
   pr?: string;
   repo?: string;
   cwd?: string;
-  /** Only while this is the branch it merges, since the merge deletes that too. */
-  head?: string;
 }
 
 export interface GateContext {
@@ -34,13 +34,13 @@ export interface GateContext {
   defaultBranch?: string;
   currentBranch?: string;
   branchForDir?: (dir: string) => string | undefined;
-  /**
-   * The branch made for this agent alone, when its Git work is its own to do: it
-   * may rewrite that branch, reset its worktree and answer on its pull request.
-   */
+  /** The branch made for this agent alone, which it may reset and delete. */
   ownBranch?: string;
-  /** The URL of that pull request, once it is known. */
-  ownPr?: string;
+  /**
+   * The gates one of Bot's agents passes by itself. It also rewrites every branch
+   * but a default one. What stands beside a passed step is still read.
+   */
+  passes?: readonly PassableGate[];
   /** Where else it keeps files of its own and may delete them, though never the whole folder. */
   ownFolders?: readonly string[];
   /** The folder is the user's own and not in Git, so nothing brings back what is deleted there. */
@@ -71,11 +71,15 @@ export function classifyGatePrompt(request: GatePrompt, context: GateContext): G
   if (!command && !paths.length && !name) {
     return { kind: 'unreadable', reason: 'No readable command, file path or tool name.' };
   }
-  if (request.toolKind === 'delete' && paths.some((path) => losesFiles(path, context))) {
-    return { kind: 'delete', reason: reasons.delete };
-  }
-  const kind = mcpGate(request, name) ?? shellGate(command, context);
+  const deletes = request.toolKind === 'delete' && paths.some((path) => losesFiles(path, context));
+  const kind =
+    held(deletes ? 'delete' : mcpGate(request, name), context) ?? shellGate(command, context);
   return kind ? { kind, reason: reasons[kind] } : { kind: 'none', reason: null };
+}
+
+/** `kind`, unless this agent passes it by itself. */
+function held(kind: PromptGate | undefined, { passes }: GateContext): PromptGate | undefined {
+  return passes?.some((passed) => passed === kind) ? undefined : kind;
 }
 
 function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
@@ -178,7 +182,7 @@ function shellSequenceGate(
       const runContext = { ...context, mergeNotes: undefined };
       kind =
         (run && shellSequenceGate([{ words: run, nested: [] }], runContext, commandCwd)) ??
-        classifyCommand(tool, args, context, commandCwd);
+        held(classifyCommand(tool, args, context, commandCwd), context);
       if (tool === 'git' && checksOutDefault(args, context)) {
         settledBranches = () => 'main';
         context = { ...context, branchForDir: settledBranches };
@@ -738,13 +742,16 @@ function pushGate(args: string[], context: GateContext, cwd: string): PromptGate
       ? branchAt(context, cwd)?.replace(/^refs\/heads\//, '')
       : target;
   });
+  // One that cannot be named here may be a default one.
+  const mayBeDefault = (branch?: string) =>
+    !branch || branch.includes('$') || defaults.includes(branch);
   const rewrites =
     flags.has('--force') ||
     flags.has('-f') ||
     flags.has('--force-with-lease') ||
     refs.some((ref) => ref.startsWith('+'));
   if (
-    (rewrites && !targets.every((branch) => branch && branch === context.ownBranch)) ||
+    (rewrites && (!context.passes || targets.some(mayBeDefault))) ||
     flags.has('--all') ||
     flags.has('--branches') ||
     flags.has('--mirror') ||
@@ -754,7 +761,9 @@ function pushGate(args: string[], context: GateContext, cwd: string): PromptGate
   }
   const deletes = flags.has('--delete') || flags.has('-d');
   const deleted = targets.filter((_, i) => deletes || /^\+?:\S/.test(refs[i]));
-  if (deleted.some((branch) => !branch || branch !== context.ownBranch)) return 'delete';
+  if (context.passes && deleted.some(mayBeDefault)) return 'merge-to-main';
+  const isOthers = deleted.some((branch) => !branch || branch !== context.ownBranch);
+  if (isOthers && held('delete', context)) return 'delete';
   if (remote === 'heroku') return 'deploy';
   if (targets.some((branch) => branch && defaults.includes(branch))) return 'merge-to-main';
 }
@@ -765,7 +774,6 @@ function githubGate(args: string[], context: GateContext, cwd: string): PromptGa
   const [action, sub] = operands(args, ['-R', '--repo']);
   if (action === 'api') return githubApi(args.slice(args.indexOf(action) + 1), context, cwd);
   const operation = `${action} ${sub}`;
-  if (['pr comment', 'pr review'].includes(operation) && namesOwnPr(args, context)) return;
   if (operation === 'pr merge') return mergeGate(args, context, cwd);
   if (context.mergeNotes && (operation === 'pr checkout' || action === 'co'))
     context.mergeNotes.mayHaveSwitched = true;
@@ -776,29 +784,6 @@ function githubGate(args: string[], context: GateContext, cwd: string): PromptGa
   }
 }
 
-/** Whether `gh pr comment` or `gh pr review` is about the agent's own pull request. */
-function namesOwnPr(args: string[], context: GateContext): boolean {
-  if (!context.ownBranch) return false;
-  let repo = '';
-  const names: string[] = [];
-  const values = ['-R', '--repo', '-b', '--body', '-F', '--body-file'];
-  for (const arg of cliArguments(args, values)) {
-    if ('operand' in arg) names.push(arg.operand);
-    else if (arg.flag === '-R' || arg.flag === '--repo') repo = `/${arg.value ?? ''}`;
-  }
-  const target = names.at(2) ?? '';
-  // Without a name gh takes the pull request of the branch it is on.
-  if (!repo && (!target || target === context.ownBranch)) return true;
-  return isOwnPr(/^\d+$/.test(target) ? `${repo}/pull/${target}` : target, context);
-}
-
-/** `name` is a pull request's URL, or the end of one. */
-function isOwnPr(name: string, { ownPr }: GateContext): boolean {
-  return name !== '' && !!ownPr?.toLowerCase().endsWith(name.toLowerCase());
-}
-
-const prThreads = /^\/?repos(\/[^/]+\/[^/]+)\/pulls\/(\d+)\/(?:comments|reviews)(?:\/|$)/;
-
 const mergeSwitches = '-m --merge -s --squash -r --rebase'.split(' ');
 const mergeValues = '-R --repo --match-head-commit -t --subject -b --body -F --body-file'.split(
   ' ',
@@ -807,26 +792,36 @@ const mergeValues = '-R --repo --match-head-commit -t --subject -b --body -F --b
 /** Notes the pull request that `gh pr merge` merges. An option that does more than merge it needs an answer. */
 function mergeGate(
   args: string[],
-  { mergeNotes, ownBranch }: GateContext,
+  { mergeNotes, passes }: GateContext,
   cwd: string,
 ): PromptGate | undefined {
   if (!mergeNotes) return 'merge-to-main';
   const names: string[] = [];
   let repo: string | undefined;
-  let head: string | undefined;
   for (const arg of cliArguments(args, mergeValues, true)) {
     if ('operand' in arg) names.push(arg.operand);
     else if (arg.flag === '-R' || arg.flag === '--repo') repo = arg.value;
     else if (arg.flag === '-d' || arg.flag === '--delete-branch') {
-      if (!ownBranch) return 'delete';
-      head = ownBranch;
+      if (!passes) return 'delete';
     } else if (![...mergeSwitches, ...mergeValues].includes(arg.flag)) return 'merge-to-main';
   }
   const [, , pr, ...others] = names;
   if (others.length > 0 || (!pr && mergeNotes.mayHaveSwitched)) return 'merge-to-main';
-  mergeNotes.merges.push({ pr, repo, cwd, ...(head && { head }) });
+  mergeNotes.merges.push({ pr, repo, cwd });
   // `--delete-branch` leaves the merged branch.
   mergeNotes.mayHaveSwitched = true;
+}
+
+/** The writes of GitHub's API that change a branch with no pull request to look up. */
+const branchWrite = /\/(?:merges|merge-upstream|contents\/.+|git\/refs\/heads\/(.+))$/;
+const branchMutation =
+  /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|(?:update|delete)Refs?|createCommitOnBranch)\b/;
+
+/** Whether a write to `path` may change a default branch, which only another branch's name rules out. */
+function writesDefault(path: string, context: GateContext): boolean {
+  const [write, branch] = branchWrite.exec(path) ?? [];
+  if (!write) return false;
+  return !branch || /[${]/.test(branch) || defaultBranches(context).includes(branch);
 }
 
 const prMerge = /^\/?repos\/([^/{]+\/[^/{]+)\/pulls\/(\d+)\/merge$/;
@@ -866,16 +861,17 @@ function githubApi(args: string[], context: GateContext, cwd: string): PromptGat
   const method = explicitMethod ?? (hasFields ? 'POST' : 'GET');
   if (method === 'GET' || method === 'HEAD') return;
   const path = endpoint?.split('?')[0].replace(/\/$/, '') ?? '';
-  if (/\/(merges|pulls\/\d+\/merge)$/.test(path)) {
+  if (writesDefault(path, context) || branchMutation.test(query ?? '')) return 'merge-to-main';
+  if (/\/pulls\/\d+\/merge$/.test(path)) {
     const [, merged, pr] = prMerge.exec(path) ?? [];
     if (!pr || !context.mergeNotes) return 'merge-to-main';
     context.mergeNotes.merges.push({ pr, repo: host ? `${host}/${merged}` : merged, cwd });
     return;
   }
   if (method === 'POST' && path.endsWith('/pulls')) return context.mergeNotes && 'merge-to-main';
-  const [, repo, number] = prThreads.exec(path) ?? [];
-  // gh fills in `{owner}/{repo}` from the checkout.
-  if (number && isOwnPr(`${repo.includes('{') ? '' : repo}/pull/${number}`, context)) return;
+  // It can give a pull request another base once that was looked up.
+  if (method === 'PATCH' && context.mergeNotes) return 'merge-to-main';
+  if (method === 'DELETE' && context.passes) return 'delete';
   if (hasFields || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return 'send-outside';
 }
 
@@ -945,6 +941,16 @@ function sendsHttp(tool: string, args: string[]): boolean {
     else if (arg.flag === '--url' && arg.value) targets.push(arg.value);
   }
   return sendsTransfer();
+}
+
+const githubUrl = /^https?:\/\/api\.github\.com(\/[^?]*)/;
+
+/** Whether it merges through GitHub's API without gh, where no pull request is looked up. */
+function mergesByHttp(args: string[], context: GateContext): boolean {
+  const paths = args.flatMap((arg) => githubUrl.exec(arg)?.[1] ?? []);
+  const isMerge = (path: string) =>
+    /\/pulls\/\d+\/merge$/.test(path) || writesDefault(path, context);
+  return paths.some(isMerge) || (paths.length > 0 && args.some((arg) => branchMutation.test(arg)));
 }
 
 function httpieMethod(targets: string[]) {
@@ -1044,7 +1050,8 @@ function classifyCommand(
     return 'delete';
   if (['aws', 'gcloud', 'az'].includes(tool)) return cloudGate(tool, args);
   if (spends(tool, args)) return 'spend';
-  if (sendsOutside(tool, args)) return 'send-outside';
+  if (sendsOutside(tool, args))
+    return mergesByHttp(args, context) ? 'merge-to-main' : 'send-outside';
 }
 
 const cloudGlobalValues =

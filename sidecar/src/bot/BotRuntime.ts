@@ -1237,7 +1237,6 @@ export class BotRuntime {
         service: this.service,
         library: this.library,
         watches: this.watches,
-        decisions: this.decisions,
         child,
         requireCurrent,
         checkWorkspace,

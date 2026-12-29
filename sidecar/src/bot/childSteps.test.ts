@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { git } from '../gitWorktrees.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { allowedMerges } from './childSteps.js';
+import { AGENT_PASSES, allowedMerges } from './childSteps.js';
 
 const levels = ['off', 'low', 'medium', 'high'] as const;
 const branch = 'thread/bot-1';
@@ -43,7 +43,7 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
   await git(dir, ['init', '--quiet', '-b', branch, cwd]);
   await symlink('/usr/local', join(cwd, 'out'));
 
-  const own = { cwd, branch, pr: 'https://github.com/o/r/pull/42' };
+  const own = { cwd, branch, passes: AGENT_PASSES };
   const edit = (path: string) =>
     allowedAt(own, 'edit', { toolName: 'Edit', input: { file_path: path } });
   assert.deepEqual(edit(join(cwd, 'src/a.ts')), ['low', 'medium', 'high']);
@@ -65,6 +65,10 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     'gh pr comment 42 --body done',
     'gh api repos/o/r/pulls/42/comments/7/replies -f body=Fixed',
     'gh api graphql -f query="query { viewer { login } }"',
+    'gh pr review 7 --approve',
+    'gh pr comment 42 -R other/repo --body done',
+    'npm publish',
+    'git push --force origin HEAD:feature',
   ])
     assert.deepEqual(allowedAt(own, 'exec', { command }), ['medium', 'high'], command);
 
@@ -74,14 +78,12 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     'rm -rf /tmp/*',
     'rm -rf /Users/someone/notes',
     'gh pr checks 42 --watch',
-    'gh pr review 7 --approve',
-    'gh pr comment 42 -R other/repo --body done',
-    'gh api repos/o/r/pulls/7/reviews -f event=APPROVE',
-    'npm publish',
     'git push origin HEAD:main',
-    'git push --force origin HEAD:feature',
+    'git push --force origin HEAD:main',
+    'git push origin :main',
+    'npm publish && git push origin main',
     `git push origin --delete ${branch} feature`,
-    'git push origin :feature',
+    'git branch -D feature',
     'git -C /tmp/elsewhere reset --hard',
     'gh api graphql -f query="mutation { mergePullRequest }"',
   ])

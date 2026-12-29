@@ -28,14 +28,20 @@ import {
   COALESCE_MS,
   isOpenCommitment,
   isPaused,
-  watchedPr,
   type BotChildLaunch,
   type BotDecision,
   type BotGrant,
   type BotRecord,
 } from './botStore.js';
 import { childInScope } from './childScope.js';
-import { allowedMerges, botGate, botMerges, mayRun } from './childSteps.js';
+import {
+  AGENT_PASSES,
+  HOME_PASSES,
+  allowedMerges,
+  botGate,
+  botMerges,
+  mayRun,
+} from './childSteps.js';
 import { holdHome } from './homeHolds.js';
 import { comesAfter } from './lineup.js';
 import type { MergeOutcome, MergeSubject } from './prMerge.js';
@@ -119,7 +125,7 @@ function bindingOf(bot: Readonly<BotRecord>, chat: string): Pick<BotGrant, 'epoc
 
 /** Whether the user set how far this child may go, so that they answer for what is beyond it. */
 export function isHeldByUser({ autonomyLimit = 'high' }: BotChildLaunch): boolean {
-  return autonomyLimit !== 'high';
+  return autonomyLimit !== 'high' && autonomyLimit !== 'bypass';
 }
 
 /** What waits for the user, in words they can read. */
@@ -767,21 +773,24 @@ export class BotDecisions {
     const { own, binding } = actor;
     const classified = botGate(approval, own);
     const gate = typeof classified === 'object' ? classified.kind : undefined;
-    // Its guide says that DROIDEX watches the PR, so the user is not asked.
-    if (watchesCi(approval)) {
+    const child = this.service.peek((bot) => authorizedChild(bot, chat));
+    // Its guide says that DROIDEX watches the PR. A step nobody can read, such as more
+    // access for a whole turn, could hide a merge, and it can ask for the plain step instead.
+    const isUnclear = classified === 'unreadable' && !(child && isHeldByUser(child));
+    if (watchesCi(approval) || isUnclear) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
     }
-    const merges = botMerges(approval, own);
-    const isUngated = merges !== undefined && (await mergesElsewhere(this.gh, merges));
+    // What Home may do itself it may also allow. All else is the user's.
+    const merges = botMerges(approval, { ...own, passes: HOME_PASSES });
+    const isHomesToAllow = merges !== undefined && (await mergesElsewhere(this.gh, merges));
     // It can end while GitHub is asked, and then nothing would close a card for it.
     if (!pending()) return;
-    if (isUngated && this.allowedMerges(chat, approval)) {
+    if (isHomesToAllow && this.allowedMerges(chat, approval)) {
       await this.interactions.respondToApproval(chat, requestId, 'proceed_once');
       return;
     }
-    const child = this.service.peek((bot) => authorizedChild(bot, chat));
-    const forHome = isUngated && child !== undefined && !isHeldByUser(child);
+    const forHome = isHomesToAllow && child !== undefined && !isHeldByUser(child);
     const command = singleShellCommand(approval, { worktree: own.cwd, provider });
     const isHomes = binding.commitmentId === undefined;
     const { title, detail } = approval.request;
@@ -1116,15 +1125,8 @@ export class BotDecisions {
     return child && allowedMerges(approval, this.ownOf(child), (child.pending ?? child).autonomy);
   }
 
-  /** Whether no gate holds this command of a writer child, so it asks nobody before it runs it. */
-  async isUngated(child: BotChildLaunch, command: string): Promise<boolean> {
-    const request = { kind: 'exec' as const, raw: { command } };
-    const merges = botMerges({ request, confirmationType: 'exec' }, this.ownOf(child));
-    return merges !== undefined && (await mergesElsewhere(this.gh, merges));
-  }
-
-  private ownOf({ appSessionId, workspace }: BotChildLaunch) {
-    return { ...workspace, pr: this.service.peek((bot) => watchedPr(bot, appSessionId)) };
+  private ownOf({ workspace }: BotChildLaunch) {
+    return { ...workspace, passes: AGENT_PASSES };
   }
 
   /** What is `chat`'s own while it may act, and what its request is bound to: a child's to its commitment, Home's to nothing. */
@@ -1141,7 +1143,7 @@ export class BotDecisions {
   private homeOwn(chat: string) {
     return this.service.peek(({ home, homeFolder }) =>
       chat === home.activeAppSessionId && homeFolder !== undefined
-        ? { cwd: homeFolder }
+        ? { cwd: homeFolder, passes: HOME_PASSES }
         : undefined,
     );
   }

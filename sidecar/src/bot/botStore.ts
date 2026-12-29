@@ -578,6 +578,7 @@ export function newBotRecord(): BotRecord {
       pins: [],
       depthModels: [],
       workspaces: [],
+      anyFolder: true,
       unmetered: false,
       extraUsage: false,
       quotaShare: 90,
@@ -624,7 +625,10 @@ export class BotStore {
       const data: unknown = JSON.parse(content);
       const { version } = versionSchema.parse(data);
       if (version !== VERSION) throw new Error(`Unsupported Bot store version ${String(version)}`);
-      return documentSchema.parse(data).bot;
+      const { bot } = documentSchema.parse(data);
+      // Saved before that was the default, by a user who never said.
+      bot.delegation.anyFolder ??= true;
+      return bot;
     } catch (cause) {
       throw new Error(
         `This version of DROIDEX cannot read what the Bot saved in ${this.path}. If a newer version wrote it, update DROIDEX. The file is left as it is.`,

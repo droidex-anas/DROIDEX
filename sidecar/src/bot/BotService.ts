@@ -1594,7 +1594,7 @@ export class BotService {
       | 'replaces'
       | 'folder'
       | 'forHome'
-    > & { policyRevision?: number },
+    >,
     requireCurrent?: () => void,
     /** What Home hears of it. It goes with the decision, should that end before Home has read this. */
     notice?: (decision: BotDecision) => string,
@@ -1606,7 +1606,6 @@ export class BotService {
       gate,
       bindingEpoch,
       command,
-      policyRevision,
       criteriaChange,
       replaces,
       folder,
@@ -1614,10 +1613,6 @@ export class BotService {
     } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
-      // An id derived from one policy never opens a decision under another.
-      if (policyRevision !== undefined && policyRevision !== draft.policyRevision) {
-        throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
-      }
       const existing = draft.decisions.find(
         (item) =>
           item.id === id ||
@@ -1658,16 +1653,10 @@ export class BotService {
         createdAt: Date.now(),
         policyRevision: draft.policyRevision,
       };
-      // Asked again, the same step has one card, also when the child asked for it in words first.
+      // Asked again, the same step has one card.
       if (command !== undefined && 'chat' in subject)
-        for (const older of decisionsOf(draft, subject.chat)) {
-          const asked = older.subject.kind === 'gate-request' && older.subject.command;
-          if (
-            (older.putOff && older.command === command) ||
-            (asked && `${command} `.includes(`${asked} `))
-          )
-            expireDecision(draft, older);
-        }
+        for (const older of decisionsOf(draft, subject.chat))
+          if (older.putOff && older.command === command) expireDecision(draft, older);
       draft.decisions.push(decision);
       if (notice) {
         const item: BotInboxItem = {

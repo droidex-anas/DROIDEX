@@ -76,7 +76,7 @@ test('an approval whose request died with its run lets the exact command run onc
   assert.equal(decisions.consumeGrant(chat, shell('r5', merge)), undefined);
   assert.equal(restored.readRecord().decisions[0].result, 'grant-used');
 
-  next.approvals.set('r6', shell('r6', 'docker push ship'));
+  next.approvals.set('r6', shell('r6', 'git push origin HEAD:main'));
   await decisions.approvalRequested(chat, 'r6');
   next.approvals.delete('r6');
   await decisions.requestClosed(chat, 'r6');
@@ -92,7 +92,7 @@ test('an approval whose request died with its run lets the exact command run onc
     ['used', 'expired'],
   );
   assert.equal(settled[1].result, 'grant-expired');
-  assert.equal(decisions.consumeGrant(chat, shell('r7', 'docker push ship')), undefined);
+  assert.equal(decisions.consumeGrant(chat, shell('r7', 'git push origin HEAD:main')), undefined);
 });
 
 test('a choice that may have reached its callback is never granted again; one that surely did not becomes a grant', async (t) => {
@@ -100,8 +100,8 @@ test('a choice that may have reached its callback is never granted again; one th
   const live = interactions();
   for (const [id, command] of [
     ['r1', merge],
-    ['r2', 'npm publish'],
-    ['r3', 'docker push ship'],
+    ['r2', 'git push origin HEAD:master'],
+    ['r3', 'git push origin HEAD:main'],
   ])
     live.approvals.set(id, shell(id, command));
   const decisions = new BotDecisions(service, live.port, 1, noMerge);
@@ -132,7 +132,7 @@ test('a choice that may have reached its callback is never granted again; one th
   );
   assert.deepEqual(
     after.grants.map(({ command }) => command),
-    ['npm publish'],
+    ['git push origin HEAD:master'],
   );
   const again = await BotService.open(directory, () => undefined);
   await again.recoverDecisions(3);
@@ -153,7 +153,7 @@ test('a child that waits for CI is refused, and Home hears why it asks for what 
   assert.deepEqual(service.snapshot().decisions, []);
 
   await ask('r2', 'curl https://example.com', 'Read the API docs');
-  await ask('r3', 'git push --force origin HEAD:feature', 'Rewrite the branch');
+  await ask('r3', 'git push --force origin HEAD:main', 'Rewrite the branch');
   assert.deepEqual(live.responses, ['r1:refuse', 'r2:proceed_once']);
   const [force, ...others] = service.snapshot().decisions;
   assert.equal(force.gate, 'merge-to-main');
@@ -353,24 +353,6 @@ function childTools(service: BotService) {
     handlers[name](input) as Promise<Record<string, string>>;
 }
 
-test('a gate withdrawn by a policy edit can be asked again as a new decision', async (t) => {
-  const { service } = await seeded(t);
-  const call = childTools(service);
-  const gate = { action: 'Merge PR 7', command: merge, reason: 'CI is green.' };
-  const first = await call('request_gate', gate);
-  assert.equal((await call('request_gate', gate)).decisionId, first.decisionId);
-  await service.updateRules(0, []);
-  assert.deepEqual(service.snapshot().decisions, []);
-
-  const again = await call('request_gate', gate);
-  assert.notEqual(again.decisionId, first.decisionId);
-  assert.equal(again.state, 'open');
-  assert.deepEqual(
-    service.snapshot().decisions.map(({ id }) => id),
-    [again.decisionId],
-  );
-});
-
 test('the same report after a new message is a new report, and a repeated call is not', async (t) => {
   const { directory, service } = await seeded(t, (intents) => {
     intents.push({ actionId: 'launch-ship', fingerprint: 'f', state: 'delivered', child });
@@ -398,22 +380,6 @@ test('the same report after a new message is a new report, and a repeated call i
   assert.notEqual(second.reportId, first.reportId);
   assert.equal((await call('report', report)).reportId, second.reportId);
   assert.equal(awaitedDelivery(restored.readRecord().intents, chat), undefined);
-});
-
-test('a gate asked while a Rules save is queued opens once, under the policy that holds it', async (t) => {
-  const { service } = await seeded(t);
-  const call = childTools(service);
-  const gate = { action: 'Merge PR 7', command: merge, reason: 'CI is green.' };
-  const saving = service.updateRules(0, []);
-  await assert.rejects(call('request_gate', gate), /policy changed/);
-  await saving;
-
-  const opened = await call('request_gate', gate);
-  assert.equal((await call('request_gate', gate)).decisionId, opened.decisionId);
-  assert.deepEqual(
-    service.snapshot().decisions.map(({ id }) => id),
-    [opened.decisionId],
-  );
 });
 
 test('a report sent while its message is still being handed over answers that message', async (t) => {
@@ -498,6 +464,24 @@ test('a new level holds from the next step of a child at work, and lets through 
   const record = service.readRecord();
   assert.equal(record.decisions[0]?.state, 'expired');
   assert.deepEqual(record.inbox, []);
+});
+
+test('a step nobody can read is refused, unless the user holds the child that takes it', async (t) => {
+  // Codex asks for more access for its whole turn, under which it would ask for no merge.
+  const { request } = shell('r1', '');
+  const raw = { permissions: { network: { enabled: true } } };
+  const step = { confirmationType: 'other', request: { ...request, kind: 'other' as const, raw } };
+  for (const autonomyLimit of [undefined, 'bypass', 'medium'] as const) {
+    const { service } = await seeded(t, (intents) => {
+      for (const intent of intents) intent.child = { ...child, autonomyLimit };
+    });
+    const live = interactions();
+    live.approvals.set('r1', step);
+    await new BotDecisions(service, live.port, 1, noMerge).approvalRequested(chat, 'r1');
+    const isHeld = autonomyLimit === 'medium';
+    assert.deepEqual(live.responses, isHeld ? [] : ['r1:refuse'], autonomyLimit);
+    assert.equal(service.snapshot().decisions.length, isHeld ? 1 : 0, autonomyLimit);
+  }
 });
 
 test('Home answers what a child asks beyond its level, unless the user set that level', async (t) => {

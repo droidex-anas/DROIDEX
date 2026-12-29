@@ -220,7 +220,7 @@ const HOME_TOOLS = [
       autonomy: autonomySchema
         .optional()
         .describe(
-          'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks you before every command and off before every step, and each costs you a turn, so pass those only when the user wants it held that closely. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level, so have such a step come last, with nothing behind it.',
+          'How far an implement child goes by itself. Leave it out: high runs everything but a merge or push into the default branch, which waits for the user at every level, so have that come last. medium asks you before it edits outside its folder, low before every command and off before every step. Each of those costs you a turn, so pass one only when the user wants it held that closely. At every level it asks you before it deletes what may not be its own.',
         ),
       after: z
         .array(chat)
@@ -528,11 +528,6 @@ const ASK = declare('ask', 'Ask Bot a question about your assignment.', {
   question: text(2_000),
   options: z.array(text(200)).min(2).max(4).optional(),
 });
-const REQUEST_GATE = declare(
-  'request_gate',
-  'Ask the user to allow an action that only they may allow, such as a merge into the default branch, a deploy or publishing. Pass the exact command when there is one. If nothing in it needs them, no card opens and you run it yourself. When the command does not show what it does, such as a deploy inside a script, leave command out and say it in action.',
-  { action: text(200), command: text(2_000).optional(), reason: text(1_000) },
-);
 const PR_REPLY = declare(
   'pr_reply',
   'Answer in a review thread of your pull request, and resolve it.',
@@ -568,12 +563,11 @@ const CHANGES_READ = declare(
   { path: text(4_096).optional() },
 );
 
-// A reader runs read-only, so a gate it asked for could never run, and not every
-// harness gives it Git, so it reads changes here.
+// Not every harness gives a reader Git, so it reads changes here.
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
   reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
-  writer: [REPORT, ASK, PR_REPLY, REQUEST_GATE, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
+  writer: [REPORT, ASK, PR_REPLY, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
 };
 
 /** The tool set `declaration` hashes to for `role`: every field of it, as sent, and the servers beside it. */
@@ -669,7 +663,7 @@ export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boole
 /**
  * The caller's own role's Bot tools run without a card, and so do the servers
  * beside them. Computer use asks the user itself before it uses an app, and
- * deleting an automation waits for them.
+ * deleting an automation goes through the step check.
  */
 export function shouldAutoApproveBotTool(
   serverName: string,

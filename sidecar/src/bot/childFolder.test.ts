@@ -7,9 +7,11 @@ import { homeToolHandlers } from './botTools.js';
 import { fixture } from './childLaunchTestSupport.js';
 import { ALLOW_ANY_FOLDER, ALLOW_FOLDER } from './commitments.js';
 
-/** Bot, a folder of the user's that is not in Git, and `chat_start` for a writer there. */
+/** Bot that asks for new folders, one of the user's that is not in Git, and `chat_start` for a writer there. */
 async function plainFolder(t: TestContext) {
   const f = await fixture(t);
+  const { revision, ...delegation } = f.service.readRecord().delegation;
+  await f.service.updateDelegation(revision, { ...delegation, anyFolder: false });
   // Not in the temporary folder, where Bot may work without asking.
   const folder = await realpath(await mkdtemp('/var/tmp/droidex-bot-folder-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
@@ -83,6 +85,7 @@ test('the user’s yes to every folder ends the other questions, and stays until
   await f.start(other);
   assert.ok(decisionId);
   const { revision, ...before } = f.service.readRecord().delegation;
+  delete before.anyFolder;
   const yes = { kind: 'option', option: ALLOW_ANY_FOLDER } as const;
   await f.service.beginDecisionSettlement(decisionId, 0, { by: 'user', eventId: 'yes' }, yes);
   assert.deepEqual(f.workspaces(), [f.dir, f.folder]);
