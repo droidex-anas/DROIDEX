@@ -3,9 +3,10 @@ import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { meterLabel } from '../../features/usage/usageCopy';
 import { formatResetTime, resetsWhen } from '../../lib/usageLimit';
 import { ModelIcon } from '../ModelIcon';
+import { MeterBar } from '../ui/Meter';
 import { Tooltip } from '../ui/Tooltip';
 import { cn } from '../ui/cn';
-import type { AccountUsage } from './accounts';
+import { planLimits, type AccountUsage } from './accounts';
 import { UsageRing } from './UsageRing';
 
 const NAMES = new Intl.ListFormat('en', { type: 'conjunction' });
@@ -15,25 +16,30 @@ const percent = (used: number) => `${String(Math.round(used))}%`;
 /** A reading older than this says when it was taken. */
 const OLD_MS = 15 * 60_000;
 
-function resetText({ resetsAt }: Pick<BotQuotaLine, 'resetsAt'>): string {
+type Limit = ReturnType<typeof planLimits>['main'];
+
+function resetText({ resetsAt }: Limit): string {
   return resetsAt === undefined ? '' : `Resets ${resetsWhen(resetsAt, Date.now())}`;
 }
 
-/** Each limit of a plan on a line, like "5-hour 18% · Resets at 21:31". */
-function notesOf(plan: BotQuotaLine): string[] {
-  if (plan.usedPercent === undefined) return ['Can’t be read right now'];
-  const { observedAt } = plan;
-  // A saved reading can hold a limit that has started over since.
-  const windows = plan.windows?.filter(({ resetsAt = Infinity }) => resetsAt > Date.now());
-  const limits = windows?.map((window) => {
-    // An only limit's figure is the plan's own, shown beside its name.
-    const used = windows.length > 1 ? ` ${percent(window.usedPercent)}` : '';
-    return [`${meterLabel(window)}${used}`, resetText(window)].filter(Boolean).join(' · ');
-  });
-  // A reading saved before limits were listed has only the fullest one's reset.
-  const notes = limits ?? [resetText(plan)].filter(Boolean);
+/** When a reading was taken, once it is old. */
+function ageOf({ observedAt }: BotQuotaLine): string {
   const isOld = observedAt !== undefined && Date.now() - observedAt > OLD_MS;
-  return isOld ? [...notes, `As of ${formatResetTime(observedAt, Date.now())}`] : notes;
+  return isOld ? `As of ${formatResetTime(observedAt, Date.now())}` : '';
+}
+
+const joined = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+
+/** Every limit of an account on a line, like "Weekly 62% · Resets Sat 10:30". */
+function detailsOf(pools: BotQuotaLine[]): string[] {
+  return pools.flatMap((pool) =>
+    planLimits(pool).current.map((limit) =>
+      joined(
+        `${pool.pool === 'core' ? 'Core ' : ''}${meterLabel(limit)} ${percent(limit.usedPercent)}`,
+        resetText(limit),
+      ),
+    ),
+  );
 }
 
 /** What is used of each account's plan, and when it starts over. */
@@ -58,38 +64,62 @@ export function UsageList({ usage }: { usage: AccountUsage[] }) {
   );
 }
 
+/** The ring is the plan's longer limit and the bar its 5-hour one; every limit is a hover away. */
 function Account({ account: { provider, label, pools } }: { account: AccountUsage }) {
   const plan = pools[0];
-  const core = pools.at(1);
-  const atLine = plan.state === 'at-line';
-  const coreNotes = core ? notesOf(core) : [];
+  const { main, fiveHour } = planLimits(plan);
+  const isFull = ({ usedPercent = 0 }: Limit) =>
+    plan.state === 'at-line' && usedPercent >= (plan.usedPercent ?? 0);
+  const details = detailsOf(pools);
+  const age = ageOf(plan);
   return (
-    <li className="flex items-center gap-3 px-2 py-2 tabular-nums">
-      <UsageRing used={plan.usedPercent} atLine={atLine} className="size-control-md">
-        <ModelIcon provider={PROVIDER_MARKS[provider]} size={14} />
-      </UsageRing>
-      <div className="min-w-0 flex-1">
-        <p className="flex justify-between gap-3 text-body">
-          <span className="truncate text-primary">{label}</span>
-          {plan.usedPercent !== undefined && (
-            <span className={atLine ? 'text-warning' : 'text-primary'}>
-              {percent(plan.usedPercent)}
-            </span>
-          )}
-        </p>
-        <div className="text-caption text-muted">
-          {notesOf(plan).map((note) => (
-            <p key={note}>{note}</p>
-          ))}
-          {core?.usedPercent !== undefined && (
-            <Tooltip label={coreNotes.join(', ')} disabled={coreNotes.length === 0}>
-              <span className={cn(core.state === 'at-line' && 'text-warning')}>
-                Core {percent(core.usedPercent)}
+    <li>
+      <Tooltip
+        label={details.map((detail) => (
+          <span key={detail} className="block text-left">
+            {detail}
+          </span>
+        ))}
+        placement="right"
+        disabled={details.length === 0}
+        className="w-full items-center gap-3 px-2 py-2 tabular-nums"
+      >
+        <UsageRing used={main.usedPercent} atLine={isFull(main)} className="size-control-md">
+          <ModelIcon provider={PROVIDER_MARKS[provider]} size={14} />
+        </UsageRing>
+        <div className="min-w-0 flex-1">
+          <p className="flex justify-between gap-3 text-body">
+            <span className="truncate text-primary">{label}</span>
+            {main.usedPercent !== undefined && (
+              <span className={isFull(main) ? 'text-warning' : 'text-primary'}>
+                {percent(main.usedPercent)}
               </span>
-            </Tooltip>
+            )}
+          </p>
+          {fiveHour && !age ? (
+            <div className="flex items-center gap-2 text-caption text-muted">
+              <span className="shrink-0">5-hour</span>
+              <MeterBar
+                label={`${label} 5-hour`}
+                usedPercent={fiveHour.usedPercent}
+                tone={isFull(fiveHour) ? 'warning' : 'normal'}
+                className="bg-active"
+              />
+              <span className={cn('shrink-0', isFull(fiveHour) && 'text-warning')}>
+                {percent(fiveHour.usedPercent)}
+              </span>
+            </div>
+          ) : (
+            <p className="truncate text-caption text-muted">{age || noteOf(main)}</p>
           )}
         </div>
-      </div>
+      </Tooltip>
     </li>
   );
+}
+
+function noteOf(limit: Limit): string {
+  if (limit.usedPercent === undefined) return 'Can’t be read right now';
+  // A reading saved before limits were listed does not say which one it is.
+  return 'state' in limit ? resetText(limit) : joined(meterLabel(limit), resetText(limit));
 }

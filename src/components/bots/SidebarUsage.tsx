@@ -2,7 +2,7 @@ import { Gauge } from '@droidex/icons';
 import { useRef, useState, type RefObject } from 'react';
 import { Popover } from '../ui/Popover';
 import { Tooltip } from '../ui/Tooltip';
-import type { AccountUsage } from './accounts';
+import { planLimits, type AccountUsage } from './accounts';
 import { useBotStatus } from './botStatus';
 import { recallUsage } from './lastKnown';
 import { UsageList } from './UsageList';
@@ -12,7 +12,7 @@ recallUsage();
 
 /** How much of your plans is used on average, or undefined while none can be read. */
 function averageUsed(usage: AccountUsage[]): number | undefined {
-  const used = usage.flatMap(({ pools }) => pools[0].usedPercent ?? []);
+  const used = usage.flatMap(({ pools }) => planLimits(pools[0]).main.usedPercent ?? []);
   if (used.length === 0) return undefined;
   return used.reduce((sum, percent) => sum + percent, 0) / used.length;
 }
