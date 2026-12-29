@@ -18,6 +18,7 @@ import { nonEmptyEnv, providerSessionsDir } from './droidexPaths.js';
 import { altSessionRoots } from './droidProfiles.js';
 import { errMsg } from './errors.js';
 import { canonicalPath } from './filesystemPaths.js';
+import { nativePositionAt, type NativePosition } from './nativePosition.js';
 import {
   hasSessionTag,
   PROJECT_THREAD_TAG,
@@ -229,6 +230,7 @@ export interface ImportedProviderTranscript {
   modelId?: string;
   updatedAt: number;
   lines: string[];
+  position?: NativePosition;
 }
 
 interface ScannedFile {
@@ -469,12 +471,19 @@ function takePrefixUtf8(parts: readonly Buffer[], extra: Buffer, maxBytes: numbe
   return Buffer.concat(out).toString('utf8');
 }
 
+/** Resolves to where the last complete line ends. One still being written is left out. */
 async function forEachJsonlLine(
   filePath: string,
   onLine: (line: string) => void,
-  options?: { onOversizedLine?: (prefix: string) => void; oversizedPrefixBytes?: number },
-): Promise<void> {
-  const stream = createReadStream(filePath, { highWaterMark: 64 * 1024 });
+  options?: {
+    start?: number;
+    onOversizedLine?: (prefix: string) => void;
+    oversizedPrefixBytes?: number;
+  },
+): Promise<number> {
+  const stream = createReadStream(filePath, { start: options?.start, highWaterMark: 64 * 1024 });
+  let chunkStart = options?.start ?? 0;
+  let completeEnd = chunkStart;
   const onOversizedLine = options?.onOversizedLine;
   const oversizedPrefixBytes = options?.oversizedPrefixBytes ?? CLAUDE_HEAD_BYTES;
   let lineParts: Buffer[] = [];
@@ -524,12 +533,14 @@ async function forEachJsonlLine(
         if (nl === -1) break;
         flushLine();
         start = nl + 1;
+        completeEnd = chunkStart + start;
       }
+      chunkStart += chunk.length;
     }
-    flushLine();
   } finally {
     stream.destroy();
   }
+  return completeEnd;
 }
 
 function compactWhitespace(text: string): string {
@@ -1070,18 +1081,38 @@ function convertClaudeAssistantBlocks(content: unknown): Record<string, unknown>
   return blocks;
 }
 
+/** The newest copy that holds a conversation, as the session list offers it. */
+async function locateClaudeSessionFile(
+  projectsDir: string,
+  nativeSessionId: string,
+): Promise<ScannedFile | undefined> {
+  const copies = await claudeSessionFiles(projectsDir, nativeSessionId);
+  if (copies.length > 1)
+    for (const copy of copies) if (await summarizeClaudeSessionFile(copy)) return copy;
+  return copies.at(0);
+}
+
+/** Whether a record opens a turn. A slash command does, though its text is not shown. */
+function isClaudeTurnStart(record: Record<string, unknown>): boolean {
+  if (record.type !== 'user' || record.toolUseResult !== undefined) return false;
+  const content = objectValue(record.message)?.content;
+  return (
+    extractClaudeUserText(content) !== '' ||
+    (typeof content === 'string' && content.trimStart().startsWith('<command-'))
+  );
+}
+
+/** Row ids are numbered by it. Rows added later get numbers no row of the chat has yet. */
+function firstRowSeq(after?: NativePosition): number {
+  return after ? Date.now() * 1000 : 0;
+}
+
 async function importClaudeTranscript(
   projectsDir: string,
   nativeSessionId: string,
+  after?: NativePosition,
 ): Promise<ImportedProviderTranscript> {
-  const copies = await claudeSessionFiles(projectsDir, nativeSessionId);
-  let file = copies.at(0);
-  // The newest copy that holds a conversation, as the session list offers it.
-  for (const copy of copies) {
-    if (!(await summarizeClaudeSessionFile(copy))) continue;
-    file = copy;
-    break;
-  }
+  const file = await locateClaudeSessionFile(projectsDir, nativeSessionId);
   if (!file) throw new Error(`Claude Code session "${nativeSessionId}" was not found on disk.`);
 
   let cwd = '';
@@ -1092,8 +1123,9 @@ async function importClaudeTranscript(
   let latestTs = Math.round(file.mtimeMs);
   const messages = new BoundedTranscriptBuffer();
 
-  let messageSeq = 0;
-  await forEachJsonlLine(
+  let messageSeq = firstRowSeq(after);
+  let isNew = after?.turnEndedAt === undefined;
+  const end = await forEachJsonlLine(
     file.path,
     (line) => {
       const record = parseJsonLine(line);
@@ -1116,6 +1148,8 @@ async function importClaudeTranscript(
       if (!message) return;
       const ts = recordTimestampMs(record.timestamp, latestTs);
       if (ts > latestTs) latestTs = ts;
+      isNew ||= ts > (after?.turnEndedAt ?? 0) && isClaudeTurnStart(record);
+      if (!isNew) return;
       const timestamp = new Date(ts).toISOString();
       const id = stringValue(record.uuid) ?? `import-${String(messageSeq)}`;
       messageSeq += 1;
@@ -1148,6 +1182,7 @@ async function importClaudeTranscript(
       }
     },
     {
+      start: after?.bytes,
       oversizedPrefixBytes: CLAUDE_HEAD_BYTES,
       onOversizedLine: (prefix) => {
         const extracted = extractOversizedClaudeHeadPrompt(prefix);
@@ -1155,6 +1190,8 @@ async function importClaudeTranscript(
         if (!extracted.text) return;
         const ts = extractJsonTimestampMs(prefix, latestTs);
         if (ts > latestTs) latestTs = ts;
+        // Its own time is out of reach, so it never tells where a new turn starts.
+        if (!isNew) return;
         const id = `import-${String(messageSeq)}`;
         messageSeq += 1;
         firstUserText ??= extracted.text;
@@ -1171,7 +1208,7 @@ async function importClaudeTranscript(
     },
   );
 
-  if (!messages.hasUser()) {
+  if (!after && !messages.hasUser()) {
     throw new Error(`Claude Code session "${nativeSessionId}" has no importable messages.`);
   }
 
@@ -1188,6 +1225,7 @@ async function importClaudeTranscript(
     ...(modelId ? { modelId } : {}),
     updatedAt: latestTs,
     messageLines: messages.toJsonLines(),
+    position: await nativePositionAt(file.path, end),
   });
 }
 
@@ -1781,6 +1819,7 @@ function pickCodexMessageStream(
 async function importCodexTranscript(
   sessionsDir: string,
   threadId: string,
+  after?: NativePosition,
 ): Promise<ImportedProviderTranscript> {
   const filePath = await locateCodexSessionFile(sessionsDir, threadId);
   if (!filePath) throw new Error(`Codex session "${threadId}" was not found on disk.`);
@@ -1795,10 +1834,11 @@ async function importCodexTranscript(
   const responseMessages = new BoundedTranscriptBuffer();
   let itemSeq = 0;
   let legacySeq = 0;
-  let responseSeq = 0;
+  let responseSeq = firstRowSeq(after);
   let firstUserText: string | undefined;
+  let isNew = after?.turnEndedAt === undefined;
 
-  await forEachJsonlLine(
+  const end = await forEachJsonlLine(
     filePath,
     (line) => {
       const record = parseJsonLine(line);
@@ -1829,7 +1869,8 @@ async function importCodexTranscript(
         }
       } else if (type === 'response_item') {
         const parsed = parseCodexResponseMessage(payload, timestamp, responseSeq);
-        if (parsed) {
+        isNew ||= ts > (after?.turnEndedAt ?? 0) && parsed?.userText !== undefined;
+        if (parsed && isNew) {
           responseSeq += 1;
           firstUserText ??= parsed.userText;
           responseMessages.push(parsed.line);
@@ -1837,6 +1878,7 @@ async function importCodexTranscript(
       }
     },
     {
+      start: after?.bytes,
       oversizedPrefixBytes: CODEX_HEAD_BYTES,
       onOversizedLine: (prefix) => {
         const parsed = parseOversizedCodexHeadPrompt(prefix);
@@ -1847,6 +1889,8 @@ async function importCodexTranscript(
         const truncatedText = `${parsed.text}\n… [truncated]`;
         firstUserText ??= parsed.text;
         if (parsed.target === 'response') {
+          isNew ||= extractJsonTimestampMs(prefix, 0) > (after?.turnEndedAt ?? 0);
+          if (!isNew) return;
           const id = `codex-r-${String(responseSeq)}`;
           responseSeq += 1;
           responseMessages.push(codexMessageLine(id, timestamp, 'user', truncatedText));
@@ -1863,12 +1907,11 @@ async function importCodexTranscript(
     },
   );
 
-  const messages = pickCodexMessageStream(
-    responseMessages,
-    itemCompletedMessages,
-    legacyEventMessages,
-  );
-  if (!messages.hasUser()) {
+  // What is left of a turn has no prompt to tell the complete stream by.
+  const messages = after
+    ? responseMessages
+    : pickCodexMessageStream(responseMessages, itemCompletedMessages, legacyEventMessages);
+  if (!after && !messages.hasUser()) {
     throw new Error(`Codex session "${threadId}" has no importable messages.`);
   }
 
@@ -1885,6 +1928,7 @@ async function importCodexTranscript(
     ...(modelId ? { modelId } : {}),
     updatedAt: latestTs,
     messageLines: messages.toJsonLines(),
+    position: await nativePositionAt(filePath, end),
   });
 }
 
@@ -2812,6 +2856,7 @@ function buildTranscriptPayload(input: {
   modelId?: string;
   updatedAt: number;
   messageLines: string[];
+  position?: NativePosition;
 }): ImportedProviderTranscript {
   const head = {
     type: 'session_start',
@@ -2836,6 +2881,7 @@ function buildTranscriptPayload(input: {
     ...(input.modelId ? { modelId: input.modelId } : {}),
     updatedAt: input.updatedAt,
     lines: [JSON.stringify(head), ...input.messageLines],
+    ...(input.position ? { position: input.position } : {}),
   };
 }
 
@@ -2977,19 +3023,33 @@ export async function listNativeSessions(
   return sessions;
 }
 
+/** The file Claude Code or Codex keeps a session in. */
+export async function locateNativeSessionFile(
+  provider: 'claude' | 'codex',
+  nativeSessionId: string,
+  overrides?: Partial<NativeSessionSources>,
+): Promise<string | undefined> {
+  const sources = resolveSources(overrides);
+  return provider === 'claude'
+    ? (await locateClaudeSessionFile(sources.claudeProjectsDir, nativeSessionId))?.path
+    : ((await locateCodexSessionFile(sources.codexSessionsDir, nativeSessionId)) ?? undefined);
+}
+
+/** With `after`, only the turns a Claude or Codex session took since that position. */
 export async function buildImportedProviderTranscript(
   request: ImportNativeTranscriptRequest,
   overrides?: Partial<NativeSessionSources>,
+  after?: NativePosition,
 ): Promise<ImportedProviderTranscript> {
   if (!isSafeNativeSessionId(request.nativeSessionId)) {
     throw new Error('Invalid native session ID.');
   }
   const sources = resolveSources(overrides);
   if (request.provider === 'claude') {
-    return importClaudeTranscript(sources.claudeProjectsDir, request.nativeSessionId);
+    return importClaudeTranscript(sources.claudeProjectsDir, request.nativeSessionId, after);
   }
   if (request.provider === 'codex') {
-    return importCodexTranscript(sources.codexSessionsDir, request.nativeSessionId);
+    return importCodexTranscript(sources.codexSessionsDir, request.nativeSessionId, after);
   }
   return importOpenCodeTranscript(sources.opencodeDbPath, request.nativeSessionId);
 }
@@ -3002,7 +3062,8 @@ export async function writeImportedProviderTranscriptFile(
   const filePath = join(dir, `${transcript.appSessionId}.jsonl`);
   const tempPath = join(dir, `.${transcript.appSessionId}.${randomUUID()}.tmp`);
   try {
-    await writeFile(tempPath, `${transcript.lines.join('\n')}\n`, {
+    const position = transcript.position ? [JSON.stringify(transcript.position)] : [];
+    await writeFile(tempPath, `${[...transcript.lines, ...position].join('\n')}\n`, {
       encoding: 'utf8',
       mode: 0o600,
       flag: 'wx',

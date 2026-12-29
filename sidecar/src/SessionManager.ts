@@ -599,6 +599,7 @@ export class SessionManager {
     },
   });
   private readonly sessionVoice: SessionVoice;
+  private readonly outsideSyncs = new Map<string, Promise<void>>();
   private readonly historyQueries: SessionHistoryQueries;
   private readonly modelSettings: SessionModelSettings;
   private readonly lineage = new SessionLineageStore(sessionLineagePath(droidexUserDataDir()));
@@ -878,6 +879,7 @@ export class SessionManager {
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
       updateStoredSummary: (id, patch) => this.registry.updateStoredSummary(id, patch),
+      syncOutsideTurns: (id) => this.syncOutsideTurns(id),
       emit,
     });
     this.context = new SessionContext({
@@ -1225,6 +1227,7 @@ export class SessionManager {
           this.autonomyMutationTails.has(appSessionId)
         );
       },
+      syncOutsideTurns: (id) => this.syncOutsideTurns(id),
       runPrimaryTurn: (liveSession, request) => this.runPrimaryTurn(liveSession, request),
       canvasTurns: this.canvasTurns,
       projectExports: this.projectExports,
@@ -2056,6 +2059,7 @@ export class SessionManager {
       },
       'session.loadHistory': async (cmd) => {
         await this.sessionFiles.whenBootReconciled();
+        if (!cmd.cursor && !cmd.turnRange) void this.syncOutsideTurns(cmd.appSessionId);
         await this.timeline.load(cmd.appSessionId, cmd.cursor, cmd.limit, cmd.turnRange);
       },
       'sessions.search': (cmd) => this.historyQueries.search(cmd),
@@ -2185,6 +2189,9 @@ export class SessionManager {
     this.context.setBackgroundWork(cmd.tier, focused, visible);
     this.chatsSeen?.([...seenUntilNow, ...this.seenChats()]);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
+    if (cmd.tier === 'interactive')
+      for (const id of visible)
+        if (!previouslyInteractive || !previouslyOnScreen?.has(id)) void this.syncOutsideTurns(id);
     this.suggestions.inFrontChanged();
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
@@ -2736,6 +2743,50 @@ export class SessionManager {
         () => this.registry.getLive(appSessionId)?.summary ?? summary,
       ),
     );
+  }
+
+  /**
+   * Brings in the turns a Claude or Codex chat took outside DROIDEX since it was
+   * last here. Never rejects, since a chat opens and takes prompts without them.
+   * Undefined for a chat that cannot have any, so nothing waits for it.
+   */
+  private syncOutsideTurns(appSessionId: string): Promise<void> | undefined {
+    const running = this.outsideSyncs.get(appSessionId);
+    if (running) return running;
+    const known = this.registry.resolveSummary(appSessionId);
+    if (known && !this.canSyncOutsideTurns(known)) return undefined;
+    const sync = this.appendOutsideTurns(appSessionId)
+      .catch((error: unknown) => {
+        console.warn(`Could not sync ${appSessionId} with its session file: ${errMsg(error)}`);
+      })
+      .finally(() => this.outsideSyncs.delete(appSessionId));
+    this.outsideSyncs.set(appSessionId, sync);
+    return sync;
+  }
+
+  private canSyncOutsideTurns({ appSessionId, provider }: SessionSummary): boolean {
+    const live = this.registry.getLive(appSessionId);
+    return (
+      (provider === 'claude' || provider === 'codex') &&
+      !this.shutdownStarted &&
+      !live?.createAdmission &&
+      !live?.turn.streaming &&
+      !live?.turn.closeMode
+    );
+  }
+
+  private async appendOutsideTurns(requestedId: string): Promise<void> {
+    if (!this.registry.getLive(requestedId)) await this.sessionFiles.whenBootReconciled();
+    const summary = this.registry.resolveSummary(requestedId);
+    if (!summary || !this.canSyncOutsideTurns(summary)) return;
+    const { appSessionId } = summary;
+    const isIdle = () => this.canSyncOutsideTurns(summary);
+    const hasNewTurns = await (this.timeline.appendOutsideTurns(appSessionId, isIdle) ??
+      new ProviderTranscriptFile(appSessionId, () => summary).appendOutsideTurns(isIdle));
+    if (!hasNewTurns) return;
+    const live = this.registry.getLive(appSessionId);
+    if (live) live.restartBeforeNextTurn = live.missesOutsideTurns = true;
+    await this.timeline.load(appSessionId);
   }
 
   private async runPrimaryTurn(

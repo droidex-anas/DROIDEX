@@ -15,6 +15,7 @@ interface DeliveryContext {
   /** Releases an idle runtime that is safe to release; false when none is. */
   makeRoom: (appSessionId: string) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<LiveSession | undefined>;
+  release?: (appSessionId: string) => Promise<void>;
   prepare?: ScheduledTurnOptions['prepare'];
   stopCount?: (appSessionId: string) => number;
   start: (
@@ -110,6 +111,17 @@ export async function deliverScheduledMessage(
   const historical = d.registry.getCanonicalSummary(appSessionId);
   if (historical?.appSessionId !== appSessionId || !available()) return refusal();
   let live = d.registry.getLive(appSessionId);
+  if (historical.provider === 'claude' || historical.provider === 'codex') {
+    await d.syncOutsideTurns?.(appSessionId);
+    live = d.registry.getLive(appSessionId);
+    // Any other pending restart waits for the next typed prompt, since it can stop what the agent left running.
+    if (live?.missesOutsideTurns && !isBusy(live, d)) await context.release?.(appSessionId);
+    // A chat closed meanwhile must not be opened again.
+    if (!available()) return refusal();
+    if (stopped())
+      return deliveryId ? { status: 'cancelled' } : { status: 'busy', retryOn: 'target' };
+    live = d.registry.getLive(appSessionId);
+  }
   if (!live) {
     if (!context.canResume()) {
       // At the runtime cap, an idle runtime that is safe to release makes room.
