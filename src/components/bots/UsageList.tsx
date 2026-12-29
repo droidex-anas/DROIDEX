@@ -1,5 +1,6 @@
 import type { BotQuotaLine } from '@droidex/protocol';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
+import { meterLabel } from '../../features/usage/usageCopy';
 import { formatResetTime, resetsWhen } from '../../lib/usageLimit';
 import { ModelIcon } from '../ModelIcon';
 import { Tooltip } from '../ui/Tooltip';
@@ -14,15 +15,25 @@ const percent = (used: number) => `${String(Math.round(used))}%`;
 /** A reading older than this says when it was taken. */
 const OLD_MS = 15 * 60_000;
 
-function resetText({ resetsAt }: BotQuotaLine): string {
+function resetText({ resetsAt }: Pick<BotQuotaLine, 'resetsAt'>): string {
   return resetsAt === undefined ? '' : `Resets ${resetsWhen(resetsAt, Date.now())}`;
 }
 
-function noteOf(plan: BotQuotaLine): string {
-  if (plan.usedPercent === undefined) return 'Can’t be read right now';
+/** Each limit of a plan on a line, like "5-hour 18% · Resets at 21:31". */
+function notesOf(plan: BotQuotaLine): string[] {
+  if (plan.usedPercent === undefined) return ['Can’t be read right now'];
   const { observedAt } = plan;
+  // A saved reading can hold a limit that has started over since.
+  const windows = plan.windows?.filter(({ resetsAt = Infinity }) => resetsAt > Date.now());
+  const limits = windows?.map((window) => {
+    // An only limit's figure is the plan's own, shown beside its name.
+    const used = windows.length > 1 ? ` ${percent(window.usedPercent)}` : '';
+    return [`${meterLabel(window)}${used}`, resetText(window)].filter(Boolean).join(' · ');
+  });
+  // A reading saved before limits were listed has only the fullest one's reset.
+  const notes = limits ?? [resetText(plan)].filter(Boolean);
   const isOld = observedAt !== undefined && Date.now() - observedAt > OLD_MS;
-  return isOld ? `As of ${formatResetTime(observedAt, Date.now())}` : resetText(plan);
+  return isOld ? [...notes, `As of ${formatResetTime(observedAt, Date.now())}`] : notes;
 }
 
 /** What is used of each account's plan, and when it starts over. */
@@ -51,6 +62,7 @@ function Account({ account: { provider, label, pools } }: { account: AccountUsag
   const plan = pools[0];
   const core = pools.at(1);
   const atLine = plan.state === 'at-line';
+  const coreNotes = core ? notesOf(core) : [];
   return (
     <li className="flex items-center gap-3 px-2 py-2 tabular-nums">
       <UsageRing used={plan.usedPercent} atLine={atLine} className="size-control-md">
@@ -65,16 +77,18 @@ function Account({ account: { provider, label, pools } }: { account: AccountUsag
             </span>
           )}
         </p>
-        <p className="flex justify-between gap-3 text-caption text-muted">
-          <span className="truncate">{noteOf(plan)}</span>
+        <div className="text-caption text-muted">
+          {notesOf(plan).map((note) => (
+            <p key={note}>{note}</p>
+          ))}
           {core?.usedPercent !== undefined && (
-            <Tooltip label={noteOf(core)} disabled={!noteOf(core)}>
-              <span className={cn('shrink-0', core.state === 'at-line' && 'text-warning')}>
+            <Tooltip label={coreNotes.join(', ')} disabled={coreNotes.length === 0}>
+              <span className={cn(core.state === 'at-line' && 'text-warning')}>
                 Core {percent(core.usedPercent)}
               </span>
             </Tooltip>
           )}
-        </p>
+        </div>
       </div>
     </li>
   );
