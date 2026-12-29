@@ -1147,7 +1147,7 @@ content hash differs from the one recorded.
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `item_save` | `{ id?, title, goal, scope, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }`; removing a frozen criterion opens a decision |
+| `item_save` | `{ id?, title, goal, scope, asked?, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }`; removing a frozen criterion opens a decision; `asked` quotes the user's message a new one answers, when several came |
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId? or seen? }] }`, first with no claims | `verified`, `ready` with the claims to send back, or `unverified` with what blocks, what is missing or stale, and the evidence there is (4.8) |
 | `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
