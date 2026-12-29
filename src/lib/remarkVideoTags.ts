@@ -9,6 +9,9 @@ interface MarkdownNode {
 // A tag never closed ends at its own `>`, so it takes none of the words after it.
 const VIDEO_TAGS = /<video\b[^>]*>(?:(?:(?!<video\b)[\s\S])*?<\/video\s*>)?/gi;
 
+// Anywhere else, a cell or a heading included, HTML stands among words.
+const BLOCK_PARENTS = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);
+
 function attribute(tag: string, name: string): string | undefined {
   const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag);
   return match?.[1] ?? match?.[2];
@@ -49,8 +52,9 @@ function readVideos(parent: MarkdownNode): void {
   const { children } = parent;
   if (!children) return;
   for (const child of children) readVideos(child);
-  if (parent.type === 'paragraph') readInlineVideos(children);
-  else parent.children = children.map((child) => blockVideos(child) ?? child);
+  if (BLOCK_PARENTS.has(parent.type)) {
+    parent.children = children.map((child) => blockVideos(child) ?? child);
+  } else readInlineVideos(children);
 }
 
 /**
