@@ -93,6 +93,23 @@ test('a pull request merges only once the user approves it, at the head their ca
   assert.match(h.heard() ?? '', /Merged #42 into main\./);
 });
 
+test('a check DROIDEX cannot account for holds the card back only until GitHub calls the pull request clean', async (t) => {
+  const h = await setup(t);
+  const check = { __typename: 'StatusContext', context: 'ci', isRequired: true };
+  h.setChecks(['ci'], [{ ...check, state: 'SOMETHING_NEW' }]);
+  h.view.mergeStateStatus = 'UNSTABLE';
+  await assert.rejects(h.ask(), /not ready to merge/);
+  h.view.mergeStateStatus = 'CLEAN';
+  assert.ok(await h.ask());
+  // Nobody would decide on one that merges at once.
+  h.view.baseRefName = 'integration/bot';
+  await assert.rejects(h.prMerge(), /not ready to merge/);
+  h.view.baseRefName = 'main';
+
+  h.setChecks(['ci'], [{ ...check, state: 'FAILURE' }]);
+  await assert.rejects(h.ask(), /not ready to merge/);
+});
+
 test('a merge the user denies never runs, and one that GitHub refuses or keeps waiting never reads as merged', async (t) => {
   const h = await setup(t);
   await h.settle(await h.ask(), 'deny');

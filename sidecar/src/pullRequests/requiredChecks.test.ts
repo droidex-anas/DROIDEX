@@ -414,6 +414,23 @@ test('required checks enforce paginated branch rules, integration_id, isRequired
   );
   assert.equal(statusOnly.status, 'unknown');
 
+  // The bot account that posted it does, once a check run ties that to the pinned app.
+  const postedBy = (creator: { __typename: string; login: string }) =>
+    readRequiredChecks(
+      makePaginatedRunner([
+        {
+          ...pinnedRun,
+          name: 'other',
+          checkSuite: { app: { databaseId: 15368, slug: 'actions' } },
+        },
+        { ...failedStatus, state: 'SUCCESS', creator },
+      ]),
+      prBase,
+    );
+  assert.equal((await postedBy({ __typename: 'Bot', login: 'actions' })).status, 'passed');
+  assert.equal((await postedBy({ __typename: 'Bot', login: 'another' })).status, 'unknown');
+  assert.equal((await postedBy({ __typename: 'User', login: 'actions' })).status, 'unknown');
+
   // Branch rules overflowing pagination limit (>20 full pages) fail closed to unknown.
   const overflowPages = Object.fromEntries(
     Array.from({ length: 21 }, (_, idx) => [idx + 1, page1Rules]),

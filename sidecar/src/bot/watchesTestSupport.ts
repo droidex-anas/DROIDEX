@@ -231,6 +231,7 @@ export async function setupWatchHarness(
     state: string;
     title: string;
     mergeable: string;
+    mergeStateStatus?: string;
     isDraft: boolean;
     headRefOid: string;
     headRefName: string;

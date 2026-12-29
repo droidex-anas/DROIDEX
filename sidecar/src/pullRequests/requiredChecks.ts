@@ -48,7 +48,12 @@ const headCheckRunSchema = z.object({
   isRequired: z.boolean().optional(),
   checkSuite: z
     .object({
-      app: z.object({ databaseId: z.number().int().nullable().optional() }).nullish(),
+      app: z
+        .object({
+          databaseId: z.number().int().nullable().optional(),
+          slug: z.string().optional(),
+        })
+        .nullish(),
       workflowRun: z
         .object({ workflow: z.object({ name: z.string().optional() }).nullish() })
         .nullish(),
@@ -61,6 +66,7 @@ const headStatusContextSchema = z.object({
   context: z.string().min(1),
   state: z.string(),
   targetUrl: z.string().nullish(),
+  creator: z.object({ __typename: z.string(), login: z.string() }).nullish(),
   isRequired: z.boolean().optional(),
 });
 
@@ -138,8 +144,8 @@ const headChecksQuery = `query($owner:String!,$repo:String!,$number:Int!,$after:
  commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100,after:$after){
  pageInfo{hasNextPage endCursor}
  nodes{__typename
- ... on CheckRun{name status conclusion startedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{app{databaseId} workflowRun{workflow{name}}}}
- ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number)}
+ ... on CheckRun{name status conclusion startedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{app{databaseId slug} workflowRun{workflow{name}}}}
+ ... on StatusContext{context state targetUrl creator{__typename login} isRequired(pullRequestNumber:$number)}
  }}}}}}
  }}}`;
 
@@ -153,6 +159,25 @@ function nodeAppId(node: HeadContextNode): number | undefined {
   if (node.__typename !== 'CheckRun') return undefined;
   const id = node.checkSuite?.app?.databaseId;
   return typeof id === 'number' && id > 0 ? id : undefined;
+}
+
+/**
+ * Whether the GitHub App `id` posted it. A commit status names only the bot
+ * account that posted it. That carries its app's slug, which any check run of
+ * the app ties to its id.
+ */
+function isFromApp(node: HeadContextNode, id: number, all: readonly HeadContextNode[]): boolean {
+  if (node.__typename === 'CheckRun') return nodeAppId(node) === id;
+  const { creator } = node;
+  return (
+    creator?.__typename === 'Bot' &&
+    all.some(
+      (run) =>
+        run.__typename === 'CheckRun' &&
+        nodeAppId(run) === id &&
+        run.checkSuite?.app?.slug === creator.login,
+    )
+  );
 }
 
 function nodeName(node: HeadContextNode): string {
@@ -319,28 +344,31 @@ function evaluateAuthoritativeHeadChecks(
 interface CheckGroup {
   name: string;
   checks: RequiredCheck[];
-  /** Whether a pinned rule was answered by a check run of its own GitHub App. */
+  /** Whether a pinned rule was answered by its own GitHub App. */
   appEvidence: boolean;
 }
 
 function requiredGroup(spec: RequiredCheckSpec, latest: readonly HeadContextNode[]): CheckGroup {
   // Only checks GitHub marks as required for this PR can satisfy a configured rule;
   // when a ruleset pins an integration_id, CheckRuns must also match that GitHub App.
-  // A commit status carries no GitHub App identity, so for a pinned rule it can
-  // block (fail or pending) but only a CheckRun from the pinned app can satisfy it.
-  const pinned = spec.integrationId !== undefined;
+  // A commit status of any other origin can block a pinned rule (fail or pending)
+  // but never satisfy it.
+  const { integrationId } = spec;
   const matches = latest.filter(
     (node) =>
       nodeName(node) === spec.context &&
       node.isRequired === true &&
-      (!pinned || node.__typename === 'StatusContext' || nodeAppId(node) === spec.integrationId),
+      (integrationId === undefined ||
+        node.__typename === 'StatusContext' ||
+        nodeAppId(node) === integrationId),
   );
   return {
     name: spec.context,
     checks: matches.length
       ? matches.map(classifyHeadContext)
       : [{ name: spec.context, state: 'MISSING', bucket: 'pending' }],
-    appEvidence: !pinned || matches.some((node) => node.__typename === 'CheckRun'),
+    appEvidence:
+      integrationId === undefined || matches.some((node) => isFromApp(node, integrationId, latest)),
   };
 }
 
