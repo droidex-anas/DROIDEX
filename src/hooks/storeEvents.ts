@@ -19,6 +19,7 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
       ev.code === 'session.autonomy_update_failed' ||
       ev.code === 'session.model_update_failed' ||
       ev.code === 'session.create_failed' ||
+      ev.code === 'session.resume_failed' ||
       ev.code === 'interaction.answer_unrecorded')
   ) {
     return ev.message;
