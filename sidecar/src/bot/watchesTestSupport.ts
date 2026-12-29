@@ -272,7 +272,8 @@ export async function setupWatchHarness(
     id: string;
     body: string;
     updatedAt: string;
-    author: { login: string };
+    author: { login: string; __typename: string };
+    authorAssociation: string;
   }[] = [];
   let onViewPr: (() => Promise<void> | void) | undefined;
 

@@ -1189,7 +1189,8 @@ login, the PR cannot be read, or the same check failed at a new head after the
 child attempted that fix (a plateau). Home hears each once per head, and again
 after a fix the writer took. CI failures, review comments and conflicts go to
 the owning child, each once by its own key, which a rerun changes and an edited
-comment does not.
+comment does not. The prompt names commenters who cannot push to the repository,
+and the child asks Bot before it acts on their words.
 
 **Nothing stops unheard.** A child owes a word for each brief, message and fix it
 was handed. One that ends its turn without it, with none of its own agents still at

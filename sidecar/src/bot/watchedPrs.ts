@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { errMsg } from '../errors.js';
-import { isSettled, newsLine, newsPrompt, prNews, type PrNews } from '../pullRequests/prNews.js';
+import {
+  isSettled,
+  newsLine,
+  newsPrompt,
+  prNews,
+  saidIn,
+  type PrNews,
+} from '../pullRequests/prNews.js';
 import type { PrWatchService } from '../pullRequests/PrWatchService.js';
 import {
   attachFailureLogs,
+  outsidersOf,
   isMergeable,
   pollError,
   readPrFacts,
@@ -252,6 +260,7 @@ export class WatchedPrs {
     }
     const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
     await attachFailureLogs(this.run, undefined, pr.url, failures);
+    const outsiders = await outsidersOf(this.run, pr.url, saidIn(due));
     const { headRefOid } = await readPrFacts(this.run, pr.url);
     if (headRefOid !== pr.headRefOid) {
       void this.polls.check();
@@ -272,7 +281,7 @@ export class WatchedPrs {
       return false;
     });
     try {
-      await this.handOver(id, live, bound, fix, newsPrompt(pr, due, PR_FIX_TASK), mayGo);
+      await this.handOver(id, live, bound, fix, newsPrompt(pr, due, PR_FIX_TASK, outsiders), mayGo);
     } finally {
       handoversOf(this.service).delete(fixActionId(fix));
     }
