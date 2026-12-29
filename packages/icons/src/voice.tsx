@@ -36,3 +36,23 @@ export const MicOff = createIcon(
   'mic-off',
   <path d="M15 10V6.25a3 3 0 0 0-5.5-1.65M9 9v1.75a3 3 0 0 0 4.5 2.6M5 10v.5a7 7 0 0 0 11 5.75M19 10v.5q0 1.5-.6 2.75M12 17.5v3M4 4l16 16" />,
 );
+
+const SPEAKER = (
+  <path d="M6.5 7.5 9.6 5q1.9-1.4 1.9 1v12q0 2.4-1.9 1l-3.1-2.5H5q-2 0-2-2v-5q0-2 2-2Z" />
+);
+
+export const Volume = createIcon(
+  'volume',
+  <>
+    {SPEAKER}
+    <path d="M15 9a4.2 4.2 0 0 1 0 6m3-9a8.5 8.5 0 0 1 0 12" />
+  </>,
+);
+
+export const VolumeOff = createIcon(
+  'volume-off',
+  <>
+    {SPEAKER}
+    <path d="m15.5 9.5 5 5m0-5-5 5" />
+  </>,
+);
