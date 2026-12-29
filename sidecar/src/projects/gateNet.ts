@@ -737,14 +737,15 @@ function pushGate(args: string[], context: GateContext, cwd: string): PromptGate
   const remote = refs.shift();
   const defaults = defaultBranches(context);
   const targets = (refs.length ? refs : ['HEAD']).map((ref) => {
-    const target = ref.slice(ref.lastIndexOf(':') + 1).replace(/^\+?(?:refs\/heads\/)?/, '');
+    const target = ref.slice(ref.lastIndexOf(':') + 1).replace(/^\+?(?:(?:refs\/)?heads\/)?/, '');
     return target === 'HEAD' || target === '@'
       ? branchAt(context, cwd)?.replace(/^refs\/heads\//, '')
       : target;
   });
+  const isPattern = (branch: string) => /[*?{[]/.test(branch);
   // One that cannot be named here may be a default one.
   const mayBeDefault = (branch?: string) =>
-    !branch || branch.includes('$') || defaults.includes(branch);
+    !branch || branch.includes('$') || isPattern(branch) || defaults.includes(branch);
   const rewrites =
     flags.has('--force') ||
     flags.has('-f') ||
@@ -765,7 +766,8 @@ function pushGate(args: string[], context: GateContext, cwd: string): PromptGate
   const isOthers = deleted.some((branch) => !branch || branch !== context.ownBranch);
   if (isOthers && held('delete', context)) return 'delete';
   if (remote === 'heroku') return 'deploy';
-  if (targets.some((branch) => branch && defaults.includes(branch))) return 'merge-to-main';
+  if (targets.some((branch) => branch && (defaults.includes(branch) || isPattern(branch))))
+    return 'merge-to-main';
 }
 
 const methodOptions = ['-X', '--method', '--request'];
@@ -817,10 +819,19 @@ const branchWrite = /\/(?:merges|merge-upstream|contents\/.+|git\/refs\/heads\/(
 const branchMutation =
   /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|(?:update|delete)Refs?|createCommitOnBranch)\b/;
 
-/** Whether a write to `path` may change a default branch, which only another branch's name rules out. */
-function writesDefault(path: string, context: GateContext): boolean {
-  const [write, branch] = branchWrite.exec(path) ?? [];
+/** What can give a pull request another base once that was looked up. */
+const baseMutation = /\b(?:create|update)PullRequest\b/;
+
+/**
+ * Whether a write to `path` may change a default branch, which only another
+ * branch's name rules out, in the path itself or in the field `named`.
+ */
+function writesDefault(path: string, context: GateContext, named?: string): boolean {
+  const write = branchWrite.exec(path);
   if (!write) return false;
+  // Only Bot's agents merge into another branch by themselves.
+  if (!context.passes && path.endsWith('/merges')) return true;
+  const branch = write.at(1) ?? named;
   return !branch || /[${]/.test(branch) || defaultBranches(context).includes(branch);
 }
 
@@ -834,6 +845,7 @@ function githubApi(args: string[], context: GateContext, cwd: string): PromptGat
   let hasFields = false;
   let query: string | undefined;
   let sendsFile = false;
+  let branch: string | undefined;
   for (const arg of cliArguments(args, [
     ...methodOptions,
     ...fields,
@@ -853,6 +865,7 @@ function githubApi(args: string[], context: GateContext, cwd: string): PromptGat
       hasFields = true;
       if (arg.flag === '--input') sendsFile = true;
       if (arg.value?.startsWith('query=')) query = arg.value;
+      branch = /^(?:base|branch)=(.+)$/.exec(arg.value ?? '')?.[1] ?? branch;
     }
   }
   // GraphQL is always a POST, so only its query says whether it reads.
@@ -861,7 +874,12 @@ function githubApi(args: string[], context: GateContext, cwd: string): PromptGat
   const method = explicitMethod ?? (hasFields ? 'POST' : 'GET');
   if (method === 'GET' || method === 'HEAD') return;
   const path = endpoint?.split('?')[0].replace(/\/$/, '') ?? '';
-  if (writesDefault(path, context) || branchMutation.test(query ?? '')) return 'merge-to-main';
+  if (writesDefault(path, context, branch) || branchMutation.test(query ?? ''))
+    return 'merge-to-main';
+  if (context.mergeNotes && baseMutation.test(query ?? '')) return 'merge-to-main';
+  // One kept in a file, or filled in by the shell, may merge unseen.
+  const isUnread = sendsFile || !query || /^query=\s*[@$]/.test(query);
+  if (endpoint === 'graphql' && context.passes && isUnread) return 'merge-to-main';
   if (/\/pulls\/\d+\/merge$/.test(path)) {
     const [, merged, pr] = prMerge.exec(path) ?? [];
     if (!pr || !context.mergeNotes) return 'merge-to-main';
@@ -943,14 +961,27 @@ function sendsHttp(tool: string, args: string[]): boolean {
   return sendsTransfer();
 }
 
-const githubUrl = /^https?:\/\/api\.github\.com(\/[^?]*)/;
+/** A path of GitHub's API, whatever stands for its host. */
+const githubPath = /(?:^|[/=])(repos\/[^/]+\/[^/]+\/[^?]+?)\/?(?:\?|$)/;
+const githubGraphql = /\bgithub\b.*\/graphql\/?$/i;
 
 /** Whether it merges through GitHub's API without gh, where no pull request is looked up. */
 function mergesByHttp(args: string[], context: GateContext): boolean {
-  const paths = args.flatMap((arg) => githubUrl.exec(arg)?.[1] ?? []);
-  const isMerge = (path: string) =>
-    /\/pulls\/\d+\/merge$/.test(path) || writesDefault(path, context);
-  return paths.some(isMerge) || (paths.length > 0 && args.some((arg) => branchMutation.test(arg)));
+  if (args.some((arg) => githubGraphql.test(arg))) {
+    // A body kept in a file, or filled in by the shell, may merge unseen.
+    return args.some(
+      (arg) =>
+        branchMutation.test(arg) ||
+        (!!context.mergeNotes && baseMutation.test(arg)) ||
+        /^(?:--[a-z-]+=)?[@$]/.test(arg),
+    );
+  }
+  return args.some((arg) => {
+    const path = githubPath.exec(arg)?.[1];
+    if (!path) return false;
+    if (context.mergeNotes && /\/pulls(?:\/\d+)?$/.test(path)) return true;
+    return /\/pulls\/\d+\/merge$/.test(path) || writesDefault(path, context);
+  });
 }
 
 function httpieMethod(targets: string[]) {

@@ -437,7 +437,7 @@ export function finishSettlement(
     const next =
       grant.epoch === undefined
         ? `Run exactly \`${grant.command}\` now. It may run once, until ${until}.`
-        : `${grant.chat} may run \`${grant.command}\` once in its folder until ${until}. Tell it to run it now with chat_message.`;
+        : `${grant.chat} may run \`${grant.command}\` once in its folder until ${until}. Tell it with chat_message to run that now, word for word: with anything added it asks again.`;
     notifyHome(
       draft,
       decision,
@@ -451,7 +451,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; each step that leaves its folder still asks.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; a merge into the default branch still asks.`,
       now,
     );
     return;

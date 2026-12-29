@@ -115,6 +115,8 @@ test('Auto-fix protects the checkout default branch without blocking a merge int
   assert.equal(blocked('git push origin HEAD:trunk'), true);
   assert.equal(blocked('git push origin HEAD:main'), true);
   assert.equal(blocked('git push origin HEAD'), false);
+  assert.equal(blocked('gh api -X PUT repos/o/r/contents/a.md -f branch=feature'), false);
+  assert.equal(blocked('gh api repos/o/r/merges -f base=integration -f head=feature'), true);
   await writeFile(join(cwd, '.git/HEAD'), 'ref: refs/heads/trunk\n');
   assert.equal(blocked('git merge feature'), true);
   assert.equal(blocked('git push'), true);

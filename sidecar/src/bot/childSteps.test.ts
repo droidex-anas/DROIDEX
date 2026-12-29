@@ -11,12 +11,18 @@ const levels = ['off', 'low', 'medium', 'high'] as const;
 const branch = 'thread/bot-1';
 
 /** The levels at which the step of the chat whose files are `own` runs without waiting. */
-function allowedAt(own: Parameters<typeof allowedMerges>[1], kind: 'exec' | 'edit', raw: object) {
+type Own = Parameters<typeof allowedMerges>[1];
+
+function step(own: Own, kind: 'exec' | 'edit', raw: object): ProviderApprovalRequest {
   const request = { appSessionId: 'chat', requestId: 'r1', title: '', detail: '' };
-  const approval: ProviderApprovalRequest = {
+  return {
     request: { ...request, kind, canAlwaysAllow: false, raw: { cwd: own.cwd, ...raw } },
     confirmationType: kind,
   };
+}
+
+function allowedAt(own: Own, kind: 'exec' | 'edit', raw: object) {
+  const approval = step(own, kind, raw);
   return levels.filter((autonomy) => allowedMerges(approval, own, autonomy)?.length === 0);
 }
 
@@ -69,6 +75,11 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     'gh pr comment 42 -R other/repo --body done',
     'npm publish',
     'git push --force origin HEAD:feature',
+    'gh api -X PATCH repos/o/r/pulls/42 -f base=integration',
+    'gh api -X PUT repos/o/r/contents/notes.md -f branch=feature -f content=eA',
+    'gh api -X POST repos/o/r/merges -f base=integration -f head=topic',
+    `gh api graphql -F pr=42 -f query='mutation($pr: ID!) { addComment(input: {subjectId: $pr}) { clientMutationId } }'`,
+    'curl -X POST https://api.example.com/deploys -d @body.json',
   ])
     assert.deepEqual(allowedAt(own, 'exec', { command }), ['medium', 'high'], command);
 
@@ -86,8 +97,30 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     'git branch -D feature',
     'git -C /tmp/elsewhere reset --hard',
     'gh api graphql -f query="mutation { mergePullRequest }"',
+    'git push -f origin HEAD:heads/main',
+    "git push -f origin 'refs/heads/*:refs/heads/*'",
+    'git push origin --delete heads/main',
+    'gh api graphql -F query=@merge.graphql',
+    'gh api graphql --input body.json',
+    'gh api graphql -f query="$(cat merge.graphql)"',
+    'curl https://api.github.com/graphql -d @merge.json',
+    'curl -X PUT api.github.com/repos/o/r/pulls/7/merge/',
+    'curl -X PUT --url=https://api.github.com/repos/o/r/pulls/7/merge',
+    'curl -X PUT "$GITHUB_API/repos/o/r/pulls/7/merge"',
+    'gh api -X PUT repos/o/r/contents/notes.md -f content=eA',
+    'gh api -X POST repos/o/r/merges -f base=main -f head=topic',
   ])
     assert.deepEqual(allowedAt(own, 'exec', { command }), [], command);
+
+  // The base is looked up before the command runs, so one that changes it first is no answer.
+  for (const change of [
+    `curl -X PATCH https://api.github.com/repos/o/r/pulls/7 -d '{"base":"main"}'`,
+    `gh api graphql -f query='mutation { updatePullRequest(input: {baseRefName: "main"}) { clientMutationId } }'`,
+  ]) {
+    assert.deepEqual(allowedAt(own, 'exec', { command: change }), ['medium', 'high'], change);
+    const command = `${change} && gh pr merge 7`;
+    assert.equal(allowedMerges(step(own, 'exec', { command }), own, 'high'), undefined, command);
+  }
 });
 
 test('outside Git a delete waits for the user, in the folder and beside it, but not in a temporary one', async () => {
