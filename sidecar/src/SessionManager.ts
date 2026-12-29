@@ -52,7 +52,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
-import { assertAutomationSelectionSupported, reasoningValue } from './modelCatalog.js';
+import { reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { normalizeAutonomy } from './values.js';
 import {
@@ -2457,13 +2457,6 @@ export class SessionManager {
     );
   }
 
-  async validateAutomationSelection(
-    modelId: string,
-    reasoningEffort: ReasoningEffort,
-  ): Promise<void> {
-    assertAutomationSelectionSupported(modelId, reasoningEffort, await this.getModels());
-  }
-
   // Every path that turns composer text into a provider prompt — top-level
   // sends, child sends, and the creation goal — shares the same formatting.
   private sessionPrompt(
@@ -2481,7 +2474,7 @@ export class SessionManager {
     return formatResponsePrompt(text, responseFormat);
   }
 
-  private async getModels(): Promise<ModelInfo[]> {
+  async getModels(): Promise<ModelInfo[]> {
     const known = this.droidModels.known();
     if (known.length > 0) return known;
     return (await this.refreshModelCatalog()) ?? [];
