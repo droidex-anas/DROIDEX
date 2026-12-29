@@ -231,6 +231,14 @@ export function useSidebarActivity(
     reasonFor,
     changesFor,
     inScope,
+    toggleListed: (list: 'unfolded' | 'takenOut', id: string) => {
+      const latest = sidebarPreferences();
+      const ids = latest[list];
+      update({
+        ...latest,
+        [list]: ids.includes(id) ? ids.filter((listed) => listed !== id) : [...ids, id],
+      });
+    },
     settle: (session: SessionSummary) => {
       const status = statusFor(session);
       if (!canSettleSession(status)) return;
