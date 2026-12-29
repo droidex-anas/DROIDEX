@@ -143,9 +143,23 @@ test("an agent runs its own helpers and nobody else's", async (t) => {
     ['low', true],
     ['low', true],
   ]);
+  // One that is still starting opens at the level set meanwhile.
+  const { catalog, create } = h.host;
+  const opened: unknown[] = [];
+  h.host.catalog = async () => {
+    await h.service.updateChildSettings(owner, (saved) => {
+      saved.pending = { settings: saved.settings, autonomy: 'off' };
+    });
+    return catalog();
+  };
+  h.host.create = (command, ...rest) => {
+    opened.push(command.autonomy);
+    return create(command, ...rest);
+  };
+  await tools('chat_start', { ...TASK, brief: 'Last.', kind: 'implement', route: CLAUDE });
+  assert.deepEqual(opened, ['off']);
   // Their harnesses hear of it too.
-  assert.equal(childOf(h.service, chat)?.pending?.autonomy, 'low');
-  assert.equal(childOf(h.service, later.chat)?.autonomy, 'low');
+  assert.equal(childOf(h.service, chat)?.pending?.autonomy, 'off');
 
   await tools('chat_stop', { chat });
   assert.equal(childOf(h.service, chat), undefined);

@@ -161,7 +161,16 @@ export async function catchUp(reader: BotChildLaunch, branch: string): Promise<s
   const own = branchOf(reader);
   if (own === undefined) throw new Error('This folder is not in Git. Read the files themselves.');
   const newest = await resolveCommit(cwd, `refs/heads/${branch}`);
-  await git(cwd, [...HOOKS_OFF, 'checkout', '--quiet', '--no-track', '-B', own, newest]);
+  await git(cwd, [
+    ...HOOKS_OFF,
+    'checkout',
+    '--quiet',
+    '--no-overwrite-ignore',
+    '--no-track',
+    '-B',
+    own,
+    newest,
+  ]);
   return newest;
 }
 

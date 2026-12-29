@@ -1240,6 +1240,9 @@ export class BotService {
       if (previous) takeOver(draft, previous, Date.now());
       const intent: BotIntent = { ...key, state: 'queued', child: structuredClone(child) };
       draft.intents.push(intent);
+      // The agent it helps may have been set lower while a route was found.
+      const owner = ownerOf(draft, child.appSessionId);
+      if (owner) lowerHelpers(draft, owner);
       commitment.criteriaFrozenAt ??= commitment.revision;
       if (commitment.status === 'ready') {
         commitment.status = 'running';
@@ -1317,6 +1320,12 @@ export class BotService {
         const text = `DROIDEX was updated, and agents no longer wait in a line. Not started: ${titles}. Start what is still wanted with chat_start.`;
         tellHome(draft, 'lineup', text, now);
       }
+      // Read before the first stop, which ends the watches of helpers too.
+      const watched = new Set(
+        draft.watches.flatMap((watch) =>
+          watch.kind === 'pr' && watch.state === 'active' ? [watch.chat] : [],
+        ),
+      );
       for (const intent of draft.intents.filter(isOutdated)) {
         if (!intent.child) continue;
         const {
@@ -1328,11 +1337,7 @@ export class BotService {
           workspace,
         } = intent.child;
         // Home heard all it had to say, and nobody follows its pull request.
-        const isOver =
-          isFree(draft.intents, chat) &&
-          !draft.watches.some(
-            (watch) => watch.kind === 'pr' && watch.chat === chat && watch.state === 'active',
-          );
+        const isOver = isFree(draft.intents, chat) && !watched.has(chat);
         stopChild(draft, intent, now);
         if (isOver) continue;
         const changed =
