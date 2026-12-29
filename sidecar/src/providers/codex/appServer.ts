@@ -265,7 +265,10 @@ export class AppServerClient {
 
   private exitMessage(code: number | null, signal: NodeJS.Signals | null): string {
     const ended = signal ? `was killed (${signal})` : `exited with code ${String(code ?? 0)}`;
-    const detail = this.diagnostics.trim();
+    const diagnostics = this.diagnostics.trim();
+    // The npm shim reports a broken install by throwing, which prints its source and stack too.
+    const thrown = /^Error: (.+)$[^]*^Node\.js v/m.exec(diagnostics)?.[1];
+    const detail = thrown ?? diagnostics;
     return detail ? `Codex ${ended}: ${detail}` : `Codex ${ended}.`;
   }
 

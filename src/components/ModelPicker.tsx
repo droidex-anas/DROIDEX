@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Search } from '@droidex/icons';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import HarnessSegments from '../features/providers/HarnessSegments';
-import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
+import { modelsUnlistedReason, PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import ChatModelList from './ChatModelList';
 import ModelCategoryFilter from './ModelCategoryFilter';
 import { stepModel } from './ModelCatalogList';
@@ -135,7 +135,7 @@ export default function ModelPicker({
         <Menu.Label>{PROVIDER_LABELS[provider]} models</Menu.Label>
         <ChatModelList
           models={models}
-          hasRealModels={catalog.length > 0}
+          unlistedReason={modelsUnlistedReason(provider, catalog, statuses)}
           provider={provider}
           selectedModelId={selectedModelId}
           defaultModelId={defaultModelId}

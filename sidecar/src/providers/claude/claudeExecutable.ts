@@ -15,7 +15,7 @@ export function resolveClaudePath(): string | undefined {
   return (
     resolveCliExecutable(command, pathEnv, {
       afterLocalBin: homeBins.map((folder) => join(homedir(), folder, command)),
-      requireFile: true,
+      canRun: isRunnableFile,
     }) ?? newestNativeVersion()
   );
 }
