@@ -21,7 +21,6 @@ import {
   type LibraryDatabase,
 } from './libraryDatabase.js';
 import { MemoryRefusals } from './memoryRefusals.js';
-import { opposes } from './memoryWords.js';
 
 const MAX_MEMORY_TEXT_CHARS = 300;
 const MAX_MEMORY_SEARCH_RESULTS = 8;
@@ -55,7 +54,7 @@ interface RememberInput {
   sourceQuote?: string;
   sourceHarness?: LibraryHarnessKey;
   sourceHash?: string;
-  /** The memory this one supersedes. Without it, a rule retires the opposing rule of its own scope. */
+  /** The memory this one supersedes; when given, that entry is retired. */
   replacesId?: string;
 }
 
@@ -282,10 +281,8 @@ export class LibraryMemory {
       return { entry: rowToMemory(duplicate), duplicate: true };
     }
 
-    const replaced =
-      superseded ?? (input.kind === 'rule' ? this.findOpposingRule(text, place) : undefined);
     const now = Date.now();
-    if (replaced?.status === 'active') this.setStatus(replaced.id, 'retired', now);
+    if (superseded?.status === 'active') this.setStatus(superseded.id, 'retired', now);
 
     const id = randomUUID();
     this.store.db
@@ -312,7 +309,7 @@ export class LibraryMemory {
         trimOrNull(input.sourceQuote),
         input.sourceHarness ?? null,
         input.sourceHash ?? null,
-        replaced?.id ?? null,
+        superseded?.id ?? null,
         now,
         now,
       );
@@ -321,7 +318,7 @@ export class LibraryMemory {
     return {
       entry: rowToMemory(row),
       duplicate: false,
-      ...(replaced ? { replaced: rowToMemory(replaced) } : {}),
+      ...(superseded ? { replaced: rowToMemory(superseded) } : {}),
     };
   }
 
@@ -828,29 +825,6 @@ export class LibraryMemory {
         place.projectId ?? '',
         supersededId ?? '',
       ) as MemoryRow | undefined;
-  }
-
-  /** The rule that a new one, for a workspace or everywhere, would take the place of. */
-  opposingRule(text: string, workspaceKey: string | null): { text: string } | undefined {
-    const scope = workspaceKey ? 'workspace' : 'preference';
-    return this.findOpposingRule(text, { scope, workspace: workspaceKey, projectId: null });
-  }
-
-  /* A coarse test, kept to non-personal rules of the same scope and place so
-     automatic retirement never touches or discloses a personal memory. */
-  private findOpposingRule(
-    text: string,
-    place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
-  ): MemoryRow | undefined {
-    const rules = this.store.db
-      .prepare(
-        `SELECT * FROM memories
-         WHERE status = 'active' AND kind = 'rule' AND personal = 0 AND scope = ?
-           AND COALESCE(workspace_key, workspace_label, '') = ?
-           AND COALESCE(project_id, '') = ?`,
-      )
-      .all(place.scope, place.workspace ?? '', place.projectId ?? '') as unknown as MemoryRow[];
-    return rules.find((rule) => opposes(text, rule.text));
   }
 
   private setStatus(id: string, status: MemoryStatus, now: number): void {
