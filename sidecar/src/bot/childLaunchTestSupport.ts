@@ -48,7 +48,7 @@ export const codexWithoutLimits: HarnessLimitRow = {
 /** Bot with one granted repository, one commitment and Codex to start its children on. */
 export async function fixture(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-child-')));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
   await git(dir, ['init', '-b', 'main']);
   await git(dir, [
     '-c',

@@ -175,8 +175,10 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): str
   const { appSessionId: chat, commitmentId, title } = intent.child;
   if (intent.state === 'queued') intent.child.unstarted = true;
   // A done that waited for its pull request is out of date once a fix or a message asked for more.
-  if (!isDone(draft.intents, chat))
-    draft.inbox = draft.inbox.filter(({ key }) => key !== doneKey(chat));
+  if (!isDone(draft.intents, chat)) {
+    const claimed = newsBeingTold(draft);
+    draft.inbox = draft.inbox.filter(({ id, key }) => key !== doneKey(chat) || claimed.has(id));
+  }
   // The epoch moves first: every approval and grant of this binding ends with it.
   intent.state = 'cancelled';
   intent.child.epoch += 1;

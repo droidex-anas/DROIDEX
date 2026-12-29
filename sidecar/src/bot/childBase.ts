@@ -152,24 +152,37 @@ export function startsInWork({ base, workspace }: Pick<BotChildLaunch, 'base' | 
   );
 }
 
-/** Brings the checkout of a reader, which changes nothing in it, to the newest commit of `branch`. */
-export async function catchUp({ workspace: { cwd } }: BotChildLaunch, branch: string) {
-  const [head, newest] = await Promise.all([
-    resolveCommit(cwd, 'HEAD'),
-    resolveCommit(cwd, `refs/heads/${branch}`),
+/**
+ * Brings the checkout of a reader, on its own branch, to the newest commit of `branch`, and returns
+ * that. Git refuses when it would overwrite an edit there, and no other branch moves.
+ */
+export async function catchUp(reader: BotChildLaunch, branch: string): Promise<string> {
+  const { cwd } = reader.workspace;
+  const own = branchOf(reader);
+  if (own === undefined) throw new Error('This folder is not in Git. Read the files themselves.');
+  const newest = await resolveCommit(cwd, `refs/heads/${branch}`);
+  await git(cwd, [
+    ...HOOKS_OFF,
+    'checkout',
+    '--quiet',
+    '--no-overwrite-ignore',
+    '--no-track',
+    '-B',
+    own,
+    newest,
   ]);
-  if (head !== newest) await git(cwd, [...HOOKS_OFF, 'reset', '--quiet', '--hard', newest]);
+  return newest;
 }
 
-/** Reader tool `changes_read`: the files the work changed, or the patch of one, from `after` on when it is given. */
+/** Reader tool `changes_read`: the files the work changed, or the patch of one. `later` is a stretch of it that came after the child started. */
 export async function readChanges(
   child: BotChildLaunch,
   path?: string,
-  after?: string,
+  later?: { since: string; head: string },
 ): Promise<object> {
   const { base, workspace } = child;
   const { name } = base;
-  const since = after ?? base.since;
+  const since = later?.since ?? base.since;
   if (since === undefined || !('baseCommit' in workspace))
     throw new Error(
       'Git does not know which branch this work left, so its changes cannot be listed. Read the files themselves.',
@@ -180,8 +193,8 @@ export async function readChanges(
     if (text === undefined) throw new Error('That could not be read. Read the files themselves.');
     return text;
   };
-  const head = (await read(['rev-parse', 'HEAD'])).trim();
-  if (after === undefined && !startsInWork(child))
+  const head = later?.head ?? workspace.baseCommit;
+  if (!later && !startsInWork(child))
     return {
       startsAt: name,
       changed: [],

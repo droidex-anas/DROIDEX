@@ -177,7 +177,8 @@ function workKey({ autonomy, route, ...input }: ChildStartInput): string {
     input.doneWhen,
     input.brief,
     normalizeRoute(route),
-    autonomy ?? defaultAutonomy(input.kind),
+    // A helper has the level of the agent it helps, which can change before a start is tried again.
+    ...(input.owner === undefined ? [autonomy ?? defaultAutonomy(input.kind)] : []),
   ]);
 }
 
@@ -757,6 +758,9 @@ export class BotChildLauncher {
 
   private async create(child: BotChildLaunch, deliveryId: string, isCurrent: () => boolean) {
     const { settings, workspace, appSessionId, commitmentId } = child;
+    // Set lower since it was reserved, it starts there.
+    const { autonomy } =
+      this.service.peek((bot) => activeChild(bot, appSessionId))?.pending ?? child;
     const first: { receipt?: Promise<AutomationDeliveryReceipt> } = {};
     const failed = (reason: string, cause?: unknown) =>
       new Error(
@@ -774,7 +778,7 @@ export class BotChildLauncher {
         modelId: settings.modelId,
         reasoningEffort: settings.reasoningEffort,
         cwd: workspace.cwd,
-        autonomy: child.autonomy,
+        autonomy,
         interactionMode: 'auto',
         sessionPurpose: 'chat',
       },

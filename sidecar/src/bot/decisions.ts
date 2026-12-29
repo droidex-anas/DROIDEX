@@ -791,10 +791,11 @@ export class BotDecisions {
     const classified = botGate(approval, own);
     const gate = typeof classified === 'object' ? classified.kind : undefined;
     const child = this.service.peek((bot) => authorizedChild(bot, chat));
-    const isHeld = child !== undefined && this.service.peek((bot) => isHeldByUser(bot, child));
     // Its guide says that DROIDEX watches the PR. A step nobody can read, such as more
     // access for a whole turn, could hide a merge, and it can ask for the plain step instead.
-    const isUnclear = classified === 'unreadable' && !isHeld;
+    const isUnclear =
+      classified === 'unreadable' &&
+      !(child && this.service.peek((bot) => isHeldByUser(bot, child)));
     if (watchesCi(approval) || isUnclear) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
@@ -808,7 +809,6 @@ export class BotDecisions {
       await this.interactions.respondToApproval(chat, requestId, 'proceed_once');
       return;
     }
-    const forHome = isHomesToAllow && child !== undefined && !isHeld;
     const command = singleShellCommand(approval, { worktree: own.cwd, provider });
     const isHomes = binding.commitmentId === undefined;
     const { title, detail } = approval.request;
@@ -817,12 +817,12 @@ export class BotDecisions {
     const named = title.trim().replace(/\s*(?:…|\.{3})$/, '');
     const reason = target.startsWith(named) ? undefined : title.trim();
     const step = `${target}${reason ? `, because: ${reason}` : ''}`;
-    const notice = ({ id }: BotDecision) =>
+    const notice = ({ id, forHome }: BotDecision) =>
       forHome
         ? `Child ${chat} asks you whether it may run ${step}. Its autonomy does not cover that. Answer with session_approval: sessionId ${chat}, requestId ${requestId}, and allow or deny.`
         : `Child ${chat} waits for the user to decide (${id}) whether it may run ${step}. They see the request, and the child stands still until they answer, for two minutes at most. Then it is put off by itself and you hear how to go on. If you know they are away, put it off now: deny it with session_approval (sessionId ${chat}, requestId ${requestId}).${command ? ' Its card stays with them for a yes later.' : ''}`;
     const id = decisionIdFor(chat, this.runId, requestId);
-    await this.service.openDecision(
+    const { forHome } = await this.service.openDecision(
       {
         id,
         ...binding,
@@ -836,7 +836,7 @@ export class BotDecisions {
           ...(reason && { reason }),
         },
         ...(command && { command }),
-        ...(forHome && { forHome }),
+        ...(isHomesToAllow && { forHome: true }),
       },
       () => {
         if (!isDeepStrictEqual(this.actorIn(chat)?.binding, binding))

@@ -485,7 +485,7 @@ test('a step nobody can read is refused, unless the user holds the child that ta
 });
 
 test('Home answers what a child asks beyond its level, unless the user set that level', async (t) => {
-  for (const limited of ['never', 'before', 'after'] as const) {
+  for (const limited of ['never', 'before', 'meanwhile', 'after'] as const) {
     const { service } = await seeded(t, (intents) => {
       for (const intent of intents) intent.child = { ...child, autonomy: 'low' };
     });
@@ -497,7 +497,10 @@ test('Home answers what a child asks beyond its level, unless the user set that 
     const live = interactions();
     live.approvals.set('r1', shell('r1', 'npm test'));
     const decisions = new BotDecisions(service, live.port, 1, noMerge);
+    // Saved only once the step has been looked at.
+    const saving = limited === 'meanwhile' ? limit() : undefined;
     await decisions.approvalRequested(chat, 'r1');
+    await saving;
     if (limited === 'after') await limit();
     const isUsers = limited !== 'never';
     assert.equal(service.snapshot().decisions.length, isUsers ? 1 : 0);
