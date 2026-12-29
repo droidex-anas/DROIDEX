@@ -6,7 +6,6 @@ import test from 'node:test';
 
 import type { ServerEvent } from '@droidex/protocol';
 import type { NativeSessionSources } from './nativeSessionImport.js';
-import { HarnessSavedChats } from './harnessSavedChats.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 
 test('reserved, unclaimed external, and Bot-marked native sessions stay out of discovery and import', async (t) => {
@@ -104,7 +103,7 @@ test('reserved, unclaimed external, and Bot-marked native sessions stay out of d
       indexCalls += 1;
       return Promise.resolve();
     },
-    savedChats: new HarnessSavedChats(() => ({})),
+    savedChatsProvider: () => ({}),
     updateStoredSummary: () => Promise.resolve(undefined),
     nativeSessionSources: sources,
     emit: (event) => events.push(event),
@@ -153,13 +152,13 @@ test('chats read from files are listed at once, and a harness that fails costs o
     whenBootReconciled: () => Promise.resolve(),
     nativeSessionLookup: () => () => undefined,
     indexSessionFiles: () => Promise.resolve(),
-    savedChats: new HarnessSavedChats((provider) => ({
+    savedChatsProvider: (kind) => ({
       savedChats: async () => {
         await firstList;
-        if (provider === 'copilot') throw new Error('Signed out');
+        if (kind === 'copilot') throw new Error('Signed out');
         return [chat];
       },
-    })),
+    }),
     updateStoredSummary: () => Promise.resolve(undefined),
     nativeSessionSources: {
       claudeProjectsDir: root,

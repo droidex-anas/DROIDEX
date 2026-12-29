@@ -25,16 +25,16 @@ interface ChatList {
   readAt?: number;
 }
 
+export type SavedChatsProvider = (
+  kind: ServedImportProvider,
+) => Pick<Provider, 'savedChats' | 'replaySavedChat'>;
+
 /** The saved chats of the harnesses whose own server lists them. */
 export class HarnessSavedChats {
   private readonly lists = new Map<ServedImportProvider, ChatList>();
   private readonly closing = new AbortController();
 
-  constructor(
-    private readonly provider: (
-      kind: ServedImportProvider,
-    ) => Pick<Provider, 'savedChats' | 'replaySavedChat'>,
-  ) {}
+  constructor(private readonly provider: SavedChatsProvider) {}
 
   /** Whether its chats are at hand, without a wait for the harness. */
   isRead(provider: ServedImportProvider): boolean {

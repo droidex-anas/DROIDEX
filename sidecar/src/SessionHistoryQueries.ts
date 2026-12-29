@@ -17,7 +17,7 @@ import { loadSessionTranscriptWindow, resolveSessionChain } from './history.js';
 import { isHistorySearchUnavailableError } from './historySearchSchema.js';
 import { errMsg } from './errors.js';
 import { canonicalPath } from './filesystemPaths.js';
-import type { HarnessSavedChats } from './harnessSavedChats.js';
+import { HarnessSavedChats, type SavedChatsProvider } from './harnessSavedChats.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import {
   attachExistingSessionIds,
@@ -40,8 +40,9 @@ type Emit = (event: ServerEvent) => void;
 export interface SessionHistoryQueriesDependencies {
   searchSessions: (
     query: string,
-    isStale?: () => boolean,
-    minTs?: number,
+    isStale: () => boolean,
+    minTs: number | undefined,
+    excluded: readonly string[],
   ) => Promise<HistorySearchReply>;
   resolveSummary: (appSessionId: string) => SessionSummary | undefined;
   /** Bot chats stay out of ordinary search, native listing and import. */
@@ -55,8 +56,10 @@ export interface SessionHistoryQueriesDependencies {
     id: string,
     patch: SessionSummaryPatch,
   ) => Promise<SessionSummary | undefined>;
+  /** Brings in the turns a chat's session took outside DROIDEX. */
+  syncOutsideTurns?: (appSessionId: string) => Promise<void> | undefined;
   nativeSessionSources?: Partial<NativeSessionSources>;
-  savedChats: HarnessSavedChats;
+  savedChatsProvider: SavedChatsProvider;
   emit: Emit;
 }
 
@@ -65,8 +68,11 @@ export class SessionHistoryQueries {
   // against this and stop early instead of finishing a discarded scan.
   private latestSearchRequestId: string | null = null;
   private readonly inFlightImports = new Map<string, Promise<void>>();
+  private readonly savedChats: HarnessSavedChats;
 
-  constructor(private readonly d: SessionHistoryQueriesDependencies) {}
+  constructor(private readonly d: SessionHistoryQueriesDependencies) {
+    this.savedChats = new HarnessSavedChats(d.savedChatsProvider);
+  }
 
   async search(cmd: Extract<ClientCommand, { type: 'sessions.search' }>): Promise<void> {
     // Track the newest query so a superseded FTS query stops before
@@ -76,7 +82,12 @@ export class SessionHistoryQueries {
     try {
       await this.d.whenBootReconciled();
       if (isStale()) return;
-      const reply = await this.d.searchSessions(cmd.query, isStale, cmd.minTs);
+      const reply = await this.d.searchSessions(
+        cmd.query,
+        isStale,
+        cmd.minTs,
+        this.d.botSessionAliases(),
+      );
       if (!isStale()) {
         this.d.emit({
           type: 'sessions.searchResults',
@@ -150,7 +161,7 @@ export class SessionHistoryQueries {
               this.d.nativeSessionSources,
             )
           : [];
-      const stillReading = served.filter((provider) => !this.d.savedChats.isRead(provider));
+      const stillReading = served.filter((provider) => !this.savedChats.isRead(provider));
       if (fromFiles.length > 0 && stillReading.length > 0)
         emitList(sessions, fromFiles, { stillReading });
 
@@ -188,7 +199,7 @@ export class SessionHistoryQueries {
     const failed: NativeImportProvider[] = [];
     const lists = await Promise.all(
       served.map((provider) =>
-        this.d.savedChats.candidates(provider).catch((error: unknown) => {
+        this.savedChats.candidates(provider).catch((error: unknown) => {
           if (isNamed) throw error;
           failed.push(provider);
           console.warn(`${provider} did not list its sessions: ${errMsg(error)}`);
@@ -232,6 +243,7 @@ export class SessionHistoryQueries {
       const existing = this.resolveExistingNativeSession(cmd);
       if (existing) {
         this.refuseBot(existing.appSessionId);
+        await this.d.syncOutsideTurns?.(existing.appSessionId);
         this.d.emit({
           type: 'sessions.nativeImported',
           requestId: cmd.requestId,
@@ -406,7 +418,7 @@ export class SessionHistoryQueries {
     }
 
     const transcript = isServedImport(provider)
-      ? await this.d.savedChats.transcript(provider, nativeSessionId)
+      ? await this.savedChats.transcript(provider, nativeSessionId)
       : await buildImportedProviderTranscript(
           { provider, nativeSessionId },
           this.d.nativeSessionSources,
@@ -512,7 +524,7 @@ export class SessionHistoryQueries {
   }
 
   forget(): void {
-    this.d.savedChats.close();
+    this.savedChats.close();
     this.latestSearchRequestId = null;
   }
 }

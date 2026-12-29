@@ -2432,6 +2432,69 @@ function harnessResumeProvider(
   };
 }
 
+for (const how of ['typed', 'scheduled'])
+  test(`a ${how} prompt after turns taken outside runs on a restarted agent`, async () => {
+    const stored: SessionSummary[] = [];
+    let hasOutsideTurns = false;
+    const h: Harness = createHarness(stored, undefined, {
+      syncOutsideTurns: (id) => {
+        const live = h.registry.getLive(id);
+        if (live && hasOutsideTurns) live.restartBeforeNextTurn = live.missesOutsideTurns = true;
+        return Promise.resolve();
+      },
+    });
+    const stale = queueCreate(h, 'outside');
+    await h.lifecycle.create(createCommand());
+    await stale.waitForPrompts(1);
+    const live = requireLive(h, 'outside');
+    live.summary.provider = 'claude';
+    await live.turn.turnPromise;
+    stored.push({ ...live.summary });
+    const restarted = new FakeFactorySession('outside', {}, h.calls);
+    h.setProvider(harnessResumeProvider(h, restarted, 'claude'));
+
+    if (how === 'scheduled') {
+      // A restart that only new settings wait for is left to the next typed prompt.
+      live.restartBeforeNextTurn = true;
+      await h.lifecycle.deliverScheduled('outside', 'settings', () => true);
+      await live.turn.turnPromise;
+    }
+    hasOutsideTurns = true;
+    if (how === 'typed') await h.lifecycle.send('outside', 'next');
+    else await h.lifecycle.deliverScheduled('outside', 'next', () => true);
+
+    await restarted.waitForPrompts(1);
+    assert.deepEqual(stale.prompts, how === 'typed' ? ['first'] : ['first', 'settings']);
+    assert.deepEqual(restarted.prompts, ['next']);
+    await h.lifecycle.closeAll();
+  });
+
+test('a chat closed while its outside turns are read or its agent is released stays closed', async () => {
+  const chat = { ...summary('closed-meanwhile'), provider: 'claude' as const };
+  let onSync = (): Promise<void> => h.lifecycle.close('closed-meanwhile');
+  const h: Harness = createHarness([chat], undefined, { syncOutsideTurns: () => onSync() });
+  const agent = new FakeFactorySession('closed-meanwhile', {}, h.calls);
+  h.setProvider(harnessResumeProvider(h, agent, 'claude'));
+  await h.lifecycle.send('closed-meanwhile', 'typed');
+  assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
+  await h.lifecycle.deliverScheduled('closed-meanwhile', 'scheduled', () => true);
+  assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
+
+  onSync = () => {
+    requireLive(h, 'closed-meanwhile').missesOutsideTurns = true;
+    return Promise.resolve();
+  };
+  await h.lifecycle.resume('closed-meanwhile');
+  const release = agent.deferNextClose();
+  const delivery = h.lifecycle.deliverScheduled('closed-meanwhile', 'scheduled', () => true);
+  await release.entered;
+  const closing = h.lifecycle.close('closed-meanwhile');
+  release.resolve();
+  await Promise.all([delivery, closing]);
+  assert.equal(h.registry.getLive('closed-meanwhile'), undefined);
+  await h.lifecycle.closeAll();
+});
+
 test('a context switch waits for the turn and resumes the same chat before queued work', async () => {
   const stored: SessionSummary[] = [];
   const userMessages: string[] = [];
