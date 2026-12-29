@@ -85,3 +85,29 @@ it('imports discovered memory files idempotently and joins hard-wrapped rules', 
     }
   }
 });
+
+it('keeps compatible rules active when saving without replacesId', () => {
+  const { service } = createTempService();
+  try {
+    const rule = { scope: 'team', projectId: 'A', kind: 'rule', sourceKind: 'user' } as const;
+    const first = service.memory.remember({
+      ...rule,
+      text: 'Always run payment tests before merging.',
+    });
+    const second = service.memory.remember({
+      ...rule,
+      text: 'Never use production credentials in payment tests.',
+    });
+
+    assert.equal(second.replaced, undefined);
+    assert.equal(service.memory.get(first.entry.id)?.status, 'active');
+    assert.equal(service.memory.get(second.entry.id)?.status, 'active');
+    const hits = service.memory.search({ projectId: 'A', query: 'payment' });
+    assert.deepEqual(
+      new Set(hits.map((hit) => hit.id)),
+      new Set([first.entry.id, second.entry.id]),
+    );
+  } finally {
+    service.close();
+  }
+});

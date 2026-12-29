@@ -507,13 +507,14 @@ describe('LibraryService', () => {
         sourceKind: 'user',
       }).entry;
 
-      // An opposing rule retires the one it contradicts, in its own scope only.
+      // Naming the entry it replaces retires that one and leaves other scopes alone.
       const opposing = memory.remember({
         ...agent,
         scope: 'preference',
         kind: 'rule',
         text: 'Never use npm test directly; run vitest instead.',
         sourceQuote: 'never run npm test directly here, use vitest',
+        replacesId: original.id,
       });
       assert.equal(opposing.replaced?.id, original.id);
       assert.equal(memory.get(original.id)?.status, 'retired');
