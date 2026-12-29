@@ -190,6 +190,18 @@ test('a failure after done goes to the writer, and that done no longer counts', 
   assert.doesNotMatch(h.home()[0], /First try/);
 });
 
+test('a done that a fix put out of date is not told once its writer is stopped', async (t) => {
+  const h = await setup(t);
+  h.github.checks();
+  await h.opened();
+  await h.report('First try.');
+  h.github.checks(check('ci', 'FAILURE'));
+  await h.prWatch.check();
+  await h.waitFor(() => h.fixes().length === 1 && h.watch()?.fix === undefined);
+  await h.service.cancelChild(WRITER_CHAT);
+  assert.deepEqual(newsForHome(h.service.readRecord()), []);
+});
+
 test('a merge card goes when the pull request changes under it', async (t) => {
   const h = await setup(t);
   h.github.checks(check('ci', 'SUCCESS'));
@@ -208,6 +220,26 @@ test('a merge card goes when the pull request changes under it', async (t) => {
   });
   await h.prWatch.check();
   await h.waitFor(() => h.service.snapshot().decisions.length === 0);
+  assert.ok(!h.watch()?.told.includes('ready'));
+});
+
+test('news that waits for checks reaches Home with the look at a standstill, which still counts', async (t) => {
+  const h = await setup(t);
+  h.github.checks();
+  await h.opened();
+  await h.report('Fixed it.');
+  const bot = h.service.readRecord();
+  bot.home.busy = false;
+  noteStandstills(bot, Date.now());
+  assert.deepEqual(newsForHome(bot), []);
+  const later = Date.now() + 4 * 60 * 60_000;
+  tellStandstills(bot, later, () => false);
+  noteStandstills(bot, later);
+  assert.equal(bot.commitments[0].standstill?.told, 1);
+  assert.deepEqual(
+    newsForHome(bot).map(({ key }) => key?.split(':')[0]),
+    ['done', 'standstill'],
+  );
 });
 
 test('Home looks at a pull request that has not moved for hours, and again after a longer wait', async (t) => {

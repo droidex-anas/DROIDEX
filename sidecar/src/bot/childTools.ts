@@ -13,11 +13,10 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { readChanges } from './childBase.js';
-import { askQuestionId, lastDelivery } from './childDeliveries.js';
+import { askQuestionId, doneKey, lastDelivery } from './childDeliveries.js';
 import { recordOutput } from './commitments.js';
 import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
-import { doneKey } from './homeNews.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';
 import type { PrReplyInput } from './prReply.js';
 import { showEvent } from './timeline.js';
@@ -125,6 +124,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         head,
         artifacts,
         answering?.actionId,
+        ...(status === 'working' && wake ? [wake] : []),
       ]);
       const files =
         artifacts?.length && reservedWorktree(child) === 'available'
@@ -203,7 +203,7 @@ async function queue(
     Date.now() + COALESCE_MS,
     { key: effectKey, requireCurrent, destination, record },
   );
-  wake();
+  if (text !== undefined) wake();
   return id;
 }
 

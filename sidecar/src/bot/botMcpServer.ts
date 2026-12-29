@@ -124,7 +124,7 @@ const HOME_TOOLS = [
               evidence: z
                 .enum(BOT_EVIDENCE_KINDS)
                 .describe(
-                  'ci, pr and review are read from a pull request. For work without one use artifact: an output a child saves, also for a review, or what you see when you check the result yourself. answer keeps the work open until the user replies, so use it only for what they said they want to decide or approve, never for what you can check.',
+                  'ci, pr and review are read from a pull request. For work without one use artifact: an output a child saves, also for a review, or, when no child works on it, what you see when you check the result yourself. answer keeps the work open until the user replies, so use it only for what they said they want to decide or approve, never for what you can check.',
                 ),
               target: z
                 .object({

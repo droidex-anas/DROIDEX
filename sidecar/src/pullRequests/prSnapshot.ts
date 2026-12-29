@@ -500,9 +500,9 @@ export async function outsidersOf(
         const json = await run(['api', path], undefined, signal);
         const { permission } = z.object({ permission: z.string() }).parse(JSON.parse(json));
         return permission === 'admin' || permission === 'write' ? [] : [login];
-      } catch {
-        // GitHub answers only those who can push themselves, so the invitation has to do.
-        return [];
+      } catch (error) {
+        // GitHub answers only those who can push themselves, so then the invitation has to do.
+        return /must have push access/i.test(whatItSaid(error)) ? [] : [login];
       }
     }),
   );

@@ -164,11 +164,15 @@ export function recordPrReading(
   }
   if (checks === 'passed') watch.attempted = {};
   // What Home has not heard yet goes when it is no longer so.
-  if (withdraw(draft, watch, STATUS, notice?.text))
-    watch.told = watch.told.filter((kind) => kind !== 'green' && kind !== 'ready');
+  if (withdraw(draft, watch, STATUS, notice?.text)) forgetReady(watch);
   // Ready says that checks passed too, so Home hears one of them.
   const isTold = notice?.kind === 'green' && watch.told.includes('ready');
   return notice !== undefined && !isTold && noticePr(draft, watch, notice);
+}
+
+/** Has Home hear again that it is green or ready, once that is so. */
+export function forgetReady(watch: BotPrWatch): void {
+  watch.told = watch.told.filter((kind) => kind !== 'green' && kind !== 'ready');
 }
 
 /** Takes back what Home has not heard on `subject`, unless it still says `text`. */

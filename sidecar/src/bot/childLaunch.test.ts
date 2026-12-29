@@ -202,7 +202,10 @@ test('a record with a line-up still loads, and Home hears once what did not star
   await updated.retireChildren();
   const { inbox, lineup } = updated.readRecord();
   assert.equal(lineup, undefined);
-  assert.equal(inbox.filter(({ text }) => /Not started: Check the notes\./.test(text)).length, 1);
+  assert.equal(
+    inbox.filter(({ text }) => /Not started: Check the notes \(c_release\)\./.test(text)).length,
+    1,
+  );
 });
 
 test('a writer goes on in the files of the one before it, once that is done', async (t) => {
@@ -353,6 +356,10 @@ test('concurrent retries share a child, and other work on the commitment waits u
   await runtime
     .serve(first.chat, 'reader')
     .handlers.report?.({ status: 'done', summary: 'Drafted.', next: 'Read it.' });
+  const message = { actionId: 'chat_message:more', fingerprint: 'more' };
+  await f.service.reserveEffect(message, { chat: first.chat });
+  await assert.rejects(start(other), /has this commitment and is not done/);
+  await f.service.recordEffect(message, 'queued', 'not-delivered');
   assert.notEqual((await start(other)).chat, first.chat);
   assert.equal(f.accepted.size, 2);
 });

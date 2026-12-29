@@ -114,7 +114,7 @@ import {
   COALESCE_MS,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { isDone } from './childDeliveries.js';
+import { isFree } from './childDeliveries.js';
 import { isLoginEnabled } from './botRoles.js';
 import { hasCurrentTools } from './childScope.js';
 import { holdHome, releaseHome, shownHold } from './homeHolds.js';
@@ -635,7 +635,7 @@ export function writerOnFilesOf(
 /** The writer whose files `child` goes on with, once that one is done with the same job. */
 function writerBefore(bot: Readonly<BotRecord>, child: BotChildLaunch): BotIntent | undefined {
   const writer = writerOnFilesOf(bot, child);
-  if (writer?.commitmentId !== child.commitmentId || !isDone(bot.intents, writer.appSessionId))
+  if (writer?.commitmentId !== child.commitmentId || !isFree(bot.intents, writer.appSessionId))
     return undefined;
   return bot.intents.find((intent) => intent.child?.appSessionId === writer.appSessionId);
 }
@@ -643,7 +643,7 @@ function writerBefore(bot: Readonly<BotRecord>, child: BotChildLaunch): BotInten
 /** One agent has a job at a time, so nobody else answers for part of it. */
 function requireFreeJob(bot: Readonly<BotRecord>, { commitmentId }: BotChildLaunch): void {
   const busy = childrenOf(bot, commitmentId).find(
-    ({ child }) => !isDone(bot.intents, child.appSessionId),
+    ({ child }) => !isFree(bot.intents, child.appSessionId),
   )?.child;
   if (busy)
     throw new BotMutationError(
@@ -670,11 +670,14 @@ function requireOwnFiles(bot: Readonly<BotRecord>, child: BotChildLaunch): void 
   const other = writerOnFilesOf(bot, child);
   if (!other) return;
   const branch = pushBranch(child);
+  const next = isFree(bot.intents, other.appSessionId)
+    ? 'It is done, so stop it with chat_stop and start this again.'
+    : 'Wait until it is done, or stop it with chat_stop first.';
   throw new BotMutationError(
     'refused',
     branch === undefined
-      ? `Writer child ${other.appSessionId} already works in ${other.workspace.root}, and two would overwrite each other's files. Wait until it is done, or stop it with chat_stop first.`
-      : `Writer child ${other.appSessionId} already owns branch ${branch}. Wait until it is done, or stop it with chat_stop first.`,
+      ? `Writer child ${other.appSessionId} already works in ${other.workspace.root}, and two would overwrite each other's files. ${next}`
+      : `Writer child ${other.appSessionId} already owns branch ${branch}. ${next}`,
   );
 }
 
@@ -1266,7 +1269,9 @@ export class BotService {
       const { lineup = [] } = draft;
       delete draft.lineup;
       if (lineup.length > 0) {
-        const titles = lineup.map(({ input }) => input.title).join(', ');
+        const titles = lineup
+          .map(({ input }) => `${input.title} (${input.commitmentId})`)
+          .join(', ');
         const text = `DROIDEX was updated, and agents no longer wait in a line. Not started: ${titles}. Start what is still wanted with chat_start.`;
         tellHome(draft, 'lineup', text, now);
       }

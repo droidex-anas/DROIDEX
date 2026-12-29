@@ -234,6 +234,18 @@ test('a job an agent worked on closes only on what it saved', async (t) => {
   assert.equal((await finish((await finish()).evidence)).status, 'verified');
 });
 
+test('Bot proves a job itself when its agent was stopped before the brief arrived', async (t) => {
+  const h = await setup(t);
+  await h.setCriteria(criterion('works', 'artifact'));
+  const { recordEffect } = h.service;
+  h.service.recordEffect = () => Promise.reject(new Error('Not sent.'));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName).catch(() => undefined);
+  h.service.recordEffect = recordEffect;
+  await h.service.cancelChild(WRITER_CHAT);
+  const claim = { criterionId: 'works', seen: 'It works.' };
+  assert.equal((await h.finish()([claim])).status, 'verified');
+});
+
 test('criteria without a target hold for the pull request of every writer', async (t) => {
   const pulls = {
     [WRITER_CHAT]: { url: 'https://github.com/o/r/pull/41', number: 41, state: 'MERGED' },

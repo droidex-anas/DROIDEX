@@ -39,6 +39,7 @@ import { loginKey, UserStopError, writerOnFilesOf, type BotService } from './Bot
 import { autonomyRefusal, childRole, isLoginEnabled, sameLogin } from './botRoles.js';
 import {
   activeChild,
+  hasWorked,
   isActiveChildIntent,
   takesChildren,
   type BotChildLaunch,
@@ -201,13 +202,10 @@ function defaultAutonomy(kind: BotChildKind): Autonomy {
 
 function implementationHarness(intents: readonly BotIntent[], commitmentId: string) {
   const author = intents.findLast(
-    ({ child, state }) =>
-      child?.commitmentId === commitmentId &&
-      child.kind === 'implement' &&
-      (state === 'delivered' ||
-        state === 'unknown' ||
-        // Stopping a child clears its delivery state, not its authorship.
-        (state === 'cancelled' && child.epoch > 0)),
+    (intent) =>
+      intent.child?.commitmentId === commitmentId &&
+      intent.child.kind === 'implement' &&
+      hasWorked(intent),
   );
   return author?.child?.settings.login.provider;
 }

@@ -5,6 +5,7 @@ import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import { isMergeable } from '../pullRequests/prSnapshot.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  hasWorked,
   isActiveChildIntent,
   type BotChildLaunch,
   type BotCommitment,
@@ -490,9 +491,9 @@ function artifactReason(
   return hadAgent ? AGENT_PROVES : CHECK_YOURSELF;
 }
 
-/** Whether any agent ever had this commitment, stopped ones included. */
+/** Whether any agent ever worked on this commitment, stopped ones included. */
 function hadAgentOn({ intents }: Readonly<BotRecord>, commitmentId: string): boolean {
-  return intents.some(({ child }) => child?.commitmentId === commitmentId);
+  return intents.some((intent) => intent.child?.commitmentId === commitmentId && hasWorked(intent));
 }
 
 function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim, hadAgent: boolean): void {

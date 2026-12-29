@@ -248,14 +248,26 @@ export function dropGoneRequests(draft: BotRecord, chat: string, now: number): v
   refreshBlockers(draft, now);
 }
 
-/** Once its pull request is merged or closed, a merge has nothing left to approve. */
-export function dropMergeCard(draft: BotRecord, pr: string, now: number): void {
+/**
+ * Takes back the card to merge `pr`, unless it still is what the user would approve: its head is
+ * `finalHead`. Returns whether there was one.
+ */
+export function dropMergeCard(
+  draft: BotRecord,
+  pr: string,
+  now: number,
+  finalHead?: string,
+): boolean {
+  let isDropped = false;
   for (const decision of draft.decisions) {
     const { subject } = decision;
-    if (subject.kind !== 'merge' || subject.pr !== pr) continue;
-    if (awaitsUser(decision, draft.policyRevision)) expireDecision(draft, decision);
+    if (subject.kind !== 'merge' || subject.pr !== pr || subject.head === finalHead) continue;
+    if (!awaitsUser(decision, draft.policyRevision)) continue;
+    expireDecision(draft, decision);
+    isDropped = true;
   }
   refreshBlockers(draft, now);
+  return isDropped;
 }
 
 /** Queues a decision's outcome for Home, which hears it in its next digest. */

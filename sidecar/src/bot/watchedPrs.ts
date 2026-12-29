@@ -45,6 +45,7 @@ import {
   activePrWatch,
   closePrWatch,
   fixActionId,
+  forgetReady,
   noticePr,
   recordPrReading,
   reservePrFix,
@@ -200,8 +201,9 @@ export class WatchedPrs {
     const moves = isPending || due.length > 0 || live.isFixing;
     await this.update(id, (draft, watch) => {
       // The user approves what is final, so a card for less goes until it is again.
-      if (due.length > 0 || (watch.lastHead ?? pr.headRefOid) !== pr.headRefOid)
-        dropMergeCard(draft, watch.pr, now);
+      const finalHead = due.length > 0 ? undefined : pr.headRefOid;
+      // Home then hears that it is ready again, which it would otherwise know already.
+      if (dropMergeCard(draft, watch.pr, now, finalHead)) forgetReady(watch);
       return recordPrReading(draft, watch, {
         head: pr.headRefOid,
         checks: checks.status,

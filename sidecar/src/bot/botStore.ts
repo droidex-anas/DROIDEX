@@ -137,6 +137,8 @@ const childLaunchSchema = z
   .object({
     appSessionId: z.string().uuid(),
     commitmentId: z.string().regex(BOT_COMMITMENT_ID),
+    /** It was stopped before its first brief reached it, so it did nothing. */
+    unstarted: z.literal(true).optional(),
     kind: z.enum(BOT_CHILD_KINDS),
     depth: z.enum(BOT_DEPTHS),
     route: z.union([z.literal('auto'), botHomeSettingsSchema]),
@@ -215,6 +217,16 @@ export function isActiveChildIntent(intent: BotIntent): boolean {
   return (
     intent.child !== undefined &&
     (intent.state === 'queued' || intent.state === 'delivered' || intent.state === 'unknown')
+  );
+}
+
+/** Whether its child ever got to work. Stopping one clears its delivery state, not its authorship. */
+export function hasWorked({ child, state }: BotIntent): boolean {
+  return (
+    child !== undefined &&
+    (state === 'delivered' ||
+      state === 'unknown' ||
+      (state === 'cancelled' && child.epoch > 0 && !child.unstarted))
   );
 }
 
@@ -492,7 +504,9 @@ const recordSchema = botSnapshotSchema
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
     /** What an older version lined up and never started, for retireChildren to tell. Remove it one release after this one. */
-    lineup: z.array(z.object({ input: z.object({ title: z.string() }) })).optional(),
+    lineup: z
+      .array(z.object({ input: z.object({ commitmentId: z.string(), title: z.string() }) }))
+      .optional(),
     /** `userRevision` counts the user's own edits, which a running Home has not seen. */
     memory: botSnapshotSchema.shape.memory.extend({ userRevision: counter }),
     grants: z.array(grantSchema),

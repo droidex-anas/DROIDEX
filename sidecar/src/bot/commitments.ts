@@ -13,6 +13,7 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
+import { doneKey, isDone } from './childDeliveries.js';
 import { expireDecision, expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
@@ -139,6 +140,10 @@ function expireDecisions(draft: BotRecord, matches: (decision: BotDecision) => b
 export function stopChild(draft: BotRecord, intent: BotIntent, now: number): void {
   if (!intent.child || !isActiveChildIntent(intent)) return;
   const { appSessionId: chat, commitmentId, title } = intent.child;
+  if (intent.state === 'queued') intent.child.unstarted = true;
+  // A done that waited for its pull request is out of date once a fix or a message asked for more.
+  if (!isDone(draft.intents, chat))
+    draft.inbox = draft.inbox.filter(({ key }) => key !== doneKey(chat));
   // The epoch moves first: every approval and grant of this binding ends with it.
   intent.state = 'cancelled';
   intent.child.epoch += 1;

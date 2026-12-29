@@ -11,7 +11,7 @@ import {
 import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
 import { childrenOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
-import { newsForHome } from './homeNews.js';
+import { waitsForRest } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
 // Nothing Bot started may stop without Home hearing of it: neither a child that
@@ -285,7 +285,10 @@ function waitsOn(
   if (
     // A fix held for quota goes on by itself, and Home knows of it.
     watches.some(isHeld) ||
-    newsForHome(bot).some((update) => isOwn(update) && update.key !== standstillKey(item))
+    // News that waits for the rest of it wakes nobody, also while a look at a standstill lets it out.
+    bot.inbox.some(
+      (update) => isOwn(update) && update.key !== standstillKey(item) && !waitsForRest(bot, update),
+    )
   )
     return undefined;
   const delivery = bot.intents
