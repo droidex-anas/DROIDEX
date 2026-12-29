@@ -38,7 +38,7 @@ export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | 
   const button = useRef<HTMLButtonElement>(null);
   const used = averageUsed(usage);
   const average = used === undefined ? undefined : `${String(Math.round(used))}% on average`;
-  const atLimit = usage.some(({ pools }) => pools[0].state === 'at-line');
+  const atLimit = usage.some(({ pools }) => pools.some(({ state }) => state === 'at-line'));
   const label = average ? `Usage · ${average}` : 'Usage';
   return (
     <>
@@ -83,7 +83,7 @@ export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | 
           )}
         </p>
         {usage.length > 0 ? (
-          <UsageList usage={usage} />
+          <UsageList usage={usage} share={share} />
         ) : (
           <p className="px-2 pb-2 pt-1 text-body text-muted">
             {loaded

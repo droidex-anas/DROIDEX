@@ -42,8 +42,8 @@ function detailsOf(pools: BotQuotaLine[]): string[] {
   );
 }
 
-/** What is used of each account's plan, and when it starts over. */
-export function UsageList({ usage }: { usage: AccountUsage[] }) {
+/** What is used of each account's plan, and when it starts over. `share` is how much Bot may use. */
+export function UsageList({ usage, share }: { usage: AccountUsage[]; share: number }) {
   const unmetered = usage.filter(({ pools }) => pools[0].state === 'unmetered');
   return (
     <>
@@ -51,7 +51,7 @@ export function UsageList({ usage }: { usage: AccountUsage[] }) {
         {usage
           .filter((account) => !unmetered.includes(account))
           .map((account) => (
-            <Account key={account.id} account={account} />
+            <Account key={account.id} account={account} share={share} />
           ))}
       </ul>
       {unmetered.length > 0 && (
@@ -65,11 +65,19 @@ export function UsageList({ usage }: { usage: AccountUsage[] }) {
 }
 
 /** The ring is the plan's longer limit and the bar its 5-hour one; every limit is a hover away. */
-function Account({ account: { provider, label, pools } }: { account: AccountUsage }) {
+function Account({
+  account: { provider, label, pools },
+  share,
+}: {
+  account: AccountUsage;
+  share: number;
+}) {
   const plan = pools[0];
+  const core = pools.at(1);
   const { main, fiveHour } = planLimits(plan);
-  const isFull = ({ usedPercent = 0 }: Limit) =>
-    plan.state === 'at-line' && usedPercent >= (plan.usedPercent ?? 0);
+  // Until the share has loaded, the fullest limit is the one known to be at its line.
+  const line = Math.min(share, plan.usedPercent ?? share);
+  const isFull = ({ usedPercent = 0 }: Limit) => plan.state === 'at-line' && usedPercent >= line;
   const details = detailsOf(pools);
   const age = ageOf(plan);
   return (
@@ -82,36 +90,48 @@ function Account({ account: { provider, label, pools } }: { account: AccountUsag
         ))}
         placement="right"
         disabled={details.length === 0}
-        className="w-full items-center gap-3 px-2 py-2 tabular-nums"
+        className="w-full"
       >
-        <UsageRing used={main.usedPercent} atLine={isFull(main)} className="size-control-md">
-          <ModelIcon provider={PROVIDER_MARKS[provider]} size={14} />
-        </UsageRing>
-        <div className="min-w-0 flex-1">
-          <p className="flex justify-between gap-3 text-body">
-            <span className="truncate text-primary">{label}</span>
-            {main.usedPercent !== undefined && (
-              <span className={isFull(main) ? 'text-warning' : 'text-primary'}>
-                {percent(main.usedPercent)}
-              </span>
-            )}
-          </p>
-          {fiveHour && !age ? (
+        <div
+          role="group"
+          tabIndex={0}
+          aria-label={label}
+          className="flex w-full items-center gap-3 rounded-md px-2 py-2 tabular-nums outline-none focus-visible:bg-raised-hover"
+        >
+          <UsageRing used={main.usedPercent} atLine={isFull(main)} className="size-control-md">
+            <ModelIcon provider={PROVIDER_MARKS[provider]} size={14} />
+          </UsageRing>
+          <div className="min-w-0 flex-1">
+            <p className="flex justify-between gap-3 text-body">
+              <span className="truncate text-primary">{label}</span>
+              {main.usedPercent !== undefined && (
+                <span className={isFull(main) ? 'text-warning' : 'text-primary'}>
+                  {percent(main.usedPercent)}
+                </span>
+              )}
+            </p>
             <div className="flex items-center gap-2 text-caption text-muted">
-              <span className="shrink-0">5-hour</span>
-              <MeterBar
-                label={`${label} 5-hour`}
-                usedPercent={fiveHour.usedPercent}
-                tone={isFull(fiveHour) ? 'warning' : 'normal'}
-                className="bg-active"
-              />
-              <span className={cn('shrink-0', isFull(fiveHour) && 'text-warning')}>
-                {percent(fiveHour.usedPercent)}
-              </span>
+              {fiveHour && !age ? (
+                <>
+                  <span className="shrink-0">5-hour</span>
+                  <MeterBar
+                    label={`${label} 5-hour`}
+                    usedPercent={fiveHour.usedPercent}
+                    tone={isFull(fiveHour) ? 'warning' : 'normal'}
+                    className="bg-active"
+                  />
+                  <span className={cn('shrink-0', isFull(fiveHour) && 'text-warning')}>
+                    {percent(fiveHour.usedPercent)}
+                  </span>
+                </>
+              ) : (
+                <span className="min-w-0 flex-1 truncate">{age || noteOf(main)}</span>
+              )}
+              {core?.state === 'at-line' && core.usedPercent !== undefined && (
+                <span className="shrink-0 text-warning">Core {percent(core.usedPercent)}</span>
+              )}
             </div>
-          ) : (
-            <p className="truncate text-caption text-muted">{age || noteOf(main)}</p>
-          )}
+          </div>
         </div>
       </Tooltip>
     </li>
