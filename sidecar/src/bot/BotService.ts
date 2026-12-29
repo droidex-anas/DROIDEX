@@ -123,9 +123,12 @@ import { hasCurrentTools, lowerHelpers } from './childScope.js';
 import { holdHome, releaseHome, shownHold } from './homeHolds.js';
 
 export const DROID_CORE_POOL = 'Droid Core';
-export const SAMPLE_MAX_AGE_MS = 60_000;
+/** How long a reading is used without asking for a new one. */
+export const SAMPLE_FRESH_MS = 60_000;
 /** What an admitted turn is taken to cost until a reading shows it. */
 const UNREAD_TURN_PERCENT = 2;
+/** What others on the account may use a minute, unseen: a whole window in twenty. */
+const UNREAD_MINUTE_PERCENT = 5;
 
 export type BotDroidPool = 'standard' | 'core';
 export type BotQuotaReader = Pick<HarnessLimits, 'read'>;
@@ -240,7 +243,6 @@ export type BotAdmissionSample =
   | {
       kind: 'metered';
       observedAt: number;
-      expiresAt: number;
       // The quota reader supplies the selected pool's windows and any shared windows.
       windows: readonly { usedPercent: number; resetsAt?: number }[];
       requiresExtraUsage?: boolean;
@@ -260,16 +262,6 @@ function currentWindow(window: { usedPercent: number; resetsAt?: number }, now: 
   );
 }
 
-function currentSampleTime(observedAt: number, expiresAt: number, now: number): boolean {
-  return (
-    Number.isSafeInteger(observedAt) &&
-    observedAt >= 0 &&
-    observedAt <= now &&
-    Number.isSafeInteger(expiresAt) &&
-    expiresAt > now
-  );
-}
-
 type MeteredSample = Extract<BotAdmissionSample, { kind: 'metered' }>;
 interface ParsedLimitWindow {
   usedPercent: number;
@@ -277,8 +269,9 @@ interface ParsedLimitWindow {
   observedAt: number;
 }
 
-function isFreshMeteredSample(sample: MeteredSample, now: number): boolean {
-  if (!currentSampleTime(sample.observedAt, sample.expiresAt, now)) return false;
+function isCurrentSample(sample: MeteredSample, now: number): boolean {
+  const { observedAt } = sample;
+  if (!Number.isSafeInteger(observedAt) || observedAt < 0 || observedAt > now) return false;
   if (sample.windows.length === 0) return false;
   if (!sample.windows.every((window) => currentWindow(window, now))) return false;
   return sample.extraUsageWindows?.every((window) => currentWindow(window, now)) ?? true;
@@ -291,13 +284,13 @@ export function checkAdmission(
   now: number,
 ): 'admitted' | 'stale' | 'at-line' | 'unmetered' | 'extra-usage' {
   if (sample.kind === 'unmetered') return policy.unmetered ? 'admitted' : 'unmetered';
-  if (sample.kind === 'unavailable' || !isFreshMeteredSample(sample, now)) return 'stale';
+  if (sample.kind === 'unavailable' || !isCurrentSample(sample, now)) return 'stale';
   if (sample.requiresExtraUsage) {
     if (!policy.extraUsage) return 'extra-usage';
-    if (!sample.extraUsageWindows) return 'stale';
+    if (!sample.extraUsageWindows || !isFresh(sample, now)) return 'stale';
   }
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
-  const unread = unreadUsage(sample, admittedAt);
+  const unread = unreadUsage(sample, admittedAt, now);
   // No reading says what share of a balance a turn uses, so each one waits for a reading of its own.
   if (sample.isPaidBalance && unread > 0) return 'stale';
   const used = Math.max(...bounding.map(({ usedPercent }) => usedPercent));
@@ -305,12 +298,21 @@ export function checkAdmission(
   return used + unread >= policy.quotaShare ? 'stale' : 'admitted';
 }
 
-/** What the turns admitted since this reading are taken to have used. */
+function isFresh({ observedAt }: MeteredSample, now: number): boolean {
+  return now - observedAt < SAMPLE_FRESH_MS;
+}
+
+/** What is taken to have been used since this reading: by the turns admitted, and by others on the account. */
 export function unreadUsage(
-  { observedAt }: Pick<MeteredSample, 'observedAt'>,
+  { observedAt }: MeteredSample,
   admittedAt: readonly number[] | undefined,
+  now: number,
 ): number {
-  return turnsSince(observedAt, admittedAt).length * UNREAD_TURN_PERCENT;
+  const minutes = Math.floor((now - observedAt) / SAMPLE_FRESH_MS);
+  return (
+    turnsSince(observedAt, admittedAt).length * UNREAD_TURN_PERCENT +
+    minutes * UNREAD_MINUTE_PERCENT
+  );
 }
 
 function turnsSince(time: number, admittedAt: readonly number[] = []): number[] {
@@ -325,9 +327,9 @@ function consumeAdmission(
   if (draft.paused) return 'paused';
   const now = Date.now();
   const { admittedAt } = draft.admission;
-  const recent = turnsSince(now - SAMPLE_MAX_AGE_MS, admittedAt[login]);
-  const outcome = checkAdmission(draft.delegation, reading, recent, now);
-  if (outcome === 'admitted' && reading.kind === 'metered') admittedAt[login] = [...recent, now];
+  const outcome = checkAdmission(draft.delegation, reading, admittedAt[login], now);
+  if (outcome === 'admitted' && reading.kind === 'metered')
+    admittedAt[login] = [...turnsSince(reading.observedAt, admittedAt[login]), now];
   return outcome;
 }
 
@@ -429,7 +431,6 @@ export function admissionSampleFromLimitRow(
   return {
     kind: 'metered',
     observedAt,
-    expiresAt: observedAt + SAMPLE_MAX_AGE_MS,
     windows: toSampleWindows(allWindows),
     ...extraUsageForRow(row, pool, poolWindows, allWindows, sharedWindows),
   };
@@ -1585,15 +1586,11 @@ export class BotService {
     const admittedAt = this.bot.admission.admittedAt[loginKey(login)];
     const now = Date.now();
     const pools: BotDroidPool[] = pool === 'both' ? ['standard', 'core'] : [pool];
-    const needsRefresh = pools.some(
-      (pool) =>
-        checkAdmission(
-          this.bot.delegation,
-          admissionSampleFromLimitRow(cached, pool),
-          admittedAt,
-          now,
-        ) === 'stale',
-    );
+    const needsRefresh = pools.some((pool) => {
+      const sample = admissionSampleFromLimitRow(cached, pool);
+      if (sample.kind === 'metered' && !isFresh(sample, now)) return true;
+      return checkAdmission(this.bot.delegation, sample, admittedAt, now) === 'stale';
+    });
     return needsRefresh ? this.readQuotaRow(login, true) : cached;
   }
 

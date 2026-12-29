@@ -10,7 +10,7 @@ import { AccountUsage, UsageReadError } from '../providers/accountUsage.js';
 import { readClaudeUsage } from '../providers/claude/claudeRateLimits.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
 import { storedDroidLogin } from '../testing/storedDroidLogin.js';
-import { BotMutationError, BotService, SAMPLE_MAX_AGE_MS } from './BotService.js';
+import { BotMutationError, BotService, SAMPLE_FRESH_MS } from './BotService.js';
 import { BotStore, type BotCommitment } from './botStore.js';
 
 async function history(t: TestContext): Promise<string> {
@@ -271,7 +271,7 @@ test('wired quota admission shares one reading only while there is room, across 
 
   // Droid Standard with afterStandard: extra_usage requires the user's extraUsage grant.
   droidMode = 'extra_usage';
-  t.mock.timers.tick(SAMPLE_MAX_AGE_MS);
+  t.mock.timers.tick(SAMPLE_FRESH_MS);
   assert.equal(await restored.admit(droid, { pool: 'standard' }), 'extra-usage');
   const { revision, ...delegation } = restored.snapshot().delegation;
   await restored.updateDelegation(revision, { ...delegation, extraUsage: true, unmetered: true });
@@ -280,7 +280,7 @@ test('wired quota admission shares one reading only while there is room, across 
 
   // Droid Standard with afterStandard: refused skips the login even when extraUsage is enabled.
   droidMode = 'refused';
-  t.mock.timers.tick(SAMPLE_MAX_AGE_MS);
+  t.mock.timers.tick(SAMPLE_FRESH_MS);
   assert.equal(await restored.admit(droid, { pool: 'standard' }), 'at-line');
 
   // Unmetered harnesses require the unmetered grant; unsigned-in harnesses never admit.
@@ -296,8 +296,9 @@ test('Claude cached readings admit no more than they have room for across immedi
   t.mock.timers.enable({ apis: ['Date'] });
   t.mock.timers.setTime(200_000);
   const directory = await history(t);
-  const resetsAt = new Date(300_000).toISOString();
+  const resetsAt = new Date(3_600_000).toISOString();
   let cachedFromCli = false;
+  let used = 88;
 
   const query = {
     usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () =>
@@ -313,7 +314,7 @@ test('Claude cached readings admit no more than they have room for across immedi
         subscription_type: 'max',
         rate_limits_available: true,
         rate_limits: {
-          five_hour: { utilization: 88, resets_at: resetsAt },
+          five_hour: { utilization: used, resets_at: resetsAt },
           seven_day: { utilization: 40, resets_at: resetsAt },
           ...(cachedFromCli ? {} : { model_scoped: [] }),
         },
@@ -346,7 +347,7 @@ test('Claude cached readings admit no more than they have room for across immedi
   t.mock.timers.tick(5_000);
   assert.equal(await first.bot.admit(claude), 'stale');
 
-  // After reopening both BotService and AccountUsage, a cached CLI answer (model_scoped absent) fails closed.
+  // After reopening both BotService and AccountUsage, a partial CLI answer (model_scoped absent) has no time to go by.
   cachedFromCli = true;
   t.mock.timers.tick(5_000);
   const reopened = await openStack();
@@ -354,8 +355,23 @@ test('Claude cached readings admit no more than they have room for across immedi
 
   // Once the Claude endpoint answers fresh again (model_scoped present), admission succeeds.
   cachedFromCli = false;
-  t.mock.timers.tick(5_000);
+  used = 25;
+  t.mock.timers.tick(60_000);
   assert.equal(await reopened.bot.admit(claude), 'admitted');
+
+  // With much room left, the last full reading still counts while only partial ones come.
+  cachedFromCli = true;
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(await reopened.bot.admit(claude), 'admitted');
+
+  // Near the line it does not: what was used since could have crossed it.
+  cachedFromCli = false;
+  used = 80;
+  t.mock.timers.tick(60_000);
+  assert.equal(await reopened.bot.admit(claude), 'admitted');
+  cachedFromCli = true;
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(await reopened.bot.admit(claude), 'stale');
 });
 
 test('extra_usage still enforces unexhausted plan windows, shared Droid meters, and measured Claude paid usage', async (t) => {

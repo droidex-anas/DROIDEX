@@ -723,13 +723,17 @@ The beta promises a stop line, not a budget:
   carry `observedAt` (the meters' `updatedAt`, or the login read time), and an
   account can be read only so often. Bot stores per login when it admitted a
   turn. Each one the reading is too old to show counts as 2% of every window on
-  top of it, and the sum must stay below the user's share (default 90%);
-  otherwise Bot asks for a new reading. A paid balance shows no percentage, so it
-  takes one turn per reading. A reread of a cached value or a restart
+  top of it, and each minute of its age as 5%. The sum must stay below the
+  user's share (default 90%). Bot asks for a new reading once one is a minute old
+  or full, but goes on with the old one while Claude Code gives only partial
+  answers, which it does for five minutes after its usage endpoint turned a read
+  away, and there is still room. Extra usage always
+  needs a reading under a minute old, and a paid balance, which shows no
+  percentage, takes one turn per reading. A reread of a cached value or a restart
   therefore never replenishes admission. Overshoot is bounded by the turns
   already running when the line is crossed.
 - **Recovery.** A dispatch that comes back `not-delivered` or `busy` frees
-  nothing. A stale or missing reading counts as at the line. Harnesses with no
+  nothing. A missing reading, or an old one near the line, holds the turn. Harnesses with no
   meters get unattended work only with the user's unmetered grant.
 - **At the line.** Nothing new starts: a child start, a message or a PR fix is
   refused before it touches a running turn, with the reset time, so Home can use

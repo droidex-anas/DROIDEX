@@ -335,7 +335,8 @@ function blockedWindowStats(
   };
 }
 
-const NO_FRESH_READING = 'Its usage has no fresh reading yet. A new one can take a minute.';
+const NO_FRESH_READING =
+  'DROIDEX has no reading of its usage recent enough to go by, which does not mean it is full. A new one can take five minutes.';
 
 function classifyMeteredFailure(
   outcome: 'stale' | 'at-line' | 'extra-usage',
@@ -380,7 +381,7 @@ function buildAdmittedMetered(
 ): QuotaAdmitted {
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
   const usedPercent =
-    (bindingWindowOf(bounding)?.usedPercent ?? 0) + unreadUsage(sample, admittedAt);
+    (bindingWindowOf(bounding)?.usedPercent ?? 0) + unreadUsage(sample, admittedAt, now);
   const resetsAt = earliestFutureReset(bounding, now);
   return {
     eligible: true,
