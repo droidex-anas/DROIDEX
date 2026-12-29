@@ -185,7 +185,7 @@ export function ReadyBody({ status }: { status: ReadyStatus }) {
   return (
     <div className="flex flex-col gap-2 pb-0.5">
       <ReadyLine text={installedPhrase(status.install)} meta={status.install.path} />
-      <ReadyLine text={`Signed in · ${status.account}`} />
+      {status.account && <ReadyLine text={`Signed in · ${status.account}`} />}
     </div>
   );
 }

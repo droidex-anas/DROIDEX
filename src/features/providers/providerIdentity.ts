@@ -29,6 +29,16 @@ export function supportsSpecMode(provider: ProviderKind): boolean {
   return HARNESSES[provider].autonomy.specMode;
 }
 
+// A successful probe can establish readiness without identifying an account.
+export function readyProviderSignIn(
+  status: ProviderStatus,
+): { state: 'ready'; account?: string } | { state: 'signin' } {
+  const { readyAccount, reportsAccount } = HARNESSES[status.provider].signIn;
+  const account = status.accountLabel ?? readyAccount;
+  if (account) return { state: 'ready', account };
+  return reportsAccount ? { state: 'signin' } : { state: 'ready' };
+}
+
 const READINESS_REASONS: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
   missing: 'Not installed',
   unauthenticated: 'Sign in required',
