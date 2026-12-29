@@ -7,14 +7,16 @@ interface MarkdownNode {
 }
 
 // A tag never closed ends at its own `>`, so it takes none of the words after it.
-const VIDEO_TAGS = /<video\b[^>]*>(?:(?:(?!<video\b)[\s\S])*?<\/video\s*>)?/gi;
+const VIDEO_TAGS = /<video(?=[\s>])[^>]*>(?:(?:(?!<video[\s>])[\s\S])*?<\/video\s*>)?/gi;
 
 // Anywhere else, a cell or a heading included, HTML stands among words.
 const BLOCK_PARENTS = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);
 
+const ATTRIBUTES = /\s([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
 function attribute(tag: string, name: string): string | undefined {
-  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag);
-  return match?.[1] ?? match?.[2];
+  const match = [...tag.matchAll(ATTRIBUTES)].find(([, key]) => key.toLowerCase() === name);
+  return match?.[2] ?? match?.[3];
 }
 
 function videoImage(tag: string): MarkdownNode | null {
@@ -27,7 +29,7 @@ function videoImage(tag: string): MarkdownNode | null {
 function readInlineVideos(children: MarkdownNode[]): void {
   for (let index = 0; index < children.length; index++) {
     const { type, value = '' } = children[index];
-    if (type !== 'html' || !/^<video\b/i.test(value)) continue;
+    if (type !== 'html' || !/^<video[\s>]/i.test(value)) continue;
     const next = children.findIndex(
       (node, at) => at > index && node.type === 'html' && /^<\/?video[\s>]/i.test(node.value ?? ''),
     );
