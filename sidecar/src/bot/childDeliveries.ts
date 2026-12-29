@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { objectValue } from '../values.js';
 import type { BotService } from './BotService.js';
-import type { BotIntent } from './botStore.js';
+import type { BotIntent, BotRecord } from './botStore.js';
 
 // What Bot handed each child, and what of it a report has answered, read from
 // the recorded briefs, messages and fixes.
@@ -61,6 +61,14 @@ export function hasOneOnItsWay(
 /** The news of helpers, by inbox item, that a message is taking to the agent they help. */
 export function newsOnItsWay(intents: readonly BotIntent[]): Set<string> {
   return new Set(intents.flatMap((intent) => (intent.state === 'queued' ? newsIn(intent) : [])));
+}
+
+/** The news Home or an agent is being handed now, which stays until what became of it is known. */
+export function newsBeingTold({
+  delivery,
+  intents,
+}: Readonly<Pick<BotRecord, 'delivery' | 'intents'>>): Set<string> {
+  return new Set([...(delivery?.itemIds ?? []), ...newsOnItsWay(intents)]);
 }
 
 export function newsIn({ destination }: Pick<BotIntent, 'destination'>): string[] {

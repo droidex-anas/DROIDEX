@@ -258,6 +258,14 @@ export function ownerOf(bot: Pick<BotRecord, 'intents'>, chat: string): BotChild
   return owner === undefined ? undefined : activeChild(bot, owner);
 }
 
+/** The agents that help `chat` and that nobody stopped. */
+export function helpersOf(bot: Readonly<BotRecord>, chat: string) {
+  return bot.intents.filter(
+    (intent): intent is BotIntent & { child: BotChildLaunch } =>
+      intent.child?.owner === chat && isActiveChildIntent(intent),
+  );
+}
+
 /** The harness a Home segment or a child was opened on, known even when its session or binding is gone. */
 export function chatProvider(
   { segments, intents }: Pick<BotRecord, 'segments' | 'intents'>,

@@ -25,7 +25,6 @@ import {
   childrenOf,
   endCommitmentWatches,
   giveToHome,
-  helpersOf,
   pauseCommitment,
   queueForHome,
   recordOutput,
@@ -115,6 +114,7 @@ import {
   type BotTimelineEvent,
   type BotWatch,
   COALESCE_MS,
+  helpersOf,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { isFree, newsIn } from './childDeliveries.js';
