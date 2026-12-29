@@ -137,6 +137,25 @@ export interface AccountUsage {
   pools: BotQuotaLine[];
 }
 
+type QuotaWindow = NonNullable<BotQuotaLine['windows']>[number];
+
+/**
+ * A plan's limits that still count, and the two worth drawing: the fullest of
+ * its longer ones, and its 5-hour one where the plan has both.
+ */
+export function planLimits(plan: BotQuotaLine): {
+  current: QuotaWindow[];
+  main: QuotaWindow | BotQuotaLine;
+  fiveHour?: QuotaWindow;
+} {
+  // A saved reading can hold a limit that has started over since.
+  const current = (plan.windows ?? []).filter(({ resetsAt = Infinity }) => resetsAt > Date.now());
+  const fullestFirst = current.toSorted((a, b) => b.usedPercent - a.usedPercent);
+  const main = fullestFirst.find(({ window }) => window !== 'five_hour');
+  const fiveHour = fullestFirst.find(({ window }) => window === 'five_hour');
+  return main ? { current, main, fiveHour } : { current, main: fiveHour ?? plan };
+}
+
 export function accountUsage({
   quota,
   customize,

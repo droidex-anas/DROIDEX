@@ -192,33 +192,38 @@ function quotaLine(
   const line = { login, ...(pool && { pool }), state: quotaState(reading) };
   if (line.state === 'unmetered') return line;
   const isStopped = !reading.eligible && line.state === 'at-line';
+  const current = currentWindows(row, pool, readAt);
   const { usedPercent, resetsAt, observedAt } = isStopped
     ? reading
-    : fullestWindow(row, pool, readAt);
+    : (bindingWindowOf(current) ?? {});
   return {
     ...line,
     ...(usedPercent !== undefined && { usedPercent }),
     ...(resetsAt !== undefined && { resetsAt }),
     ...(observedAt !== undefined && { observedAt }),
+    windows: current,
   };
 }
 
-/** The limit closest to running out. One that has started over since says nothing of now. */
-function fullestWindow(
+/** The limits of a plan. One that has started over since says nothing of now. */
+function currentWindows(
   row: HarnessLimitRow | undefined,
   pool: BotDroidPool | undefined,
   now: number,
-): Pick<BotQuotaLine, 'usedPercent' | 'resetsAt' | 'observedAt'> {
+) {
   const poolName = pool === 'core' ? DROID_CORE_POOL : STANDARD_POOL;
-  const current = (row?.windows ?? [])
+  return (row?.windows ?? [])
     .filter((window) => !pool || window.pool === null || window.pool === poolName)
-    .map(({ used_pct: usedPercent, resets_at, observedAt }) => ({
+    .map(({ window, durationMs, pool: model, used_pct: usedPercent, resets_at, observedAt }) => ({
+      ...(window && { window }),
+      durationMs,
+      // Droid's pools are lines of their own.
+      ...(!pool && model && { model }),
       usedPercent,
       resetsAt: resets_at === null ? undefined : Date.parse(resets_at),
       observedAt,
     }))
     .filter(({ resetsAt }) => resetsAt === undefined || resetsAt > now);
-  return bindingWindowOf(current) ?? {};
 }
 
 function quotaState(reading: ReturnType<typeof evaluateLoginQuota>): BotQuotaLine['state'] {
