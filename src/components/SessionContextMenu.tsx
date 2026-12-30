@@ -61,14 +61,17 @@ function useNestSubmenu({
   anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
-  const [submenuOpen, setSubmenuOpen] = useState(false);
-  const [focusToken, setFocusToken] = useState(0);
+  // null = closed; 0 = hover open (keep focus in menu); > 0 = explicit open.
+  const [submenuState, setSubmenuState] = useState<number | null>(null);
   const [phonePickerOpen, setPhonePickerOpen] = useState(false);
   const itemRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const corridorOriginRef = useRef<Point | null>(null);
   const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const submenuOpen = submenuState !== null;
+  const focusToken = submenuState ?? 0;
 
   const clearTimers = useCallback(() => {
     if (openTimerRef.current) clearTimeout(openTimerRef.current);
@@ -82,21 +85,17 @@ function useNestSubmenu({
   useEffect(() => {
     if (!open) {
       clearTimers();
-      setSubmenuOpen(false);
+      setSubmenuState(null);
       corridorOriginRef.current = null;
     } else {
       setPhonePickerOpen(false);
     }
   }, [open, clearTimers]);
 
-  const openNow = useCallback(
-    (focusSearch: boolean) => {
-      clearTimers();
-      setSubmenuOpen(true);
-      if (focusSearch) setFocusToken((token) => token + 1);
-    },
-    [clearTimers],
-  );
+  const openNow = useCallback(() => {
+    clearTimers();
+    setSubmenuState((state) => (state ?? 0) + 1);
+  }, [clearTimers]);
 
   const scheduleHoverOpen = useCallback(
     (point: Point) => {
@@ -104,71 +103,94 @@ function useNestSubmenu({
       if (submenuOpen || openTimerRef.current) return;
       openTimerRef.current = setTimeout(() => {
         openTimerRef.current = null;
-        setSubmenuOpen(true);
+        setSubmenuState(0);
       }, SUBMENU_OPEN_DELAY_MS);
     },
     [submenuOpen],
   );
 
+  const closeSubmenu = useCallback(
+    (focusTarget?: HTMLElement | null) => {
+      clearTimers();
+      if (focusTarget) {
+        focusTarget.focus({ preventScroll: true });
+      } else if (panelRef.current?.contains(document.activeElement)) {
+        itemRef.current?.focus({ preventScroll: true });
+      }
+      setSubmenuState(null);
+    },
+    [clearTimers],
+  );
+
   const backToMenu = useCallback(() => {
     clearTimers();
-    setSubmenuOpen(false);
+    setSubmenuState(null);
   }, [clearTimers]);
 
   const finishNest = useCallback(() => {
-    clearTimers();
-    anchorRef.current?.focus({ preventScroll: true });
-    setSubmenuOpen(false);
+    closeSubmenu(anchorRef.current);
     onClose();
-  }, [clearTimers, onClose, anchorRef]);
+  }, [closeSubmenu, onClose, anchorRef]);
 
   const isInside = (target: Node) =>
     (itemRef.current?.contains(target) ?? false) || (panelRef.current?.contains(target) ?? false);
 
-  const onMenuPointerLeave = () => {
+  const cancelPendingOpen = () => {
     if (!openTimerRef.current) return;
     clearTimeout(openTimerRef.current);
     openTimerRef.current = null;
   };
 
   const onMenuPointerMoveCapture = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'touch' || !submenuOpen) return;
+    if (event.pointerType === 'touch') return;
     const target = event.target as Node;
-    if (isInside(target)) {
+    const onTrigger = itemRef.current?.contains(target) ?? false;
+    if (!submenuOpen) {
+      if (!onTrigger) cancelPendingOpen();
+      return;
+    }
+    if (onTrigger) {
+      corridorOriginRef.current = { x: event.clientX, y: event.clientY };
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+      // Keep focus in search/list when nudging the pointer over the trigger row.
+      if (panelRef.current?.contains(document.activeElement)) event.stopPropagation();
+      return;
+    }
+    if (panelRef.current?.contains(target)) {
       if (settleTimerRef.current) {
         clearTimeout(settleTimerRef.current);
         settleTimerRef.current = null;
       }
       return;
     }
+    const item =
+      target instanceof HTMLElement
+        ? target.closest<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')
+        : null;
     const panelRect = panelRef.current?.getBoundingClientRect();
     const origin = corridorOriginRef.current;
     const point = { x: event.clientX, y: event.clientY };
     if (panelRect && origin && inSubmenuCorridor(point, origin, panelRect)) {
       event.stopPropagation();
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
-      const item =
-        target instanceof HTMLElement
-          ? target.closest<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')
-          : null;
       settleTimerRef.current = setTimeout(() => {
         settleTimerRef.current = null;
-        setSubmenuOpen(false);
-        item?.focus({ preventScroll: true });
+        closeSubmenu(item);
       }, CORRIDOR_SETTLE_MS);
       return;
     }
-    clearTimers();
-    setSubmenuOpen(false);
+    closeSubmenu(item);
   };
 
   const onMenuFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
-    if (!submenuOpen) return;
     const target = event.target as Node;
     if (isInside(target)) return;
     if (target instanceof HTMLElement && target.matches('[role^="menuitem"]')) {
       clearTimers();
-      setSubmenuOpen(false);
+      setSubmenuState(null);
     }
   };
 
@@ -179,7 +201,7 @@ function useNestSubmenu({
       setPhonePickerOpen(true);
       return;
     }
-    openNow(true);
+    openNow();
   };
 
   const onTriggerPointer = (event: PointerEvent<HTMLButtonElement>) => {
@@ -192,7 +214,7 @@ function useNestSubmenu({
     if (event.key === 'ArrowRight') {
       event.preventDefault();
       event.stopPropagation();
-      openNow(true);
+      openNow();
     } else if (event.key === 'ArrowLeft' && submenuOpen) {
       event.preventDefault();
       event.stopPropagation();
@@ -209,7 +231,7 @@ function useNestSubmenu({
     panelRef,
     backToMenu,
     finishNest,
-    onMenuPointerLeave,
+    cancelPendingOpen,
     onMenuPointerMoveCapture,
     onMenuFocusCapture,
     onTriggerClick,
@@ -293,7 +315,7 @@ export default function SessionContextMenu({
         onContextMenu={(event) => {
           event.preventDefault();
         }}
-        onPointerLeave={submenu.onMenuPointerLeave}
+        onPointerLeave={submenu.cancelPendingOpen}
         onPointerMoveCapture={submenu.onMenuPointerMoveCapture}
         onFocusCapture={submenu.onMenuFocusCapture}
       >
@@ -319,6 +341,7 @@ export default function SessionContextMenu({
               onClick={submenu.onTriggerClick}
               onPointerEnter={submenu.onTriggerPointer}
               onPointerMove={submenu.onTriggerPointer}
+              onPointerLeave={submenu.cancelPendingOpen}
               onKeyDown={submenu.onTriggerKeyDown}
             >
               <span className="flex-1 truncate">Nest under</span>

@@ -138,12 +138,12 @@ function NestTargets({
   const start = shown.length > 0 && (entered || query.length > 0) ? 0 : -1;
   const picker = usePicker(shown.length, start);
 
-  // Focus the search field when opened by click or keyboard (never on hover,
-  // and never on touch so the on-screen keyboard waits for a tap).
+  // Focus the search field when opened by click or keyboard (never on hover;
+  // on touch focus the listbox instead so the on-screen keyboard stays closed).
   useEffect(() => {
-    if (focusToken <= 0 || touch) return;
+    if (focusToken <= 0) return;
     setEntered(true);
-    searchRef.current?.focus({ preventScroll: true });
+    (touch ? listRef.current : searchRef.current)?.focus({ preventScroll: true });
   }, [focusToken, touch]);
 
   const selectChat = (targetId: string) => {
