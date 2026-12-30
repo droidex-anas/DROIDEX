@@ -448,6 +448,11 @@ export class PrWatchService {
     if (fix.pausedReason || this.waking.has(saved.prUrl) || due.length === 0) return;
     if (provider && this.now() - pr.lastReviewAt < REVIEW_QUIET_MS) return;
     if (watch.heldUntil > this.now() || !isSettled(due, pr, this.now())) return;
+    if (fix.once && provider && pr.mergeable === 'UNKNOWN') {
+      // The probe only sees conflicts. Force a fresh read on the next poll.
+      watch.pr = undefined;
+      return;
+    }
     void this.wake(watch, fix, pr, due, provider);
   }
 
@@ -549,8 +554,9 @@ export class PrWatchService {
   private pace({ saved, pr, settling, heldUntil }: Watch): number {
     if (pr && ciPhase(pr, this.now()) === 'running') return MINUTE;
     const fix = saved.autoFix;
-    if (!fix || fix.pausedReason || (fix.once && this.host.chatProvider?.(fix.appSessionId)))
-      return 5 * MINUTE;
+    if (!fix || fix.pausedReason) return 5 * MINUTE;
+    if (fix.once && this.host.chatProvider?.(fix.appSessionId))
+      return settling && !pr ? MINUTE : 5 * MINUTE;
     return settling && heldUntil <= this.now() ? MINUTE : 3 * MINUTE;
   }
 

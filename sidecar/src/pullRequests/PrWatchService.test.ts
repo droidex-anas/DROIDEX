@@ -40,7 +40,7 @@ async function fixture(
     state: 'OPEN',
     head: 'a',
     committedAt: START - 60 * MINUTE,
-    conflict: false,
+    mergeable: 'MERGEABLE',
     checks: [check('build', null)],
     comments: new Array<ReturnType<typeof said>>(),
     reviews: new Array<ReturnType<typeof said> & { state: string }>(),
@@ -106,7 +106,7 @@ async function fixture(
             title: 'A change',
             author: { login: 'owner' },
             state: github.state,
-            mergeable: github.conflict ? 'CONFLICTING' : 'UNKNOWN',
+            mergeable: github.mergeable,
             isDraft: false,
             headRefOid: github.head,
             reviewDecision: null,
@@ -121,7 +121,7 @@ async function fixture(
         const probe = {
           state: github.state,
           headRefOid: github.head,
-          mergeable: github.conflict ? 'CONFLICTING' : 'UNKNOWN',
+          mergeable: github.mergeable,
           updatedAt: [github.comments, github.reviews, github.inline],
           checks: github.checks.map(({ conclusion, detailsUrl }) => ({
             conclusion,
@@ -206,11 +206,7 @@ test('a followed PR tells its chats without starting a turn, and costs one reque
   await p.set('notify');
   await p.set('notify', { appSessionId: 'other' });
   assert.deepEqual(p.watch?.chats, [id, 'other']);
-  assert.equal(
-    p.watch?.newsAt,
-    undefined,
-    'what was there when the chat began to follow is not news',
-  );
+  assert.equal(p.watch?.newsAt, undefined, 'existing activity is not news');
   const { reads, probes } = p.gh;
   await p.after(5);
   assert.deepEqual([p.gh.probes, p.gh.reads], [probes + 1, reads]);
@@ -406,17 +402,13 @@ test('Auto-fix pauses after its tries until the user resumes it', async (t) => {
   p.github.checks = [];
   for (const head of ['b', 'c', 'd']) {
     p.github.head = head;
-    p.github.conflict = true;
+    p.github.mergeable = 'CONFLICTING';
     await p.after(1);
   }
   assert.equal(p.chat.prompts.length, 2);
   assert.equal(p.watch?.autoFix?.status, 'paused');
   await p.service.set({ appSessionId: id, mode: 'fix' }, id);
-  assert.equal(
-    p.watch?.autoFix?.status,
-    'paused',
-    'its agent cannot start it over by asking again',
-  );
+  assert.equal(p.watch?.autoFix?.status, 'paused', 'the agent cannot restart it');
   p.chat.fixing = true;
   await assert.rejects(
     p.service.set({ appSessionId: id, mode: 'fix', resetCap: true }, id),
@@ -504,7 +496,7 @@ test('a merged PR keeps its last card and is not read again', async (t) => {
   assert.equal(p.watch?.prState, 'MERGED');
 });
 
-test('checks every minute while CI runs, slower while only people can change it, and backs off when offline', async (t) => {
+test('checks every minute for CI or mergeability, slows after the report and backs off offline', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = await fixture(t);
   const looks = async (minutes: number) => {
@@ -514,8 +506,14 @@ test('checks every minute while CI runs, slower while only people can change it,
     return p.gh.probes - probes;
   };
   p.github.checks = [];
-  await p.set('notify');
+  p.github.mergeable = 'UNKNOWN';
+  await p.set('once');
+  assert.equal(p.chat.prompts.length, 0);
+  p.github.mergeable = 'MERGEABLE';
+  await looks(1);
+  assert.match(p.chat.prompts[0], /Ready to merge$/);
   assert.deepEqual([await looks(4), await looks(1)], [0, 1]);
+  assert.equal(p.chat.prompts.length, 1);
   await p.set('fix');
   assert.deepEqual([await looks(2), await looks(1)], [0, 1]);
   p.github.checks = [check('lint', null)];

@@ -404,7 +404,7 @@ export class SessionInteractions {
         appSessionId: liveSession.summary.appSessionId,
         message: approval.request.connector
           ? `Auto-fix cannot change anything in ${approval.request.connector}. Ask for it in a message of your own.`
-          : 'Auto-fix cannot expand sandbox access, force-push, run destructive resets, or start its own CI watch.',
+          : 'Auto-fix cannot expand sandbox access, merge PRs, force-push, run destructive resets, or start its own CI watch.',
       });
       return 'refuse';
     }
