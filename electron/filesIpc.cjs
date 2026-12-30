@@ -12,6 +12,7 @@ const { expandHome } = require('./gitRepository.cjs');
 const { listFiles, readFile } = require('./workspaceFiles.cjs');
 const { isRemoteSender } = require('./remoteDesktop.cjs');
 const { getMainWindow } = require('./mainWindow.cjs');
+const { getPanelWindow, isPanelSender } = require('./menuBarPanel.cjs');
 const { showOpenDialog } = require('./openDialog.cjs');
 
 const attachmentOwners = new WeakMap();
@@ -48,9 +49,14 @@ function watchAttachmentOwner(sender, attachmentsDir) {
   });
 }
 
+// The panel closes when it loses the focus, unless the dialog is a sheet of its own.
+function askingPanel(sender) {
+  return isPanelSender(sender) ? getPanelWindow() : null;
+}
+
 function registerFilesIpc({ desktopIpc, filesRootAccess }) {
-  desktopIpc.handle('pick-directory', async () => {
-    const result = await showOpenDialog(null, { properties: ['openDirectory'] });
+  desktopIpc.handle('pick-directory', async (_payload, sender) => {
+    const result = await showOpenDialog(askingPanel(sender), { properties: ['openDirectory'] });
     const selected = result.canceled ? null : (result.filePaths[0] ?? null);
     if (selected) await filesRootAccess.authorize(selected);
     return selected;
@@ -71,8 +77,10 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     const parent = path.dirname(root);
     return { path: root, parent: parent === root ? null : parent, directories };
   });
-  desktopIpc.handle('pick-files', async () => {
-    const result = await showOpenDialog(null, { properties: ['openFile', 'multiSelections'] });
+  desktopIpc.handle('pick-files', async (_payload, sender) => {
+    const result = await showOpenDialog(askingPanel(sender), {
+      properties: ['openFile', 'multiSelections'],
+    });
     return result.canceled ? [] : result.filePaths;
   });
   // Composer pastes/drops land in the durable object store and travel to the
@@ -118,10 +126,11 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     return attachments.restoreAttachments(attachmentsDir, paths, ownerFor(sender));
   });
   desktopIpc.handle('reconcile-draft-attachments', ({ retainedPaths }, sender) => {
-    // A paired browser knows only its own localStorage drafts. It may collect
-    // crash orphans, but never manifest-known drafts owned by the laptop window.
+    // A paired browser knows only its own localStorage drafts, and the bot's panel
+    // only the bot's. They may collect crash orphans, but never manifest-known
+    // drafts owned by the main window.
     return attachments.reconcileDraftAttachments(attachmentsDir, retainedPaths, {
-      sweepKnownDrafts: !isRemoteSender(sender),
+      sweepKnownDrafts: !isRemoteSender(sender) && !isPanelSender(sender),
     });
   });
   desktopIpc.handle('copy-image', ({ url }) => {
@@ -132,7 +141,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
       sessionFetch: (target, init) => session.defaultSession.fetch(target, init),
     });
   });
-  desktopIpc.handle('save-image-as', async ({ url, name }) => {
+  desktopIpc.handle('save-image-as', async ({ url, name }, sender) => {
     // Node's fetch decodes data: URLs; only the session's fetch reaches droidex-img.
     const signal = AbortSignal.timeout(30_000);
     const response =
@@ -141,7 +150,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
         : await session.defaultSession.fetch(url, { signal });
     const { mime, data } = await imageSave.readImageResponse(response);
     const defaultPath = path.join(app.getPath('downloads'), imageSave.imageSaveName(name, mime));
-    const result = await dialog.showSaveDialog({ defaultPath });
+    const result = await dialog.showSaveDialog(askingPanel(sender), { defaultPath });
     if (result.canceled || !result.filePath) return { saved: false };
     await fsp.writeFile(result.filePath, data);
     return { saved: true, filePath: result.filePath };
@@ -169,7 +178,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     // the laptop to answer a dialog.
     if (isRemoteSender(sender)) return filesRootAccess.authorize(root);
     const expectedRoot = await canonicalDirectory(root);
-    const result = await dialog.showOpenDialog(getMainWindow(), {
+    const result = await dialog.showOpenDialog(askingPanel(sender) ?? getMainWindow(), {
       title: 'Allow Files access to this workspace',
       buttonLabel: 'Allow Files Access',
       defaultPath: expectedRoot,

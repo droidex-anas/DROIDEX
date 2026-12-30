@@ -44,11 +44,13 @@ export function BotComposer({
   snapshot,
   entries,
   met,
+  takesFocus,
   besidePanel,
 }: {
   snapshot: BotSnapshot;
   entries: ThreadEntry[];
   met: boolean;
+  takesFocus: boolean;
   besidePanel: boolean;
 }) {
   const draft = useDraft(CHAT_DRAFT);
@@ -77,8 +79,8 @@ export function BotComposer({
   // takes focus only from a field that has one.
   useEffect(() => {
     const active = document.activeElement;
-    if (met && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();
-  }, [met, ready, touch]);
+    if (takesFocus && ready && (!touch || (active && isTextEntry(active)))) field.current?.focus();
+  }, [takesFocus, ready, touch]);
   useBotEscape(cancelReply, answering !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
@@ -102,7 +104,7 @@ export function BotComposer({
       layoutDependency={besidePanel}
       transition={SPRING.panel}
       data-keyboard-motion="avoid"
-      className="bot-measure relative z-20 col-start-1 row-start-2 pb-4"
+      className="bot-composer bot-measure relative z-20 col-start-1 row-start-2 pb-4"
     >
       {isHeld(snapshot) || holdsPage ? (
         <Held snapshot={snapshot} holdsPage={holdsPage} />
@@ -129,7 +131,7 @@ export function BotComposer({
         }}
         onSend={send}
       />
-      <p className="mt-2 select-none text-center text-caption text-muted">
+      <p className="bot-composer-note mt-2 select-none text-center text-caption text-muted">
         {name} can make mistakes. It asks you before it merges into your main branch.
       </p>
     </motion.div>
@@ -140,7 +142,7 @@ export function BotComposer({
 function Bubbles({ bubbles }: { bubbles: Bubble[] }) {
   const still = prefersReducedMotion();
   return (
-    <div className="mb-2.5 flex min-h-control-sm flex-wrap justify-end gap-2">
+    <div className="bot-composer-bubbles mb-2.5 flex min-h-control-sm flex-wrap justify-end gap-2">
       <AnimatePresence initial={false}>
         {bubbles.map(({ text, task }, index) => (
           <motion.div

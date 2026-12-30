@@ -290,6 +290,28 @@ contextBridge.exposeInMainWorld('droidex', {
     status: () => ipcRenderer.invoke('mac-permissions-status'),
     request: (name) => ipcRenderer.invoke('mac-permissions-request', { name }),
   },
+  menuBar: {
+    preference: () => ipcRenderer.invoke('menu-bar-preference-get'),
+    setPreference: ({ app, bot, botSize, botDropsDown }) =>
+      ipcRenderer.invoke('menu-bar-preference-set', { app, bot, botSize, botDropsDown }),
+    onPreference: (handler) => on('menu-bar-preference-changed', handler),
+    setChats: (chats) => ipcRenderer.invoke('menu-bar-chats-set', { chats }),
+    onNewChat: (handler) => on('menu-bar-new-chat', () => handler()),
+    takeNewChat: () => ipcRenderer.invoke('menu-bar-new-chat-take'),
+    panel: {
+      setBot: ({ name, status, icon }) =>
+        ipcRenderer.invoke('menu-bar-panel-bot-set', { name, status, icon }),
+      view: () => ipcRenderer.invoke('menu-bar-panel-view'),
+      onView: (handler) => on('menu-bar-panel-view-changed', handler),
+      drag: (height) => ipcRenderer.send('menu-bar-panel-drag', { height }),
+      settle: () => ipcRenderer.invoke('menu-bar-panel-settle'),
+      hold: (isHeld) => ipcRenderer.send('menu-bar-panel-hold', { isHeld }),
+      makeRoom: (isNeeded) => ipcRenderer.send('menu-bar-panel-room', { isNeeded }),
+      close: () => ipcRenderer.invoke('menu-bar-panel-close'),
+      openInApp: (appSessionId) =>
+        ipcRenderer.invoke('menu-bar-panel-open-in-app', { appSessionId }),
+    },
+  },
   signIns: {
     browsers: () => ipcRenderer.invoke('sign-ins-browsers'),
     sites: ({ browser, profile }) => ipcRenderer.invoke('sign-ins-sites', { browser, profile }),

@@ -67,7 +67,8 @@ export function BrowserCard({
 }: {
   url: string;
   state: PageState;
-  page: ReactNode;
+  /** Left out where the page cannot be drawn. */
+  page?: ReactNode;
   onOpen: () => void;
   onTakeControl: () => void;
   onHandBack: () => void;
@@ -97,16 +98,18 @@ export function BrowserCard({
           {word}
         </HeaderLine>
       </header>
-      <div className="relative aspect-browser overflow-hidden bg-elevated">
-        {page}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Open browser"
-          onClick={onOpen}
-          className="absolute inset-0 cursor-pointer"
-        />
-      </div>
+      {page && (
+        <div className="relative aspect-browser overflow-hidden bg-elevated">
+          {page}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Open browser"
+            onClick={onOpen}
+            className="absolute inset-0 cursor-pointer"
+          />
+        </div>
+      )}
       <footer className="flex flex-wrap items-center justify-end gap-2 p-3">
         <Button onClick={onOpen}>Open browser</Button>
         {state === 'yours' ? (

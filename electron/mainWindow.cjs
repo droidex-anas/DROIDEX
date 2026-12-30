@@ -104,7 +104,7 @@ function createMainWindowController({
         nodeIntegration: false,
         sandbox: false,
         // Browser pages and Canvas live previews are <webview> guests. Only this
-        // window may create one, and only through the attachment routing
+        // window and the bot's panel may create one, and only through the attachment routing
         // installed below, before any renderer content loads.
         webviewTag: true,
       },
