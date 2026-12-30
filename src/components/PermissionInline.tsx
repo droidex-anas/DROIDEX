@@ -9,7 +9,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
-import { levelLabel, MEANING } from '../lib/computerUseLevels';
+import { usePermissionTranslation, type Translate } from '../lib/locales/permissions';
 import { loadedTool } from '../lib/tools';
 import {
   Approval,
@@ -22,19 +22,6 @@ import { DockedCard } from './DockedCard';
 import { MacAppIcon } from './MacAppIcon';
 import { ToolPanel } from './transcript/row';
 import { Badge } from './ui/Badge';
-
-// A plain-language explanation of what the agent is asking to do, so the
-// prompt is never just a bare "Permission required". The subject is the chat's
-// own provider: only it is actually asking.
-const KIND_PROMPT: Record<PermissionKind, string> = {
-  exec: 'wants to run a command',
-  edit: 'wants to edit a file',
-  create: 'wants to create a file',
-  apply_patch: 'wants to change files',
-  mcp: 'wants to use a tool',
-  spec: 'wants to finish planning',
-  other: 'asks for your permission',
-};
 
 // Backend titles that only restate the kind add nothing to the explanation;
 // meaningful ones (e.g. MCP "server · tool") are worth naming.
@@ -75,28 +62,35 @@ function FilePath({ children }: { children: string }) {
   );
 }
 
-function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
-  return level === 'click' || level === 'full' ? ', which can change or delete things' : '';
+function appRisk({ level }: NonNullable<PermissionRequest['app']>): boolean {
+  return level === 'click' || level === 'full';
 }
 
 /** What Always allow covers. Codex holds it to the request, for the chat, and on the
     shared ACP runtime DROIDEX does so itself; the other harnesses keep rules of
     their own, so nothing narrower is promised. */
-function alwaysMeans({ app, connector, kind }: PermissionRequest, provider: ProviderKind): string {
-  if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
+function alwaysMeans(
+  t: Translate,
+  { app, connector, kind }: PermissionRequest,
+  provider: ProviderKind,
+): string {
+  if (app) return t(appRisk(app) ? 'allChatsRisk' : 'allChats', { level: t(`level.${app.level}`) });
   // DROIDEX keeps this one itself, whatever the harness.
-  if (connector) return 'Stop asking about this tool in this chat.';
-  if (harnessDefinition(provider).runtime.kind === 'acp')
-    return 'Stop asking about this exact request in this chat.';
-  if (provider !== 'codex')
-    return `${PROVIDER_LABELS[provider]} decides what to remember, which can go beyond this request and chat.`;
-  if (kind === 'exec') return 'Stop asking about this command in this chat.';
-  if (FILE_KINDS.has(kind)) return 'Stop asking about changes to these files in this chat.';
-  return 'Stop asking about this tool in this chat.';
+  if (connector) return t('toolRule');
+  if (harnessDefinition(provider).runtime.kind === 'acp') return t('exactRule');
+  if (provider !== 'codex') return t('providerRule', { agent: PROVIDER_LABELS[provider] });
+  if (kind === 'exec') return t('commandRule');
+  if (FILE_KINDS.has(kind)) return t('fileRule');
+  return t('toolRule');
+}
+
+function answerLabel(t: Translate, id: 'allow' | 'settings' | 'once' | 'always' | 'deny') {
+  return { id, label: t(id) };
 }
 
 /** The ways to say yes, narrowest first. */
 function allowAnswers(
+  t: Translate,
   request: PermissionRequest,
   provider: ProviderKind,
   respond: (outcome: PermissionOutcome) => void,
@@ -107,25 +101,22 @@ function allowAnswers(
     respond('proceed_always');
   };
   if (access && app) {
-    const means = `${MEANING[app.level]} in every chat${appRisk(app)}. You can change this in Settings.`;
+    const means = t(appRisk(app) ? 'accessRisk' : 'access', { meaning: t(`meaning.${app.level}`) });
     // A Project worker's chat cannot give anything lasting, but Settings can.
     return [
       canAlwaysAllow
-        ? { label: 'Allow', means, lasting: true, onPick: always }
-        : { label: 'Open Settings', means, onPick: openSettings },
+        ? { ...answerLabel(t, 'allow'), means, lasting: true, onPick: always }
+        : { ...answerLabel(t, 'settings'), means, onPick: openSettings },
     ];
   }
   if (simulatorFolder) {
-    const means = 'In every chat in this project. You can change this in Settings.';
-    return [{ label: 'Allow', means, lasting: true, onPick: always }];
+    const means = t('projectRule');
+    return [{ ...answerLabel(t, 'allow'), means, lasting: true, onPick: always }];
   }
   const once = {
-    label: 'Allow once',
+    ...answerLabel(t, 'once'),
     // Codex holds extra permissions open until the turn ends.
-    means:
-      provider === 'codex' && kind === 'other'
-        ? 'For the rest of this turn.'
-        : 'Only this request.',
+    means: provider === 'codex' && kind === 'other' ? t('turn') : t('only'),
     onPick: () => {
       respond('proceed_once');
     },
@@ -134,8 +125,8 @@ function allowAnswers(
   return [
     once,
     {
-      label: 'Always allow',
-      means: alwaysMeans(request, provider),
+      ...answerLabel(t, 'always'),
+      means: alwaysMeans(t, request, provider),
       lasting: true,
       onPick: always,
     },
@@ -152,13 +143,14 @@ function AppSubject({
   access: PermissionRequest['access'];
   step: string;
 }) {
+  const t = usePermissionTranslation();
   return (
     <ToolPanel className="flex items-center gap-3">
       <MacAppIcon app={app} size={32} />
       <div className="max-h-32 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words text-body text-primary">
         {access ? app.name : step}
       </div>
-      {access && <Badge>{levelLabel(app.level)}</Badge>}
+      {access && <Badge>{t(`level.${app.level}`)}</Badge>}
     </ToolPanel>
   );
 }
@@ -198,6 +190,7 @@ function PermissionCard({
   provider: ProviderKind;
   waiting: number;
 }) {
+  const t = usePermissionTranslation();
   const dispatch = useStoreDispatch();
   const { access, app, appSessionId, connector, kind, requestId, simulatorFolder } = request;
   const agent = PROVIDER_LABELS[provider];
@@ -211,12 +204,12 @@ function PermissionCard({
     if (!respondPermission(appSessionId, requestId, outcome)) return;
     dispatch({ type: 'CLEAR_PERMISSION', appSessionId, requestId });
   };
-  const answers = allowAnswers(request, provider, respond, () => {
+  const answers = allowAnswers(t, request, provider, respond, () => {
     dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Computer use' } });
   });
   const deny = {
-    label: 'Deny',
-    means: `${agent} won't do this.`,
+    ...answerLabel(t, 'deny'),
+    means: t('denied', { agent }),
     onPick: () => {
       respond('refuse');
     },
@@ -224,18 +217,14 @@ function PermissionCard({
 
   if (app)
     return (
-      <Approval asks={`${agent} wants to use ${app.name}`} why={access?.reason} waiting={waiting}>
+      <Approval asks={t('app', { agent, app: app.name })} why={access?.reason} waiting={waiting}>
         <AppSubject app={app} access={access} step={detail} />
         <ApprovalAnswers answers={[...answers, deny]} />
       </Approval>
     );
   if (simulatorFolder)
     return (
-      <Approval
-        asks={`${agent} wants to build and use this app in the simulator`}
-        why={detail}
-        waiting={waiting}
-      >
+      <Approval asks={t('simulator', { agent })} why={detail} waiting={waiting}>
         <ToolPanel className="text-body text-muted">
           <FilePath>{simulatorFolder}</FilePath>
         </ToolPanel>
@@ -244,7 +233,7 @@ function PermissionCard({
     );
   return (
     <Approval
-      asks={`${agent} ${connector ? `wants to make a change in ${connector}` : KIND_PROMPT[kind]}`}
+      asks={connector ? t('connector', { agent, connector }) : t(kind, { agent })}
       why={
         (title || file) && (
           <>
@@ -256,7 +245,7 @@ function PermissionCard({
       waiting={waiting}
     >
       {detail && !file && (
-        <CommandBlock label={kind === 'exec' ? 'Command' : 'Request'}>{detail}</CommandBlock>
+        <CommandBlock label={kind === 'exec' ? t('command') : t('request')}>{detail}</CommandBlock>
       )}
       <ChangeBlock detail={detail} diff={request.diff} />
       <ApprovalAnswers answers={[...answers, deny]} />

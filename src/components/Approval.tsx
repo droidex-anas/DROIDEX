@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { PermissionRequest } from '@droidex/protocol';
+import { usePermissionTranslation } from '../lib/locales/permissions';
 import { DiffPreview } from './DiffView';
 import { permissionDiff } from './permissionDiff';
 import { ToolOutput, ToolPanel } from './transcript/row';
@@ -25,6 +26,7 @@ export function Approval({
   waiting?: number;
   children: ReactNode;
 }) {
+  const t = usePermissionTranslation();
   return (
     <div
       role="group"
@@ -39,7 +41,7 @@ export function Approval({
           </p>
           {waiting > 0 && (
             <span className="shrink-0 text-caption tabular-nums text-muted">
-              {waiting} more waiting
+              {t('waiting', { count: waiting })}
             </span>
           )}
         </div>
@@ -86,22 +88,25 @@ export function CommandBlock({
 
 /** The change a request makes, every line of it: allowing it agrees to all of it. */
 export function ChangeBlock({ detail, diff }: Pick<PermissionRequest, 'detail' | 'diff'>) {
+  const t = usePermissionTranslation();
   const change = permissionDiff(diff, detail);
   if (!change) return null;
   if (change.kind === 'raw')
     return (
-      <CommandBlock label="Changes" tall>
+      <CommandBlock label={t('changes')} tall>
         {change.text}
       </CommandBlock>
     );
   return (
-    <div role="region" aria-label="Changes">
+    <div role="region" aria-label={t('changes')}>
       <DiffPreview ops={change.change.ops} complete />
     </div>
   );
 }
 
 export interface ApprovalAnswer {
+  /** Keeps focus on the same answer when its label is translated. */
+  id?: string;
   label: string;
   /** What picking it does, when the label alone does not say. */
   means?: string;
@@ -124,19 +129,19 @@ export function ApprovalAnswers({
   const [picked, setPicked] = useState<string>();
   return (
     <div className="group/answers -mx-2 flex flex-col">
-      {answers.map(({ label, means, lasting, onPick }) => (
+      {answers.map(({ label, id = label, means, lasting, onPick }) => (
         <ChoiceRow
-          key={label}
+          key={id}
           label={label}
           description={means}
           lasting={lasting}
-          sending={busy && picked === label}
+          sending={busy && picked === id}
           className="first:before:bg-raised-hover group-hover/answers:[&:not(:hover)]:before:bg-transparent"
           aria-disabled={busy || undefined}
           onClick={(event) => {
             // The second click of a double click may land on the request that follows.
             if (busy || event.detail > 1) return;
-            setPicked(label);
+            setPicked(id);
             onPick();
           }}
         />

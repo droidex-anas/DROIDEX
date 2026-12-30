@@ -25,6 +25,7 @@ import { clampSidebarWidth } from '../lib/sidebarWidth';
 import { loadPersistedBrowsers } from './persistedBrowserSnapshot';
 import { getLocalStorage } from '../lib/localStorage';
 
+export type Locale = 'en' | 'zh-CN';
 export type LiveEnterBehavior = 'steer' | 'queue';
 export type DiffViewMode = 'unified' | 'split';
 // Where a side chat opens when none is on screen: the utility pane or a floating window.
@@ -98,6 +99,7 @@ const HARNESS_MODELS_STORAGE_KEY = 'droid-harness-models-v1';
 // whatever model it is currently using; otherwise a specific model id is used
 // for compaction across every session.
 const COMPACTION_MODEL_STORAGE_KEY = 'droid-compaction-model';
+const LOCALE_STORAGE_KEY = 'droid-locale';
 const LIVE_ENTER_BEHAVIOR_STORAGE_KEY = 'droid-live-enter-behavior';
 const IMAGE_PASTE_QUALITY_STORAGE_KEY = 'droid-image-paste-quality';
 const DIFF_VIEW_STORAGE_KEY = 'droid-diff-view';
@@ -178,6 +180,14 @@ export function loadCompactionModel(): string {
 
 export function saveCompactionModel(value: string): void {
   saveItem(COMPACTION_MODEL_STORAGE_KEY, value);
+}
+
+export function loadLocale(): Locale {
+  return readItem(LOCALE_STORAGE_KEY) === 'zh-CN' ? 'zh-CN' : 'en';
+}
+
+export function saveLocale(locale: Locale): void {
+  saveItem(LOCALE_STORAGE_KEY, locale);
 }
 
 export function loadLiveEnterBehavior(): LiveEnterBehavior {

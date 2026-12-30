@@ -55,6 +55,7 @@ import {
   loadDiffView,
   loadHarnessModels,
   loadImagePasteQuality,
+  loadLocale,
   loadLiveEnterBehavior,
   loadNarrationMode,
   loadPersistedUiState,
@@ -65,6 +66,7 @@ import {
   loadWorkspaceCwds,
   type DiffViewMode,
   type HarnessModels,
+  type Locale,
   type LiveEnterBehavior,
   type MainView,
   type SideChatDefaultPlacement,
@@ -481,6 +483,7 @@ export interface AppState {
   // the values structurally identical, e.g. undefined -> cleared undefined) so
   // the push effect always re-fires and the sidecar snapshot never goes stale.
   compactionSettingsRev: number;
+  locale: Locale;
   liveEnterBehavior: LiveEnterBehavior;
   // Fidelity tier for images pasted or dropped into the composer.
   imagePasteQuality: ImagePasteQuality;
@@ -706,6 +709,7 @@ export type Action =
   | { type: 'SAVE_CUSTOM_THEME'; preset: ThemePreset }
   | { type: 'DELETE_CUSTOM_THEME'; id: string }
   | AgentSettingsAction
+  | { type: 'SET_LOCALE'; locale: Locale }
   | { type: 'SET_LIVE_ENTER_BEHAVIOR'; behavior: LiveEnterBehavior }
   | { type: 'SET_IMAGE_PASTE_QUALITY'; quality: ImagePasteQuality }
   | { type: 'SET_DEFAULT_VOICE'; voice: string }
@@ -848,6 +852,7 @@ export const initialState: AppState = {
   compactionTokenLimit: loadCompactionTokenLimit(),
   compactionTokenLimitPerModel: loadCompactionTokenLimitPerModel(),
   compactionSettingsRev: 0,
+  locale: loadLocale(),
   liveEnterBehavior: loadLiveEnterBehavior(),
   imagePasteQuality: loadImagePasteQuality(),
   defaultVoice: loadDefaultVoice(),
@@ -1098,6 +1103,7 @@ type InlineReducerAction = ActionOf<
   | 'SET_THEME'
   | 'SAVE_CUSTOM_THEME'
   | 'DELETE_CUSTOM_THEME'
+  | 'SET_LOCALE'
   | 'SET_LIVE_ENTER_BEHAVIOR'
   | 'SET_DEFAULT_VOICE'
   | 'SET_NARRATION_MODE'
@@ -1836,6 +1842,8 @@ function reduceWorkspaceAndPrefs(state: AppState, action: Action): AppState | un
     case 'DELETE_CUSTOM_THEME':
       return { ...state, customThemes: removeCustomTheme(state.customThemes, action.id) };
 
+    case 'SET_LOCALE':
+      return { ...state, locale: action.locale };
     case 'SET_LIVE_ENTER_BEHAVIOR':
       return { ...state, liveEnterBehavior: action.behavior };
     case 'SET_DEFAULT_VOICE':
