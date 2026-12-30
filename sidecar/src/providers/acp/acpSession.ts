@@ -369,6 +369,16 @@ export abstract class AcpSession implements ProviderSession {
     }
   }
 
+  /** Removes the harness's own record of this chat, where it can. */
+  async delete(): Promise<void> {
+    if (this.sessionId && this.capabilities?.sessionCapabilities?.delete)
+      await this.client.connection.agent.request(
+        'session/delete',
+        { sessionId: this.sessionId },
+        { cancellationSignal: AbortSignal.timeout(1000), stopWaitingOnCancel: true },
+      );
+  }
+
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.closing = true;

@@ -13,15 +13,15 @@ interface CatalogUpdate {
 }
 
 /**
- * The Droid model catalog. CLI help owns local and custom rows; sessions own
- * the account catalog they report, except that custom rows never leave the
- * help lane. The visible catalog is the session lane when present, otherwise
- * the help lane's built-in rows, with the current help lane's customs overlaid.
+ * The Droid model catalog. CLI help owns local and custom rows; the daemon and
+ * its sessions own the account catalog they report, except that custom rows
+ * never leave the help lane. The visible catalog is the account lane when
+ * present, otherwise the help lane's built-in rows, with the current help
+ * lane's customs overlaid.
  */
 export class DroidModelCatalog {
   private helpModels: ModelInfo[] | undefined;
-  private sessionModels: ModelInfo[] | undefined;
-  private sessionCatalogInvalidated = false;
+  private accountModels: ModelInfo[] | undefined;
   private cacheRead = false;
 
   constructor(
@@ -37,7 +37,7 @@ export class DroidModelCatalog {
   /** What is known without running the CLI: memory, then the disk cache. */
   known(): ModelInfo[] {
     this.readCacheOnce();
-    return visibleCatalog(this.helpModels ?? [], this.sessionModels);
+    return visibleCatalog(this.helpModels ?? [], this.accountModels);
   }
 
   /** Re-reads `droid exec --help` and reports the visible catalog after that update. */
@@ -52,45 +52,21 @@ export class DroidModelCatalog {
     return { models, changed: !sameModelCatalog(before, models) };
   }
 
-  /** Adopts a session's account catalog. True when it changed what callers see. */
-  adoptSession(
-    available: readonly Record<string, unknown>[],
-    options: { clearInvalidation?: boolean } = {},
-  ): boolean {
+  /** Adopts the account catalog the daemon or a session reports. True when it changed what callers see. */
+  adoptAccount(available: readonly Record<string, unknown>[]): boolean {
     const before = this.known();
     const models = mergeModelCatalog([...available]).filter((model) => !model.isCustom);
     if (models.length === 0) return false;
-    const laneChanged = !this.sessionModels || !sameModelCatalog(models, this.sessionModels);
-    const wasInvalidated = this.sessionCatalogInvalidated;
-    if (laneChanged) this.sessionModels = models;
-    if (options.clearInvalidation === true) this.sessionCatalogInvalidated = false;
-    if (laneChanged || (wasInvalidated && options.clearInvalidation === true)) this.writeCache();
+    if (!this.accountModels || !sameModelCatalog(models, this.accountModels)) {
+      this.accountModels = models;
+      this.writeCache();
+    }
     return !sameModelCatalog(before, this.known());
   }
 
-  hasSessionCatalog(): boolean {
+  hasAccountCatalog(): boolean {
     this.known();
-    return this.sessionModels !== undefined && this.sessionModels.length > 0;
-  }
-
-  isSessionInvalidated(): boolean {
-    this.known();
-    return this.sessionCatalogInvalidated;
-  }
-
-  /** Whether the account lane is absent or must be replaced after a Factory settings change. */
-  needsSessionCatalog(): boolean {
-    this.known();
-    return this.sessionCatalogInvalidated || !this.sessionModels?.length;
-  }
-
-  // Factory settings changed; the next refresh must reopen a session rather
-  // than reuse the pre-change session catalog. Existing account rows stay
-  // visible until that replacement lands.
-  invalidate(): void {
-    this.known();
-    this.sessionCatalogInvalidated = true;
-    this.writeCache();
+    return this.accountModels !== undefined && this.accountModels.length > 0;
   }
 
   private readCacheOnce(): void {
@@ -99,17 +75,11 @@ export class DroidModelCatalog {
     const cached = readCache(this.droidPath());
     if (!cached) return;
     if (cached.helpModels.length > 0) this.helpModels = cached.helpModels;
-    if (cached.sessionModels.length > 0) this.sessionModels = cached.sessionModels;
-    this.sessionCatalogInvalidated = cached.sessionInvalidated;
+    if (cached.sessionModels.length > 0) this.accountModels = cached.sessionModels;
   }
 
   private writeCache(): void {
-    writeCache(
-      this.droidPath(),
-      this.helpModels ?? [],
-      this.sessionModels ?? [],
-      this.sessionCatalogInvalidated,
-    );
+    writeCache(this.droidPath(), this.helpModels ?? [], this.accountModels ?? []);
   }
 }
 
@@ -135,9 +105,7 @@ function cachePath(): string {
 
 function readCache(
   droidPath: string,
-):
-  | { helpModels: ModelInfo[]; sessionModels: ModelInfo[]; sessionInvalidated: boolean }
-  | undefined {
+): { helpModels: ModelInfo[]; sessionModels: ModelInfo[] } | undefined {
   try {
     const path = cachePath();
     if (!existsSync(path)) return undefined;
@@ -149,7 +117,6 @@ function readCache(
     return {
       helpModels: mergeModelCatalog(helpRecords),
       sessionModels: mergeModelCatalog(sessionRecords).filter((model) => !model.isCustom),
-      sessionInvalidated: raw.sessionInvalidated === true,
     };
   } catch {
     return undefined;
@@ -167,7 +134,6 @@ function writeCache(
   droidPath: string,
   helpModels: readonly ModelInfo[],
   sessionModels: readonly ModelInfo[],
-  sessionInvalidated: boolean,
 ): void {
   try {
     const path = cachePath();
@@ -180,7 +146,6 @@ function writeCache(
         updatedAt: Date.now(),
         helpModels,
         sessionModels,
-        sessionInvalidated,
       }),
       'utf8',
     );

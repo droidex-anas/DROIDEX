@@ -143,7 +143,7 @@ export class OpenCodeProvider implements ProbedProvider {
               if (!signal.aborted) publishItems(items);
             });
           await session.open(undefined, abort);
-          abort.throwIfAborted();
+          await session.whenModelsCorrected(abort);
           const model = session.configOptions.find((option) => option.id === 'model');
           const efforts = await scanAcpModels({
             modelIds: scanModelIds(model),
@@ -165,7 +165,8 @@ export class OpenCodeProvider implements ProbedProvider {
           };
         } finally {
           stopCatalogUpdates?.();
-          if (session) await session.close().catch(() => undefined);
+          await session?.delete().catch(() => undefined);
+          await session?.close().catch(() => undefined);
         }
       });
     } catch (error) {
