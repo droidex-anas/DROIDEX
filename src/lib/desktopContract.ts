@@ -458,13 +458,18 @@ export interface MenuBarChat {
   project: string | null;
   updatedAt: number;
 }
+export interface MenuBarIconImage {
+  x1: string;
+  x2: string;
+}
+/** Black template PNGs when unmarked, or light and dark PNGs when marked with a coloured dot. */
+export type MenuBarBotIcon = MenuBarIconImage | { light: MenuBarIconImage; dark: MenuBarIconImage };
 /** The bot's item as the panel last drew it. */
 export interface MenuBarBot {
   name: string;
   /** What VoiceOver and the tooltip say after the name, such as "Working, 2 new messages". */
   status: string;
-  /** The bot's face as a black template PNG data URL, at 1x and 2x. */
-  icon: { x1: string; x2: string };
+  icon: MenuBarBotIcon;
 }
 /** A peek came down by itself for a new message and has not been used yet. */
 export type MenuBarPanelView = 'hidden' | 'peek' | 'open';

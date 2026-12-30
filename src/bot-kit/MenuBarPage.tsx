@@ -11,7 +11,7 @@ export function MenuBarPage({ scheme }: { scheme: Scheme }) {
     <>
       <Section
         title="Icon"
-        description="Its face as a template image, with a dot while something is there for you."
+        description="Its face as a template image, with a blue dot while something is unread."
       >
         <Specimen name="BotMenuBarIcon" from="../menu-bar/BotMenuBarIcon.tsx">
           <Icon />
@@ -48,17 +48,27 @@ function Icon() {
       <BotMenuBarIcon panel={panel satisfies Pick<MenuBarApi['panel'], 'setBot'>} />
       {bot && (
         <>
-          {[
-            { bar: 'light', className: 'bg-white/90' },
-            { bar: 'dark', className: 'bg-black/80 [&_img]:invert' },
-          ].map(({ bar, className }) => (
+          {(
+            [
+              {
+                bar: 'light',
+                className: 'bg-white/90',
+                image: 'light' in bot.icon ? bot.icon.light : bot.icon,
+              },
+              {
+                bar: 'dark',
+                className: 'light' in bot.icon ? 'bg-black/80' : 'bg-black/80 [&_img]:invert',
+                image: 'dark' in bot.icon ? bot.icon.dark : bot.icon,
+              },
+            ] as const
+          ).map(({ bar, className, image }) => (
             <div
               key={bar}
               className={`flex h-control-sm items-center gap-4 rounded-md px-3 ${className}`}
             >
               <img
-                src={bot.icon.x1}
-                srcSet={`${bot.icon.x1} 1x, ${bot.icon.x2} 2x`}
+                src={image.x1}
+                srcSet={`${image.x1} 1x, ${image.x2} 2x`}
                 alt={`On a ${bar} menu bar`}
                 width={20}
                 height={20}
