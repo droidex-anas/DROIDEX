@@ -42,6 +42,7 @@ import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import type { WorktreeHost } from './sidebar/worktreeTools.js';
 import { TASK_GUIDANCE } from './suggestions/tasks/taskGuidance.js';
 import type { TaskSuggester } from './suggestions/tasks/taskTools.js';
+import type { TeammateStore } from './teammates/TeammateStore.js';
 
 export interface StartableLocalMcpResource {
   start(): Promise<McpServerConfig>;
@@ -84,6 +85,7 @@ export interface SessionToolServersDependencies {
   worktrees: WorktreeHost;
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
+  teammates: Pick<TeammateStore, 'byId'>;
   serveBot: () => ServeBotSession | undefined;
   projectFolder: (id: string) => string | null;
   summary: (id: string) => SessionSummary | undefined;
@@ -312,6 +314,10 @@ export class SessionToolServers {
               provider: summary.provider,
               modelId: summary.modelId,
               everywhere: this.d.isBotSession(sessionId),
+              teammate: summary.teammate && {
+                id: summary.teammate.id,
+                removed: !this.d.teammates.byId(summary.teammate.id),
+              },
             }
           : undefined;
       },

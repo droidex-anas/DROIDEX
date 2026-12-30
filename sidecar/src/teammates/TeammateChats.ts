@@ -13,9 +13,12 @@ import {
   type TeammatesCommand,
   type TranscriptEvent,
 } from '@droidex/protocol';
-import type { SessionCreateCommand } from '../SessionLifecycle.js';
+import type { LiveSession, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionSummaryPatch } from '../SessionRegistry.js';
+import { branchConversation, BRANCH_CONTEXT_EVENTS, formatBranchPrompt } from '../branchPrompt.js';
 import { errMsg } from '../errors.js';
+import type { LibraryMemory } from '../library/LibraryMemory.js';
+import { isSlashCommand } from '../providers/catalog.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { DEFAULT_PROVIDER } from '../providers/providerKind.js';
 import type { ProviderModelSettings } from '../providers/session.js';
@@ -27,6 +30,10 @@ import type { TeammateStore } from './TeammateStore.js';
 
 const REPLY_TAIL_EVENTS = 200;
 
+type Memory = Pick<
+  LibraryMemory,
+  'teammateEntries' | 'teammateLines' | 'removeTeammate' | 'update' | 'delete'
+>;
 type ErrorPayload = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface TeammateChatsHost extends ChatCatalogs {
@@ -40,7 +47,8 @@ export interface TeammateChatsHost extends ChatCatalogs {
     options: { limit: number; fullText: true },
   ): Promise<{ events: TranscriptEvent[] }>;
   startChat(command: SessionCreateCommand): Promise<void>;
-  restartBeforeNextTurn(appSessionId: string): void;
+  liveChat(appSessionId: string): Pick<LiveSession, 'restartBeforeNextTurn'> | undefined;
+  memory(): Memory | undefined;
   setAutonomy(appSessionId: string, autonomy: Autonomy): Promise<void>;
   updateModel(appSessionId: string, settings: ProviderModelSettings): Promise<boolean>;
   patchChat(appSessionId: string, patch: SessionSummaryPatch): void;
@@ -85,6 +93,13 @@ export class TeammateChats {
       case 'teammates.choose':
         await this.choose(cmd.id);
         return;
+      case 'teammates.readMemory':
+        this.sendMemory(cmd.id);
+        return;
+      case 'teammates.editMemory':
+        this.editMemory(cmd.id, cmd.lineId, cmd.text);
+        this.sendMemory(cmd.id, cmd.requestId);
+        return;
       case 'teammates.save':
         await this.save(cmd.teammate, cmd.requestId);
         return;
@@ -96,9 +111,18 @@ export class TeammateChats {
       }
       case 'teammates.remove':
         await this.store.remove(cmd.id);
+        this.host.memory()?.removeTeammate(cmd.id);
         this.sendItems(cmd.requestId);
         await this.deleteOwnChats(cmd.id);
     }
+  }
+
+  /** What a teammate's chat is told each time it opens. A job hears only of what holds in its folder. */
+  guidance({ teammate }: Pick<SessionSummary, 'teammate'>, cwd: string | undefined) {
+    if (!teammate) return undefined;
+    const { id, own } = teammate;
+    const memory = this.host.memory()?.teammateLines(id, own ? undefined : cwd);
+    return this.store.instructionsFor(id, own, memory);
   }
 
   async create(cmd: SessionCreateCommand, teammateId: string): Promise<void> {
@@ -114,7 +138,8 @@ export class TeammateChats {
         this.failCreate(cmd.clientRef, 'That teammate no longer exists.');
         return;
       }
-      const existing = this.newestOwnChat(teammateId);
+      const conversation = this.conversation(teammateId);
+      const existing = conversation.at(-1);
       if (existing && continuesIn(teammate, existing)) {
         this.failCreate(cmd.clientRef, `${teammate.name} already has a conversation.`);
         return;
@@ -123,6 +148,7 @@ export class TeammateChats {
       await this.host.startChat({
         ...cmd,
         ...settings,
+        prompt: await this.handedOver(cmd.goal, conversation),
         teammate: { id: teammate.id, name: teammate.name, look: teammate.look, own: true },
       });
       if (!this.store.byId(teammateId)) await this.deleteOwnChats(teammateId);
@@ -181,11 +207,61 @@ export class TeammateChats {
     });
   }
 
-  private newestOwnChat(teammateId: string): SessionSummary | undefined {
+  /** Its chats with the user that still show, oldest first. */
+  private conversation(teammateId: string): SessionSummary[] {
     const visible = this.host
       .listChats()
       .filter((chat) => !isHidden(this.host.organization(chat.appSessionId)));
-    return ownChats(visible, teammateId).at(-1);
+    return ownChats(visible, teammateId);
+  }
+
+  /** The first message of a new chat with what was said in the ones above it, which its harness never saw. */
+  private async handedOver(goal: string, earlier: readonly SessionSummary[]) {
+    // A command would no longer run as one.
+    if (earlier.length === 0 || isSlashCommand(goal)) return undefined;
+    const pages = await Promise.all(
+      earlier.map(({ appSessionId }) =>
+        this.host
+          .transcriptPage(appSessionId, { limit: BRANCH_CONTEXT_EVENTS, fullText: true })
+          .then(
+            ({ events }) => events,
+            // One that cannot be read must not keep the teammate from going on.
+            () => [],
+          ),
+      ),
+    );
+    const said = pages.flat().filter(({ role, kind }) => role === 'primary' && kind === 'text');
+    return said.length > 0 ? formatBranchPrompt(goal, branchConversation(said)) : undefined;
+  }
+
+  private sendMemory(id: string, requestId?: string): void {
+    const entries = this.host.memory()?.teammateEntries(id) ?? [];
+    this.host.emit({
+      type: 'teammates.memory',
+      id,
+      lines: entries.map(({ id: lineId, text, scope, workspaceLabel }) => ({
+        id: lineId,
+        text,
+        ...(scope === 'workspace' && workspaceLabel ? { where: workspaceLabel } : {}),
+      })),
+      ...(requestId ? { requestId } : {}),
+    });
+  }
+
+  private editMemory(id: string, lineId: string, text: string | undefined): void {
+    const memory = this.host.memory();
+    if (!memory?.teammateEntries(id).some((entry) => entry.id === lineId))
+      throw new Error('It no longer remembers this.');
+    if (text === undefined) memory.delete(lineId);
+    else memory.update({ id: lineId, text });
+    const chat = this.conversation(id).at(-1);
+    if (chat) this.restartBeforeNextTurn(chat.appSessionId);
+  }
+
+  /** So its next turn is told what changed. */
+  private restartBeforeNextTurn(appSessionId: string): void {
+    const live = this.host.liveChat(appSessionId);
+    if (live) live.restartBeforeNextTurn = true;
   }
 
   private async deleteOwnChats(teammateId: string): Promise<void> {
@@ -225,10 +301,10 @@ export class TeammateChats {
             ...(teammate.own ? { title: name } : {}),
           });
 
-    const chat = this.newestOwnChat(id);
+    const chat = this.conversation(id).at(-1);
     if (!chat || !continuesIn(saved, chat)) return;
     const { appSessionId } = chat;
-    if (previous.instructions !== instructions) this.host.restartBeforeNextTurn(appSessionId);
+    if (previous.instructions !== instructions) this.restartBeforeNextTurn(appSessionId);
     if (previous.autonomy !== autonomy) await this.host.setAutonomy(appSessionId, autonomy);
     if (ai.use === 'picked' && !isDeepStrictEqual(previous.ai, ai))
       await this.host.updateModel(appSessionId, {

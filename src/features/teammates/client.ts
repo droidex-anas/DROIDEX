@@ -1,5 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import type { ServerEvent, SkillInfo, Teammate, TeammatesCommand } from '@droidex/protocol';
+import type {
+  ServerEvent,
+  SkillInfo,
+  Teammate,
+  TeammateMemoryLine,
+  TeammatesCommand,
+} from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { teammateTag } from '../../lib/appTools';
 import { bridge } from '../../lib/bridge';
@@ -14,6 +20,8 @@ interface TeammatesSnapshot {
   loaded: boolean;
   /** The last answer of each chat the sidecar told of, by appSessionId. */
   replies: Readonly<Partial<Record<string, string>>>;
+  /** What each teammate whose settings were opened remembers, by its id. */
+  memories: Readonly<Partial<Record<string, readonly TeammateMemoryLine[]>>>;
   /** What each teammate on Auto would run on, by its id. */
   choices: Readonly<Partial<Record<string, Choice>>>;
   /** The clientRef of the message that last opened each teammate's conversation, by teammate id. */
@@ -26,6 +34,7 @@ let snapshot: TeammatesSnapshot = {
   teammates: [],
   loaded: false,
   replies: {},
+  memories: {},
   choices: {},
   starts: {},
 };
@@ -77,12 +86,38 @@ export function saveTeammate(teammate: Teammate): Promise<void> {
   return change({ type: 'teammates.save', requestId: newClientRef(), teammate });
 }
 
-/** Saves a change made outside its settings, where a refusal has no form to show in. */
+/** Rewords a line a teammate remembers, or without a text removes it. */
+export function editMemory(id: string, lineId: string, text?: string): Promise<boolean> {
+  return orToast(
+    change({ type: 'teammates.editMemory', requestId: newClientRef(), id, lineId, text }),
+  );
+}
+
+/** What a teammate remembers, read again whenever memory changes. Undefined until it is known. */
+export function useMemory(id: string): readonly TeammateMemoryLine[] | undefined {
+  useEffect(() => {
+    const read = () => bridge.send({ type: 'teammates.readMemory', id });
+    read();
+    return bridge.subscribe((event) => {
+      if (event.type === 'library.changed') read();
+    });
+  }, [id]);
+  return useTeammates(({ memories }) => memories[id]);
+}
+
+/** Saves a change made outside its settings. */
 export async function changeTeammate(teammate: Teammate): Promise<void> {
+  await orToast(saveTeammate(teammate));
+}
+
+/** For a change with no form to show a refusal in. Says whether it was made. */
+async function orToast(work: Promise<void>): Promise<boolean> {
   try {
-    await saveTeammate(teammate);
+    await work;
+    return true;
   } catch (failure) {
     pushToast(failure instanceof Error ? failure.message : String(failure), 'error');
+    return false;
   }
 }
 
@@ -151,10 +186,11 @@ function handleEvent(event: ServerEvent): void {
   switch (event.type) {
     case 'teammates.items':
       publish({ teammates: event.teammates, loaded: true });
-      if (event.requestId) {
-        changes.get(event.requestId)?.resolve();
-        changes.delete(event.requestId);
-      }
+      settle(event.requestId);
+      return;
+    case 'teammates.memory':
+      publish({ memories: { ...snapshot.memories, [event.id]: event.lines } });
+      settle(event.requestId);
       return;
     case 'teammates.reply':
       // A read that found nothing can land after the answer that came meanwhile.
@@ -180,6 +216,12 @@ function handleEvent(event: ServerEvent): void {
     default:
       return;
   }
+}
+
+function settle(requestId: string | undefined): void {
+  if (!requestId) return;
+  changes.get(requestId)?.resolve();
+  changes.delete(requestId);
 }
 
 function failStart(clientRef: string, reason: string): void {

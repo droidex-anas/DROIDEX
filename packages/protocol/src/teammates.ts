@@ -16,11 +16,20 @@ export type TeammatesEvent =
   | { type: 'teammates.items'; teammates: Teammate[]; requestId?: string }
   /** The last answer in one of a teammate's chats. */
   | { type: 'teammates.reply'; appSessionId: string; text: string }
+  /** What a teammate alone remembers, oldest first. An edit is done once this carries its requestId. */
+  | { type: 'teammates.memory'; id: string; lines: TeammateMemoryLine[]; requestId?: string }
   /** What a teammate on Auto would run on now. */
   | ({ type: 'teammates.choice'; id: string } & Pick<
       SessionSummary,
       'provider' | 'droidProfile' | 'modelId' | 'reasoningEffort'
     >);
+
+export interface TeammateMemoryLine {
+  id: string;
+  text: string;
+  /** The repository it holds in, when not everywhere. */
+  where?: string;
+}
 
 /** What the user types after @, so it holds no spaces. */
 export const TEAMMATE_NAME = /^[\p{L}\p{N}_-]{1,40}$/u;

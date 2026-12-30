@@ -118,6 +118,7 @@ export class LibraryDatabase {
         replaces_id TEXT,
         retired_by TEXT,
         retired_reason TEXT,
+        teammate_id TEXT,
         read_count INTEGER NOT NULL DEFAULT 0,
         last_read_at INTEGER,
         created_at INTEGER NOT NULL,
@@ -180,7 +181,11 @@ export class LibraryDatabase {
       );
     `);
 
-    this.addMissingColumns('memories', ['retired_by TEXT', 'retired_reason TEXT']);
+    this.addMissingColumns('memories', [
+      'retired_by TEXT',
+      'retired_reason TEXT',
+      'teammate_id TEXT',
+    ]);
     this.addMissingColumns('artifact_versions', ['ext TEXT']);
     this.addMissingColumns('artifacts', [
       'is_upload INTEGER NOT NULL DEFAULT 0',

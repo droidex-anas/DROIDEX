@@ -83,7 +83,8 @@ test('two creates at once open one conversation', async (t) => {
         teammate: command.teammate,
       });
     },
-    restartBeforeNextTurn: () => {},
+    liveChat: () => undefined,
+    memory: () => undefined,
     setAutonomy: () => Promise.resolve(),
     updateModel: () => Promise.resolve(true),
     patchChat: () => {},

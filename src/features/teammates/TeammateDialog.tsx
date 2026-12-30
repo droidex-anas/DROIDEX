@@ -13,6 +13,7 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/us
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { AddSkill } from './AddSkill';
 import { removeTeammate, resetTeammate, saveTeammate } from './client';
+import { Remembers } from './Remembers';
 import { runsOn } from './TeammateModelChip';
 import { TeammateModelPicker, useRunsModel } from './TeammateModelPicker';
 
@@ -77,8 +78,14 @@ export function TeammateDialog({
     if (!saved) dispatch({ type: 'OPEN_TEAMMATES', teammateId: teammate.id });
   };
 
+  // What it remembers saves as you leave the line, which it cannot once it is gone with the dialog.
+  const close = () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    onClose();
+  };
+
   return (
-    <Dialog size="content" onClose={onClose} dismissible={!busy} aria-busy={busy}>
+    <Dialog size="content" onClose={close} dismissible={!busy} aria-busy={busy}>
       <DialogTitle className="sr-only">
         {saved ? `${saved.name}’s settings` : 'New teammate'}
       </DialogTitle>
@@ -180,6 +187,11 @@ export function TeammateDialog({
             />
           </Setting>
         </div>
+        {saved && (
+          <div className="-mx-3">
+            <Remembers teammate={saved} />
+          </div>
+        )}
         {error && (
           <p role="alert" className="text-body text-danger">
             {error}

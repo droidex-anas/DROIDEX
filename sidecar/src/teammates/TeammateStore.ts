@@ -39,11 +39,13 @@ export class TeammateStore {
    * One paragraph, because some harnesses are told only the paragraphs that
    * changed: an edit then sends all of it again, with its first sentence.
    */
-  instructionsFor(id: string, own?: boolean): string | undefined {
+  instructionsFor(id: string, own?: boolean, memory?: string): string | undefined {
     const teammate = this.byId(id);
     if (!teammate) return undefined;
     const common = own ? OWN_COMMON_INSTRUCTIONS : COMMON_INSTRUCTIONS;
-    return paragraphs([FIRST_LINE, teammate.instructions, common].join('\n')).join('\n');
+    return paragraphs([FIRST_LINE, teammate.instructions, memory ?? '', common].join('\n')).join(
+      '\n',
+    );
   }
 
   save(input: Teammate): Promise<Teammate> {

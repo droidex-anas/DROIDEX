@@ -56,6 +56,18 @@ export const teammatesCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('teammates.readReply'), appSessionId: z.string() }).strict(),
   /** Asks what a teammate on Auto would run on now, sent as `teammates.choice`. */
   z.object({ type: z.literal('teammates.choose'), id: z.string().min(1) }).strict(),
+  /** Asks what a teammate remembers, sent as `teammates.memory`. */
+  z.object({ type: z.literal('teammates.readMemory'), id: z.string().min(1) }).strict(),
+  /** Rewords one line of it, or without a text removes it. */
+  z
+    .object({
+      type: z.literal('teammates.editMemory'),
+      requestId,
+      id: z.string().min(1),
+      lineId: z.string().min(1),
+      text: z.string().min(1).max(300).optional(),
+    })
+    .strict(),
   z.object({ type: z.literal('teammates.save'), requestId, teammate: teammateSchema }).strict(),
   z.object({ type: z.literal('teammates.remove'), requestId, id: z.string().min(1) }).strict(),
   /** Makes a teammate the preset it came from again. */

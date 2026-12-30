@@ -98,6 +98,7 @@ import type {
   SteerOutcome,
 } from './providers/session.js';
 import { SessionCreateAdmission } from './SessionCreateAdmission.js';
+import type { TeammateChats } from './teammates/TeammateChats.js';
 
 const MAX_AUTOMATIC_SESSION_RUNTIMES = 20;
 const MAX_RECENT_STEER_OUTCOMES = 64;
@@ -111,6 +112,8 @@ export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.creat
   /** The Library files the first prompt carries, already resolved to exact versions. */
   attachments?: readonly TurnAttachment[];
   teammate?: SessionSummary['teammate'];
+  /** What the harness is told, when that is more than the goal the chat shows. */
+  prompt?: string;
 };
 
 export interface SessionBranch {
@@ -296,7 +299,7 @@ type LifecycleError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface SessionLifecycleDependencies {
   onUserPrompt?: (appSessionId: string) => void;
-  teammateInstructions?: (teammate: NonNullable<SessionSummary['teammate']>) => string | undefined;
+  teammateGuidance?: TeammateChats['guidance'];
   // Why a chat may take no new turn, such as a Project worker that has finished.
   refusedTurn?: (appSessionId: string) => string | undefined;
   onTurnEnded?: (
@@ -465,11 +468,10 @@ export class SessionLifecycle {
   ): Promise<StartedLocalMcpResources> {
     const mcpChange = mcpSwitches.changesTo(kind, cwd);
     const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
-    const withoutOff = await withoutSwitchedOff(mcp, kind, ref.purpose, cwd);
-    const editableGuidance = ref.teammate && this.dependencies.teammateInstructions?.(ref.teammate);
-    const guidance =
-      [withoutOff.guidance, editableGuidance].filter(Boolean).join('\n\n') || undefined;
-    const given = { ...withoutOff, guidance, editableGuidance, mcpChange };
+    const local = await withoutSwitchedOff(mcp, kind, ref.purpose, cwd);
+    const editableGuidance = this.dependencies.teammateGuidance?.(ref, cwd);
+    const guidance = [local.guidance, editableGuidance].filter(Boolean).join('\n\n') || undefined;
+    const given = { ...local, guidance, editableGuidance, mcpChange };
     const { withConnectors } = await import('./connectors/connectorGateway.js');
     return withConnectors(given, kind, ref, this.dependencies.interactionsFor);
   }
@@ -957,7 +959,7 @@ export class SessionLifecycle {
         ? sessionPrompt(branch.prompt)
         : {
             ...sessionPrompt(
-              command.goal,
+              command.prompt ?? command.goal,
               command.mentions,
               undefined,
               command.canvasContext,

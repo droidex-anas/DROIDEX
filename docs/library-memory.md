@@ -16,6 +16,8 @@ DROIDEX Library Memory is a single, local-first shared memory store used across 
    Personal memories (including all `profile` entries and anything toggled as `personal`) are excluded from the automatic session header and excluded from default agent searches. An agent can only read a personal memory by passing `personal: true` together with a non-empty `reason`, and every personal read is recorded in the user-visible **Personal log**.
 5. **Facts are not instructions:**
    Agents can record verified workspace or team facts via `memory_note` (backed by evidence), and those facts are explicitly framed as non-instructional observations that must be verified before relying on them.
+6. **A teammate's memory is its own:**
+   What a [teammate](session-tools.md#teammates) saves with `memory_remember` carries its `teammate_id` unless the user means it for every chat (`forAllChats`), it is personal, or it replaces a shared entry. No header, search, list, count or tidy-up of the shared memory includes it. The teammate is told all of it with its instructions, at most 4,000 characters, on every harness; a job is told only what holds in its repository. The user corrects or removes it under **Remembers** in the teammate's settings. `memory_note` always writes to the shared memory.
 
 ---
 
@@ -35,7 +37,7 @@ All Library data lives locally inside the DROIDEX profile directory (`<userDataD
 
 | Table | Purpose |
 | --- | --- |
-| `memories` | Canonical store for all memory entries (`scope`, `kind`, `text`, `when_condition`, `topics_json`, `personal`, `status`, `workspace_key`, `project_id`, provenance fields, `replaces_id`, `retired_by`, `retired_reason`, `read_count`, `last_read_at`, timestamps). |
+| `memories` | Canonical store for all memory entries (`scope`, `kind`, `text`, `when_condition`, `topics_json`, `personal`, `status`, `workspace_key`, `project_id`, provenance fields, `replaces_id`, `retired_by`, `retired_reason`, `teammate_id`, `read_count`, `last_read_at`, timestamps). |
 | `memories_fts` | FTS5 virtual table (`unicode61` tokenizer) indexing `text`, `when_condition`, `topics_text`, `workspace_label`, and `project_title` for sub-millisecond prefix search. |
 | `personal_access_log` | Append-only audit log of every agent read of a `personal = 1` memory (`memory_id`, `memory_text`, `app_session_id`, `session_title`, `provider`, `reason`, `accessed_at`). |
 | `user_profile` | Singleton row (`id = 1`) holding structured profile fields (`preferred_name`, `how_to_address`, `timezone`, `role_title`, `working_style`) and per-harness Library-only mode toggles (`library_only_harnesses_json`). |

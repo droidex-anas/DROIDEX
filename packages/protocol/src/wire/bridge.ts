@@ -851,6 +851,11 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     requestId: z.string().optional(),
   }),
   'teammates.reply': z.object({ appSessionId: z.string(), text: z.string() }),
+  'teammates.memory': z.object({
+    id: z.string(),
+    lines: z.array(z.object({ id: z.string(), text: z.string(), where: z.string().optional() })),
+    requestId: z.string().optional(),
+  }),
   'teammates.choice': z.object({
     id: z.string(),
     provider: providerKindSchema,

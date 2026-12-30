@@ -92,9 +92,11 @@ an edit reaches the chats it already has. Each teammate also has its own
 folderless conversation with the user (opened with `teammateId` on
 `session.create` with the first message), which `session_list` leaves out while
 `session_read` and friends still reach it by id; `session_list` marks a teammate's
-jobs with `teammate`. Editing a teammate updates its continuing conversation, and
-removing one closes and deletes its own conversations and the chats they started,
-while leaving its jobs alone. A fork of its chat is an ordinary chat.
+jobs with `teammate`. Editing a teammate or what it [remembers](library-memory.md)
+updates its continuing conversation. Moving it to another harness opens a new chat
+under the same conversation, whose first message carries what was said before.
+Removing one deletes what it remembers, its own conversations and the chats they
+started, while leaving its jobs alone. A fork of its chat is an ordinary chat.
 
 A teammate's answer waits while a chat it started is starting, working or about
 to report to it, so the chat that asked hears once, at the end. What such a chat

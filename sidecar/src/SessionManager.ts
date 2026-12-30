@@ -482,10 +482,8 @@ export class SessionManager {
     limits: () => this.harnessLimits,
     transcriptPage: (id, options) => this.timeline.page(id, options),
     startChat: (command) => this.startChat(command),
-    restartBeforeNextTurn: (id) => {
-      const live = this.registry.getLive(id);
-      if (live) live.restartBeforeNextTurn = true;
-    },
+    liveChat: (id) => this.registry.getLive(id),
+    memory: () => this.library?.memory,
     setAutonomy: async (id, autonomy) => {
       if (this.registry.getLive(id)) await this.setAutonomy(id, autonomy);
       else await this.registry.updateStoredSummary(id, { autonomy });
@@ -1216,7 +1214,7 @@ export class SessionManager {
     this.lifecycle = new SessionLifecycle({
       whenSessionHistoryReady: whenBootReconciled,
       onUserPrompt: userPrompted,
-      teammateInstructions: (teammate) => this.teammates.instructionsFor(teammate.id, teammate.own),
+      teammateGuidance: (chat, cwd) => this.teammateChats.guidance(chat, cwd),
       refusedTurn: (requestedAppSessionId) => {
         const summary = this.registry.resolveSummary(requestedAppSessionId);
         return summary?.projectTools
@@ -1515,6 +1513,7 @@ export class SessionManager {
       computerUse: this.computerUse.tool,
       simulatorFor: (id) => this.simulator.toolsFor(id),
       library: this.library,
+      teammates: this.teammates,
       projectTools: this.projectTools,
       prWatch: this.prWatch,
       secretTools: this.secretTools,
@@ -2167,6 +2166,8 @@ export class SessionManager {
       'teammates.list': teammate,
       'teammates.readReply': teammate,
       'teammates.choose': teammate,
+      'teammates.readMemory': teammate,
+      'teammates.editMemory': teammate,
       'teammates.save': teammate,
       'teammates.remove': teammate,
       'teammates.reset': teammate,

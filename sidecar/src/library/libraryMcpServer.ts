@@ -18,6 +18,8 @@ interface LibrarySessionContextLookup {
   projectTitle?: string;
   /** Finds the memories of every workspace and Project. */
   everywhere?: boolean;
+  /** The teammate the chat is of. */
+  teammate?: { id: string; removed: boolean };
 }
 
 function agentLabel(sessionTitle: string | undefined): string {
@@ -86,6 +88,12 @@ const memoryRememberShape = {
     .describe('Optional condition describing when this rule applies.'),
   topics: z.array(z.string()).max(6).optional(),
   personal: z.boolean().optional(),
+  forAllChats: z
+    .boolean()
+    .optional()
+    .describe(
+      "In a teammate's chat, what you save is that teammate's alone, unless it is personal or replaces a shared memory. True only when the user says every chat should know it.",
+    ),
   quote: z
     .string()
     .min(3)
@@ -179,7 +187,20 @@ export function createLibraryMcpServer(
       projectTitle: info?.projectTitle,
       workspaceKey,
       everywhere: info?.everywhere,
+      teammate: info?.teammate,
     };
+  };
+  /** Whose a new memory is: the calling teammate's, unless it is about the user or for all, or replaces a shared one. */
+  const ownerOf = (
+    args: z.infer<typeof memoryRememberSchema>,
+    teammate: LibrarySessionContextLookup['teammate'],
+  ) => {
+    if (!teammate || args.forAllChats || args.personal || args.scope === 'profile')
+      return undefined;
+    if (args.replaces) return library.memory.find(args.replaces)?.teammateId;
+    if (teammate.removed)
+      throw new Error('This teammate was removed, so it remembers nothing new.');
+    return teammate.id;
   };
 
   const artifactSaveTool = {
@@ -391,11 +412,13 @@ export function createLibraryMcpServer(
             sourceSessionId: info.appSessionId,
             sourceQuote: args.quote,
             replacesId: args.replaces,
+            teammateId: ownerOf(args, info.teammate),
           });
           return Promise.resolve(
             jsonReply({
               saved: true,
               id: entry.id,
+              ...(entry.teammateId ? { knownTo: 'this teammate only' } : {}),
               duplicate,
               replaced: replaced
                 ? replaced.personal
