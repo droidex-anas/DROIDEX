@@ -404,6 +404,34 @@ function createSteerSession(t: TestContext, name: string): ClaudeSession {
   return session;
 }
 
+test('the chat is told of a file that could not be sent, with a prompt or into a running turn', async (t) => {
+  const missing = join(tmpdir(), 'droidex gone', 'deleted.png');
+  const nextStatus = async (turn: AsyncGenerator<NormalizedEvent>) => {
+    for (;;) {
+      const next = await turn.next();
+      if (next.done) return '';
+      if (next.value.transcript?.kind === 'status') return next.value.transcript.text ?? '';
+    }
+  };
+
+  const directory = mkdtempSync(join(tmpdir(), 'claude-missing-file-'));
+  const executable = join(directory, 'fake-cli.mjs');
+  writeFileSync(executable, fakeCli);
+  chmodSync(executable, 0o755);
+  const prompted = claudeSession({ executable, cwd: directory });
+  t.after(async () => {
+    await prompted.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  assert.match(await nextStatus(prompted.stream(`Look\n\n@${missing}`)), /"deleted\.png"/);
+
+  const running = createSteerSession(t, 'missing-file');
+  const turn = running.stream('first');
+  await turn.next();
+  void running.steer(`Look\n\n@${missing}`, undefined, randomUUID());
+  assert.match(await nextStatus(turn), /"deleted\.png"/);
+});
+
 test('Claude forwards a delegated reply and result before deciding a typed prompt', async (t) => {
   const session = createSteerSession(t, 'delegated');
   const events: string[] = [];

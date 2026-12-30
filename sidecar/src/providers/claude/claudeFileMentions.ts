@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, isAbsolute, resolve } from 'node:path';
 import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages/messages.js';
 
 import { imageExtension } from '../../imageSignature.js';
@@ -15,13 +15,17 @@ import {
 const MENTION_LINE = /^@.+$/gm;
 const QUOTED_MENTION_LINE = /^@(?:"[^"\n]+"|\S+)(?: @(?:"[^"\n]+"|\S+))*$/gm;
 
-/** A prompt as Claude Code is sent it, with every file it lists in reach of the model. */
+/**
+ * A prompt as Claude Code is sent it, with every file it lists in reach of the
+ * model, and a notice for the chat about each one that is not.
+ */
 export function claudeUserContent(
   prompt: string,
   cwd: string,
   attachments?: readonly TurnAttachment[],
 ): ReturnType<typeof buildClaudeUserMessageContent> {
   const images: ImageBlockParam[] = [];
+  const unsent: string[] = [];
   const text = prompt.replace(MENTION_LINE, (line) =>
     line
       .split(/ (?=@)/)
@@ -31,15 +35,28 @@ export function claudeUserContent(
         const hasSpace = /\s/.test(path);
         // Quotes cannot hold a quote, and "#" starts a line number even in them.
         const isUnwritable = path.includes('#') || (hasSpace && path.includes('"'));
-        if (!(hasSpace || isUnwritable) || !existsSync(file)) return mention;
-        if (!isUnwritable) return `@"${path}"`;
-        // The model still gets a picture itself, and reads any other file by its path.
-        images.push(...imageBlock(file));
+        if (!isReadable(file)) {
+          if (existsSync(file) || namesMissingFile(path, cwd))
+            unsent.push(
+              `Could not read "${basename(path)}", so it was not sent. Check that the file still exists and can be opened, then attach it again.`,
+            );
+          return mention;
+        }
+        if (!isUnwritable) return hasSpace ? `@"${path}"` : mention;
+        // The model still gets a picture itself.
+        const image = imageBlock(file);
+        if (image.length === 0)
+          unsent.push(
+            `Only the path of "${basename(path)}" was sent, because Claude Code cannot open a path with # or a quote mark in it. Rename the file or its folder, then attach it again.`,
+          );
+        images.push(...image);
         return mention;
       })
       .join(' '),
   );
-  const { content, notices } = buildClaudeUserMessageContent(text, attachments);
+  const built = buildClaudeUserMessageContent(text, attachments);
+  const { content } = built;
+  const notices = [...unsent, ...built.notices];
   if (images.length === 0) return { content, notices };
   const blocks = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;
   return { content: [...blocks, ...images], notices };
@@ -48,6 +65,24 @@ export function claudeUserContent(
 /** Inverse of the quoting: a prompt Claude Code saved, as the composer wrote it. */
 export function unquoteFileMentions(prompt: string): string {
   return prompt.replace(QUOTED_MENTION_LINE, (line) => line.replace(/@"([^"]+)"/g, '@$1'));
+}
+
+function isReadable(file: string): boolean {
+  try {
+    accessSync(file, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// A line may also open with a person, a package, an import or a line range of a
+// file ("@/src/a.ts#L10"). A path that went missing starts in a folder that exists.
+function namesMissingFile(path: string, cwd: string): boolean {
+  const folder = /^[\\/]?[^\\/]+[\\/]/.exec(path)?.[0];
+  if (!folder || !existsSync(resolve(cwd, folder))) return false;
+  if (!isAbsolute(path)) return /\.\w+$/.test(path);
+  return !path.includes('#') || !existsSync(path.split('#', 1)[0] ?? '');
 }
 
 function imageBlock(path: string): ImageBlockParam[] {
@@ -65,7 +100,7 @@ function imageBlock(path: string): ImageBlockParam[] {
       },
     ];
   } catch {
-    // A folder, or a file that cannot be read: the prompt still names its path.
+    // A folder, or a file that went away since it was checked.
     return [];
   }
 }

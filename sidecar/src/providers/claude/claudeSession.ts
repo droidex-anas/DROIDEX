@@ -455,6 +455,7 @@ export class ClaudeSession implements ProviderSession {
     attachments?: readonly TurnAttachment[],
   ): Promise<SteerOutcome> {
     if (!this.steerable || this.isClosed || isSlashCommand(text)) return Promise.resolve(false);
+    const { content, notices } = claudeUserContent(text, this.input.cwd, attachments);
     const delivery = new Promise<SteerOutcome>((resolve) => {
       this.steerDeliveries.set(uuid, { resolve });
     });
@@ -463,12 +464,11 @@ export class ClaudeSession implements ProviderSession {
       uuid: uuid as SDKUserMessage['uuid'],
       session_id: this.providerSessionId,
       parent_tool_use_id: null,
-      message: {
-        role: 'user',
-        content: claudeUserContent(text, this.input.cwd, attachments).content,
-      },
+      message: { role: 'user', content },
       priority: 'next',
     });
+    if (notices.length > 0)
+      this.turnQueue?.push({ events: notices.map((notice) => this.mapper.statusEvent(notice)) });
     return delivery;
   }
 
