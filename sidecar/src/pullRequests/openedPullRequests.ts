@@ -1,9 +1,14 @@
 import { githubPrUrl, type TranscriptEvent } from '@droidex/protocol';
 
 const OPENS_PR = /\bgh\s+pr\s+create\b/;
+/** The rest of a command line, with a quoted text such as a title taken as a whole. */
+const REST = String.raw`(?:\\\n|"[^"]*"|'[^']*'|[^"'\n])*\s`;
 /** Opens one here, and does not only name the command, as a search for these words does. */
-const RUNS_CREATE =
-  /(?:^|[;&|(\n])\s*(?:rtk\s+)?gh\s+pr\s+create\b(?!.*\s(?:-h|--help|--dry-run|-w|--web|-R|--repo)\b)(?:.*\s(?:-H|--head)[\s=]["']?([^\s"']+))?/;
+const RUNS_CREATE = new RegExp(
+  String.raw`(?:^|[;&|(\n])\s*(?:rtk\s+)?gh\s+pr\s+create\b` +
+    String.raw`(?!${REST}(?:-h|--help|--dry-run|-w|--web|-R|--repo)\b)` +
+    String.raw`(?:${REST}(?:-H|--head)[\s=]["']?([^\s"']+))?`,
+);
 /** All Devin says of a command that worked. */
 const NO_OUTPUT = 'Exited with code 0';
 const LINK = /https:\/\/github\.com\/\S+\/pull\/\d+/;
