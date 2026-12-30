@@ -25,8 +25,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     instructions: 'BASE_NATIVE_GUIDANCE_MARKER',
     mcp_servers: { 'droidex-chats': { url: 'http://127.0.0.1:1/sessions' }, mine: { command: 'x' } },
   } };
+  if (message.method === 'model/list') result = { data: [{
+    id: 'default-model', displayName: 'Default', isDefault: true, supportedReasoningEfforts: [],
+  }], nextCursor: null };
   if (message.method === 'thread/start' || message.method === 'thread/resume')
-    result = { thread: { id: 'thread-one' }, model: 'test-model' };
+    result = { thread: { id: 'thread-one' }, model: message.params.model };
   if (message.method === 'skills/list') result = { data: [] };
   if (message.method === 'plugin/installed') result = { marketplaces: [] };
   if (message.method === 'app/list') result = { data: [], nextCursor: null };
@@ -49,7 +52,6 @@ test('Codex preserves configured instructions beside Design or worker guidance, 
       autonomy: 'low' as const,
       interactionMode: 'auto' as const,
       sessionPurpose: 'design' as const,
-      modelId: 'test-model',
       mcpServers: [],
       interactions: {
         requestApproval: () => Promise.reject(new Error('unused')),
@@ -70,6 +72,7 @@ test('Codex preserves configured instructions beside Design or worker guidance, 
     await resumed.close();
     const worker = await provider.create({
       ...input,
+      modelId: 'test-model',
       sessionPurpose: 'chat',
       projectRole: 'worker',
       extraEnv: { DROIDEX_PORT_RANGE: '4100-4109' },
@@ -80,6 +83,7 @@ test('Codex preserves configured instructions beside Design or worker guidance, 
     const rescue = await provider.create({
       ...input,
       autonomy: 'high',
+      modelId: 'test-model',
       sessionPurpose: 'chat',
       projectRole: 'rescue',
     });
@@ -94,6 +98,10 @@ test('Codex preserves configured instructions beside Design or worker guidance, 
       (request) => request.method === 'thread/start' || request.method === 'thread/resume',
     );
     assert.equal(opened.length, 4);
+    assert.deepEqual(
+      opened.map((request) => request.params.model),
+      ['default-model', 'default-model', 'test-model', 'test-model'],
+    );
     for (const request of opened.slice(0, 2)) {
       assert.equal(
         request.params.developerInstructions,
@@ -119,7 +127,7 @@ test('Codex preserves configured instructions beside Design or worker guidance, 
       requests
         .filter((request) => request.method === 'config/read')
         .map((request) => request.params),
-      [{ cwd: directory }, { cwd: directory }, { cwd: directory }, { cwd: directory }],
+      [{}, { cwd: directory }, {}, { cwd: directory }, { cwd: directory }, { cwd: directory }],
     );
     assert.equal(opened[1].params.threadId, created.resumeId);
   } finally {
