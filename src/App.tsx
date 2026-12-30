@@ -66,6 +66,7 @@ import { activeGrid, activeProduct, mainRowLeadPx, showsTabStrip } from './featu
 import RuntimeStatusBanner from './components/RuntimeStatusBanner';
 import { startAutomaticAppUpdates } from './lib/appUpdate';
 import { toast } from './lib/toast';
+import { ReleaseNotesHost } from './features/release-notes/ReleaseNotesHost';
 import type { WorkspaceScope } from './lib/workspaces';
 import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
 import { ResizableSidebar } from './components/ResizableSidebar';
@@ -1450,6 +1451,7 @@ function AppShell() {
           ))}
         {!embedded && <OutsideSecrets />}
         <ArtifactViewer />
+        {!embedded && <ReleaseNotesHost />}
         <OpenedFilesHost />
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
