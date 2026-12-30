@@ -146,12 +146,13 @@ function createNativeBrowserManager(options) {
   function releaseNativeBrowser(browserSessionId) {
     const entry = nativeBrowsers.get(urls.normalizeNativeBrowserSessionId(browserSessionId));
     if (!entry) return;
-    guests.release(entry.browserSessionId);
+    const released = guests.release(entry.browserSessionId);
     entry.contents = null;
     preview.sync(entry.browserSessionId);
     entry.shown = false;
     forgetLoad(entry);
     forgetLoadWaiters(entry);
+    return released;
   }
 
   function bindNativeBrowserGuest(browserSessionId, contents) {
@@ -265,45 +266,49 @@ function createNativeBrowserManager(options) {
     if (entry.state.designMode) void page.applyDesignState(entry);
   }
 
-  function closeNativeBrowser(browserSessionId) {
+  async function closeNativeBrowser(browserSessionId) {
     const entry = nativeBrowsers.get(urls.normalizeNativeBrowserSessionId(browserSessionId));
-    if (!entry) return;
+    if (!entry) return true;
     // A restore still waiting on the guest's setup never runs, and an action
     // still waiting on the page never reaches it.
     forgetLoad(entry);
     preview.watch(entry.browserSessionId, false);
-    guests.release(entry.browserSessionId);
+    const released = guests.release(entry.browserSessionId);
     entry.contents = null;
     credentials.forgetBrowser(entry.browserSessionId);
     nativeBrowsers.delete(entry.browserSessionId);
+    await released;
+    return !nativeBrowsers.has(entry.browserSessionId);
   }
 
   // Its page starts over on the profile: a guest cannot change the one it has.
   // The renderer mounts the next guest, which loads the same address.
-  function putOnProfile(browserSessionId, id) {
+  async function putOnProfile(browserSessionId, id) {
     const entry = nativeBrowsers.get(browserSessionId);
     if (!entry) return;
     const contents = liveContents(entry);
     // The pane goes on showing it, so nothing else would say so again.
     const { shown } = entry;
-    releaseNativeBrowser(browserSessionId);
+    const released = releaseNativeBrowser(browserSessionId);
     entry.shown = shown;
-    contents?.close();
     entry.notes.push(
       `The user switched the browser to its “${profiles.nameOf(id)}” profile, which has other sign-ins.`,
     );
+    await released;
+    if (contents && !contents.isDestroyed()) contents.close();
   }
 
   function useProfile({ browserSessionId, id }) {
     profiles.use({ browserSessionId, id });
-    if (browserSessionId) putOnProfile(browserSessionId, id);
+    if (browserSessionId) return putOnProfile(browserSessionId, id);
   }
 
   /** Returns the pages that have to be mounted again. */
   async function removeProfile({ id }) {
     const ses = options.session.fromPartition(profiles.partitionOf(id));
     const moved = profiles.remove({ id });
-    for (const browserSessionId of moved) putOnProfile(browserSessionId, profiles.list().firstId);
+    const first = profiles.list().firstId;
+    await Promise.all(moved.map((sessionId) => putOnProfile(sessionId, first)));
     await Promise.all([ses.clearStorageData(), ses.clearCache()]);
     return moved;
   }

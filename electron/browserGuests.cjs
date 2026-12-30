@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const { releaseBrowserFocus } = require('./nativeBrowserEmulation.cjs');
 
 // Pages live in <webview> guests that the app renderer mounts, but main
 // decides everything about them. The renderer may only mount a guest with a
@@ -85,6 +86,7 @@ function createBrowserGuests({ partitionOf, preloadPath, onBound }) {
     claimed.delete(contents);
     if (!reservation || contents.isDestroyed()) return;
     const { browserSessionId, generation } = reservation;
+    void releaseBrowserFocus(guestFor(browserSessionId));
     guests.set(browserSessionId, { contents, generation });
     contents.once('destroyed', () => {
       if (guests.get(browserSessionId)?.contents === contents) guests.delete(browserSessionId);
@@ -137,10 +139,12 @@ function createBrowserGuests({ partitionOf, preloadPath, onBound }) {
     for (const [contents, reservation] of claimed) {
       if (reservation.browserSessionId === browserSessionId) claimed.delete(contents);
     }
+    const released = releaseBrowserFocus(guestFor(browserSessionId));
     guests.delete(browserSessionId);
     settleWaiters(browserSessionId, (waiter) =>
       waiter.reject(new Error('The browser page was closed.')),
     );
+    return released;
   }
 
   function sessionIdFor(contents) {
