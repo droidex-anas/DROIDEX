@@ -157,7 +157,7 @@ function verifySparkleAppcast(architecture) {
   const archivePath = join(releaseDirectory, archiveName);
   assert(
     url ===
-      `https://github.com/droidex-anas/droidex-releases/releases/download/v${packageJson.version}/${archiveName}`,
+      `https://github.com/droidex-anas/DROIDEX/releases/download/v${packageJson.version}/${archiveName}`,
     `${appcastName} URL is stale`,
   );
   assert(Number(declaredLength) === statSync(archivePath).size, `${appcastName} size is stale`);
@@ -193,7 +193,7 @@ function verifySparkleAppcast(architecture) {
     `${appcastName} has an invalid signed-feed signature`,
   );
 
-  const deltaPrefix = `https://github.com/droidex-anas/droidex-releases/releases/download/v${packageJson.version}/`;
+  const deltaPrefix = `https://github.com/droidex-anas/DROIDEX/releases/download/v${packageJson.version}/`;
   const deltas = enclosures.filter(
     (tag) => enclosureAttribute(tag, 'sparkle:deltaFrom') !== undefined,
   );
@@ -609,7 +609,7 @@ for (const architecture of architectures) {
   );
   const updateConfiguration = readFileSync(join(resourcesPath, 'app-update.yml'), 'utf8');
   assert(updateConfiguration.includes('owner: droidex-anas'), `${name} updater owner is wrong`);
-  assert(updateConfiguration.includes('repo: droidex-releases'), `${name} updater repo is wrong`);
+  assert(updateConfiguration.includes('repo: DROIDEX'), `${name} updater repo is wrong`);
   assert(
     updateConfiguration.includes('updaterCacheDirName: droidex-updater'),
     `${name} updater cache identity is stale`,
@@ -682,7 +682,7 @@ for (const architecture of architectures) {
   if (!requireSignedArtifacts) {
     assert(
       run('/usr/libexec/PlistBuddy', ['-c', 'Print :SUFeedURL', infoPlist]).trim().endsWith(
-        `/droidex-releases/releases/latest/download/appcast-${name}.xml`,
+        `/DROIDEX/releases/latest/download/appcast-${name}.xml`,
       ),
       `${name} has the wrong Sparkle feed URL`,
     );

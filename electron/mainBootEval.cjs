@@ -114,7 +114,8 @@ function createElectronStub(options) {
     // electron-updater's MacUpdater registers native autoUpdater listeners
     // while `require('electron-updater')` evaluates on darwin.
     autoUpdater: new EventEmitter(),
-    screen: unused('screen'),
+    screen: new EventEmitter(),
+    Tray: unused('Tray'),
   };
 }
 

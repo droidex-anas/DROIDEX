@@ -19,7 +19,7 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { catalogModel, isRecord } from '@droidex/protocol';
+import { catalogModel, chatStarter, isRecord } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   BotCommand,
@@ -706,13 +706,16 @@ export class SessionManager {
   constructor(publish: Emit, options: SessionManagerOptions = {}) {
     this.loadProjects = options.loadProjects;
     this.windowOpen = options.windowOpen;
-    this.chatOrganization = new ChatOrganizationStore((event) => {
-      this.emitStored(() => event);
-      this.sidebarSessions.needsYou.organizationChanged();
-      // A hidden chat stops following its PRs, with or without a window.
-      for (const [appSessionId, chat] of Object.entries(event.chats))
-        if (isHidden(chat)) this.prWatch?.remove(appSessionId);
-    });
+    this.chatOrganization = new ChatOrganizationStore(
+      (event) => {
+        this.emitStored(() => event);
+        this.sidebarSessions.needsYou.organizationChanged();
+        // A hidden chat stops following its PRs, with or without a window.
+        for (const [appSessionId, chat] of Object.entries(event.chats))
+          if (isHidden(chat)) this.prWatch?.remove(appSessionId);
+      },
+      (appSessionId) => chatStarter(this.sessionSummary(appSessionId)),
+    );
     this.emit = (event) => {
       publish(event);
       this.suggestions.observe(event);

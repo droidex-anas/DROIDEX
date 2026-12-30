@@ -268,23 +268,6 @@ test('a guess may be about work that ended before the words it is made from', ()
       child: { ...child, commitmentId, workspaceGrant },
     });
   }
-  const { brief, doneWhen, kind, depth, route } = child;
-  for (const [commitmentId, workspace] of [
-    ['c_shop', '/docs'],
-    ['c_blog', '/news'],
-  ]) {
-    const input = {
-      commitmentId,
-      title: 'Next',
-      brief,
-      doneWhen,
-      kind,
-      depth,
-      route,
-      workspace,
-    };
-    bot.lineup.push({ chat: workspace, input, after: ['shop'] });
-  }
   const { work, folders } = homeReply(bot)?.read() ?? {};
-  assert.deepEqual([work, folders], [[], new Set(['/shop', '/docs'])]);
+  assert.deepEqual([work, folders], [[], new Set(['/shop'])]);
 });

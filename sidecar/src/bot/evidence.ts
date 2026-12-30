@@ -5,6 +5,7 @@ import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import { isMergeable } from '../pullRequests/prSnapshot.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  hasWorked,
   isActiveChildIntent,
   type BotChildLaunch,
   type BotCommitment,
@@ -104,7 +105,11 @@ export async function captureArtifactOrigin(
   if (!worktree) throw new Error('Could not bind the Library output to the child worktree.');
   if (pr && pr.snapshot.headRefOid !== worktree.head)
     throw new Error(
-      `You read ${worktree.head}, and the pull request is at ${pr.snapshot.headRefOid} now. Save your findings without reviewOf and report that. Bot can start a review of the new head.`,
+      `You read ${worktree.head}, and the pull request is at ${pr.snapshot.headRefOid} now. ${
+        child.owner
+          ? 'Once your agent has pushed all it committed, read the rest with changes_read and since, and save your review of that.'
+          : 'Save your findings without reviewOf and report that. Bot can start a review of the new head.'
+      }`,
     );
   return {
     chat: child.appSessionId,
@@ -143,7 +148,10 @@ interface Candidates {
 /** The pull requests of a commitment's writers, which its criteria are about unless they name another. */
 function watchedPrs(bot: BotRecord, item: BotCommitment): string[] {
   const writers = bot.intents.flatMap((intent) =>
-    intent.child?.commitmentId === item.commitmentId && intent.child.kind === 'implement'
+    intent.child?.commitmentId === item.commitmentId &&
+    intent.child.kind === 'implement' &&
+    // A helper's goes into the branch of the agent it helps.
+    intent.child.owner === undefined
       ? [
           {
             child: intent.child,
@@ -348,6 +356,7 @@ function collector(
 
   async function artifact(criterion: Criterion): Promise<Candidates> {
     const library = sources.library;
+    const hadAgent = hadAgentOn(bot, item.commitmentId);
     if (!library) return { facts: [], reason: 'Library is unavailable.' };
     const facts: Fact[] = [];
     let stale = false;
@@ -367,6 +376,8 @@ function collector(
       if (!ref) continue;
       const child = bot.intents.find((intent) => intent.child?.appSessionId === origin.chat)?.child;
       if (child?.commitmentId !== item.commitmentId) continue;
+      // A helper is not at the job's last commit. What it finds in a review still counts.
+      if (!isReview && child.owner !== undefined) continue;
       if (
         isReview &&
         (child.kind !== 'review' ||
@@ -415,7 +426,7 @@ function collector(
     return {
       facts,
       ...(stale && { isStale: true }),
-      reason: facts.length > 0 ? SELECT_OUTPUT : artifactReason(isReview, stale, unread),
+      reason: facts.length > 0 ? SELECT_OUTPUT : artifactReason(isReview, stale, unread, hadAgent),
     };
   }
 
@@ -467,24 +478,34 @@ const STILL_AT_WORK =
   'It has not reported on what you last gave it. Wait for its report, or stop it with chat_stop.';
 const WAITS =
   'It waits for an answer before it goes on. See to that with chat_read, or stop it with chat_stop.';
-const LINED_UP =
-  'It is lined up to start after another. Wait for it, or take it out with chat_stop.';
 const SELECT_OUTPUT = 'Give the evidenceId of the saved output that proves this.';
-const CHECK_YOURSELF = 'or check the result yourself and say in seen what you saw.';
+const CHECK_YOURSELF = 'Check the result yourself and say in seen what you saw.';
+const AGENT_PROVES =
+  'An agent did this work, so what proves it is an output it saved. Have it save one with artifact_save at its last commit, then give its evidenceId.';
 const UNREAD_PR = 'The current pull request could not be verified.';
 
-function artifactReason(isReview: boolean, isStale: boolean, isUnread: boolean): string {
+function artifactReason(
+  isReview: boolean,
+  isStale: boolean,
+  isUnread: boolean,
+  hadAgent: boolean,
+): string {
   if (isUnread) return UNREAD_PR;
   if (isReview)
     return isStale
       ? 'The pull request, the review or its worktree changed since the review was saved. Have the pull request reviewed again as it is now.'
       : 'No review of this pull request is saved. Have a review child read it and save its findings with artifact_save, naming the pull request in reviewOf.';
-  return isStale
-    ? `The saved output or the worktree it came from changed. Have the child save it again, ${CHECK_YOURSELF}`
-    : `No output is saved for this commitment. Have a child save one with artifact_save, ${CHECK_YOURSELF}`;
+  if (isStale)
+    return 'The saved output or the worktree it came from changed. Have the child save it again at its last commit.';
+  return hadAgent ? AGENT_PROVES : CHECK_YOURSELF;
 }
 
-function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim): void {
+/** Whether any agent ever worked on this commitment, stopped ones included. */
+function hadAgentOn({ intents }: Readonly<BotRecord>, commitmentId: string): boolean {
+  return intents.some((intent) => intent.child?.commitmentId === commitmentId && hasWorked(intent));
+}
+
+function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim, hadAgent: boolean): void {
   if ((evidenceId === undefined) === (seen === undefined))
     throw new BotMutationError('invalid', 'Give each claim either an evidenceId or seen.');
   if (seen !== undefined && evidence !== 'artifact')
@@ -492,6 +513,7 @@ function checkClaim({ evidence }: Criterion, { evidenceId, seen }: Claim): void 
       'invalid',
       `What you saw yourself proves an artifact criterion. One of ${evidence} needs an evidenceId.`,
     );
+  if (seen !== undefined && hadAgent) throw new BotMutationError('invalid', AGENT_PROVES);
 }
 
 function readLibraryVersion(
@@ -533,9 +555,6 @@ function blockersOf(bot: BotRecord, { commitmentId, status, criteria }: BotCommi
     if (isWaiting(bot, chat)) blockers.push({ kind: 'agent', chat, reason: WAITS });
     else if (owesReport(bot, child)) blockers.push({ kind: 'agent', chat, reason: STILL_AT_WORK });
   }
-  for (const { chat, input } of bot.lineup)
-    if (input.commitmentId === commitmentId)
-      blockers.push({ kind: 'agent', chat, reason: LINED_UP });
   if (status === 'paused' || status === 'failed' || status === 'cancelled' || status === 'waiting')
     blockers.push({ kind: 'commitment', state: status });
   if (!criteria.length) blockers.push({ kind: 'commitment', state: 'empty' });
@@ -561,9 +580,10 @@ export async function finishItem(
       'invalid',
       'Submit at most one claim per criterion on this commitment.',
     );
+  const hadAgent = hadAgentOn(bot, item.commitmentId);
   for (const criterion of item.criteria) {
     const claim = claims.get(criterion.id);
-    if (claim) checkClaim(criterion, claim);
+    if (claim) checkClaim(criterion, claim, hadAgent);
   }
   const discovery = !claims.size;
   const request = hash(
@@ -693,7 +713,7 @@ export async function finishItem(
       stale: diagnostics.filter(({ state }) => state === 'stale'),
       evidence,
       ...(!blockers.length && {
-        next: 'Call it again with one claim for each criterion: the evidenceId that proves it or, for an artifact criterion, seen with what you checked yourself.',
+        next: `Call it again with one claim for each criterion: the evidenceId that proves it${hadAgent ? '' : ' or, for an artifact criterion, seen with what you checked yourself'}.`,
       }),
     };
   });

@@ -102,9 +102,8 @@ On mount: `open()`, then `readHome()`.
 |---|---|
 | One row per commitment, newest change first | `snapshot.activity[]`, already sorted |
 | Row | `title`, `status`, `preview`, `blocker { text, decisionId, chat? }`, `changedAt`, `working?`, `criteria`, `outputs[]` (file refs: call `listFiles()` and match `ref` in `files` for the title, type and availability), `actions`, `revision`, `sourceMessageId` |
-| Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `planned[]?`, `pullRequests[]`, `decisions[]` |
+| Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `pullRequests[]`, `decisions[]` |
 | Timeline event | `at`, `kind`, `text`, `chat?`, `command?` (what a `decision` would run, in full, which can be a whole script) |
-| Agent lined up | `planned[]`: `chat`, `title`, `kind`, `after[]` (the chats it still waits for). It starts by itself, and is in `children` from then on |
 | Child | `title`, `state`, `done?` (it handed in its work: an `idle` child without it still has some), `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
 | Pull request | `url`, `head`, `state` (`open`, `merged`, `closed`, `unknown`), `ci` (`passed`, `failed`, `pending`, `unknown`), `owner?` |
 | Criterion | `text`, `evidence` (`ci`, `pr`, `review`, `artifact`, `answer`), `state` (`missing` until Bot proves it, `verified`, `stale`), `fact? { summary, boundTo, readAt }`, `addedAfterDispatch?`. With `boundTo: 'own-check'`, `summary` is what Bot saw when it checked the result itself |
@@ -244,12 +243,12 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 | `subject.kind` | Show | Choices |
 |---|---|---|
 | `native-permission` | `target`, `reason?`, `gate?`, who asks (the child from `chat`, or Bot itself) | `approve`, `deny`, `later` |
-| `gate-request` | `action`, `command?`, `reason`, the child | `approve`, `deny`, `later` |
+| `gate-request` | `action`, `command?`, `reason`, the child. Only saved by an older version, no new one opens | `approve`, `deny`, `later` |
 | `merge` | `title`, `#number`, `base`, `head` (short), a link to `pr` | `approve`, `deny`, `later` |
 | `user-choice` | `question`, `options[]`, `recommendation?` | `{ kind: 'option', option }`, `{ kind: 'answer', text }`, `later` |
 | `app-use` | `app.name`, `does`, `access.reason`, who asks (the child from `chat`, or Bot itself) | `approve`, `always`, `deny`, `later` |
 
-`gate` is `merge-to-main`, `deploy`, `delete`, `spend`, `send-outside` or `change-goal`. A `native-permission` without a gate is a command DROIDEX could not sort, so show it in full.
+`gate` is `merge-to-main`, `deploy`, `delete`, `spend`, `send-outside` or `change-goal`. A new one is `merge-to-main`, or `delete` from an agent the user holds to `off`, `low` or `medium`. The others were saved by an older version. A `native-permission` without a gate is one more step of such an agent, so show it in full.
 
 A step that one of Bot's agents wants to take beyond its autonomy, and that is behind no gate, goes to Bot and is not in these lists. It is only here when the user set that agent's autonomy themselves.
 
@@ -259,9 +258,9 @@ A step that one of Bot's agents wants to take beyond its autonomy, and that is b
 - `stale`: the live request is gone (a restart, a closed child), or the work went on without the answer, as every such step does after two minutes. It still waits for the user, so show it like `open`. Approving it lets that exact command run once within 30 minutes.
 - `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped, a higher autonomy let the step run by itself, or nothing is left that could take the answer to an app card. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
 
-**Bot's own step** (`native-permission` with no `commitmentId`). Bot itself wants to merge, deploy, spend, send something or delete outside its folder. Its turn waits for the answer for two minutes, so keep the card in view in the conversation. After that, or at once when the user picks `later` or sends Bot a message, the turn goes on and the card of a command stays as `stale` or `deferred`; any other step's card closes after the two minutes, and Bot asks again. So an `open` one holds the turn, and one that stayed does not. While Bot is paused a card that stayed cannot be approved, and `settleDecision` says why.
+**Bot's own step** (`native-permission` with no `commitmentId`). Bot itself wants to merge or push into a default branch. Its turn waits for the answer for two minutes, so keep the card in view in the conversation. After that, or at once when the user picks `later` or sends Bot a message, the turn goes on and the card of a command stays as `stale` or `deferred`; any other step's card closes after the two minutes, and Bot asks again. So an `open` one holds the turn, and one that stayed does not. While Bot is paused a card that stayed cannot be approved, and `settleDecision` says why.
 
-**The folder question.** When a task needs a folder DROIDEX does not know, it arrives as an ordinary `user-choice`: "May Bot work in ...?", with "Keep Bot out", "Let Bot work there" and one that lets it work in any folder. Only the last two allow it, and words of the user's own do not. The folder then shows in Delegation, and the third turns on `delegation.anyFolder`. A folder the user named in their message asks nothing.
+**The folder question.** When a task needs a folder the user took from Bot, or `anyFolder` is off and DROIDEX does not know the folder, it arrives as an ordinary `user-choice`: "May Bot work in ...?", with "Keep Bot out", "Let Bot work there" and one that lets it work in any folder. Only the last two allow it, and words of the user's own do not. The folder then shows in Delegation, and the third turns on `delegation.anyFolder`. A folder the user named in their message asks nothing.
 
 **The app card** (`app-use`). A child, or Bot itself, wants to do something in an app on this Mac that the user does not allow there yet. Only the user can answer it. Bot never can, so offer nothing like "let Bot decide".
 
@@ -295,7 +294,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 | Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. With one, that work waits for that account, so take its pins along when the user turns an account off. |
 | Depth models | `{ login, depth: 'deep' or 'standard' or 'light', modelId }` |
 | Folders | `workspaces`: absolute paths, each the root of a Git checkout or a folder outside Git. Pick with `pickDirectory()` (`src/lib/desktop.ts`). Bot adds the folders of the sidebar, temporary ones and its own when it first works there, so the list grows by itself. Do not present it as something to set up. One the user removes comes back only when they say so. |
-| Any folder | `anyFolder`: Bot may work in every folder without asking first, except those the user took from it. Save `anyFolder: false` to go back to asking. DROIDEX's own data and the home folder itself stay closed, so do not promise every folder. |
+| Any folder | `anyFolder`, on by default: Bot may work in every folder without asking first, except those the user took from it. Save `anyFolder: false` to go back to asking. DROIDEX's own data and the home folder itself stay closed, so do not promise every folder. |
 | Switches | `unmetered` (harnesses without usage meters may work unattended), `extraUsage` (paid usage past the plan may be spent). Both off by default. |
 | Usage line | `quotaShare`, 1 to 100, default 90. Past it Bot holds its own work; the user's messages still go. |
 
@@ -368,7 +367,7 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 23. Take control of Bot's browser page: Bot says it cannot use it. Sign in, give it back: Bot goes on by itself. Close the window in between: the app still says who has the page.
 24. Have Bot use an app: its card and cursor show in Bot's chat as in any other.
 25. A job whose agents are done shows no Pause or Stop, and nothing on it moves.
-26. Ask for three agents, the third after the first two: it shows as lined up, then starts by itself.
+26. Ask for a second agent on a job while the first works: Bot sends the first one the news, or waits until it is done.
 27. Give Bot a suggested task, then take the message back at once: the task is in the panel again.
 28. Leave a card of Bot's own alone for two minutes, or write to Bot while it shows: Bot goes on and answers, the card stays, and approving it later runs that one step.
 29. Ask Bot for a normal chat without a folder on another account: it appears under Chats in the sidebar with its first message sent, and opens like any other.

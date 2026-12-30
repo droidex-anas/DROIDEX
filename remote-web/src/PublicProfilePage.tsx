@@ -24,7 +24,7 @@ import { dateFromDayKey } from '../../src/features/profile/activityCalendar';
 import { GateHeader } from './GateLayout';
 import './gates.css';
 
-const GET_DROIDEX_URL = 'https://github.com/droidex-anas/droidex-releases#readme';
+const GET_DROIDEX_URL = 'https://github.com/droidex-anas/DROIDEX#install';
 const COPIED_MS = 1400;
 const NOTHING_USED = 'Nothing measured yet.';
 

@@ -28,16 +28,22 @@ import {
   COALESCE_MS,
   isOpenCommitment,
   isPaused,
-  watchedPr,
+  ownerOf,
   type BotChildLaunch,
   type BotDecision,
   type BotGrant,
   type BotRecord,
 } from './botStore.js';
-import { childInScope } from './childScope.js';
-import { allowedMerges, botGate, botMerges, mayRun } from './childSteps.js';
+import { autonomyNow, childInScope } from './childScope.js';
+import {
+  AGENT_PASSES,
+  HOME_PASSES,
+  allowedMerges,
+  botGate,
+  botMerges,
+  mayRun,
+} from './childSteps.js';
 import { holdHome } from './homeHolds.js';
-import { comesAfter } from './lineup.js';
 import type { MergeOutcome, MergeSubject } from './prMerge.js';
 import { showEvent } from './timeline.js';
 import type { BotWatches } from './watches.js';
@@ -49,7 +55,7 @@ import type { BotWatches } from './watches.js';
 
 /** How long an approval of a step whose request is gone lets its chat ask for it again. */
 const GRANT_TTL_MS = 30 * 60_000;
-/** How long a step holds its chat for the user, who may be asleep: Home hears nobody meanwhile, and a child stands still with all that is lined up after it. */
+/** How long a step holds its chat for the user, who may be asleep: Home hears nobody meanwhile, and a child stands still. */
 const ANSWER_WAIT_MS = 2 * 60_000;
 
 /** Whether this decision still waits on the user. */
@@ -117,9 +123,14 @@ function bindingOf(bot: Readonly<BotRecord>, chat: string): Pick<BotGrant, 'epoc
   return child && { epoch: child.epoch };
 }
 
-/** Whether the user set how far this child may go, so that they answer for what is beyond it. */
-export function isHeldByUser({ autonomyLimit = 'high' }: BotChildLaunch): boolean {
-  return autonomyLimit !== 'high';
+/** Whether the user set how far this child, or the agent it helps, may go, so that they answer for what is beyond it. */
+export function isHeldByUser(bot: Readonly<BotRecord>, child: BotChildLaunch): boolean {
+  return [child, ownerOf(bot, child.appSessionId)].some(
+    (held) =>
+      held?.autonomyLimit !== undefined &&
+      held.autonomyLimit !== 'high' &&
+      held.autonomyLimit !== 'bypass',
+  );
 }
 
 /** What waits for the user, in words they can read. */
@@ -243,14 +254,26 @@ export function dropGoneRequests(draft: BotRecord, chat: string, now: number): v
   refreshBlockers(draft, now);
 }
 
-/** Once its pull request is merged or closed, a merge has nothing left to approve. */
-export function dropMergeCard(draft: BotRecord, pr: string, now: number): void {
+/**
+ * Takes back the card to merge `pr`, unless it still is what the user would approve: its head is
+ * `finalHead`. Returns whether there was one.
+ */
+export function dropMergeCard(
+  draft: BotRecord,
+  pr: string,
+  now: number,
+  finalHead?: string,
+): boolean {
+  let isDropped = false;
   for (const decision of draft.decisions) {
     const { subject } = decision;
-    if (subject.kind !== 'merge' || subject.pr !== pr) continue;
-    if (awaitsUser(decision, draft.policyRevision)) expireDecision(draft, decision);
+    if (subject.kind !== 'merge' || subject.pr !== pr || subject.head === finalHead) continue;
+    if (!awaitsUser(decision, draft.policyRevision)) continue;
+    expireDecision(draft, decision);
+    isDropped = true;
   }
   refreshBlockers(draft, now);
+  return isDropped;
 }
 
 /** Queues a decision's outcome for Home, which hears it in its next digest. */
@@ -431,7 +454,7 @@ export function finishSettlement(
     const next =
       grant.epoch === undefined
         ? `Run exactly \`${grant.command}\` now. It may run once, until ${until}.`
-        : `${grant.chat} may run \`${grant.command}\` once in its folder until ${until}. Tell it to run it now with chat_message.`;
+        : `${grant.chat} may run \`${grant.command}\` once in its folder until ${until}. Tell it with chat_message to run that now, word for word: with anything added it asks again.`;
     notifyHome(
       draft,
       decision,
@@ -445,7 +468,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; each step that leaves its folder still asks.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; a merge into the default branch still asks.`,
       now,
     );
     return;
@@ -767,21 +790,25 @@ export class BotDecisions {
     const { own, binding } = actor;
     const classified = botGate(approval, own);
     const gate = typeof classified === 'object' ? classified.kind : undefined;
-    // Its guide says that DROIDEX watches the PR, so the user is not asked.
-    if (watchesCi(approval)) {
+    const child = this.service.peek((bot) => authorizedChild(bot, chat));
+    // Its guide says that DROIDEX watches the PR. A step nobody can read, such as more
+    // access for a whole turn, could hide a merge, and it can ask for the plain step instead.
+    const isUnclear =
+      classified === 'unreadable' &&
+      !(child && this.service.peek((bot) => isHeldByUser(bot, child)));
+    if (watchesCi(approval) || isUnclear) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
     }
-    const merges = botMerges(approval, own);
-    const isUngated = merges !== undefined && (await mergesElsewhere(this.gh, merges));
+    // What Home may do itself it may also allow. All else is the user's.
+    const merges = botMerges(approval, { ...own, passes: HOME_PASSES });
+    const isHomesToAllow = merges !== undefined && (await mergesElsewhere(this.gh, merges));
     // It can end while GitHub is asked, and then nothing would close a card for it.
     if (!pending()) return;
-    if (isUngated && this.allowedMerges(chat, approval)) {
+    if (isHomesToAllow && this.allowedMerges(chat, approval)) {
       await this.interactions.respondToApproval(chat, requestId, 'proceed_once');
       return;
     }
-    const child = this.service.peek((bot) => authorizedChild(bot, chat));
-    const forHome = isUngated && child !== undefined && !isHeldByUser(child);
     const command = singleShellCommand(approval, { worktree: own.cwd, provider });
     const isHomes = binding.commitmentId === undefined;
     const { title, detail } = approval.request;
@@ -790,12 +817,12 @@ export class BotDecisions {
     const named = title.trim().replace(/\s*(?:…|\.{3})$/, '');
     const reason = target.startsWith(named) ? undefined : title.trim();
     const step = `${target}${reason ? `, because: ${reason}` : ''}`;
-    const notice = ({ id }: BotDecision) =>
+    const notice = ({ id, forHome }: BotDecision) =>
       forHome
         ? `Child ${chat} asks you whether it may run ${step}. Its autonomy does not cover that. Answer with session_approval: sessionId ${chat}, requestId ${requestId}, and allow or deny.`
-        : `Child ${chat} waits for the user to decide (${id}) whether it may run ${step}. They see the request, and the child stands still until they answer, for two minutes at most.${this.behind(chat)} Then it is put off by itself and you hear how to go on. If you know they are away, put it off now: deny it with session_approval (sessionId ${chat}, requestId ${requestId}).${command ? ' Its card stays with them for a yes later.' : ''}`;
+        : `Child ${chat} waits for the user to decide (${id}) whether it may run ${step}. They see the request, and the child stands still until they answer, for two minutes at most. Then it is put off by itself and you hear how to go on. If you know they are away, put it off now: deny it with session_approval (sessionId ${chat}, requestId ${requestId}).${command ? ' Its card stays with them for a yes later.' : ''}`;
     const id = decisionIdFor(chat, this.runId, requestId);
-    await this.service.openDecision(
+    const { forHome } = await this.service.openDecision(
       {
         id,
         ...binding,
@@ -809,7 +836,7 @@ export class BotDecisions {
           ...(reason && { reason }),
         },
         ...(command && { command }),
-        ...(forHome && { forHome }),
+        ...(isHomesToAllow && { forHome: true }),
       },
       () => {
         if (!isDeepStrictEqual(this.actorIn(chat)?.binding, binding))
@@ -828,16 +855,6 @@ export class BotDecisions {
       });
     }, ANSWER_WAIT_MS).unref();
     this.waits.add(wait);
-  }
-
-  /** Names what is lined up after `chat`, which stands still with it. */
-  private behind(chat: string): string {
-    const waiting = this.service.peek((bot) =>
-      bot.lineup
-        .filter(({ after }) => comesAfter(bot, after, chat))
-        .map(({ input }) => input.title),
-    );
-    return waiting.length > 0 ? ` So does what is lined up after it: ${waiting.join(', ')}.` : '';
   }
 
   private async putOff(id: string, chat: string, requestId: string, by: PutOffBy): Promise<void> {
@@ -939,6 +956,7 @@ export class BotDecisions {
     await this.service.queueInboxItem(
       {
         source: 'child',
+        about: chat,
         commitmentId: child.commitmentId,
         text: `Child ${chat} asks ${requestId}: ${asked} Answer it with chat_message and questionId ${requestId}.`,
       },
@@ -1112,19 +1130,12 @@ export class BotDecisions {
     const home = this.homeOwn(chat);
     if (home) return allowedMerges(approval, home, HOME_AUTONOMY);
     const child = this.activeWriterChild(chat);
-    // A new level holds from the next step, before the chat itself has taken it.
-    return child && allowedMerges(approval, this.ownOf(child), (child.pending ?? child).autonomy);
+    const autonomy = child && this.service.peek((bot) => autonomyNow(bot, child));
+    return child && autonomy && allowedMerges(approval, this.ownOf(child), autonomy);
   }
 
-  /** Whether no gate holds this command of a writer child, so it asks nobody before it runs it. */
-  async isUngated(child: BotChildLaunch, command: string): Promise<boolean> {
-    const request = { kind: 'exec' as const, raw: { command } };
-    const merges = botMerges({ request, confirmationType: 'exec' }, this.ownOf(child));
-    return merges !== undefined && (await mergesElsewhere(this.gh, merges));
-  }
-
-  private ownOf({ appSessionId, workspace }: BotChildLaunch) {
-    return { ...workspace, pr: this.service.peek((bot) => watchedPr(bot, appSessionId)) };
+  private ownOf({ workspace }: BotChildLaunch) {
+    return { ...workspace, passes: AGENT_PASSES };
   }
 
   /** What is `chat`'s own while it may act, and what its request is bound to: a child's to its commitment, Home's to nothing. */
@@ -1141,7 +1152,7 @@ export class BotDecisions {
   private homeOwn(chat: string) {
     return this.service.peek(({ home, homeFolder }) =>
       chat === home.activeAppSessionId && homeFolder !== undefined
-        ? { cwd: homeFolder }
+        ? { cwd: homeFolder, passes: HOME_PASSES }
         : undefined,
     );
   }

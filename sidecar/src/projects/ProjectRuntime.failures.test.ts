@@ -535,6 +535,37 @@ test('a rescue that ends its turn without a report is closed, and a move that ca
   assert.equal(worker('T1').state, 'paused');
   assert.equal(worker('T1').harness, 'codex');
 });
+
+test('tapping a move option on a card offered by move_task moves the paused worker', async (t) => {
+  const { h, id, projects, call, record, worker, workerTools, tap } = await twoHarnessProject(t);
+  const t1 = worker('T1');
+  assert.ok(t1.worktree && t1.appSessionId);
+  await (
+    await workerTools(t1.appSessionId)
+  )('report', {
+    status: 'working',
+    summary: 'Drafted the Unreleased entry.',
+  });
+  await call('interrupt_agent', { task: 'T1', mode: 'end', reason: 'Move off Codex' });
+  const offered = JSON.parse(
+    await call('move_task', { task: 'T1', note: 'Codex is out until Friday.' }),
+  );
+  const moveTo = offered.options.find((option: string) => /Droid/.test(option));
+  assert.ok(moveTo, offered.options.join(' | '));
+  const moved = new FakeFactorySession('worker-moved', {}, h.calls);
+  h.runtime.createQueue.push(moved);
+  assert.equal(await tap(offered.waiting_id, moveTo), 'ok');
+  await moved.waitForPrompts(1);
+  const resumed = worker('T1');
+  assert.equal(resumed.harness, 'droid');
+  assert.equal(resumed.state, 'working');
+  assert.equal(resumed.worktree, t1.worktree);
+  assert.deepEqual(record().waiting, []);
+  const written = parsePlan((await projects.readPlan(id))?.content ?? '');
+  assert.ok(written.ok);
+  assert.equal(written.value.tasks[0].harness, 'droid');
+});
+
 test("the user's own words on a failed lead's item reach that lead in its chat", async (t) => {
   const { id, runtime, lead, record, tap, failureItem } = await twoHarnessProject(t);
   lead.nextStreamError = new Error('401 Unauthorized: sign in again');

@@ -1,0 +1,38 @@
+/* The panel never moves by its strip: main keeps it under its icon. */
+[data-electron-drag-region] {
+  -webkit-app-region: no-drag;
+}
+
+.menu-bar-grip > span {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+.menu-bar-grip:hover > span,
+.menu-bar-grip:active > span {
+  background: color-mix(in srgb, var(--text) 40%, transparent);
+}
+
+/* A question's own width is more than the panel has. */
+.menu-bar-panel .bot-choice {
+  min-width: min(20rem, 100%);
+}
+
+/* The grab handle is the room under the field. */
+.menu-bar-panel .bot-composer {
+  padding-bottom: 0;
+}
+
+/* Compact, the panel is the latest messages and the field. */
+@media (max-height: 420px) {
+  .menu-bar-panel :is(.bot-composer-note, .bot-composer-bubbles) {
+    display: none;
+  }
+  .menu-bar-panel .bot-face-place {
+    top: 0.875rem;
+  }
+  .menu-bar-panel .bot-face-fade {
+    height: 6.875rem;
+  }
+  .menu-bar-panel .bot-thread > .bot-measure {
+    padding-bottom: 0.75rem;
+  }
+}

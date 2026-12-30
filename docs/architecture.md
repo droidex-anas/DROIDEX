@@ -40,7 +40,9 @@ flowchart LR
 
 - The renderer does not call the Droid SDK directly. It communicates through preload APIs and the sidecar bridge.
 - The Electron main process owns local process lifecycle and injects bridge configuration into the sidecar.
+- Browser teardown releases simulated focus before Chromium detaches the frame. Closing a page, unloading an idle page, or switching profiles waits up to 500 ms for the debugger to acknowledge the change. Hiding a page alone keeps focus emulation active.
 - Main owns every browser page. The renderer mounts each chat's page as a `<webview>` only with a one-time token main issues, and main binds, hardens and navigates it. The sidecar's browser tools reach main directly over a private IPC channel opened when main spawns it (`sidecar/src/browser/desktopBrowserChannel.ts`, `electron/nativeBrowserRequests.cjs`): each request carries its own id and is answered on the same sidecar run, nothing is replayed after a restart, and while main works on a page it tells the renderer's Browser host to keep that page mounted and awake, pane open or not. A page is laid out at its session's viewport: Fit follows the pane, and a standard size (desktop, laptop, tablet, mobile) keeps its own CSS size in the pane, drawn scaled down with a CSS transform, so the user sees what the agent reads. Agents read pages from Chromium's accessibility tree, cross-site frames included through their own debugger sessions (`electron/browserReading.cjs`, `electron/browserFrames.cjs`), and screenshots have sensitive fields painted over in main before the image leaves (`electron/browserScreenshot.cjs`, `electron/browserMasking.cjs`). Agent actions are trusted CDP input sent from main (`electron/browserActions.cjs`, `electron/browserKeys.cjs`), keys to the frame that holds the focus. Actions that move a page on, and waits, run one at a time per page, in the order they came, while reads run alongside; `browser_wait` is checked in main as the page changes (`electron/browserWait.cjs`). A page's questions, file choosers, downloads and leave warnings are the agent's while its step runs and for five seconds after, unless the user clicks or types there, and the user's otherwise (`electron/browserInterruptions.cjs`, `electron/browserFiles.cjs`). After a step the agent is told which lines of the page tree are new (`electron/browserChanges.cjs`). The page script is called only in the preload's isolated world (`electron/browserPageScript.cjs`), never through the page's own world.
+- On macOS, main owns two menu bar items and the window under the bot's (`electron/menuBar*.cjs`). That window is a second renderer page, `menu-bar.html` (`src/menu-bar/`), showing the same bot chat over its own sidecar connection. It runs the store as a `companion`: it reads what the app window saved and never writes the app's drafts, defaults or snapshots. Whatever needs the app's window goes there through `menuBar.panel.openInApp`, with a chat's id or a place from `src/lib/windowPlaces.ts`. Both pages load `src/main.tsx`, which imports the panel or mounts the app, so the app's entry stays one chunk. The app window publishes the recent chats main lists (`src/components/MenuBarChats.tsx`).
 - Main starts the sidecar as an Electron utility process (`electron/utilitySidecar.cjs`), and `sidecar/src/utilityParent.ts` presents that process's message port as Node's process IPC, so every private channel to main works unchanged. Packaged builds lock the runtime so no other program can run code under the app's Keychain identity, which unlocks saved secrets: Electron's RunAsNode, `NODE_OPTIONS` and inspector fuses are off, cookies on disk are encrypted with the same identity, main loads only from the integrity-checked `app.asar`, every build is signed with the hardened runtime, and the installed app refuses to start with a remote-debugging switch. The sidecar and the Canvas runtime ship beside the archive under `resources/sidecar`, so the fuses do not check them. `npm run release:verify:mac` checks the fuse wire and the signature flags, and runs its runtime smokes on a copy with only RunAsNode turned back on.
 - The sidecar owns Droid SDK calls and child process environment shaping. It removes `FACTORY_API_KEY` unless a key is explicitly configured.
 - Before main first starts the sidecar it reads `PATH` from the user's login shell (`electron/loginPath.cjs`) and puts those entries first, so an app opened from the Dock finds Homebrew and user-installed tools the way Terminal does. If the shell fails or takes over five seconds, the inherited `PATH` stays.
@@ -131,7 +133,8 @@ and one batched GitHub request; a PR is read in full only when that request
 shows it changed. A chat follows the PRs it opens and is never woken by them.
 Auto-fix is on for at most one chat per PR: once checks and reviewers are done,
 it wakes that chat with failing, stuck or passed checks, review comments and
-conflicts, after checking they still stand on the latest commit. A busy chat is
+conflicts, after checking they still stand on the latest commit. It names whoever
+commented without push access, so the agent asks before acting on their words. A busy chat is
 woken when it is free. An agent turns Auto-fix on only in a turn the user
 started and never moves it from another chat; the user's switch does both.
 Watches outlive turns, runtimes and restarts, and end when the PR merges or
@@ -1341,13 +1344,14 @@ Anchoring `require` is not a boundary on its own: node resolution also walks anc
 ## Update path
 
 Free macOS builds (self-signed when configured, otherwise ad-hoc) use Sparkle against architecture-specific,
-EdDSA-signed appcasts and ZIPs in the public
-`droidex-anas/droidex-releases` repository. With automatic updates on
+EdDSA-signed appcasts and ZIPs attached to this repository's GitHub releases.
+Installs up to 1.8.3 read the same feed from the `droidex-anas/droidex-releases`
+mirror. With automatic updates on
 (the default), DROIDEX checks for a new version and downloads it in the
 background, at most three times for one release; with them off, it does both only
 when the user asks. Either way it installs when they restart into it or next
 quit. The future Developer ID path uses `electron-updater` and
-`latest-mac.yml`. The source repository is never a client update feed.
+`latest-mac.yml`. The source archives GitHub adds to a release are never an update.
 
 `electron/appUpdater.cjs` owns the update from a found release to the restart
 and sends each state to the renderer, which shows it above the profile in the

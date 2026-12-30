@@ -105,8 +105,9 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
       if (request.runEnded()) throw new Error(CLOSED);
       if (request.action === 'close') {
         dropQueued(request.browserSessionId, CLOSED);
-        manager.close(request.browserSessionId);
-        notifyRenderer('native-browser-closed', { browserSessionId: request.browserSessionId });
+        const closed = await manager.close(request.browserSessionId);
+        if (closed)
+          notifyRenderer('native-browser-closed', { browserSessionId: request.browserSessionId });
         return result(request, true);
       }
       if (request.action === 'handOver') {

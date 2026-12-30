@@ -15,7 +15,7 @@ import { AccountUsage } from '../providers/accountUsage.js';
 import { STANDARD_POOL, type AfterStandard } from '../providers/droid/factoryUsage.js';
 import { HarnessLimits, type HarnessLimitRow } from '../providers/harnessLimits.js';
 import { storedDroidLogin } from '../testing/storedDroidLogin.js';
-import { BotService, SAMPLE_MAX_AGE_MS, loginKey } from './BotService.js';
+import { BotService, SAMPLE_FRESH_MS, loginKey } from './BotService.js';
 import {
   admitRouteCandidate,
   droidModelPool,
@@ -573,8 +573,8 @@ test('refuses stale quota samples, readings their turns have filled, pause, and 
   const expired = evalCodex(
     limitRow({
       harness: 'codex',
-      observedAt: NOW - SAMPLE_MAX_AGE_MS,
-      windows: [win(10, RESET_1H)],
+      observedAt: NOW - SAMPLE_FRESH_MS,
+      windows: [win(delegation().quotaShare - 2, RESET_1H)],
     }),
   );
   assert.equal(expired.eligible, false);
@@ -763,7 +763,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   claudeReadHook = async () => {
     await updateDelegation({ logins: [{ login: { provider: 'claude' }, enabled: false }] });
   };
-  t.mock.timers.tick(SAMPLE_MAX_AGE_MS + 5_000);
+  t.mock.timers.tick(SAMPLE_FRESH_MS + 5_000);
   const midFlightRevoked = await admit('review', claudeReader);
   assert.equal(midFlightRevoked.admitted, false);
   assert.equal(midFlightRevoked.blockReason, 'login-disabled');
@@ -779,7 +779,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   assert.deepEqual(await admit('review', initial.candidates[0]!), { admitted: true });
 
   // Weekly crosses the stop line while 5h stays under: at-line refusal returns weekly recovery reset, NOT candidate's 5h reset.
-  t.mock.timers.tick(SAMPLE_MAX_AGE_MS + 5_000);
+  t.mock.timers.tick(SAMPLE_FRESH_MS + 5_000);
   codexWeeklyPct = 95;
   const atLine = await admit('review', initial.candidates[0]!);
   assert.equal(atLine.admitted, false);
@@ -788,7 +788,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   assert.equal(atLine.resetsAt, resetWeekly);
 
   // If the blocking weekly window has no reset timestamp, at-line refusal omits resetsAt instead of returning the 5h reset.
-  t.mock.timers.tick(SAMPLE_MAX_AGE_MS + 5_000);
+  t.mock.timers.tick(SAMPLE_FRESH_MS + 5_000);
   codexWeeklyReset = undefined;
   const unknownRecovery = await admit('review', initial.candidates[0]!);
   assert.equal(unknownRecovery.admitted, false);

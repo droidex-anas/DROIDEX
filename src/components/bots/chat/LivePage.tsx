@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { BrowserScreen } from '../../agent-screen/BrowserScreen';
 import { BrowserCard } from '../kit/BrowserCards';
-import { setBotUi, showPage, useBotUi } from './botUi';
+import { drawsPages, openPageWindow, showPage, useBotUi } from './botUi';
 import { handBackPage, takePage, useChatPage } from './pageControl';
 
 /** The page the bot went to since the window opened, for as long as it is open. */
@@ -25,9 +25,11 @@ export function LivePage({ chat }: { chat: string }) {
     <BrowserCard
       url={page.url}
       state={isYours ? 'yours' : live ? 'live' : 'open'}
-      page={<BrowserScreen key={page.browserSessionId} browser={page} live={live} />}
+      page={
+        drawsPages() && <BrowserScreen key={page.browserSessionId} browser={page} live={live} />
+      }
       onOpen={() => {
-        if (isYours) setBotUi({ pageWindow: chat });
+        if (isYours) openPageWindow(chat);
         else showPage({ kind: 'browser', chat });
       }}
       onTakeControl={() => {

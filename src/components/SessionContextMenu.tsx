@@ -11,6 +11,7 @@ import {
   Folder,
   Hierarchy,
   Link,
+  List,
   Pencil,
   RotateCcw,
 } from '@droidex/icons';
@@ -37,9 +38,9 @@ interface SessionContextMenuProps {
   pinned: boolean;
   settled?: boolean;
   onToggleSettled?: () => void;
-  // Only for a chat another listed chat started: out of its group, or back in.
-  takenOut?: boolean;
-  onToggleTakenOut?: (() => void) | undefined;
+  // Each absent where it would change nothing the user can see.
+  onNest?: (() => void) | undefined;
+  onMoveToMainList?: (() => void) | undefined;
   // Absent for workspace-less sessions; the Copy working directory row hides.
   cwd?: string;
   // The harness the chat runs on, and the id that harness's own CLI resumes by
@@ -71,8 +72,8 @@ export default function SessionContextMenu({
   pinned,
   settled,
   onToggleSettled,
-  takenOut,
-  onToggleTakenOut,
+  onNest,
+  onMoveToMainList,
   cwd,
   provider = 'droid',
   resumeSessionId,
@@ -109,9 +110,14 @@ export default function SessionContextMenu({
       <Menu.Item icon={pinned ? PinOff : Pin} onSelect={onTogglePin}>
         {pinned ? 'Unpin chat' : 'Pin chat'}
       </Menu.Item>
-      {onToggleTakenOut && (
-        <Menu.Item icon={Hierarchy} onSelect={onToggleTakenOut}>
-          {takenOut ? 'Put back in group' : 'Take out of group'}
+      {onNest && (
+        <Menu.Item icon={Hierarchy} onSelect={onNest}>
+          Nest under…
+        </Menu.Item>
+      )}
+      {onMoveToMainList && (
+        <Menu.Item icon={List} onSelect={onMoveToMainList}>
+          Move to main list
         </Menu.Item>
       )}
       <Menu.Item icon={Pencil} onSelect={onRename}>

@@ -69,7 +69,13 @@ test('detailed PR status includes failed logs, conversation and unresolved threa
       { ...run('COMPLETED', 'FAILURE'), detailsUrl: 'https://github.com/o/r/actions/runs/7' },
     ],
   };
-  const comment = { id: 'c', body: 'fix', author: { login: 'bot' }, updatedAt: 'today' };
+  const comment = {
+    id: 'c',
+    body: 'fix',
+    author: { login: 'bot', __typename: 'Bot' },
+    authorAssociation: 'NONE',
+    updatedAt: 'today',
+  };
   const thread = {
     id: 't',
     isOutdated: false,

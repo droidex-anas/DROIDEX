@@ -82,6 +82,7 @@ interface ItemSaveInput {
   title: string;
   goal: string;
   scope: string;
+  asked?: string;
   criteria: CriterionInput[];
   expectedRevision?: number;
 }
@@ -511,6 +512,19 @@ function reviseCriteria(current: BotCommitment, inputs: readonly CriterionInput[
   return { criteria, removed: unused };
 }
 
+/** The user's message a new commitment comes from: the last with the words `asked`, also from before a restart, or the newest this turn answers. */
+function sourceOf(
+  service: BotService,
+  sourceMessageId: string | undefined,
+  asked: string | undefined,
+): string | undefined {
+  if (asked === undefined) return sourceMessageId;
+  const quoted = service.peek(({ conversation }) =>
+    conversation.findLast((message) => message.kind === 'user' && message.text.includes(asked)),
+  );
+  return quoted?.id ?? sourceMessageId;
+}
+
 async function saveItem(
   context: HomeToolContext,
   input: ItemSaveInput,
@@ -534,7 +548,7 @@ async function saveItem(
   }
   if (input.id === undefined) {
     const turn = context.turn();
-    const sourceMessageId = turn?.sourceMessageId;
+    const sourceMessageId = sourceOf(service, turn?.sourceMessageId, input.asked);
     if (!turn || !sourceMessageId) {
       throw new Error('A commitment answers something the user asked; save one after they ask.');
     }
@@ -558,7 +572,7 @@ async function saveItem(
       },
       requireCurrent,
     );
-    return { ...savedResult(service, commitmentId), next: SET_UP };
+    return savedResult(service, commitmentId);
   }
 
   const id = input.id;
@@ -682,10 +696,6 @@ async function withdrawChangeCards(service: BotService, id: string): Promise<voi
   );
   for (const card of cards) await service.withdrawDecision(card.id);
 }
-
-/** Said when Home is about to choose how to split the work, since a model that queues it all loses hours to one stuck agent. */
-const SET_UP =
-  'Set the whole of it up in this turn. If it has several parts, start all of them now, side by side, that can be made without what another part makes. An order to land in is no reason to wait: each makes its part on its own branch, and one last child, lined up after them, lands them in that order. Leave a step that needs the user’s yes, such as a push to the default branch, out of their briefs and to that last child too.';
 
 function savedResult(service: BotService, commitmentId: string) {
   const saved = service.peek((bot) =>

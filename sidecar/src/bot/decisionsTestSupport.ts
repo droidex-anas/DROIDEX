@@ -39,7 +39,7 @@ export const github: GhRunner = (args) => {
   if (args[0] === 'pr')
     return Promise.resolve(`https://github.com/o/r/pull/${String(args.at(-1))}`);
   const base = args.includes('repos/o/r/pulls/7') ? 'integration/bot' : 'main';
-  return Promise.resolve(JSON.stringify([base, 'main', 'task']));
+  return Promise.resolve(JSON.stringify([base, 'main']));
 };
 
 export const shell = (requestId: string, command: string, cwd = child.workspace.cwd) =>

@@ -180,9 +180,13 @@ export class BotWatches {
       const text = `${chat} works on ${pr}, but it is not watched: ${errMsg(error)}`;
       const key = prKey(pr, `unwatched:${chat}`);
       // Each time the child stops this is tried again, and Home needs to hear of it once.
-      await this.service.queueInboxItem({ source: 'pr', commitmentId, key, text }, Date.now(), {
-        key: { actionId: `pr-unwatched:${chat}:${pr}`, fingerprint: pr },
-      });
+      await this.service.queueInboxItem(
+        { source: 'pr', about: chat, commitmentId, key, text },
+        Date.now(),
+        {
+          key: { actionId: `pr-unwatched:${chat}:${pr}`, fingerprint: pr },
+        },
+      );
     }
     this.wake();
   }

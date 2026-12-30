@@ -28,6 +28,7 @@ import {
 } from './lib/commands';
 import { isEmbedded } from './lib/embed';
 import { archiveLegacyProjectThreads } from './lib/legacyProjectThreads';
+import { carryOverTakenOut } from './lib/legacyTakenOut';
 import { isRemoteClient, terminalHasChildren } from './lib/desktop';
 import { hasNativeBrowser } from './lib/nativeBrowser';
 import { chatOrganization } from './lib/chatMetadata';
@@ -50,6 +51,7 @@ import { useDocumentVisible } from './hooks/useDocumentVisible';
 import { useUtilityPaneWidth } from './hooks/useUtilityPaneWidth';
 import { useAppKeyboardShortcuts } from './hooks/useAppKeyboardShortcuts';
 import { LinkActionsProvider } from './components/linkActions';
+import { menuBarApi } from './lib/menuBar';
 import { useThemeSync } from './hooks/useThemeSync';
 import { useOnboarding, shouldShowOnboarding, hasSetupBlocker } from './hooks/useOnboarding';
 import { useHarnessCliAutoUpdate } from './hooks/useHarnessClis';
@@ -102,7 +104,6 @@ import {
   cancelIdleLazyWarmup,
   preloadLazySurface,
 } from './lib/chunkPreloader';
-import { Announcements } from './features/announcements/Announcements';
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { PhoneNavControls, PhoneNavProvider, usePhoneNav } from './components/PhoneNavControls';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
@@ -150,7 +151,13 @@ const LazyRemoteApprovalPanel = lazy(() =>
     default: module.RemoteApprovalPanel,
   })),
 );
+const LazyAnnouncements = lazy(() =>
+  import('./features/announcements/Announcements').then(({ Announcements }) => ({
+    default: Announcements,
+  })),
+);
 const LazyBotHost = lazy(() => import('./components/bots/BotHost'));
+const LazyMenuBarChats = lazy(() => import('./components/MenuBarChats'));
 
 const bindContextToggleIntent = (toggle: HTMLButtonElement) =>
   bindLazySurfaceIntent('rightPanel', toggle);
@@ -773,6 +780,7 @@ function AppShell() {
       // its broadcast means the bridge is open for the beta's archive too.
       if (event.type !== 'chats.organization') return;
       archiveLegacyProjectThreads();
+      carryOverTakenOut(event.chats);
       if (!event.imported) importChatOrganization(chatOrganization(store.getState().chatMetadata));
     });
     return () => {
@@ -1452,6 +1460,12 @@ function AppShell() {
           </Suspense>
         )}
 
+        {!embedded && menuBarApi() && (
+          <Suspense fallback={null}>
+            <LazyMenuBarChats workspaceScopes={workspaceScopes} />
+          </Suspense>
+        )}
+
         {/* Every chat's browser page. Last, so the pane's slot is laid out before
           the pages anchored to it. */}
         {!embedded && hasNativeBrowser() && (
@@ -1476,7 +1490,11 @@ function AppShell() {
           <LazyPublicProfileKeeper />
         </Suspense>
       )}
-      {!embedded && !isRemoteClient() && onboard.ready && <Announcements afterSetup={showWizard} />}
+      {!embedded && !isRemoteClient() && onboard.ready && (
+        <Suspense fallback={null}>
+          <LazyAnnouncements afterSetup={showWizard} />
+        </Suspense>
+      )}
       <AnimatePresence>
         {showWizard && (
           <OnboardingLazyHost
