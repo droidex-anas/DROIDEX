@@ -879,7 +879,7 @@ function githubApi(args: string[], context: GateContext, cwd: string): PromptGat
   if (context.mergeNotes && baseMutation.test(query ?? '')) return 'merge-to-main';
   // One kept in a file, or filled in by the shell, may merge unseen.
   const isUnread = sendsFile || !query || /^query=\s*[@$]/.test(query);
-  if (endpoint === 'graphql' && context.passes && isUnread) return 'merge-to-main';
+  if (endpoint === 'graphql' && isUnread) return 'merge-to-main';
   if (/\/pulls\/\d+\/merge$/.test(path)) {
     const [, merged, pr] = prMerge.exec(path) ?? [];
     if (!pr || !context.mergeNotes) return 'merge-to-main';

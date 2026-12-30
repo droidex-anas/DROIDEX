@@ -122,6 +122,24 @@ test('Auto-fix protects the checkout default branch without blocking a merge int
   assert.equal(blocked('git push'), true);
 });
 
+test('Auto-fix refuses a GraphQL write it cannot read, but not a readable reply or query', () => {
+  const blocked = (command: string) => blockedDuringAutoFix(approval('exec', { command }), '/work');
+  for (const unread of [
+    'gh api graphql -F query=@merge.graphql',
+    'gh api graphql --input body.json',
+    'cat body.json | gh api graphql --input -',
+    'gh api graphql -f query="$(cat merge.graphql)"',
+    'gh api graphql -f query="$QUERY"',
+  ])
+    assert.equal(blocked(unread), true, unread);
+  for (const read of [
+    `gh api graphql -f query='query { viewer { login } }' -F body=@reply.md`,
+    `gh api graphql -F body=@reply.md -f query='mutation($id: ID!, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) { clientMutationId } }'`,
+    `gh api graphql -f id=T1 -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { clientMutationId } }'`,
+  ])
+    assert.equal(blocked(read), false, read);
+});
+
 test('Claude and Codex shell approvals use the command, not a display title', () => {
   for (const value of [
     approval('exec', { toolName: 'Bash', input: { command: 'vercel --prod' } }, 'pwd'),
