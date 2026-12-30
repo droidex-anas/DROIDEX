@@ -5,7 +5,9 @@ const CI_STALL_MS = 30 * 60_000;
 /** A job that needs another one registers only after it ends, so a finished CI must stay finished. */
 const CI_SETTLE_MS = 45_000;
 /** Reviewers and review bots post in bursts; the last word is this old before the chat wakes. */
-export const REVIEW_QUIET_MS = 2 * 60_000;
+const REVIEW_QUIET_MS = 5 * 60_000;
+/** The same for an ordinary chat, which is woken again for what comes later. */
+export const CHAT_QUIET_MS = 2 * 60_000;
 
 type Said = PrSnapshot['comments'][number];
 type SaidInline = PrSnapshot['threads'][number];
@@ -24,10 +26,12 @@ export type PrNews = { key: string } & (
 export type SeenPr = PrSnapshot & { headSeenAt?: number };
 
 /** For how long nothing has moved on the checks. */
-function ciQuiet({ counts, checksMovedAt, headCommittedAt, headSeenAt = 0 }: SeenPr, now: number) {
-  // A commit can be much older than its push, and its checks register only after that.
+function ciQuiet(pr: SeenPr, now: number) {
+  const { counts, checksMovedAt, headCommittedAt, headSeenAt = 0 } = pr;
+  // A commit can be much older than its push or its PR, whose checks register only after that.
   const hasChecks = counts.passed + counts.failed + counts.pending > 0;
-  return now - Math.max(checksMovedAt, headCommittedAt, hasChecks ? 0 : headSeenAt);
+  const openedAt = timestamp(pr.createdAt);
+  return now - Math.max(checksMovedAt, headCommittedAt, openedAt, hasChecks ? 0 : headSeenAt);
 }
 
 export function ciPhase(pr: SeenPr, now: number): 'running' | 'stalled' | 'done' {
@@ -94,11 +98,14 @@ export function isAnswered(news: PrNews, pr: PrSnapshot): boolean {
 }
 
 /** Whether checks and reviewers are finished, so one wake can carry all of it. */
-export function isSettled(news: readonly PrNews[], pr: SeenPr, now: number): boolean {
+export function isSettled(
+  news: readonly PrNews[],
+  pr: SeenPr,
+  now: number,
+  quiet = REVIEW_QUIET_MS,
+): boolean {
   if (ciPhase(pr, now) === 'running') return false;
-  return news.every(
-    (item) => !('said' in item) || now - timestamp(item.said.updatedAt) >= REVIEW_QUIET_MS,
-  );
+  return news.every((item) => !('said' in item) || now - timestamp(item.said.updatedAt) >= quiet);
 }
 
 /** The news in a line, which is also all the chat shows of the prompt. */
@@ -148,7 +155,7 @@ function standing(pr: PrSnapshot): string {
 
 /** What a woken chat is asked to do: finish what the user wanted, without being told again. */
 export function wakeTask(pr: PrSnapshot): string {
-  return `The PR now: ${standing(pr)}. Carry on with what the user asked for in this chat, and decide yourself what that takes. If they asked for the merge and nothing real is left, merge it now without asking again: \`gh pr merge ${pr.url} --match-head-commit ${pr.headRefOid}\` with the merge method this repository uses. If something is wrong, fix it: read the PR as it is now first, since these are excerpts and some may be settled, verify each issue is real, run focused checks, commit and push to the PR branch, reply briefly to the comments you addressed and resolve their threads. DROIDEX wakes you again once the checks on your push are done. If nothing is left to do, say in a sentence that it is ready, or what you need. Do not merge unasked, push to main, force push or run destructive resets.`;
+  return `The PR now: ${standing(pr)}. Carry on with what the user asked for in this chat, and decide yourself what that takes. If they asked for the merge and nothing real is left, merge it now without asking again: \`gh pr merge ${pr.url} --match-head-commit ${pr.headRefOid}\` with the merge method this repository uses and no other option. If something is wrong, fix it: read the PR as it is now first, since these are excerpts and some may be settled, verify each issue is real, run focused checks, commit and push to the PR branch, reply briefly to the comments you addressed and resolve their threads. DROIDEX wakes you again once the checks on your push are done. If nothing is left to do, say in a sentence that it is ready, or what you need. Do not merge unasked, push to main, force push or run destructive resets.`;
 }
 
 /** What people wrote in this news. */

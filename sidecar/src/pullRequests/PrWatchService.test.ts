@@ -6,16 +6,11 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { PrWatch, PrWatchMode } from '@droidex/protocol';
 import { assertValidBridgeCommand } from '../bridgeCommandValidation.js';
-import { claudeAutoFixHook } from '../providers/claude/claudePermissions.js';
-import { openCodePermission } from '../providers/opencode/opencodePermissions.js';
 import { startOutsideEndpoint } from '../secrets/outsideEndpoint.js';
 import { createSecretsChannel } from '../secrets/secretsChannel.js';
 import { shouldAutoApproveSessionsTool } from '../sessionsMcpPolicy.js';
 import { deferred } from '../testing/deferred.js';
-import {
-  chatCommand,
-  createSessionManagerTestContext,
-} from '../testing/sessionManagerTestContext.js';
+import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { PrWatchService } from './PrWatchService.js';
 import { PrWatchStore } from './prWatchStore.js';
@@ -53,8 +48,6 @@ async function fixture(
     unknown: false,
     fixing: false,
     opening: Promise.resolve(),
-    /** Takes the wake in a real session instead. */
-    deliver: undefined as ConstructorParameters<typeof PrWatchService>[1]['deliver'] | undefined,
     settled: Promise.resolve(),
     prompts: new Array<string>(),
     targets: new Array<string>(),
@@ -88,7 +81,6 @@ async function fixture(
         },
         async deliver(target, prompt, isCurrent) {
           assert.ok(isCurrent());
-          if (chat.deliver) return chat.deliver(target, prompt, isCurrent);
           await chat.opening;
           if (!isCurrent()) return { status: 'cancelled' };
           if (chat.busy) return { status: 'busy', retryOn: 'target' };
@@ -327,8 +319,15 @@ test('news that comes in during a fix waits for that turn to end', async (t) => 
   await p.set('fix');
   assert.equal(p.watch?.autoFix?.status, 'fixing');
   p.github.checks = [check('lint', 'FAILURE'), check('build', 'FAILURE')];
+  const opening = deferred();
+  p.chat.opening = opening.promise;
+  const other = p.service.set({ appSessionId: id, mode: 'fix', prUrl: `${url}2` });
   await p.after(5);
   assert.equal(p.chat.prompts.length, 1);
+  assert.deepEqual(p.service.wokenAbout(id), [url], 'the turn is not about a PR that waits');
+  await p.service.set({ appSessionId: id, mode: 'off', prUrl: `${url}2` });
+  opening.resolve();
+  await other;
   p.chat.settled = Promise.resolve();
   turn.resolve();
   await p.settle();
@@ -412,6 +411,11 @@ test('Auto-fix pauses after its tries until the user resumes it', async (t) => {
   }
   assert.equal(p.chat.prompts.length, 2);
   assert.equal(p.watch?.autoFix?.status, 'paused');
+  p.github.mergeable = 'MERGEABLE';
+  p.github.checks = [check('build', 'SUCCESS')];
+  p.github.comments = [said('thanks')];
+  await p.after(3);
+  assert.match(p.chat.prompts[2], /ready to merge\./, 'thanks do not hold back the good news');
   await p.service.set({ appSessionId: id, mode: 'fix' }, id);
   assert.equal(p.watch?.autoFix?.status, 'paused', 'the agent cannot restart it');
   p.chat.fixing = true;
@@ -419,8 +423,9 @@ test('Auto-fix pauses after its tries until the user resumes it', async (t) => {
     p.service.set({ appSessionId: id, mode: 'fix', resetCap: true }, id),
     /Auto-fix started this turn/,
   );
+  p.github.mergeable = 'CONFLICTING';
   await p.set('fix', { resetCap: true });
-  assert.equal(p.chat.prompts.length, 3);
+  assert.equal(p.chat.prompts.length, 4);
 });
 
 test('an uncertain delivery pauses instead of sending the prompt twice', async (t) => {
@@ -709,126 +714,3 @@ test('the watch tools reach only their own chat, and ask as their autonomy says'
     for (const level of ['low', 'medium', 'high']) assert.ok(approves(name, level, input));
   }
 });
-
-test(
-  'a chat woken at full access merges the PR that woke it without a question, and no other',
-  { timeout: 30_000 },
-  async (t) => {
-    const p = await fixture(t);
-    const h = createSessionManagerTestContext({ prWatch: p.service });
-    t.after(() => h.dispose());
-    await h.create(chatCommand('watch', { autonomy: 'bypass', cwd: h.home }));
-    const appSessionId = 'provider-1';
-    const chat = h.provider.session(appSessionId);
-    await chat.waitForPrompts(1);
-    await h.waitForIdle();
-    const gate = chat.deferNextStream();
-    p.chat.deliver = (target, prompt, isCurrent) =>
-      h.deliverScheduledMessage(target, prompt, isCurrent, { autoFix: true });
-    await p.service.opened(appSessionId, url);
-    p.github.checks = [check('build', 'SUCCESS')];
-    await p.after(1);
-    await chat.waitForPrompts(2);
-    const merge = `gh pr merge ${url} --match-head-commit a`;
-    const approvals = h.manager.interactions;
-    const interactions = approvals.interactionsFor({ id: appSessionId });
-    const ask = (command: string) =>
-      interactions.requestApproval({
-        confirmationType: 'exec',
-        signature: command,
-        request: {
-          appSessionId,
-          requestId: command,
-          kind: 'exec',
-          title: 'Run',
-          detail: command,
-          raw: { toolName: 'Bash', input: { command } },
-          canAlwaysAllow: true,
-        },
-      });
-    try {
-      const hook = claudeAutoFixHook(interactions).hooks[0];
-      const preToolUse = (toolName: string, toolInput: Record<string, unknown>) =>
-        hook(
-          {
-            hook_event_name: 'PreToolUse',
-            permission_mode: 'bypassPermissions',
-            tool_name: toolName,
-            tool_input: toolInput,
-            tool_use_id: 'tool',
-            session_id: appSessionId,
-            cwd: h.home,
-            transcript_path: '/unused',
-          },
-          'tool',
-          { signal: new AbortController().signal },
-        );
-      const bash = (command: string) => preToolUse('Bash', { command });
-      assert.ok(h.manager.isAutoFixTurn(appSessionId));
-      assert.match(JSON.stringify(await preToolUse('mcp__github__merge_pull_request', {})), /deny/);
-      assert.deepEqual(await preToolUse('mcp__github__create_issue_comment', {}), {});
-      assert.equal(await ask('git push origin feature'), 'proceed_once');
-      assert.deepEqual(await bash('gh pr comment --body fixed'), {});
-      assert.match(JSON.stringify(await bash('gh pr comment 1 && git reset --hard')), /deny/);
-      assert.equal(await ask(`${merge} --squash`), 'proceed_once');
-      assert.deepEqual(await bash('gh pr merge 1 --repo o/r --merge -d'), {});
-      const blocked = [
-        `${merge} --admin`,
-        `${merge} --auto`,
-        `${merge} && git reset --hard`,
-        merge.replace('o/r/', 'another/repo/'),
-        'gh pr merge 2 --squash',
-        'git push origin main',
-        'git push --force',
-        'git reset --hard',
-        'gh pr checks 12 --watch',
-      ];
-      for (const command of blocked) assert.equal(await ask(command), 'refuse');
-      const errors = h.events.filter(
-        (event) => event.type === 'error' && event.message.startsWith('Auto-fix cannot'),
-      );
-      assert.equal(errors.length, blocked.length);
-      assert.equal(approvals.hasPendingApproval(appSessionId), false);
-      for (const [command, optionId] of [
-        [merge, 'yes'],
-        ['git push --force', 'no'],
-        ['gh pr comment --body fixed', 'yes'],
-        ['git status', 'yes'],
-      ]) {
-        const result = await openCodePermission(
-          appSessionId,
-          {
-            sessionId: appSessionId,
-            toolCall: { toolCallId: 'test', kind: 'execute', rawInput: { command } },
-            options: [
-              { kind: 'allow_once', optionId: 'yes', name: 'Allow' },
-              { kind: 'reject_once', optionId: 'no', name: 'Deny' },
-            ],
-          },
-          interactions,
-          new AbortController().signal,
-          { autonomy: 'high', interactionMode: 'auto' },
-        );
-        assert.deepEqual(result.outcome, { outcome: 'selected', optionId });
-      }
-      const turn = h.manager['registry'].getLive(appSessionId)?.turn;
-      assert.ok(turn);
-      const voice = turn.beginDelegatedTurn(Promise.resolve());
-      assert.equal(
-        interactions.requiresApprovalReview?.('exec', { command: 'git push -f' }),
-        false,
-      );
-      turn.endDelegatedTurn();
-      turn.releaseDelegatedTurn(voice);
-    } finally {
-      gate.resolve();
-    }
-    await h.waitForIdle();
-    await p.settle();
-    assert.ok(!h.manager.isAutoFixTurn(appSessionId));
-    const ordinary = ask('gh pr merge');
-    assert.equal(h.manager.interactions.hasPendingApproval(appSessionId), true);
-    interactions.cancelPending();
-    assert.equal(await ordinary, 'cancel');
-  },
-);

@@ -138,7 +138,7 @@ export const BOT_THREAD_CONFIG = {
 // `decline` lets the turn continue with something else; `cancel` ends it. They
 // are not synonyms, and mapping every refusal to `cancel` would abort turns the
 // user only meant to redirect.
-type ApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
+type ApprovalDecision = 'accept' | 'decline' | 'cancel';
 
 export interface CodexApproval {
   kind: Extract<PermissionKind, 'exec' | 'edit' | 'create' | 'other'>;
@@ -245,7 +245,7 @@ async function decideApproval(
 }
 
 function approvalDecision(outcome: PermissionOutcome): ApprovalDecision {
-  if (outcome === 'proceed_always') return 'acceptForSession';
+  // DROIDEX remembers an "always" itself: Codex would then no longer ask in a turn that holds the step.
   if (outcome === 'cancel') return 'cancel';
   return outcome.startsWith('proceed') ? 'accept' : 'decline';
 }
@@ -384,9 +384,8 @@ export class OpenPrompts {
         detail: JSON.stringify(permissions),
         raw: request,
       });
-      const granted = decision === 'accept' || decision === 'acceptForSession';
       return {
-        permissions: granted && this.interactions.isActive() ? permissions : {},
+        permissions: decision === 'accept' && this.interactions.isActive() ? permissions : {},
         scope: 'turn',
       };
     });

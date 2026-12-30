@@ -9,6 +9,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { errMsg } from '../errors.js';
 import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import {
+  CHAT_QUIET_MS,
   ciPhase,
   ciSettlesIn,
   isAnswered,
@@ -17,7 +18,6 @@ import {
   isSettled,
   newsPrompt,
   prNews,
-  REVIEW_QUIET_MS,
   saidIn,
   wakeTask,
   type PrNews,
@@ -104,7 +104,7 @@ export class PrWatchService {
    * The PRs with a wake on its way to a chat, or the turn it started running, and
    * that chat. Kept apart from the watches, since that turn runs on when its watch is stopped.
    */
-  private readonly waking = new Map<string, string>();
+  private readonly waking = new Map<string, { chat: string; isRunning: boolean }>();
   private readonly stop = new AbortController();
   private timer: NodeJS.Timeout | undefined;
   private polling: Promise<void> | undefined;
@@ -147,9 +147,11 @@ export class PrWatchService {
     );
   }
 
-  /** The PRs the chat's turn was woken about. */
+  /** The PR the chat's turn was woken about, and not one whose wake still waits behind that turn. */
   wokenAbout(appSessionId: string): string[] {
-    return [...this.waking].flatMap(([url, id]) => (id === appSessionId ? [url] : []));
+    const wakes = [...this.waking].filter(([, { chat }]) => chat === appSessionId);
+    const running = wakes.filter(([, { isRunning }]) => isRunning);
+    return (running.length > 0 ? running : wakes).map(([url]) => url);
   }
 
   /** Whether a failing check on the PR will still wake a chat, or one is fixing it now. */
@@ -449,13 +451,15 @@ export class PrWatchService {
     const unheard = news.filter(({ key }) => !saved.handled.includes(key));
     // Once per result: what else came in by then goes with it, and does not wake the chat itself.
     const waits = fix.once && (isRunning || !unheard.some(isResult));
-    // Out of tries at a fix, it still hears that the last one worked.
-    const isSpent = fix.pausedReason !== undefined && !unheard.every(({ kind }) => isGood(kind));
-    const due = waits || isSpent ? [] : unheard;
+    // Out of tries at a fix, it still hears that the last one worked, unless a reviewer wants more.
+    const isSpent = fix.pausedReason !== undefined;
+    const isWanting = unheard.some(({ kind }) => !isGood(kind) && kind !== 'comment');
+    const told = isSpent ? unheard.filter(({ kind }) => isGood(kind) && !isWanting) : unheard;
+    const due = waits ? [] : told;
     watch.settling = due.length > 0;
     if (due.length === 0 || this.waking.has(saved.prUrl)) return;
-    if (this.now() - pr.lastReviewAt < REVIEW_QUIET_MS) return;
-    if (watch.heldUntil > this.now() || !isSettled(due, pr, this.now())) return;
+    if (this.now() - pr.lastReviewAt < CHAT_QUIET_MS) return;
+    if (watch.heldUntil > this.now() || !isSettled(due, pr, this.now(), CHAT_QUIET_MS)) return;
     void this.wake(watch, fix, pr, due);
   }
 
@@ -469,7 +473,8 @@ export class PrWatchService {
       saved.autoFix === fix &&
       this.mayWake(fix) === true;
     if (!isCurrent()) return;
-    this.waking.set(saved.prUrl, appSessionId);
+    const waking = { chat: appSessionId, isRunning: false };
+    this.waking.set(saved.prUrl, waking);
     let receipt: AutomationDeliveryReceipt;
     try {
       const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
@@ -498,6 +503,7 @@ export class PrWatchService {
       if (receipt.status === 'unavailable') watch.wakeError = receipt.error;
     }
     if (receipt.status === 'accepted') {
+      waking.isRunning = true;
       this.changed(watch);
       await receipt.settled.catch(() => undefined);
     }
@@ -634,7 +640,7 @@ function countWake(fix: AutoFix, due: PrNews[], receipt: AutomationDeliveryRecei
 /** What the chats see of a watch, without what the watcher remembers for itself. */
 function view(
   { saved, readError, settling, wakeError }: Watch,
-  waking: ReadonlyMap<string, string>,
+  waking: ReadonlyMap<string, unknown>,
 ): PrWatch {
   const fix = saved.autoFix;
   return {

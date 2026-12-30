@@ -789,9 +789,10 @@ function githubGate(args: string[], context: GateContext, cwd: string): PromptGa
 }
 
 const mergeSwitches = '-m --merge -s --squash -r --rebase'.split(' ');
-const mergeValues = '-R --repo --match-head-commit -t --subject -b --body -F --body-file'.split(
-  ' ',
-);
+const mergeValues =
+  '-R --repo --match-head-commit -t --subject -b --body -F --body-file -A --author-email'.split(
+    ' ',
+  );
 
 /** What `gh pr merge` merges. An option that does more than merge it needs an answer. */
 function mergeGate(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
@@ -803,7 +804,7 @@ function mergeGate(args: string[], context: GateContext, cwd: string): PromptGat
     if ('operand' in arg) names.push(arg.operand);
     else if (arg.flag === '-R' || arg.flag === '--repo') repo = arg.value;
     else if (arg.flag === '-d' || arg.flag === '--delete-branch') {
-      if (!passes && !mayMerge) return 'delete';
+      if (!passes) return 'delete';
     } else if (![...mergeSwitches, ...mergeValues].includes(arg.flag)) return 'merge-to-main';
   }
   const [, , pr, ...others] = names;
@@ -817,20 +818,20 @@ function mergeGate(args: string[], context: GateContext, cwd: string): PromptGat
 /** Lets through a pull request the turn may merge, and notes any other where that is asked for. */
 function mergeKind(
   merge: PullRequestMerge,
-  { mergeNotes, mayMerge }: GateContext,
+  { mergeNotes, mayMerge, worktree }: GateContext,
 ): PromptGate | undefined {
-  if (mayMerge?.some((url) => mayBePr(merge, url))) return;
+  if (mayMerge?.some((url) => isPr(merge, url, worktree))) return;
   if (!mergeNotes) return 'merge-to-main';
   mergeNotes.merges.push(merge);
 }
 
-/** Whether a merge names this pull request, or no other: a bare number or none is read in its folder. */
-function mayBePr({ pr, repo }: PullRequestMerge, url: string): boolean {
+/** Whether a merge names this pull request: by its link, or by its number in its repository. */
+function isPr({ pr, repo, cwd }: PullRequestMerge, url: string, worktree: string): boolean {
   const [, slug, number] = /([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(url) ?? [];
   if (pr?.includes('/')) return canonicalPrUrl(pr) === url;
-  return (
-    (!pr || pr === number) && (!repo || repo.toLowerCase().split('/').slice(-2).join('/') === slug)
-  );
+  if (pr !== number) return false;
+  if (repo) return repo.toLowerCase().split('/').slice(-2).join('/') === slug;
+  return pathWithin(canonicalPath(worktree), canonicalPath(cwd ?? worktree));
 }
 
 /** The writes of GitHub's API that change a branch with no pull request to look up. */
