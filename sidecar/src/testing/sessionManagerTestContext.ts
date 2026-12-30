@@ -130,6 +130,7 @@ export function createSessionManagerTestContext(
     requestSimulator?: NonNullable<
       ConstructorParameters<typeof SessionManager>[1]
     >['requestSimulator'];
+    prWatch?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['prWatch'];
     realSessionTools?: boolean;
     createLocalMcpResource?: SessionManagerDependencies['createLocalMcpResource'];
   } = {},
@@ -220,6 +221,7 @@ export function createSessionManagerTestContext(
       loadProjects: options.loadProjects,
       projectTools: options.projectTools,
       requestSimulator: options.requestSimulator,
+      prWatch: options.prWatch,
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),
       ...(options.canvasWorkspace ? { canvasWorkspace: options.canvasWorkspace } : {}),
       beforeFirstTurn: options.realSessionTools

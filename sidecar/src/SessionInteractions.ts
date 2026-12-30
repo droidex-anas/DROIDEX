@@ -4,7 +4,6 @@ import { isUnattendedAutomationSession } from './automations/automationSessionLo
 import {
   blockedDuringAutoFix,
   classifyApproval,
-  mergesWatchedPr,
   requestsSandboxAccess,
   worktreeGateContext,
   type ApprovalGate,
@@ -62,7 +61,6 @@ import type { ProviderSession } from './providers/session.js';
 
 interface PendingPermission {
   resolve: (outcome: PermissionOutcome) => void;
-  userOnly: boolean;
   responding?: boolean;
   approval: ProviderApprovalRequest;
 }
@@ -127,6 +125,8 @@ export interface SessionInteractionsDependencies {
   setAutonomy: (appSessionId: string, autonomy: Autonomy) => Promise<boolean>;
   emit: (event: ServerEvent) => void;
   emitError: (error: InteractionError) => void;
+  /** The pull requests the chat's turn was woken about. */
+  wokenAbout?: (appSessionId: string) => readonly string[];
   /** An approval or question starts waiting for an answer. */
   requestOpened?: (appSessionId: string, requestId: string, ask: NeedsYouAsk) => void;
   /** It stopped waiting: answered, cancelled, or its chat closed. */
@@ -237,13 +237,13 @@ export class SessionInteractions {
   }
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
-    const autoFix = (kind: PermissionKind, raw: unknown) =>
-      autoFixDecision(this.dependencies.getLiveSession(ref.id), {
+    const isBlockedDuringAutoFix = (kind: PermissionKind, raw: unknown) =>
+      this.isBlockedInTurn(this.dependencies.getLiveSession(ref.id), {
         request: { kind, raw },
         confirmationType: kind,
       });
     return {
-      isBlockedDuringAutoFix: (kind, raw) => autoFix(kind, raw) === 'refuse',
+      isBlockedDuringAutoFix,
       runsUnasked: ({ serverName, toolName }) => {
         const role = botToolRole(this.dependencies.getLiveSession(ref.id)?.summary.botTools);
         return role !== undefined && shouldAutoApproveBotTool(serverName, toolName, role);
@@ -254,7 +254,7 @@ export class SessionInteractions {
         if (live && isGatedAgent(live.summary) && live.turn?.interrupting) return true;
         // A Bot session's unreviewed steps are a fixed list, not what a classifier lets by.
         if (live?.summary.botTools) return !botStepRunsUnreviewed(kind, raw);
-        if (requestsSandboxAccess(kind, raw) || autoFix(kind, raw)) return true;
+        if (requestsSandboxAccess(kind, raw) || isBlockedDuringAutoFix(kind, raw)) return true;
         if (!live || !isGatedAgent(live.summary)) return false;
         return (
           classifyApproval(
@@ -380,6 +380,16 @@ export class SessionInteractions {
     };
   }
 
+  /** Whether a turn the PR watcher started may not take this step. */
+  private isBlockedInTurn(
+    live: InteractionLiveSession | undefined,
+    approval: GateApproval,
+  ): boolean {
+    if (!live?.turn?.typedTurn?.autoFix) return false;
+    const { appSessionId, cwd } = live.summary;
+    return blockedDuringAutoFix(approval, cwd, this.dependencies.wokenAbout?.(appSessionId));
+  }
+
   private async decideApproval(
     sessionId: string,
     approval: ProviderApprovalRequest,
@@ -393,18 +403,12 @@ export class SessionInteractions {
     const projectRole = projectToolRole(liveSession.summary);
     const botRole = botToolRole(liveSession.summary.botTools);
     const providerSession = liveSession.session;
-    const decision = autoFixDecision(liveSession, approval);
-    if (decision === 'ask') {
-      if (liveSession.closePromise || liveSession.turn?.interrupting || approval.signal?.aborted)
-        return 'cancel';
-      return this.askApproval(appSessionId, approval, 'user');
-    }
-    if (decision === 'refuse') {
+    if (this.isBlockedInTurn(liveSession, approval)) {
       this.dependencies.emitError({
         appSessionId: liveSession.summary.appSessionId,
         message: approval.request.connector
           ? `Auto-fix cannot change anything in ${approval.request.connector}. Ask for it in a message of your own.`
-          : 'Auto-fix cannot expand sandbox access, merge PRs, force-push, run destructive resets, or start its own CI watch.',
+          : 'Auto-fix cannot expand sandbox access, merge another PR, force-push, run destructive resets, or start its own CI watch.',
       });
       return 'refuse';
     }
@@ -518,19 +522,14 @@ export class SessionInteractions {
         if (spent) return 'proceed_once';
       }
     }
-    const remember = !isGatedAgent(liveSession.summary) || isBotAppCard;
-    return this.askApproval(appSessionId, approval, remember ? 'remember' : 'once');
-  }
-
-  private askApproval(
-    appSessionId: string,
-    approval: ProviderApprovalRequest,
-    policy: 'remember' | 'once' | 'user',
-  ) {
-    const scope = this.scope(appSessionId);
-    return new Promise<PermissionOutcome>((resolve) => {
+    return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
-      const canAlwaysAllow = policy === 'remember' && request.canAlwaysAllow && Boolean(signature);
+      // What a gated agent still asks is decided every time, apart from a level for an app,
+      // which only the user gives a Bot chat.
+      const canAlwaysAllow =
+        request.canAlwaysAllow &&
+        Boolean(signature) &&
+        (!isGatedAgent(liveSession.summary) || isBotAppCard);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
         return;
@@ -544,7 +543,6 @@ export class SessionInteractions {
       };
       approval.signal?.addEventListener('abort', cancel, { once: true });
       scope.pendingPermissions.set(request.requestId, {
-        userOnly: policy === 'user',
         resolve: (outcome) => {
           approval.signal?.removeEventListener('abort', cancel);
           resolve(outcome);
@@ -628,7 +626,6 @@ export class SessionInteractions {
     // Answering is asynchronous: a second click must not resolve the same
     // request twice, nor resolve it into a session that has since been replaced.
     if (!scope || !pending || pending.responding) return false;
-    if (pending.userOnly && !answeredByUser) return false;
     pending.responding = true;
     const providerSession = liveSession.session;
     const isPending = () =>
@@ -678,8 +675,6 @@ export class SessionInteractions {
       });
       normalized = 'cancel';
     }
-    if (pending.userOnly && isApprovalOutcome(normalized) && normalized !== 'proceed_once')
-      return settle('refuse');
     if (isAlwaysOutcome(normalized) && !pending.approval.request.canAlwaysAllow)
       normalized = 'proceed_once';
     // An approved plan runs in Auto, so the provider has to leave planning
@@ -845,15 +840,12 @@ export class SessionInteractions {
     return pending && !pending.responding ? pending.approval.request : undefined;
   }
 
-  /** What an owner can answer. User-only cards still appear in waiting(). */
   pendingApprovals(appSessionId: string): ProviderApprovalRequest[] {
     const live = this.dependencies.getLiveSession(appSessionId);
     if (!live || live.closePromise) return [];
     const scope = this.scopes.get(live.summary.appSessionId);
     return [...(scope?.pendingPermissions.values() ?? [])]
-      .filter(
-        (pending) => !pending.userOnly && !pending.responding && !pending.approval.signal?.aborted,
-      )
+      .filter((pending) => !pending.responding && !pending.approval.signal?.aborted)
       .map((pending) => pending.approval);
   }
 
@@ -992,11 +984,4 @@ export type OwnerInteractions = Pick<
  */
 function isGatedAgent(summary: Pick<SessionSummary, 'projectTools' | 'botTools'>): boolean {
   return projectToolRole(summary) === 'worker' || summary.botTools !== undefined;
-}
-
-function autoFixDecision(live: InteractionLiveSession | undefined, approval: GateApproval) {
-  if (!live?.turn?.typedTurn?.autoFix || !blockedDuringAutoFix(approval, live.summary.cwd)) return;
-  const merge = live.turn.typedTurn.watchedMerge;
-  if (merge && mergesWatchedPr(approval, merge)) return 'ask';
-  return 'refuse';
 }

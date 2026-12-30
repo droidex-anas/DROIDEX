@@ -5,7 +5,7 @@ const CI_STALL_MS = 30 * 60_000;
 /** A job that needs another one registers only after it ends, so a finished CI must stay finished. */
 const CI_SETTLE_MS = 45_000;
 /** Reviewers and review bots post in bursts; the last word is this old before the chat wakes. */
-export const REVIEW_QUIET_MS = 5 * 60_000;
+export const REVIEW_QUIET_MS = 2 * 60_000;
 
 type Said = PrSnapshot['comments'][number];
 type SaidInline = PrSnapshot['threads'][number];
@@ -14,20 +14,40 @@ type SaidInline = PrSnapshot['threads'][number];
 export type PrNews = { key: string } & (
   | { kind: 'failed'; check: FailedCheck }
   | { kind: 'stalled'; checks: string[] }
-  | { kind: 'passed' | 'none' }
+  | { kind: 'passed' | 'none' | 'ready' }
   | { kind: 'conflict' }
   | { kind: 'comment' | 'review'; said: Said }
   | { kind: 'inline'; said: SaidInline }
 );
 
-export function ciPhase(pr: PrSnapshot, now: number): 'running' | 'stalled' | 'done' {
-  const quiet = now - Math.max(pr.checksMovedAt, pr.headCommittedAt);
+/** A PR as a watch last read it, and when the watch first saw its latest commit. */
+export type SeenPr = PrSnapshot & { headSeenAt?: number };
+
+/** For how long nothing has moved on the checks. */
+function ciQuiet({ counts, checksMovedAt, headCommittedAt, headSeenAt = 0 }: SeenPr, now: number) {
+  // A commit can be much older than its push, and its checks register only after that.
+  const hasChecks = counts.passed + counts.failed + counts.pending > 0;
+  return now - Math.max(checksMovedAt, headCommittedAt, hasChecks ? 0 : headSeenAt);
+}
+
+export function ciPhase(pr: SeenPr, now: number): 'running' | 'stalled' | 'done' {
+  const quiet = ciQuiet(pr, now);
   if (pr.counts.pending > 0) return quiet >= CI_STALL_MS ? 'stalled' : 'running';
   return quiet >= CI_SETTLE_MS ? 'done' : 'running';
 }
 
-/** Everything there is to tell about an open PR as it stands. */
-export function prNews(pr: PrSnapshot, now: number, includeEmpty = false): PrNews[] {
+/** How long finished checks still have to stay finished. */
+export function ciSettlesIn(pr: SeenPr, now: number): number {
+  return pr.counts.pending > 0 ? Infinity : CI_SETTLE_MS - ciQuiet(pr, now);
+}
+
+/** Whether nobody has anything left to say, and GitHub would merge it. */
+function isReady(pr: PrSnapshot): boolean {
+  return !pr.counts.failed && !pr.counts.pending && !pr.reviewRequests?.length && isMergeable(pr);
+}
+
+/** Everything there is to tell about an open PR as it stands. A chat to wake also hears that it is ready. */
+export function prNews(pr: SeenPr, now: number, wakes = false): PrNews[] {
   const head = pr.headRefOid;
   const news: PrNews[] = pr.failures.map((check) => ({
     kind: 'failed',
@@ -42,9 +62,10 @@ export function prNews(pr: PrSnapshot, now: number, includeEmpty = false): PrNew
       key: `stalled:${JSON.stringify([head, ...pr.waiting])}`,
       checks: pr.waiting,
     });
-  if (phase === 'done' && !pr.counts.failed && (pr.counts.passed || includeEmpty)) {
+  if (phase === 'done' && !pr.counts.failed && (pr.counts.passed || wakes)) {
     const kind = pr.counts.passed ? 'passed' : 'none';
     news.push({ kind, key: `${kind}:${head}` });
+    if (wakes && isReady(pr)) news.push({ kind: 'ready', key: `ready:${head}` });
   }
   if (pr.mergeable === 'CONFLICTING') news.push({ kind: 'conflict', key: `conflict:${head}` });
   for (const said of pr.comments) news.push({ kind: 'comment', key: `comment:${said.id}`, said });
@@ -54,13 +75,14 @@ export function prNews(pr: PrSnapshot, now: number, includeEmpty = false): PrNew
   return news;
 }
 
-export function isCiNews(news: PrNews): boolean {
-  return (
-    news.kind === 'failed' ||
-    news.kind === 'stalled' ||
-    news.kind === 'passed' ||
-    news.kind === 'none'
-  );
+/** How the checks ended, or that the PR became ready since. */
+export function isResult({ kind }: PrNews): boolean {
+  return kind === 'failed' || kind === 'stalled' || isGood(kind);
+}
+
+/** News that asks for no fix. */
+export function isGood(kind: PrNews['kind']): boolean {
+  return kind === 'passed' || kind === 'none' || kind === 'ready';
 }
 
 /** Said before the latest commit, so the commit may already answer it. */
@@ -72,7 +94,7 @@ export function isAnswered(news: PrNews, pr: PrSnapshot): boolean {
 }
 
 /** Whether checks and reviewers are finished, so one wake can carry all of it. */
-export function isSettled(news: readonly PrNews[], pr: PrSnapshot, now: number): boolean {
+export function isSettled(news: readonly PrNews[], pr: SeenPr, now: number): boolean {
   if (ciPhase(pr, now) === 'running') return false;
   return news.every(
     (item) => !('said' in item) || now - timestamp(item.said.updatedAt) >= REVIEW_QUIET_MS,
@@ -95,6 +117,7 @@ export function newsLine(news: readonly PrNews[]): string {
     count(['inline', 'review'], 'review comment'),
     count(['comment'], 'comment'),
     news.some((item) => item.kind === 'conflict') && 'Merge conflict',
+    news.some((item) => item.kind === 'ready') && 'Ready to merge',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -102,37 +125,31 @@ export function newsLine(news: readonly PrNews[]): string {
     .slice(0, 300);
 }
 
-function mergeTask(command?: string): string {
-  return command
-    ? `Never merge on your own. Only if the user already asked in this chat and the PR is ready, try \`${command}\` with an optional merge method. The user must confirm on the approval card.`
-    : 'Never merge the PR.';
-}
-
-export function reportPrompt(pr: PrSnapshot, news: PrNews[], merge?: string): string {
-  const status = [
-    pr.counts.failed && 'Checks failed',
-    newsLine(news.filter((item) => item.kind !== 'failed' && item.kind !== 'stalled')),
-    pr.isDraft && 'Draft',
-    pr.reviewDecision === 'REVIEW_REQUIRED' && 'Review required',
-    pr.reviewDecision === 'CHANGES_REQUESTED' && 'Changes requested',
-    !pr.counts.failed && isMergeable(pr) ? 'Ready to merge' : 'Not ready to merge',
+/** Where the PR stands, whatever of it is news. */
+function standing(pr: PrSnapshot): string {
+  const { failed, pending, passed } = pr.counts;
+  const threads = new Set(pr.threads.map(({ threadId }) => threadId)).size;
+  return [
+    failed > 0 && `failed checks: ${String(failed)}`,
+    pending > 0 && `stuck checks: ${String(pending)}`,
+    !failed && !pending && (passed ? 'every check passed' : 'no checks ran'),
+    threads > 0 ? `open review threads: ${String(threads)}` : 'no open review comments',
+    pr.reviewRequests?.length && 'a requested review has not come in',
+    pr.reviewDecision === 'REVIEW_REQUIRED' && 'it needs an approval',
+    pr.reviewDecision === 'CHANGES_REQUESTED' && 'a reviewer requested changes',
+    pr.isDraft && 'it is a draft',
+    pr.mergeable === 'CONFLICTING' && 'it conflicts with its base',
+    pr.mergeStateStatus === 'BEHIND' && 'it is behind its base',
+    isReady(pr) && 'ready to merge',
   ]
     .filter(Boolean)
-    .join(' · ');
-  return `Auto-fix PR ${pr.url} (head ${pr.headRefOid}).
-From DROIDEX, not the user. Report the result below and what is left for the user.
-Do not change code or push. Only investigate if the user asks. ${mergeTask(merge)}
-${status}`;
+    .join(', ');
 }
 
-export function fixTask(merge?: string): string {
-  const rule = merge
-    ? `${mergeTask(merge)} Never push to main, force push or run destructive resets.`
-    : 'Never merge the PR, merge to main, force push or run destructive resets.';
-  return `Decide what this needs: a fix, a question for the user, or nothing. Read the PR as it is now first, since these are excerpts and some may be settled. To fix it, verify each issue is real, make the change, run focused checks, commit and push only to the PR branch, and reply briefly to the comments you addressed. Tell the user in a sentence or two what you did or what you need. ${rule}`;
+/** What a woken chat is asked to do: finish what the user wanted, without being told again. */
+export function wakeTask(pr: PrSnapshot): string {
+  return `The PR now: ${standing(pr)}. Carry on with what the user asked for in this chat, and decide yourself what that takes. If they asked for the merge and nothing real is left, merge it now without asking again: \`gh pr merge ${pr.url} --match-head-commit ${pr.headRefOid}\` with the merge method this repository uses. If something is wrong, fix it: read the PR as it is now first, since these are excerpts and some may be settled, verify each issue is real, run focused checks, commit and push to the PR branch, reply briefly to the comments you addressed and resolve their threads. DROIDEX wakes you again once the checks on your push are done. If nothing is left to do, say in a sentence that it is ready, or what you need. Do not merge unasked, push to main, force push or run destructive resets.`;
 }
-
-export const REPORT_TASK = `The user asked to hear when these checks finish. Tell them the result in a sentence or two, with the cause of any failure. Do not change code or push.`;
 
 /** What people wrote in this news. */
 export function saidIn(news: readonly PrNews[]): (Said | SaidInline)[] {

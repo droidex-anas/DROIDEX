@@ -3,9 +3,12 @@ import { githubPrUrl, type TranscriptEvent } from '@droidex/protocol';
 const OPENS_PR = /\bgh\s+pr\s+create\b/;
 const LINK = /https:\/\/github\.com\/\S+\/pull\/\d+/;
 
-/** Reports each PR a chat opens with `gh pr create`, by the link the command prints. */
+/**
+ * Reports each PR a chat opens with `gh pr create`, by the link the command
+ * prints. Devin does not pass on what a command printed, so its come without one.
+ */
 export function openedPullRequests(
-  opened: (appSessionId: string, prUrl: string) => void,
+  opened: (appSessionId: string, prUrl?: string) => void,
 ): (event: TranscriptEvent) => void {
   const creating = new Set<string>();
   return (event) => {
@@ -13,7 +16,7 @@ export function openedPullRequests(
     if (event.kind === 'tool_call' && opensPr(event.toolArgs)) creating.add(event.toolUseId);
     if (event.kind !== 'tool_result' || !creating.delete(event.toolUseId) || event.isError) return;
     const url = LINK.exec(event.text ?? '')?.[0];
-    if (url && githubPrUrl.test(url)) opened(event.appSessionId, url);
+    opened(event.appSessionId, url && githubPrUrl.test(url) ? url : undefined);
   };
 }
 

@@ -23,6 +23,7 @@ const reading = z.object({
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).optional(),
   mergeStateStatus: z.string().optional(),
   reviewDecision: z.string().nullable(),
+  reviewRequests: z.array(z.unknown()).optional(),
   statusCheckRollup: z.array(
     z.union([
       z.object({
@@ -179,7 +180,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: Ab
       'view',
       ...(target ? [target] : []),
       '--json',
-      'number,url,title,state,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,author,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner,isCrossRepository',
+      'number,url,title,state,isDraft,mergeable,mergeStateStatus,reviewDecision,reviewRequests,statusCheckRollup,author,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner,isCrossRepository',
     ],
     cwd,
     signal,

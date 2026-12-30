@@ -67,17 +67,24 @@ export function isBotRole(role: LaunchRole | undefined): role is BotToolRole {
 // they never ask to leave the read-only sandbox, so nothing can approve a write.
 const READ_ONLY = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
 
+/**
+ * How Codex runs a turn at this level. An Auto-fix turn asks DROIDEX about each
+ * command that is not plainly safe, and keeps the access of the chat's level: a
+ * sandbox would cut `gh` and `git push` off from the network.
+ */
 export function codexAutonomy(
   autonomy: Autonomy,
   role?: LaunchRole,
+  autoFix = false,
 ): {
   approvalPolicy: AskForApproval;
   sandbox: SandboxMode;
 } {
   if (role === 'rescue' || role === 'reader') return READ_ONLY;
   // Home and a Bot writer never lose their sandbox. From medium DROIDEX lets them out for any step it does not gate.
-  if (isBotRole(role) && (autonomy === 'high' || autonomy === 'bypass')) return AUTONOMY.medium;
-  return AUTONOMY[autonomy];
+  const boxed = isBotRole(role) && (autonomy === 'high' || autonomy === 'bypass');
+  const access = AUTONOMY[boxed ? 'medium' : autonomy];
+  return autoFix ? { ...access, approvalPolicy: 'untrusted' } : access;
 }
 
 // `thread/start` takes the coarse sandbox enum; `turn/start` takes this richer
