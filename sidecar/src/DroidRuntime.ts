@@ -876,7 +876,7 @@ export class DroidRuntime implements FactoryRuntime {
       return (await host.controller.getDefaultSettings()).availableModels ?? [];
     } finally {
       host.endAdmission();
-      this.retireHostIfEmpty(host);
+      void this.closeHostIfEmpty(host);
     }
   }
 
@@ -1125,14 +1125,14 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   private closeHostIfEmpty(host: DaemonHost): Promise<void> {
-    if (host.closed || !host.isEmpty || (!host.retired && !host.scopedEnvironment))
-      return Promise.resolve();
+    if (host.closed || !host.isEmpty) return Promise.resolve();
     if (!host.retired) this.daemons.delete(host.key);
     return this.closeHost(host);
   }
 
+  // The daemon ordinary chats share stays open for the next one.
   private retireHostIfEmpty(host: DaemonHost): void {
-    void this.closeHostIfEmpty(host);
+    if (host.retired || host.scopedEnvironment) void this.closeHostIfEmpty(host);
   }
 
   private async acquireHostForSession(
