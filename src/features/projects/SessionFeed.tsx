@@ -12,6 +12,7 @@ import { loadSessionHistory } from '../../lib/commands';
 import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
 import { MessageFeed } from '../../components/MessageFeed';
 import TurnSteps from '../../components/transcript/TurnSteps';
+import { ReplyBubbles } from '../../components/transcript/replyBubbles';
 import { PendingSteers } from '../../components/transcript/PendingSteers';
 import { Button } from '../../components/ui/Button';
 import { firstShownChat, readToStart } from './projectFeed';
@@ -54,6 +55,7 @@ export function SessionFeed({
   leaves,
   tail,
   head,
+  texting = false,
 }: {
   parts: readonly FeedPart[];
   /** The latest chat is taking a turn. */
@@ -74,6 +76,8 @@ export function SessionFeed({
   tail?: ReactNode;
   /** Drawn above the conversation in the same scroll, which then opens at the top. */
   head?: ReactNode;
+  /** Reads as messages: replies in bubbles, the work between them folded, a short chat at the foot. */
+  texting?: boolean;
 }) {
   // Owned here, so the scroll is followed from the moment the chat appears.
   const follow = useFollowLatest(head === undefined);
@@ -110,6 +114,15 @@ export function SessionFeed({
     () => placeNotes(events, dividers, [...ownNotes, ...(notes ?? [])]),
     [events, dividers, ownNotes, notes],
   );
+
+  // Writing a message goes to it, wherever the conversation was being read.
+  const { pinToLatest } = follow;
+  const sent = texting
+    ? events.findLast(({ kind, author }) => kind === 'text' && author === 'user')?.id
+    : undefined;
+  useLayoutEffect(() => {
+    if (sent) pinToLatest();
+  }, [sent, pinToLatest]);
 
   const last = state.chats.at(-1);
   const streamingTextEvent = last
@@ -159,7 +172,7 @@ export function SessionFeed({
           cwd={cwd}
           scrollElementRef={follow.scrollRef}
           onListResize={follow.followLatest}
-          density={state.toolActivity.density}
+          density={texting ? 'compact' : state.toolActivity.density}
           inlineDiffs={state.toolActivity.inlineDiffs}
           pendingSteers={pendingSteers}
           turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
@@ -206,25 +219,27 @@ export function SessionFeed({
 
   // The chat opens at its latest message, so what follows it waits at the foot:
   // a request to approve must not move from under the pointer once it loads.
-  const waitsAtFoot = events.length === 0 && (loading || failed !== undefined);
+  const atFoot = texting || (events.length === 0 && (loading || failed !== undefined));
 
   return (
-    <div ref={follow.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-      {parts.map((part) => (
-        <ShownChat key={part.appSessionId} appSessionId={part.appSessionId} />
-      ))}
-      {/* One child, which the scroll follows as it grows. */}
-      {head === undefined ? (
-        <div className={waitsAtFoot ? 'flex min-h-full flex-col justify-end' : undefined}>
-          {column}
-        </div>
-      ) : (
-        <div>
-          {head}
-          {column}
-        </div>
-      )}
-    </div>
+    <ReplyBubbles.Provider value={texting}>
+      <div ref={follow.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        {parts.map((part) => (
+          <ShownChat key={part.appSessionId} appSessionId={part.appSessionId} />
+        ))}
+        {/* One child, which the scroll follows as it grows. */}
+        {head === undefined ? (
+          <div className={atFoot ? 'flex min-h-full flex-col justify-end' : undefined}>
+            {column}
+          </div>
+        ) : (
+          <div>
+            {head}
+            {column}
+          </div>
+        )}
+      </div>
+    </ReplyBubbles.Provider>
   );
 }
 

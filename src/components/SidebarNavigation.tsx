@@ -1,6 +1,6 @@
 import { lazy, useRef, useState, type MouseEvent } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type Action } from '../hooks/useStore';
-import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
+import { bindLazySurfaceIntent, preloadLazySurface } from '../lib/chunkPreloader';
 import { isEmbedded } from '../lib/embed';
 import { opensInNewTab } from '../lib/shortcuts';
 import { toast } from '../lib/toast';
@@ -11,6 +11,7 @@ import {
   type NavLayout,
 } from '../lib/sidebarNavLayout';
 import type { ViewPage } from '../features/tabs/tabStrip';
+import { TeammatesIcon } from '../features/teammates/TeammatesIcon';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import {
   Automation,
@@ -36,6 +37,7 @@ const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
   'pull-requests': { label: 'Pull requests', icon: GitPullRequest },
   automations: { label: 'Automations', icon: Automation },
   library: { label: 'Library', icon: Books },
+  teammates: { label: 'Teammates', icon: TeammatesIcon },
   'outside-secrets': { label: 'Outside agents', icon: SquareTerminal },
 };
 
@@ -44,6 +46,7 @@ const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
 const LAZY_INTENT: Partial<Record<NavItem, (row: HTMLButtonElement | null) => () => void>> = {
   automations: (row) => bindLazySurfaceIntent('automations', row),
   library: (row) => bindLazySurfaceIntent('library', row),
+  teammates: (row) => bindLazySurfaceIntent('teammates', row),
 };
 
 export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
@@ -112,6 +115,9 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
     library: (newTab) => {
       show({ kind: 'library' }, { type: 'OPEN_LIBRARY' }, newTab);
     },
+    teammates: (newTab) => {
+      show({ kind: 'teammates' }, { type: 'OPEN_TEAMMATES' }, newTab);
+    },
     'outside-secrets': () => {
       dispatch({ type: 'SHOW_OUTSIDE_SECRETS', shown: true });
     },
@@ -166,7 +172,10 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
         active={!botOpen && tucked.some((item) => state.mainView === item)}
         onClick={() => {
           if (editing) setEditing(false);
-          else setMoreOpen(!moreOpen);
+          else {
+            setMoreOpen(!moreOpen);
+            if (tucked.includes('teammates')) preloadLazySurface('teammates');
+          }
         }}
       />
       <Menu

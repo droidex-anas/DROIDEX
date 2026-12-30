@@ -387,7 +387,9 @@ export interface AppState {
   mainView: MainView;
   // The Project the 'project' view shows; kept while another view is in front.
   activeProjectId: string | null;
-  // The Project chats on screen: its lead's, and the worker opened beside it.
+  // The teammate the 'teammates' view shows; null until one was opened.
+  activeTeammateId: string | null;
+  // The chats a Project or Teammates conversation is showing.
   projectFeeds: string[];
   // Header tabs. The active tab's page, or its focused tile, is the live one
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
@@ -661,6 +663,9 @@ export type Action =
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | { type: 'OPEN_LIBRARY' }
+  // Without an id, the teammate shown last.
+  | { type: 'OPEN_TEAMMATES'; teammateId?: string }
+  | { type: 'CLOSE_TEAMMATES' }
   | { type: 'OPEN_PROFILE' }
   | { type: 'CLOSE_PROFILE' }
   | { type: 'CLOSE_LIBRARY' }
@@ -810,6 +815,7 @@ export const initialState: AppState = {
   sidebarProjectsCollapsed: persistedUiState.sidebarProjectsCollapsed ?? false,
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
+  activeTeammateId: null,
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
@@ -1074,6 +1080,8 @@ type InlineReducerAction = ActionOf<
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
+  | 'OPEN_TEAMMATES'
+  | 'CLOSE_TEAMMATES'
   | 'OPEN_PROFILE'
   | 'CLOSE_PROFILE'
   | 'CLOSE_LIBRARY'
@@ -1734,6 +1742,17 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
       };
     case 'CLOSE_LIBRARY':
       return state.mainView === 'library' ? { ...state, mainView: 'session' } : state;
+    case 'OPEN_TEAMMATES':
+      return {
+        ...state,
+        mainView: 'teammates',
+        activeTeammateId: action.teammateId ?? state.activeTeammateId,
+        automationEditorRequest: null,
+        rightPanelOpen: false,
+        tabStrip: showView(state, { kind: 'teammates' }),
+      };
+    case 'CLOSE_TEAMMATES':
+      return state.mainView === 'teammates' ? { ...state, mainView: 'session' } : state;
     case 'OPEN_PROFILE':
       return {
         ...state,
@@ -1875,6 +1894,15 @@ function reduceCoreDomainAction(state: AppState, action: Action): AppState | und
 }
 
 function reduceAction(state: AppState, action: Action): AppState {
+  // A teammate's own conversation opens on its page, whoever asks for the chat.
+  if (
+    action.type === 'SET_ACTIVE_SESSION' &&
+    action.id &&
+    Object.hasOwn(state.sessions, action.id)
+  ) {
+    const { teammate } = state.sessions[action.id];
+    if (teammate?.own) action = { type: 'OPEN_TEAMMATES', teammateId: teammate.id };
+  }
   return (
     reduceCoreDomainAction(state, action) ??
     reduceChatOrg(state, action) ??

@@ -3,13 +3,22 @@ import { getLocalStorage } from './localStorage';
 /* Which of the sidebar's navigation rows show, and in what order. Hidden rows
    wait under More. Kept on this profile, like the sidebar's view options. */
 
-export const NAV_ITEMS = ['pull-requests', 'automations', 'library', 'outside-secrets'] as const;
+export const NAV_ITEMS = [
+  'pull-requests',
+  'automations',
+  'library',
+  'teammates',
+  'outside-secrets',
+] as const;
 export type NavItem = (typeof NAV_ITEMS)[number];
 
 export interface NavLayout {
   order: NavItem[];
   hidden: NavItem[];
 }
+
+/** Waits under More until the user brings it out. */
+const FIRST_HIDDEN: readonly NavItem[] = ['teammates'];
 
 const STORAGE_KEY = 'droid-sidebar-nav';
 
@@ -18,7 +27,7 @@ function isNavItem(value: unknown): value is NavItem {
 }
 
 export function loadNavLayout(): NavLayout {
-  const fallback = { order: [...NAV_ITEMS], hidden: [] };
+  const fallback = { order: [...NAV_ITEMS], hidden: [...FIRST_HIDDEN] };
   try {
     const raw = getLocalStorage()?.getItem(STORAGE_KEY);
     if (!raw) return fallback;
@@ -34,10 +43,15 @@ export function loadNavLayout(): NavLayout {
       throw new Error('Invalid sidebar navigation layout.');
     }
     // A row this build does not know is dropped, and one added since the
-    // layout was saved joins at the end, shown.
-    const order = [...new Set(value.order.filter(isNavItem))];
-    for (const item of NAV_ITEMS) if (!order.includes(item)) order.push(item);
-    return { order, hidden: [...new Set(value.hidden.filter(isNavItem))] };
+    // layout was saved joins at the end, as a new layout has it.
+    const order = new Set(value.order.filter(isNavItem));
+    const hidden = new Set(value.hidden.filter(isNavItem));
+    for (const item of NAV_ITEMS) {
+      if (order.has(item)) continue;
+      order.add(item);
+      if (FIRST_HIDDEN.includes(item)) hidden.add(item);
+    }
+    return { order: [...order], hidden: [...hidden] };
   } catch (error) {
     console.error('Unable to load the sidebar navigation layout', error);
     return fallback;

@@ -119,7 +119,6 @@ import { useDraftEditing } from './composer/useDraftEditing';
 import { useFocusAfterChipRemoved } from './composer/useFocusAfterChipRemoved';
 import type { ComposerHandle } from './composer/ComposerEditor';
 import { DraftSelections, type DraftSelection } from './composer/DraftSelections';
-import ComposerMenu from './ComposerMenu';
 import { useComposerSlashCommands } from './composer/useComposerSlashCommands';
 import { useComposerPromptSchedule } from './composer/useComposerPromptSchedule';
 import { SideChatRestoreButton } from './sidechats/SideChatRestoreButton';
@@ -162,6 +161,7 @@ import { toast } from '../lib/toast';
 // The live-markdown editor is a heavy chunk of the bundle, so it loads on
 // first composer paint rather than blocking the app's initial JavaScript.
 const ComposerEditor = lazy(() => import('./composer/ComposerEditor'));
+const ComposerMenu = lazy(() => import('./ComposerMenu'));
 const ComposerQuotes = lazy(() => import('./composer/ComposerQuotes'));
 const loadSelectionMenu = () => import('./composer/SelectionMenu');
 const LazySelectionMenu = lazy(loadSelectionMenu);
@@ -2119,15 +2119,17 @@ export default function PromptInput({
         onDragOver={fileDrop.onDragOver}
         onDrop={fileDrop.onDrop}
       >
-        <ComposerMenu
-          open={menuOpen}
-          anchorRef={editorCardRef}
-          entries={menu.entries}
-          activeKey={activeKey}
-          stagedKeys={stagedRowKeys}
-          onHoverRow={setActiveRowKey}
-          onRunRow={runMenuItem}
-        />
+        <Suspense fallback={null}>
+          <ComposerMenu
+            open={menuOpen}
+            anchorRef={editorCardRef}
+            entries={menu.entries}
+            activeKey={activeKey}
+            stagedKeys={stagedRowKeys}
+            onHoverRow={setActiveRowKey}
+            onRunRow={runMenuItem}
+          />
+        </Suspense>
 
         {activeSession && <SideChatRestoreButton sourceAppSessionId={activeSession.appSessionId} />}
         {/* The full voice surface covers this composer and shows the approvals

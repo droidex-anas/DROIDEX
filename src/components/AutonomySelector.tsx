@@ -13,7 +13,7 @@ import { Chip } from './ui/Chip';
 import { cn } from './ui/cn';
 import { Menu } from './ui/Menu';
 
-export type AutonomyScope = 'draft' | 'session' | 'settings';
+export type AutonomyScope = 'draft' | 'session' | 'settings' | 'teammate';
 export type BypassConfirmScope = AutonomyScope | 'automation' | 'bot';
 
 // The phone composer's row has room for a word, not a phrase.
@@ -32,6 +32,7 @@ const HEADINGS: Record<AutonomyScope, string> = {
   draft: CHAT_HEADING,
   session: CHAT_HEADING,
   settings: 'Default for new sessions',
+  teammate: 'When should it ask first?',
 };
 
 // Full access takes the warning colour; Bypass permissions skips safety

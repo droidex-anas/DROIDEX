@@ -1,6 +1,35 @@
 import type { z } from 'zod/v3';
-import type { sessionTeammateSchema, teammateSchema } from './wire/teammates.js';
+import type { SessionSummary } from './sessions.js';
+import type {
+  sessionTeammateSchema,
+  teammatesCommandSchema,
+  teammateSchema,
+} from './wire/teammates.js';
 
 /** A saved way to start a chat: a named agent with its own instructions, AI and autonomy. */
 export type Teammate = z.infer<typeof teammateSchema>;
 export type SessionTeammate = z.infer<typeof sessionTeammateSchema>;
+
+export type TeammatesCommand = z.infer<typeof teammatesCommandSchema>;
+export type TeammatesEvent =
+  /** Every window gets each change. A save, removal or reset is done once this carries its requestId, and refused by an `error` that does. */
+  | { type: 'teammates.items'; teammates: Teammate[]; requestId?: string }
+  /** The last answer in one of a teammate's chats. */
+  | { type: 'teammates.reply'; appSessionId: string; text: string };
+
+/** What the user types after @, so it holds no spaces. */
+export const TEAMMATE_NAME = /^[\p{L}\p{N}_-]{1,40}$/u;
+
+/** A teammate's conversation with the user, oldest chat first: another AI goes on in a new chat. */
+export function ownChats(chats: readonly SessionSummary[], teammateId: string): SessionSummary[] {
+  return chats
+    .filter(({ teammate }) => teammate?.own && teammate.id === teammateId)
+    .sort((one, other) => one.createdAt - other.createdAt);
+}
+
+/** False once the user picked another harness or login for the teammate than the chat runs on. */
+export function continuesIn({ ai }: Teammate, chat: SessionSummary): boolean {
+  if (ai.use !== 'picked') return true;
+  if (ai.harness !== chat.provider) return false;
+  return ai.harness !== 'droid' || (ai.droidProfile ?? 'main') === (chat.droidProfile ?? 'main');
+}

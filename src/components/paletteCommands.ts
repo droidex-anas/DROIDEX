@@ -10,6 +10,7 @@ import {
 } from '@droidex/icons';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { activeProduct } from '../features/tabs/tabStrip';
+import { TeammatesIcon } from '../features/teammates/TeammatesIcon';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { isEmbedded } from '../lib/embed';
@@ -102,6 +103,14 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
             workspaceCwds: state.workspaceCwds,
           });
           dispatch({ type: 'OPEN_PULL_REQUESTS', cwd });
+        },
+      },
+      {
+        label: 'Teammates',
+        icon: TeammatesIcon,
+        keywords: 'agents qa reviewer team',
+        run: () => {
+          dispatch({ type: 'OPEN_TEAMMATES' });
         },
       },
       {

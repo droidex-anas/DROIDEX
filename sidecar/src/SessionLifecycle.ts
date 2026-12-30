@@ -110,6 +110,7 @@ export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.creat
   onUserDelivery?: SessionPrompt['onUserDelivery'];
   /** The Library files the first prompt carries, already resolved to exact versions. */
   attachments?: readonly TurnAttachment[];
+  teammate?: SessionSummary['teammate'];
 };
 
 export interface SessionBranch {
@@ -154,6 +155,8 @@ export interface StartedLocalMcpResources {
   ownedMcpServerNames?: readonly string[];
   /** What the agent is told of these tools: when to use them unasked, or its whole Bot role. */
   guidance?: string;
+  /** The part of the guidance the user can edit while the conversation goes on. */
+  editableGuidance?: string;
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
   /** Set for a Bot session: the role and tool set its one server was started for. */
@@ -165,9 +168,10 @@ export interface StartedLocalMcpResources {
   connectors?: ChatConnectors;
 }
 
-function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
-  const systemPromptAppend = launchGuidance(...parts);
-  return systemPromptAppend ? { systemPromptAppend } : {};
+function withGuidance(memoryHeader: string | undefined, mcp: StartedLocalMcpResources) {
+  const systemPromptAppend = launchGuidance(memoryHeader, toolGuide(mcp), mcp.guidance);
+  const { editableGuidance } = mcp;
+  return { ...(systemPromptAppend && { systemPromptAppend }), memoryHeader, editableGuidance };
 }
 
 /**
@@ -292,7 +296,7 @@ type LifecycleError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface SessionLifecycleDependencies {
   onUserPrompt?: (appSessionId: string) => void;
-  teammateInstructions?: (teammateId: string) => string | undefined;
+  teammateInstructions?: (teammate: NonNullable<SessionSummary['teammate']>) => string | undefined;
   // Why a chat may take no new turn, such as a Project worker that has finished.
   refusedTurn?: (appSessionId: string) => string | undefined;
   onTurnEnded?: (
@@ -462,9 +466,10 @@ export class SessionLifecycle {
     const mcpChange = mcpSwitches.changesTo(kind, cwd);
     const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
     const withoutOff = await withoutSwitchedOff(mcp, kind, ref.purpose, cwd);
-    const extra = ref.teammate && this.dependencies.teammateInstructions?.(ref.teammate.id);
-    const guidance = [withoutOff.guidance, extra].filter(Boolean).join('\n\n') || undefined;
-    const given = { ...withoutOff, ...(guidance ? { guidance } : {}), mcpChange };
+    const editableGuidance = ref.teammate && this.dependencies.teammateInstructions?.(ref.teammate);
+    const guidance =
+      [withoutOff.guidance, editableGuidance].filter(Boolean).join('\n\n') || undefined;
+    const given = { ...withoutOff, guidance, editableGuidance, mcpChange };
     const { withConnectors } = await import('./connectors/connectorGateway.js');
     return withConnectors(given, kind, ref, this.dependencies.interactionsFor);
   }
@@ -661,8 +666,7 @@ export class SessionLifecycle {
       appDesignSystem: input.appDesignSystem,
       projectRole: mcp.projectRole,
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
-      ...withGuidance(launchContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
-      memoryHeader: launchContext?.systemPromptAppend,
+      ...withGuidance(launchContext?.systemPromptAppend, mcp),
       extraEnv: input.extraEnv,
       ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       interactionMode: input.interactionMode,
@@ -784,7 +788,8 @@ export class SessionLifecycle {
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
-    const { firstTurn, startedBy, checkStarter, botTools, teammate } = launch ?? {};
+    const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
+    const teammate = launch?.teammate ?? command.teammate;
     const opensIdle = launch !== undefined && !firstTurn && !startedBy;
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
@@ -1207,8 +1212,7 @@ export class SessionLifecycle {
       // A resumed Bot session keeps its launch role's scope.
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       appDesignSystem: input.appDesignSystem,
-      ...withGuidance(restoredContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
-      memoryHeader: restoredContext?.systemPromptAppend,
+      ...withGuidance(restoredContext?.systemPromptAppend, mcp),
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),

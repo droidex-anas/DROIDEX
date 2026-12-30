@@ -88,6 +88,22 @@ interface SideChatModels {
   providerStatuses: ProviderStatus[];
 }
 
+/** What a harness's new chats start on. */
+export function newChatSettings(
+  provider: ProviderKind,
+  { harnessModels, models, providerStatuses }: SideChatModels,
+): SideChatHarness {
+  const saved = harnessModels[provider];
+  const catalog = providerModelCatalog(provider, models, providerStatuses);
+  const modelId = providerModelSelection(provider, saved.modelId, catalog, providerStatuses);
+  return {
+    provider,
+    ...(modelId ? { modelId } : {}),
+    ...(saved.reasoning ? { reasoningEffort: saved.reasoning } : {}),
+    ...(saved.ultracode ? { ultracode: true } : {}),
+  };
+}
+
 // What a new side chat runs on. A model picked for it wins; otherwise the
 // source's own harness keeps the source's model, and another harness starts on
 // the model its new chats start on. Ultracode is no part of a pick, so it always
@@ -95,19 +111,10 @@ interface SideChatModels {
 export function sideChatSettings(
   source: SessionSummary,
   harness: SideChatHarness | undefined,
-  { harnessModels, models, providerStatuses }: SideChatModels,
+  models: SideChatModels,
 ): SideChatHarness {
   const provider = harness?.provider ?? source.provider;
-  const saved = harnessModels[provider];
-  const catalog = providerModelCatalog(provider, models, providerStatuses);
-  const start =
-    provider === source.provider
-      ? source
-      : {
-          modelId: providerModelSelection(provider, saved.modelId, catalog, providerStatuses),
-          reasoningEffort: saved.reasoning,
-          ultracode: saved.ultracode,
-        };
+  const start = provider === source.provider ? source : newChatSettings(provider, models);
   const { modelId, reasoningEffort } = harness?.modelId ? harness : start;
   return {
     provider,

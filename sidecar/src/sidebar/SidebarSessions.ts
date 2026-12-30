@@ -179,8 +179,9 @@ export class SidebarSessions {
 
   async list(caller: SessionCaller, show: SidebarShow = 'all', limit = LIST_LIMIT) {
     const { chats, workspaceFolders } = await this.sidebar(caller);
+    const listed = chats.filter(({ summary }) => !summary.teammate?.own);
     const parents = await this.parents(caller);
-    const matching = chats
+    const matching = listed
       .map((chat) => ({
         entry: { ...this.entry(chat), ...parents.get(chat.row.appSessionId) },
         group: urgency(chat.row.status),
@@ -193,7 +194,7 @@ export class SidebarSessions {
       )
       .sort((a, b) => a.group - b.group || b.updatedAt - a.updatedAt);
     const more = matching.length - limit;
-    const needsYou = typeof caller === 'string' ? this.needsYouOf(caller, chats) : undefined;
+    const needsYou = typeof caller === 'string' ? this.needsYouOf(caller, listed) : undefined;
     return {
       sessions: matching.slice(0, limit).map((item) => item.entry),
       ...(typeof caller === 'string' ? { workspaceFolders } : {}),
@@ -725,6 +726,7 @@ export class SidebarSessions {
       status: row.label,
       harness: summary.provider,
       ...(summary.cwd.trim() ? { folder: summary.cwd } : {}),
+      ...(summary.teammate ? { teammate: summary.teammate.name } : {}),
       updated: new Date(summary.updatedAt).toISOString(),
       ...(summary.queuedSends ? { queued: summary.queuedSends } : {}),
       ...(row.onScreen ? { onScreen: true } : {}),

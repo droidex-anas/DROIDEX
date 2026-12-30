@@ -205,7 +205,7 @@ export class HistoryWriteStatements {
     if (ultracode !== undefined)
       this.saveSetting.run(ultracodeScope + appSessionId, JSON.stringify(ultracode), updatedAt, 1);
     if (teammate)
-      this.saveSetting.run(teammateScope + appSessionId, JSON.stringify(teammate), updatedAt, 0);
+      this.saveSetting.run(teammateScope + appSessionId, JSON.stringify(teammate), updatedAt, 1);
     return searchIdentityChanged;
   }
 

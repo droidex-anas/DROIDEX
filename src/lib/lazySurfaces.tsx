@@ -31,6 +31,9 @@ const named = <M, K extends keyof M>(load: () => Promise<M>, key: K) => {
         });
 };
 
+/** The plush faces. Their pictures stay out of what the app loads first. */
+export const LazyBotAvatar = lazy(named(() => import('../components/bots/BotAvatar'), 'BotAvatar'));
+
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
   commandPalette: () => import('../components/CommandPalette'),
@@ -54,6 +57,8 @@ export const LAZY_SURFACE_LOADERS = {
     mod.prewarmLibrarySnapshot();
     return { default: mod.LibraryRoute };
   },
+  teammates: named(() => import('../features/teammates/TeammatesPage'), 'TeammatesPage'),
+  teammatesList: named(() => import('../features/teammates/TeammatesList'), 'TeammatesList'),
   profile: named(() => import('../features/profile/ProfilePage'), 'ProfilePage'),
   botChat: () => import('../components/bots/chat/BotChat'),
   review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),
@@ -112,6 +117,8 @@ export const LazyFilePane = lazy(LAZY_SURFACE_LOADERS.file);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectRoute = lazy(LAZY_SURFACE_LOADERS.project);
 export const LazyLibraryRoute = lazy(LAZY_SURFACE_LOADERS.library);
+export const LazyTeammatesPage = lazy(LAZY_SURFACE_LOADERS.teammates);
+export const LazyTeammatesList = lazy(LAZY_SURFACE_LOADERS.teammatesList);
 export const LazyProfilePage = lazy(LAZY_SURFACE_LOADERS.profile);
 export const LazyBotChat = lazy(LAZY_SURFACE_LOADERS.botChat);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);

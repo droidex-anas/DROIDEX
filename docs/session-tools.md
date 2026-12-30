@@ -83,7 +83,13 @@ user's setting, so starting it, and writing with `session_send` to one the
 caller started, never asks. Only a turn Auto-fix woke below High still does.
 
 Its instructions are read from the store each time its chat opens or reopens, so
-an edit reaches the chats it already has. A fork of its chat is an ordinary chat.
+an edit reaches the chats it already has. Each teammate also has its own
+folderless conversation with the user (opened with `teammateId` on
+`session.create`), which `session_list` leaves out while `session_read` and
+friends still reach it by id; `session_list` marks a teammate's jobs with
+`teammate`. Editing a teammate updates its continuing conversation, and removing
+one closes and deletes its own conversations while leaving its jobs alone. A
+fork of its chat is an ordinary chat.
 
 ## What the session tools read
 

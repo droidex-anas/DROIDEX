@@ -6,7 +6,7 @@ import {
   PR_WATCH_MODES,
   githubPrUrl,
 } from '@droidex/protocol';
-import { botCommandSchema } from '@droidex/protocol/wire';
+import { botCommandSchema, teammatesCommandSchema } from '@droidex/protocol/wire';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
 import { computerUseCommandSchema } from './computerUse/appLevels.js';
@@ -44,6 +44,8 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
   if ('type' in command && String(command.type).startsWith('suggestions.'))
     suggestionsCommandSchema.parse(command);
+  if ('type' in command && String(command.type).startsWith('teammates.'))
+    teammatesCommandSchema.parse(command);
   assertValidBotCommand(command);
   // Only the Bot opens its Home segments.
   if (
@@ -53,6 +55,22 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
     command.sessionPurpose === 'bot'
   )
     throw new Error('Bot sessions are opened by the Bot, not by session.create.');
+  if (
+    'type' in command &&
+    command.type === 'session.create' &&
+    'teammateId' in command &&
+    command.teammateId !== undefined
+  ) {
+    if (typeof command.teammateId !== 'string' || !command.teammateId.trim())
+      throw new Error('session.create teammateId must be a non-empty string.');
+    if (
+      ('cwd' in command &&
+        command.cwd !== undefined &&
+        (typeof command.cwd !== 'string' || command.cwd.trim() !== '')) ||
+      ('canvas' in command && command.canvas !== undefined)
+    )
+      throw new Error("A teammate's own conversation cannot have a folder or canvas.");
+  }
   assertValidSteerId(command);
   assertValidInteractionResponse(command);
   assertValidChatPreferences(command);

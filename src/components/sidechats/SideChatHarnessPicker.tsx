@@ -16,16 +16,18 @@ import { listModels, refreshProviders } from '../../lib/commands';
 import ModelCatalogList from '../ModelCatalogList';
 import { ModelIcon } from '../ModelIcon';
 
-/* Which harness and model a new side chat runs on. Any harness can answer a
-   question about any chat: another harness is handed the transcript. */
+/* Which harness and model a side chat, or a teammate, runs on. Any harness can
+   answer a question about any chat: another harness is handed the transcript. */
 
 export function SideChatHarnessPicker({
   settings,
   onChange,
+  who = 'Side chat',
 }: {
-  // What the side chat will run on, defaults already resolved.
+  // What it will run on, defaults already resolved.
   settings: SideChatHarness;
   onChange: (harness: SideChatHarness) => void;
+  who?: string;
 }) {
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
@@ -53,7 +55,7 @@ export function SideChatHarnessPicker({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Side chat model: ${label}`}
+        aria-label={`${who} model: ${label}`}
         onClick={() => {
           setOpen((current) => !current);
         }}
@@ -71,7 +73,7 @@ export function SideChatHarnessPicker({
         onClose={() => {
           setOpen(false);
         }}
-        label="Side chat harness and model"
+        label={`${who} harness and model`}
         placement="bottom-start"
         width={320}
       >
@@ -93,9 +95,8 @@ export function SideChatHarnessPicker({
             onSelectModel={(id) => {
               onChange({ provider, modelId: id });
             }}
-            onSelectReasoning={(effort) => {
-              if (!model) return;
-              onChange({ provider, modelId: model.id, reasoningEffort: effort });
+            onSelectReasoning={(effort, id) => {
+              onChange({ provider, modelId: id, reasoningEffort: effort });
             }}
           />
         </div>

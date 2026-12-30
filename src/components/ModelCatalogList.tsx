@@ -72,14 +72,14 @@ function ModelCatalogList({
   reasoning: ReasoningEffort | undefined;
   query: string;
   onSelectModel: (modelId: string) => void;
-  onSelectReasoning: (reasoning: ReasoningEffort) => void;
+  onSelectReasoning: (reasoning: ReasoningEffort, modelId: string) => void;
 }) {
   const latest = useRef({ selectedModelId, onSelectModel, onSelectReasoning });
   latest.current = { selectedModelId, onSelectModel, onSelectReasoning };
   const pick = useCallback<Pick>((modelId, effort) => {
     const cur = latest.current;
     if (modelId !== cur.selectedModelId) cur.onSelectModel(modelId);
-    if (effort) cur.onSelectReasoning(effort);
+    if (effort) cur.onSelectReasoning(effort, modelId);
   }, []);
 
   const rowProps = { pick, provider };

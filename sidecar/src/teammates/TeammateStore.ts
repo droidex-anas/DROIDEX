@@ -12,6 +12,8 @@ import { PRESETS } from './presets.js';
 const FIRST_LINE = 'These are your current instructions. They replace earlier ones.';
 const COMMON_INSTRUCTIONS =
   "Decide small things yourself and say what you assumed. Don't use a question tool. If you can't go on, end your answer with the question. Your last message is your answer and goes back by itself: begin with the result, keep it under 3,000 characters, and say which commit or state you checked. Put pictures in the folder DROIDEX gives you for outputs and name each by its full path.";
+const OWN_COMMON_INSTRUCTIONS =
+  'This is your own conversation with the user. You have no folder here: work in the one they name, and session_list lists theirs. Jobs other chats gave you are chats of their own: session_list marks them with your name, and session_read tells you how one went. Decide small things yourself and say what you assumed. Answer like a text message, with the result first.';
 
 /** The user's saved teammates, in teammates.json. */
 export class TeammateStore {
@@ -37,12 +39,11 @@ export class TeammateStore {
    * One paragraph, because some harnesses are told only the paragraphs that
    * changed: an edit then sends all of it again, with its first sentence.
    */
-  instructionsFor(id: string): string | undefined {
+  instructionsFor(id: string, own?: boolean): string | undefined {
     const teammate = this.byId(id);
     if (!teammate) return undefined;
-    return paragraphs([FIRST_LINE, teammate.instructions, COMMON_INSTRUCTIONS].join('\n')).join(
-      '\n',
-    );
+    const common = own ? OWN_COMMON_INSTRUCTIONS : COMMON_INSTRUCTIONS;
+    return paragraphs([FIRST_LINE, teammate.instructions, common].join('\n')).join('\n');
   }
 
   save(input: Teammate): Promise<Teammate> {

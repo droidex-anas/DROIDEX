@@ -32,7 +32,7 @@ import {
   projectResultSchema,
   projectsSnapshotSchema,
 } from './projects.js';
-import { sessionTeammateSchema } from './teammates.js';
+import { sessionTeammateSchema, teammateSchema } from './teammates.js';
 import { prWatchSchema, timedPullRequestUpdateSchema } from './pullRequests.js';
 import {
   contextWindowTokensSchema,
@@ -845,6 +845,11 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'computerUse.picture': computerUsePictureSchema,
   'simulator.folders': z.object({ folders: z.array(z.string()) }),
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
+  'teammates.items': z.object({
+    teammates: z.array(teammateSchema),
+    requestId: z.string().optional(),
+  }),
+  'teammates.reply': z.object({ appSessionId: z.string(), text: z.string() }),
   'suggestions.settings': z.object({
     settings: z.object({
       predictions: z.boolean(),

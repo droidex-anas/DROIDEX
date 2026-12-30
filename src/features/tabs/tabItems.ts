@@ -26,6 +26,7 @@ const VIEW_LABELS = {
   'pull-requests': 'Pull requests',
   automations: 'Automations',
   library: 'Library',
+  teammates: 'Teammates',
   profile: 'Profile',
 } as const;
 

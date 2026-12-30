@@ -32,7 +32,7 @@ import { carryOverTakenOut } from './lib/legacyTakenOut';
 import { isRemoteClient, terminalHasChildren } from './lib/desktop';
 import { hasNativeBrowser } from './lib/nativeBrowser';
 import { chatOrganization } from './lib/chatMetadata';
-import Sidebar from './components/Sidebar';
+import { AppSidebar } from './components/AppSidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import { ContextListIcon } from './components/ContextListIcon';
 
@@ -119,6 +119,7 @@ import {
   LazyProjectRoute,
   LazyLibraryRoute,
   LazyProfilePage,
+  LazyTeammatesPage,
   LazyBrowserFocusWorkspace,
   LazySimulatorWorkspace,
   LazyCanvasChatBootstrap,
@@ -268,7 +269,7 @@ function PhoneNavigation({ workspaceScopes }: { workspaceScopes: WorkspaceScope[
   // The same element each time, so opening and closing leave the sidebar's
   // long list unrendered.
   const sidebar = useMemo(
-    () => <Sidebar workspaceScopes={workspaceScopes} onNavigate={close} />,
+    () => <AppSidebar workspaceScopes={workspaceScopes} onNavigate={close} />,
     [workspaceScopes, close],
   );
   return (
@@ -348,6 +349,8 @@ function AppShell() {
       dispatch({ type: 'SET_ACTIVE_SESSION', id: state.activeSession?.appSessionId ?? null });
     } else if (state.mainView === 'library') {
       dispatch({ type: 'CLOSE_LIBRARY' });
+    } else if (state.mainView === 'teammates') {
+      dispatch({ type: 'CLOSE_TEAMMATES' });
     } else if (state.mainView === 'profile') {
       dispatch({ type: 'CLOSE_PROFILE' });
     }
@@ -433,6 +436,7 @@ function AppShell() {
       state.mainView === 'automations' ||
       state.mainView === 'project' ||
       state.mainView === 'library' ||
+      state.mainView === 'teammates' ||
       state.mainView === 'profile');
   const showUtilityPane =
     !embedded && !!activeSession && utilityPanel.open && !showWizard && !fullContentRoute;
@@ -1122,7 +1126,7 @@ function AppShell() {
                   sidebar is translucent, but still there to click: the account
                   menu opens before the app has connected. */}
                 <div className={showShellSkeleton ? 'h-full opacity-0' : 'h-full'}>
-                  <Sidebar workspaceScopes={workspaceScopes} />
+                  <AppSidebar workspaceScopes={workspaceScopes} />
                 </div>
                 <AnimatePresence initial={false}>
                   {showShellSkeleton && (
@@ -1234,6 +1238,10 @@ function AppShell() {
                   ) : !embedded && state.mainView === 'library' ? (
                     <Suspense fallback={<PanelSkeleton title="library" />}>
                       <LazyLibraryRoute workspaceScopes={workspaceScopes} />
+                    </Suspense>
+                  ) : !embedded && state.mainView === 'teammates' ? (
+                    <Suspense fallback={null}>
+                      <LazyTeammatesPage />
                     </Suspense>
                   ) : !embedded && state.mainView === 'profile' ? (
                     <Suspense fallback={null}>

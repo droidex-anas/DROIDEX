@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { BotMood } from '@droidex/protocol';
 import { CountBadge } from '../ui/Badge';
+import { LazyBotAvatar } from '../../lib/lazySurfaces';
 import { cn } from '../ui/cn';
 import { Row } from '../ui/Row';
 import { openBotChat, useBotChatOpen } from './botChatOpen';
@@ -12,11 +13,6 @@ import { BOT_ID } from './chat/botUi';
 import { recallBot } from './lastKnown';
 
 recallBot();
-
-// Its pictures stay out of what the app loads first.
-const BotAvatar = lazy(() =>
-  import('./BotAvatar').then((module) => ({ default: module.BotAvatar })),
-);
 
 /** Larger than the icons around it, over a slot of their size, so its name lines up with theirs. */
 const FACE_PX = 24;
@@ -85,7 +81,7 @@ export function SidebarBotRow({ onOpen }: { onOpen?: () => void }) {
       data-acts={acts || undefined}
       icon={
         <Suspense fallback={null}>
-          <BotAvatar look={chat.look} mood={chat.mood} size={FACE_PX} botId={BOT_ID} />
+          <LazyBotAvatar look={chat.look} mood={chat.mood} size={FACE_PX} botId={BOT_ID} />
         </Suspense>
       }
       label={chat.name}

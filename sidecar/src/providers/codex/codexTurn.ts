@@ -24,6 +24,7 @@ export interface TurnSettings {
   // to: a turn's overrides stick to the thread, so omitting the field would
   // leave the last override in place instead.
   threadModel?: string;
+  editableGuidance?: string;
 }
 
 // What a turn is asked for: the prompt plus the settings the session holds.
@@ -49,6 +50,15 @@ export function turnStartParams(
     // reasoning item arrives empty and no delta ever follows. Without this the
     // whole thinking phase is blank in the transcript, whatever the effort.
     summary: 'auto',
+    // A resumed thread keeps the instructions it started with. Codex adds this
+    // to it, and only when it differs from what the thread was last given.
+    ...(settings.editableGuidance
+      ? {
+          additionalContext: {
+            droidex_guidance: { value: settings.editableGuidance, kind: 'application' as const },
+          },
+        }
+      : {}),
   };
 }
 

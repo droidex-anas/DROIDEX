@@ -1,5 +1,6 @@
 import { z } from 'zod/v3';
 import { parseBotLook } from '../bots.js';
+import { TEAMMATE_NAME } from '../teammates.js';
 import { autonomySchema, reasoningEffortSchema } from './primitives.js';
 import { droidProfileSchema, providerKindSchema } from './providers.js';
 
@@ -11,10 +12,9 @@ const lookSchema = z.unknown().transform((value, context) => {
   return z.NEVER;
 });
 
-/** The name is what the user types after @, so it holds no spaces. */
 const nameSchema = z
   .string()
-  .regex(/^[\p{L}\p{N}_-]{1,40}$/u, 'A name takes 1 to 40 letters, digits, dashes or underscores.');
+  .regex(TEAMMATE_NAME, 'A name takes 1 to 40 letters, digits, dashes or underscores.');
 
 export const teammateSchema = z.object({
   id: z.string().min(1).max(80),
@@ -43,4 +43,20 @@ export const teammateSchema = z.object({
 });
 
 /** What a chat keeps of its teammate, so it still has a name and a face once that is deleted. */
-export const sessionTeammateSchema = teammateSchema.pick({ id: true, name: true, look: true });
+export const sessionTeammateSchema = teammateSchema
+  .pick({ id: true, name: true, look: true })
+  .extend({
+    /** Its lasting conversation with the user, not a job from another chat. */
+    own: z.literal(true).optional(),
+  });
+
+const requestId = z.string().min(1).max(128);
+export const teammatesCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('teammates.list') }).strict(),
+  /** Asks for the last answer of a chat the window has not read, sent as `teammates.reply`. */
+  z.object({ type: z.literal('teammates.readReply'), appSessionId: z.string() }).strict(),
+  z.object({ type: z.literal('teammates.save'), requestId, teammate: teammateSchema }).strict(),
+  z.object({ type: z.literal('teammates.remove'), requestId, id: z.string().min(1) }).strict(),
+  /** Makes a teammate the preset it came from again. */
+  z.object({ type: z.literal('teammates.reset'), requestId, id: z.string().min(1) }).strict(),
+]);

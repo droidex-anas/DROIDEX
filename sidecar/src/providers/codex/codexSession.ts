@@ -94,6 +94,7 @@ export interface CodexSessionInput {
   projectRole?: ProjectRole['role'];
   botTools?: BotToolSet;
   systemPromptAppend?: string;
+  editableGuidance?: string;
   disableNativeMemory?: boolean;
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
@@ -165,6 +166,7 @@ export class CodexSession implements ProviderSession {
   private readonly initialTitle: string | undefined;
   private readonly disableNativeMemory: boolean;
   private readonly guidance: string | undefined;
+  private readonly editableGuidance: string | undefined;
   private readonly declaresCanvasTools: boolean;
   private readonly permissions: SessionAutonomy;
   private settingsChanges: Promise<void> = Promise.resolve();
@@ -242,6 +244,7 @@ export class CodexSession implements ProviderSession {
       input.projectRole,
       input.systemPromptAppend,
     );
+    this.editableGuidance = input.editableGuidance;
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
       (server) => server.name === CANVAS_MCP_SERVER_NAME,
     );
@@ -570,6 +573,7 @@ export class CodexSession implements ProviderSession {
                 role: this.role,
                 model: this.model,
                 ...(this.threadModel ? { threadModel: this.threadModel } : {}),
+                editableGuidance: this.editableGuidance,
               },
               attachments,
             ),

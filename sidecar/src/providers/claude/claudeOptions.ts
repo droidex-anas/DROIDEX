@@ -82,6 +82,8 @@ export function sessionOptions(
       type: 'preset',
       preset: 'claude_code',
       ...(guidance ? { append: guidance } : {}),
+      // Claude Code otherwise resumes with the text the conversation began with.
+      ...(input.editableGuidance ? { snapshot: false } : {}),
     },
     ...roleScope(input),
     includePartialMessages: true,

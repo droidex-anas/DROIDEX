@@ -87,6 +87,7 @@ import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
 import { isOwnTeammate, type OutsideCaller } from './sidebar/sessionCaller.js';
 import { SpawnedChats } from './sidebar/spawnedChats.js';
+import { TeammateChats } from './teammates/TeammateChats.js';
 import { TeammateStore } from './teammates/TeammateStore.js';
 import { ProjectSessions } from './projects/sessions.js';
 import { projectToolRole, type ProjectSessionTools } from './projects/projectSessionTools.js';
@@ -471,6 +472,43 @@ export class SessionManager {
   }
 
   private readonly teammates = new TeammateStore();
+  private readonly teammateChats = new TeammateChats(this.teammates, {
+    whenChatsKnown: () => this.sessionFiles.whenBootReconciled(),
+    listChats: () =>
+      this.registry
+        .listSummaries()
+        .sessions.filter((chat) => !this.isOwnedSession(chat.appSessionId)),
+    chat: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
+    organization: (id) => this.chatOrganization.get(id),
+    catalog: () => this.chatProviderCatalog(),
+    altCatalog: (profile) => this.readAltCatalog(profile),
+    limits: () => this.harnessLimits,
+    transcriptPage: (id, options) => this.timeline.page(id, options),
+    startChat: (command) => this.startChat(command),
+    restartBeforeNextTurn: (id) => {
+      const live = this.registry.getLive(id);
+      if (live) live.restartBeforeNextTurn = true;
+    },
+    setAutonomy: async (id, autonomy) => {
+      if (this.registry.getLive(id)) await this.setAutonomy(id, autonomy);
+      else await this.registry.updateStoredSummary(id, { autonomy });
+    },
+    updateModel: (id, settings) => this.modelSettings.update(id, settings),
+    patchChat: (id, patch) => {
+      this.patchQuietly(id, patch);
+    },
+    deleteChat: async (id) => {
+      this.chatOrganization.organize(id, { kind: 'delete' });
+      this.prWatch?.remove(id);
+      await this.retireSession(id).catch(() => undefined);
+    },
+    emit: (event) => {
+      this.emit(event);
+    },
+    emitError: (error) => {
+      this.emitError(error);
+    },
+  });
   private readonly spawnedChats = new SpawnedChats({
     get: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
@@ -1180,7 +1218,7 @@ export class SessionManager {
     this.lifecycle = new SessionLifecycle({
       whenSessionHistoryReady: whenBootReconciled,
       onUserPrompt: userPrompted,
-      teammateInstructions: (id) => this.teammates.instructionsFor(id),
+      teammateInstructions: (teammate) => this.teammates.instructionsFor(teammate.id, teammate.own),
       refusedTurn: (requestedAppSessionId) => {
         const summary = this.registry.resolveSummary(requestedAppSessionId);
         return summary?.projectTools
@@ -1195,6 +1233,7 @@ export class SessionManager {
           error ??
           (summary.phase === 'failed' ? (turn?.reportError ?? 'The turn failed.') : undefined);
         this.sidebarSessions.reports.turnEnded(summary, reply, failure);
+        this.teammateChats.turnEnded(summary, reply, failure);
         if (summary.botTools) this.botTurnEnded?.(summary.appSessionId, reply, failure);
         else this.suggestions.turnEnded(liveSession, !failure, turn);
       },
@@ -1836,6 +1875,8 @@ export class SessionManager {
       this.sessionBrowser.handle(cmd);
     const computerUse = (cmd: Parameters<SessionComputerUse['handle']>[0]) =>
       this.computerUse.handle(cmd);
+    const teammate = (cmd: Parameters<TeammateChats['handle']>[0]) =>
+      this.teammateChats.handle(cmd);
     return {
       'harness.cli.check': harness,
       'harness.cli.install': harness,
@@ -1899,14 +1940,17 @@ export class SessionManager {
           });
           return;
         }
-        return this.startChat({
+        const command: SessionCreateCommand = {
           ...cmd,
           attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.computerUse.followUser(appSessionId, cmd.goal);
             this.suggestions.opened(appSessionId, cmd.goal, cmd.typed);
           },
-        });
+        };
+        return cmd.teammateId
+          ? this.teammateChats.create(command, cmd.teammateId)
+          : this.startChat(command);
       },
       'session.send': (cmd) => {
         this.suggestions.sent(cmd.appSessionId, cmd.typed ? cmd.text : undefined);
@@ -2122,6 +2166,11 @@ export class SessionManager {
       'computerUse.dismiss': computerUse,
       'simulator.folders.list': (cmd) => this.simulator.handle(cmd),
       'simulator.folders.remove': (cmd) => this.simulator.handle(cmd),
+      'teammates.list': teammate,
+      'teammates.readReply': teammate,
+      'teammates.save': teammate,
+      'teammates.remove': teammate,
+      'teammates.reset': teammate,
       'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
       'suggestions.leaveOut': (cmd) => this.suggestions.handle(cmd),
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
