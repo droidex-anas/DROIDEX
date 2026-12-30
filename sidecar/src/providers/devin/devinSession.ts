@@ -258,15 +258,6 @@ export class DevinSession extends AcpSession {
     return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 
-  async delete(): Promise<void> {
-    if (this.sessionId && this.capabilities?.sessionCapabilities?.delete)
-      await this.client.connection.agent.request(
-        'session/delete',
-        { sessionId: this.sessionId },
-        { cancellationSignal: AbortSignal.timeout(1000), stopWaitingOnCancel: true },
-      );
-  }
-
   protected override initializeClient(): Promise<InitializeResponse> {
     return this.client.initialize();
   }
