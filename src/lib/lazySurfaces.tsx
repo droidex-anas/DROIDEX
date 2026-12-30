@@ -58,7 +58,7 @@ export const LAZY_SURFACE_LOADERS = {
     return { default: mod.LibraryRoute };
   },
   teammates: named(() => import('../features/teammates/TeammatesPage'), 'TeammatesPage'),
-  teammatesList: named(() => import('../features/teammates/TeammatesList'), 'TeammatesList'),
+  teammatesList: named(() => import('../features/teammates/TeammatesPage'), 'TeammatesList'),
   profile: named(() => import('../features/profile/ProfilePage'), 'ProfilePage'),
   botChat: () => import('../components/bots/chat/BotChat'),
   review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),

@@ -12,6 +12,7 @@ import { Select } from '../../components/ui/Select';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { newChatSettings, type SideChatHarness } from '../../lib/sideChats';
 import { effectiveProvider } from '../providers/providerDraft';
+import { AddSkill } from './AddSkill';
 import { removeTeammate, resetTeammate, saveTeammate } from './client';
 
 type Ai = Teammate['ai'];
@@ -48,6 +49,13 @@ export function TeammateDialog({
   const buildButton = useRef<HTMLButtonElement>(null);
   const change = (part: Partial<Teammate>) => {
     setTeammate((current) => ({ ...current, ...part }));
+  };
+  /** Its instructions name the skill, for any harness to follow. */
+  const addSkill = (skillName: string) => {
+    setTeammate((current) => ({
+      ...current,
+      instructions: `${current.instructions}\nUse the ${skillName} skill.`.trimStart(),
+    }));
   };
   const name = teammate.name.trim();
   const badName = name !== '' && !TEAMMATE_NAME.test(name);
@@ -122,7 +130,13 @@ export function TeammateDialog({
           />
         </Field>
         <div className="flex flex-col gap-2">
-          <span className="text-label text-secondary">Instructions</span>
+          <div className="flex items-center justify-between">
+            <span className="text-label text-secondary">Instructions</span>
+            <AddSkill
+              harness={teammate.ai.use === 'picked' ? teammate.ai.harness : undefined}
+              onPick={addSkill}
+            />
+          </div>
           <textarea
             value={teammate.instructions}
             rows={8}

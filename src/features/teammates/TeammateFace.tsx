@@ -20,3 +20,13 @@ export function TeammateFace({
     </span>
   );
 }
+
+/** The face where a list draws its icons, a little larger than they are. */
+export const faceIcon = (look: BotLook) =>
+  function FaceIcon({ className }: { className?: string }) {
+    return (
+      <span className={`flex items-center justify-center ${className ?? ''}`}>
+        <TeammateFace look={look} size={22} />
+      </span>
+    );
+  };

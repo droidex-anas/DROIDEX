@@ -26,7 +26,7 @@ import { useTeammateChats } from './useTeammateChats';
 const FACE_PX = 40;
 
 /** The team, in the sidebar's place while Teammates is open: who they are, and the last thing each said. */
-export function TeammatesList() {
+export function TeammatesList({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
   const teammates = useTeammates((all) => all.teammates);
   const loaded = useTeammates((all) => all.loaded);
@@ -79,7 +79,14 @@ export function TeammatesList() {
       <ul className="scrollbar-while-scrolling min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {found.map((teammate) => (
           <li key={teammate.id}>
-            <TeammateRow teammate={teammate} active={teammate.id === shown?.id} />
+            <TeammateRow
+              teammate={teammate}
+              active={teammate.id === shown?.id}
+              onOpen={() => {
+                dispatch({ type: 'OPEN_TEAMMATES', teammateId: teammate.id });
+                onNavigate?.();
+              }}
+            />
           </li>
         ))}
         {found.length === 0 && (
@@ -102,8 +109,15 @@ function nothing(loaded: boolean, words: string): string {
   return words ? 'No teammate by that name.' : 'No teammates yet. Add one with +.';
 }
 
-function TeammateRow({ teammate, active }: { teammate: Teammate; active: boolean }) {
-  const dispatch = useStoreDispatch();
+function TeammateRow({
+  teammate,
+  active,
+  onOpen,
+}: {
+  teammate: Teammate;
+  active: boolean;
+  onOpen: () => void;
+}) {
   const chat = useTeammateChats(teammate.id).own.at(-1);
   const reply = useReply(chat?.appSessionId);
   const { doing, asking, unread } = useStoreSelector(
@@ -115,9 +129,7 @@ function TeammateRow({ teammate, active }: { teammate: Teammate; active: boolean
     <button
       type="button"
       aria-current={active || undefined}
-      onClick={() => {
-        dispatch({ type: 'OPEN_TEAMMATES', teammateId: teammate.id });
-      }}
+      onClick={onOpen}
       className={`flex w-full select-none items-center gap-3 rounded-md px-3 py-2.5 text-left ${rowFill(active)}`}
     >
       <TeammateFace

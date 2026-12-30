@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import type { ServerEvent, Teammate, TeammatesCommand } from '@droidex/protocol';
+import type { ServerEvent, SkillInfo, Teammate, TeammatesCommand } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
+import { teammateTag } from '../../lib/appTools';
 import { bridge } from '../../lib/bridge';
 import { newClientRef } from '../../lib/commands';
 
@@ -38,6 +39,19 @@ const changes = new Map<string, { resolve: () => void; reject: (error: Error) =>
 export function useTeammates<T>(select: (snapshot: TeammatesSnapshot) => T): T {
   initialize();
   return useSyncExternalStore(subscribe, () => select(snapshot));
+}
+
+/** Tells `listener` the tags of the teammates now and after each change, until the answer is called. */
+export function watchTeammateTags(listener: (tags: SkillInfo[]) => void): () => void {
+  initialize();
+  let told: readonly Teammate[] | undefined;
+  const tell = () => {
+    if (told === snapshot.teammates) return;
+    told = snapshot.teammates;
+    listener(told.map(teammateTag));
+  };
+  tell();
+  return subscribe(tell);
 }
 
 /** The teammate the page shows: the one opened last, or the first. */
@@ -97,6 +111,9 @@ function initialize(): void {
   bridge.subscribe(handleEvent);
   // A replaced sidecar never answers what the old one was still working on.
   bridge.subscribeRuntimeReplaced(() => {
+    for (const appSessionId of asked)
+      if (snapshot.replies[appSessionId] === undefined)
+        bridge.send({ type: 'teammates.readReply', appSessionId });
     for (const { reject } of changes.values()) reject(new Error(RESTARTED));
     changes.clear();
     for (const message of Object.values(snapshot.firstMessages))

@@ -53,6 +53,7 @@ export default function AddMenu({
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
   appTools: SkillInfo[];
+  teammates: SkillInfo[];
   connectors: SkillInfo[];
   onPickRow: (row: SkillInfo) => void;
   /** Hands focus back to the draft, where the prompt continues. */

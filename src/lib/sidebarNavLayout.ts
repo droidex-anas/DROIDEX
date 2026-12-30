@@ -18,7 +18,7 @@ export interface NavLayout {
 }
 
 /** Waits under More until the user brings it out. */
-const FIRST_HIDDEN: readonly NavItem[] = ['teammates'];
+const FIRST_HIDDEN: NavItem = 'teammates';
 
 const STORAGE_KEY = 'droid-sidebar-nav';
 
@@ -27,7 +27,7 @@ function isNavItem(value: unknown): value is NavItem {
 }
 
 export function loadNavLayout(): NavLayout {
-  const fallback = { order: [...NAV_ITEMS], hidden: [...FIRST_HIDDEN] };
+  const fallback = { order: [...NAV_ITEMS], hidden: [FIRST_HIDDEN] };
   try {
     const raw = getLocalStorage()?.getItem(STORAGE_KEY);
     if (!raw) return fallback;
@@ -49,7 +49,7 @@ export function loadNavLayout(): NavLayout {
     for (const item of NAV_ITEMS) {
       if (order.has(item)) continue;
       order.add(item);
-      if (FIRST_HIDDEN.includes(item)) hidden.add(item);
+      if (item === FIRST_HIDDEN) hidden.add(item);
     }
     return { order: [...order], hidden: [...hidden] };
   } catch (error) {

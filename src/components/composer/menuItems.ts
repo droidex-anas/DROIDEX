@@ -288,6 +288,8 @@ export interface ComposerMenuSources {
   catalog: SkillInfo[];
   /** DROIDEX's own tools this chat has, whatever its harness. */
   appTools: SkillInfo[];
+  /** The saved teammates this chat can hand work to. */
+  teammates: SkillInfo[];
   /** The services the user connected that this chat can use. */
   connectors: SkillInfo[];
   files: string[];
@@ -390,13 +392,14 @@ function slashSections(
 // and then a component of its kit.
 function mentionSections(
   query: string,
-  { catalog, appTools, connectors, files, frames, components }: ComposerMenuSources,
+  { catalog, appTools, teammates, connectors, files, frames, components }: ComposerMenuSources,
 ): Section[] {
   const byKind = (kind: SkillInfo['kind']) =>
     group(catalogRows(rankCatalog(query, offerable(catalog, kind))), query);
   return orderByRank(query, [
     ...section('Frames', [group(frameRows(query, frames), query)], query),
     ...section('Components', [group(componentRows(query, components), query)], query),
+    ...section('Teammates', [group(catalogRows(rankCatalog(query, teammates)), query)], query),
     ...section('DROIDEX', [group(catalogRows(rankCatalog(query, appTools)), query)], query),
     ...section('Connectors', [group(catalogRows(rankCatalog(query, connectors)), query)], query),
     ...section('Files', [group(fileRows(query, files), query)], query),

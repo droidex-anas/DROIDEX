@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   Automation,
   Books,
@@ -11,7 +11,7 @@ import {
 import { ModelIcon } from '../ModelIcon';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { ConnectorMark } from '../../features/mcp-servers/connectors/ConnectorMark';
-import { isAppTool, taggedConnector } from '../../lib/appTools';
+import { isAppTool, taggedConnector, taggedTeammate } from '../../lib/appTools';
 import { faviconUrl } from '../../lib/linkPresentation';
 import { useToolSourceMark } from '../transcript/toolSourceMark';
 import type { SkillInfo } from '@droidex/protocol';
@@ -26,6 +26,8 @@ const canLoadIcons = typeof window !== 'undefined' && 'droidex' in window;
 const missingIcons = new Set<string>();
 
 const SLOT = 'h-4 w-4 shrink-0';
+
+const TaggedFace = lazy(() => import('../../features/teammates/TaggedFace'));
 
 /** The marks of DROIDEX's own tools, the ones they have everywhere else in the app. */
 const APP_TOOL_ICONS: Record<string, IconComponent> = {
@@ -60,6 +62,16 @@ export function CatalogRowIcon({
   const mark = useToolSourceMark(connector !== null && !iconHost ? connector : undefined);
   if (connector !== null)
     return <ConnectorMark host={iconHost ?? mark?.host} className={className} />;
+
+  const teammate = taggedTeammate(item);
+  if (teammate !== null)
+    return (
+      <span className={`flex items-center justify-center ${className}`}>
+        <Suspense fallback={null}>
+          <TaggedFace name={teammate} size={20} />
+        </Suspense>
+      </span>
+    );
 
   if (src !== null && !missing) {
     return (

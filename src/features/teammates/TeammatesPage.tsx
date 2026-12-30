@@ -12,6 +12,9 @@ import { TeammateDialog } from './TeammateDialog';
 import { TeammateFace } from './TeammateFace';
 import { TeammatesIcon } from './TeammatesIcon';
 
+// Shown with the page, over the sidebar, so it loads with it.
+export { TeammatesList } from './TeammatesList';
+
 /** One teammate at a time: the lasting conversation with it, and what it did for other chats. */
 export function TeammatesPage() {
   const loaded = useTeammates((all) => all.loaded);

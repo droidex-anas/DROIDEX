@@ -76,7 +76,7 @@ import { useMcpServersOffToast } from './composer/useMcpServersOffToast';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
-import { APP_TOOLS, isAppTool, promptTools } from '../lib/appTools';
+import { APP_TOOLS, isAppTool, promptTools, taggedTeammate } from '../lib/appTools';
 import {
   canNameSkillAfter,
   inlineSkillToken,
@@ -102,6 +102,7 @@ import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
 import { usePromptPredictions } from './composer/usePromptPredictions';
 import { useComponentMentions } from './composer/useComponentMentions';
+import { useTeammateTags } from '../features/teammates/useTeammateTags';
 import { useConnectorTags } from '../features/mcp-servers/connectors/useConnectorTags';
 import { useFrameMentions } from './composer/useFrameMentions';
 import { useCanvasImageReferences } from './composer/useCanvasImageReferences';
@@ -200,7 +201,7 @@ const VoiceComposerControls = lazy(() =>
   })),
 );
 
-const NO_APP_TOOLS: SkillInfo[] = [];
+const NO_ROWS: SkillInfo[] = [];
 // Stable identity for a closed menu, so no trigger means no new object.
 const EMPTY_COMPOSER_MENU: ComposerMenuModel = { entries: [], rows: [] };
 
@@ -677,7 +678,14 @@ export default function PromptInput({
   const activeSession = state.activeSession;
   const sharesSimulator = useSimulatorShared(activeSession?.appSessionId);
   // A Project hands its chats tools of its own.
-  const appTools = activeSession?.projectTools ? NO_APP_TOOLS : APP_TOOLS;
+  const appTools = activeSession?.projectTools ? NO_ROWS : APP_TOOLS;
+  const teammateTags = useTeammateTags();
+  // A chat another one started, a teammate's among them, starts no more.
+  const teammates =
+    activeSession &&
+    (activeSession.projectTools || activeSession.startedBy || activeSession.teammate)
+      ? NO_ROWS
+      : teammateTags;
   const isLive = useSessionLive(appSessionId);
   const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, isLive);
   useMcpServersOffToast(activeSession?.failedMcpServers);
@@ -928,6 +936,7 @@ export default function PromptInput({
             commands: slashCommands,
             catalog,
             appTools,
+            teammates,
             connectors: connectors.tags,
             files: listing?.cwd === cwd ? listing.files : [],
             frames: frameMentions.frames,
@@ -940,6 +949,7 @@ export default function PromptInput({
       cwd,
       catalog,
       appTools,
+      teammates,
       connectors.tags,
       slashCommands,
       frameMentions.frames,
@@ -1216,7 +1226,10 @@ export default function PromptInput({
         prev.some((s) => s.filePath === tag.filePath) ? prev : [...prev, tag],
       );
     });
-    if (range.end > range.start) replaceDraft(range, '');
+    if (range.end === range.start) return;
+    // Named in the middle of a sentence, a teammate stays a word of it.
+    const named = taggedTeammate(row) !== null && input.slice(0, range.start).trim() !== '';
+    replaceDraft(range, named ? `${row.name} ` : '');
   };
 
   const runMenuItem = (item: MenuItem) => {
@@ -2372,6 +2385,7 @@ export default function PromptInput({
                 commands={slashCommands}
                 catalog={catalog}
                 appTools={appTools}
+                teammates={teammates}
                 connectors={connectors.tags}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {

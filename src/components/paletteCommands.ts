@@ -10,6 +10,8 @@ import {
 } from '@droidex/icons';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { activeProduct } from '../features/tabs/tabStrip';
+import { useTeammates } from '../features/teammates/client';
+import { faceIcon } from '../features/teammates/TeammateFace';
 import { TeammatesIcon } from '../features/teammates/TeammatesIcon';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useViewportLayout } from '../hooks/useViewportLayout';
@@ -19,6 +21,8 @@ import { formatChord } from '../lib/shortcuts';
 import type { UtilityTool } from '../lib/utilityPanel';
 
 export interface PaletteCommand {
+  /** Tells apart commands whose labels can be the same. */
+  id?: string;
   label: string;
   icon: ComponentType<{ className?: string }>;
   shortcut?: string;
@@ -33,6 +37,7 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
     (current) => current.activeAppSessionId !== null && current.mainView === 'session',
   );
   const shortcutBindings = useStoreSelector((current) => current.shortcutBindings);
+  const teammates = useTeammates((all) => all.teammates);
   const { phone } = useViewportLayout();
 
   return useMemo(() => {
@@ -108,11 +113,20 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
       {
         label: 'Teammates',
         icon: TeammatesIcon,
-        keywords: 'agents qa reviewer team',
+        keywords: 'agents team',
         run: () => {
           dispatch({ type: 'OPEN_TEAMMATES' });
         },
       },
+      ...teammates.map(({ id, name, look, about }) => ({
+        id: `teammate:${id}`,
+        label: name,
+        icon: faceIcon(look),
+        keywords: `teammate ${about}`.toLowerCase(),
+        run: () => {
+          dispatch({ type: 'OPEN_TEAMMATES', teammateId: id });
+        },
+      })),
       {
         label: 'Settings',
         icon: Settings,
@@ -123,7 +137,7 @@ export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): Pal
       },
     );
     return commands;
-  }, [dispatch, store, chatShown, shortcutBindings, onOpenTool, phone]);
+  }, [dispatch, store, chatShown, shortcutBindings, teammates, onOpenTool, phone]);
 }
 
 // Shorter than this, a query is as likely the start of a chat's title.

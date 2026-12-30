@@ -56,7 +56,7 @@ const RECENT_CHATS = 5;
 const SNIPPETS_PER_ROW = 2;
 
 function entryKey(entry: Entry): string {
-  if ('run' in entry) return entry.label;
+  if ('run' in entry) return entry.id ?? entry.label;
   return 'session' in entry ? entry.session.appSessionId : nativeSessionKey(entry);
 }
 

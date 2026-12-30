@@ -38,7 +38,7 @@ export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
             className="absolute inset-0"
           >
             <Suspense fallback={null}>
-              <LazyTeammatesList />
+              <LazyTeammatesList onNavigate={props.onNavigate} />
             </Suspense>
           </motion.div>
         )}

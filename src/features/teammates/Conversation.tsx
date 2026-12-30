@@ -12,16 +12,26 @@ import {
   type AppState,
 } from '../../hooks/useStore';
 import { createSession, newClientRef } from '../../lib/commands';
+import { isAppTool } from '../../lib/appTools';
 import { compactionSettingsSnapshot } from '../../lib/compactionSettings';
 import { sessionIsLive } from '../../lib/sessions';
 import { newChatSettings } from '../../lib/sideChats';
+import { useEditChatDraft } from '../composer-drafts/chatDraft';
+import {
+  composerDraftIsEmpty,
+  EMPTY_COMPOSER_DRAFT,
+  type ComposerDraft,
+  type ComposerDraftKey,
+  type ComposerDraftPatch,
+} from '../composer-drafts/composerDrafts';
 import { effectiveProvider } from '../providers/providerDraft';
 import { LeadSwitch } from '../projects/LeadSwitch';
-import { readToStart } from '../projects/projectFeed';
+import { readToStart, shownTranscripts } from '../projects/projectFeed';
 import { SessionFeed, type FeedNote, type FeedPart } from '../projects/SessionFeed';
 import { takeFirstMessage, useTeammates, writeFirstMessage } from './client';
 import { JobCard } from './JobCard';
 import { TeammateFace } from './TeammateFace';
+import { TeammateModelChip } from './TeammateModelChip';
 import { useTeammateChats } from './useTeammateChats';
 
 // The app's reading frame, as in any chat.
@@ -32,6 +42,7 @@ const COLUMN = 'mx-auto w-full max-w-4xl px-10';
  * on in a new one below a divider once the teammate moves to another harness.
  */
 export function Conversation({ teammate }: { teammate: Teammate }) {
+  const { getState } = useStoreApi();
   const dispatch = useStoreDispatch();
   const { own, jobs } = useTeammateChats(teammate.id);
   const sent = useTeammates(({ firstMessages }) => firstMessages[teammate.id]?.sent);
@@ -58,14 +69,36 @@ export function Conversation({ teammate }: { teammate: Teammate }) {
   );
   const cards = useJobCards(jobs, parts);
 
-  // Its own field takes over from the first message's, with what was typed since.
   const currentId = current?.appSessionId;
+  const editDraft = useEditChatDraft(currentId ?? null);
+  // Its own field takes over from the first message's, with what was typed since.
   const opened = written && !sent;
   useEffect(() => {
     if (!currentId || !opened) return;
     const text = takeFirstMessage(teammate.id);
     dispatch({ type: 'SEED_COMPOSER', appSessionId: currentId, text, focus: true });
   }, [currentId, opened, dispatch, teammate.id]);
+
+  // Only the chat on screen has a composer, so what waits in an earlier one's comes along.
+  useEffect(() => {
+    if (!currentId) return;
+    for (const { appSessionId } of own.slice(0, -1).reverse()) {
+      dispatch({ type: 'MOVE_QUEUE', fromAppSessionId: appSessionId, toAppSessionId: currentId });
+      const from: ComposerDraftKey = `chat:${appSessionId}`;
+      const left = getState().composerDrafts[from];
+      if (!left || composerDraftIsEmpty(left)) continue;
+      dispatch({ type: 'COMPOSER_EDIT', key: `chat:${currentId}`, update: withDraft(left) });
+      dispatch({ type: 'COMPOSER_EDIT', key: from, update: () => EMPTY_COMPOSER_DRAFT });
+    }
+  }, [own, currentId, dispatch, getState]);
+
+  // Another harness answers in a new chat, so the words not sent yet move to its first message.
+  const bringDraft = () => {
+    const draft = currentId && getState().composerDrafts[`chat:${currentId}`]?.text;
+    if (!draft) return;
+    editDraft(null, () => ({ text: '' }));
+    writeFirstMessage(teammate.id, { draft });
+  };
 
   const starting = sent && (
     <div className="mx-auto flex w-full max-w-transcript flex-col gap-6 pt-2">
@@ -112,20 +145,39 @@ export function Conversation({ teammate }: { teammate: Teammate }) {
           <PromptInput
             appSessionId={current.appSessionId}
             placeholder={`Message ${teammate.name}`}
-            modelControl={<></>}
+            modelControl={
+              <TeammateModelChip teammate={teammate} chat={current} onHarness={bringDraft} />
+            }
           />
         </div>
       ) : (
         // Its field stands where the chat's own will, so the first answer moves nothing.
-        <div className="shrink-0 px-6 pb-14 pt-2 phone:px-3">
+        <div className="shrink-0 px-6 pb-5 pt-2 phone:px-3">
           <div className="mx-auto max-w-composer">
             <FirstMessage teammate={teammate} />
+            <div className="flex justify-end pt-2.5 text-label font-normal">
+              <TeammateModelChip teammate={teammate} />
+            </div>
           </div>
         </div>
       )}
     </section>
   );
 }
+
+/** What was left unsent goes before the draft. A skill stays behind: it belongs to the harness left. */
+const withDraft =
+  (left: ComposerDraft) =>
+  (draft: ComposerDraft): ComposerDraftPatch => ({
+    text: [left.text, draft.text].filter(Boolean).join('\n'),
+    pastedTexts: [...left.pastedTexts, ...draft.pastedTexts],
+    attachedFiles: [...left.attachedFiles, ...draft.attachedFiles],
+    images: [...left.images, ...draft.images],
+    pastedFiles: [...left.pastedFiles, ...draft.pastedFiles],
+    activeSkills: [...left.activeSkills.filter(isAppTool), ...draft.activeSkills],
+    visualizeSelected: left.visualizeSelected || draft.visualizeSelected,
+    nextSequence: Math.max(left.nextSequence, draft.nextSequence),
+  });
 
 /** Its latest jobs, each where the conversation was when it began. */
 function useJobCards(jobs: readonly SessionSummary[], parts: readonly FeedPart[]): FeedNote[] {
@@ -153,7 +205,6 @@ function placesOf(
   jobs: readonly SessionSummary[],
   parts: readonly FeedPart[],
 ): Record<string, string | undefined> {
-  const transcripts: Partial<AppState['transcripts']> = state.transcripts;
   const loaded: Partial<AppState['historyLoaded']> = state.historyLoaded;
   const whole = parts.every(({ appSessionId, opened }) =>
     readToStart({
@@ -162,12 +213,13 @@ function placesOf(
       opened,
     }),
   );
-  const chats = parts.map(({ appSessionId }) => transcripts[appSessionId] ?? []).reverse();
+  // Only what the feed shows: an earlier chat it still waits for has no row to stand after.
+  const chats = Object.values(shownTranscripts(state, parts)).reverse();
   const places: Record<string, string | undefined> = {};
   for (const { appSessionId, createdAt } of jobs) {
     let after: string | undefined;
     for (const events of chats) {
-      if (!events.length || events[0].ts > createdAt) continue;
+      if (!events?.length || events[0].ts > createdAt) continue;
       after = events.findLast(({ ts }) => ts <= createdAt)?.id;
       if (after) break;
     }

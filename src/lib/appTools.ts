@@ -3,21 +3,24 @@ import {
   connectorServerName,
   type McpServerInfo,
   type SkillInfo,
+  type Teammate,
 } from '@droidex/protocol';
 
 const SCHEME = 'droidex://';
 const CONNECTOR_SCHEME = `${SCHEME}connector/`;
+const TEAMMATE_SCHEME = `${SCHEME}teammate/`;
 
-function appTool(name: string, description: string): SkillInfo {
+function appTool(name: string, description: string, path = name): SkillInfo {
   return {
     // A row has to name a harness, but every harness has these tools.
     provider: 'droid',
     kind: 'plugin',
     name,
+    displayName: name,
     description,
     execution: 'client',
     location: 'builtin',
-    filePath: `${SCHEME}${name}`,
+    filePath: `${SCHEME}${path}`,
   };
 }
 
@@ -49,9 +52,7 @@ export function connectorTag(
   const name = plainName(label ?? '') || serverName.charAt(0).toUpperCase() + serverName.slice(1);
   const iconHost = connectorHost({ name: serverName, host });
   return {
-    ...appTool(name, description),
-    displayName: name,
-    filePath: `${CONNECTOR_SCHEME}${serverName}`,
+    ...appTool(name, description, `connector/${serverName}`),
     ...(iconHost ? { icon: { host: iconHost } } : {}),
   };
 }
@@ -61,6 +62,16 @@ export function taggedConnector({ filePath }: SkillInfo): string | null {
   return filePath.startsWith(CONNECTOR_SCHEME) ? filePath.slice(CONNECTOR_SCHEME.length) : null;
 }
 
+/** A saved teammate, tagged in a prompt so that the agent starts it for the work. */
+export function teammateTag({ name, about }: Pick<Teammate, 'name' | 'about'>): SkillInfo {
+  return appTool(name, about, `teammate/${name}`);
+}
+
+/** The name of the teammate a tag stands for. */
+export function taggedTeammate({ filePath }: SkillInfo): string | null {
+  return filePath.startsWith(TEAMMATE_SCHEME) ? filePath.slice(TEAMMATE_SCHEME.length) : null;
+}
+
 const plainName = (label: string) => label.replace(/["'`@\s]+/g, ' ').trim();
 
 // What a tag tells the agent. It names the MCP server because a model that has
@@ -68,6 +79,7 @@ const plainName = (label: string) => label.replace(/["'`@\s]+/g, ' ').trim();
 // and line breaks, which would stop the sidecar from reading an app permission
 // in the same message.
 function requestFor(row: SkillInfo): string {
+  if (taggedTeammate(row) !== null) return `Use the teammate ${row.name} (session_start) for this.`;
   const connector = taggedConnector(row);
   if (connector === null) {
     return `Use the DROIDEX ${row.name} tools (droidex-${row.name.toLowerCase()}) for this.`;
@@ -79,6 +91,7 @@ function requestFor(row: SkillInfo): string {
 }
 const CONNECTOR_REQUEST =
   /^Use the connected (.+?) tools \(([\w.-]+)(?:, ([\w.-]+))?\) for this\.\s*/;
+const TEAMMATE_REQUEST = /^Use the teammate (\S+) \(session_start\) for this\.\s*/;
 
 // A harness reads a command only at the start of a prompt, so a request follows it.
 function splitCommand(text: string): [command: string, rest: string] {
@@ -89,7 +102,9 @@ function splitCommand(text: string): [command: string, rest: string] {
 /** Writes the tagged tools into the prompt, for any harness to read. */
 export function promptTextWithTools(text: string, rows: SkillInfo[]): string {
   const own = APP_TOOLS.filter(({ filePath }) => rows.some((row) => row.filePath === filePath));
-  const requests = [...own, ...rows.filter((row) => taggedConnector(row) !== null)].map(requestFor);
+  const connectors = rows.filter((row) => taggedConnector(row) !== null);
+  const teammates = rows.filter((row) => taggedTeammate(row) !== null);
+  const requests = [...own, ...connectors, ...teammates].map(requestFor);
   if (requests.length === 0) return text;
   const [command, rest] = splitCommand(text);
   return [command.trim(), ...requests, rest].filter(Boolean).join(' ');
@@ -105,9 +120,13 @@ export function promptTools(text: string): { text: string; tools: SkillInfo[] } 
     rest = rest.slice(request.length).trimStart();
     return true;
   });
-  for (let tag = CONNECTOR_REQUEST.exec(rest); tag; tag = CONNECTOR_REQUEST.exec(rest)) {
-    tools.push(connectorTag({ label: tag[1], name: tag[2], host: tag[3] }));
-    rest = rest.slice(tag[0].length);
-  }
+  const take = (request: RegExp, tagOf: (found: RegExpExecArray) => SkillInfo) => {
+    for (let found = request.exec(rest); found; found = request.exec(rest)) {
+      tools.push(tagOf(found));
+      rest = rest.slice(found[0].length);
+    }
+  };
+  take(CONNECTOR_REQUEST, ([, label, name, host]) => connectorTag({ label, name, host }));
+  take(TEAMMATE_REQUEST, ([, name]) => teammateTag({ name, about: '' }));
   return { text: tools.length > 0 ? command + rest : text, tools };
 }
