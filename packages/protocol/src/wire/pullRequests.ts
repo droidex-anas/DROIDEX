@@ -12,6 +12,7 @@ export const prWatchSchema = z.object({
   /** Unset until GitHub has answered once. */
   prState: z.enum(['OPEN', 'CLOSED', 'MERGED']).optional(),
   isDraft: z.boolean().optional(),
+  reviewRequired: z.boolean().optional(),
   headRefOid: z.string().optional(),
   checks: z
     .object({
