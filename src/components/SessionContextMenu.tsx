@@ -113,14 +113,13 @@ function useNestSubmenu({
   const backToMenu = useCallback(() => {
     clearTimers();
     setSubmenuOpen(false);
-    itemRef.current?.focus({ preventScroll: true });
   }, [clearTimers]);
 
   const finishNest = useCallback(() => {
     clearTimers();
+    anchorRef.current?.focus({ preventScroll: true });
     setSubmenuOpen(false);
     onClose();
-    anchorRef.current?.focus({ preventScroll: true });
   }, [clearTimers, onClose, anchorRef]);
 
   const isInside = (target: Node) =>

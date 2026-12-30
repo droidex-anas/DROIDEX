@@ -1,15 +1,4 @@
-import {
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type RefObject,
-} from 'react';
-import { createPortal } from 'react-dom';
-import { useMergeRefs } from '@floating-ui/react';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import {
   canStandAlone,
   chatStarter,
@@ -22,25 +11,19 @@ import { useStoreApi, type AppState } from '../hooks/useStore';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { chatDisplayTitle, isChatHidden, type ChatMetadataMap } from '../lib/chatMetadata';
 import { organizeChat } from '../lib/commands';
-import { wrapTabFocus } from '../lib/focusTrap';
 import { isListedChat } from '../lib/listedChats';
 import { searchItems } from '../lib/searchMatch';
 import type { SessionWorkspaceContext } from '../lib/workspaces';
-import { cn } from './ui/cn';
-import { pushEscapeLayer } from './ui/escapeStack';
-import { Input } from './ui/Field';
-import { FloatingLayerRoot } from './ui/floatingLayerRoot';
-import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from './ui/Menu';
-import { navigationIndex } from './ui/menuKeys';
-import { usePicker } from './ui/Picker';
+import { Menu } from './ui/Menu';
+import { Picker, usePicker } from './ui/Picker';
 import { Popover } from './ui/Popover';
-import { useLayerPresence } from './ui/useLayerPresence';
-import { usePopoverPosition, type AnchorPoint } from './ui/usePopoverPosition';
+import type { AnchorPoint } from './ui/usePopoverPosition';
 import { useScrolling } from './ui/useScrolling';
 
 // Rows mounted at once; a search reaches the rest.
 const SHOWN_CHATS = 50;
 const PANEL_WIDTH = 320;
+const PANEL_WIDTH_CSS = `min(${String(PANEL_WIDTH)}px, var(--available-width, ${String(PANEL_WIDTH)}px))`;
 // 6px parent menu padding plus the 4px gap between layers.
 const SIDE_OFFSET_PX = 10;
 
@@ -57,7 +40,7 @@ interface TargetsProps {
 export function NestChatSubmenu({
   open,
   triggerRef,
-  panelRef: externalPanelRef,
+  panelRef,
   focusToken,
   appSessionId,
   workspaceFor,
@@ -73,79 +56,32 @@ export function NestChatSubmenu({
   onBack: () => void;
   onSelectDone: () => void;
 }) {
-  const innerRef = useRef<HTMLDivElement>(null);
-  const mergedRef = useMergeRefs([innerRef, externalPanelRef]);
-  const [opening, setOpening] = useState({ open, count: 0 });
-  if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) });
-
-  const content = (
-    <NestTargets
-      key={opening.count}
-      appSessionId={appSessionId}
-      workspaceFor={workspaceFor}
-      focusToken={focusToken}
-      onBack={onBack}
-      onSelectDone={onSelectDone}
-    />
-  );
-  const presence = useLayerPresence(open, innerRef, content);
-  const { setFloating, floatingStyles, side, isPositioned, anchorHidden } = usePopoverPosition({
-    open: presence.state !== 'closed',
-    anchorRef: triggerRef,
-    placement: 'right-start',
-    offsetPx: SIDE_OFFSET_PX,
-  });
-
-  useEffect(() => {
-    if (open && isPositioned && anchorHidden) onBack();
-  }, [open, isPositioned, anchorHidden, onBack]);
-
-  // Escape closes only the side panel and returns focus to the trigger row.
-  const onBackRef = useRef(onBack);
-  onBackRef.current = onBack;
-  useLayoutEffect(() => {
-    if (!open) return;
-    return pushEscapeLayer(() => {
-      onBackRef.current();
-    });
-  }, [open]);
-
-  const layerRoot = useContext(FloatingLayerRoot);
-  if (presence.state === 'closed' || typeof document === 'undefined') return null;
-
-  return createPortal(
-    <div
-      ref={setFloating}
-      style={floatingStyles}
-      className="z-popover"
-      inert={presence.state === 'closing'}
+  return (
+    <Popover
+      ref={panelRef}
+      open={open}
+      onClose={onBack}
+      anchorRef={triggerRef}
+      placement="right-start"
+      offsetPx={SIDE_OFFSET_PX}
+      autoFocus={false}
+      label="Nest under"
+      width={PANEL_WIDTH_CSS}
+      onContextMenu={(event) => {
+        event.preventDefault();
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+      }}
     >
-      <div
-        ref={mergedRef}
-        role="dialog"
-        aria-label="Nest under"
-        tabIndex={-1}
-        data-side={side}
-        data-state={presence.state}
-        style={{
-          width: `min(${String(PANEL_WIDTH)}px, var(--available-width, ${String(PANEL_WIDTH)}px))`,
-        }}
-        onContextMenu={(event) => {
-          event.preventDefault();
-        }}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (!event.defaultPrevented) wrapTabFocus(event, innerRef.current);
-        }}
-        className={cn(
-          'floating-layer flex flex-col overflow-hidden rounded-lg bg-raised shadow-lg outline-none',
-          isPositioned ? 'floating-layer-enter' : 'opacity-0',
-        )}
-      >
-        {presence.content}
-      </div>
-    </div>,
-    layerRoot ?? document.body,
+      <NestTargets
+        appSessionId={appSessionId}
+        workspaceFor={workspaceFor}
+        focusToken={focusToken}
+        onBack={onBack}
+        onSelectDone={onSelectDone}
+      />
+    </Popover>
   );
 }
 
@@ -194,7 +130,6 @@ function NestTargets({
   const [entered, setEntered] = useState(focusToken > 0);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const listId = useId();
 
   useScrolling(listRef);
 
@@ -211,104 +146,58 @@ function NestTargets({
     searchRef.current?.focus({ preventScroll: true });
   }, [focusToken, touch]);
 
-  useEffect(() => {
-    if (picker.active >= 0) {
-      document
-        .getElementById(`${listId}-${String(picker.active)}`)
-        ?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [listId, picker.active]);
-
   const selectChat = (targetId: string) => {
     onSelectDone();
     organizeChat(appSessionId, { kind: 'nest', under: targetId });
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const handleBackKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
-    if (event.key === 'ArrowLeft' && onBack) {
-      if (!hasCaretOffset(event.target)) {
-        event.preventDefault();
-        onBack();
-      }
-      return;
-    }
-    if (event.key === 'Enter') {
-      const choice = picker.active >= 0 ? shown[picker.active] : undefined;
-      if (!choice) return;
+    if (event.key === 'ArrowLeft' && onBack && !hasCaretOffset(event.target)) {
       event.preventDefault();
-      selectChat(choice.chat.appSessionId);
-      return;
+      onBack();
     }
-    if (isInputEdgeKey(event)) return;
-    const next = navigationIndex(event.key, picker.active, shown.length);
-    if (next === null) return;
-    event.preventDefault();
-    picker.move(next);
   };
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      onKeyDown={handleKeyDown}
-      onPointerEnter={(event) => {
-        if (event.pointerType === 'touch') return;
-        if (document.activeElement !== searchRef.current) {
-          searchRef.current?.focus({ preventScroll: true });
-        }
-      }}
-    >
-      <div className="flex shrink-0 items-center px-3.5 py-2.5">
-        <Input
+    <Picker state={picker}>
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        onKeyDown={handleBackKey}
+        onPointerEnter={(event) => {
+          if (event.pointerType === 'touch') return;
+          if (document.activeElement !== searchRef.current) {
+            searchRef.current?.focus({ preventScroll: true });
+          }
+        }}
+      >
+        <Picker.Search
           ref={searchRef}
-          variant="embedded"
+          bare
+          autoFocus={false}
           value={query}
           onChange={(event) => {
             setEntered(true);
-            picker.restart();
             setQuery(event.target.value);
           }}
           placeholder="Search chats"
           aria-label="Search chats"
-          role="combobox"
-          aria-expanded
-          aria-controls={listId}
-          aria-activedescendant={
-            picker.active < 0 ? undefined : `${listId}-${String(picker.active)}`
-          }
-          spellCheck={false}
           className="w-full"
         />
-      </div>
-      <div className="h-px shrink-0 bg-divider" aria-hidden="true" />
-      <div
-        ref={listRef}
-        id={listId}
-        role="listbox"
-        aria-label="Chats"
-        tabIndex={-1}
-        className="scroll-fade-y-end max-h-72 min-h-0 flex-1 overflow-y-auto py-1.5 pl-1.5 outline-none"
-      >
-        {shown.map(({ chat, title, workspace }, index) => {
-          const active = index === picker.active;
-          return (
-            <div
+        <div className="h-px shrink-0 bg-divider" aria-hidden="true" />
+        <Picker.List
+          ref={listRef}
+          label="Chats"
+          tabIndex={-1}
+          className="scroll-fade-y-end max-h-72"
+        >
+          {shown.map(({ chat, title, workspace }, index) => (
+            <Picker.Option
               key={chat.appSessionId}
-              id={`${listId}-${String(index)}`}
-              role="option"
-              aria-selected={active}
-              data-highlighted={active || undefined}
-              onMouseDown={(event) => {
-                // Keeps focus in the search input while clicking an option.
-                event.preventDefault();
-              }}
-              onMouseMove={() => {
-                if (!active) picker.move(index);
-              }}
-              onClick={() => {
+              index={index}
+              onSelect={() => {
                 selectChat(chat.appSessionId);
               }}
-              className={cn(ITEM_ROW, 'cursor-pointer text-primary', ITEM_HIGHLIGHT.active)}
             >
               <span className="flex min-w-0 flex-1 items-baseline gap-3">
                 <span className="min-w-0 flex-1 truncate" title={title}>
@@ -323,17 +212,17 @@ function NestTargets({
                   </span>
                 )}
               </span>
-            </div>
-          );
-        })}
-        {matches.length === 0 && (
-          <Menu.Note>
-            {targets.length === 0 ? 'No other chats available' : 'No chats match'}
-          </Menu.Note>
-        )}
-        {matches.length > shown.length && <Menu.Note>Search to find older chats</Menu.Note>}
+            </Picker.Option>
+          ))}
+          {matches.length === 0 && (
+            <Menu.Note>
+              {targets.length === 0 ? 'No other chats available' : 'No chats match'}
+            </Menu.Note>
+          )}
+          {matches.length > shown.length && <Menu.Note>Search to find older chats</Menu.Note>}
+        </Picker.List>
       </div>
-    </div>
+    </Picker>
   );
 }
 
@@ -342,10 +231,6 @@ function hasCaretOffset(target: EventTarget | null): boolean {
     target instanceof HTMLInputElement &&
     ((target.selectionStart ?? 0) > 0 || (target.selectionEnd ?? 0) > 0)
   );
-}
-
-function isInputEdgeKey(event: KeyboardEvent<HTMLDivElement>): boolean {
-  return event.target instanceof HTMLInputElement && (event.key === 'Home' || event.key === 'End');
 }
 
 /** The rows of the main list a chat can go under, newest first. */

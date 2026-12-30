@@ -131,6 +131,8 @@ interface PickerSearchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   ref?: Ref<HTMLInputElement>;
   /** Shows a spinner at the end while the list is being refreshed. */
   busy?: boolean;
+  /** Borderless search row with no leading icon or band. */
+  bare?: boolean;
   /** A control in the search icon's place, such as the way back from a second list. */
   leading?: ReactNode;
   /** Controls at the end of the strip, such as a preview toggle. */
@@ -140,6 +142,7 @@ interface PickerSearchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 // The search strip at the head of the picker, on the footer's band.
 function PickerSearch({
   busy = false,
+  bare = false,
   leading,
   onChange,
   onKeyDown,
@@ -152,12 +155,18 @@ function PickerSearch({
   // spares the layer taking focus back.
   const { touch } = useViewportLayout();
   return (
-    <div className={cn('flex shrink-0 items-center gap-2 px-3.5 py-2', BAND)}>
-      {leading ?? (
-        <span className="flex w-icon-md shrink-0 justify-center">
-          <Search aria-hidden className="size-icon-sm text-muted" />
-        </span>
+    <div
+      className={cn(
+        'flex shrink-0 items-center',
+        bare ? 'px-3.5 py-2.5' : cn('gap-2 px-3.5 py-2', BAND),
       )}
+    >
+      {!bare &&
+        (leading ?? (
+          <span className="flex w-icon-md shrink-0 justify-center">
+            <Search aria-hidden className="size-icon-sm text-muted" />
+          </span>
+        ))}
       <Input
         variant="embedded"
         autoFocus={!touch}
