@@ -197,7 +197,20 @@ const fullReading = reading.extend({
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
   author,
 });
-const comment = z.object({ id: z.string(), author, body: z.string(), updatedAt: z.string() });
+const comment = z
+  .object({
+    id: z.string(),
+    author: z.object({ login: z.string(), __typename: z.string() }).nullable(),
+    authorAssociation: z.string(),
+    body: z.string(),
+    updatedAt: z.string(),
+  })
+  .transform(({ author, authorAssociation, ...said }) => ({
+    ...said,
+    // GitHub's own name for an account that was deleted.
+    author: author?.login ?? 'ghost',
+    role: author?.__typename === 'Bot' ? 'APP' : authorAssociation,
+  }));
 const pageInfo = z
   .object({ hasPreviousPage: z.boolean(), startCursor: z.string().nullable() })
   .optional();
@@ -211,7 +224,10 @@ const conversation = z.object({
           })
           .optional(),
         comments: z.object({ pageInfo, nodes: z.array(comment) }),
-        reviews: z.object({ pageInfo, nodes: z.array(comment.extend({ state: z.string() })) }),
+        reviews: z.object({
+          pageInfo,
+          nodes: z.array(comment.and(z.object({ state: z.string() }))),
+        }),
         reviewThreads: z.object({
           pageInfo,
           nodes: z.array(
@@ -232,9 +248,9 @@ const conversation = z.object({
 const query = `query($owner:String!,$repo:String!,$number:Int!,$comments:String,$reviews:String,$reviewThreads:String){
  repository(owner:$owner,name:$repo){pullRequest(number:$number){
  commits(last:1){nodes{commit{committedDate}}}
- comments(last:100,before:$comments){pageInfo{hasPreviousPage startCursor} nodes{id author{login} body updatedAt}}
- reviews(last:100,before:$reviews){pageInfo{hasPreviousPage startCursor} nodes{id author{login} state body updatedAt}}
- reviewThreads(last:100,before:$reviewThreads){pageInfo{hasPreviousPage startCursor} nodes{id isResolved isOutdated path line comments(last:20){nodes{id author{login} body updatedAt}}}}
+ comments(last:100,before:$comments){pageInfo{hasPreviousPage startCursor} nodes{id author{login __typename} authorAssociation body updatedAt}}
+ reviews(last:100,before:$reviews){pageInfo{hasPreviousPage startCursor} nodes{id author{login __typename} authorAssociation state body updatedAt}}
+ reviewThreads(last:100,before:$reviewThreads){pageInfo{hasPreviousPage startCursor} nodes{id isResolved isOutdated path line comments(last:20){nodes{id author{login __typename} authorAssociation body updatedAt}}}}
  }}}`;
 
 export interface FailedCheck {
@@ -284,7 +300,14 @@ export async function enrichPr(
 ) {
   const snapshot = facts(json);
   if (snapshot.state !== 'OPEN')
-    return { ...snapshot, headCommittedAt: 0, comments: [], reviews: [], threads: [] };
+    return {
+      ...snapshot,
+      headCommittedAt: 0,
+      lastReviewAt: 0,
+      comments: [],
+      reviews: [],
+      threads: [],
+    };
   const { hostname, pathname } = new URL(snapshot.url);
   const [, owner, repo] = pathname.split('/');
   type Page = z.infer<typeof conversation>['data']['repository']['pullRequest'];
@@ -343,6 +366,8 @@ export async function enrichPr(
   return {
     ...snapshot,
     headCommittedAt,
+    // An approval can have no text to quote and still be part of a burst of reviews.
+    lastReviewAt: Math.max(0, ...reviews.map((review) => timestamp(review.updatedAt))),
     comments: comments.filter((c) => other(c) && !c.body.includes(STATUS_COMMENT)),
     reviews: reviews.filter(
       (c) => other(c) && (c.state === 'CHANGES_REQUESTED' || c.state === 'COMMENTED'),
@@ -462,6 +487,37 @@ export async function attachFailureLogs(
     }
   }
 }
+
+/** Whom the owner let in, of whom some may only read. */
+const INVITED = new Set(['MEMBER', 'COLLABORATOR']);
+
+/** Who of these authors cannot push to the PR's repository. An app is there because the owner installed it. */
+export async function outsidersOf(
+  run: GhRunner,
+  url: string,
+  said: readonly { author: string; role: string }[],
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const repo = new URL(url).pathname.split('/').slice(1, 3).join('/');
+  const roles = new Map(said.map(({ author, role }) => [author, role]));
+  const found = await Promise.all(
+    Array.from(roles, async ([login, role]) => {
+      if (role === 'OWNER' || role === 'APP') return [];
+      if (!INVITED.has(role)) return [login];
+      try {
+        const path = `repos/${repo}/collaborators/${login}/permission`;
+        const json = await run(['api', path], undefined, signal);
+        const { permission } = z.object({ permission: z.string() }).parse(JSON.parse(json));
+        return permission === 'admin' || permission === 'write' ? [] : [login];
+      } catch (error) {
+        // GitHub answers only those who can push themselves, so then the invitation has to do.
+        return /must have push access/i.test(whatItSaid(error)) ? [] : [login];
+      }
+    }),
+  );
+  return found.flat();
+}
+
 const MAX_ERROR_CHARS = 2_000;
 
 /** What the program printed as it failed, which says more than its command line. */

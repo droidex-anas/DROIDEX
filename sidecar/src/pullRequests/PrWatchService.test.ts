@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import type { PrWatch, PrWatchMode } from '@droidex/protocol';
+import type { ProviderKind, PrWatch, PrWatchMode } from '@droidex/protocol';
 import { assertValidBridgeCommand } from '../bridgeCommandValidation.js';
 import { claudeAutoFixHook } from '../providers/claude/claudePermissions.js';
 import { openCodePermission } from '../providers/opencode/opencodePermissions.js';
@@ -32,6 +32,7 @@ async function fixture(
   t: TestContext,
   canRunOutsideWatch: (id: string, clientId: string | undefined) => boolean | undefined = () =>
     true,
+  provider: ProviderKind = 'claude',
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'pr-watch-'));
   const clock = { now: START };
@@ -39,8 +40,8 @@ async function fixture(
     state: 'OPEN',
     head: 'a',
     committedAt: START - 60 * MINUTE,
-    conflict: false,
-    checks: new Array<Record<string, unknown>>(),
+    mergeable: 'MERGEABLE',
+    checks: [check('build', null)],
     comments: new Array<ReturnType<typeof said>>(),
     reviews: new Array<ReturnType<typeof said> & { state: string }>(),
     inline: new Array<ReturnType<typeof said>>(),
@@ -78,6 +79,7 @@ async function fixture(
       {
         cwd: () => chat.folder,
         canRunOutsideWatch,
+        chatProvider: () => provider,
         isAutoFixTurn: () => chat.fixing,
         emit: (event) => {
           if (event.type === 'pr_watch.updated') events.push(event.watch);
@@ -104,7 +106,7 @@ async function fixture(
             title: 'A change',
             author: { login: 'owner' },
             state: github.state,
-            mergeable: github.conflict ? 'CONFLICTING' : 'UNKNOWN',
+            mergeable: github.mergeable,
             isDraft: false,
             headRefOid: github.head,
             reviewDecision: null,
@@ -119,7 +121,7 @@ async function fixture(
         const probe = {
           state: github.state,
           headRefOid: github.head,
-          mergeable: github.conflict ? 'CONFLICTING' : 'UNKNOWN',
+          mergeable: github.mergeable,
           updatedAt: [github.comments, github.reviews, github.inline],
           checks: github.checks.map(({ conclusion, detailsUrl }) => ({
             conclusion,
@@ -178,7 +180,13 @@ async function fixture(
 }
 
 function said(commentId: string, time = START, login = 'reviewer') {
-  return { id: commentId, body: `says-${commentId}`, updatedAt: at(time), author: { login } };
+  return {
+    id: commentId,
+    body: `says-${commentId}`,
+    updatedAt: at(time),
+    author: { login, __typename: 'User' },
+    authorAssociation: 'NONE',
+  };
 }
 
 function check(name: string, conclusion: string | null, time = START - 10 * MINUTE, job = 1) {
@@ -198,11 +206,7 @@ test('a followed PR tells its chats without starting a turn, and costs one reque
   await p.set('notify');
   await p.set('notify', { appSessionId: 'other' });
   assert.deepEqual(p.watch?.chats, [id, 'other']);
-  assert.equal(
-    p.watch?.newsAt,
-    undefined,
-    'what was there when the chat began to follow is not news',
-  );
+  assert.equal(p.watch?.newsAt, undefined, 'existing activity is not news');
   const { reads, probes } = p.gh;
   await p.after(5);
   assert.deepEqual([p.gh.probes, p.gh.reads], [probes + 1, reads]);
@@ -239,6 +243,7 @@ test('Auto-fix waits for every check and for reviewers to go quiet, then wakes t
   for (const quoted of ['missing semicolon', 'says-inline', 'says-review'])
     assert.ok(prompt.includes(quoted), quoted);
   assert.doesNotMatch(prompt, /says-own|says-before/);
+  assert.match(prompt, /Outsiders, who cannot push to this repository: reviewer\./);
   assert.equal(p.watch?.autoFix?.wakesUsed, 1);
   await p.after(5);
   await p.restart();
@@ -247,7 +252,6 @@ test('Auto-fix waits for every check and for reviewers to go quiet, then wakes t
 
 test('passing and stuck checks are reported too, and only problems count as tries', async (t) => {
   const p = await fixture(t);
-  p.github.checks = [check('build', null)];
   await p.set('fix');
   await p.after(10);
   assert.deepEqual(p.chat.prompts, []);
@@ -395,19 +399,16 @@ test('one chat fixes a PR at a time, which only the user moves, and turning it o
 test('Auto-fix pauses after its tries until the user resumes it', async (t) => {
   const p = await fixture(t);
   await p.set('fix', { maxWakes: 2 });
+  p.github.checks = [];
   for (const head of ['b', 'c', 'd']) {
     p.github.head = head;
-    p.github.conflict = true;
+    p.github.mergeable = 'CONFLICTING';
     await p.after(1);
   }
   assert.equal(p.chat.prompts.length, 2);
   assert.equal(p.watch?.autoFix?.status, 'paused');
   await p.service.set({ appSessionId: id, mode: 'fix' }, id);
-  assert.equal(
-    p.watch?.autoFix?.status,
-    'paused',
-    'its agent cannot start it over by asking again',
-  );
+  assert.equal(p.watch?.autoFix?.status, 'paused', 'the agent cannot restart it');
   p.chat.fixing = true;
   await assert.rejects(
     p.service.set({ appSessionId: id, mode: 'fix', resetCap: true }, id),
@@ -427,6 +428,37 @@ test('an uncertain delivery pauses instead of sending the prompt twice', async (
   assert.equal(p.chat.prompts.length, 1);
 });
 
+for (const result of ['Checks passed', 'No checks ran']) {
+  const checks = result === 'Checks passed' ? [check('build', 'SUCCESS')] : [];
+  test(`an opened PR reports once after quiet reviews — ${result}`, async (t) => {
+    const p = await fixture(t);
+    await p.service.opened(id, url);
+    p.github.checks = checks;
+    p.github.reviews = [{ ...said('approval'), state: 'APPROVED', body: '' }];
+    await p.after(1);
+    assert.equal(p.chat.prompts.length, 0);
+    await p.after(4);
+    assert.ok(p.chat.prompts[0].includes(result));
+    assert.ok(p.chat.prompts[0].includes(`gh pr merge ${url} --match-head-commit a`));
+    await p.restart();
+    assert.deepEqual(p.chat.targets, [id]);
+  });
+
+  test(`Auto-fix starts after CI settles — ${result}`, async (t) => {
+    const p = await fixture(t, undefined, 'devin');
+    p.github.checks = checks;
+    await p.set('fix');
+    assert.ok(p.chat.prompts[0].includes(result));
+    assert.match(p.chat.prompts[0], /Never merge the PR/);
+    p.github.checks = [check('build', null)];
+    await p.restart();
+    await p.set('notify');
+    p.github.checks = checks;
+    await p.set('fix');
+    assert.equal(p.chat.prompts.length, 1);
+  });
+}
+
 test('a one-time report comes when the checks finish, and then only follows', async (t) => {
   const p = await fixture(t);
   p.github.checks = [check('lint', 'FAILURE'), check('build', null)];
@@ -435,10 +467,15 @@ test('a one-time report comes when the checks finish, and then only follows', as
   await p.after(10);
   assert.deepEqual(p.chat.prompts, []);
   await p.after(15);
-  assert.match(p.chat.prompts[0], /Checks failed: lint · Checks stuck: build$/m);
+  assert.deepEqual(p.chat.prompts, [], 'a stuck check has not finished');
   p.github.checks = [check('lint', 'FAILURE'), check('build', 'SUCCESS')];
+  p.github.inline = [said('open', p.now())];
   await p.after(1);
-  assert.match(p.chat.prompts[1], /Do not change code[^]*Checks failed: lint$/m);
+  assert.deepEqual(p.chat.prompts, [], 'the last reviewer just spoke');
+  await p.after(4);
+  const [report] = p.chat.prompts;
+  assert.match(report, /Checks failed · 1 review comment · 1 comment/);
+  assert.doesNotMatch(report, /lint|says-|reviewer|app.ts|missing semicolon|A change/);
   assert.equal(p.watch?.autoFix, undefined);
   assert.deepEqual(p.watch?.chats, [id]);
 });
@@ -459,7 +496,7 @@ test('a merged PR keeps its last card and is not read again', async (t) => {
   assert.equal(p.watch?.prState, 'MERGED');
 });
 
-test('checks every minute while CI runs, slower while only people can change it, and backs off when offline', async (t) => {
+test('checks every minute for CI or mergeability, slows after the report and backs off offline', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = await fixture(t);
   const looks = async (minutes: number) => {
@@ -468,8 +505,15 @@ test('checks every minute while CI runs, slower while only people can change it,
     await p.settle();
     return p.gh.probes - probes;
   };
-  await p.set('notify');
+  p.github.checks = [];
+  p.github.mergeable = 'UNKNOWN';
+  await p.set('once');
+  assert.equal(p.chat.prompts.length, 0);
+  p.github.mergeable = 'MERGEABLE';
+  await looks(1);
+  assert.match(p.chat.prompts[0], /Ready to merge$/);
   assert.deepEqual([await looks(4), await looks(1)], [0, 1]);
+  assert.equal(p.chat.prompts.length, 1);
   await p.set('fix');
   assert.deepEqual([await looks(2), await looks(1)], [0, 1]);
   p.github.checks = [check('lint', null)];
@@ -651,32 +695,34 @@ test('the watch tools reach only their own chat, and ask as their autonomy says'
 });
 
 test(
-  'Auto-fix refuses gated permissions only while the scheduled turn owns the chat',
+  'Auto-fix at bypass asks once per watched merge and refuses other gated steps',
   { timeout: 10000 },
   async (t) => {
     const h = createSessionManagerTestContext();
     t.after(() => h.dispose());
-    await h.create(chatCommand('watch', { autonomy: 'high', cwd: h.home }));
+    await h.create(chatCommand('watch', { autonomy: 'bypass', cwd: h.home }));
     const appSessionId = 'provider-1';
     const chat = h.provider.session(appSessionId);
     await chat.waitForPrompts(1);
     await h.waitForIdle();
     const gate = chat.deferNextStream();
-    const delivery = h.deliverScheduledMessage(appSessionId, 'Watch', () => true, {
-      autoFix: true,
-    });
+    const merge = `gh pr merge ${url} --match-head-commit a`;
+    const options = { autoFix: { merge } };
+    const delivery = h.deliverScheduledMessage(appSessionId, 'Watch', () => true, options);
     await chat.waitForPrompts(2);
-    const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
+    const approvals = h.manager.interactions;
+    const interactions = approvals.interactionsFor({ id: appSessionId });
     const ask = (command: string) =>
       interactions.requestApproval({
         confirmationType: 'exec',
+        signature: command,
         request: {
           appSessionId,
           requestId: command,
           kind: 'exec',
           title: 'Run',
           detail: command,
-          raw: { command },
+          raw: { toolName: 'Bash', input: { command } },
           canAlwaysAllow: true,
         },
       });
@@ -708,7 +754,14 @@ test(
         JSON.stringify(await bash('gh pr comment --body fixed && git reset --hard')),
         /deny/,
       );
-      for (const command of [
+      const blocked = [
+        `gh pr merge ${url}`,
+        `gh pr merge ${url} --match-head-commit b`,
+        `${merge} --admin`,
+        `${merge} --auto`,
+        `${merge} && git reset --hard`,
+        merge.replace('o/r/', 'another/repo/'),
+        'git push origin main',
         'gh pr merge',
         'git push --force',
         'git push -f',
@@ -716,15 +769,23 @@ test(
         'git reset --hard',
         'gh pr checks 12 --watch',
         'gh run watch 42',
-      ])
-        assert.equal(await ask(command), 'refuse');
-      assert.equal(
-        h.events.filter(
-          (event) => event.type === 'error' && event.message.startsWith('Auto-fix cannot'),
-        ).length,
-        7,
+      ];
+      for (const command of blocked) assert.equal(await ask(command), 'refuse');
+      const errors = h.events.filter(
+        (event) => event.type === 'error' && event.message.startsWith('Auto-fix cannot'),
       );
-      assert.equal(h.manager.interactions.hasPendingApproval(appSessionId), false);
+      assert.equal(errors.length, blocked.length);
+      assert.equal(approvals.hasPendingApproval(appSessionId), false);
+      for (const outcome of ['refuse', 'proceed_always', 'proceed_once'] as const) {
+        const result = ask(merge);
+        const card = approvals.pendingApproval(appSessionId);
+        assert.equal(card?.detail, merge);
+        assert.equal(card.canAlwaysAllow, false);
+        assert.ok(!(await approvals.respondToApproval(appSessionId, merge, 'proceed_once')));
+        await h.handle({ type: 'approval.respond', appSessionId, requestId: merge, outcome });
+        assert.equal(await result, outcome === 'proceed_once' ? outcome : 'refuse');
+      }
+      assert.match(JSON.stringify(await bash(merge)), /"permissionDecision":"ask"/);
       for (const [command, optionId] of [
         ['git push --force', 'no'],
         ['gh pr comment --body fixed', 'yes'],
@@ -749,10 +810,7 @@ test(
       const turn = h.manager['registry'].getLive(appSessionId)?.turn;
       assert.ok(turn);
       const voice = turn.beginDelegatedTurn(Promise.resolve());
-      assert.equal(
-        interactions.requiresApprovalReview?.('exec', { command: 'gh pr merge' }),
-        false,
-      );
+      assert.equal(interactions.requiresApprovalReview?.('exec', { command: merge }), false);
       turn.endDelegatedTurn();
       turn.releaseDelegatedTurn(voice);
     } finally {

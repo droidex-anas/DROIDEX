@@ -84,11 +84,10 @@ These runbooks cover local development and release triage for DROIDEX.
    ```bash
    npm run release:preflight:unsigned
    ```
-5. Create the public GitHub release as a draft. Upload only two DMGs, two ZIPs,
-   `appcast-arm64.xml`, `appcast-x64.xml`, the `*.delta` files, and
-   `SHA256SUMS`. Verify every remote asset byte-for-byte before publishing the
-   immutable release.
-6. On the public repository, confirm the published release contains exactly
+5. Publish with `tools/publish-release.sh`, here first and then to the
+   `droidex-releases` mirror, as described in the
+   [manual recovery path](releasing.md#5-manual-recovery-path).
+6. In both repositories, confirm the published release contains exactly
    the assets listed in `SHA256SUMS` plus `SHA256SUMS` itself, and that the
    website download buttons target the DMGs.
 7. Download each DMG from the public release on a clean Intel/Apple silicon Mac

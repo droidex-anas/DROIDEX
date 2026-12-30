@@ -67,6 +67,7 @@ import { draftEffortFor, resolveReasoningEffortDisplay } from '../lib/reasoningE
 import { displayedModelSettings } from '../lib/pendingModelSettings';
 import { runsUltracode } from '../lib/ultracode';
 import { FAST_MODE_HINT, offersFastMode } from '../lib/fastMode';
+import { bridge } from '../lib/bridge';
 import { offersContextWindow } from '../lib/contextWindow';
 import { compactionSettingsSnapshot } from '../lib/compactionSettings';
 import { ComposerFrame } from './composer/ComposerFrame';
@@ -848,6 +849,14 @@ export default function PromptInput({
     visibleTargetKey,
   ]);
 
+  useEffect(() => {
+    if (!turnStarting || !appSessionId) return;
+    return bridge.subscribe((event) => {
+      if (event.type === 'error' && !event.recoverable && event.appSessionId === appSessionId)
+        stopTurnStarting();
+    });
+  }, [appSessionId, stopTurnStarting, turnStarting]);
+
   useEffect(
     () => () => {
       if (turnStartingTimerRef.current) clearTimeout(turnStartingTimerRef.current);
@@ -1603,7 +1612,7 @@ export default function PromptInput({
   // Tab takes the predicted prompt into the draft, Escape waves it away. Any
   // other key, Shift+Tab included, does what it always does.
   const handlePredictionKeyDown = (e: KeyboardEvent): boolean => {
-    if (!prediction || !appSessionId || e.isComposing) return false;
+    if (!prediction || !appSessionId) return false;
     if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
     if (e.key === 'Escape') dismissPrediction(appSessionId);
     else if (e.key === 'Tab') {
@@ -1646,6 +1655,8 @@ export default function PromptInput({
   // Capture-phase keydown from the editor: consuming a key here (prevent +
   // stop propagation) keeps the editor's own keymap from also seeing it.
   const handleKeyDown = (e: KeyboardEvent) => {
+    // While an input method composes, every key is its own: Enter commits the text.
+    if (e.isComposing) return;
     // A key pressed inside a rendered table's cell belongs to that cell. The
     // composer sees it first (it listens in the capture phase), so without this
     // Enter would send the draft mid-edit and ArrowUp would swap it for a past

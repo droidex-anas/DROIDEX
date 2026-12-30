@@ -39,7 +39,17 @@ function open() {
 }
 
 /** The bot's chat, filling the main pane: you text it like a person. */
-export default function BotChat({ phoneNav }: { phoneNav?: ReactNode }) {
+export default function BotChat({
+  phoneNav,
+  onOpenApp,
+  takesFocus = true,
+}: {
+  phoneNav?: ReactNode;
+  /** Opens this chat in DROIDEX's own window, where it stands outside it. */
+  onOpenApp?: () => void;
+  /** The field takes the keyboard. False while the chat is shown without being asked for. */
+  takesFocus?: boolean;
+}) {
   const snapshot = useBot((state) => state.snapshot);
   const failure = useBot(({ status, error }) => (status === 'error' ? error : null));
 
@@ -48,7 +58,7 @@ export default function BotChat({ phoneNav }: { phoneNav?: ReactNode }) {
   return (
     <div className="relative min-h-0 min-w-0 flex-1 phone:pt-safe">
       {snapshot ? (
-        <Conversation snapshot={snapshot} />
+        <Conversation snapshot={snapshot} onOpenApp={onOpenApp} takesFocus={takesFocus} />
       ) : (
         <NotHereYet failure={failure} onRetry={open} />
       )}
@@ -93,7 +103,15 @@ function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () 
   );
 }
 
-function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
+function Conversation({
+  snapshot,
+  onOpenApp,
+  takesFocus,
+}: {
+  snapshot: BotSnapshot;
+  onOpenApp: (() => void) | undefined;
+  takesFocus: boolean;
+}) {
   const { panel, dialog, pageWindow, settled, inApp } = useBotUi();
   const welcome = useWelcomeCover();
   const met = useBotStatus().met;
@@ -155,11 +173,11 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
           onPointerDown={onChatPress}
           className="bot-pane relative min-w-0 flex-1"
         >
-          <BotTopRow covered={narrow && panelOpen} />
+          <BotTopRow covered={narrow && panelOpen} onOpenApp={onOpenApp} />
           {/* The chat runs up under the bot's face and fades out before the window's edge. */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-50% to-transparent"
+            className="bot-face-fade pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-50% to-transparent"
           />
           {/* The rest is here before you meet, behind the welcome, so the bot's
               flight from there to here has nothing else to wait for. */}
@@ -168,7 +186,13 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
             <BotThread snapshot={snapshot} entries={entries} besidePanel={panel.open} />
             <ReadingSheet />
           </BotLinks>
-          <BotComposer snapshot={snapshot} entries={entries} met={met} besidePanel={panel.open} />
+          <BotComposer
+            snapshot={snapshot}
+            entries={entries}
+            takesFocus={met && takesFocus}
+            met={met}
+            besidePanel={panel.open}
+          />
         </div>
         <AnimatePresence>
           {panelOpen && (

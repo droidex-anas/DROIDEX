@@ -15,7 +15,7 @@ import { modelNameOf, nameOf } from '../botView';
 import { attempt } from './act';
 import { BotTextBubble, BubbleRow, TextBubble } from './BotBubble';
 import type { BubbleTools } from './BubbleActions';
-import { BOT_ID, closeReading, read, setBotUi, useBotUi, type Reading } from './botUi';
+import { BOT_ID, closeReading, read, readBotUi, setBotUi, useBotUi, type Reading } from './botUi';
 import { dayName, formatTime } from './chatTime';
 import { DecisionItem } from './DecisionItem';
 import { JobCard } from './JobCard';
@@ -101,7 +101,8 @@ export function BotThread({
   const pinned = useRef(true);
   const [farFromBottom, setFarFromBottom] = useState(false);
   // Whatever is already here when the chat opens stays still; only new messages rise in.
-  const [openedAt] = useState(() => Date.now());
+  // Once older ones are let go, those from before then come back as still.
+  const [openedAt, setOpenedAt] = useState(() => Date.now());
   useScrolling(scrollRef);
   const loaded = useBot((state) => state.homeLoaded);
   const { met } = useBotStatus();
@@ -136,6 +137,7 @@ export function BotThread({
     if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
     return () => {
       observer.disconnect();
+      letOlderGo();
     };
   }, []);
 
@@ -149,7 +151,10 @@ export function BotThread({
     const last = lastScroll.current;
     const resized = scroller.scrollHeight !== last.height || scroller.clientHeight !== last.view;
     if (!resized && scroller.scrollTop < last.top - 1) pinned.current = false;
-    if (distance < PIN_SLACK_PX) pinned.current = true;
+    if (distance < PIN_SLACK_PX) {
+      pinned.current = true;
+      if (letOlderGo()) setOpenedAt(Date.now());
+    }
     lastScroll.current = {
       top: scroller.scrollTop,
       height: scroller.scrollHeight,
@@ -241,6 +246,15 @@ function NothingYet({ name }: { name: string }) {
       </p>
     </motion.div>
   );
+}
+
+/**
+ * At the end of the chat or on leaving it. A reply still quotes one that may be
+ * among them, also while it is on its way: if it fails, you get it back to send again.
+ */
+function letOlderGo(): boolean {
+  const replying = readBotUi().replyTo !== null || bot.getState().homeSending.length > 0;
+  return !replying && bot.dropOlderHome();
 }
 
 /** Fetches the messages before these, and keeps the ones you were reading in place as they land. */

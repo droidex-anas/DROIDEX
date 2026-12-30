@@ -3,7 +3,7 @@
 // harness generates titles from the first prompt and identical prompts produce
 // identical titles.
 //
-// The user's organization — display title, pin, archive and delete — is the
+// The user's organization — display title, pin, nesting, archive and delete — is the
 // sidecar's (ChatOrganization): this window renders the sidecar's broadcast
 // and sends changes with organizeChat, so the session tools see the same
 // sidebar with no window open. The window keeps its own:
@@ -67,6 +67,9 @@ function sanitizeMetadata(value: unknown): ChatMetadata | null {
   if (pinnedAt !== undefined) out.pinnedAt = pinnedAt;
   if (archivedAt !== undefined) out.archivedAt = archivedAt;
   if (deletedAt !== undefined) out.deletedAt = deletedAt;
+  if (raw.nestedUnder === null || typeof raw.nestedUnder === 'string') {
+    out.nestedUnder = raw.nestedUnder;
+  }
   if (raw.design === true) out.design = true;
   if (Array.isArray(raw.pullRequests)) {
     const pullRequests: ChatPullRequest[] = [];
@@ -101,6 +104,7 @@ function organizationOf(meta: ChatMetadata): ChatOrganization | undefined {
   if (meta.pinnedAt !== undefined) organization.pinnedAt = meta.pinnedAt;
   if (meta.archivedAt !== undefined) organization.archivedAt = meta.archivedAt;
   if (meta.deletedAt !== undefined) organization.deletedAt = meta.deletedAt;
+  if (meta.nestedUnder !== undefined) organization.nestedUnder = meta.nestedUnder;
   return Object.keys(organization).length ? organization : undefined;
 }
 

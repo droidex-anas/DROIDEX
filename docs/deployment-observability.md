@@ -36,7 +36,7 @@ Record these values with each release candidate:
 | `APPLE_API_KEY_ID` / `APPLE_API_ISSUER` / `APPLE_TEAM_ID` | Apple identities used for notarization and signature verification |
 | `SENTRY_DSN` | Public client DSN embedded for crash and `/bug` reporting |
 | `SPARKLE_PRIVATE_KEY` | EdDSA private key used only in protected release automation to sign unsigned-app update feeds and ZIPs |
-| `DROIDEX_RELEASE_TOKEN` | Fine-grained token with Contents write and Administration read access only to the public releases repository |
+| `DROIDEX_RELEASE_TOKEN` | Fine-grained token with Contents write and Administration read access only to the `droidex-releases` mirror |
 
 The current `macos-release` GitHub environment requires `SENTRY_DSN`,
 `SPARKLE_PRIVATE_KEY`, and `DROIDEX_RELEASE_TOKEN`. Add the Apple credentials
@@ -44,10 +44,10 @@ only when the workflow is deliberately converted to the future Developer ID
 path. The environment's deployment policy admits `v*` tags only and disables
 administrator bypass. The workflow also requires the tagged commit to be
 exactly versioned and already contained in `origin/main`. Keep real secrets out
-of release notes and CI logs. The release token is exposed only to public
-release-repository checks during preflight, the final publish step, and
-marker-gated failed-draft cleanup. Source-repository checks continue to use the
-workflow's scoped token.
+of release notes and CI logs. The release token is exposed only to the preflight's
+mirror checks, the download of previous releases, and the mirror job. The release
+in this repository uses the workflow's own token, which can write releases only in
+the publish job.
 
 Release secrets also require a real approval boundary. Before pushing a release
 tag, configure a required environment reviewer and protected `main`/tag rules.
@@ -57,7 +57,7 @@ releases. A `v*` deployment policy limits eligible refs; it does not stop a
 write collaborator from changing a workflow.
 
 Run `npm run release:preflight:unsigned` for the current free distribution path.
-It verifies both repository identities and visibility, immutable public releases,
+It verifies the visibility of both repositories, immutable releases,
 the unsigned disclosure, exact remote commit, Sparkle configuration,
 architecture-specific signed feeds, checksums, DMGs, packaged native modules,
 and canonical SQLite schema.
@@ -110,14 +110,13 @@ contained in `main` runs all release gates, builds the Intel and
 Apple silicon packages, signs both Sparkle appcasts, verifies the artifacts,
 and generates `SHA256SUMS`.
 
-The workflow publishes these files to the public
-`droidex-anas/droidex-releases` repository in one `gh release create`
-operation. GitHub creates a draft, uploads exactly the two DMGs, two ZIPs, two
-appcasts, and `SHA256SUMS`, compares every remote digest with the local file,
-and publishes only after verification succeeds. Enable immutable releases on
-that public repository so published tags and assets cannot be replaced. The
-repository itself contains only public download documentation. Its automatic
-source archives contain only that documentation, never the application source.
+The workflow publishes these files as a release of this repository, then copies
+them to the `droidex-anas/droidex-releases` mirror for installs up to 1.8.3.
+`tools/publish-release.sh` does both: it creates a draft, uploads the files,
+compares every remote digest with the local file, and publishes only after that
+succeeds. Keep immutable releases on in both repositories so published tags and
+assets cannot be replaced. The mirror itself contains only public download
+documentation.
 
 A future Developer ID release must deliberately convert this same workflow to
 the signed/notarized `DROIDEX_RELEASE_BUILD=1` path and run
@@ -141,7 +140,7 @@ After installing a candidate build:
 5. Confirm the macOS menu exposes Check for Updates, Privacy & Security,
    standard Edit actions, safe Reload actions, Window actions, and Help. Packaged
    builds must not expose Developer Tools.
-6. Trigger an update check against the public releases repository.
+6. Trigger an update check against the published feed.
 7. Inspect Electron and sidecar logs for bridge authentication, download, or update errors.
 8. On the oldest supported macOS release, double-click the DMG's Privacy &
    Security shortcut and confirm it opens the correct system pane.
@@ -303,10 +302,11 @@ All of these are Trends on `app_active`, counting unique users:
 Someone who opens DROIDEX for the first time counts as one new installation,
 however often they downloaded it. GitHub counts downloads per release file:
 
-    gh api repos/droidex-anas/droidex-releases/releases --paginate
+    gh api repos/droidex-anas/DROIDEX/releases --paginate
 
-That number includes repeated downloads, bots, and the files Sparkle fetches for
-updates, so do not present it as a number of people.
+Releases up to 1.8.3 are counted in `droidex-anas/droidex-releases`. The numbers
+include repeated downloads, bots, and the files Sparkle fetches for updates, so do not
+present them as a number of people.
 
 ## Missing observability
 

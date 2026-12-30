@@ -55,7 +55,7 @@ type Pick = (modelId: string, effort?: ReasoningEffort) => void;
 
 function ModelCatalogList({
   models,
-  hasRealModels,
+  unlistedReason,
   provider,
   selectedModelId,
   reasoning,
@@ -64,7 +64,8 @@ function ModelCatalogList({
   onSelectReasoning,
 }: {
   models: ModelInfo[];
-  hasRealModels: boolean;
+  /** Why the harness has no models to list, when it has none. */
+  unlistedReason: string | undefined;
   /** The harness these rows belong to, for effort vocabulary and unrecognized model marks. */
   provider: ProviderKind;
   selectedModelId: string | undefined;
@@ -86,7 +87,7 @@ function ModelCatalogList({
   return (
     <VirtualModelListbox
       models={models}
-      hasRealModels={hasRealModels}
+      unlistedReason={unlistedReason}
       selectedModelId={selectedModelId}
       query={query}
       renderRow={(model, selected) => (

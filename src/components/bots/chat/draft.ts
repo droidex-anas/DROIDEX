@@ -50,11 +50,37 @@ function readDraft(id: string): Draft {
   return drafts.get(id) ?? EMPTY;
 }
 
-export function editDraft(id: string, change: Partial<Draft>): void {
+function setDraft(id: string, change: Partial<Draft>): void {
   drafts.set(id, { ...readDraft(id), ...change });
   listeners.forEach((listener) => {
     listener();
   });
+}
+
+export function editDraft(id: string, change: Partial<Draft>): void {
+  setDraft(id, change);
+  share(id);
+}
+
+// The app's window and the bot's panel write the same drafts, and a window that
+// opens asks the other for what is already written. No window, no channel: in a
+// test it would keep the process alive.
+type Shared = { id: string; said: Said; isAnswer: boolean } | 'ask';
+const windows = typeof window === 'undefined' ? null : new BroadcastChannel('droidex-bot-drafts');
+
+function share(id: string, isAnswer = false): void {
+  const { text, pasted, files, library } = readDraft(id);
+  const said = { text, pasted, files, library };
+  windows?.postMessage({ id, said, isAnswer } satisfies Shared);
+}
+
+if (windows) {
+  windows.onmessage = ({ data }: MessageEvent<Shared>) => {
+    if (data === 'ask') for (const id of drafts.keys()) share(id, true);
+    // What you wrote here since it asked is newer than the answer.
+    else if (!data.isAnswer || !drafts.has(data.id)) setDraft(data.id, data.said);
+  };
+  windows.postMessage('ask' satisfies Shared);
 }
 
 /** Puts back what didn't go, before anything you wrote since. */

@@ -287,6 +287,40 @@ test('Claude transcript import round-trips through readSessionFileHead and parse
   }
 });
 
+test('a Claude chat left in plan mode is imported still planning, not free to act', async () => {
+  const { sources, cleanup } = createFixtureRoot();
+  try {
+    const importEndingIn = async (id: string, permissionModes: string[]) => {
+      writeJsonl(
+        join(sources.claudeProjectsDir, '-Users-dev-repo', `${id}.jsonl`),
+        permissionModes.map((permissionMode) => ({
+          type: 'user',
+          cwd: '/Users/dev/repo',
+          permissionMode,
+          message: { role: 'user', content: 'Plan the migration' },
+        })),
+      );
+      const { lines } = await buildImportedProviderTranscript(
+        { provider: 'claude', nativeSessionId: id },
+        sources,
+      );
+      const head = JSON.parse(lines[0] ?? '') as Record<string, unknown>;
+      return [head.interactionMode, head.autonomyLevel];
+    };
+    assert.deepEqual(await importEndingIn('planning', ['bypassPermissions', 'plan']), [
+      'spec',
+      'bypass',
+    ]);
+    assert.deepEqual(await importEndingIn('planned', ['plan', 'acceptEdits']), ['auto', 'low']);
+    assert.deepEqual(await importEndingIn('asks', ['bypassPermissions', 'dontAsk']), [
+      'auto',
+      'off',
+    ]);
+  } finally {
+    cleanup();
+  }
+});
+
 test('Codex discovery skips boilerplate and import prefers complete response_item stream with resumeId', async () => {
   const { root, sources, cleanup } = createFixtureRoot();
   const prevUserData = process.env.DROIDEX_USER_DATA_DIR;

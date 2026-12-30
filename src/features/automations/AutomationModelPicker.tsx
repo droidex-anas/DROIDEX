@@ -228,7 +228,7 @@ export function AutomationModelPicker({
 
               <ModelCatalogList
                 models={filteredModels}
-                hasRealModels={models.length > 0}
+                unlistedReason={models.length === 0 ? 'Loading models…' : undefined}
                 provider="droid"
                 selectedModelId={modelId ?? undefined}
                 reasoning={selectedReasoning}

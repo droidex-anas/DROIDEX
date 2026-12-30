@@ -1,19 +1,22 @@
 import type { QuestionAnswer, SessionQuestion } from './transcript.js';
 
-// How the user organizes a chat: a name of their own, a pin, archived or
-// deleted. The sidecar keeps it, so session tools read it with no window open;
+// How the user organizes a chat: a name of their own, a pin, its place under
+// another chat, archived or deleted. The sidecar keeps it, so session tools read it with no window open;
 // a window shows it and sends the user's changes.
 export interface ChatOrganization {
   displayTitle?: string;
   pinnedAt?: number;
   archivedAt?: number;
   deletedAt?: number;
+  /** The chat the user nested it under, or null for the main list. Unset leaves it under its starter. */
+  nestedUnder?: string | null;
 }
 
 export type ChatOrganizationMap = Record<string, ChatOrganization>;
 
 export type ChatOrganizationChange =
   | { kind: 'rename'; title: string }
+  | { kind: 'nest'; under: string | null }
   | { kind: 'pin' | 'unpin' | 'archive' | 'restore' | 'delete' };
 
 export const MAX_CHAT_TITLE_LENGTH = 200;

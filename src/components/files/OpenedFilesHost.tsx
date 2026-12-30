@@ -14,7 +14,12 @@ const FileViewer = lazy(() => import('./FileViewer').then((m) => ({ default: m.F
  * the page too where no chat of the app's is in sight, such as over the Bot's or
  * before a first prompt is sent. Mounted once, at the app's root.
  */
-export function OpenedFilesHost() {
+export function OpenedFilesHost({
+  onOverPage,
+}: {
+  /** Hears when something opens over the page, and when it closes. */
+  onOverPage?: (isOpen: boolean) => void;
+}) {
   const { getState } = useStoreApi();
   const dispatch = useStoreDispatch();
   const besideSessionId = useStoreSelector(sidePanelSession);
@@ -34,6 +39,10 @@ export function OpenedFilesHost() {
       }),
     [dispatch, getState],
   );
+  const isOverPage = overPage !== null;
+  useEffect(() => {
+    onOverPage?.(isOverPage);
+  }, [isOverPage, onOverPage]);
   return (
     overPage &&
     // Portalled: it can be opened from inside another dialog, and goes over it.

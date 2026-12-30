@@ -1,6 +1,7 @@
 import {
   canonicalPrUrl,
   githubPrUrl,
+  type ProviderKind,
   type PrWatch,
   type PrWatchEvent,
   type PrWatchSet,
@@ -10,13 +11,16 @@ import { errMsg } from '../errors.js';
 import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import {
   ciPhase,
-  FIX_TASK,
+  fixTask,
   isAnswered,
   isCiNews,
   isSettled,
   newsPrompt,
   prNews,
   REPORT_TASK,
+  reportPrompt,
+  REVIEW_QUIET_MS,
+  saidIn,
   type PrNews,
 } from './prNews.js';
 import {
@@ -24,6 +28,7 @@ import {
   ghRunner,
   pollError,
   probePrs,
+  outsidersOf,
   readPrSnapshot,
   readPullRequest,
   viewPr,
@@ -45,10 +50,13 @@ interface Host {
   canRunOutsideWatch: (appSessionId: string, clientId: string | undefined) => boolean | undefined;
   /** Whether Auto-fix, not the user, started the turn the chat is running. */
   isAutoFixTurn: (appSessionId: string) => boolean;
+  /** Only ordinary chats receive the automatic report. */
+  chatProvider?: (appSessionId: string) => ProviderKind | undefined;
   deliver: (
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
+    merge?: string,
   ) => Promise<AutomationDeliveryReceipt>;
   emit: (event: PrWatchEvent) => void;
 }
@@ -145,6 +153,20 @@ export class PrWatchService {
     const watch = this.watches.get(url);
     const fix = watch && isOpen(watch) ? watch.saved.autoFix : undefined;
     return this.waking.has(url) || (!!fix && !fix.pausedReason);
+  }
+
+  async opened(appSessionId: string, prUrl: string): Promise<void> {
+    // A repeated tool result must not change the user's switch or take another chat's PR.
+    const url = canonicalPrUrl(prUrl);
+    const watch = this.watches.get(url);
+    if (
+      watch?.saved.chats.includes(appSessionId) ||
+      this.host.isAutoFixTurn(appSessionId) ||
+      !this.host.chatProvider?.(appSessionId)
+    )
+      return;
+    const mode = watch?.saved.autoFix || this.observed.has(url) ? 'notify' : 'once';
+    await this.set({ appSessionId, mode, prUrl }, appSessionId);
   }
 
   async set(
@@ -360,6 +382,7 @@ export class PrWatchService {
         saved.title = pr.title;
         saved.prState = pr.state;
         saved.isDraft = pr.isDraft;
+        saved.reviewRequired = pr.reviewDecision === 'REVIEW_REQUIRED';
         saved.headRefOid = pr.headRefOid;
         saved.checks = pr.counts;
         saved.unresolvedThreads = new Set(pr.threads.map(({ threadId }) => threadId)).size;
@@ -384,7 +407,9 @@ export class PrWatchService {
   /** Marks what is new for the chats, and wakes the one Auto-fix is on for once it is all in. */
   private settle(watch: Watch, pr: PrSnapshot): void {
     const { saved } = watch;
-    const news = pr.state === 'OPEN' ? prNews(pr, this.now()) : [];
+    const fix = saved.autoFix;
+    const provider = fix && this.host.chatProvider?.(fix.appSessionId);
+    const news = pr.state === 'OPEN' ? prNews(pr, this.now(), !!provider) : [];
     const keys = pr.state === 'OPEN' ? news.map(({ key }) => key) : [`ended:${pr.state}`];
     const announced = saved.announced;
     if (announced && keys.some((key) => !announced.includes(key))) saved.newsAt = this.now();
@@ -396,8 +421,13 @@ export class PrWatchService {
       watch.pr = undefined;
       return;
     }
-    saved.handled = saved.handled.filter((key) => keys.includes(key));
-    const fix = saved.autoFix;
+    // A rerun temporarily removes the result, not the fact that this chat heard it.
+    const current = new Set(keys);
+    if (!fix || provider) {
+      current.add(`passed:${pr.headRefOid}`);
+      current.add(`none:${pr.headRefOid}`);
+    }
+    saved.handled = saved.handled.filter((key) => current.has(key));
     if (!fix) return;
     if (this.mayWake(fix) === false) {
       saved.autoFix = undefined;
@@ -405,21 +435,34 @@ export class PrWatchService {
       return;
     }
     if (fix.fresh) {
-      saved.handled = startOver(saved.handled, news, pr, fix.once);
+      saved.handled = startOver(saved.handled, news, pr, !provider && !fix.once);
       fix.fresh = false;
     }
-    // The report that ends a one-time watch covers every check, even one told of before.
-    const isFinal = fix.once && pr.counts.pending === 0;
-    const due = news.filter(
-      (item) => (isFinal || !saved.handled.includes(item.key)) && (!fix.once || isCiNews(item)),
-    );
+    const due = news.filter((item) => {
+      // The chat gets one complete report. A stalled job is still pending.
+      if (fix.once && provider) return !pr.counts.pending && !isAnswered(item, pr);
+      if (fix.once && !isCiNews(item)) return false;
+      return (fix.once && !pr.counts.pending) || !saved.handled.includes(item.key);
+    });
     watch.settling = due.length > 0;
     if (fix.pausedReason || this.waking.has(saved.prUrl) || due.length === 0) return;
-    if (watch.heldUntil > this.now() || !isSettled(fix.once ? [] : due, pr, this.now())) return;
-    void this.wake(watch, fix, pr, due);
+    if (provider && this.now() - pr.lastReviewAt < REVIEW_QUIET_MS) return;
+    if (watch.heldUntil > this.now() || !isSettled(due, pr, this.now())) return;
+    if (fix.once && provider && pr.mergeable === 'UNKNOWN') {
+      // The probe only sees conflicts. Force a fresh read on the next poll.
+      watch.pr = undefined;
+      return;
+    }
+    void this.wake(watch, fix, pr, due, provider);
   }
 
-  private async wake(watch: Watch, fix: AutoFix, pr: PrSnapshot, due: PrNews[]): Promise<void> {
+  private async wake(
+    watch: Watch,
+    fix: AutoFix,
+    pr: PrSnapshot,
+    due: PrNews[],
+    provider?: ProviderKind,
+  ): Promise<void> {
     const { saved } = watch;
     const { appSessionId } = fix;
     // A newer read may have a new commit or lack the failure, so its own check wakes the chat.
@@ -427,21 +470,33 @@ export class PrWatchService {
       this.isCurrent(watch) &&
       watch.pr === pr &&
       saved.autoFix === fix &&
+      this.host.chatProvider?.(appSessionId) === provider &&
       this.mayWake(fix) === true;
     if (!isCurrent()) return;
     this.waking.add(saved.prUrl);
-    const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
-    await attachFailureLogs(this.run, undefined, saved.prUrl, failures, this.stop.signal).catch(
-      () => undefined,
-    );
+    // Only Claude forces an approval before native grants can run a shell command.
+    const merge =
+      provider === 'claude'
+        ? `gh pr merge ${saved.prUrl} --match-head-commit ${pr.headRefOid}`
+        : undefined;
+    const report = provider && fix.once;
     let receipt: AutomationDeliveryReceipt;
     try {
+      if (provider && !/^[a-f0-9]+$/i.test(pr.headRefOid))
+        throw new Error('Invalid pull request head.');
+      let prompt: string;
+      if (report) prompt = reportPrompt(pr, due, merge);
+      else {
+        const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
+        await attachFailureLogs(this.run, undefined, saved.prUrl, failures, this.stop.signal).catch(
+          () => undefined,
+        );
+        const outsiders = await outsidersOf(this.run, saved.prUrl, saidIn(due), this.stop.signal);
+        const task = fix.once ? REPORT_TASK : fixTask(merge);
+        prompt = newsPrompt(pr, due, task, outsiders);
+      }
       receipt = isCurrent()
-        ? await this.host.deliver(
-            appSessionId,
-            newsPrompt(pr, due, fix.once ? REPORT_TASK : FIX_TASK),
-            isCurrent,
-          )
+        ? await this.host.deliver(appSessionId, prompt, isCurrent, merge)
         : { status: 'cancelled' };
     } catch (error) {
       receipt = { status: 'unavailable', error: errMsg(error) };
@@ -450,7 +505,7 @@ export class PrWatchService {
     if (receipt.status === 'accepted' || receipt.status === 'unknown') {
       // If Auto-fix was turned on again meanwhile, here or in another chat, that one still has to hear it.
       if (saved.autoFix === fix) {
-        saved.handled.push(...due.map(({ key }) => key));
+        for (const item of due) if (!report || isCiNews(item)) saved.handled.push(item.key);
         watch.settling = false;
         countWake(fix, due, receipt);
         if (fix.pausedReason) saved.newsAt = this.now();
@@ -469,7 +524,7 @@ export class PrWatchService {
     // A chat may have taken the PR over with a new watch meanwhile.
     this.changed(this.watches.get(saved.prUrl) ?? watch);
     // The turn may have pushed, and news may have come in while it ran.
-    if (receipt.status === 'accepted') await this.check();
+    if (!report && receipt.status === 'accepted') await this.check();
   }
 
   /** False once the chat lost its right to be woken, undefined while that cannot be told. */
@@ -498,7 +553,10 @@ export class PrWatchService {
   /** Every minute while something is about to change, slower while only a person can change it. */
   private pace({ saved, pr, settling, heldUntil }: Watch): number {
     if (pr && ciPhase(pr, this.now()) === 'running') return MINUTE;
-    if (!saved.autoFix || saved.autoFix.pausedReason) return 5 * MINUTE;
+    const fix = saved.autoFix;
+    if (!fix || fix.pausedReason) return 5 * MINUTE;
+    if (fix.once && this.host.chatProvider?.(fix.appSessionId))
+      return settling && !pr ? MINUTE : 5 * MINUTE;
     return settling && heldUntil <= this.now() ? MINUTE : 3 * MINUTE;
   }
 
@@ -577,20 +635,21 @@ function arm(
   watch.heldUntil = 0;
 }
 
-/**
- * What is old news when Auto-fix turns on: comments from before the latest
- * commit, and checks that already passed. Checks that are failing now are not,
- * even when an earlier turn already tried them.
- */
-function startOver(handled: string[], news: PrNews[], pr: PrSnapshot, once: boolean): string[] {
-  const kept = handled.filter((key) => key.startsWith('comment:') || key.startsWith('review:'));
-  const old = news.filter((item) => isAnswered(item, pr) || (item.kind === 'passed' && !once));
+/** Retry outstanding problems, but don't repeat a green result the chat already heard. */
+function startOver(
+  handled: string[],
+  news: PrNews[],
+  pr: PrSnapshot,
+  skipPassed: boolean,
+): string[] {
+  const kept = handled.filter((key) => /^(comment|review|passed|none):/.test(key));
+  const old = news.filter((item) => isAnswered(item, pr) || (skipPassed && item.kind === 'passed'));
   return [...new Set([...kept, ...old.map(({ key }) => key)])];
 }
 
 function countWake(fix: AutoFix, due: PrNews[], receipt: AutomationDeliveryReceipt): void {
   // Hearing that checks passed is not an attempt at a fix.
-  if (due.some(({ kind }) => kind !== 'passed')) fix.wakesUsed++;
+  if (due.some(({ kind }) => kind !== 'passed' && kind !== 'none')) fix.wakesUsed++;
   if (receipt.status === 'unknown') fix.pausedReason = receipt.error;
   else if (fix.wakesUsed >= fix.maxWakes)
     fix.pausedReason = `Paused after ${String(fix.maxWakes)} tries`;
@@ -609,6 +668,7 @@ function view(
     title: saved.title,
     prState: saved.prState,
     isDraft: saved.isDraft,
+    reviewRequired: saved.reviewRequired,
     headRefOid: saved.headRefOid,
     checks: saved.checks,
     unresolvedThreads: saved.unresolvedThreads,

@@ -218,7 +218,7 @@ test('HarnessLimits omits observedAt on cached Claude readings and preserves sha
       if (provider === 'claude') {
         return Promise.resolve({
           meters: [{ id: 'five_hour', window: 'five_hour', usedPercent: 12 }],
-          covers: ['five_hour', 'seven_day'],
+          isPartial: true,
         });
       }
       return Promise.resolve({

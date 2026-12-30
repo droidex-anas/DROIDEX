@@ -26,9 +26,10 @@ type Changes = Parameters<typeof bot.updateChatSettings>[0]['changes'];
 const ALLOWS: Record<Child['autonomy'], string> = {
   off: 'Asks before commands and file changes.',
   low: 'Edits its own folder. Asks before anything else.',
-  medium: 'Edits its own folder and runs any command. Asks before risky ones.',
-  high: 'Edits outside its folder too. Asks before risky steps.',
-  bypass: 'Runs without asking, except before risky steps.',
+  medium:
+    'Edits its own folder and runs any command. Asks before it edits or deletes elsewhere, or merges into main.',
+  high: 'Edits outside its folder too. Asks before it merges into main.',
+  bypass: 'Runs without asking, except to merge into main.',
 };
 
 const TAKES_CHANGES = new Set<Child['state']>(['running', 'waiting', 'idle']);

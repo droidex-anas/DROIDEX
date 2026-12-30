@@ -6,7 +6,8 @@ import { READER_CHAT, setupWatchHarness, WRITER_CHAT } from './watchesTestSuppor
 test('Home hears once of a child that stopped without a report, and reads what it left', async (t) => {
   const h = await setupWatchHarness(t);
   await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
-  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  await h.saveSecondJob();
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch, 'c_2');
   const heard = (text: RegExp) => h.host.delivered.filter(({ prompt }) => text.test(prompt));
   const read = (chat: string) =>
     h.served.handlers.chat_read?.({ chat }) as Promise<Record<string, unknown>>;

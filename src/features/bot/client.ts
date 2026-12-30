@@ -32,6 +32,8 @@ import {
 /** Opening Bot can wait for every sign-in check, and a new Alt model for Droid to start. */
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_STALLED_GAP_REFETCHES = 2;
+/** The newest messages that stay loaded when nobody reads the ones before them. */
+const HOME_AT_REST = 50;
 
 type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 type BotResultFailureReply = Extract<BotReply, { type: 'bot.result'; ok: false }>;
@@ -716,6 +718,19 @@ export class BotClient {
       this.olderHomeInFlight.delete(readOrder);
       if (!this.hasOlderHomeInFlight(before)) this.olderHomeLatestOrder.delete(before);
     }
+  }
+
+  /**
+   * Lets go of older messages, which come back page by page. Each one loaded
+   * costs the chat time on every frame. A few extra stay, so it does not run
+   * for every new message. Says whether any went.
+   */
+  dropOlderHome(): boolean {
+    const { homeMessages } = this.state;
+    if (homeMessages.length <= HOME_AT_REST * 2) return false;
+    const kept = homeMessages.slice(-HOME_AT_REST);
+    this.publish({ ...this.state, homeMessages: kept, homeNextCursor: kept[0].id });
+    return true;
   }
 
   /**

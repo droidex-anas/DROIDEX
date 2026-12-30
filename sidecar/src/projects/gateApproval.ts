@@ -302,12 +302,30 @@ export function worktreeGateContext(worktree: string): GateContext {
 // DROIDEX already watches the PR, and a second watch would hold the turn open for nothing.
 const WATCHES_CI = /\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^|;&\n]*--watch\b)/;
 
-export function isCiWatch(command: string): boolean {
-  return WATCHES_CI.test(command);
+export function watchesCi(approval: GateApproval): boolean {
+  return gatePrompts(approval).some(({ command }) => !!command && WATCHES_CI.test(command));
 }
 
-export function watchesCi(approval: GateApproval): boolean {
-  return gatePrompts(approval).some(({ command }) => !!command && isCiWatch(command));
+/** Only the complete Bash input from the Claude hook can request this one-time exception. */
+export function mergesWatchedPr(approval: GateApproval, merge: string): boolean {
+  const { kind, raw } = approval.request;
+  const call = objectValue(raw);
+  if (
+    kind !== 'exec' ||
+    call?.toolName !== 'Bash' ||
+    call.toolUses ||
+    call.commandActions ||
+    requestsSandboxAccess(kind, raw) ||
+    approval.mcpTools?.length ||
+    approval.confirmationType === CONNECTOR_CONFIRMATION
+  )
+    return false;
+  const command = stringValue(objectValue(call.input)?.command);
+  return (
+    command === merge ||
+    (!!command?.startsWith(merge + ' ') &&
+      /^(?:--squash|--rebase|--merge|-[srm])$/.test(command.slice(merge.length + 1)))
+  );
 }
 
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {

@@ -6,7 +6,7 @@ import type { UsagePace } from './usagePace';
 const MINUTE_MS = 60_000;
 
 // "5-hour", "Weekly · Opus".
-export function meterLabel(meter: UsageMeter): string {
+export function meterLabel(meter: Pick<UsageMeter, 'window' | 'durationMs' | 'model'>): string {
   const name = windowName(meter);
   return meter.model ? `${name} · ${meter.model}` : name;
 }
@@ -17,7 +17,7 @@ export function limitName(meter: UsageMeter): string {
 }
 
 // A window outside the named ones goes by its length.
-function windowName({ window, durationMs }: UsageMeter): string {
+function windowName({ window, durationMs }: Pick<UsageMeter, 'window' | 'durationMs'>): string {
   if (window) return WINDOW_NAMES[window];
   if (durationMs === undefined) return 'Usage';
   const hours = Math.round(durationMs / (60 * MINUTE_MS));

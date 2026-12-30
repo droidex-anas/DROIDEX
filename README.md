@@ -7,11 +7,11 @@ Grok Build and Antigravity in one window, on the accounts you already have. Work
 directly, or tell Bot what you need and let it run the agents for you. When the
 work is a screen, design it on the canvas in the same app.
 
-[![Latest release](https://img.shields.io/github/v/release/droidex-anas/droidex-releases?label=download&color=orange)](https://github.com/droidex-anas/droidex-releases/releases/latest)
-[![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/droidex-anas/droidex-releases/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/droidex-anas/DROIDEX?label=download&color=orange)](https://github.com/droidex-anas/DROIDEX/releases/latest)
+[![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/droidex-anas/DROIDEX/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-[**Download for macOS**](https://github.com/droidex-anas/droidex-releases/releases/latest)
+[**Download for macOS**](https://github.com/droidex-anas/DROIDEX/releases/latest)
 · [Website](https://droidex.vercel.app)
 · [Contributing](CONTRIBUTING.md)
 
@@ -28,8 +28,8 @@ texts you the result. You can keep writing while it works. The chats it starts
 are ordinary DROIDEX chats, so open one whenever you want to see what the agent
 actually did.
 
-Bot asks before it merges, deploys, deletes, spends money, or sends anything
-outside DROIDEX. The question shows up in the chat and you press an answer.
+Bot asks before it merges into your main branch. The question shows up in the
+chat and you press an answer. It deploys, publishes and cleans up by itself.
 
 You can also hand it one of your own chats and go do something else. It answers
 the agent's questions, allows the routine steps, and writes down every step it
@@ -120,11 +120,18 @@ Droid.
 
 ## Install
 
-1. Download the latest DMG from the
-   [releases page](https://github.com/droidex-anas/droidex-releases/releases/latest).
-   There are builds for both Apple silicon and Intel Macs, on macOS 13 or later.
-2. Drag DROIDEX into Applications.
-3. Follow the first-launch steps on the releases page.
+1. Download the DMG for
+   [Apple silicon](https://github.com/droidex-anas/DROIDEX/releases/latest/download/droidex-arm64.dmg)
+   or [Intel](https://github.com/droidex-anas/DROIDEX/releases/latest/download/droidex-x64.dmg).
+   DROIDEX needs macOS 13 or later.
+2. Drag DROIDEX into Applications and open it once. macOS shows a security warning.
+3. In the DMG, double-click **Open Privacy & Security**.
+4. Find the DROIDEX notice, click **Open Anyway** and confirm.
+
+DROIDEX is **self-signed and not notarized**, which is why macOS asks the first
+time. Every release is signed with the same certificate, so your permissions carry
+over to the next version. Each release includes `SHA256SUMS` to check a download
+against.
 
 DROIDEX checks for updates through Sparkle and tells you when a new version is
 ready. Nothing downloads or installs until you approve it.

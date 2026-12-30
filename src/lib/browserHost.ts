@@ -56,6 +56,7 @@ export interface BrowserHostState {
 let state: BrowserHostState = { pages: [], slot: null, working: {}, watched: [], crashed: {} };
 const listeners = new Set<() => void>();
 const reserving = new Map<string, Promise<void>>();
+const unloading = new Map<BrowserPage, Promise<void>>();
 const lastUsed = new Map<string, number>();
 const lastFrames = new Map<string, NativeBrowserFrame>();
 const unloadTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -103,12 +104,16 @@ function ensureBrowserPage(
   savedMode?: BrowserViewportMode,
 ): Promise<void> {
   touch(browserSessionId);
-  if (state.pages.some((page) => page.browserSessionId === browserSessionId))
-    return Promise.resolve();
+  const mounted = state.pages.find((page) => page.browserSessionId === browserSessionId);
+  const release = mounted && unloading.get(mounted);
+  if (mounted && !release) return Promise.resolve();
   const pending = reserving.get(browserSessionId);
   if (pending) return pending;
-  const reservation = reserveNativeBrowser(browserSessionId, savedUrl, savedMode)
-    .then(({ src, generation }) => {
+  const reservation = Promise.all([
+    reserveNativeBrowser(browserSessionId, savedUrl, savedMode),
+    release,
+  ])
+    .then(([{ src, generation }]) => {
       if (reserving.get(browserSessionId) !== reservation)
         throw new Error('The browser page was closed.');
       update({
@@ -219,18 +224,28 @@ export function isBrowserPageAwake(host: BrowserHostState, browserSessionId: str
 
 function unloadPages(browserSessionIds: Set<string>): void {
   if (browserSessionIds.size === 0) return;
-  for (const browserSessionId of browserSessionIds) lastUsed.delete(browserSessionId);
-  update({ pages: state.pages.filter((page) => !browserSessionIds.has(page.browserSessionId)) });
-  for (const browserSessionId of browserSessionIds)
-    void releaseNativeBrowser(browserSessionId).catch(() => undefined);
+  for (const page of state.pages) {
+    if (!browserSessionIds.has(page.browserSessionId) || unloading.has(page)) continue;
+    lastUsed.delete(page.browserSessionId);
+    // Keep the webview mounted until main has released its simulated focus.
+    const released = releaseNativeBrowser(page.browserSessionId)
+      .catch(() => undefined)
+      .finally(() => {
+        unloading.delete(page);
+        if (state.pages.includes(page))
+          update({ pages: state.pages.filter((candidate) => candidate !== page) });
+      });
+    unloading.set(page, released);
+  }
 }
 
 // Over the cap, the least recently used sleeping pages are unloaded first. An
 // awake page is never unloaded, so the cap can be exceeded while all are awake.
 function unloadOverCap(): void {
-  const excess = state.pages.length - MAX_LIVE_PAGES;
+  const live = state.pages.filter((page) => !unloading.has(page));
+  const excess = live.length - MAX_LIVE_PAGES;
   if (excess <= 0) return;
-  const asleep = state.pages
+  const asleep = live
     .filter((page) => !isBrowserPageAwake(state, page.browserSessionId))
     .sort(
       (a, b) => (lastUsed.get(a.browserSessionId) ?? 0) - (lastUsed.get(b.browserSessionId) ?? 0),

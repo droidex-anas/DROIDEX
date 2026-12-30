@@ -57,9 +57,9 @@ const defaultTheme: ThemeConfig = {
   contrast: 100,
 };
 
-const THEME_STORAGE_KEY = 'droid-theme';
+export const THEME_STORAGE_KEY = 'droid-theme';
 const FONT_DEFAULT_MOVED_KEY = 'droid-ui-font-default-13';
-const CUSTOM_THEMES_STORAGE_KEY = 'droid-theme-presets';
+export const CUSTOM_THEMES_STORAGE_KEY = 'droid-theme-presets';
 
 function normalizeDiffStyle(value: unknown): DiffStyle {
   return value === 'focused' ? 'focused' : 'soft';

@@ -6,14 +6,20 @@ import { Switch } from './Switch';
 import { Button } from './ui/Button';
 
 /** What Auto-fix is doing on a pull request, as one chat sees it. */
-function autoFixWords(autoFix: PrWatch['autoFix'], appSessionId: string): string {
+function autoFixWords(watch: PrWatch | undefined, appSessionId: string): string {
+  const { autoFix, checks, reviewRequired } = watch ?? {};
   if (!autoFix) return 'Off';
   if (autoFix.appSessionId !== appSessionId) return 'On in another chat';
   if (autoFix.status === 'paused') return autoFix.pausedReason ?? 'Paused';
   if (autoFix.error) return autoFix.error;
   if (autoFix.status === 'fixing') return 'Working on it…';
-  if (autoFix.once) return 'Reports when checks finish';
+  if (autoFix.once) return 'Reports when checks and reviews finish';
   if (autoFix.status === 'settling') return 'Waiting for checks and reviewers to finish';
+  if (checks && !checks.pending && !checks.failed)
+    return (
+      (checks.passed ? 'Checks passed. ' : 'No checks ran. ') +
+      (reviewRequired ? 'Review required' : 'Watching for new comments')
+    );
   return 'Watching checks and review comments';
 }
 
@@ -29,11 +35,12 @@ export function AutoFixPr({
   pr: { url: string; number: number; state: string | undefined };
   surface: 'panel' | 'toolbar' | 'card';
 }) {
-  const autoFix = useStoreSelector((state) => prWatchOn(state.prWatches, pr.url)?.autoFix);
+  const watch = useStoreSelector((state) => prWatchOn(state.prWatches, pr.url));
+  const autoFix = watch?.autoFix;
   if ((pr.state !== undefined && pr.state.toUpperCase() !== 'OPEN') || !githubPrUrl.test(pr.url))
     return null;
   const own = autoFix?.appSessionId === appSessionId ? autoFix : undefined;
-  const words = autoFixWords(autoFix, appSessionId);
+  const words = autoFixWords(watch, appSessionId);
   const set = (mode: PrWatchMode, resetCap?: boolean) =>
     bridge.send({ type: 'pr_watch.set', appSessionId, mode, prUrl: pr.url, resetCap });
   return (

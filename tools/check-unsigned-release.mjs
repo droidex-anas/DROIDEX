@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
-const sourceRepository = 'droidex-anas/droid-maxxing';
-const releaseRepository = 'droidex-anas/droidex-releases';
+const releaseRepository = 'droidex-anas/DROIDEX';
+// Installs up to 1.8.3 read their update feed here.
+const mirrorRepository = 'droidex-anas/droidex-releases';
 const releaseDirectory = 'release';
 // The release workflow asks this before it spends time building, and verifies
 // the packages in the job that built them.
@@ -24,7 +25,7 @@ function readJson(file, args, options = {}) {
   return JSON.parse(command(file, args, options));
 }
 
-function releaseRepositoryOptions() {
+function mirrorOptions() {
   const token = process.env.DROIDEX_RELEASE_GH_TOKEN;
   return token ? { env: { ...process.env, GH_TOKEN: token } } : {};
 }
@@ -38,65 +39,79 @@ function check(name, run) {
   }
 }
 
-check('source repository is public', () => {
-  const repository = readJson('gh', ['repo', 'view', sourceRepository, '--json', 'visibility']);
-  if (repository.visibility !== 'PUBLIC') throw new Error(`found ${repository.visibility}`);
-  return sourceRepository;
-});
+function requirePublic(repository, options) {
+  const { visibility } = readJson(
+    'gh',
+    ['repo', 'view', repository, '--json', 'visibility'],
+    options,
+  );
+  if (visibility !== 'PUBLIC') throw new Error(`found ${visibility}`);
+}
 
-check('release repository is public and immutable', () => {
-  const options = releaseRepositoryOptions();
-  const repository = readJson(
+function requireImmutableReleases(repository, options) {
+  const { enabled } = readJson(
     'gh',
-    ['repo', 'view', releaseRepository, '--json', 'visibility'],
+    ['api', '-H', 'X-GitHub-Api-Version: 2026-03-10', `repos/${repository}/immutable-releases`],
     options,
   );
-  if (repository.visibility !== 'PUBLIC') throw new Error(`found ${repository.visibility}`);
-  const immutable = readJson(
-    'gh',
-    [
-      'api',
-      '-H',
-      'X-GitHub-Api-Version: 2026-03-10',
-      `repos/${releaseRepository}/immutable-releases`,
-    ],
-    options,
-  );
-  if (immutable.enabled !== true) throw new Error('immutable releases are disabled');
+  if (enabled !== true) throw new Error(`immutable releases are disabled in ${repository}`);
+}
+
+check('release repository is public', () => {
+  requirePublic(releaseRepository);
   return releaseRepository;
 });
 
-check('public repository contains only release documentation', () => {
-  const options = releaseRepositoryOptions();
-  const entries = readJson('gh', ['api', `repos/${releaseRepository}/contents`], options);
+// Only an administrator can read this setting, and the workflow's token is not one.
+// There, tools/publish-release.sh withdraws a release that is not immutable.
+if (process.env.CI !== 'true') {
+  check('release repository has immutable releases', () => {
+    requireImmutableReleases(releaseRepository);
+    return releaseRepository;
+  });
+}
+
+check('mirror is public and immutable', () => {
+  requirePublic(mirrorRepository, mirrorOptions());
+  requireImmutableReleases(mirrorRepository, mirrorOptions());
+  return mirrorRepository;
+});
+
+check('mirror contains only release documentation', () => {
+  const entries = readJson('gh', ['api', `repos/${mirrorRepository}/contents`], mirrorOptions());
   const names = entries.map(({ name }) => name).sort();
   if (JSON.stringify(names) !== JSON.stringify(['README.md', 'SECURITY.md'])) {
     throw new Error(`unexpected default-branch files: ${names.join(', ')}`);
   }
-  const readme = readJson('gh', ['api', `repos/${releaseRepository}/contents/README.md`], options);
-  const readmeText = Buffer.from(readme.content, 'base64').toString('utf8');
-  const signingDisclosure = process.env.DROIDEX_SELF_SIGNED_IDENTITY
-    ? 'self-signed'
-    : 'ad-hoc signed';
-  if (!readmeText.includes(signingDisclosure) || !readmeText.includes('not notarized')) {
-    throw new Error(
-      `public README must disclose ${signingDisclosure} signing and missing notarization`,
-    );
-  }
   return names.join(', ');
 });
 
-check(`${releaseTag} does not already exist`, () => {
-  try {
-    command(
-      'gh',
-      ['release', 'view', releaseTag, '--repo', releaseRepository],
-      releaseRepositoryOptions(),
-    );
-  } catch {
-    return 'available';
+check('README discloses how the app is signed', () => {
+  const readme = readFileSync('README.md', 'utf8');
+  const signingDisclosure = process.env.DROIDEX_SELF_SIGNED_IDENTITY
+    ? 'self-signed'
+    : 'ad-hoc signed';
+  if (!readme.includes(signingDisclosure) || !readme.includes('not notarized')) {
+    throw new Error(`README must disclose ${signingDisclosure} signing and missing notarization`);
   }
-  throw new Error('immutable release tag already exists');
+  return signingDisclosure;
+});
+
+check(`${releaseTag} does not already exist`, () => {
+  for (const [repository, options] of [
+    [releaseRepository, {}],
+    [mirrorRepository, mirrorOptions()],
+  ]) {
+    const releases = readJson(
+      'gh',
+      ['release', 'list', '--repo', repository, '--limit', '100', '--json', 'tagName'],
+      options,
+    );
+    if (releases.some(({ tagName }) => tagName === releaseTag)) {
+      throw new Error(`already released in ${repository}`);
+    }
+  }
+  return 'available';
 });
 
 check('release source is clean and preserved on its remote branch', () => {

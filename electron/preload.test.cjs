@@ -71,6 +71,20 @@ const invokeContract = [
     'git-adopt-turn-baseline',
     { dir: '/repo', clientRef: 'client-1', appSessionId: 'app-1' },
   ],
+  [
+    'menuBar.setPreference',
+    [{ bot: false, extra: true }],
+    'menu-bar-preference-set',
+    { app: undefined, bot: false, botSize: undefined, botDropsDown: undefined },
+  ],
+  ['menuBar.setChats', [[]], 'menu-bar-chats-set', { chats: [] }],
+  [
+    'menuBar.panel.setBot',
+    [{ name: 'Anne', status: 'Working', icon: { x1: 'a', x2: 'b' }, extra: true }],
+    'menu-bar-panel-bot-set',
+    { name: 'Anne', status: 'Working', icon: { x1: 'a', x2: 'b' } },
+  ],
+  ['menuBar.panel.openInApp', ['app-1'], 'menu-bar-panel-open-in-app', { appSessionId: 'app-1' }],
   ['setAppIcon', ['dark'], 'app-set-icon', { mode: 'dark' }],
   ['linkPreview', ['https://example.com/a'], 'link-preview', { url: 'https://example.com/a' }],
   [
@@ -145,7 +159,8 @@ test('invoke methods send closed payloads and return the main-process result unc
   const mainResult = { shown: false, reason: 'failed' };
   for (const [method, args, channel, payload] of invokeContract) {
     const { api, calls } = loadApi(mainResult);
-    assert.equal(await api[method](...args), mainResult, method);
+    const call = method.split('.').reduce((owner, name) => owner[name], api);
+    assert.equal(await call(...args), mainResult, method);
     assert.equal(calls.length, 1, method);
     assert.equal(calls[0].channel, channel, method);
     // The payload is built inside the preload's realm; copy it before comparing.

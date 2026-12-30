@@ -138,10 +138,9 @@ function claudeUsageReading(response: SDKControlGetUsageResponse): UsageReading 
   return {
     meters: [...meters.values()],
     ...(extra ? { extra } : {}),
-    // The per-model windows are absent when nothing is known of them, as in
-    // an answer from Claude Code's cache, which then speaks only for the
-    // general windows: the per-model ones already known stay.
-    ...(limits.model_scoped ? {} : { covers: general.map(([scope]) => meterId(scope)) }),
+    // Claude Code asks no more for five minutes after its usage endpoint
+    // answers 429. Until then it says what it knows, without per-model windows.
+    ...(limits.model_scoped ? {} : { isPartial: true }),
   };
 }
 

@@ -16,6 +16,7 @@ It also opens at `/bot-kit.html` on any dev server that is already running. It i
 | Character | Moods, sizes, the marks for a state, and the look chooser |
 | Chat | Texts, links, typing, receipts, questions, jobs, the field, and its texts in other chats |
 | Cards | Approvals, plans, teams, goals, pull requests, its browser, and notes around the app |
+| Menu bar | Its menu bar icon on a light and a dark bar, and its panel: compact, expanded and dropping down by itself |
 | Settings | Reminders, notes, accent, what it thinks with, and usage |
 
 Each part stands under the name you import it by and the file it is in. **Not in the app yet** marks a card that is drawn and ready, but shown nowhere so far. Use it before you make a new one, and take the mark off when you do.

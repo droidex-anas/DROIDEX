@@ -9,9 +9,11 @@ import {
   isFileImport,
   NATIVE_IMPORT_PROVIDERS,
   parseNativeSessionLookup,
+  type Autonomy,
   type DroidProfile,
   type FileImportProvider,
   type NativeImportProvider,
+  type SessionInteractionMode,
   type NativeSessionCandidate,
 } from '@droidex/protocol';
 export { isSafeNativeSessionId };
@@ -28,6 +30,8 @@ import {
 import { isBotTranscriptStart } from './ownedSession.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
+import { autonomyOfClaudeMode } from './providers/claude/claudePermissions.js';
+import { autonomyOfCodexTurn } from './providers/codex/codexApprovals.js';
 import { codexHome } from './providers/codex/codexHarnessProcesses.js';
 import { readSessionFileHead } from './sessionFileHead.js';
 import type { StoredMessageLine } from './sessionTranscriptParser.js';
@@ -219,6 +223,15 @@ export interface ListNativeSessionsOptions {
 export interface ImportNativeTranscriptRequest {
   provider: Exclude<FileImportProvider, 'droid'>;
   nativeSessionId: string;
+}
+
+/** What a chat last ran on in its own app, so that it goes on the same way here. */
+export interface ImportedChatSettings {
+  modelId?: string | undefined;
+  reasoningEffort?: string | undefined;
+  ultracode?: boolean | undefined;
+  autonomyLevel?: Autonomy | undefined;
+  interactionMode?: SessionInteractionMode | undefined;
 }
 
 export interface ImportedProviderTranscript {
@@ -1115,7 +1128,7 @@ async function importClaudeTranscript(
   let customTitle: string | undefined;
   let summaryTitle: string | undefined;
   let firstUserText: string | undefined;
-  let modelId: string | undefined;
+  const settings: ImportedChatSettings = {};
   let latestTs = Math.round(file.mtimeMs);
   const messages = new BoundedTranscriptBuffer();
 
@@ -1137,6 +1150,13 @@ async function importClaudeTranscript(
         summaryTitle = stringValue(record.summary) ?? summaryTitle;
         return;
       }
+      settings.autonomyLevel =
+        autonomyOfClaudeMode(record.permissionMode) ?? settings.autonomyLevel;
+      if (record.permissionMode)
+        settings.interactionMode = record.permissionMode === 'plan' ? 'spec' : 'auto';
+      const attachment = objectValue(record.attachment)?.type;
+      if (attachment === 'ultra_effort_enter') settings.ultracode = true;
+      if (attachment === 'ultra_effort_exit') settings.ultracode = false;
       if (isClaudeNonHumanUserRecord(record)) return;
       if (type !== 'user' && type !== 'assistant') return;
 
@@ -1166,7 +1186,11 @@ async function importClaudeTranscript(
         return;
       }
 
-      modelId = isUsableClaudeModel(stringValue(message.model)) ?? modelId;
+      const modelId = isUsableClaudeModel(stringValue(message.model));
+      if (modelId) {
+        settings.modelId = modelId;
+        settings.reasoningEffort = stringValue(record.effort);
+      }
       const blocks = convertClaudeAssistantBlocks(message.content);
       if (blocks.length > 0) {
         messages.push({
@@ -1218,7 +1242,7 @@ async function importClaudeTranscript(
     provider: 'claude',
     cwd,
     title,
-    ...(modelId ? { modelId } : {}),
+    settings,
     updatedAt: latestTs,
     messageLines: messages.toJsonLines(),
     position: await nativePositionAt(file.path, end),
@@ -1823,7 +1847,7 @@ async function importCodexTranscript(
 
   let resolvedThreadId = threadId;
   let cwd = '';
-  let modelId: string | undefined;
+  const settings: ImportedChatSettings = {};
   let latestTs = Math.round(st.mtimeMs);
   const itemCompletedMessages = new BoundedTranscriptBuffer();
   const legacyEventMessages = new BoundedTranscriptBuffer();
@@ -1850,7 +1874,11 @@ async function importCodexTranscript(
         resolvedThreadId = stringValue(payload.id) ?? resolvedThreadId;
         cwd = stringValue(payload.cwd) ?? cwd;
       } else if (type === 'turn_context') {
-        modelId = stringValue(payload.model) ?? modelId;
+        settings.modelId = stringValue(payload.model) ?? settings.modelId;
+        settings.reasoningEffort = stringValue(payload.effort);
+        settings.autonomyLevel =
+          autonomyOfCodexTurn(payload.approval_policy, objectValue(payload.sandbox_policy)?.type) ??
+          settings.autonomyLevel;
       } else if (type === 'event_msg') {
         const parsed = parseCodexEventMessage(payload, timestamp, itemSeq, legacySeq);
         if (parsed) {
@@ -1921,7 +1949,7 @@ async function importCodexTranscript(
     resumeId: resolvedThreadId,
     cwd,
     title,
-    ...(modelId ? { modelId } : {}),
+    settings,
     updatedAt: latestTs,
     messageLines: messages.toJsonLines(),
     position: await nativePositionAt(filePath, end),
@@ -2270,7 +2298,7 @@ function importOpenCodeTranscript(
     let firstUserText = firstUserMessage?.text;
     const msgRows = queryNewestOpenCodeMessages(db, nativeSessionId, MAX_IMPORTED_MESSAGES);
 
-    let modelId: string | undefined;
+    const settings: ImportedChatSettings = {};
     let latestTs = numberValue(sessionRow.time_updated) ?? Date.now();
     const messages = new BoundedTranscriptBuffer();
 
@@ -2318,7 +2346,11 @@ function importOpenCodeTranscript(
           continue;
         }
 
-        modelId = openCodeModelIdFromMessage(data) ?? modelId;
+        const modelId = openCodeModelIdFromMessage(data);
+        if (modelId) {
+          settings.modelId = modelId;
+          settings.reasoningEffort = stringValue(data.variant);
+        }
         const { assistantBlocks, resultBlocks } = convertOpenCodeAssistantParts(parts);
         if (assistantBlocks.length > 0) {
           messages.push({
@@ -2371,7 +2403,7 @@ function importOpenCodeTranscript(
       provider: 'opencode',
       cwd,
       title,
-      ...(modelId ? { modelId } : {}),
+      settings,
       updatedAt: latestTs,
       messageLines: messages.toJsonLines(),
     });
@@ -2849,7 +2881,7 @@ export function buildTranscriptPayload(input: {
   resumeId?: string;
   cwd: string;
   title: string;
-  modelId?: string;
+  settings: ImportedChatSettings;
   updatedAt: number;
   messageLines: string[];
   position?: NativePosition;
@@ -2860,12 +2892,12 @@ export function buildTranscriptPayload(input: {
     provider: input.provider,
     cwd: input.cwd,
     title: input.title,
-    autonomyLevel: 'low',
     interactionMode: 'auto',
     permissionSemanticsRevision: PERMISSION_SEMANTICS_REVISION,
     ...(input.resumeId ? { resumeId: input.resumeId } : {}),
     ...(input.provider === 'codex' ? { canvasTools: 'none' } : {}),
-    ...(input.modelId ? { modelId: input.modelId } : {}),
+    ...input.settings,
+    autonomyLevel: input.settings.autonomyLevel ?? 'low',
   };
   return {
     appSessionId: input.appSessionId,
@@ -2874,7 +2906,7 @@ export function buildTranscriptPayload(input: {
     ...(input.resumeId ? { resumeId: input.resumeId } : {}),
     cwd: input.cwd,
     title: input.title,
-    ...(input.modelId ? { modelId: input.modelId } : {}),
+    ...(input.settings.modelId ? { modelId: input.settings.modelId } : {}),
     updatedAt: input.updatedAt,
     lines: [JSON.stringify(head), ...input.messageLines],
     ...(input.position ? { position: input.position } : {}),

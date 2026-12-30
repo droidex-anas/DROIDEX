@@ -105,6 +105,17 @@ export function providerModelCatalog(
   return status?.models ?? NO_MODELS;
 }
 
+// Why a harness's model list is empty, or undefined while it has models to list.
+export function modelsUnlistedReason(
+  provider: ProviderKind,
+  catalog: ModelInfo[],
+  statuses: ProviderStatus[],
+): string | undefined {
+  if (catalog.length > 0) return undefined;
+  const status = statuses.find((entry) => entry.provider === provider);
+  return providerUnavailableReason(status) ?? 'Loading models…';
+}
+
 // The model a chat on this provider starts on when it pins none: the default its
 // harness reports, named by the provider's own catalog. An id the catalog does
 // not list still names itself, which is better than calling it "Default". A
