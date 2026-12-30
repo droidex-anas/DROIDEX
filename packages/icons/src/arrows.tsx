@@ -70,6 +70,14 @@ export const CornerDownLeft = createIcon(
   </>,
 );
 
+export const CornerDownRight = createIcon(
+  'corner-down-right',
+  <>
+    <path d="M5.5 5v5.5a4 4 0 0 0 4 4h9" />
+    <path d="m14.5 10.5 4 4-4 4" />
+  </>,
+);
+
 export const Undo = createIcon(
   'undo',
   <>

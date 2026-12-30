@@ -12,8 +12,9 @@ sidecar/package-lock.json
 *.png
 *.md
 eslint-suppressions.json
-# Single-file demo page; Prettier expands it past the file-size limit
+# Generated / single-file pages; Prettier expands them past the file-size limit
 docs/design-system/showcase.html
+packages/icons/gallery/index.html
 
 remote-web/dist/
 electron/vendor/
