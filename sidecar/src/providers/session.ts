@@ -366,6 +366,7 @@ export interface SavedChat {
 
 export interface SavedChatReplay {
   modelId?: string;
+  reasoningEffort?: string;
   lines: StoredMessageLine[];
 }
 

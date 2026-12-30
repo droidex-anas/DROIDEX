@@ -42,6 +42,20 @@ const AUTONOMY: Record<Autonomy, { approvalPolicy: AskForApproval; sandbox: Sand
   bypass: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
 };
 
+/**
+ * The level nearest to how Codex last ran a saved chat, never one that allows
+ * more: Codex pairs policies and sandboxes that no level has.
+ */
+export function autonomyOfCodexTurn(
+  approvalPolicy: unknown,
+  sandbox: unknown,
+): Autonomy | undefined {
+  if (sandbox === 'read-only') return 'off';
+  if (sandbox !== 'workspace-write' && sandbox !== 'danger-full-access') return undefined;
+  if (approvalPolicy === 'untrusted') return 'low';
+  return sandbox === 'danger-full-access' && approvalPolicy === 'never' ? 'high' : 'medium';
+}
+
 /** The role a session launched with, which bounds what its autonomy can reach. */
 export type LaunchRole = ProjectRole['role'] | BotToolRole;
 
