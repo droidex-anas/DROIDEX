@@ -439,6 +439,64 @@ export interface BridgeSocket {
   send: (data: string) => void;
   close: (code?: number, reason?: string) => void;
 }
+/** How tall the bot's menu bar panel stands: the latest messages, or a full chat. */
+export type MenuBarBotSize = 'compact' | 'expanded';
+/** What DROIDEX puts in the macOS menu bar. Main saves it and is its only owner. */
+export interface MenuBarPreference {
+  /** DROIDEX's own item, a menu of recent chats. */
+  app: boolean;
+  /** The bot's item, which drops down its chat. */
+  bot: boolean;
+  botSize: MenuBarBotSize;
+  /** Whether a new message drops the panel down in place of a macOS notification. */
+  botDropsDown: boolean;
+}
+export interface MenuBarChat {
+  appSessionId: string;
+  title: string;
+  /** The project the chat is listed under, or null for one outside any project. */
+  project: string | null;
+  updatedAt: number;
+}
+/** The bot's item as the panel last drew it. */
+export interface MenuBarBot {
+  name: string;
+  /** What VoiceOver and the tooltip say after the name, such as "Working, 2 new messages". */
+  status: string;
+  /** The bot's face as a black template PNG data URL, at 1x and 2x. */
+  icon: { x1: string; x2: string };
+}
+/** A peek came down by itself for a new message and has not been used yet. */
+export type MenuBarPanelView = 'hidden' | 'peek' | 'open';
+/** The menu bar's items and the bot's panel under one of them. */
+export interface MenuBarApi {
+  preference: () => Promise<MenuBarPreference>;
+  setPreference: (patch: Partial<MenuBarPreference>) => Promise<MenuBarPreference>;
+  onPreference: (handler: (preference: MenuBarPreference) => void) => () => void;
+  /** The main window's most recent chats, newest first. The menu keeps the last it was given. */
+  setChats: (chats: MenuBarChat[]) => Promise<void>;
+  /** The menu's New chat was picked; the handler collects it with `takeNewChat`. */
+  onNewChat: (handler: () => void) => () => void;
+  /** True once for each New chat, including one picked before this window had loaded. */
+  takeNewChat: () => Promise<boolean>;
+  /** Only the panel's own window can call these. */
+  panel: {
+    setBot: (bot: MenuBarBot) => Promise<void>;
+    view: () => Promise<MenuBarPanelView>;
+    onView: (handler: (view: MenuBarPanelView) => void) => () => void;
+    /** Follows the grab handle, in points from the top of the panel. */
+    drag: (height: number) => void;
+    /** The handle was let go: snaps to the nearer size and saves it. */
+    settle: () => Promise<void>;
+    /** Keeps a peek down while the pointer or the keyboard is in it. */
+    hold: (isHeld: boolean) => void;
+    /** Gives something opened over the chat the full height for now, whatever size is saved. */
+    makeRoom: (isNeeded: boolean) => void;
+    close: () => Promise<void>;
+    /** Shows a chat in the main window, opening one if none is open. */
+    openInApp: (appSessionId: string) => Promise<void>;
+  };
+}
 export interface DroidexApi {
   /** Set by DROIDEX Remote: this window is a browser driving the laptop over the relay. */
   remoteBrowser?: RemoteBrowserControls;
@@ -638,6 +696,8 @@ export interface DroidexApi {
     status: () => Promise<Record<MacPermission, boolean>>;
     request: (name: MacPermission) => Promise<void>;
   };
+  /** The macOS menu bar. Absent in a paired browser and used only on a Mac. */
+  menuBar?: MenuBarApi;
   /**
    * Agent secrets. Values go to main only; nothing here ever returns one.
    * Absent in a paired browser: secrets are handled only in the laptop's own window.

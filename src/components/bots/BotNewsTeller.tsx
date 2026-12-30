@@ -22,7 +22,7 @@ const DRAWN_AT_PX = 48;
  * screen, by the same settings as every other chat: a card in the window, or a
  * notification while the window is in the background.
  */
-export function BotNewsTeller() {
+export function BotNewsTeller({ cards }: { cards: boolean }) {
   const store = useStoreApi();
   const dispatch = useStoreDispatch();
   const { look } = useBotStatus();
@@ -54,6 +54,7 @@ export function BotNewsTeller() {
       );
       const { name } = readBotStatus();
       if (place === 'card') {
+        if (!cards) return;
         pushChatCard(name, {
           appSessionId: BOT_CHAT,
           from: { face: <Face /> },
@@ -71,7 +72,7 @@ export function BotNewsTeller() {
         }).catch(() => undefined);
       }
     });
-  }, [dispatch, store]);
+  }, [dispatch, store, cards]);
 
   if (drawnLook === look) return null;
   // On the page only until it is drawn, as a notification takes a picture.

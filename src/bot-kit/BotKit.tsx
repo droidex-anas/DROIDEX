@@ -19,6 +19,7 @@ import { applyTheme, DEFAULT_THEME } from '../lib/theme';
 import { CardsPage } from './CardsPage';
 import { CharacterPage } from './CharacterPage';
 import { ChatPage } from './ChatPage';
+import { MenuBarPage } from './MenuBarPage';
 import { SAMPLE_CHATS } from './sampleBot';
 import { SettingsPage } from './SettingsPage';
 
@@ -27,7 +28,7 @@ type Scheme = 'light' | 'dark';
 const PAGES: {
   title: string;
   description: string;
-  View: ComponentType<{ snapshot: BotSnapshot }>;
+  View: ComponentType<{ snapshot: BotSnapshot; scheme: Scheme }>;
 }[] = [
   {
     title: 'Character',
@@ -44,6 +45,12 @@ const PAGES: {
     description:
       'What it shows when words are not enough. Approve, merge or take over to see each state.',
     View: CardsPage,
+  },
+  {
+    title: 'Menu bar',
+    description:
+      'Its icon, and its chat in the panel under it. Drag the bottom edge, or press the bar on it.',
+    View: MenuBarPage,
   },
   {
     title: 'Settings',
@@ -108,7 +115,7 @@ export function BotKit() {
           <Page key={title} measure="wide">
             <PageHeader title={title} description={description} />
             <div className="flex flex-col gap-6 pb-10">
-              <View snapshot={snapshot} />
+              <View snapshot={snapshot} scheme={scheme} />
             </div>
           </Page>
         )}

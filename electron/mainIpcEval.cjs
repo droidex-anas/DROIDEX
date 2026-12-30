@@ -10,6 +10,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createElectronStub, installElectronStub } = require('./mainBootEval.cjs');
 const { preferenceFilePath } = require('./hardwareAcceleration.cjs');
+const { preferenceFilePath: menuBarPreferenceFilePath } = require('./menuBarPreference.cjs');
 const { LOCAL_IMAGE_SCHEME } = require('./localImages.cjs');
 
 const SENTINEL = 'MAIN_IPC_EVAL_OK';
@@ -65,6 +66,11 @@ function createBrowserWindowStub() {
     focus() {}
     restore() {}
     setIcon() {}
+    setVisibleOnAllWorkspaces() {}
+    destroy() {
+      windows.splice(windows.indexOf(this), 1);
+      this.emit('closed');
+    }
     static getAllWindows() {
       return windows;
     }
@@ -179,6 +185,11 @@ async function bootMain(options = {}) {
   const userData = path.join(root, 'profile');
   fs.mkdirSync(userData);
   fs.writeFileSync(preferenceFilePath(userData), JSON.stringify({ version: 1, enabled: false }));
+  // Only the menu bar check wants the panel, which would count as a second window.
+  fs.writeFileSync(
+    menuBarPreferenceFilePath(userData),
+    JSON.stringify({ version: 1, app: false, bot: options.hasMenuBar === true }),
+  );
   const sidecarEntry = path.join(root, 'sidecar.cjs');
   // Never reports ready, and runs until the supervisor stops it.
   fs.writeFileSync(
@@ -344,6 +355,48 @@ async function checkSenders({ channels, mainWindow }) {
   assert.deepEqual(accepted, [], 'IPC handlers that did not reject a foreign sender');
 }
 
+/** The bot's panel reaches the desktop API and its own channels, and nothing else. */
+async function checkMenuBarPanel() {
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  const { channels, windows, mainWindow } = await bootMain({ hasMenuBar: true });
+  await settle(() => windows.length === 2, "the bot's panel");
+  const panel = windows.find((window) => window !== mainWindow);
+  const topFrame = ({ webContents }) => ({
+    sender: webContents,
+    senderFrame: webContents.mainFrame,
+  });
+  const outcome = (channel, event) => senderCheck(channels.get(channel), event);
+
+  const forEither = ['bridge-info', 'menu-bar-preference-get'];
+  const forMain = [
+    'menu-bar-chats-set',
+    'menu-bar-new-chat-take',
+    'secrets-list',
+    'sign-ins-browsers',
+    'simulator-support',
+    'mac-permissions-status',
+    'canvas-preview-terminate',
+    'terminal-subscribe',
+  ];
+  const forPanel = [...channels.keys()].filter((name) => name.startsWith('menu-bar-panel-'));
+  assert.equal(forPanel.length, 8);
+  for (const channel of forEither) {
+    assert.equal(await outcome(channel, topFrame(mainWindow)), PASSED, channel);
+    assert.equal(await outcome(channel, topFrame(panel)), PASSED, channel);
+  }
+  for (const channel of forMain) {
+    assert.equal(await outcome(channel, topFrame(panel)), REJECTED, `${channel} from the panel`);
+  }
+  for (const channel of forPanel) {
+    assert.equal(await outcome(channel, topFrame(mainWindow)), REJECTED, `${channel} from main`);
+  }
+  const subframe = { sender: panel.webContents, senderFrame: {} };
+  for (const channel of [...forEither, ...forPanel]) {
+    assert.equal(await outcome(channel, subframe), REJECTED, `${channel} from a panel subframe`);
+  }
+  assert.notEqual(await outcome('menu-bar-panel-view', topFrame(panel)), REJECTED);
+}
+
 async function checkMainWindow({
   electron,
   channels,
@@ -498,11 +551,12 @@ if (require.main === module) {
     window: checkMainWindow,
     startup: checkStartupOrder,
     'remote-pairing-startup': checkRemotePairingStartupOrder,
+    'menu-bar': checkMenuBarPanel,
   };
   const check = checks[process.argv[2]] ?? checkSenders;
   // Exit once the checks settle: the sidecar stub holds the event loop open, and
   // a handler that got past its sender guard must not reach its I/O.
-  (['startup', 'remote-pairing-startup'].includes(process.argv[2])
+  (['startup', 'remote-pairing-startup', 'menu-bar'].includes(process.argv[2])
     ? check()
     : bootMain().then(check)
   ).then(
