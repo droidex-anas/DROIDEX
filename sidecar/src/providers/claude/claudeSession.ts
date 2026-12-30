@@ -40,6 +40,7 @@ import type {
 import { ClaudeCatalog } from './claudeCatalog.js';
 import { claudeLaunchModel, planningModelNotice, type ClaudeDefaultModel } from './claudeModels.js';
 import { ClaudeEventMapper } from './claudeEvents.js';
+import { claudeUserContent } from './claudeFileMentions.js';
 import { isSlashCommand } from '../catalog.js';
 import { MessageQueue } from '../messageQueue.js';
 import {
@@ -49,7 +50,7 @@ import {
   type SteeringQuery,
 } from './claudeMessages.js';
 import { sessionOptions, claudeEffort } from './claudeOptions.js';
-import { buildClaudeUserMessageContent, type TurnAttachment } from '../turnAttachments.js';
+import type { TurnAttachment } from '../turnAttachments.js';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
 import { ClaudeUsage } from './claudeRateLimits.js';
 
@@ -294,7 +295,7 @@ export class ClaudeSession implements ProviderSession {
     let attachmentNotices: string[] = [];
     try {
       await this.waitUntilInitialized();
-      const built = buildClaudeUserMessageContent(prompt, attachments);
+      const built = claudeUserContent(prompt, this.input.cwd, attachments);
       attachmentNotices = built.notices;
       const sent = await this.permissions.startTurn(() => {
         if (canSend && !canSend()) return false;
@@ -464,7 +465,7 @@ export class ClaudeSession implements ProviderSession {
       parent_tool_use_id: null,
       message: {
         role: 'user',
-        content: buildClaudeUserMessageContent(text, attachments).content,
+        content: claudeUserContent(text, this.input.cwd, attachments).content,
       },
       priority: 'next',
     });

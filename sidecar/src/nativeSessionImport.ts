@@ -28,6 +28,7 @@ import {
 import { isBotTranscriptStart } from './ownedSession.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
+import { unquoteFileMentions } from './providers/claude/claudeFileMentions.js';
 import { codexHome } from './providers/codex/codexHarnessProcesses.js';
 import { readSessionFileHead } from './sessionFileHead.js';
 import type { StoredMessageLine } from './sessionTranscriptParser.js';
@@ -1017,7 +1018,7 @@ function convertClaudeUserBlocks(
   let firstPromptText: string | undefined;
   if (typeof content === 'string') {
     if (isToolResultRecord) return { blocks };
-    const trimmed = content.trim();
+    const trimmed = unquoteFileMentions(content.trim());
     if (isClaudeUserPromptText(trimmed)) {
       firstPromptText = trimmed;
       blocks.push({ type: 'text', text: trimmed });
@@ -1032,7 +1033,7 @@ function convertClaudeUserBlocks(
     const btype = stringValue(block.type);
     if (btype === 'text') {
       if (isToolResultRecord) continue;
-      const text = stringValue(block.text)?.trim();
+      const text = unquoteFileMentions(stringValue(block.text)?.trim() ?? '');
       if (text && isClaudeUserPromptText(text)) {
         firstPromptText ??= text;
         blocks.push({ type: 'text', text });

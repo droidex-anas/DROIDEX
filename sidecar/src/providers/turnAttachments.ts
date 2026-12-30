@@ -28,7 +28,7 @@ const NATIVE_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set<NativeImageMediaTyp
   'image/webp',
 ]);
 
-const MAX_NATIVE_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_NATIVE_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_NATIVE_PDF_BYTES = 10 * 1024 * 1024;
 
 function escapeAttr(value: string): string {
