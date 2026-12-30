@@ -508,7 +508,7 @@ export class CodexSession implements ProviderSession {
         threadId,
         prompt,
         mentions,
-        { autonomy: this.turnAutonomy, autoFix },
+        this.turnAutonomy,
         attachments,
       );
       // Process death retains the stream's original failure and echoed deliveries.
@@ -545,7 +545,7 @@ export class CodexSession implements ProviderSession {
     threadId: string,
     prompt: string,
     mentions: ProviderMention[] | undefined,
-    settings: { autonomy: Autonomy; autoFix: boolean },
+    autonomy: Autonomy,
     attachments?: readonly TurnAttachment[],
   ): Promise<string | undefined> {
     const command = attachments?.length ? undefined : harnessCommand(prompt);
@@ -566,7 +566,7 @@ export class CodexSession implements ProviderSession {
               prompt,
               mentions,
               {
-                ...settings,
+                autonomy,
                 role: this.role,
                 model: this.model,
                 ...(this.threadModel ? { threadModel: this.threadModel } : {}),

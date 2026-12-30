@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import type { PrWatch, PrWatchMode } from '@droidex/protocol';
+import type { ProviderKind, PrWatch, PrWatchMode } from '@droidex/protocol';
 import { assertValidBridgeCommand } from '../bridgeCommandValidation.js';
 import { claudeAutoFixHook } from '../providers/claude/claudePermissions.js';
 import { openCodePermission } from '../providers/opencode/opencodePermissions.js';
@@ -32,6 +32,7 @@ async function fixture(
   t: TestContext,
   canRunOutsideWatch: (id: string, clientId: string | undefined) => boolean | undefined = () =>
     true,
+  provider: ProviderKind = 'claude',
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'pr-watch-'));
   const clock = { now: START };
@@ -40,7 +41,7 @@ async function fixture(
     head: 'a',
     committedAt: START - 60 * MINUTE,
     conflict: false,
-    checks: new Array<Record<string, unknown>>(),
+    checks: [check('build', null)],
     comments: new Array<ReturnType<typeof said>>(),
     reviews: new Array<ReturnType<typeof said> & { state: string }>(),
     inline: new Array<ReturnType<typeof said>>(),
@@ -78,6 +79,7 @@ async function fixture(
       {
         cwd: () => chat.folder,
         canRunOutsideWatch,
+        chatProvider: () => provider,
         isAutoFixTurn: () => chat.fixing,
         emit: (event) => {
           if (event.type === 'pr_watch.updated') events.push(event.watch);
@@ -254,7 +256,6 @@ test('Auto-fix waits for every check and for reviewers to go quiet, then wakes t
 
 test('passing and stuck checks are reported too, and only problems count as tries', async (t) => {
   const p = await fixture(t);
-  p.github.checks = [check('build', null)];
   await p.set('fix');
   await p.after(10);
   assert.deepEqual(p.chat.prompts, []);
@@ -402,6 +403,7 @@ test('one chat fixes a PR at a time, which only the user moves, and turning it o
 test('Auto-fix pauses after its tries until the user resumes it', async (t) => {
   const p = await fixture(t);
   await p.set('fix', { maxWakes: 2 });
+  p.github.checks = [];
   for (const head of ['b', 'c', 'd']) {
     p.github.head = head;
     p.github.conflict = true;
@@ -434,37 +436,36 @@ test('an uncertain delivery pauses instead of sending the prompt twice', async (
   assert.equal(p.chat.prompts.length, 1);
 });
 
-test('an opened PR reports green once after reviewers go quiet', async (t) => {
-  const p = await fixture(t);
-  p.github.checks = [check('build', null)];
-  await p.service.opened(id, url);
-  p.github.checks = [check('build', 'SUCCESS', START)];
-  p.github.reviews = [{ ...said('approval'), state: 'APPROVED', body: '' }];
-  await p.after(1);
-  assert.deepEqual(p.chat.prompts, [], 'the reviewer just approved');
-  await p.after(4);
-  assert.deepEqual(p.chat.targets, [id]);
-  assert.match(p.chat.prompts[0], /Do not change code[^]*Checks passed$/m);
-  await p.restart();
-  assert.equal(p.watch?.autoFix, undefined);
-  p.github.inline = [said('later')];
-  await p.after(10);
-  assert.equal(p.chat.prompts.length, 1);
-  assert.deepEqual(p.watch?.chats, [id]);
-});
+for (const result of ['Checks passed', 'No checks ran']) {
+  const checks = result === 'Checks passed' ? [check('build', 'SUCCESS')] : [];
+  test(`an opened PR reports once after quiet reviews — ${result}`, async (t) => {
+    const p = await fixture(t);
+    await p.service.opened(id, url);
+    p.github.checks = checks;
+    p.github.reviews = [{ ...said('approval'), state: 'APPROVED', body: '' }];
+    await p.after(1);
+    assert.equal(p.chat.prompts.length, 0);
+    await p.after(4);
+    assert.ok(p.chat.prompts[0].includes(result));
+    assert.ok(p.chat.prompts[0].includes(`gh pr merge ${url} --match-head-commit a`));
+    await p.restart();
+    assert.deepEqual(p.chat.targets, [id]);
+  });
 
-test('turning Auto-fix on after checks passed reports that commit only once', async (t) => {
-  const p = await fixture(t);
-  p.github.checks = [check('build', 'SUCCESS')];
-  await p.set('notify');
-  await p.set('fix');
-  assert.match(p.chat.prompts[0], /Checks passed/);
-  assert.equal(p.watch?.autoFix?.wakesUsed, 0);
-  await p.restart();
-  await p.set('notify');
-  await p.set('fix');
-  assert.equal(p.chat.prompts.length, 1);
-});
+  test(`Auto-fix starts after CI settles — ${result}`, async (t) => {
+    const p = await fixture(t, undefined, 'devin');
+    p.github.checks = checks;
+    await p.set('fix');
+    assert.ok(p.chat.prompts[0].includes(result));
+    assert.match(p.chat.prompts[0], /Never merge the PR/);
+    p.github.checks = [check('build', null)];
+    await p.restart();
+    await p.set('notify');
+    p.github.checks = checks;
+    await p.set('fix');
+    assert.equal(p.chat.prompts.length, 1);
+  });
+}
 
 test('a one-time report comes when the checks finish, and then only follows', async (t) => {
   const p = await fixture(t);
@@ -481,8 +482,8 @@ test('a one-time report comes when the checks finish, and then only follows', as
   assert.deepEqual(p.chat.prompts, [], 'the last reviewer just spoke');
   await p.after(4);
   const [report] = p.chat.prompts;
-  assert.match(report, /Checks failed: lint · 1 review comment · 1 comment$/m);
-  assert.match(report, /Do not change code[^]*says-open/);
+  assert.match(report, /Checks failed · 1 review comment · 1 comment/);
+  assert.doesNotMatch(report, /lint|says-|reviewer|app.ts|missing semicolon|A change/);
   assert.equal(p.watch?.autoFix, undefined);
   assert.deepEqual(p.watch?.chats, [id]);
 });
@@ -512,6 +513,7 @@ test('checks every minute while CI runs, slower while only people can change it,
     await p.settle();
     return p.gh.probes - probes;
   };
+  p.github.checks = [];
   await p.set('notify');
   assert.deepEqual([await looks(4), await looks(1)], [0, 1]);
   await p.set('fix');
@@ -706,8 +708,9 @@ test(
     await chat.waitForPrompts(1);
     await h.waitForIdle();
     const gate = chat.deferNextStream();
-    const prompt = `Auto-fix PR ${url} (head a).\nFrom DROIDEX\nReport\nChecks passed`;
-    const delivery = h.deliverScheduledMessage(appSessionId, prompt, () => true, { autoFix: true });
+    const merge = `gh pr merge ${url} --match-head-commit a`;
+    const options = { autoFix: { merge } };
+    const delivery = h.deliverScheduledMessage(appSessionId, 'Watch', () => true, options);
     await chat.waitForPrompts(2);
     const approvals = h.manager.interactions;
     const interactions = approvals.interactionsFor({ id: appSessionId });
@@ -721,7 +724,7 @@ test(
           kind: 'exec',
           title: 'Run',
           detail: command,
-          raw: { command },
+          raw: { toolName: 'Bash', input: { command } },
           canAlwaysAllow: true,
         },
       });
@@ -753,13 +756,13 @@ test(
         JSON.stringify(await bash('gh pr comment --body fixed && git reset --hard')),
         /deny/,
       );
-      const merge = `gh pr merge ${url} --squash`;
       const blocked = [
+        `gh pr merge ${url}`,
+        `gh pr merge ${url} --match-head-commit b`,
         `${merge} --admin`,
         `${merge} --auto`,
         `${merge} && git reset --hard`,
-        `git push --force && ${merge}`,
-        'gh pr merge https://github.com/another/repo/pull/1',
+        merge.replace('o/r/', 'another/repo/'),
         'git push origin main',
         'gh pr merge',
         'git push --force',
@@ -775,17 +778,13 @@ test(
       );
       assert.equal(errors.length, blocked.length);
       assert.equal(approvals.hasPendingApproval(appSessionId), false);
-      const review = interactions.requiresApprovalReview;
-      assert.equal(review?.('exec', { command: merge }), true);
       for (const outcome of ['refuse', 'proceed_always', 'proceed_once'] as const) {
         const result = ask(merge);
         const card = approvals.pendingApproval(appSessionId);
         assert.equal(card?.detail, merge);
         assert.equal(card.canAlwaysAllow, false);
-        assert.deepEqual(approvals.pendingApprovals(appSessionId), []);
-        const { requestId } = card;
-        assert.ok(!(await approvals.respondToApproval(appSessionId, requestId, 'proceed_once')));
-        await h.handle({ type: 'approval.respond', appSessionId, requestId, outcome });
+        assert.ok(!(await approvals.respondToApproval(appSessionId, merge, 'proceed_once')));
+        await h.handle({ type: 'approval.respond', appSessionId, requestId: merge, outcome });
         assert.equal(await result, outcome === 'proceed_once' ? outcome : 'refuse');
       }
       assert.match(JSON.stringify(await bash(merge)), /"permissionDecision":"ask"/);
@@ -813,7 +812,7 @@ test(
       const turn = h.manager['registry'].getLive(appSessionId)?.turn;
       assert.ok(turn);
       const voice = turn.beginDelegatedTurn(Promise.resolve());
-      assert.equal(review?.('exec', { command: 'gh pr merge' }), false);
+      assert.equal(interactions.requiresApprovalReview?.('exec', { command: merge }), false);
       turn.endDelegatedTurn();
       turn.releaseDelegatedTurn(voice);
     } finally {

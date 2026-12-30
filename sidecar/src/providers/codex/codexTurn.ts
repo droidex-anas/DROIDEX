@@ -18,7 +18,6 @@ import {
 
 export interface TurnSettings {
   autonomy: Autonomy;
-  autoFix?: boolean;
   role?: LaunchRole;
   model: ProviderModelSettings;
   // The model the thread resolved to, which is what a cleared model goes back
@@ -42,9 +41,7 @@ export function turnStartParams(
     serviceTier: settings.model.fastMode ? 'priority' : 'default',
     input: turnInput(prompt, mentions, attachments),
     approvalPolicy,
-    ...(settings.autoFix && !settings.role
-      ? { approvalsReviewer: 'user' }
-      : codexReviewer(settings.role)),
+    ...codexReviewer(settings.role),
     sandboxPolicy: codexSandboxPolicy(sandbox, settings.role),
     ...(model ? { model } : {}),
     ...(settings.model.reasoningEffort ? { effort: settings.model.reasoningEffort } : {}),

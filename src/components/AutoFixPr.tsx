@@ -7,7 +7,7 @@ import { Button } from './ui/Button';
 
 /** What Auto-fix is doing on a pull request, as one chat sees it. */
 function autoFixWords(watch: PrWatch | undefined, appSessionId: string): string {
-  const { autoFix, checks } = watch ?? {};
+  const { autoFix, checks, reviewRequired } = watch ?? {};
   if (!autoFix) return 'Off';
   if (autoFix.appSessionId !== appSessionId) return 'On in another chat';
   if (autoFix.status === 'paused') return autoFix.pausedReason ?? 'Paused';
@@ -15,8 +15,11 @@ function autoFixWords(watch: PrWatch | undefined, appSessionId: string): string 
   if (autoFix.status === 'fixing') return 'Working on it…';
   if (autoFix.once) return 'Reports when checks and reviews finish';
   if (autoFix.status === 'settling') return 'Waiting for checks and reviewers to finish';
-  if (checks?.passed && !checks.pending && !checks.failed)
-    return 'Checks passed. Watching for new comments';
+  if (checks && !checks.pending && !checks.failed)
+    return (
+      (checks.passed ? 'Checks passed. ' : 'No checks ran. ') +
+      (reviewRequired ? 'Review required' : 'Watching for new comments')
+    );
   return 'Watching checks and review comments';
 }
 

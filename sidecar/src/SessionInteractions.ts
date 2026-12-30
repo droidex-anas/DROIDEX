@@ -404,7 +404,7 @@ export class SessionInteractions {
         appSessionId: liveSession.summary.appSessionId,
         message: approval.request.connector
           ? `Auto-fix cannot change anything in ${approval.request.connector}. Ask for it in a message of your own.`
-          : 'Auto-fix cannot expand sandbox access, force-push, run destructive resets, or start its own CI watch. Only a plain merge using the watched PR URL can ask for approval.',
+          : 'Auto-fix cannot expand sandbox access, force-push, run destructive resets, or start its own CI watch.',
       });
       return 'refuse';
     }
@@ -996,8 +996,7 @@ function isGatedAgent(summary: Pick<SessionSummary, 'projectTools' | 'botTools'>
 
 function autoFixDecision(live: InteractionLiveSession | undefined, approval: GateApproval) {
   if (!live?.turn?.typedTurn?.autoFix || !blockedDuringAutoFix(approval, live.summary.cwd)) return;
-  const url = live.turn.typedTurn.watchedPr;
-  if (url && !live.summary.projectTools && !live.summary.botTools && mergesWatchedPr(approval, url))
-    return 'ask';
+  const merge = live.turn.typedTurn.watchedMerge;
+  if (merge && mergesWatchedPr(approval, merge)) return 'ask';
   return 'refuse';
 }

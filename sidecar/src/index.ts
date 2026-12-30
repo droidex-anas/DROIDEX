@@ -242,11 +242,14 @@ const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
   canRunOutsideWatch: (id, clientId) =>
     manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets.chatCap(client)),
   isAutoFixTurn: (id) => manager.isAutoFixTurn(id),
-  isProject: (id) => !!(manager.sessionSummary(id)?.projectTools ?? openProjects?.hasSession(id)),
+  chatProvider: (id) => {
+    const chat = manager.sessionSummary(id);
+    if (!chat?.projectTools && !openProjects?.hasSession(id)) return chat?.provider;
+  },
   emit: (event) => {
     server.broadcast(event);
   },
-  async deliver(id, prompt, current) {
+  async deliver(id, prompt, current, merge) {
     const { projects, runtime } = await loadProjectRuntime();
     const summary = manager.sessionSummary(id);
     if (!current() || shuttingDown) return { status: 'cancelled' };
@@ -263,7 +266,7 @@ const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
       id,
       prompt,
       () => current() && !projects.hasSession(id) && manager.canOpenInBackground(id),
-      { autoFix: true },
+      { autoFix: merge ? { merge } : true },
     );
   },
 });

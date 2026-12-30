@@ -15,7 +15,6 @@ import { join } from 'node:path';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import {
   HARNESSES,
-  autoFixPrompt,
   botSessionMetadataValid,
   type BotToolSet,
   type CanvasTurnContext,
@@ -207,7 +206,7 @@ export type AutomaticSessionLaunch = (
 };
 export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
-  autoFix?: boolean;
+  autoFix?: boolean | { merge: string };
   deliveryId?: string;
   /** Runs once the chat is open and idle, before the prompt. Resolves to why nothing may be sent. */
   prepare?: () => Promise<string | undefined>;
@@ -231,7 +230,7 @@ export interface SessionPrompt {
   // Nobody typed it (a scheduled delivery, a message from another chat), so
   // the chat has not shown it and the turn draws it.
   announce?: true;
-  autoFix?: boolean;
+  autoFix?: ScheduledTurnOptions['autoFix'];
   // The chat already shows it, on the row of the question it answers, which has
   // to say so when Stop takes the answer back.
   onQuestionRow?: { unsent: () => void };
@@ -3006,7 +3005,7 @@ export class SessionLifecycle {
     return {
       prompt: prompt.text,
       onTurnStart: prompt.onUserDelivery,
-      autoFix: prompt.autoFix,
+      autoFix: !!prompt.autoFix,
       ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
       ...(prompt.attachments?.length ? { attachments: prompt.attachments } : {}),
       ...(delivery ? { delivery } : {}),
@@ -3051,7 +3050,7 @@ export class SessionLifecycle {
       prompt.canvasContext,
     );
     const ownership = liveSession.turn.beginTypedTurn(prompt.onUserDelivery ? prompt.text : '');
-    if (prompt.autoFix) ownership.watchedPr = autoFixPrompt.exec(prompt.text)?.[1];
+    if (typeof prompt.autoFix === 'object') ownership.watchedMerge = prompt.autoFix.merge;
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 

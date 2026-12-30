@@ -560,7 +560,7 @@ test('Full access requests command approvals for Auto-fix only', async () => {
   const { client, notifications } = fakeClient((method, params) => {
     if (method === 'thread/start') return { thread: { id: 'thread-1' }, model: 'model' };
     if (method !== 'turn/start') return;
-    policies.push([params.approvalPolicy, params.approvalsReviewer]);
+    policies.push(params.approvalPolicy);
     const id = `turn-${String(policies.length)}`;
     notifications.get('turn/completed')?.({
       threadId: 'thread-1',
@@ -574,10 +574,7 @@ test('Full access requests command approvals for Auto-fix only', async () => {
   for (const autoFix of [true, false])
     for await (const event of session.stream('continue', undefined, autoFix))
       assert.equal(event.done, true);
-  assert.deepEqual(policies, [
-    ['untrusted', 'user'],
-    ['never', undefined],
-  ]);
+  assert.deepEqual(policies, ['untrusted', 'never']);
   assert.equal(session.autonomy, 'high');
   await session.close();
 });
