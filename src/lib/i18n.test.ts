@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import en from './locales/en.json';
-import zhCN from './locales/zh-CN.json';
+import en from './locales/en/permissions.json';
+import zhCN from './locales/zh-CN/permissions.json';
 
 test('Simplified Chinese preserves every English key and placeholder in permission prompts', () => {
   const translations: Record<string, string> = zhCN;

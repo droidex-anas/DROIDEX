@@ -5,6 +5,7 @@ import type { RemoteConnection } from './remoteConnection';
 // opens its projects, chat titles, agent settings and theme instead of a blank app.
 const LAPTOP_STORAGE_KEYS = [
   'droid-workspaces',
+  'droid-locale',
   'droid-theme',
   'droid-theme-presets',
   'droid-harness-models-v1',

@@ -9,7 +9,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
-import { useTranslation, type Translate } from '../lib/i18n';
+import { usePermissionTranslation, type Translate } from '../lib/locales/permissions';
 import { loadedTool } from '../lib/tools';
 import {
   Approval,
@@ -84,6 +84,10 @@ function alwaysMeans(
   return t('toolRule');
 }
 
+function answerLabel(t: Translate, id: 'allow' | 'settings' | 'once' | 'always' | 'deny') {
+  return { id, label: t(id) };
+}
+
 /** The ways to say yes, narrowest first. */
 function allowAnswers(
   t: Translate,
@@ -101,16 +105,16 @@ function allowAnswers(
     // A Project worker's chat cannot give anything lasting, but Settings can.
     return [
       canAlwaysAllow
-        ? { label: t('allow'), means, lasting: true, onPick: always }
-        : { label: t('settings'), means, onPick: openSettings },
+        ? { ...answerLabel(t, 'allow'), means, lasting: true, onPick: always }
+        : { ...answerLabel(t, 'settings'), means, onPick: openSettings },
     ];
   }
   if (simulatorFolder) {
     const means = t('projectRule');
-    return [{ label: t('allow'), means, lasting: true, onPick: always }];
+    return [{ ...answerLabel(t, 'allow'), means, lasting: true, onPick: always }];
   }
   const once = {
-    label: t('once'),
+    ...answerLabel(t, 'once'),
     // Codex holds extra permissions open until the turn ends.
     means: provider === 'codex' && kind === 'other' ? t('turn') : t('only'),
     onPick: () => {
@@ -121,7 +125,7 @@ function allowAnswers(
   return [
     once,
     {
-      label: t('always'),
+      ...answerLabel(t, 'always'),
       means: alwaysMeans(t, request, provider),
       lasting: true,
       onPick: always,
@@ -139,7 +143,7 @@ function AppSubject({
   access: PermissionRequest['access'];
   step: string;
 }) {
-  const t = useTranslation();
+  const t = usePermissionTranslation();
   return (
     <ToolPanel className="flex items-center gap-3">
       <MacAppIcon app={app} size={32} />
@@ -186,7 +190,7 @@ function PermissionCard({
   provider: ProviderKind;
   waiting: number;
 }) {
-  const t = useTranslation();
+  const t = usePermissionTranslation();
   const dispatch = useStoreDispatch();
   const { access, app, appSessionId, connector, kind, requestId, simulatorFolder } = request;
   const agent = PROVIDER_LABELS[provider];
@@ -204,7 +208,7 @@ function PermissionCard({
     dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Computer use' } });
   });
   const deny = {
-    label: t('deny'),
+    ...answerLabel(t, 'deny'),
     means: t('denied', { agent }),
     onPick: () => {
       respond('refuse');

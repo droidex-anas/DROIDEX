@@ -202,6 +202,7 @@ function selectShellState(current: AppState) {
     hasSessionContent: Boolean(
       activeSession && (current.transcripts[activeSession.appSessionId] ?? []).length > 0,
     ),
+    locale: current.locale,
     mainView: current.mainView,
     activeProjectId: current.activeProjectId,
     rightPanelOpen: current.rightPanelOpen,
@@ -680,6 +681,10 @@ function AppShell() {
   );
 
   useThemeSync(embedded);
+
+  useEffect(() => {
+    document.documentElement.lang = state.locale;
+  }, [state.locale]);
 
   useEffect(() => {
     const root = document.documentElement;

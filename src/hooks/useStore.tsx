@@ -1952,10 +1952,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     for (const listener of listenersRef.current) listener();
   }, [state]);
 
-  useLayoutEffect(() => {
-    document.documentElement.lang = state.locale;
-  }, [state.locale]);
-
   const persistedStateRef = useRef(state);
   useEffect(() => {
     persistStoreChanges(persistedStateRef.current, state);

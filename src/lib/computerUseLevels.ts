@@ -1,5 +1,5 @@
 import type { ComputerUseLevel } from '@droidex/protocol';
-import en from './locales/en.json';
+import en from './locales/en/permissions.json';
 
 /** What agents may do in an app without asking, as Settings and the chat both say it. */
 export const LEVELS: readonly { value: ComputerUseLevel; label: string }[] = [
