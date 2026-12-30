@@ -306,6 +306,28 @@ export function watchesCi(approval: GateApproval): boolean {
   return gatePrompts(approval).some(({ command }) => !!command && WATCHES_CI.test(command));
 }
 
+/** Only the complete Bash input from the Claude hook can request this one-time exception. */
+export function mergesWatchedPr(approval: GateApproval, merge: string): boolean {
+  const { kind, raw } = approval.request;
+  const call = objectValue(raw);
+  if (
+    kind !== 'exec' ||
+    call?.toolName !== 'Bash' ||
+    call.toolUses ||
+    call.commandActions ||
+    requestsSandboxAccess(kind, raw) ||
+    approval.mcpTools?.length ||
+    approval.confirmationType === CONNECTOR_CONFIRMATION
+  )
+    return false;
+  const command = stringValue(objectValue(call.input)?.command);
+  return (
+    command === merge ||
+    (!!command?.startsWith(merge + ' ') &&
+      /^(?:--squash|--rebase|--merge|-[srm])$/.test(command.slice(merge.length + 1)))
+  );
+}
+
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
   // Auto-fix has a pull request to mend, and nobody watches it to answer for the user.

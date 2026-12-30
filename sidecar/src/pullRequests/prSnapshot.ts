@@ -300,7 +300,14 @@ export async function enrichPr(
 ) {
   const snapshot = facts(json);
   if (snapshot.state !== 'OPEN')
-    return { ...snapshot, headCommittedAt: 0, comments: [], reviews: [], threads: [] };
+    return {
+      ...snapshot,
+      headCommittedAt: 0,
+      lastReviewAt: 0,
+      comments: [],
+      reviews: [],
+      threads: [],
+    };
   const { hostname, pathname } = new URL(snapshot.url);
   const [, owner, repo] = pathname.split('/');
   type Page = z.infer<typeof conversation>['data']['repository']['pullRequest'];
@@ -359,6 +366,8 @@ export async function enrichPr(
   return {
     ...snapshot,
     headCommittedAt,
+    // An approval can have no text to quote and still be part of a burst of reviews.
+    lastReviewAt: Math.max(0, ...reviews.map((review) => timestamp(review.updatedAt))),
     comments: comments.filter((c) => other(c) && !c.body.includes(STATUS_COMMENT)),
     reviews: reviews.filter(
       (c) => other(c) && (c.state === 'CHANGES_REQUESTED' || c.state === 'COMMENTED'),
