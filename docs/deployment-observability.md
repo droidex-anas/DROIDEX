@@ -170,7 +170,11 @@ state built from raw Factory session history under `~/.factory/sessions`.
 
 ## Crash and bug intake
 
-Sentry captures uncaught main/renderer/native crashes and sidecar exits. The
+Sentry captures uncaught main/renderer/native crashes and sidecar exits.
+DROIDEX discards native dumps without a Crashpad process type before upload.
+This excludes unclassified crashes from both external tools and DROIDEX.
+
+The
 `/bug` and `/feedback` composer commands open the private feedback form. A
 successful submission creates a sortable `RPT-…` report ID that remains visible
 and copyable until the user dismisses the receipt. DROIDEX shows that receipt
