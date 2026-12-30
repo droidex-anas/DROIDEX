@@ -24,7 +24,6 @@ import { useLongPress } from '../hooks/useLongPress';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
 import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
-import type { FoldedStatus } from '../lib/nestedChats';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
 import {
   ActivityStatusGlyph,
@@ -95,6 +94,9 @@ function HarnessMark({
   );
 }
 
+/** What a folded row shows for the chats under it, the most pressing one. */
+export type FoldedStatus = 'failed' | 'working' | 'unread';
+
 export interface SessionRowProps {
   session: SessionSummary;
   // Effective title: the app-level rename override when set, else the
@@ -129,7 +131,7 @@ export interface SessionRowProps {
   design: boolean;
   // A fork still carrying its source's name: its place among that chat's forks.
   forkNumber?: number;
-  // The chat sits under the one that started it.
+  // The chat sits under another one.
   nested?: boolean;
   // How many chats sit under this one, and the state it shows for the ones folded away.
   nestedCount?: number;
@@ -686,7 +688,7 @@ export const SessionRow = memo(function SessionRow({
             />
             {/* Text, not an aria-label, which would show as a tip over the row above. */}
             <span className="sr-only">
-              {nestedCount} started by {title}
+              {nestedCount} nested under {title}
             </span>
           </button>
         </span>

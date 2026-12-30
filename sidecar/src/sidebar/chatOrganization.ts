@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import {
   MAX_CHAT_TITLE_LENGTH,
+  nestingLoops,
   type ChatOrganization,
   type ChatOrganizationChange,
   type ChatOrganizationMap,
@@ -21,12 +22,16 @@ const organizationSchema = z
     pinnedAt: timestamp.optional(),
     archivedAt: timestamp.optional(),
     deletedAt: timestamp.optional(),
+    nestedUnder: appSessionId.nullable().optional(),
   })
   .strict();
 const mapSchema = z.record(appSessionId, organizationSchema);
 const fileSchema = z.object({
   imported: z.boolean(),
   chats: mapSchema,
+  // Beside the chats: v1.8.4 and older refuse the whole file over a chat field
+  // they do not know, and drop a key out here.
+  nested: z.record(appSessionId, appSessionId.nullable()).default({}),
   workspaces: z.array(z.string()).default([]),
   outsideDroidNoticeShown: z.boolean().optional(),
 });
@@ -38,6 +43,7 @@ export const chatsCommandSchema = z.discriminatedUnion('type', [
       appSessionId,
       change: z.union([
         z.object({ kind: z.literal('rename'), title: z.string().max(10_000) }).strict(),
+        z.object({ kind: z.literal('nest'), under: appSessionId.nullable() }).strict(),
         z.object({ kind: z.enum(['pin', 'unpin', 'archive', 'restore', 'delete']) }).strict(),
       ]),
     })
@@ -53,7 +59,7 @@ export function isHidden(chat: ChatOrganization | undefined): boolean {
 }
 
 /**
- * How the user organizes their chats: names, pins, archived and deleted, and
+ * How the user organizes their chats: names, pins, nesting, archived and deleted, and
  * the folders open in the sidebar. The sidecar is its one owner, so the
  * session tools read it with no window open. Windows render the
  * `chats.organization` broadcast and send changes back.
@@ -69,6 +75,7 @@ export class ChatOrganizationStore {
 
   constructor(
     private readonly broadcast: (event: ChatOrganizationEvent) => void,
+    private readonly starterOf: (appSessionId: string) => string | undefined,
     private readonly file = join(droidexHistoryDir(), 'chat-organization.json'),
   ) {}
 
@@ -121,6 +128,12 @@ export class ChatOrganizationStore {
 
   /** Applies a change; false when it changed nothing. */
   organize(appSessionId: string, change: ChatOrganizationChange, now = Date.now()): boolean {
+    if (
+      change.kind === 'nest' &&
+      change.under !== null &&
+      nestingLoops(appSessionId, change.under, (id) => this.get(id), this.starterOf)
+    )
+      return false;
     const current = this.get(appSessionId) ?? {};
     const next = changed(current, change, now);
     if (!next) return false;
@@ -169,6 +182,8 @@ export class ChatOrganizationStore {
     try {
       const file = fileSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
       ({ chats: this.chats, imported: this.imported, workspaces: this.openWorkspaces } = file);
+      for (const [id, nestedUnder] of Object.entries(file.nested))
+        this.chats[id] = { ...this.chats[id], nestedUnder };
       this.outsideDroidNoticeShown = file.outsideDroidNoticeShown === true;
     } catch (error) {
       // Missing on first run. Otherwise set aside rather than overwritten, and
@@ -190,10 +205,17 @@ export class ChatOrganizationStore {
   }
 
   private write(): void {
-    const { imported, chats, openWorkspaces: workspaces, outsideDroidNoticeShown } = this;
+    const { imported, openWorkspaces: workspaces, outsideDroidNoticeShown } = this;
+    const chats: ChatOrganizationMap = {};
+    const nested: Record<string, string | null> = {};
+    for (const [id, { nestedUnder, ...chat }] of Object.entries(this.chats)) {
+      chats[id] = chat;
+      if (nestedUnder !== undefined) nested[id] = nestedUnder;
+    }
     const payload = `${JSON.stringify({
       imported,
       chats,
+      nested,
       workspaces,
       ...(outsideDroidNoticeShown ? { outsideDroidNoticeShown: true } : {}),
     })}\n`;
@@ -220,6 +242,8 @@ function changed(
       if ((chat.displayTitle ?? '') === title) return null;
       return title ? { ...chat, displayTitle: title } : without(chat, 'displayTitle');
     }
+    case 'nest':
+      return chat.nestedUnder === change.under ? null : { ...chat, nestedUnder: change.under };
     // Only a chat the sidebar shows can be pinned.
     case 'pin':
       return isHidden(chat) || chat.pinnedAt !== undefined ? null : { ...chat, pinnedAt: now };

@@ -28,6 +28,7 @@ import {
 } from './lib/commands';
 import { isEmbedded } from './lib/embed';
 import { archiveLegacyProjectThreads } from './lib/legacyProjectThreads';
+import { carryOverTakenOut } from './lib/legacyTakenOut';
 import { isRemoteClient, terminalHasChildren } from './lib/desktop';
 import { hasNativeBrowser } from './lib/nativeBrowser';
 import { chatOrganization } from './lib/chatMetadata';
@@ -779,6 +780,7 @@ function AppShell() {
       // its broadcast means the bridge is open for the beta's archive too.
       if (event.type !== 'chats.organization') return;
       archiveLegacyProjectThreads();
+      carryOverTakenOut(event.chats);
       if (!event.imported) importChatOrganization(chatOrganization(store.getState().chatMetadata));
     });
     return () => {

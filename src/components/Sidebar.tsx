@@ -17,7 +17,6 @@ import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '
 import { SidebarCustomize } from './SidebarCustomize';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
-import { nestChats, type FoldedStatus } from '../lib/nestedChats';
 import { SECTION_GAP, SECTION_GAP_BELOW } from './SidebarSectionHeading';
 import { Expand, SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
@@ -37,13 +36,13 @@ import { useForkChat } from '../hooks/useForkChat';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { toast } from '../lib/toast';
 import { asksUser } from './ActivityStatusGlyph';
-import { SessionRow, type SessionRowProps } from './SidebarSessionRow';
+import { SessionRow, type FoldedStatus, type SessionRowProps } from './SidebarSessionRow';
 import { prNewsAt, prWatchOn } from '../lib/prWatches';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isListedChat } from '../lib/listedChats';
 import { prKind } from '../lib/github';
 import { sessionAttention } from '../lib/sessionAttention';
-import type { SessionSummary } from '@droidex/protocol';
+import { canStandAlone, nestChats, type ChatPlaces, type SessionSummary } from '@droidex/protocol';
 import { sessionResumeId } from '../features/providers/providerIdentity';
 import { formatChord } from '../lib/shortcuts';
 import { WINDOW_CONTROLS_END_PX } from '../lib/windowChrome';
@@ -55,6 +54,7 @@ import { activeGrid } from '../features/tabs/tabStrip';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
 const SessionContextMenu = lazy(loadSessionContextMenu);
+const NestChatPicker = lazy(() => import('./NestChatPicker'));
 // The row shows once Bot reports in, so its face and styles stay out of the first load.
 const SidebarBotRow = lazy(async () => {
   const module = await import('./bots/SidebarBotRow');
@@ -243,7 +243,7 @@ export default function Sidebar({
     inScope,
     now,
   ]);
-  const { takenOut, unfolded } = preferences;
+  const { unfolded } = preferences;
   // Every listed chat in its open folder, before any is nested.
   const sections = useMemo(
     () =>
@@ -261,41 +261,23 @@ export default function Sidebar({
     [view, visibleSessions, chatMetadata, workspaceScopes],
   );
   const inFolders = useMemo(() => new Set(sections.flatMap((ws) => ws.sessions)), [sections]);
-  // Whether a chat would have a row of its own: Workspaces has none for one whose
-  // folder is not open.
-  const canStandAlone = useCallback(
-    (m: SessionSummary) =>
-      view !== 'workspaces' ||
-      !m.cwd ||
-      isChatPinned(chatMetadata[m.appSessionId]) ||
-      inFolders.has(m),
-    [view, chatMetadata, inFolders],
-  );
-  // Where a chat is placed by something other than who started it: by its state
-  // in Activity, by its pull requests in their view, by a pin, and by its folder
-  // when the folder of the row it would sit under is not open.
-  const hasOwnPlace = useCallback(
-    (chat: SessionSummary, row: SessionSummary) => {
-      const prUrls = (m: SessionSummary) =>
-        chatMetadata[m.appSessionId]?.pullRequests
-          ?.map((pr) => pr.url)
-          .sort()
-          .join('\n');
-      return (
-        inbox ||
-        isChatPinned(chatMetadata[chat.appSessionId]) ||
-        (view === 'pull-requests' && prUrls(chat) !== prUrls(row)) ||
-        !canStandAlone(row)
-      );
-    },
-    [inbox, view, chatMetadata, canStandAlone],
-  );
+  // Activity places a chat by its state, and Pull requests by its pull requests,
+  // before what it is nested under. Only Workspaces leaves out closed folders.
+  const places = useMemo<ChatPlaces<SessionSummary>>(() => {
+    const prUrls = (m: SessionSummary) =>
+      chatMetadata[m.appSessionId]?.pullRequests
+        ?.map((pr) => pr.url)
+        .sort()
+        .join('\n');
+    return {
+      organization: (id) => chatMetadata[id],
+      isFolderOpen: (m) => view !== 'workspaces' || inFolders.has(m),
+      standsAlone: (chat, row) =>
+        inbox || (view === 'pull-requests' && prUrls(chat) !== prUrls(row)),
+    };
+  }, [inbox, view, chatMetadata, inFolders]);
   const { rows, nested, compareGroups } = useMemo(() => {
-    const nesting = nestChats(
-      visibleSessions,
-      (chat, row) =>
-        (takenOut.includes(chat.appSessionId) && canStandAlone(chat)) || hasOwnPlace(chat, row),
-    );
+    const nesting = nestChats(visibleSessions, places);
     // Newest first, a row stands where its newest chat would, so what it folds
     // away never sinks below "Show more" with it.
     const newest = (row: SessionSummary) => {
@@ -305,7 +287,7 @@ export default function Sidebar({
     const compareGroups = (a: SessionSummary, b: SessionSummary) =>
       compareRows(newest(a), newest(b));
     return { rows: nesting.rows.sort(compareGroups), nested: nesting.nested, compareGroups };
-  }, [visibleSessions, takenOut, canStandAlone, hasOwnPlace, order, compareRows]);
+  }, [visibleSessions, places, order, compareRows]);
   const { pinnedSessions, chatSessions, workspaces } = useMemo(() => {
     if (view !== 'workspaces') return { pinnedSessions: [], chatSessions: [], workspaces: [] };
     const listed = new Set(rows);
@@ -379,15 +361,10 @@ export default function Sidebar({
   // The chat menu keeps its last target while it fades out after closing.
   const [menuTarget, setMenuTarget] = useState(rowMenu);
   if (rowMenu && rowMenu !== menuTarget) setMenuTarget(rowMenu);
+  const [nestPickerOpen, setNestPickerOpen] = useState(false);
   const forkChat = useForkChat();
-  const starterId =
-    rowMenuSession?.startedBy?.by === 'chat' ? rowMenuSession.startedBy.appSessionId : null;
-  const starterRow = rowWith(starterId);
-  const canRegroup =
-    rowMenuSession &&
-    starterRow &&
-    canStandAlone(rowMenuSession) &&
-    !hasOwnPlace(rowMenuSession, starterRow);
+  const canMoveToMainList =
+    rowMenuSession && !rows.includes(rowMenuSession) && canStandAlone(rowMenuSession, places);
 
   // Read through a ref so the callback identity never changes and the row
   // memo keeps skipping unrelated store updates.
@@ -420,7 +397,7 @@ export default function Sidebar({
     return counts;
   }, [state.needsYou]);
   const toggleNested = useCallback((appSessionId: string) => {
-    activityRef.current.toggleListed('unfolded', appSessionId);
+    activityRef.current.toggleUnfolded(appSessionId);
   }, []);
   const agentsWorking = (m: SessionSummary) => Boolean(state.agentsWorkingByParent[m.appSessionId]);
   const renderChat = (
@@ -525,7 +502,7 @@ export default function Sidebar({
         })}
         <div
           role="group"
-          aria-label={`Started by ${chatDisplayTitle(m, chatMetadata[m.appSessionId])}`}
+          aria-label={`Nested under ${chatDisplayTitle(m, chatMetadata[m.appSessionId])}`}
         >
           {chats.map((chat) => (
             <Expand key={chat.appSessionId} open={!folded.includes(chat)}>
@@ -728,11 +705,17 @@ export default function Sidebar({
                   }
                 : undefined
             }
-            takenOut={takenOut.includes(menuTarget.appSessionId)}
-            onToggleTakenOut={
-              canRegroup
+            onNest={
+              view === 'workspaces' && !isChatPinned(chatMetadata[menuTarget.appSessionId])
                 ? () => {
-                    activity.toggleListed('takenOut', menuTarget.appSessionId);
+                    setNestPickerOpen(true);
+                  }
+                : undefined
+            }
+            onMoveToMainList={
+              canMoveToMainList
+                ? () => {
+                    organizeChat(menuTarget.appSessionId, { kind: 'nest', under: null });
                   }
                 : undefined
             }
@@ -774,6 +757,18 @@ export default function Sidebar({
             }}
             onClose={closeRowMenu}
           />
+          <Suspense fallback={null}>
+            <NestChatPicker
+              open={nestPickerOpen}
+              anchorRef={menuTarget.anchorRef}
+              anchorPoint={menuTarget.anchorPoint}
+              appSessionId={menuTarget.appSessionId}
+              workspaceFor={workspaceContextForCwd}
+              onClose={() => {
+                setNestPickerOpen(false);
+              }}
+            />
+          </Suspense>
         </LazyBoundary>
       )}
     </aside>

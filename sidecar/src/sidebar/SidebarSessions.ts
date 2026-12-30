@@ -3,6 +3,7 @@ import { botMessage, senderLine, type UserWords } from './botMessage.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { clip } from '../clipText.js';
 import { errMsg } from '../errors.js';
+import { pathWithin } from '../filesystemPaths.js';
 import { messageBody, requireSendableImages } from './messageImages.js';
 import { transcriptEnding } from './transcriptEnding.js';
 import { NeedsYou } from './needsYou.js';
@@ -15,6 +16,7 @@ import {
   type OutsideCaller,
   type SessionCaller,
 } from './sessionCaller.js';
+import { nestChats } from '@droidex/protocol';
 import type {
   ChatOrganizationChange,
   HistorySearchReply,
@@ -174,9 +176,10 @@ export class SidebarSessions {
 
   async list(caller: SessionCaller, show: SidebarShow = 'all', limit = LIST_LIMIT) {
     const { chats, workspaceFolders } = await this.sidebar(caller);
+    const parents = await this.parents(caller);
     const matching = chats
       .map((chat) => ({
-        entry: this.entry(chat),
+        entry: { ...this.entry(chat), ...parents.get(chat.row.appSessionId) },
         group: urgency(chat.row.status),
         status: chat.row.status,
         updatedAt: chat.summary.updatedAt,
@@ -234,10 +237,12 @@ export class SidebarSessions {
       ({ chat } = await this.target(caller, target, withArchived));
     }
     const reply = await this.lastReply(target);
+    const parents = await this.parents(caller);
     requireCurrent();
     const { row, summary: session } = chat;
     return {
       ...this.entry(chat),
+      ...parents.get(target),
       status: this.working(row) ? 'Working' : row.status === 'working' ? 'Recent' : row.label,
       ...(session.modelId ? { modelId: session.modelId } : {}),
       ...(session.reasoningEffort ? { reasoningEffort: session.reasoningEffort } : {}),
@@ -546,6 +551,27 @@ export class SidebarSessions {
       ),
       callerTitle,
     };
+  }
+
+  /** The chat each nested one sits under, by the rule the sidebar draws with. */
+  private async parents(caller: SessionCaller) {
+    const rows = this.rows();
+    const titles = new Map(rows.map((row) => [row.appSessionId, row.title]));
+    const openFolders = this.host.workspaces();
+    const { nested } = nestChats(
+      rows.flatMap((row) => this.host.summary(row.appSessionId) ?? []),
+      {
+        organization: (id) => this.host.organization(id),
+        isFolderOpen: ({ cwd }) => openFolders.some((folder) => pathWithin(folder, cwd)),
+      },
+    );
+    const parents = new Map<string, { nestedUnder: { sessionId: string; title?: string } }>();
+    for (const [sessionId, chats] of nested) {
+      if (typeof caller !== 'string' && (await this.host.isAutomationRun(sessionId))) continue;
+      const nestedUnder = { sessionId, title: titles.get(sessionId) };
+      for (const chat of chats) parents.set(chat.appSessionId, { nestedUnder });
+    }
+    return parents;
   }
 
   private async target(caller: SessionCaller, target: string, withArchived = false) {
