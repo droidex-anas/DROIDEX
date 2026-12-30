@@ -315,6 +315,7 @@ export function GeneralSettingsSection() {
       compactionTokenLimit: current.compactionTokenLimit,
       compactionTokenLimitPerModel: current.compactionTokenLimitPerModel,
       models: current.models,
+      locale: current.locale,
       liveEnterBehavior: current.liveEnterBehavior,
       imagePasteQuality: current.imagePasteQuality,
       defaultVoice: current.defaultVoice,
@@ -353,6 +354,22 @@ export function GeneralSettingsSection() {
   return (
     <div>
       <PageHeader title="General" description="Defaults that apply across chats." />
+
+      <Card className="mb-8">
+        <SettingRow label="Language">
+          <Select
+            label="Language"
+            value={state.locale}
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'zh-CN', label: '简体中文' },
+            ]}
+            onChange={(locale) => {
+              dispatch({ type: 'SET_LOCALE', locale });
+            }}
+          />
+        </SettingRow>
+      </Card>
 
       <SectionHeader title="Composer" />
       <Card className="mb-8">

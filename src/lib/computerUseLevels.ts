@@ -1,18 +1,19 @@
 import type { ComputerUseLevel } from '@droidex/protocol';
+import en from './locales/en.json';
 
 /** What agents may do in an app without asking, as Settings and the chat both say it. */
 export const LEVELS: readonly { value: ComputerUseLevel; label: string }[] = [
-  { value: 'ask', label: 'Ask first' },
-  { value: 'read', label: 'Read only' },
-  { value: 'click', label: 'Click' },
-  { value: 'full', label: 'Full access' },
+  { value: 'ask', label: en['level.ask'] },
+  { value: 'read', label: en['level.read'] },
+  { value: 'click', label: en['level.click'] },
+  { value: 'full', label: en['level.full'] },
 ];
 
 export const MEANING: Record<ComputerUseLevel, string> = {
-  ask: 'Agents ask you before each step',
-  read: 'Agents can read it and take screenshots',
-  click: 'Agents can read, click and scroll',
-  full: 'Agents can read, click and type',
+  ask: en['meaning.ask'],
+  read: en['meaning.read'],
+  click: en['meaning.click'],
+  full: en['meaning.full'],
 };
 
 export function levelLabel(level: ComputerUseLevel): string {

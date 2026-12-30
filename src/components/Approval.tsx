@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { PermissionRequest } from '@droidex/protocol';
+import { useTranslation } from '../lib/i18n';
 import { DiffPreview } from './DiffView';
 import { permissionDiff } from './permissionDiff';
 import { ToolOutput, ToolPanel } from './transcript/row';
@@ -25,6 +26,7 @@ export function Approval({
   waiting?: number;
   children: ReactNode;
 }) {
+  const t = useTranslation();
   return (
     <div
       role="group"
@@ -39,7 +41,7 @@ export function Approval({
           </p>
           {waiting > 0 && (
             <span className="shrink-0 text-caption tabular-nums text-muted">
-              {waiting} more waiting
+              {t('waiting', { count: waiting })}
             </span>
           )}
         </div>
@@ -86,16 +88,17 @@ export function CommandBlock({
 
 /** The change a request makes, every line of it: allowing it agrees to all of it. */
 export function ChangeBlock({ detail, diff }: Pick<PermissionRequest, 'detail' | 'diff'>) {
+  const t = useTranslation();
   const change = permissionDiff(diff, detail);
   if (!change) return null;
   if (change.kind === 'raw')
     return (
-      <CommandBlock label="Changes" tall>
+      <CommandBlock label={t('changes')} tall>
         {change.text}
       </CommandBlock>
     );
   return (
-    <div role="region" aria-label="Changes">
+    <div role="region" aria-label={t('changes')}>
       <DiffPreview ops={change.change.ops} complete />
     </div>
   );

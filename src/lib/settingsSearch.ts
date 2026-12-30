@@ -153,6 +153,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   e('Appearance', 'Translucent sidebar', ['blur', 'frosted', 'glass', 'transparency', 'vibrancy']),
 
   // ── General ──────────────────────────────────────────────────────────────
+  e('General', 'Language', ['English', 'Simplified Chinese', '简体中文', '中文', '语言']),
   e('General', 'Enter while working', [
     'queue',
     'interrupt',
