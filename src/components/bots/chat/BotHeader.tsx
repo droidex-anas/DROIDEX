@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CirclePause, Ellipsis, PanelRight, Play, RotateCcw, Square } from '@droidex/icons';
+import {
+  CirclePause,
+  Ellipsis,
+  Maximize,
+  PanelRight,
+  Play,
+  RotateCcw,
+  Square,
+} from '@droidex/icons';
 import { bot, useBot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
@@ -26,7 +34,13 @@ const PILL_RADIUS_PX = 16;
  * DROIDEX's do, and the panel toggle keeps its place when the panel opens
  * under it.
  */
-export function BotTopRow({ covered }: { covered: boolean }) {
+export function BotTopRow({
+  covered,
+  onOpenApp,
+}: {
+  covered: boolean;
+  onOpenApp: (() => void) | undefined;
+}) {
   const { met } = useBotStatus();
   const { panel } = useBotUi();
   return (
@@ -36,6 +50,17 @@ export function BotTopRow({ covered }: { covered: boolean }) {
       inert={covered}
       className="window-strip absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 pr-2"
     >
+      {onOpenApp && (
+        <Tooltip label="Open in DROIDEX" placement="bottom">
+          <Button
+            variant="ghost"
+            size="md"
+            icon={Maximize}
+            aria-label="Open in DROIDEX"
+            onClick={onOpenApp}
+          />
+        </Tooltip>
+      )}
       <ChatMenu />
       {met && !panel.open && <PanelToggle open={false} />}
     </div>
@@ -82,7 +107,7 @@ export function BotFace({ talking }: { talking: boolean }) {
       initial={false}
       animate={{ opacity: reading ? 0 : 1 }}
       transition={TRANSITION.move}
-      className="pointer-events-none absolute inset-x-0 top-7 z-10 flex justify-center"
+      className="bot-face-place pointer-events-none absolute inset-x-0 top-7 z-10 flex justify-center"
     >
       <div className="pointer-events-auto flex flex-col items-center">
         <motion.button

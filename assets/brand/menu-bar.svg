@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <!-- The pixel DX monogram of icon.svg as a macOS menu bar template: black on
+       transparent, drawn at 2x. Its pixels are 3 wide and 4 tall, so the mark
+       fills 18pt and each pixel still lands on whole Retina pixels. -->
+  <!-- D -->
+  <path d="M2 8h12v4H2zM2 12h3v12H2zM14 12h3v12h-3zM2 24h12v4H2z" />
+  <!-- X -->
+  <path
+    d="M20 8h3v4h-3zM32 8h3v4h-3zM23 12h3v4h-3zM29 12h3v4h-3zM26 16h3v4h-3zM23 20h3v4h-3zM29 20h3v4h-3zM20 24h3v4h-3zM32 24h3v4h-3z"
+  />
+</svg>

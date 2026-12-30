@@ -7,12 +7,12 @@ import { defaultBranches, type PullRequestMerge } from './gateNet.js';
 const LOOKUP_MS = 10_000;
 
 const prUrl = /^https:\/\/([^/]+)\/([^/]+\/[^/]+)\/pull\/(\d+)$/;
-const branches = z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]);
+const branches = z.tuple([z.string().min(1), z.string().min(1)]);
 
 /**
  * Whether GitHub says that each of these pull requests merges into a branch that
- * is neither `main`, `master` nor its repository's own default, from the branch
- * it has to come from if there is one. Without a clear answer it is false, which leaves the merge with the user.
+ * is neither `main`, `master` nor its repository's own default. Without a clear
+ * answer it is false, which leaves the merge with the user.
  */
 export async function mergesElsewhere(
   gh: GhRunner,
@@ -30,10 +30,9 @@ export async function mergesElsewhere(
     const [, host, path, number] = prUrl.exec(url.trim()) ?? [];
     if (!number) return false;
     const endpoint = `repos/${path}/pulls/${number}`;
-    const fields = '[.base.ref, .base.repo.default_branch, .head.ref]';
+    const fields = '[.base.ref, .base.repo.default_branch]';
     const read = await gh(['api', '--hostname', host, endpoint, '--jq', fields], merge.cwd, signal);
-    const [base, defaultBranch, head] = branches.parse(JSON.parse(read));
-    if (merge.head && merge.head !== head) return false;
+    const [base, defaultBranch] = branches.parse(JSON.parse(read));
     return !defaultBranches({ defaultBranch }).includes(base);
   };
   try {

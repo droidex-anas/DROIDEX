@@ -360,7 +360,7 @@ export class CodexSession implements ProviderSession {
   // under the same identity would silently lose the conversation.
   // Typed turns carry settings on turn/start; voice applies them before
   // connecting, so opening needs no extra settings acknowledgement.
-  async open(resumeId?: string): Promise<void> {
+  async open(resumeId?: string, modelId = this.model.modelId): Promise<void> {
     const botRole = isBotRole(this.role) ? this.role : undefined;
     if (botRole) {
       this.requireBotTools(botRole);
@@ -390,7 +390,7 @@ export class CodexSession implements ProviderSession {
       // this override, so a resumed chat would lose it at compaction.
       ...(developerInstructions ? { developerInstructions } : {}),
       serviceTier: this.model.fastMode ? 'priority' : 'default',
-      ...(this.model.modelId ? { model: this.model.modelId } : {}),
+      ...(modelId ? { model: modelId } : {}),
     };
     const response = await (resumeId
       ? this.client.request<ThreadResponse>('thread/resume', {

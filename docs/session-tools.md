@@ -11,8 +11,8 @@ its tools, and nothing in it runs until a tool is called.
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
 | `session_start` | Starts a sidebar chat for one task, optionally reporting back to the caller | asks | the whole tool |
-| `session_list` | Lists the sidebar's chats and workspace folders, and what the chats the caller started wait on the user for. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
-| `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply | runs | never asks |
+| `session_list` | Lists the sidebar's chats and workspace folders, and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
+| `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply, and `nestedUnder` | runs | never asks |
 | `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
@@ -43,8 +43,17 @@ as `"release-notes"`, to create a separate checkout from the repository's
 HEAD. The result names the new folder and branch. A failed start removes
 the checkout.
 
-The chat sits folded under its caller in the sidebar. **Take out of group** in
-its menu makes it an ordinary row, and **Put back in group** returns it.
+The chat sits folded under its caller in the sidebar. **Move to main list** in
+its menu makes it an ordinary row. **Nest under…** puts any chat that is not
+pinned under one the user picks, and is how a moved chat goes back. This is only
+a place in the sidebar: it changes no reports, approvals or what a chat may do to
+another.
+
+There is one level: chats nested under a chat that is nested itself sit beside
+it, and come back with it. A chat never goes under itself or one nested under it.
+When its parent is archived, deleted or not listed, it goes back to its starter's
+row or else the main list, and it returns with the parent. `nestChats` in
+`packages/protocol` is the one rule for this, for the window and the tools.
 
 By default the caller follows the chat with `session_read` and `session_send`.
 With `report_back: true`, completed replies and failures go to the chat that
@@ -99,7 +108,7 @@ The sidecar answers every call from its own state, so the tools work the same
 with the window closed. Its chats are the ones DROIDEX ran, except side chats,
 Project chats and those the user archived or deleted; a Droid CLI session it
 only found on disk is not one of them. How the user organizes them, a title of
-their own, a pin, archived or deleted, is the sidecar's too, kept in
+their own, a pin, a place under another chat, archived or deleted, is the sidecar's too, kept in
 `chat-organization.json` beside the history index with the folders open in the
 sidebar; a window shows it and sends the user's changes. Hiding a chat stops
 its PR watches. The first time a window connects after an upgrade, it hands over the organization older builds kept in the

@@ -12,6 +12,7 @@ import { Dropdown, PreviewCard, SettingRow } from './settingsKit';
 import { cn } from './ui/cn';
 import { Select, type SelectOption } from './ui/Select';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
+import { MenuBarSettings } from './MenuBarSettings';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { PageHeader } from './ui/Page';
@@ -458,6 +459,8 @@ export function GeneralSettingsSection() {
           }}
         />
       </Card>
+
+      <MenuBarSettings />
 
       <HardwareAccelerationSetting />
 

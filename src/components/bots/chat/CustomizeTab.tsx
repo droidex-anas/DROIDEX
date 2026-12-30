@@ -52,7 +52,7 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
       <Notes snapshot={snapshot} />
       <SettingsGroup>
         {folders.length > 0 && <Folders folders={folders} name={nameOf(snapshot)} />}
-        {/* You turn it on in the chat, when it asks for a folder. Here is the way back. */}
+        {/* On unless you turn it off here. Then the card in the chat that asks for a folder is the way back. */}
         {anyFolder && (
           <Row
             icon={<FolderOpen />}

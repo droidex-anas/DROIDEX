@@ -1,7 +1,7 @@
 import type { BrowserState } from '@droidex/protocol';
 import { useStoreSelector } from '../../../hooks/useStore';
 import { setBrowserControl } from '../../../lib/commands';
-import { setBotUi } from './botUi';
+import { openPageWindow, setBotUi } from './botUi';
 
 /** A chat's page, for as long as it is open. */
 export function useChatPage(chat: string | undefined): BrowserState | undefined {
@@ -20,7 +20,7 @@ export function useHoldsPage(chat: string | undefined): boolean {
 /** Takes a chat's page to yourself, in a window of its own. Closing that keeps it yours. */
 export function takePage(chat: string): void {
   setBrowserControl(chat, true);
-  setBotUi({ pageWindow: chat });
+  openPageWindow(chat);
 }
 
 export function closePageWindow(): void {

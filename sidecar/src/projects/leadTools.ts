@@ -881,6 +881,7 @@ export function leadTools(
           {
             taskId: id,
             workerId: worker.id,
+            workerAppSessionId: worker.appSessionId,
             text: `${spec.title} (${id}): ${note.trim()}`,
             ...offer,
           },

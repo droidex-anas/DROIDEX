@@ -3,17 +3,20 @@ import {
   activeChild,
   COALESCE_MS,
   isOpenCommitment,
+  ownerOf,
+  takesChildren,
   type BotChildLaunch,
   type BotCommitment,
   type BotRecord,
+  helpersOf,
 } from './botStore.js';
 import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './childDeliveries.js';
 import { childrenOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
-import { takesChildren } from './lineup.js';
+import { hasNewsFor, waitsForRest } from './homeNews.js';
 import { showEvent } from './timeline.js';
 
-// Nothing Bot started may stop without Home hearing of it: neither a child that
+// Nothing Bot started may stop without Home, or the agent it helps, hearing of it: neither a child that
 // ends its turn and says nothing, nor a commitment that nobody works on any more.
 
 const LAST_WORDS_CHARS = 600;
@@ -44,15 +47,31 @@ export function isWaiting(bot: Readonly<BotRecord>, chat: string): boolean {
   );
 }
 
-function waitsForHome(bot: Readonly<BotRecord>, chat: string): boolean {
+/** Whether only Home can let `chat` go on. A helper's questions are for the agent it helps. */
+export function waitsForHome(bot: Readonly<BotRecord>, chat: string): boolean {
   return (
-    openQuestion(bot.intents, chat) !== undefined ||
+    (openQuestion(bot.intents, chat) !== undefined && !ownerOf(bot, chat)) ||
     decisionsOf(bot, chat).some(({ forHome }) => forHome)
   );
 }
 
+/** A helper of `chat` that is yet to report, or to get a message, and has asked it nothing. */
+export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLaunch | undefined {
+  return helpersOf(bot, chat).find(({ child: { appSessionId: helper }, state }) => {
+    if (hasOneOnItsWay(bot.intents, helper)) return true;
+    const awaited = awaitedDelivery(bot.intents, helper);
+    const isAtWork = awaited !== undefined && !hasStopped(bot, awaited.actionId);
+    return state === 'delivered' && isAtWork && openQuestion(bot.intents, helper) === undefined;
+  })?.child;
+}
+
+/** Whether a helper wakes `chat`: one at work, or one whose news is on its way to it. */
+export function hearsFromHelper(bot: Readonly<BotRecord>, chat: string): boolean {
+  return helperAtWork(bot, chat) !== undefined || hasNewsFor(bot, chat);
+}
+
 /**
- * Tells Home that `chat` stopped without answering a brief, message or fix,
+ * Tells Home, or the agent it helps, that `chat` stopped without answering a brief, message or fix,
  * once for each. One that asked something is waiting, not stopped, unless its
  * question ended with its turn.
  */
@@ -73,16 +92,18 @@ export function childStopped(
     (isWaiting(draft, chat) || hasOneOnItsWay(draft.intents, chat, deliveryActionId))
   )
     return;
+  const hasFailed = typeof ending === 'object' && ending.error !== undefined;
+  if (!hasFailed && ending !== 'held' && hearsFromHelper(draft, chat)) return;
   if (hasStopped(draft, deliveryActionId)) return;
   const actionId = stoppedKey(deliveryActionId);
   draft.intents.push({ actionId, fingerprint: actionId, state: 'delivered' });
   const { heard, shown, preview } = describe(chat, ending);
   const next = ending === 'held' ? 'Once it may go on, read it' : 'Read it';
-  const text = `${heard} ${next} with chat_read. If its work is complete, tell it with chat_message to report done: until it does, what you lined up after it does not start and this does not close. Otherwise have it go on, or stop it with chat_stop.`;
+  const text = `${heard} ${next} with chat_read. If its work is complete, tell it with chat_message to report done: until it does, this does not close. Otherwise have it go on, or stop it with chat_stop.`;
   tell(draft, item, { key: `stopped:${chat}`, text, shown, preview, chat }, now);
 }
 
-/** Tells Home that nothing came from `chat` for a while, though its turn runs on. */
+/** Tells Home, or the agent it helps, that nothing came from `chat` for a while, though its turn runs on. */
 export function childQuiet(draft: BotRecord, chat: string, minutes: number, now: number): void {
   const child = activeChild(draft, chat);
   const item = draft.commitments.find(({ commitmentId }) => commitmentId === child?.commitmentId);
@@ -177,13 +198,16 @@ export function tellStandstills(
       childStopped(draft, child.appSessionId, delivery, 'at-rest', now);
       continue;
     }
+    // Home chose when to look at one that works, by what it handed over.
+    if (child && hasTime(draft, item)) continue;
     const asking = childrenOf(draft, item.commitmentId).find(({ child }) =>
       waitsForHome(draft, child.appSessionId),
     )?.child;
     const { text, shown } = asking
       ? describeQuestion(asking)
       : describeWait(draft, item, standstill, child);
-    tell(draft, item, { key: standstillKey(item), text, shown, preview: shown }, now);
+    const chat = asking ? undefined : child?.appSessionId;
+    tell(draft, item, { key: standstillKey(item), text, shown, preview: shown, chat }, now);
   }
 }
 
@@ -282,12 +306,20 @@ function waitsOn(
   if (
     // A fix held for quota goes on by itself, and Home knows of it.
     watches.some(isHeld) ||
-    bot.inbox.some((update) => isOwn(update) && update.key !== standstillKey(item))
+    // News that waits for the rest of it wakes nobody, also while a look at a standstill lets it out.
+    bot.inbox.some(
+      (update) => isOwn(update) && update.key !== standstillKey(item) && !waitsForRest(bot, update),
+    )
   )
     return undefined;
   const delivery = bot.intents
     .flatMap(({ child, state }) =>
-      child && isOwn(child) && state === 'delivered' && !isWaiting(bot, child.appSessionId)
+      child &&
+      isOwn(child) &&
+      state === 'delivered' &&
+      !isWaiting(bot, child.appSessionId) &&
+      // One that waits for its helper goes on when that one does.
+      !helperAtWork(bot, child.appSessionId)
         ? (awaitedDelivery(bot.intents, child.appSessionId) ?? [])
         : [],
     )
@@ -306,6 +338,13 @@ function waitsOn(
   if (quiet.length > 0) return { checks: quiet.join() };
   const chats = bot.chatWatches.filter(isOwn).map(({ chat }) => chat);
   return chats.length > 0 ? { chats: chats.join(', ') } : {};
+}
+
+function hasTime({ watches }: Readonly<BotRecord>, { commitmentId }: BotCommitment): boolean {
+  return watches.some(
+    (watch) =>
+      watch.kind === 'time' && watch.state === 'active' && watch.commitmentId === commitmentId,
+  );
 }
 
 function isHeld(watch: BotRecord['watches'][number]): boolean {
@@ -328,7 +367,7 @@ function standstillKey({ commitmentId }: Pick<BotCommitment, 'commitmentId'>): s
   return `standstill:${commitmentId}`;
 }
 
-/** `text` is Home's; `shown` and `preview` are what the user sees in the timeline and on the row. */
+/** `text` is for Home, or for the agent that `chat` helps; `shown` and `preview` are what the user sees in the timeline and on the row. */
 function tell(
   draft: BotRecord,
   { commitmentId }: BotCommitment,
@@ -337,7 +376,7 @@ function tell(
 ): void {
   const { key, text, shown, preview, chat } = notice;
   const item = { id: randomUUID(), at: now, source: 'child' as const, commitmentId, key, text };
-  queueForHome(draft, item, now + COALESCE_MS);
+  queueForHome(draft, item, now + COALESCE_MS, chat);
   const event = { commitmentId, at: now, kind: 'status' as const, text: shown };
   showEvent(draft, { ...event, ...(chat && { chat }) }, preview);
 }

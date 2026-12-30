@@ -67,14 +67,11 @@ test('pausing a commitment spends its approvals and holds its work until the use
 test('a pause voids an approval still being applied, and none is taken until the user resumes', async (t) => {
   const { service, runtime, reserveChild } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
-  const { request_gate: requestGate } = runtime.serve(WRITER_CHAT, 'writer').handlers;
-  assert.ok(requestGate);
-  const ask = async (command: string) => {
-    const gate = { action: 'deploy', command, reason: 'It is ready.' };
-    const { decisionId } = (await requestGate(gate)) as { decisionId: string };
-    const decision = service.readRecord().decisions.find(({ id }) => id === decisionId);
-    assert.ok(decision);
-    return decision;
+  let asked = 0;
+  const ask = (command: string) => {
+    const id = `d_${String((asked += 1))}`;
+    const subject = { ...deploy.subject, toolCallId: id, command };
+    return service.openDecision({ ...deploy, id, subject });
   };
   const approve = ({ id, revision }: { id: string; revision: number }) =>
     service.beginDecisionSettlement(id, revision, { by: 'user', eventId: id }, { kind: 'approve' });
@@ -160,15 +157,16 @@ test('Home drops a commitment only in a turn that answers the user, and is not t
 });
 
 test('a user stop needs the current epoch, ends only that child, and tells Home to leave it stopped', async (t) => {
-  const { runtime, reserveChild, host, waitFor } = await setupWatchHarness(t);
+  const { runtime, reserveChild, saveSecondJob, host, waitFor } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
-  await reserveChild(READER_CHAT, 'review', 'bot/ship');
+  await saveSecondJob();
+  await reserveChild(READER_CHAT, 'review', 'bot/ship', 'c_2');
   await assert.rejects(runtime.stopChat(WRITER_CHAT, 0), { code: 'stale', current: { epoch: 1 } });
 
   await runtime.stopChat(WRITER_CHAT, 1);
   assert.equal(host.live.has(WRITER_CHAT), false);
   assert.deepEqual(
-    runtime.commitment('c_1').detail.children.map(({ state }) => state),
+    ['c_1', 'c_2'].map((job) => runtime.commitment(job).detail.children[0]?.state),
     ['stopped', 'running'],
   );
   const told = () =>
@@ -183,6 +181,9 @@ test('only the user’s own answer lets another child take the role of one they 
   await service.queueHomeMessage('Also check the docs.');
   await runtime.stopChat(WRITER_CHAT, 1);
   await reserveChild(READER_CHAT, 'review', 'bot/ship');
+  await runtime
+    .serve(READER_CHAT, 'reader')
+    .handlers.report?.({ status: 'done', summary: 'Read it.', next: 'Nothing.' });
   const status = await runtime.send('How is it going? Leave the writer stopped.');
   await waitFor(() => service.readRecord().lastUserMessageId === status);
   const prompts = host.delivered.map(({ prompt }) => prompt);
@@ -232,35 +233,6 @@ test('only the user’s own answer lets another child take the role of one they 
   // That answer was about the first stop only.
   await runtime.stopChat(WRITER_TWO, 1);
   assert.notEqual(await start(), allowed);
-});
-
-test('voiding one gate leaves another request for the same command as it was', async (t) => {
-  const { service, runtime, reserveChild } = await setupWatchHarness(t);
-  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
-  const { request_gate: requestGate } = runtime.serve(WRITER_CHAT, 'writer').handlers;
-  assert.ok(requestGate);
-  const ask = async (reason: string) => {
-    const reply = await requestGate({ action: 'deploy', command: 'npm run deploy', reason });
-    return (reply as { decisionId: string }).decisionId;
-  };
-  const staging = await ask('Staging is green.');
-  const hotfix = await ask('The hotfix is ready.');
-  const { decision } = await service.beginDecisionSettlement(
-    staging,
-    0,
-    { by: 'user', eventId: 'e1' },
-    { kind: 'approve' },
-  );
-  await runtime.pauseCommitment('c_1', commitment(service).revision);
-  await runtime.resumeCommitment('c_1', commitment(service).revision);
-  await service.finishDecisionSettlement(staging, decision.revision, 'e1', 'gone');
-
-  assert.equal(await ask('The hotfix is ready.'), hotfix);
-  assert.deepEqual(
-    service.snapshot().decisions.map(({ id }) => id),
-    [hotfix],
-  );
-  assert.notEqual(await ask('Staging is green.'), staging);
 });
 
 test('steering reaches Home as the user’s own message, even while Bot is paused', async (t) => {

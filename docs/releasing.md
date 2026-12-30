@@ -1,10 +1,13 @@
 # Releasing DROIDEX
 
-This is the team checklist for publishing a DROIDEX macOS release. The source
-repository is public. Installers and update files remain isolated in the public
-[`droidex-releases`](https://github.com/droidex-anas/droidex-releases)
-repository so the app consumes only verified release assets, including generated
-Sparkle deltas, never source archives.
+This is the team checklist for publishing a DROIDEX macOS release. Installers and
+update files are published as GitHub releases of this repository. The app reads
+its update feed from `releases/latest` here, so publish nothing but app releases.
+
+Every release is also copied to
+[`droidex-releases`](https://github.com/droidex-anas/droidex-releases). Installs up
+to 1.8.3 read their update feed there, so keep that repository and its releases:
+without them those installs never update again.
 
 ## Before you start
 
@@ -12,6 +15,8 @@ Sparkle deltas, never source archives.
 - Work from a clean commit already pushed to `main`.
 - Pick a new version. Published releases are immutable, so never reuse a
   version or replace an existing asset.
+- Confirm immutable releases are on in both repositories (**Settings → General →
+  Releases**). The workflow withdraws a release that comes out mutable.
 - Confirm the protected Sentry DSN is available without printing it.
 - Confirm the Sparkle signing key is available as `SPARKLE_PRIVATE_KEY` in the
   protected GitHub environment. For an approved manual release, keep it in the
@@ -63,12 +68,15 @@ commit. Do not release an unmerged feature branch.
 ## 2. Start the automated release
 
 After the version PR is merged and `main` is green, tag that exact commit. The
-tag must be `v` followed by the version in `package.json`:
+tag must be `v` followed by the version in `package.json`. The preflight, run with
+your own GitHub login, also reads the settings that the workflow cannot:
 
 ```bash
 git switch main
 git pull --ff-only
 test "$(node -p "require('./package.json').version")" = "1.0.2"
+DROIDEX_SELF_SIGNED_IDENTITY='DROIDEX Self-Signed' \
+  npm run release:preflight:unsigned -- --before-build
 git tag -a v1.0.2 -m "DROIDEX v1.0.2"
 git push origin v1.0.2
 ```
@@ -79,11 +87,17 @@ and `DROIDEX_RELEASE_TOKEN`.
 
 The workflow runs two things side by side: the CI checks on the tagged commit,
 and one Mac that runs the test suites, builds the Intel and Apple silicon
-packages, signs the Sparkle feeds and verifies the packages. When both pass, the
-last job rechecks the package checksums, creates a public draft, compares every
-uploaded SHA-256 digest, publishes the immutable release, and verifies GitHub's
-asset attestations. A normal merge to `main` runs CI but does not publish a
-release.
+packages, signs the Sparkle feeds and verifies the packages. When both pass, it
+rechecks the package checksums and runs `tools/publish-release.sh`, which creates a
+draft, compares every uploaded SHA-256 digest, publishes the immutable release, and
+verifies GitHub's asset attestations. It does this in this repository with the
+workflow's own token, then in the mirror with `DROIDEX_RELEASE_TOKEN`. A normal
+merge to `main` runs CI but does not publish a release.
+
+The mirror comes second because both repositories serve the same signed feed, and
+its download links point here. If only **Mirror for installs up to 1.8.3** fails,
+the release is out but those installs cannot see it: use **Re-run failed jobs**.
+The phone app deploys once the whole run is green.
 
 ## 3. What the pipeline publishes
 
@@ -163,9 +177,8 @@ unpacks the previous releases downloaded for the Sparkle deltas and fails if
 their designated requirement differs from the new one, or if there is none to
 compare with; replacing the certificate
 or reverting to ad-hoc signing changes it. Self-signing does
-not remove Gatekeeper's first-launch approval. Before the first signed release,
-update the public releases README to disclose `self-signed` and `not notarized`;
-the preflight checks those disclosures.
+not remove Gatekeeper's first-launch approval. The README must disclose
+`self-signed` and `not notarized`; the preflight checks it.
 
 The automated workflow executes the equivalent of these local commands:
 
@@ -175,6 +188,7 @@ The automated workflow executes the equivalent of these local commands:
 DROIDEX_UNSIGNED_RELEASE_BUILD=1 npm run dist:mac
 
 # The last three published ZIPs, one directory per tag, as Sparkle delta bases.
+# The mirror has every release; this repository has none before 1.8.3.
 for tag in $(gh release list --repo droidex-anas/droidex-releases \
   --exclude-drafts --exclude-pre-releases --limit 3 --json tagName --jq '.[].tagName'); do
   gh release download "$tag" --repo droidex-anas/droidex-releases \
@@ -186,16 +200,16 @@ npm run release:verify:mac -- release --write-checksums
 npm run release:preflight:unsigned
 ```
 
-Every command must pass. The preflight verifies both repository identities and
-visibility, app versions, architecture-specific Sparkle feeds, EdDSA signatures,
+Every command must pass. The preflight verifies the visibility of both
+repositories, app versions, architecture-specific Sparkle feeds, EdDSA signatures,
 checksums, packaged native modules, and SQLite runtime.
 
 A failed CI check blocks publishing. If GitHub has no Mac free, the packaging job
 ends as cancelled after about 15 minutes. Use **Re-run failed jobs** to recover:
 finished checks and packages are kept.
 
-It uploads these seven files to `droidex-anas/droidex-releases`, plus one
-Sparkle delta per architecture for each of the last three releases:
+It uploads these seven files to both repositories, plus one Sparkle delta per
+architecture for each of the last three releases:
 
 ```text
 droidex-arm64.dmg
@@ -226,11 +240,11 @@ Sparkle release path.
 The permanent website download links are:
 
 - Apple silicon:
-  `https://github.com/droidex-anas/droidex-releases/releases/latest/download/droidex-arm64.dmg`
+  `https://github.com/droidex-anas/DROIDEX/releases/latest/download/droidex-arm64.dmg`
 - Intel:
-  `https://github.com/droidex-anas/droidex-releases/releases/latest/download/droidex-x64.dmg`
+  `https://github.com/droidex-anas/DROIDEX/releases/latest/download/droidex-x64.dmg`
 - Release page:
-  `https://github.com/droidex-anas/droidex-releases/releases/latest`
+  `https://github.com/droidex-anas/DROIDEX/releases/latest`
 
 Those URLs do not change between versions.
 
@@ -262,82 +276,22 @@ pull request, so a desktop change that breaks the phone fails CI.
 ## 5. Manual recovery path
 
 Use this only if the tag workflow cannot run and the release owner has approved
-a manual publication. Build and pass the unsigned preflight first, then create
-the draft from the clean source checkout:
+a manual publication. Work from a clean checkout of `main` at the tagged commit,
+with the tag pushed. Build and pass the unsigned preflight, and confirm the README
+still describes the real install and update behavior. Then publish here first and to
+the mirror second:
 
 ```bash
-DROIDEX_VERSION=1.0.2
-RELEASE_REPOSITORY=droidex-anas/droidex-releases
-
-gh release create "v$DROIDEX_VERSION" \
-  --repo "$RELEASE_REPOSITORY" \
-  --target main \
-  --title "DROIDEX v$DROIDEX_VERSION" \
-  --notes "DROIDEX v$DROIDEX_VERSION for Apple silicon and Intel Macs." \
-  --draft
-
-# A release can have no deltas; let an unmatched release/*.delta expand to nothing.
-shopt -s nullglob # zsh: setopt null_glob
-
-gh release upload "v$DROIDEX_VERSION" \
-  release/droidex-arm64.dmg \
-  release/droidex-arm64.zip \
-  release/droidex-x64.dmg \
-  release/droidex-x64.zip \
-  release/appcast-arm64.xml \
-  release/appcast-x64.xml \
-  release/*.delta \
-  release/SHA256SUMS \
-  --repo "$RELEASE_REPOSITORY"
+bash tools/publish-release.sh droidex-anas/DROIDEX
 ```
-
-Compare every draft asset's GitHub SHA-256 digest with the local file before
-publishing. Confirm the public README still describes the real install and
-update behavior. A mismatch must stop publication:
 
 ```bash
-test "$(gh release view "v$DROIDEX_VERSION" \
-  --repo "$RELEASE_REPOSITORY" \
-  --json assets --jq '.assets | length')" = "$(( $(wc -l < release/SHA256SUMS) + 1 ))"
-
-for asset in \
-  release/droidex-arm64.dmg \
-  release/droidex-arm64.zip \
-  release/droidex-x64.dmg \
-  release/droidex-x64.zip \
-  release/appcast-arm64.xml \
-  release/appcast-x64.xml \
-  release/*.delta \
-  release/SHA256SUMS; do
-  name="${asset##*/}"
-  local_digest="$(shasum -a 256 "$asset" | awk '{print $1}')"
-  remote_digest="$(gh release view "v$DROIDEX_VERSION" \
-    --repo "$RELEASE_REPOSITORY" \
-    --json assets \
-    --jq '.assets[] | select(.name == "'"$name"'") | .digest')"
-  test "sha256:$local_digest" = "$remote_digest"
-done
+bash tools/publish-release.sh droidex-anas/droidex-releases
 ```
 
-Only then publish and verify the draft:
-
-```bash
-gh release edit "v$DROIDEX_VERSION" --repo "$RELEASE_REPOSITORY" --draft=false
-gh release verify "v$DROIDEX_VERSION" --repo "$RELEASE_REPOSITORY"
-
-for asset in \
-  release/droidex-arm64.dmg \
-  release/droidex-arm64.zip \
-  release/droidex-x64.dmg \
-  release/droidex-x64.zip \
-  release/appcast-arm64.xml \
-  release/appcast-x64.xml \
-  release/*.delta \
-  release/SHA256SUMS; do
-  gh release verify-asset "v$DROIDEX_VERSION" "$asset" \
-    --repo "$RELEASE_REPOSITORY"
-done
-```
+The script stops on any file that differs from the local one, removes its own
+draft if it fails, and can be run again: a release that is already public is only
+verified.
 
 ## 6. Prove the update works
 
@@ -374,19 +328,19 @@ distribution paths for one release.
 
 ## Public source repository controls
 
-Repository visibility is part of the release contract. Keep the source
-repository public and the artifact-only `droidex-releases` repository public;
-the preflight fails if either changes unexpectedly. A public repository exposes
+Repository visibility is part of the release contract. Keep this repository and
+the artifact-only `droidex-releases` mirror public; the preflight fails if either
+changes unexpectedly. A public repository exposes
 its tracked files, Git history, issues, pull requests, Actions metadata, and
 source archives, so none may contain credentials, private reports, privileged
 server logic, or unpublished source maps.
 
 Before every release, keep secret scanning and CodeQL green, review generated
-security findings, and confirm the packaged artifacts contain no source-repo
-URLs, machine paths, environment files, source maps, or credentials. Keep Sentry
+security findings, and confirm the packaged artifacts contain no machine paths,
+environment files, source maps, or credentials. Keep Sentry
 reports and release secrets in their private services. The application must use
-only the signed appcasts and archives from `droidex-releases`; GitHub source
-archives are never update payloads.
+only the signed appcasts and archives attached to a release; the source archives
+that GitHub adds to it are never update payloads.
 
 For detailed release controls, failure recovery, permissions, diagnostics, and
 the paid signing path, see

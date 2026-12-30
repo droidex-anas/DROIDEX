@@ -78,6 +78,8 @@ export function openChat(
   if (state.settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
 }
 
+const isWindowPlace = (id: string) => id.startsWith('droidex-place:');
+
 export function useFinishNotifications(enabled: boolean): void {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
@@ -92,10 +94,20 @@ export function useFinishNotifications(enabled: boolean): void {
     let generation = 0;
     let readInFlight = false;
     let heldAppSessionId: string | null = null;
+    let openings = 0;
 
     const openSession = (appSessionId: string) => {
+      const opening = ++openings;
       if (appSessionId === OUTSIDE_SECRETS_NOTIFICATION) {
         dispatch({ type: 'SHOW_OUTSIDE_SECRETS', shown: true });
+        void ackNotificationActivate(appSessionId);
+        return;
+      }
+      if (isWindowPlace(appSessionId)) {
+        void import('../lib/windowPlaces').then(({ openWindowPlace }) => {
+          if (opening !== openings) return;
+          openWindowPlace(appSessionId, store.getState(), dispatch);
+        });
         void ackNotificationActivate(appSessionId);
         return;
       }
@@ -160,6 +172,7 @@ export function useFinishNotifications(enabled: boolean): void {
 
     return () => {
       generation += 1;
+      openings += 1;
       unsubActivate();
       unsubStore();
       unsubProjects();

@@ -23,11 +23,11 @@ type PullRequest = BotActivityDetail['pullRequests'][number];
 const isOnIt = (child: Child) => LIVE.has(agentState(child));
 const isOpen = ({ state }: PullRequest) => state === 'open';
 
-/** Whether anyone is on the job now or lined up for it, or a pull request of it is open. */
-export const hasWork = ({ children, planned = [], pullRequests }: BotActivityDetail) =>
-  children.some(isOnIt) || planned.length > 0 || pullRequests.some(isOpen);
+/** Whether anyone is on the job now, or a pull request of it is open. */
+export const hasWork = ({ children, pullRequests }: BotActivityDetail) =>
+  children.some(isOnIt) || pullRequests.some(isOpen);
 
-/** The agents on a job now, newest first, those lined up for it and its open pull requests. */
+/** The agents on a job now, newest first, and its open pull requests. */
 export function JobWork({ job, detail, snapshot }: JobWorkProps) {
   return (
     <>
@@ -37,19 +37,6 @@ export function JobWork({ job, detail, snapshot }: JobWorkProps) {
         .map((child) => (
           <JobAgentRow key={child.chat} child={child} job={job} snapshot={snapshot} />
         ))}
-      {detail.planned?.map(({ chat, title, after }) => (
-        <BotCardRow
-          key={chat}
-          leading={
-            <Tile>
-              <StatusIcon status="todo" labelled />
-            </Tile>
-          }
-          title={title}
-          detail={startsAfter(after, detail)}
-          muted
-        />
-      ))}
       {detail.pullRequests.filter(isOpen).map((pr) => (
         <PullRequestRow key={pr.url} pr={pr} />
       ))}
@@ -104,15 +91,6 @@ function JobAgentRow({ child, job, snapshot }: Omit<JobWorkProps, 'detail'> & { 
       }}
     />
   );
-}
-
-/** What an agent lined up still waits for, by the titles of the others' work. */
-function startsAfter(after: readonly string[], { children, planned = [] }: BotActivityDetail) {
-  const titles = [...children, ...planned].flatMap(({ chat, title }) =>
-    after.includes(chat) ? title : [],
-  );
-  if (titles.length === 0) return 'Starts next';
-  return `After ${new Intl.ListFormat('en', { type: 'conjunction' }).format(titles)}`;
 }
 
 const PR_WORD = { open: 'Open', merged: 'Merged', closed: 'Closed', unknown: 'Not followed' };

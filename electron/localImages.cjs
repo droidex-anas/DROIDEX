@@ -14,9 +14,11 @@
  * Kept free of `require('electron')` so it can be unit-tested under plain Node.
  */
 
+const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 
 const LOCAL_IMAGE_SCHEME = 'droidex-img';
 
@@ -31,6 +33,16 @@ const MIME_BY_EXTENSION = new Map([
   ['bmp', 'image/bmp'],
   ['avif', 'image/avif'],
   ['svg', 'image/svg+xml'],
+]);
+
+// Mirrors VIDEO_FILE in src/lib/localImage.ts. A .mov goes out as MP4, the same
+// container: Chromium plays it, but refuses it by its own type.
+const VIDEO_MIMES = new Map([
+  ['.mp4', 'video/mp4'],
+  ['.m4v', 'video/mp4'],
+  ['.mov', 'video/mp4'],
+  ['.webm', 'video/webm'],
+  ['.ogv', 'video/ogg'],
 ]);
 
 // Same ceiling as pasted attachments: generous for retina screenshots, small
@@ -115,6 +127,39 @@ async function readLocalImage(filePath, { maxBytes = MAX_IMAGE_BYTES, fs = fsp }
   }
 }
 
+function videoMimeForPath(filePath) {
+  return VIDEO_MIMES.get(path.extname(filePath).toLowerCase()) ?? null;
+}
+
+/**
+ * Streams a video from disk, or the part of it a player asks for: seeking works
+ * only when the response honours `Range`.
+ */
+async function localVideoResponse(filePath, rangeHeader) {
+  const stats = await fsp.stat(filePath);
+  if (!stats.isFile()) throw new Error('Not a regular file');
+  const range = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader ?? '');
+  const start = range ? Number(range[1]) : 0;
+  const end = range?.[2] ? Math.min(Number(range[2]), stats.size - 1) : stats.size - 1;
+  if (start > end) {
+    return new Response(null, {
+      status: 416,
+      headers: { 'content-range': `bytes */${stats.size}` },
+    });
+  }
+  return new Response(Readable.toWeb(fs.createReadStream(filePath, { start, end })), {
+    status: range ? 206 : 200,
+    headers: {
+      'content-type': videoMimeForPath(filePath),
+      'content-length': String(end - start + 1),
+      'accept-ranges': 'bytes',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...(range && { 'content-range': `bytes ${start}-${end}/${stats.size}` }),
+    },
+  });
+}
+
 module.exports = {
   LOCAL_IMAGE_SCHEME,
   MAX_IMAGE_BYTES,
@@ -122,5 +167,7 @@ module.exports = {
   imageMimeForPath,
   localImageRequestPath,
   localImageRequestWidth,
+  localVideoResponse,
   readLocalImage,
+  videoMimeForPath,
 };

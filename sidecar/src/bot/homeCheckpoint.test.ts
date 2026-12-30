@@ -145,21 +145,4 @@ test('work in a workspace no longer granted is named in a checkpoint without its
   assert.match(text, /kept for c_2.*\/granted/);
   assert.match(text, /Ship today\?/);
   assert.match(text, /Check the release/);
-
-  // So it is for work that has not started yet.
-  bot.intents = [child('kept', '/granted', 'c_2')];
-  const input = {
-    commitmentId: 'c_1',
-    title: `Read ${secret}`,
-    brief: '',
-    doneWhen: '',
-    kind: 'review',
-    depth: 'light',
-    route: 'auto',
-    workspace: '/revoked',
-  } as const;
-  bot.lineup = [{ chat: 'next', input, after: ['kept'] }];
-  const linedUp = homeCheckpoint(bot) ?? '';
-  assert.doesNotMatch(linedUp, /revoked/);
-  assert.match(linedUp, /next for c_1: review, after kept/);
 });

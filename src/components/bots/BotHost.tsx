@@ -27,7 +27,14 @@ const FIRST_USAGE_AGE_MS = 60_000;
  * The bot while its chat is closed: loads it, keeps its sidebar row current,
  * and tells you what it said when you are away.
  */
-export default function BotHost({ welcome }: { welcome: boolean }) {
+export default function BotHost({
+  welcome,
+  cards = true,
+}: {
+  welcome: boolean;
+  /** News may show as a card in this window. */
+  cards?: boolean;
+}) {
   const { loaded, met, name, look, usage } = useBotStatus();
   useLoadBot();
   useEffect(rememberBot, [met, name, look]);
@@ -41,7 +48,7 @@ export default function BotHost({ welcome }: { welcome: boolean }) {
   if (!loaded) return null;
   return (
     <>
-      <BotNewsTeller />
+      <BotNewsTeller cards={cards} />
       {welcome && <BotWelcomeLayer />}
     </>
   );
@@ -181,11 +188,17 @@ function followStatus(): () => void {
     onBotChatOpen(publish),
   ];
   window.addEventListener('focus', publish);
+  // The menu bar panel and the app's window each read it for the other.
+  const onStorage = ({ key }: StorageEvent) => {
+    if (key === READ_KEY) publish();
+  };
+  window.addEventListener('storage', onStorage);
   return () => {
     stops.forEach((stop) => {
       stop();
     });
     window.removeEventListener('focus', publish);
+    window.removeEventListener('storage', onStorage);
     window.clearTimeout(later);
     window.clearTimeout(settle);
   };

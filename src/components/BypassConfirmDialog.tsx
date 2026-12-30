@@ -15,7 +15,7 @@ const BYPASS_CONFIRM_COPY: Record<BypassConfirmScope, string> = {
     'New sessions will skip as many permission checks as their harness allows. Some actions can still ask.',
   automation:
     'Runs of this automation will skip as many permission checks as the harness allows. Some actions can still ask.',
-  bot: 'This agent will run without asking, except before risky steps.',
+  bot: 'This agent will run without asking, except to merge into main.',
 };
 
 export interface BypassConfirmDialogProps {

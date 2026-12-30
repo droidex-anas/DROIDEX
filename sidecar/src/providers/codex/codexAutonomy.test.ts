@@ -6,7 +6,15 @@ import { join } from 'node:path';
 
 import type { ServerEvent } from '@droidex/protocol';
 import { SessionVoice } from '../SessionVoice.js';
+import { autonomyOfCodexTurn } from './codexApprovals.js';
 import { codexSession, fakeClient } from './codexTestSupport.js';
+
+test('an imported Codex chat never gets more access than its sandbox gave it', () => {
+  assert.equal(autonomyOfCodexTurn('never', 'read-only'), 'off');
+  assert.equal(autonomyOfCodexTurn('never', 'workspace-write'), 'medium');
+  assert.equal(autonomyOfCodexTurn('on-request', 'danger-full-access'), 'medium');
+  assert.equal(autonomyOfCodexTurn('never', 'danger-full-access'), 'high');
+});
 
 test('running Codex approvals grant only confirmed escalations, keep failed downgrades and serialize settings', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'codex-permissions-'));

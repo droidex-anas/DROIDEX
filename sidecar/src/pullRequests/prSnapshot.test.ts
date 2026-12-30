@@ -1,17 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attachFailureLogs, readPrSnapshot, type FailedCheck } from './prSnapshot.js';
+import { attachFailureLogs, outsidersOf, readPrSnapshot, type FailedCheck } from './prSnapshot.js';
 
 const url = 'https://github.com/o/r/pull/1';
 test('combines status contexts and runs, omitting outdated, resolved, author-only and status comments', async () => {
-  const comment = { id: 'c', author: { login: 'bot' }, updatedAt: 'now', body: 'fix' };
+  const comment = {
+    id: 'c',
+    author: { login: 'bot', __typename: 'Bot' },
+    authorAssociation: 'NONE',
+    updatedAt: 'now',
+    body: 'fix',
+  };
   const thread = {
     id: 't',
     isResolved: false,
     isOutdated: false,
     path: 'source.ts',
     line: 10,
-    comments: { nodes: [comment, { ...comment, id: 'own', author: { login: 'USER' } }] },
+    comments: {
+      nodes: [comment, { ...comment, id: 'own', author: { login: 'USER', __typename: 'User' } }],
+    },
   };
   const pullRequest = {
     comments: {
@@ -99,6 +107,7 @@ test('combines status contexts and runs, omitting outdated, resolved, author-onl
       path: 'source.ts',
       line: 10,
       author: 'bot',
+      role: 'APP',
       updatedAt: 'now',
       body: 'fix',
     },
@@ -123,4 +132,39 @@ test('Actions logs are optional and bounded in bytes across runs', async () => {
   assert.equal(checks[1].log, 'error');
   assert.ok(checks[2].log?.endsWith('last line'));
   assert.ok(Buffer.byteLength(checks.map((c) => c.log).join('')) <= 4096);
+});
+test('an outsider is whoever cannot push, never the owner or an installed app', async () => {
+  const permissions: Record<string, string> = { writer: 'write', admin: 'admin', reader: 'read' };
+  const asked: string[] = [];
+  const said = [
+    { author: 'owner', role: 'OWNER' },
+    { author: 'review-app', role: 'APP' },
+    { author: 'writer', role: 'COLLABORATOR' },
+    { author: 'admin', role: 'MEMBER' },
+    { author: 'reader', role: 'COLLABORATOR' },
+    { author: 'reader', role: 'COLLABORATOR' },
+    { author: 'untold', role: 'MEMBER' },
+    { author: 'unread', role: 'MEMBER' },
+    { author: 'contributor', role: 'CONTRIBUTOR' },
+    { author: 'stranger', role: 'NONE' },
+  ];
+  const outsiders = await outsidersOf(
+    (args) => {
+      const login = /^repos\/o\/r\/collaborators\/([^/]+)\/permission$/.exec(
+        args.at(-1) ?? '',
+      )?.[1];
+      assert.ok(login);
+      asked.push(login);
+      // GitHub tells only those who can push themselves.
+      return login in permissions
+        ? Promise.resolve(JSON.stringify({ permission: permissions[login] }))
+        : Promise.reject(
+            new Error(login === 'untold' ? 'gh: Must have push access (HTTP 403)' : 'HTTP 502'),
+          );
+    },
+    url,
+    said,
+  );
+  assert.deepEqual(outsiders, ['reader', 'unread', 'contributor', 'stranger']);
+  assert.deepEqual(asked, ['writer', 'admin', 'reader', 'untold', 'unread']);
 });

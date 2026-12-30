@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deferred } from '../testing/deferred.js';
-import { childToolHandlers } from './childTools.js';
 import { BotDecisions, isForHome } from './decisions.js';
 import {
   chat,
@@ -54,35 +53,4 @@ test('a merge that is withdrawn or paused while its base branch is looked up doe
     assert.deepEqual(live.responses, [], meanwhile);
     assert.equal(isForHome(service.readRecord(), chat, 'r1'), meanwhile === 'paused', meanwhile);
   }
-});
-
-test('a child gets a card only for a command that a gate holds, and it ends with the work', async (t) => {
-  const { service } = await seeded(t);
-  const decisions = new BotDecisions(service, interactions().port, 1, noMerge, github);
-  const { request_gate, report } = childToolHandlers({
-    service,
-    decisions,
-    child,
-    requireCurrent: () => undefined,
-    checkWorkspace: () => Promise.resolve(),
-    requireDispatch: () => undefined,
-    wake: () => undefined,
-  });
-  const ask = (command?: string) =>
-    request_gate({ action: 'Ship', command, reason: 'It is green.' }) as Promise<
-      Record<string, string>
-    >;
-  for (const command of ['npm run build', 'gh pr merge 7 --squash'])
-    assert.match((await ask(command)).next, /run it yourself now/, command);
-  assert.deepEqual(service.snapshot().decisions, []);
-
-  const merging = await ask('gh pr merge 8 --squash');
-  await ask();
-  assert.equal(service.snapshot().decisions.length, 2);
-  await report({ status: 'done', summary: 'Shipped another way.', next: 'Nothing.' });
-  assert.deepEqual(service.snapshot().decisions, []);
-
-  const again = await ask('gh pr merge 8 --squash');
-  assert.notEqual(again.decisionId, merging.decisionId);
-  assert.equal(service.snapshot().decisions.length, 1);
 });

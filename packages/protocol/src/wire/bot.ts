@@ -42,7 +42,12 @@ import {
   reasoningEffortSchema,
   wireId,
 } from './primitives.js';
-import { droidProfileSchema, providerKindSchema, usageLimitSchema } from './providers.js';
+import {
+  droidProfileSchema,
+  providerKindSchema,
+  usageLimitSchema,
+  usageMeterSchema,
+} from './providers.js';
 import { transcriptEventSchema } from './transcript.js';
 
 export const botIdSchema = z.string().regex(BOT_ID);
@@ -206,6 +211,15 @@ const botRuleInputSchema = z
 
 export const botRuleSchema = botRuleInputSchema.extend({ id: wireId });
 
+/** One limit of a plan. Which ones there are depends on the plan. */
+const botQuotaWindowSchema = usageMeterSchema.pick({
+  window: true,
+  durationMs: true,
+  model: true,
+  usedPercent: true,
+  resetsAt: true,
+});
+
 export const botQuotaLineSchema = z.object({
   login: botLoginSchema,
   /** The Droid model pool the line applies to; absent for every other harness. */
@@ -214,6 +228,8 @@ export const botQuotaLineSchema = z.object({
   usedPercent: finiteNum.min(0).max(100).optional(),
   resetsAt: at.optional(),
   observedAt: at.optional(),
+  /** Every limit that counts now; `usedPercent` is the fullest of them. */
+  windows: z.array(botQuotaWindowSchema).optional(),
 });
 
 export const botHarnessOptionSchema = z.object({
@@ -443,10 +459,6 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       branch: nonEmptyStr.optional(),
     }),
   ),
-  /** The children lined up for it. Each starts by itself once those in `after` are done, and is in `children` from then on. */
-  planned: z
-    .array(z.object({ chat, title: z.string(), kind: childKindSchema, after: z.array(chat) }))
-    .optional(),
   pullRequests: z.array(
     z.object({
       url: z.string().regex(githubPrUrl),

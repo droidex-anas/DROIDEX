@@ -272,7 +272,8 @@ export async function setupWatchHarness(
     id: string;
     body: string;
     updatedAt: string;
-    author: { login: string };
+    author: { login: string; __typename: string };
+    authorAssociation: string;
   }[] = [];
   let onViewPr: (() => Promise<void> | void) | undefined;
 
@@ -425,18 +426,29 @@ export async function setupWatchHarness(
       createdAt: 1,
     },
   );
+  /** A second job, since one agent has a job at a time. */
+  const saveSecondJob = async () => {
+    const [first] = service.readRecord().commitments;
+    await service.saveCommitment(undefined, {
+      ...first,
+      commitmentId: 'c_2',
+      title: 'Look into it',
+    });
+  };
   const { stdout: headSha } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: repo });
   const reserveChild = async (
     chat: string,
     kind: 'implement' | 'investigate' | 'review',
     childBranch: string,
     commitmentId = 'c_1',
+    owner?: string,
   ) => {
     await service.reserveChild(
       { actionId: `start:${chat}`, fingerprint: `fp:${chat}` },
       {
         appSessionId: chat,
         commitmentId,
+        ...(owner && { owner }),
         kind,
         title: chat,
         workspaceGrant: repo,
@@ -506,6 +518,7 @@ export async function setupWatchHarness(
     served,
     host: f,
     reserveChild,
+    saveSecondJob,
     waitFor,
     progressed,
   };

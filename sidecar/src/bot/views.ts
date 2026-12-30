@@ -27,10 +27,9 @@ import {
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { awaitedDelivery, isDone } from './childDeliveries.js';
-import { hasStopped, isWaiting } from './childSupervision.js';
+import { hasStopped, helperAtWork, isWaiting } from './childSupervision.js';
 import { childrenOf } from './commitments.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
-import { stillAhead } from './lineup.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
 
 // Activity and Files (docs/internal/bot-architecture.md 5.5), read from one
@@ -118,7 +117,6 @@ function pauseActions(
   const isOwn = (other: { commitmentId?: string }) => other.commitmentId === commitmentId;
   const isUnderWay =
     hasBusyAgent ||
-    bot.lineup.some(({ input }) => isOwn(input)) ||
     bot.watches.some((watch) => isOwn(watch) && watch.state === 'active') ||
     bot.chatWatches.some(isOwn) ||
     openDecisions(bot, commitmentId).length > 0;
@@ -146,14 +144,6 @@ export function activityDetail(
   const chats = bot.chatWatches
     .filter((watch) => watch.commitmentId === commitmentId)
     .map(({ chat, handled }) => ({ chat, ...(handled && { handled }) }));
-  const planned = bot.lineup
-    .filter(({ input }) => input.commitmentId === commitmentId)
-    .map(({ chat, input, after }) => ({
-      chat,
-      title: input.title,
-      kind: input.kind,
-      after: stillAhead(bot, after),
-    }));
   return {
     ...activityRow(bot, item),
     goal: item.goal,
@@ -182,7 +172,6 @@ export function activityDetail(
         },
       ];
     }),
-    ...(planned.length > 0 && { planned }),
     pullRequests: pullRequests(bot, commitmentId),
     ...(chats.length > 0 && { chats }),
     decisions: openDecisions(bot, commitmentId).map((decision) =>
@@ -213,7 +202,8 @@ export function childState(
   if (intent.state === 'cancelled') return isDone(bot.intents, chat) ? 'finished' : 'stopped';
   if (!isActiveChildIntent(intent)) return 'failed';
   if (isWaiting(bot, chat)) return 'waiting';
-  return isWorking(chat) ? 'running' : 'idle';
+  if (isWorking(chat)) return 'running';
+  return helperAtWork(bot, chat) ? 'waiting' : 'idle';
 }
 
 /** The stored events, with what the decisions and criteria themselves already record. */

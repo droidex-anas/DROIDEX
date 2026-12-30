@@ -3,6 +3,7 @@
 //   electron/assets/icon.png           1024 master (non-darwin window icon)
 //   electron/assets/icon-dark.png      1024 dark runtime icon
 //   electron/assets/icon.icns          macOS icon (via iconutil, darwin only)
+//   electron/assets/menuBarTemplate.png and @2x  macOS menu bar item
 //   assets/brand/dmg-background.png    DMG window background @1x
 //   assets/brand/dmg-background@2x.png DMG window background @2x
 //
@@ -96,6 +97,21 @@ async function main() {
       { width: 1024, height: 1024 },
       path.join(electronAssets, 'icon-dark.png'),
     );
+
+    // The macOS menu bar item. Electron reads the "Template" name as a template
+    // image and picks up the @2x beside it.
+    const menuBarSvg = path.join(brandDir, 'menu-bar.svg');
+    for (const [name, size] of [
+      ['menuBarTemplate.png', 18],
+      ['menuBarTemplate@2x.png', 36],
+    ]) {
+      await renderSvg(
+        browser,
+        menuBarSvg,
+        { width: size, height: size },
+        path.join(electronAssets, name),
+      );
+    }
 
     // DMG window background, 1x + 2x (electron-builder picks the @2x up when it
     // sits next to the 1x file). Must match dmg.window in

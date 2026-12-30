@@ -25,7 +25,7 @@ async function setup(t: TestContext) {
     if (args[0] === 'repo') return github.method();
     if (args.includes('url')) return Promise.resolve(h.prUrl);
     if (args.includes('repos/o/r/pulls/42'))
-      return Promise.resolve(JSON.stringify([h.view.baseRefName, 'main', 'task']));
+      return Promise.resolve(JSON.stringify([h.view.baseRefName, 'main']));
     if (args[1] === 'merge') {
       merges.push(args);
       return github.merge();

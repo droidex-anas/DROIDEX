@@ -178,8 +178,10 @@ export interface SidebarActivityPreferences {
   // Chats reopened after every linked PR closed, so PR completion no longer
   // settles them. See pruneReopenedSessions for when the override ends.
   reopened: string[];
-  // Chats whose nested chats are unfolded, and nested chats taken out of theirs.
+  // Chats whose nested chats are unfolded.
   unfolded: string[];
+  // Nested chats that v1.8.4 moved to the main list, until the sidecar is told
+  // (see lib/legacyTakenOut). Delete this two releases after it ships.
   takenOut: string[];
   order: 'recent' | 'oldest' | 'title';
   // Narrows the Workspace and Pull request views; Activity shows every section.

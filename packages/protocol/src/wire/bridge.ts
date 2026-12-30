@@ -558,6 +558,7 @@ const chatOrganizationSchema = z.object({
   pinnedAt: finiteNum.optional(),
   archivedAt: finiteNum.optional(),
   deletedAt: finiteNum.optional(),
+  nestedUnder: z.string().nullable().optional(),
 });
 
 const suggestedTaskSchema = z.object({

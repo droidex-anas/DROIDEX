@@ -10,7 +10,7 @@ The source of truth for how DROIDEX looks, feels and is built. New UI follows it
 | [engineering.md](engineering.md) | How to build it: primitives, popover positioning, dialogs, interaction details, and how the code enforces the tokens |
 | [tokens.json](tokens.json) | Every token, both themes: colour, type, spacing, size, radius, shadow, z-index |
 | [primitives.css](primitives.css) | Reference CSS for the primitives, written only with tokens |
-| [components/](components/) | Guidelines per component: Announcement, Button, Chip, Badge, Input, Select, SegmentedControl, Kbd, Card, Page, EmptyState, SectionHeader, SettingRow, PanelHeader, Tooltip, BackButton, TranscriptRow, ToolPanel, PanelRow, Popover, HoverCard, Picker, Sheet, Toast, Approval, Alignment, Board, AttachmentCard, ImageStrip, SuggestionLines |
+| [components/](components/) | Guidelines per component: Announcement, Button, Chip, Badge, Input, Select, SegmentedControl, Kbd, Card, Page, EmptyState, SectionHeader, SettingRow, PanelHeader, Tooltip, BackButton, TranscriptRow, ToolPanel, PanelRow, Popover, HoverCard, Picker, Sheet, Toast, Approval, Alignment, Board, AttachmentCard, ImageStrip, TranscriptVideo, SuggestionLines |
 | [bot-kit.md](bot-kit.md) | The Bot's own parts: the live page that shows them all, and how to build with them |
 | [icons/](icons/) | The icon guideline: drawing, naming, one meaning per icon, colour, file kinds |
 | [showcase.html](showcase.html) | Open in a browser: the app rebuilt with the system, plus live demos of every rule in both themes |
@@ -30,7 +30,7 @@ DROIDEX is one desktop app for all your coding agents. The interface is a quiet,
 
 ## Colour
 
-Two themes from the **Default** preset, dark first (the app's default and its `:root`). The values start from what `applyTheme` derives at runtime, with four text colours adjusted so every one reads on every surface.
+Two themes from the **Full black** preset, dark first (the app's default and its `:root`). The values start from what `applyTheme` derives at runtime, with four text colours adjusted so every one reads on every surface.
 
 **Naming.** Tokens have plain semantic names: `bg`, `surface`, `text-muted`, `danger`. Each one is a CSS variable of the same name (`--surface`), derived in `src/lib/themeTokens.ts`, and a Tailwind colour in `tailwind.config.js`, so classes read `bg-surface`, `text-muted` and `border-divider`. Brand colours keep the `brand-` prefix. The code's former `--droid-*` names map like this:
 
@@ -125,7 +125,7 @@ Use the **DROIDEX icon set** (`packages/icons`). It is a set of curved outline g
 
 ## Logo
 
-The mark is a pixel **DX** monogram built on an 80px grid. On the light tile (`brand-paper`) the D is `brand-ink`, and on the dark tile (`brand-ink`) the D is `brand-paper`. The X is always `brand-orange`. In text the wordmark is set in `wordmark` style (Silkscreen, tracking −0.04em) as DROIDE + X, so the X can take `brand-orange`. Use the files in `assets/brand` (`icon.svg`, `icon-dark.svg`) as they are; don't redraw, recolour or stretch them. The DROIDEX name and mark are trademarks, so forks must use their own.
+The mark is a pixel **DX** monogram built on a 64px grid. It sits on an 824px tile centered on a transparent 1024px canvas, which is Apple's macOS icon grid, with a soft shadow that keeps the light tile visible on the cream installer. On the light tile (`brand-paper`) the D is `brand-ink`, and on the dark tile (`brand-ink`) the D is `brand-paper`. The X is always `brand-orange`. In text the wordmark is set in `wordmark` style (Silkscreen, tracking −0.04em) as DROIDE + X, so the X can take `brand-orange`. Use the files in `assets/brand` (`icon.svg`, `icon-dark.svg`) as they are; don't redraw, recolour or stretch them. The DROIDEX name and mark are trademarks, so forks must use their own.
 
 ## Canvas kit
 
@@ -133,7 +133,7 @@ The built-in DROIDEX kit in Design canvases is this system as a kit: its tokens,
 
 ## Not covered yet
 
-- Only the **Default** preset is here. Midnight, Ember, Ocean and the branded presets in `src/lib/theme.ts` aren't, and neither is the "focused" diff style or the translucent sidebar variant.
+- Only the default preset, **Full black**, is here. Soft black, Midnight, Ember, Ocean and the branded presets in `src/lib/theme.ts` aren't, and neither is the "focused" diff style or the translucent sidebar variant.
 - The shell bundles Inter, JetBrains Mono and Silkscreen as WOFF2 files. Inter is the full variable face; Silkscreen covers latin, and JetBrains Mono covers latin. SF Pro and SF Mono are system faces.
 - The component guidelines were drawn from how the app styled its controls, redrawn without borders. The primitives that implement them live in `src/components/ui/`. Older surfaces still carry borders, raw values and per-component focus rings; the migration moves them onto the primitives one surface at a time, and the token ratchet (see [engineering.md](engineering.md#enforcement)) keeps the count falling.
 - Not brought in: `assets/brand/dmg-background.*` (installer art) and the per-component Tailwind one-offs.

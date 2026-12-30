@@ -42,14 +42,14 @@ test("Home's gated step is the user's card, which lets it run once, ends with th
   assert.equal(await run('r1', 'npm install && npm test'), 'proceed_once');
   assert.deepEqual(service.snapshot().decisions, []);
 
-  const publishing = run('r2', 'npm publish');
+  const publishing = run('r2', 'git push origin HEAD:main');
   await recorded;
   const [card] = service.snapshot().decisions;
-  assert.deepEqual([card.gate, card.commitmentId], ['deploy', undefined]);
+  assert.deepEqual([card.gate, card.commitmentId], ['merge-to-main', undefined]);
   await decisions.settle(card.id, card.revision, { kind: 'approve' }, 'e1');
   assert.equal(await publishing, 'proceed_once');
 
-  const again = run('r3', 'npm publish');
+  const again = run('r3', 'git push origin HEAD:main');
   await recorded;
   assert.equal(service.snapshot().decisions.length, 1);
   h.interactions.cancelPending(home);
@@ -60,21 +60,24 @@ test("Home's gated step is the user's card, which lets it run once, ends with th
   // Home hears nobody while its step waits, so it goes on. The card stays, for a yes later.
   h.interactions.consumeBotGrant = (...asked) => decisions.consumeGrant(...asked);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const unanswered = run('r4', 'npm publish');
+  const unanswered = run('r4', 'git push origin HEAD:main');
   await recorded;
   t.mock.timers.tick(2 * 60_000);
   assert.equal(await unanswered, 'refuse');
   assert.match(service.readRecord().inbox.at(-1)?.text ?? '', /has not answered.*no refusal/);
-  const anew = run('r5', 'npm publish');
+  const anew = run('r5', 'git push origin HEAD:main');
   await recorded;
   t.mock.timers.tick(2 * 60_000);
   assert.equal(await anew, 'refuse');
   const [left, ...more] = service.snapshot().decisions;
   assert.deepEqual([left.state, left.awaitsUser, more.length], ['stale', true, 0]);
   await decisions.settle(left.id, left.revision, { kind: 'approve' }, 'e2');
-  assert.match(service.readRecord().inbox.at(-1)?.text ?? '', /Run exactly `npm publish` now/);
-  assert.equal(await run('r6', 'npm publish'), 'proceed_once');
-  const once = run('r7', 'npm publish');
+  assert.match(
+    service.readRecord().inbox.at(-1)?.text ?? '',
+    /Run exactly `git push origin HEAD:main` now/,
+  );
+  assert.equal(await run('r6', 'git push origin HEAD:main'), 'proceed_once');
+  const once = run('r7', 'git push origin HEAD:main');
   await recorded;
   assert.equal(service.snapshot().decisions.length, 1, 'the yes was for one time');
   await decisions.freeHome();
