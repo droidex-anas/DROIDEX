@@ -5,7 +5,7 @@ const CI_STALL_MS = 30 * 60_000;
 /** A job that needs another one registers only after it ends, so a finished CI must stay finished. */
 const CI_SETTLE_MS = 45_000;
 /** Reviewers and review bots post in bursts; the last word is this old before the chat wakes. */
-const REVIEW_QUIET_MS = 5 * 60_000;
+export const REVIEW_QUIET_MS = 5 * 60_000;
 
 type Said = PrSnapshot['comments'][number];
 type SaidInline = PrSnapshot['threads'][number];
@@ -94,8 +94,11 @@ export function newsLine(news: readonly PrNews[]): string {
     .slice(0, 300);
 }
 
-export const FIX_TASK = `Decide what this needs: a fix, a question for the user, or nothing. Read the PR as it is now first, since these are excerpts and some may be settled. To fix it, verify each issue is real, make the change, run focused checks, commit and push only to the PR branch, and reply briefly to the comments you addressed. Tell the user in a sentence or two what you did or what you need. Never merge the PR, merge to main, force push or run destructive resets.`;
-export const REPORT_TASK = `The user asked to hear when these checks finish. Tell them the result in a sentence or two, with the cause of any failure. Do not change code or push.`;
+export const MERGE_TASK =
+  'Never merge on your own. Only if the user already asked in this chat to merge this PR and it is ready, try gh pr merge with its full URL and a merge method. The user must confirm on the approval card.';
+export const FIX_TASK = `Decide what this needs: a fix, a question for the user, or nothing. Read the PR as it is now first, since these are excerpts and some may be settled. To fix it, verify each issue is real, make the change, run focused checks, commit and push only to the PR branch, and reply briefly to the comments you addressed. Tell the user in a sentence or two what you did or what you need. Never push to main, force push or run destructive resets.`;
+export const REPORT_TASK =
+  'Tell the user how the PR stands, including any failed checks, open review comments and what is left for them. Do not change code, push or reply on GitHub.';
 
 /** What people wrote in this news. */
 export function saidIn(news: readonly PrNews[]): (Said | SaidInline)[] {

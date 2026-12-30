@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import {
   HARNESSES,
+  autoFixPrompt,
   botSessionMetadataValid,
   type BotToolSet,
   type CanvasTurnContext,
@@ -3050,6 +3051,7 @@ export class SessionLifecycle {
       prompt.canvasContext,
     );
     const ownership = liveSession.turn.beginTypedTurn(prompt.onUserDelivery ? prompt.text : '');
+    if (prompt.autoFix) ownership.watchedPr = autoFixPrompt.exec(prompt.text)?.[1];
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 

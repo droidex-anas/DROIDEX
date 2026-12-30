@@ -250,17 +250,23 @@ export function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
   );
 }
 
-export function singleShellCommand(
-  approval: ProviderApprovalRequest,
-  worker?: { worktree: string; provider: ProviderKind },
-): string | undefined {
+function singleShell(approval: GateApproval) {
   const prompts = gatePrompts(approval);
   if (prompts.length !== 1 || prompts[0].toolKind !== 'shell') return;
   const raw = objectValue(approval.request.raw);
   if (Array.isArray(raw?.toolUses) && raw.toolUses.length !== 1) return;
   const actions: unknown[] = Array.isArray(raw?.commandActions) ? raw.commandActions : [];
   if (actions.length > 1) return;
-  const { command, cwd } = prompts[0];
+  return { ...prompts[0], action: objectValue(actions[0]) };
+}
+
+export function singleShellCommand(
+  approval: ProviderApprovalRequest,
+  worker?: { worktree: string; provider: ProviderKind },
+): string | undefined {
+  const shell = singleShell(approval);
+  if (!shell) return;
+  const { command, cwd, action } = shell;
   if (worker) {
     if (cwd === undefined) {
       if (!harnessDefinition(worker.provider).projects?.runsInWorktree) return;
@@ -268,7 +274,6 @@ export function singleShellCommand(
   }
   // Codex wraps a step in its shell, `/bin/zsh -lc '…'`. The one action it could
   // not sort into a read or a search is the step as the worker wrote it.
-  const action = objectValue(actions[0]);
   const step = action?.type === 'unknown' ? stringValue(action.command) : command;
   return worker && step ? withoutOwnFolder(step, worker.worktree) : step;
 }
@@ -304,6 +309,24 @@ const WATCHES_CI = /\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^|;&\n]*--watch\b)/;
 
 export function watchesCi(approval: GateApproval): boolean {
   return gatePrompts(approval).some(({ command }) => !!command && WATCHES_CI.test(command));
+}
+
+/** Only the full URL identifies the watched PR without guessing which repo gh will use. */
+export function mergesWatchedPr(approval: GateApproval, url: string): boolean {
+  const { kind, raw } = approval.request;
+  if (kind !== 'exec' || requestsSandboxAccess(kind, raw) || approval.mcpTools?.length)
+    return false;
+  // Judge the whole command, never the card's description or a single parsed action.
+  const shell = singleShell({ ...approval, request: { kind, raw } });
+  const command = shell?.command?.trim();
+  if (!command) return false;
+  const step = /^\/bin\/(?:zsh|bash|sh) -lc '([^']+)'$/.exec(command)?.[1] ?? command;
+  if (shell?.action && shell.action.command !== step && shell.action.command !== command)
+    return false;
+  const [tool, action, operation, ...args] = step.split(/ +/);
+  if (tool !== 'gh' || action !== 'pr' || operation !== 'merge') return false;
+  const target = args.filter((arg) => !/^(?:--squash|--rebase|--merge|-[srm])$/.test(arg));
+  return args.length <= 2 && target.length === 1 && target[0].toLowerCase() === url;
 }
 
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
