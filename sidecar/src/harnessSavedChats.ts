@@ -77,7 +77,7 @@ export class HarnessSavedChats {
       provider,
       cwd: chat.cwd,
       title: titleOf(provider, chat),
-      ...(replay?.modelId ? { modelId: replay.modelId } : {}),
+      settings: { modelId: replay?.modelId, reasoningEffort: replay?.reasoningEffort },
       updatedAt: chat.updatedAt,
       messageLines: messages.toJsonLines(),
     });

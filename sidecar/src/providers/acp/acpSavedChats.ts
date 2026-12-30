@@ -77,10 +77,14 @@ export function replaySavedChat(
       },
       { cancellationSignal: signal, stopWaitingOnCancel: true },
     );
-    const model = configOptions?.find(({ category }) => category === 'model')?.currentValue;
+    const current = (category: string) =>
+      configOptions?.find((option) => option.category === category)?.currentValue;
+    const model = current('model');
+    const effort = current('thought_level');
     return {
       lines: replay.finish(),
       ...(typeof model === 'string' ? { modelId: model } : {}),
+      ...(typeof effort === 'string' ? { reasoningEffort: effort } : {}),
     };
   });
 }
