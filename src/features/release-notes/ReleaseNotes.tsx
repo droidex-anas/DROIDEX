@@ -20,9 +20,6 @@ const close = () => {
 export default function ReleaseNotes() {
   const update = useAppUpdate();
   const current = update?.current;
-  useEffect(() => {
-    if (current) markReleaseNotesRead(current);
-  }, [current]);
 
   // The one on its way opens first, as that is the one you have not seen.
   const incoming = update && update.status !== 'idle' ? update : null;
@@ -31,7 +28,11 @@ export default function ReleaseNotes() {
     ...RELEASES.map(({ version }) => version),
   ];
   const [picked, setPicked] = useState<string | null>(null);
-  const version = picked ?? versions[0];
+  // An even newer release can replace the picked one while this is open.
+  const version = versions.find((each) => each === picked) ?? versions[0];
+  useEffect(() => {
+    if (current && version === current) markReleaseNotesRead(current);
+  }, [current, version]);
   const release = RELEASES.find((each) => each.version === version);
   // The newest one comes before a version that is not in the app yet.
   const before = RELEASES.at(release ? RELEASES.indexOf(release) + 1 : 0);
