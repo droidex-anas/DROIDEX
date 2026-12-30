@@ -114,7 +114,7 @@ export function useTranscriptReach({
         return;
       }
       if (!state.open) return;
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.isComposing) {
         event.preventDefault();
         dispatch({ type: 'close' });
         return;
