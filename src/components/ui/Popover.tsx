@@ -37,8 +37,12 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   /** Accessible name of the layer. */
   label: string;
   placement?: Placement;
-  /** Content width in CSS pixels; omit to size to the content. */
-  width?: number;
+  /** Gap between the anchor and layer in CSS pixels. */
+  offsetPx?: number;
+  /** Move focus into the layer when it opens; false for hover-opened submenus. */
+  autoFocus?: boolean;
+  /** Content width in CSS pixels or CSS length; omit to size to the content. */
+  width?: number | string;
   children: ReactNode;
 }
 
@@ -58,6 +62,8 @@ export function Popover({
   alignRef,
   label,
   placement = 'bottom-start',
+  offsetPx = 4,
+  autoFocus = true,
   width,
   className,
   style,
@@ -93,7 +99,7 @@ export function Popover({
     anchorRef: alignRef ?? anchorRef,
     anchorPoint: presence.content.anchorPoint,
     placement,
-    offsetPx: 4,
+    offsetPx,
   });
 
   // floating-ui keeps the last opening's middleware data while closed, so
@@ -117,11 +123,10 @@ export function Popover({
     const track = () => {
       focusInsideRef.current = panel.contains(document.activeElement);
     };
-    track();
     // Nothing inside took focus (an autoFocus input, a menu): move it in so
     // the first Tab is trapped rather than walking out of the portal. Items
     // out of the tab order are skipped; Menu focuses its own.
-    focusOpenedLayer(panel);
+    if (autoFocus) focusOpenedLayer(panel);
     track();
     document.addEventListener('focusin', track);
     const anchor = anchorRef.current;
@@ -131,7 +136,7 @@ export function Popover({
       if (focusInsideRef.current && closed) anchor?.focus();
       focusInsideRef.current = false;
     };
-  }, [open, anchorRef, panelElement]);
+  }, [open, anchorRef, panelElement, autoFocus]);
 
   // The portal escapes the trigger's DOM order, so Tab would otherwise walk
   // out of the open panel into whatever follows <body>; wrap focus instead.

@@ -161,6 +161,7 @@ export const meanings = {
   ChevronsDownUp: 'Collapse all',
   CircleArrowUp: 'Setup and updates',
   CornerDownLeft: 'Press Return',
+  CornerDownRight: 'Nest under another chat',
   FoldVertical: 'Fold unchanged lines',
   RefreshCw: 'Refresh',
   RotateCcw: 'Reset',

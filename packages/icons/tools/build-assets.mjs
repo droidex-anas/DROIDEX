@@ -1,8 +1,6 @@
 import { mkdir, rm, writeFile, copyFile } from 'node:fs/promises';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { format, resolveConfig } from 'prettier';
-import { fileURLToPath } from 'node:url';
 import { catalog } from './catalog.mjs';
 import { renderGallery } from './render-gallery.mjs';
 
@@ -22,6 +20,6 @@ await copyFile(new URL('src/styles.css', root), new URL('dist/styles.css', root)
 await copyFile(new URL('src/styles.css', root), new URL('gallery/icons.css', root));
 await copyFile(new URL('../../LICENSE', root), new URL('LICENSE', root));
 const galleryPath = new URL('gallery/index.html', root);
-const formatting = await resolveConfig(fileURLToPath(galleryPath));
-await writeFile(galleryPath, await format(renderGallery(), { ...formatting, parser: 'html' }));
+// Keep generated gallery HTML compact so Prettier expansion does not push it over the file-size guard.
+await writeFile(galleryPath, `${renderGallery()}\n`);
 console.log(`Built ${catalog.length} SVGs and the standalone gallery.`);

@@ -54,7 +54,6 @@ import { activeGrid } from '../features/tabs/tabStrip';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
 const SessionContextMenu = lazy(loadSessionContextMenu);
-const NestChatPicker = lazy(() => import('./NestChatPicker'));
 // The row shows once Bot reports in, so its face and styles stay out of the first load.
 const SidebarBotRow = lazy(async () => {
   const module = await import('./bots/SidebarBotRow');
@@ -361,7 +360,6 @@ export default function Sidebar({
   // The chat menu keeps its last target while it fades out after closing.
   const [menuTarget, setMenuTarget] = useState(rowMenu);
   if (rowMenu && rowMenu !== menuTarget) setMenuTarget(rowMenu);
-  const [nestPickerOpen, setNestPickerOpen] = useState(false);
   const forkChat = useForkChat();
   const canMoveToMainList =
     rowMenuSession && !rows.includes(rowMenuSession) && canStandAlone(rowMenuSession, places);
@@ -705,10 +703,11 @@ export default function Sidebar({
                   }
                 : undefined
             }
-            onNest={
+            nest={
               view === 'workspaces' && !isChatPinned(chatMetadata[menuTarget.appSessionId])
-                ? () => {
-                    setNestPickerOpen(true);
+                ? {
+                    appSessionId: menuTarget.appSessionId,
+                    workspaceFor: workspaceContextForCwd,
                   }
                 : undefined
             }
@@ -757,18 +756,6 @@ export default function Sidebar({
             }}
             onClose={closeRowMenu}
           />
-          <Suspense fallback={null}>
-            <NestChatPicker
-              open={nestPickerOpen}
-              anchorRef={menuTarget.anchorRef}
-              anchorPoint={menuTarget.anchorPoint}
-              appSessionId={menuTarget.appSessionId}
-              workspaceFor={workspaceContextForCwd}
-              onClose={() => {
-                setNestPickerOpen(false);
-              }}
-            />
-          </Suspense>
         </LazyBoundary>
       )}
     </aside>
