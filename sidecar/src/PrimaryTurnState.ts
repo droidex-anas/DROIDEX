@@ -13,6 +13,8 @@ interface TurnReport {
 export interface TypedTurn extends TurnReport {
   deferredEnd?: { turn: DelegatedTurn; error?: string };
   autoFix?: boolean;
+  /** The pull request an Auto-fix turn was woken about, which it may merge. */
+  watchedPr?: string;
   refused?: boolean;
   readonly identity: symbol;
 }

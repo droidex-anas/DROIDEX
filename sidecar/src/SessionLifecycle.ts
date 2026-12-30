@@ -58,7 +58,12 @@ import type { LiveOperationTarget, SessionContext } from './SessionContext.js';
 import type { ChildSessions } from './ChildSessions.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import { OwnedProcessesFoundError } from './processes/processTermination.js';
-import { commandLineContains, type DroidProfile } from '@droidex/protocol';
+import {
+  autoFixPrompt,
+  canonicalPrUrl,
+  commandLineContains,
+  type DroidProfile,
+} from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import {
   buildCreatedSessionSummary,
@@ -3050,6 +3055,10 @@ export class SessionLifecycle {
       prompt.canvasContext,
     );
     const ownership = liveSession.turn.beginTypedTurn(prompt.onUserDelivery ? prompt.text : '');
+    if (prompt.autoFix) {
+      const url = autoFixPrompt.exec(prompt.text)?.[1];
+      if (url) ownership.watchedPr = canonicalPrUrl(url);
+    }
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 

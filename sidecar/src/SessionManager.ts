@@ -926,7 +926,6 @@ export class SessionManager {
     this.interactions = new SessionInteractions({
       onSessionAvailable: this.onSessionAvailable,
       getLiveSession: (id) => this.registry.getLive(id),
-      wokenAbout: (id) => this.prWatch?.wokenAbout(id) ?? [],
       updateSummary: (id, patch) => {
         this.registry.updateSummary(id, patch);
       },

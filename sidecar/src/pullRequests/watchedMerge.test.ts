@@ -6,7 +6,8 @@ import {
   chatCommand,
   createSessionManagerTestContext,
 } from '../testing/sessionManagerTestContext.js';
-import type { PrWatchService } from './PrWatchService.js';
+import { newsPrompt } from './prNews.js';
+import type { PrSnapshot } from './prSnapshot.js';
 
 const url = 'https://github.com/o/r/pull/1';
 
@@ -14,11 +15,7 @@ test(
   'a chat woken at full access merges the PR that woke it without a question, and no other',
   { timeout: 30_000 },
   async (t) => {
-    const watch: Pick<PrWatchService, 'wokenAbout' | 'snapshot'> = {
-      wokenAbout: () => [url],
-      snapshot: () => [],
-    };
-    const h = createSessionManagerTestContext({ prWatch: watch as PrWatchService });
+    const h = createSessionManagerTestContext();
     t.after(() => h.dispose());
     await h.create(chatCommand('watch', { autonomy: 'bypass', cwd: h.home }));
     const appSessionId = 'provider-1';
@@ -26,8 +23,9 @@ test(
     await chat.waitForPrompts(1);
     await h.waitForIdle();
     const gate = chat.deferNextStream();
+    const wake = newsPrompt({ url, headRefOid: 'a' } as PrSnapshot, [], 'Carry on.', []);
     const options = { autoFix: true };
-    const delivery = h.deliverScheduledMessage(appSessionId, 'Watch', () => true, options);
+    const delivery = h.deliverScheduledMessage(appSessionId, wake, () => true, options);
     await chat.waitForPrompts(2);
     const merge = `gh pr merge ${url} --match-head-commit a`;
     const approvals = h.manager.interactions;
@@ -75,7 +73,8 @@ test(
       const blocked = [
         `${merge} --admin`,
         `${merge} --delete-branch`,
-        'cd /another/repo && gh pr merge 1 --squash',
+        'gh pr merge 1 --squash',
+        'gh pr merge 1 --squash --repo ghe.example/o/r',
         `${merge} --auto`,
         `${merge} && git reset --hard`,
         merge.replace('o/r/', 'another/repo/'),

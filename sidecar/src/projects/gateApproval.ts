@@ -306,11 +306,11 @@ export function watchesCi(approval: GateApproval): boolean {
   return gatePrompts(approval).some(({ command }) => !!command && WATCHES_CI.test(command));
 }
 
-/** `mayMerge` names the pull requests that woke the turn. */
+/** `mayMerge` is the pull request that woke the turn. */
 export function blockedDuringAutoFix(
   approval: GateApproval,
   worktree: string,
-  mayMerge?: readonly string[],
+  mayMerge?: string,
 ): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
   // Auto-fix has a pull request to mend, and nobody watches it to answer for the user.

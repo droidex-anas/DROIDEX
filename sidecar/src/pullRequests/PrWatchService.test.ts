@@ -282,7 +282,8 @@ test('a busy chat is woken when it is free, with the PR as it stands then', asyn
   p.github.checks = [check('build', 'FAILURE')];
   p.service.available(id);
   await p.settle();
-  assert.equal(p.chat.prompts.length, 1);
+  assert.equal(p.chat.prompts.length, 0, 'the checks of the push may still register');
+  await p.after(1);
   assert.match(p.chat.prompts[0], /\(head b\)[^]*Checks failed: build$/m);
   p.chat.busy = true;
   p.github.checks = [check('test', 'FAILURE')];
@@ -319,15 +320,8 @@ test('news that comes in during a fix waits for that turn to end', async (t) => 
   await p.set('fix');
   assert.equal(p.watch?.autoFix?.status, 'fixing');
   p.github.checks = [check('lint', 'FAILURE'), check('build', 'FAILURE')];
-  const opening = deferred();
-  p.chat.opening = opening.promise;
-  const other = p.service.set({ appSessionId: id, mode: 'fix', prUrl: `${url}2` });
   await p.after(5);
   assert.equal(p.chat.prompts.length, 1);
-  assert.deepEqual(p.service.wokenAbout(id), [url], 'the turn is not about a PR that waits');
-  await p.service.set({ appSessionId: id, mode: 'off', prUrl: `${url}2` });
-  opening.resolve();
-  await other;
   p.chat.settled = Promise.resolve();
   turn.resolve();
   await p.settle();
@@ -490,6 +484,7 @@ test('a chat that opened a PR is woken for each result until it can merge, not f
   assert.equal(p.chat.prompts.length, 1);
   Object.assign(p.github, { head: 'b', committedAt: p.now(), inline: [] });
   p.github.checks = [check('lint', 'SUCCESS', p.now())];
+  await p.after(1);
   await p.after(1);
   assert.match(p.chat.prompts[1], /^Checks passed · 1 comment$/m);
   assert.match(p.chat.prompts[1], /it needs an approval/);

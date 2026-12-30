@@ -25,13 +25,15 @@ export type PrNews = { key: string } & (
 /** A PR as a watch last read it, and when the watch first saw its latest commit. */
 export type SeenPr = PrSnapshot & { headSeenAt?: number };
 
+export function hasChecks({ counts }: PrSnapshot): boolean {
+  return counts.passed + counts.failed + counts.pending > 0;
+}
+
 /** For how long nothing has moved on the checks. */
 function ciQuiet(pr: SeenPr, now: number) {
-  const { counts, checksMovedAt, headCommittedAt, headSeenAt = 0 } = pr;
+  const { checksMovedAt, headCommittedAt, headSeenAt = 0 } = pr;
   // A commit can be much older than its push or its PR, whose checks register only after that.
-  const hasChecks = counts.passed + counts.failed + counts.pending > 0;
-  const openedAt = timestamp(pr.createdAt);
-  return now - Math.max(checksMovedAt, headCommittedAt, openedAt, hasChecks ? 0 : headSeenAt);
+  return now - Math.max(checksMovedAt, headCommittedAt, timestamp(pr.createdAt), headSeenAt);
 }
 
 export function ciPhase(pr: SeenPr, now: number): 'running' | 'stalled' | 'done' {

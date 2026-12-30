@@ -53,8 +53,8 @@ export interface GateContext {
    * base branch can be looked up. What could make that another one still gates.
    */
   mergeNotes?: { merges: PullRequestMerge[]; mayHaveSwitched: boolean };
-  /** The pull requests, by canonical URL, that the turn was woken about and may merge. */
-  mayMerge?: readonly string[];
+  /** The pull request, by canonical URL, that the turn was woken about and may merge. */
+  mayMerge?: string;
 }
 
 const reasons = {
@@ -818,20 +818,18 @@ function mergeGate(args: string[], context: GateContext, cwd: string): PromptGat
 /** Lets through a pull request the turn may merge, and notes any other where that is asked for. */
 function mergeKind(
   merge: PullRequestMerge,
-  { mergeNotes, mayMerge, worktree }: GateContext,
+  { mergeNotes, mayMerge }: GateContext,
 ): PromptGate | undefined {
-  if (mayMerge?.some((url) => isPr(merge, url, worktree))) return;
+  if (mayMerge && isPr(merge, mayMerge)) return;
   if (!mergeNotes) return 'merge-to-main';
   mergeNotes.merges.push(merge);
 }
 
-/** Whether a merge names this pull request: by its link, or by its number in its repository. */
-function isPr({ pr, repo, cwd }: PullRequestMerge, url: string, worktree: string): boolean {
-  const [, slug, number] = /([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(url) ?? [];
-  if (pr?.includes('/')) return canonicalPrUrl(pr) === url;
-  if (pr !== number) return false;
-  if (repo) return repo.toLowerCase().split('/').slice(-2).join('/') === slug;
-  return pathWithin(canonicalPath(worktree), canonicalPath(cwd ?? worktree));
+/** Whether a merge names this pull request in full. A bare number is one of whatever repository `gh` takes. */
+function isPr({ pr, repo }: PullRequestMerge, url: string): boolean {
+  const named =
+    pr && repo ? `https://github.com/${repo.replace(/^github\.com\//i, '')}/pull/${pr}` : pr;
+  return !!named && canonicalPrUrl(named) === url;
 }
 
 /** The writes of GitHub's API that change a branch with no pull request to look up. */

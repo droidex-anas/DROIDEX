@@ -125,8 +125,6 @@ export interface SessionInteractionsDependencies {
   setAutonomy: (appSessionId: string, autonomy: Autonomy) => Promise<boolean>;
   emit: (event: ServerEvent) => void;
   emitError: (error: InteractionError) => void;
-  /** The pull requests the chat's turn was woken about. */
-  wokenAbout?: (appSessionId: string) => readonly string[];
   /** An approval or question starts waiting for an answer. */
   requestOpened?: (appSessionId: string, requestId: string, ask: NeedsYouAsk) => void;
   /** It stopped waiting: answered, cancelled, or its chat closed. */
@@ -385,9 +383,9 @@ export class SessionInteractions {
     live: InteractionLiveSession | undefined,
     approval: GateApproval,
   ): boolean {
-    if (!live?.turn?.typedTurn?.autoFix) return false;
-    const { appSessionId, cwd } = live.summary;
-    return blockedDuringAutoFix(approval, cwd, this.dependencies.wokenAbout?.(appSessionId));
+    const turn = live?.turn?.typedTurn;
+    if (!live || !turn?.autoFix) return false;
+    return blockedDuringAutoFix(approval, live.summary.cwd, turn.watchedPr);
   }
 
   private async decideApproval(

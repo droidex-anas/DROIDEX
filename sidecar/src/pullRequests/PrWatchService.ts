@@ -12,6 +12,7 @@ import {
   CHAT_QUIET_MS,
   ciPhase,
   ciSettlesIn,
+  hasChecks,
   isAnswered,
   isGood,
   isResult,
@@ -101,10 +102,10 @@ export class PrWatchService {
   /** PRs that Bot fixes, which no chat follows here. */
   private readonly observed = new Map<string, Observed>();
   /**
-   * The PRs with a wake on its way to a chat, or the turn it started running, and
-   * that chat. Kept apart from the watches, since that turn runs on when its watch is stopped.
+   * The PRs with a wake on its way to a chat, or the turn it started running. Kept
+   * apart from the watches, since that turn runs on when its watch is stopped.
    */
-  private readonly waking = new Map<string, { chat: string; isRunning: boolean }>();
+  private readonly waking = new Set<string>();
   private readonly stop = new AbortController();
   private timer: NodeJS.Timeout | undefined;
   private polling: Promise<void> | undefined;
@@ -147,13 +148,6 @@ export class PrWatchService {
     );
   }
 
-  /** The PR the chat's turn was woken about, and not one whose wake still waits behind that turn. */
-  wokenAbout(appSessionId: string): string[] {
-    const wakes = [...this.waking].filter(([, { chat }]) => chat === appSessionId);
-    const running = wakes.filter(([, { isRunning }]) => isRunning);
-    return (running.length > 0 ? running : wakes).map(([url]) => url);
-  }
-
   /** Whether a failing check on the PR will still wake a chat, or one is fixing it now. */
   watching(prUrl: string): boolean {
     const url = canonicalPrUrl(prUrl);
@@ -162,12 +156,12 @@ export class PrWatchService {
     return this.waking.has(url) || (!!fix && !fix.pausedReason);
   }
 
-  /** Without a link, the PR is the one of the branch the chat is on. */
-  async opened(appSessionId: string, prUrl?: string): Promise<void> {
+  /** `pr` is its link or its branch. Without either, it is the PR of the branch the chat is on. */
+  async opened(appSessionId: string, pr?: string): Promise<void> {
     if (this.host.isAutoFixTurn(appSessionId) || !this.host.wakesForOpened?.(appSessionId)) return;
     const cwd = this.host.cwd(appSessionId);
     if (!cwd) return;
-    const url = canonicalPrUrl(prUrl ?? (await this.find(cwd, undefined)));
+    const url = canonicalPrUrl(pr && githubPrUrl.test(pr) ? pr : await this.find(cwd, pr));
     const watch = this.watches.get(url);
     // A repeated tool result must not change the user's switch or take another chat's PR.
     if (watch?.saved.chats.includes(appSessionId)) return;
@@ -203,7 +197,7 @@ export class PrWatchService {
     const cwd = this.host.cwd(appSessionId);
     if (!cwd) throw new Error('Open the chat in its repository to watch a pull request.');
     const known = isNamed && followed.length === 1 ? followed[0].saved.prUrl : undefined;
-    const prUrl = named ?? known ?? (await this.find(cwd, prNumber));
+    const prUrl = named ?? known ?? (await this.find(cwd, prNumber?.toString()));
     this.assertOpen();
     assertCurrent?.();
     if (this.host.cwd(appSessionId) !== cwd)
@@ -277,11 +271,9 @@ export class PrWatchService {
     return [...this.watches.values()].filter(({ saved }) => saved.chats.includes(appSessionId));
   }
 
-  private async find(cwd: string, prNumber: number | undefined): Promise<string> {
+  private async find(cwd: string, target: string | undefined): Promise<string> {
     try {
-      const pr = readPullRequest(
-        await viewPr(this.run, prNumber?.toString(), cwd, this.stop.signal),
-      );
+      const pr = readPullRequest(await viewPr(this.run, target, cwd, this.stop.signal));
       if ('url' in pr && githubPrUrl.test(pr.url)) return pr.url;
     } catch (error) {
       throw new Error(pollError(error));
@@ -383,7 +375,9 @@ export class PrWatchService {
         watch.pr = undefined;
         const pr = await readPr(saved.prUrl);
         if (!this.isCurrent(watch)) return;
-        if (pr.headRefOid !== saved.headRefOid) watch.headSeenAt = this.now();
+        // The checks of a push register after it, also when the commit already has some.
+        const isPushed = saved.headRefOid !== undefined || !hasChecks(pr);
+        if (isPushed && pr.headRefOid !== saved.headRefOid) watch.headSeenAt = this.now();
         watch.pr = { ...pr, headSeenAt: watch.headSeenAt };
         saved.probe = probe;
         saved.title = pr.title;
@@ -473,8 +467,7 @@ export class PrWatchService {
       saved.autoFix === fix &&
       this.mayWake(fix) === true;
     if (!isCurrent()) return;
-    const waking = { chat: appSessionId, isRunning: false };
-    this.waking.set(saved.prUrl, waking);
+    this.waking.add(saved.prUrl);
     let receipt: AutomationDeliveryReceipt;
     try {
       const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
@@ -503,7 +496,6 @@ export class PrWatchService {
       if (receipt.status === 'unavailable') watch.wakeError = receipt.error;
     }
     if (receipt.status === 'accepted') {
-      waking.isRunning = true;
       this.changed(watch);
       await receipt.settled.catch(() => undefined);
     }
@@ -640,7 +632,7 @@ function countWake(fix: AutoFix, due: PrNews[], receipt: AutomationDeliveryRecei
 /** What the chats see of a watch, without what the watcher remembers for itself. */
 function view(
   { saved, readError, settling, wakeError }: Watch,
-  waking: ReadonlyMap<string, unknown>,
+  waking: ReadonlySet<string>,
 ): PrWatch {
   const fix = saved.autoFix;
   return {
