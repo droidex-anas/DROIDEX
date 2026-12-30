@@ -60,6 +60,8 @@ async function leftBehind(role: StoreRole, pass: (ms: number) => void) {
       flushSync(() => {
         root.render(createElement(StoreProvider, { role, children: createElement(Probe) }));
       });
+      // The main window's store loads this by itself, which can take longer than a turn.
+      await import('../features/composer-drafts/composerDraftBoot');
       await settle();
       pass(50);
       await settle();
