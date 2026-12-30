@@ -13,7 +13,7 @@ import {
 // (src/lib/composePrompt.ts). Claude Code ends a bare mention at the first
 // space, and reads one with spaces in it only when it is quoted.
 const MENTION_LINE = /^@.+$/gm;
-const QUOTED_MENTION_LINE = /^@(?:"[^"\n]+"|\S+)(?: @(?:"[^"\n]+"|\S+))*$/gm;
+const QUOTED_MENTION = /(?<=^| )@"([^"]+)"(?= @|$)/g;
 
 /**
  * A prompt as Claude Code is sent it, with every file it lists in reach of the
@@ -64,7 +64,7 @@ export function claudeUserContent(
 
 /** Inverse of the quoting: a prompt Claude Code saved, as the composer wrote it. */
 export function unquoteFileMentions(prompt: string): string {
-  return prompt.replace(QUOTED_MENTION_LINE, (line) => line.replace(/@"([^"]+)"/g, '@$1'));
+  return prompt.replace(MENTION_LINE, (line) => line.replace(QUOTED_MENTION, '@$1'));
 }
 
 function isReadable(file: string): boolean {

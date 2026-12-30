@@ -24,9 +24,12 @@ test('attached files reach Claude Code whatever their path holds, and its copy r
   assert.equal(unquoteFileMentions(content as string), sent);
 
   for (const name of ['my "odd" pic.png', 'shot #1.png']) {
-    const prompt = `Look\n\n@${file(name)}`;
+    const odd = file(name);
+    const text = `Look\n\n@"${second}" @${odd}`;
+    const prompt = `Look\n\n@${second} @${odd}`;
+    assert.equal(unquoteFileMentions(text), prompt);
     assert.deepEqual(claudeUserContent(prompt, dir).content, [
-      { type: 'text', text: prompt },
+      { type: 'text', text },
       {
         type: 'image',
         source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') },
