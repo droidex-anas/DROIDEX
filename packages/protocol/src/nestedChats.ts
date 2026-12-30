@@ -15,30 +15,19 @@ export function chatStarter(chat: Pick<NestableChat, 'startedBy'> | undefined): 
   return chat?.startedBy?.by === 'chat' ? chat.startedBy.appSessionId : undefined;
 }
 
-type ParentOf = (appSessionId: string) => string | null | undefined;
-
-function leadsTo(from: string, to: string, parentOf: ParentOf): boolean {
+function leadsTo(
+  from: string,
+  to: string,
+  parentOf: (appSessionId: string) => string | undefined,
+): boolean {
   const passed = new Set<string>();
-  let at: string | null | undefined = from;
+  let at: string | undefined = from;
   while (at && !passed.has(at)) {
     if (at === to) return true;
     passed.add(at);
     at = parentOf(at);
   }
   return false;
-}
-
-/** Whether nesting a chat under `under` would put it under itself. */
-export function nestingLoops(
-  appSessionId: string,
-  under: string,
-  organization: (appSessionId: string) => ChatOrganization | undefined,
-  starterOf: (appSessionId: string) => string | undefined,
-): boolean {
-  return leadsTo(under, appSessionId, (id) => {
-    const chosen = organization(id)?.nestedUnder;
-    return chosen === undefined ? starterOf(id) : chosen;
-  });
 }
 
 /** Whether a chat can have a row of its own: one whose folder is not open has none, unless pinned. */

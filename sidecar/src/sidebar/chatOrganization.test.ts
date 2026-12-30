@@ -53,6 +53,9 @@ test('nesting survives a restart outside what an older app reads, and a loop is 
   assert.equal(store.organize('chat', { kind: 'nest', under: 'started' }), true);
   for (const under of ['lead', 'started', 'chat'])
     assert.equal(store.organize('lead', { kind: 'nest', under }), false);
+  // Under another chat, it would still fall back to its starter once that one is archived.
+  store.organize('started', { kind: 'nest', under: 'other' });
+  assert.equal(store.organize('lead', { kind: 'nest', under: 'started' }), false);
   assert.equal(store.organize('started', { kind: 'nest', under: null }), true);
   assert.equal(store.organize('lead', { kind: 'nest', under: 'started' }), true);
   await store.flush();
