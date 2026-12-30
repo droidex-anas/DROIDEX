@@ -26,14 +26,15 @@ function popoverMiddleware(offsetPx: number, flips = true): Middleware[] {
     size({
       padding: WINDOW_EDGE_PX,
       apply({ availableWidth, availableHeight, elements }) {
-        elements.floating.style.setProperty(
-          '--available-width',
-          `${String(Math.max(0, availableWidth))}px`,
-        );
-        elements.floating.style.setProperty(
-          '--available-height',
-          `${String(Math.max(0, availableHeight))}px`,
-        );
+        for (const [axis, px] of [
+          ['width', availableWidth],
+          ['height', availableHeight],
+        ] as const) {
+          elements.floating.style.setProperty(
+            `--available-${axis}`,
+            `${String(Math.max(0, px))}px`,
+          );
+        }
       },
     }),
     hide(),

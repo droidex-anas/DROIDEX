@@ -123,14 +123,11 @@ export function Popover({
     const track = () => {
       focusInsideRef.current = panel.contains(document.activeElement);
     };
+    // Nothing inside took focus (an autoFocus input, a menu): move it in so
+    // the first Tab is trapped rather than walking out of the portal. Items
+    // out of the tab order are skipped; Menu focuses its own.
+    if (autoFocus) focusOpenedLayer(panel);
     track();
-    if (autoFocus) {
-      // Nothing inside took focus (an autoFocus input, a menu): move it in so
-      // the first Tab is trapped rather than walking out of the portal. Items
-      // out of the tab order are skipped; Menu focuses its own.
-      focusOpenedLayer(panel);
-      track();
-    }
     document.addEventListener('focusin', track);
     const anchor = anchorRef.current;
     return () => {

@@ -142,7 +142,7 @@ interface PickerSearchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 // The search strip at the head of the picker, on the footer's band.
 function PickerSearch({
   busy = false,
-  bare = false,
+  bare,
   leading,
   onChange,
   onKeyDown,
@@ -156,13 +156,10 @@ function PickerSearch({
   const { touch } = useViewportLayout();
   return (
     <div
-      className={cn(
-        'flex shrink-0 items-center',
-        bare ? 'px-3.5 py-2.5' : cn('gap-2 px-3.5 py-2', BAND),
-      )}
+      className={cn('flex shrink-0 items-center px-3.5', bare ? 'py-2.5' : `gap-2 py-2 ${BAND}`)}
     >
-      {!bare &&
-        (leading ?? (
+      {leading ??
+        (!bare && (
           <span className="flex w-icon-md shrink-0 justify-center">
             <Search aria-hidden className="size-icon-sm text-muted" />
           </span>
