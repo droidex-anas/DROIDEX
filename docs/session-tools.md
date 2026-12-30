@@ -11,7 +11,7 @@ its tools, and nothing in it runs until a tool is called.
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
 | `session_start` | Starts a sidebar chat for one task, or starts a saved teammate by name, optionally reporting back to the caller | asks (runs for a saved teammate) | the whole tool |
-| `session_list` | Lists the sidebar's chats, workspace folders, saved teammates (`teammates`, for ordinary chats only), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
+| `session_list` | Lists the sidebar's chats, workspace folders, saved teammates (`teammates`, only for a chat that can start one), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply, and `nestedUnder` | runs | never asks |
 | `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks (runs for a teammate chat this caller started) | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
@@ -63,8 +63,9 @@ message to the starter. Messaging the started chat directly marks it co-piloted 
 reports, and its reports note that the user also wrote there. The binding, wake
 count and undelivered reports survive a restart.
 
-A chat started this way (or a teammate chat) cannot start one, and one chat has
-at most eight it started still working, counting those starting. An ordinary
+A chat started this way cannot start one, except a teammate, which starts
+ordinary chats and never another teammate. One chat has at most eight it started
+still working, counting those starting. An ordinary
 started chat runs at the caller's autonomy, defaults to the same harness, and on
 that harness inherits the model and reasoning effort unless specified. A named
 model is resolved against the harness's catalog; a name that fits the caller's
@@ -88,8 +89,15 @@ folderless conversation with the user (opened with `teammateId` on
 `session.create`), which `session_list` leaves out while `session_read` and
 friends still reach it by id; `session_list` marks a teammate's jobs with
 `teammate`. Editing a teammate updates its continuing conversation, and removing
-one closes and deletes its own conversations while leaving its jobs alone. A
+one closes and deletes its own conversations and the chats they started, while
+leaving its jobs alone. A
 fork of its chat is an ordinary chat.
+
+A teammate's answer waits while a chat it started is starting, working or about
+to report to it, so the chat that asked hears once, at the end. What such a chat
+asks the user is listed where the teammate was started. Stopping a teammate stops
+the chats it started and drops its undelivered reports. A message from the chat
+that started it restarts its count of report wakes.
 
 ## What the session tools read
 
@@ -353,6 +361,6 @@ The baseline excludes servers already disabled in the harness.
 - Unread, settled and the Activity view's other marks live in the window, so
   these tools call such a chat Recent and say so.
 - The five-minute message limit and the count of eight working or pending
-  starts reset on restart. A started chat still cannot start another chat.
+  starts reset on restart.
 - On Droid a card appears only when Droid asks DROIDEX, and an Always allow is
   passed on to Droid, which decides whether it stops asking for the whole tool.

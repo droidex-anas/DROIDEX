@@ -3,7 +3,7 @@ import { hasAppBlock } from '../lib/appBlocks';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
 import { ReplyBubbles } from './transcript/replyBubbles';
 import { ProjectTranscript } from './transcript/projectTranscript';
-import { isProjectUpdateCall, isSpawnCall, spawnedChat } from '../lib/tools';
+import { isProjectUpdateCall, isSpawnCall, loadsSpawnTools, spawnedChat } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
@@ -85,7 +85,11 @@ function splitSpawns(events: TranscriptEvent[]): {
     ({ result }) => !result || spawnedChat(result.text),
   );
   const shown = new Set(spawns.flatMap(({ call, result }) => (result ? [call, result] : [call])));
-  return { spawns, remaining: events.filter((event) => !shown.has(event)) };
+  const rest = events.filter((event) => !shown.has(event));
+  return {
+    spawns,
+    remaining: spawns.length > 0 ? splitCalls(rest, loadsSpawnTools).remaining : rest,
+  };
 }
 
 function splitCalls(

@@ -1,5 +1,5 @@
 import { Fragment, lazy, useContext, useState } from 'react';
-import { ChatText } from '@droidex/icons';
+import { CornerDownRight } from '@droidex/icons';
 import { ProjectUserWords } from '../../features/projects/projectUserWords';
 import { MessageBody } from '../MessageBody';
 import { LazyBoundary } from '../ui/LazyBoundary';
@@ -50,7 +50,7 @@ function BotWords({ notice }: { notice: ChatNotice }) {
   );
 }
 
-const MARK = <ChatText aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />;
+const MARK = <CornerDownRight aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />;
 
 /* What DROIDEX passed on that is not the user's: one row in the transcript's
    step anatomy, naming who spoke with the message's opening beside it. The

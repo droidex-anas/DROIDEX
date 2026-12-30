@@ -1,4 +1,9 @@
-import type { PrWatchEvent, ServerEvent, TimedPullRequestUpdate } from '@droidex/protocol';
+import {
+  teammateOf,
+  type PrWatchEvent,
+  type ServerEvent,
+  type TimedPullRequestUpdate,
+} from '@droidex/protocol';
 import { withPullRequestUpdates } from '../lib/pullRequestNews';
 import type { ReactNode } from 'react';
 import {
@@ -389,6 +394,8 @@ export interface AppState {
   activeProjectId: string | null;
   // The teammate the 'teammates' view shows; null until one was opened.
   activeTeammateId: string | null;
+  // The one chat of that teammate's shown in place of its conversation.
+  activeTeammateJobId: string | null;
   // The chats a Project or Teammates conversation is showing.
   projectFeeds: string[];
   // Header tabs. The active tab's page, or its focused tile, is the live one
@@ -664,7 +671,7 @@ export type Action =
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | { type: 'OPEN_LIBRARY' }
   // Without an id, the teammate shown last.
-  | { type: 'OPEN_TEAMMATES'; teammateId?: string }
+  | { type: 'OPEN_TEAMMATES'; teammateId?: string; jobId?: string }
   | { type: 'CLOSE_TEAMMATES' }
   | { type: 'OPEN_PROFILE' }
   | { type: 'CLOSE_PROFILE' }
@@ -816,6 +823,7 @@ export const initialState: AppState = {
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
   activeTeammateId: null,
+  activeTeammateJobId: null,
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
@@ -1747,6 +1755,8 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
         ...state,
         mainView: 'teammates',
         activeTeammateId: action.teammateId ?? state.activeTeammateId,
+        // Coming back to the page finds what it showed.
+        activeTeammateJobId: action.jobId ?? (action.teammateId ? null : state.activeTeammateJobId),
         automationEditorRequest: null,
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'teammates' }),
@@ -1894,14 +1904,20 @@ function reduceCoreDomainAction(state: AppState, action: Action): AppState | und
 }
 
 function reduceAction(state: AppState, action: Action): AppState {
-  // A teammate's own conversation opens on its page, whoever asks for the chat.
+  // A teammate's chat opens on its page, whoever asks for it.
   if (
     action.type === 'SET_ACTIVE_SESSION' &&
     action.id &&
     Object.hasOwn(state.sessions, action.id)
   ) {
-    const { teammate } = state.sessions[action.id];
-    if (teammate?.own) action = { type: 'OPEN_TEAMMATES', teammateId: teammate.id };
+    const session = state.sessions[action.id];
+    const teammateId = teammateOf(session);
+    if (teammateId)
+      action = {
+        type: 'OPEN_TEAMMATES',
+        teammateId,
+        ...(session.teammate?.own ? {} : { jobId: action.id }),
+      };
   }
   return (
     reduceCoreDomainAction(state, action) ??

@@ -124,7 +124,7 @@ function TeammateRow({
     (state) => standing(state, chat),
     shallowEqual,
   );
-  const line = doing ?? (reply && notificationSnippet(reply)) ?? teammate.about;
+  const line = doing ?? (reply ? notificationSnippet(reply) : teammate.about);
   return (
     <button
       type="button"
@@ -180,7 +180,9 @@ function standing(
   else if (live) doing = digestTranscriptMemo(events)?.activity ?? 'Working…';
   return {
     doing,
-    asking: attention !== null,
+    asking:
+      attention !== null ||
+      state.needsYou.some(({ parentAppSessionId }) => parentAppSessionId === id),
     unread:
       !state.projectFeeds.includes(id) && sessionIsUnread(chat, null, state.sessionLastSeen[id]),
   };

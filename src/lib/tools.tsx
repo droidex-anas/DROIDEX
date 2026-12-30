@@ -463,6 +463,14 @@ export function isSpawnCall(event: { kind?: string; toolName?: string }): boolea
   return server === 'droidex-sessions' && (tool === 'session_start' || tool === 'thread_spawn');
 }
 
+/** Loading DROIDEX's own chat tools, which is part of starting a chat with them. */
+export function loadsSpawnTools(event: { kind?: string; toolName?: string; toolArgs?: unknown }) {
+  const tools = event.kind === 'tool_call' ? selectedToolsOf(event.toolName, event.toolArgs) : [];
+  return (
+    tools.length > 0 && tools.every((tool) => splitToolName(tool).server === 'droidex-sessions')
+  );
+}
+
 export interface SpawnedChat {
   id: string;
   title?: string;

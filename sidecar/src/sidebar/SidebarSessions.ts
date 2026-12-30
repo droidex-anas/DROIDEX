@@ -10,6 +10,7 @@ import { NeedsYou } from './needsYou.js';
 import { needsYouPath } from './needsYouStore.js';
 import { ReportBack } from './reportBack.js';
 import { reportBackPath } from './reportBackStore.js';
+import type { SpawnedChats } from './spawnedChats.js';
 import {
   isOwnTeammate,
   noChatAccess,
@@ -17,7 +18,7 @@ import {
   type OutsideCaller,
   type SessionCaller,
 } from './sessionCaller.js';
-import { nestChats } from '@droidex/protocol';
+import { chatStarter, nestChats } from '@droidex/protocol';
 import type {
   ChatOrganizationChange,
   HistorySearchReply,
@@ -94,6 +95,7 @@ export interface SidebarHost extends SidebarRowsHost {
   respondToQuestion(appSessionId: string, requestId: string, answers: QuestionAnswer[]): void;
   needsYouChanged(items: NeedsYouItem[]): void;
   teammates(): readonly Teammate[];
+  starts: Pick<SpawnedChats, 'userStopped' | 'isStarting'>;
 }
 
 type SidebarShow = 'needs_you' | 'working' | 'all';
@@ -195,10 +197,11 @@ export class SidebarSessions {
       .sort((a, b) => a.group - b.group || b.updatedAt - a.updatedAt);
     const more = matching.length - limit;
     const needsYou = typeof caller === 'string' ? this.needsYouOf(caller, listed) : undefined;
+    const chat = typeof caller === 'string' && !this.isBot(caller) && this.host.summary(caller);
     return {
       sessions: matching.slice(0, limit).map((item) => item.entry),
       ...(typeof caller === 'string' ? { workspaceFolders } : {}),
-      ...(typeof caller === 'string' && !this.isBot(caller)
+      ...(chat && !chat.teammate && !chat.startedBy
         ? { teammates: this.host.teammates().map(({ name, about }) => ({ name, about })) }
         : {}),
       ...(more > 0 ? { more } : {}),
@@ -367,6 +370,8 @@ export class SidebarSessions {
       throw new Error(`${title} is waiting on the user; tell them instead.`);
     this.requireWithinAutonomy(caller, target, title);
     this.countMessage(target, title);
+    if (typeof caller === 'string' && isOwnTeammate(chat.summary, caller))
+      this.reports.addressed(target);
     const prompt =
       typeof caller === 'string' && this.isBot(caller)
         ? botMessage({ name: callerTitle, chat: caller }, body, userSaid)
@@ -415,6 +420,20 @@ export class SidebarSessions {
     this.requireWithinAutonomy(caller, target, title);
     await this.host.interrupt(target);
     return { sessionId: target, title };
+  }
+
+  /** A stopped or closed chat starts nothing more, and a teammate takes its helpers with it. */
+  async stopped(id: string): Promise<void> {
+    this.host.starts.userStopped(id);
+    const chat = this.host.summary(id);
+    if (!chat?.teammate) return;
+    this.reports.drop(id);
+    const asker = chatStarter(chat);
+    if (asker) this.host.reportsChanged(asker);
+    const helpers = this.host
+      .listChats()
+      .filter((other) => other.streaming && chatStarter(other) === id);
+    await Promise.all(helpers.map((helper) => this.host.interrupt(helper.appSessionId)));
   }
 
   /** Pins, unpins, archives or renames a chat in the user's sidebar. */

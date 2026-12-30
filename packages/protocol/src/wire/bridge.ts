@@ -149,6 +149,7 @@ const sessionSummarySchema = z
           appSessionId: z.string(),
           reportBack: z.boolean(),
           coPiloted: z.literal(true).optional(),
+          teammateId: z.string().optional(),
         }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
         z.object({ by: z.literal('bot'), botId: botIdSchema, commitmentId: commitmentIdSchema }),

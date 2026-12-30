@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { continuesIn, type SessionSummary, type Teammate } from '@droidex/protocol';
 import { CompactComposer } from '../../components/composer/CompactComposer';
 import PromptInput from '../../components/PromptInput';
@@ -28,14 +28,16 @@ import { effectiveProvider } from '../providers/providerDraft';
 import { LeadSwitch } from '../projects/LeadSwitch';
 import { readToStart, shownTranscripts } from '../projects/projectFeed';
 import { SessionFeed, type FeedNote, type FeedPart } from '../projects/SessionFeed';
+import { ChatReply } from './ChatReply';
 import { takeFirstMessage, useTeammates, writeFirstMessage } from './client';
-import { JobCard } from './JobCard';
 import { TeammateFace } from './TeammateFace';
 import { TeammateModelChip } from './TeammateModelChip';
 import { useTeammateChats } from './useTeammateChats';
 
+const NeedsYouList = lazy(() => import('../../components/NeedsYouList'));
+
 // The app's reading frame, as in any chat.
-const COLUMN = 'mx-auto w-full max-w-4xl px-10';
+export const COLUMN = 'mx-auto w-full max-w-4xl px-10';
 
 /**
  * The lasting conversation with a teammate. It is one ordinary chat, and goes
@@ -121,7 +123,16 @@ export function Conversation({ teammate }: { teammate: Teammate }) {
           empty=""
           texting
           notes={cards}
-          tail={starting}
+          tail={
+            <>
+              {starting}
+              <Suspense fallback={null}>
+                {own.map(({ appSessionId }) => (
+                  <NeedsYouList key={appSessionId} parentAppSessionId={appSessionId} />
+                ))}
+              </Suspense>
+            </>
+          }
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -134,7 +145,7 @@ export function Conversation({ teammate }: { teammate: Teammate }) {
               </div>
             )}
             {jobs.map((job) => (
-              <JobCard key={job.appSessionId} job={job} />
+              <Job key={job.appSessionId} job={job} />
             ))}
             {starting}
           </div>
@@ -179,6 +190,15 @@ const withDraft =
     nextSequence: Math.max(left.nextSequence, draft.nextSequence),
   });
 
+/** Something it did for another chat. */
+function Job({ job }: { job: SessionSummary }) {
+  return (
+    <div className="mx-auto flex w-full max-w-transcript pb-2">
+      <ChatReply chat={job} />
+    </div>
+  );
+}
+
 /** Its latest jobs, each where the conversation was when it began. */
 function useJobCards(jobs: readonly SessionSummary[], parts: readonly FeedPart[]): FeedNote[] {
   const places = useStoreSelector((state) => placesOf(state, jobs, parts), shallowEqual);
@@ -190,7 +210,7 @@ function useJobCards(jobs: readonly SessionSummary[], parts: readonly FeedPart[]
               {
                 key: job.appSessionId,
                 after: places[job.appSessionId],
-                node: <JobCard job={job} />,
+                node: <Job job={job} />,
               },
             ]
           : [],

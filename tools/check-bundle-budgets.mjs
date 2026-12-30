@@ -4,11 +4,11 @@ import { join } from 'node:path';
 // A raise states here what was measured and why the bytes belong in the first
 // load, replacing the reason it supersedes. Move code to a lazy chunk first.
 const BUDGETS = {
-  // Measured 1_588_281 on 2026-12-29, 708 of it for what Copilot, Grok and
-  // Antigravity add to the shared harness table and the sidebar's usage rings.
-  // The entry holds what the shell, sidebar, composer and transcript paint at
-  // first frame.
-  initialRendererJsBytes: 1_592_000,
+  // Measured 1_593_350 on 2026-12-31, about 5_000 of it for teammates: their tag
+  // in the composer and the command palette, and their face on the chats and
+  // cards that show their jobs. The entry holds what the shell, sidebar,
+  // composer and transcript paint at first frame.
+  initialRendererJsBytes: 1_594_000,
   // Measured 126_442 on 2026-12-25. Tailwind puts the utilities of every screen
   // in this one stylesheet, however lazily the screen's code loads.
   initialCssBytes: 128_000,

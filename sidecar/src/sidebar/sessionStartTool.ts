@@ -5,7 +5,13 @@ import type { OutsideCaller } from './sessionCaller.js';
 import type { SpawnedChats } from './spawnedChats.js';
 
 const startInput = z.object({
-  title: z.string().min(1).max(120).trim().min(1),
+  title: z
+    .string()
+    .min(1)
+    .max(120)
+    .trim()
+    .min(1)
+    .describe("What the chat is for, without a teammate's name."),
   prompt: z
     .string()
     .min(1)

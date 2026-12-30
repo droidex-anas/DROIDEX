@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { ChevronRight } from '@droidex/icons';
 import { DROID_PROFILES, type SessionSummary, type TranscriptEvent } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
@@ -13,6 +14,8 @@ import {
 import { splitToolName } from '../../lib/toolNames';
 import { spawnedChat, toolArgString, type SpawnedChat } from '../../lib/tools';
 import { ActivityStatusGlyph, type GlyphStatus } from '../ActivityStatusGlyph';
+
+const TeammateMessage = lazy(() => import('../../features/teammates/TeammateMessage'));
 
 /* The chats a chat started, shown where it started them: one card that names
    each chat, what it is doing now, and opens it. No tool rows: a spawn is the
@@ -54,14 +57,33 @@ export interface Spawn {
   result?: TranscriptEvent;
 }
 
-export function SpawnCard({
-  spawns,
-  sessionLive,
-}: {
+interface SpawnsProps {
   spawns: readonly Spawn[];
   /** Whether the conversation that started them is still running. */
   sessionLive: boolean;
-}) {
+}
+
+/** A teammate is someone the user knows, so its start reads as a message from it. */
+export function SpawnCard({ spawns, sessionLive }: SpawnsProps) {
+  const isTeammate = ({ call }: Spawn) => stringArg(call, 'teammate') !== undefined;
+  const chats = spawns.filter((spawn) => !isTeammate(spawn));
+  return (
+    <>
+      {spawns.filter(isTeammate).map((spawn) => (
+        <Suspense
+          key={spawn.call.id}
+          // As tall as its first message, so nothing below it moves.
+          fallback={<div className="h-16" aria-busy="true" />}
+        >
+          <TeammateMessage {...spawn} sessionLive={sessionLive} />
+        </Suspense>
+      ))}
+      {chats.length > 0 && <ChatSpawns spawns={chats} sessionLive={sessionLive} />}
+    </>
+  );
+}
+
+function ChatSpawns({ spawns, sessionLive }: SpawnsProps) {
   // A start counts once its chat exists; the rest are still waiting for one.
   const waiting = useStoreSelector((state) => {
     const sessions: Partial<Record<string, SessionSummary>> = state.sessions;

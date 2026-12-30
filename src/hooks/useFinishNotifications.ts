@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { SessionSummary } from '@droidex/protocol';
+import { teammateOf, type SessionSummary } from '@droidex/protocol';
 import {
   ackNotificationActivate,
   isDesktop,
@@ -285,7 +285,7 @@ export function useFinishNotifications(enabled: boolean): void {
       for (const { appSessionId, requestId, status, body } of arrived) {
         if (!Object.hasOwn(state.sessions, appSessionId)) continue;
         const session = state.sessions[appSessionId];
-        if (!isListedChat(session) && !isProjectChat(session) && !session.teammate?.own) continue;
+        if (!isListedChat(session) && !isProjectChat(session) && !teammateOf(session)) continue;
         // A worker's question goes to its lead, who answers it.
         const asked = state.pendingQuestions[appSessionId]?.some((q) => q.requestId === requestId);
         if (asked && isProjectWorker(session)) continue;

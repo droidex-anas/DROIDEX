@@ -8,6 +8,7 @@ import { useStoreSelector } from '../../hooks/useStore';
 import { viewRowLeadPx } from '../tabs/tabStrip';
 import { useShownTeammate, useTeammates } from './client';
 import { Conversation } from './Conversation';
+import { JobView } from './JobView';
 import { TeammateDialog } from './TeammateDialog';
 import { TeammateFace } from './TeammateFace';
 import { TeammatesIcon } from './TeammatesIcon';
@@ -19,6 +20,9 @@ export { TeammatesList } from './TeammatesList';
 export function TeammatesPage() {
   const loaded = useTeammates((all) => all.loaded);
   const teammate = useShownTeammate();
+  const job = useStoreSelector(({ activeTeammateJobId: id, sessions }) =>
+    id && Object.hasOwn(sessions, id) ? sessions[id] : undefined,
+  );
   const lead = useStoreSelector(viewRowLeadPx);
   const [editing, setEditing] = useState(false);
   const dialog = editing && (
@@ -29,6 +33,8 @@ export function TeammatesPage() {
       }}
     />
   );
+  // A job outlives a teammate the user removed.
+  if (job) return <JobView key={job.appSessionId} job={job} />;
   if (!teammate)
     return (
       <div className="flex h-full min-h-0 flex-col">

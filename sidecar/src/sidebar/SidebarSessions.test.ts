@@ -77,6 +77,7 @@ function harness(options: {
     awaitingAnswer: (id) =>
       !!options.approvals?.includes(id) || questions.has(id) || !!options.blocked?.includes(id),
     summary: (id) => sessions.get(id),
+    starts: { userStopped: () => undefined, isStarting: () => false },
     generation: options.generation ?? (() => sessions),
     canOpenInBackground: (session) => session.provider !== 'droid',
     isOwnedSession: (id) => !!options.projects?.includes(id),

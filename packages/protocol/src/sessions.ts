@@ -139,7 +139,14 @@ export const REPORT_WAKE_LIMIT = 10;
 export interface SessionSummary {
   teammate?: SessionTeammate;
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
-    | { by: 'chat'; appSessionId: string; reportBack: boolean; coPiloted?: true }
+    // teammateId: the starter is this teammate's chat, so the teammate shows this one too.
+    | {
+        by: 'chat';
+        appSessionId: string;
+        reportBack: boolean;
+        coPiloted?: true;
+        teammateId?: string;
+      }
     | { by: 'outside'; clientId: string }
     // Descriptive only: the Bot's own record of the child decides what it may do.
     | BotStarter;

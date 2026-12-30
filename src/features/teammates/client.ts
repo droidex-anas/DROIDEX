@@ -132,7 +132,9 @@ function handleEvent(event: ServerEvent): void {
       }
       return;
     case 'teammates.reply':
-      publish({ replies: { ...snapshot.replies, [event.appSessionId]: event.text } });
+      // A read that found nothing can land after the answer that came meanwhile.
+      if (event.text || snapshot.replies[event.appSessionId] === undefined)
+        publish({ replies: { ...snapshot.replies, [event.appSessionId]: event.text } });
       return;
     case 'connection':
       if (event.status === 'connected') bridge.send({ type: 'teammates.list' });

@@ -8,6 +8,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { createCommand, createHarness, queueCreate } from '../testing/sessionLifecycleHarness.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { deferred } from '../testing/deferred.js';
+import { PRESETS } from '../teammates/presets.js';
 import { ReportBack } from './reportBack.js';
 import { ReportBackStore } from './reportBackStore.js';
 
@@ -29,6 +30,7 @@ function harness(t: TestContext, path?: string) {
   const archived = new Set<string>();
   let asked = 0;
   const blocked = new Set<string>();
+  const starting = new Set<string>();
   const generations = new Map<string, object>();
   const released = new Set<string>();
   const openable = new Set<string>();
@@ -56,6 +58,8 @@ function harness(t: TestContext, path?: string) {
       },
       {
         summary: (id) => chats.get(id),
+        listChats: () => [...chats.values()],
+        starts: { userStopped: () => undefined, isStarting: (id) => starting.has(id) },
         generation: (id) => (released.has(id) ? undefined : (generations.get(id) ?? chats)),
         canOpenInBackground: (session) => openable.has(session.appSessionId),
         isBlocked: (id) => blocked.has(id),
@@ -144,6 +148,8 @@ function harness(t: TestContext, path?: string) {
     archived,
     asked: () => asked,
     blocked,
+    starting,
+    chats,
     generations,
     released,
     openable,
@@ -167,6 +173,40 @@ test('a replacement source is skipped and a sixth report waits three seconds aft
   assert.equal(messages.length, 1);
   await advance(1);
   assert.match(messages[1], /finished, 1 line:\nf$/);
+});
+
+test('a teammate answers once, after the chats it started are done, and not at all once stopped', async (t) => {
+  const h = harness(t);
+  const { chats, finish, generations, advance, messages, targets, starting, idle } = h;
+  const teammate = { id: 'qa', name: 'QA', look: PRESETS[0].look };
+  const helper = { by: 'chat' as const, appSessionId: 'qa', reportBack: true };
+  starting.add('qa');
+  finish('qa', 'Asked a helper.', { teammate });
+  await advance(6000);
+  starting.clear();
+  chats.set(
+    'helper',
+    sessionSummary({ appSessionId: 'helper', startedBy: helper, streaming: true }),
+  );
+  await advance(6000);
+  assert.deepEqual(targets, []);
+  finish('helper', 'It works.');
+  await advance(3000);
+  assert.deepEqual(targets, ['qa']);
+  await advance(6000);
+  finish('qa', 'All good.', { teammate });
+  // An idle chat's runtime can be let go before its answer is sent.
+  generations.set('qa', {});
+  await advance(3000);
+  assert.deepEqual(targets, ['qa', 'owner']);
+  assert.match(messages[1], /finished, 1 line:\nAll good\.$/);
+
+  idle();
+  finish('qa', 'Stopped later.', { teammate });
+  finish('helper', 'Too late.');
+  h.reports.drop('qa');
+  await advance(6000);
+  assert.equal(targets.length, 2);
 });
 
 test('five missing rows cannot hide a later visible report', async (t) => {

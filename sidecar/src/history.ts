@@ -539,6 +539,9 @@ function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
           appSessionId: starter.appSessionId,
           reportBack: starter.reportBack,
           ...('coPiloted' in starter ? { coPiloted: true } : {}),
+          ...('teammateId' in starter && typeof starter.teammateId === 'string'
+            ? { teammateId: starter.teammateId }
+            : {}),
         },
       };
     if (starter.by === 'outside' && 'clientId' in starter && typeof starter.clientId === 'string')

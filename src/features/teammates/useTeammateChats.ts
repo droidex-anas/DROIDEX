@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ownChats, type SessionSummary } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { isChatHidden } from '../../lib/chatMetadata';
+import { sameChats } from './useStanding';
 
 const JOBS_SHOWN = 5;
 
@@ -18,8 +19,7 @@ export function useTeammateChats(teammateId: string): {
         ({ appSessionId, teammate }) =>
           teammate?.id === teammateId && !isChatHidden(chatMetadata[appSessionId]),
       ),
-    (left, right) =>
-      left.length === right.length && left.every((chat, index) => chat === right[index]),
+    sameChats,
   );
   return useMemo(
     () => ({

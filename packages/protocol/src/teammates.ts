@@ -20,6 +20,14 @@ export type TeammatesEvent =
 /** What the user types after @, so it holds no spaces. */
 export const TEAMMATE_NAME = /^[\p{L}\p{N}_-]{1,40}$/u;
 
+/** The id of the teammate a chat belongs to: its conversation, a job of its, or a chat it started. */
+export function teammateOf({
+  teammate,
+  startedBy,
+}: Pick<SessionSummary, 'teammate' | 'startedBy'>): string | undefined {
+  return teammate?.id ?? (startedBy?.by === 'chat' ? startedBy.teammateId : undefined);
+}
+
 /** A teammate's conversation with the user, oldest chat first: another AI goes on in a new chat. */
 export function ownChats(chats: readonly SessionSummary[], teammateId: string): SessionSummary[] {
   return chats

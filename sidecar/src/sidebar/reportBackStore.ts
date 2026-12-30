@@ -105,6 +105,11 @@ export class ReportBackStore {
     this.statements.remove.run(id);
   }
 
+  /** Forgets every report to this chat and from it. */
+  drop(id: string): void {
+    this.statements.drop.run(id, id);
+  }
+
   close(): void {
     this.db.close();
   }
@@ -125,6 +130,7 @@ function prepare(db: DatabaseSync) {
     has: db.prepare('SELECT 1 FROM report_inbox WHERE id = ?'),
     parents: db.prepare('SELECT DISTINCT parent_id FROM report_inbox'),
     remove: db.prepare('DELETE FROM report_inbox WHERE id = ?'),
+    drop: db.prepare('DELETE FROM report_inbox WHERE parent_id = ? OR source_ref = ?'),
   };
 }
 

@@ -570,6 +570,7 @@ export class SessionManager {
     pendingApproval: (appSessionId) => this.interactions.pendingApproval(appSessionId),
     pendingQuestion: (appSessionId) => this.interactions.pendingQuestion(appSessionId),
     awaitingAnswer: (appSessionId) => this.interactions.isAwaitingAnswer(appSessionId),
+    starts: this.spawnedChats,
     summary: (appSessionId) => this.registry.resolveSummary(appSessionId),
     canOpenInBackground: (summary) =>
       canOpenSessionInBackground(summary, this.registry, this.lineage),
@@ -2004,8 +2005,8 @@ export class SessionManager {
         });
       },
       'session.interrupt': async (cmd) => {
-        this.spawnedChats.userStopped(cmd.appSessionId);
         await Promise.all([
+          this.sidebarSessions.stopped(cmd.appSessionId),
           this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
           this.lifecycle.interrupt(cmd.appSessionId),
         ]);
@@ -2367,9 +2368,9 @@ export class SessionManager {
   }
 
   async retireSession(appSessionId: string): Promise<void> {
-    this.spawnedChats.userStopped(appSessionId);
     this.childHistoryWatch.clearParent(appSessionId);
     await Promise.all([
+      this.sidebarSessions.stopped(appSessionId),
       this.chatLaunches.onWorkerStop?.(appSessionId),
       this.lifecycle.close(appSessionId),
     ]);

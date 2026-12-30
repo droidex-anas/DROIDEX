@@ -1,7 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   continuesIn,
+  chatStarter,
   ownChats,
+  teammateOf,
   type Autonomy,
   type ChatOrganization,
   type ServerEvent,
@@ -166,7 +168,7 @@ export class TeammateChats {
   }
 
   turnEnded(summary: SessionSummary, reply: string, failure: string | undefined): void {
-    if (!summary.teammate || failure || !reply.trim()) return;
+    if (!teammateOf(summary) || failure || !reply.trim()) return;
     this.host.emit({
       type: 'teammates.reply',
       appSessionId: summary.appSessionId,
@@ -197,20 +199,23 @@ export class TeammateChats {
     const active = this.host
       .listChats()
       .filter((chat) => this.host.organization(chat.appSessionId)?.deletedAt === undefined);
-    for (const chat of ownChats(active, teammateId)) {
-      await this.host.deleteChat(chat.appSessionId);
+    for (const { appSessionId: own } of ownChats(active, teammateId)) {
+      await this.host.deleteChat(own);
+      // Only that conversation led to the chats it started.
+      for (const chat of active)
+        if (chatStarter(chat) === own) await this.host.deleteChat(chat.appSessionId);
     }
   }
 
   private async readReply(appSessionId: string): Promise<void> {
     const chat = this.host.chat(appSessionId);
-    if (!chat?.teammate) return;
+    if (!chat || !teammateOf(chat)) return;
     const { events } = await this.host.transcriptPage(chat.appSessionId, {
       limit: REPLY_TAIL_EVENTS,
       fullText: true,
     });
-    const text = lastAnswer(events);
-    if (text) this.host.emit({ type: 'teammates.reply', appSessionId, text });
+    // Empty says it was read and holds no answer, as a chat stopped early does.
+    this.host.emit({ type: 'teammates.reply', appSessionId, text: lastAnswer(events) ?? '' });
   }
 
   private async save(wanted: Teammate, requestId: string): Promise<void> {

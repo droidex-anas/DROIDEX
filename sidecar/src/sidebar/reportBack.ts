@@ -61,6 +61,8 @@ export class ReportBack {
       | 'deliver'
       | 'note'
       | 'isOwnedSession'
+      | 'listChats'
+      | 'starts'
     >,
     private readonly path: string,
   ) {}
@@ -72,17 +74,47 @@ export class ReportBack {
   /** Starters a report is about to wake. Idle shutdown waits for them. */
   wakesDue(): number {
     let due = 0;
-    for (const [id, inbox] of this.inboxes) {
-      const starter = this.host.summary(id);
-      if (
-        (inbox.timer || inbox.sending) &&
-        !inbox.missingRows &&
-        starter &&
-        (this.host.generation(id) || this.host.canOpenInBackground(starter))
-      )
-        due += 1;
-    }
+    for (const id of this.inboxes.keys()) if (this.isWakeDue(id)) due += 1;
     return due;
+  }
+
+  private isWakeDue(id: string): boolean {
+    const inbox = this.inboxes.get(id);
+    const starter = this.host.summary(id);
+    return (
+      !!inbox &&
+      (inbox.timer !== undefined || inbox.sending) &&
+      !inbox.missingRows &&
+      starter !== undefined &&
+      (this.host.generation(id) !== undefined || this.host.canOpenInBackground(starter))
+    );
+  }
+
+  /**
+   * A teammate goes on once the chats it started report to it, so its answer
+   * so far waits for the one it ends with.
+   */
+  private isGoingOn(id: string): boolean {
+    const chat = this.host.summary(id);
+    if (!chat?.teammate) return false;
+    return (
+      blocked(chat) ||
+      this.host.isBlocked(id) ||
+      this.isWakeDue(id) ||
+      // At the wake cap no helper wakes it again before the user writes.
+      ((chat.reportWakes ?? 0) < REPORT_WAKE_LIMIT &&
+        (this.host.starts.isStarting(id) ||
+          this.host
+            .listChats()
+            .some((helper) => helper.streaming && this.reportsTo(helper.appSessionId, id))))
+    );
+  }
+
+  /** Forgets what this chat reported and what was reported to it. */
+  drop(id: string): void {
+    this.withStore(undefined, (store) => {
+      store.drop(id);
+    });
   }
 
   /* The user writing in a chat that reports back makes it co-piloted: its
@@ -92,6 +124,11 @@ export class ReportBack {
     const starter = this.host.summary(id)?.startedBy;
     if (starter?.by === 'chat' && starter.reportBack && !starter.coPiloted)
       this.host.coPilot(id, starter.appSessionId);
+    this.addressed(id);
+  }
+
+  /** Someone other than a report wrote in this chat, which restarts its wake count. */
+  addressed(id: string): void {
     if (this.host.summary(id)?.reportWakes) this.host.setReportWakes(id, 0);
     const inbox = this.inboxes.get(id);
     if (inbox) {
@@ -205,11 +242,15 @@ export class ReportBack {
   /** The report's turn still owns its chat and still reports to this starter. */
   private current(report: StoredReport, target: string): boolean {
     // A report restored from disk ran in a runtime that is gone; a newer turn
-    // of its chat would have replaced it.
+    // of its chat would have replaced it. So would a teammate's, whose runtime
+    // can be released while its answer waits.
     const ran = this.ranIn.get(report.source);
     const generation = this.host.generation(report.source);
     return (
-      (ran?.report !== report.id || generation === undefined || generation === ran.generation) &&
+      (ran?.report !== report.id ||
+        generation === undefined ||
+        generation === ran.generation ||
+        this.host.summary(report.source)?.teammate !== undefined) &&
       this.reportsTo(report.source, target)
     );
   }
@@ -262,18 +303,23 @@ export class ReportBack {
       this.inboxes.get(id) === inbox &&
       (!generation || generation === this.host.generation(id)) &&
       inbox.due <= Date.now() &&
-      ready.every((report) => store.has(report.id) && this.current(report, id));
+      ready.every(
+        (report) =>
+          store.has(report.id) && this.current(report, id) && !this.isGoingOn(report.source),
+      );
     try {
       this.removeDelivered(store);
       // A chat the sidecar cannot find says nothing about the binding: its
       // report stays.
       const pending = store.pending(id).filter((report) => {
         if (this.delivered.has(report.id)) return false;
-        if (!this.host.summary(report.source) || this.current(report, id)) return true;
+        if (!this.host.summary(report.source) || this.current(report, id))
+          return !this.isGoingOn(report.source);
         this.remove(store, report);
         return false;
       });
-      // Rows already delivered but not yet deleted wait a settle window, not a busy loop.
+      // Rows already delivered but not yet deleted, and teammates still going on, wait a
+      // settle window, not a busy loop.
       if (!pending.length) {
         inbox.due = Date.now() + SETTLE_MS;
         return;
@@ -300,7 +346,8 @@ export class ReportBack {
         // pending rather than end reporting on it.
         if (!row) continue;
         ready.push(report);
-        parts.push(reportPart(row.title, report));
+        const from = this.host.summary(report.source)?.teammate?.name ?? row.title;
+        parts.push(reportPart(from, report));
         if (ready.length === 5) break;
       }
       // A missing starter row is the same gap, not a takeover.

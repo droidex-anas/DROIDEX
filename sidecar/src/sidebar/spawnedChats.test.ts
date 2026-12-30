@@ -85,6 +85,7 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
       const session = sessionSummary({
         appSessionId: id,
         startedBy: input.startedBy,
+        teammate: input.teammate,
         modelId: input.modelId,
         provider: input.provider,
         title: input.title,
@@ -254,10 +255,17 @@ test('an outside start reads the access the user gives it when it launches, and 
   state.full = false;
   assert.equal((await chats.start(outside, where)).delivery, 'started');
 });
-test('a chat another chat started cannot start chats of its own', async () => {
+test('of the chats another chat started, only a teammate starts chats, and none of them a teammate', async () => {
   const { chats } = startedChats();
   const { sessionId } = await chats.start('owner', task);
   await assert.rejects(chats.start(sessionId, task), /can't start chats of its own/);
+  const teammate = await chats.start('owner', { ...task, teammate: 'QA' });
+  const helper = await chats.start(teammate.sessionId, task);
+  await assert.rejects(chats.start(helper.sessionId, task), /can't start chats of its own/);
+  await assert.rejects(
+    chats.start(teammate.sessionId, { ...task, teammate: 'Reviewer' }),
+    /can't start a teammate/,
+  );
 });
 
 test("a named model resolves to the asking chat's own model, not its hosted twin, unless named by its custom id", async () => {

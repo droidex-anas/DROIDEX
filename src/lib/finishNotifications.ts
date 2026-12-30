@@ -140,6 +140,10 @@ export function decideFinishNotification(input: {
   return { kind, title: session.title.trim() || 'Chat', body, silent: !settings.playSound };
 }
 
+function answersUser({ teammate, startedBy }: SessionSummary): boolean {
+  return teammate !== undefined && !(startedBy?.by === 'chat' && startedBy.reportBack);
+}
+
 /** Working→idle edges only (never cold history that was idle on first scan). */
 export function collectFinishedSessions(input: {
   sessions: Record<string, SessionSummary>;
@@ -149,10 +153,10 @@ export function collectFinishedSessions(input: {
   const finished: SessionSummary[] = [];
   for (const session of Object.values(input.sessions)) {
     // A banner opens its chat as a tab, a lead's Project or a teammate's page, so
-    // it is only for chats the sidebar lists, Project leads and teammates' own
-    // conversations; workers report to their lead.
+    // it is only for chats the sidebar lists, Project leads and what a teammate
+    // answers the user; workers and other jobs report to the chat that asked.
     if (!session.appSessionId) continue;
-    if (!isListedChat(session) && !isProjectLead(session) && !session.teammate?.own) continue;
+    if (!isListedChat(session) && !isProjectLead(session) && !answersUser(session)) continue;
     // Same generating rule as the rest of the app (streaming + phase).
     if (sessionIsLive(session)) {
       stillWorking.add(session.appSessionId);

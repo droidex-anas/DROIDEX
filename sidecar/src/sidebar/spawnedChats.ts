@@ -171,14 +171,23 @@ export class SpawnedChats {
     if (owner?.appSessionId !== source || !generation)
       throw new Error('Session is no longer available.');
     if (owner.sessionPurpose !== 'chat') throw new Error('Only ordinary chats can start chats.');
-    if (owner.startedBy || owner.teammate)
+    if (owner.startedBy && !owner.teammate)
       throw new Error(
         "A chat another chat started can't start chats of its own. Tell the chat that started you, or the user.",
+      );
+    if (owner.teammate && requested.teammate)
+      throw new Error(
+        "A teammate can't start a teammate. Start an ordinary chat for that part, or say in your answer who should do it.",
       );
     const teammate = requested.teammate ? this.resolveTeammate(requested.teammate) : undefined;
     const reportBack = teammate ? teammate.answersTo === 'agent' : (requested.report_back ?? false);
     return {
-      startedBy: { by: 'chat', appSessionId: source, reportBack },
+      startedBy: {
+        by: 'chat',
+        appSessionId: source,
+        reportBack,
+        ...(owner.teammate ? { teammateId: owner.teammate.id } : {}),
+      },
       ...(teammate ? { teammate } : {}),
       name: `${(owner.title || 'another chat').replace(/\s+/g, ' ')} (chat ${source})`,
       subject: 'This chat',
@@ -228,6 +237,18 @@ export class SpawnedChats {
       start.retry = undefined;
       if (retry) void retry();
     }
+  }
+
+  /** Whether a chat that reports back to this one is still on its way. */
+  isStarting(appSessionId: string): boolean {
+    for (const { startedBy } of this.starting)
+      if (
+        startedBy.by === 'chat' &&
+        startedBy.reportBack &&
+        startedBy.appSessionId === appSessionId
+      )
+        return true;
+    return false;
   }
 
   private working(starter: StartedBy): number {
