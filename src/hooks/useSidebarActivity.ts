@@ -231,12 +231,12 @@ export function useSidebarActivity(
     reasonFor,
     changesFor,
     inScope,
-    toggleListed: (list: 'unfolded' | 'takenOut', id: string) => {
+    toggleUnfolded: (id: string) => {
       const latest = sidebarPreferences();
-      const ids = latest[list];
+      const ids = latest.unfolded;
       update({
         ...latest,
-        [list]: ids.includes(id) ? ids.filter((listed) => listed !== id) : [...ids, id],
+        unfolded: ids.includes(id) ? ids.filter((unfolded) => unfolded !== id) : [...ids, id],
       });
     },
     settle: (session: SessionSummary) => {

@@ -242,6 +242,37 @@ test("the list is the sidecar's chats less the caller and hidden ones, most urge
     await assert.rejects(sidebar.read('caller', id), /No sidebar chat has that id/);
 });
 
+test('a listed or read chat names the chat it is nested under, as the sidebar shows it', async () => {
+  const startedBy = { by: 'chat', appSessionId: 'caller', reportBack: true } as const;
+  const { sidebar } = harness({
+    sessions: [
+      summary('caller', { cwd: '' }),
+      summary('started', { cwd: '', startedBy }),
+      summary('by hand', { cwd: '' }),
+      summary('moved out', { cwd: '', startedBy }),
+      summary('pinned', { cwd: '', startedBy }),
+    ],
+    organization: {
+      caller: { displayTitle: 'Lead' },
+      'by hand': { nestedUnder: 'started' },
+      'moved out': { nestedUnder: null },
+      pinned: { pinnedAt: 1 },
+    },
+  });
+  const nestedUnder = { sessionId: 'caller', title: 'Lead' };
+  const { sessions } = await sidebar.list('caller');
+  assert.deepEqual(
+    new Map(sessions.map((chat) => [chat.sessionId, chat.nestedUnder])),
+    new Map([
+      ['started', nestedUnder],
+      ['by hand', nestedUnder],
+      ['moved out', undefined],
+      ['pinned', undefined],
+    ]),
+  );
+  assert.deepEqual((await sidebar.read('caller', 'by hand')).nestedUnder, nestedUnder);
+});
+
 test('a chat can be pinned or archived, but not archived while it works, waits or is on screen', async () => {
   const { sidebar, calls } = harness({
     sessions: [

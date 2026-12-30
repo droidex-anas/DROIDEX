@@ -20,6 +20,7 @@ export * from './skills.js';
 export * from './secrets.js';
 export * from './catalog.js';
 export * from './sidebar.js';
+export * from './nestedChats.js';
 export * from './automations.js';
 export { parseCronExpression, type CronField } from './cron.js';
 export { commandLineContains } from './command-line-match.js';
