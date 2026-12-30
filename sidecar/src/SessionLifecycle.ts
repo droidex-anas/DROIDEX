@@ -203,6 +203,7 @@ export type AutomaticSessionLaunch = (
 ) & {
   /** A Bot session's role and tool set, which decide its servers and harness scope. */
   botTools?: BotToolSet;
+  teammate?: SessionSummary['teammate'];
 };
 export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
@@ -291,6 +292,7 @@ type LifecycleError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface SessionLifecycleDependencies {
   onUserPrompt?: (appSessionId: string) => void;
+  teammateInstructions?: (teammateId: string) => string | undefined;
   // Why a chat may take no new turn, such as a Project worker that has finished.
   refusedTurn?: (appSessionId: string) => string | undefined;
   onTurnEnded?: (
@@ -452,13 +454,17 @@ export class SessionLifecycle {
   constructor(private readonly dependencies: SessionLifecycleDependencies) {}
 
   private async startMcp(
-    ref: Parameters<SessionLifecycleDependencies['startLocalMcpServers']>[0],
+    ref: Parameters<SessionLifecycleDependencies['startLocalMcpServers']>[0] &
+      Pick<SessionSummary, 'teammate'>,
     kind: ProviderKind,
     cwd: string | undefined,
   ): Promise<StartedLocalMcpResources> {
     const mcpChange = mcpSwitches.changesTo(kind, cwd);
     const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
-    const given = { ...(await withoutSwitchedOff(mcp, kind, ref.purpose, cwd)), mcpChange };
+    const withoutOff = await withoutSwitchedOff(mcp, kind, ref.purpose, cwd);
+    const extra = ref.teammate && this.dependencies.teammateInstructions?.(ref.teammate.id);
+    const guidance = [withoutOff.guidance, extra].filter(Boolean).join('\n\n') || undefined;
+    const given = { ...withoutOff, ...(guidance ? { guidance } : {}), mcpChange };
     const { withConnectors } = await import('./connectors/connectorGateway.js');
     return withConnectors(given, kind, ref, this.dependencies.interactionsFor);
   }
@@ -725,6 +731,7 @@ export class SessionLifecycle {
     appSessionId: string;
     autoCompactionArmed: boolean;
     startedBy?: SessionSummary['startedBy'];
+    teammate?: SessionSummary['teammate'];
     projectTools?: SessionSummary['projectTools'];
     botTools?: BotToolSet;
     branch?: SessionBranch;
@@ -736,6 +743,7 @@ export class SessionLifecycle {
       appSessionId,
       autoCompactionArmed,
       startedBy,
+      teammate,
       projectTools,
       botTools,
       branch,
@@ -762,6 +770,7 @@ export class SessionLifecycle {
     });
     created.providerSessionId = providerSession.providerSessionId;
     if (startedBy) created.startedBy = startedBy;
+    if (teammate) created.teammate = teammate;
     if (botTools) created.botTools = botTools;
     if (!branch) return created;
     this.dependencies.recordLineage(appSessionId, branch.lineage);
@@ -775,7 +784,7 @@ export class SessionLifecycle {
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
-    const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
+    const { firstTurn, startedBy, checkStarter, botTools, teammate } = launch ?? {};
     const opensIdle = launch !== undefined && !firstTurn && !startedBy;
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
@@ -787,6 +796,7 @@ export class SessionLifecycle {
       clientRef: command.clientRef,
       purpose: command.sessionPurpose,
       botTools,
+      teammate,
       isCurrent: () => this.isCurrentToolSession(ref.id, pendingLiveSession),
     };
     let pendingMcpServers: LocalMcpResource[] = [];
@@ -860,6 +870,7 @@ export class SessionLifecycle {
         appSessionId,
         autoCompactionArmed,
         startedBy: startedBy,
+        teammate,
         projectTools: mcp.projectRole && projectToolSet(mcp.projectRole),
         botTools: mcp.botTools,
         branch,
@@ -1326,6 +1337,7 @@ export class SessionLifecycle {
       id: appSessionId,
       purpose: historical?.sessionPurpose,
       botTools: historical?.botTools,
+      teammate: historical?.teammate,
       isCurrent: () => this.isCurrentToolSession(appSessionId, pendingLiveSession),
     };
     try {

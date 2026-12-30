@@ -26,6 +26,7 @@ import {
 /** Everything a chat DROIDEX starts on its own is opened with. */
 export interface ChatLaunch {
   startedBy?: SessionSummary['startedBy'];
+  teammate?: SessionSummary['teammate'];
   droidProfile?: DroidProfile;
   title: string;
   prompt: string;
@@ -45,7 +46,7 @@ export interface ChatLaunch {
  * A chat with the Project tools for its role. Its first prompt is what its
  * bind returns, once the chat has an id.
  */
-export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy'> & {
+export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy' | 'teammate'> & {
   project: ProjectRole;
 };
 
@@ -115,14 +116,14 @@ export class ProjectSessions implements ProjectPort {
     appSessionId?: string,
     checkStarter?: () => void,
   ): Promise<SessionSummary | null | undefined> {
-    const { prompt, startedBy, ...settings } = input;
+    const { prompt, startedBy, teammate, ...settings } = input;
     const launch: Launch = { bind };
     const created = await this.launch(
       settings,
       prompt,
       launch,
       appSessionId,
-      startedBy ? { startedBy, checkStarter } : undefined,
+      startedBy ? { startedBy, checkStarter, teammate } : undefined,
     );
     if (!created) return created;
     // Admission can close after the bind (a shutdown, a cancelled resume),
@@ -190,7 +191,7 @@ export class ProjectSessions implements ProjectPort {
 
   /** Null when capacity refused the start. */
   private async launch(
-    settings: Omit<ChatLaunch, 'prompt' | 'startedBy'>,
+    settings: Omit<ChatLaunch, 'prompt' | 'startedBy' | 'teammate'>,
     goal: string,
     launch: Launch,
     appSessionId?: string,

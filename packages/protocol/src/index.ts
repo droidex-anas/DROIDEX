@@ -2,6 +2,7 @@ export * from './harnesses.js';
 export * from './harnessLists.js';
 export * from './providers.js';
 export * from './sessions.js';
+export * from './teammates.js';
 export * from './transcript.js';
 export * from './environment.js';
 export * from './nativeSessionQuery.js';

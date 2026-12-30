@@ -242,7 +242,8 @@ function NothingYet({ name }: { name: string }) {
     >
       <p className="text-heading text-primary">What should we start with?</p>
       <p className="max-w-sm text-pretty text-prose text-muted">
-        Text {name} like you would a teammate. It gets agents on the work and tells you how it went.
+        Text {name} like you would a colleague. It gets agents on the work and tells you how it
+        went.
       </p>
     </motion.div>
   );

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SessionSummary } from '@droidex/protocol';
+import type { SessionSummary, Teammate } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { ChatLaunch, ProjectPort } from '../projects/sessions.js';
 import {
@@ -7,9 +7,12 @@ import {
   removeThreadWorkspace,
   type ThreadWorkspace,
 } from '../projects/threadWorkspace.js';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
+import type { TeammateStore } from '../teammates/TeammateStore.js';
 import {
   AUTONOMY_ORDER,
   chatSettings,
+  teammateSettings,
   type ChatCatalogs,
   type StarterDefaults,
 } from './chatSettings.js';
@@ -35,6 +38,7 @@ type StartedBy = Extract<AnyStarter, { by: 'chat' | 'outside' }>;
 /** Who a start is for, and what the new chat takes from them. */
 interface Starter {
   startedBy: StartedBy;
+  teammate?: Teammate;
   /** `<caller>` in the new chat's first turn. */
   name: string;
   /** Who the limit of working chats is told to. */
@@ -61,6 +65,8 @@ interface ChatHost extends Pick<ProjectPort, 'get'>, ChatCatalogs {
   live(): readonly SessionSummary[];
   generation(id: string): object | undefined;
   failed(id: string, message: string): void;
+  limits: () => Pick<HarnessLimits, 'read'>;
+  teammates: Pick<TeammateStore, 'list' | 'byName'>;
 }
 
 export class SpawnedChats {
@@ -78,6 +84,7 @@ export class SpawnedChats {
         `${starter.subject} already has ${String(MAX_WORKING)} chats it started that are still working. Another can start once one finishes.`,
       );
 
+    const { teammate } = starter;
     const start: Start = { startedBy: starter.startedBy, id: randomUUID(), stopped: false };
     this.starting.add(start);
     let workspace: ThreadWorkspace | undefined;
@@ -89,7 +96,15 @@ export class SpawnedChats {
       starter.check();
     };
     try {
-      const settings = await chatSettings(starter.defaults, requested, this.sessions);
+      const settings = teammate
+        ? await teammateSettings(
+            teammate,
+            starter.defaults,
+            requested,
+            this.sessions,
+            this.sessions.limits(),
+          )
+        : await chatSettings(starter.defaults, requested, this.sessions);
       checkOwner();
       folder = settings.cwd;
       if (requested.worktree)
@@ -99,6 +114,9 @@ export class SpawnedChats {
         ...settings,
         cwd: workspace?.cwd ?? folder,
         startedBy: starter.startedBy,
+        ...(teammate
+          ? { teammate: { id: teammate.id, name: teammate.name, look: teammate.look } }
+          : {}),
         prompt: startedPrompt(starter.name, requested.prompt),
       };
       const launch = async () => {
@@ -153,12 +171,15 @@ export class SpawnedChats {
     if (owner?.appSessionId !== source || !generation)
       throw new Error('Session is no longer available.');
     if (owner.sessionPurpose !== 'chat') throw new Error('Only ordinary chats can start chats.');
-    if (owner.startedBy)
+    if (owner.startedBy || owner.teammate)
       throw new Error(
         "A chat another chat started can't start chats of its own. Tell the chat that started you, or the user.",
       );
+    const teammate = requested.teammate ? this.resolveTeammate(requested.teammate) : undefined;
+    const reportBack = teammate ? teammate.answersTo === 'agent' : (requested.report_back ?? false);
     return {
-      startedBy: { by: 'chat', appSessionId: source, reportBack: requested.report_back ?? false },
+      startedBy: { by: 'chat', appSessionId: source, reportBack },
+      ...(teammate ? { teammate } : {}),
       name: `${(owner.title || 'another chat').replace(/\s+/g, ' ')} (chat ${source})`,
       subject: 'This chat',
       defaults: {
@@ -170,7 +191,7 @@ export class SpawnedChats {
         const current = this.sessions.get(source);
         if (current?.appSessionId !== source || this.sessions.generation(source) !== generation)
           throw new Error('Chat launch was cancelled.');
-        if (owner.autonomy !== current.autonomy)
+        if (!teammate && owner.autonomy !== current.autonomy)
           throw new Error('This chat changed autonomy. Start the chat again.');
       },
       failed: (message) => {
@@ -178,6 +199,14 @@ export class SpawnedChats {
       },
     };
   }
+
+  private resolveTeammate(name: string): Teammate {
+    const teammate = this.sessions.teammates.byName(name);
+    if (teammate) return teammate;
+    const saved = this.sessions.teammates.list().map((item) => item.name);
+    throw new Error(`No teammate is named "${name}". Saved: ${saved.join(', ') || 'none'}.`);
+  }
+
   capacityChanged(): void {
     for (const start of this.starting) {
       const retry = start.retry;

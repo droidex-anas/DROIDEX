@@ -55,18 +55,13 @@ import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { normalizeAutonomy } from './values.js';
-import {
-  DroidRuntime,
-  type FactoryRuntime,
-  type FactorySession,
-  type SessionInitResult,
-} from './DroidRuntime.js';
+import type { FactoryRuntime, FactorySession, SessionInitResult } from './DroidRuntime.js';
 import { detectEnvironment } from './Environment.js';
 import { droidHome } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
-import { HistoryPersistence } from './HistoryPersistence.js';
+import type { HistoryPersistence } from './HistoryPersistence.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
@@ -90,8 +85,9 @@ import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
-import type { OutsideCaller } from './sidebar/sessionCaller.js';
+import { isOwnTeammate, type OutsideCaller } from './sidebar/sessionCaller.js';
 import { SpawnedChats } from './sidebar/spawnedChats.js';
+import { TeammateStore } from './teammates/TeammateStore.js';
 import { ProjectSessions } from './projects/sessions.js';
 import { projectToolRole, type ProjectSessionTools } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
@@ -105,26 +101,25 @@ import {
   indexUnseenChildFile,
   OutsideDroidNoticeTracker,
 } from './ownedDroidUpgrade.js';
-import {
-  startSessionFileWatcher,
-  type SessionFileWatcher,
-  type SessionFileWatcherOptions,
-} from './sessionFileWatcher.js';
+import type { SessionFileWatcher, SessionFileWatcherOptions } from './sessionFileWatcher.js';
 import { SessionFileServing } from './SessionFileServing.js';
 import { SessionForks } from './SessionForks.js';
 import { SessionLineageStore, sessionLineagePath } from './sessionLineage.js';
 import { DroidModelCatalog } from './DroidModelCatalog.js';
-import {
+import type {
   startFactorySettingsWatcher,
-  type FactorySettingsWatcher,
+  FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
-import { DesignReferences } from './design/designReferences.js';
-import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
+import type { DesignReferences } from './design/designReferences.js';
 import {
   isUnattendedAutomationSession,
   knownAutomations,
 } from './automations/automationSessionLookup.js';
-import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
+import {
+  canOpenSessionInBackground,
+  SessionRegistry,
+  type SessionSummaryPatch,
+} from './SessionRegistry.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
 import { SessionInteractions, type OwnerInteractions } from './SessionInteractions.js';
@@ -158,10 +153,10 @@ import {
   validReasoning,
 } from './factoryDefaults.js';
 import type { HotPathResourceCounts } from './telemetry/hotPathMetrics.js';
-import { DroidMcpConfiguration, type McpConfiguration } from './DroidMcpConfiguration.js';
+import type { McpConfiguration } from './DroidMcpConfiguration.js';
 import { openChats } from './chatMcpServers.js';
 import { McpSettings } from './McpSettings.js';
-import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
+import { resolveDependencies } from './sessionManagerDependencies.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { harnessCommand } from './providers/codex/codexTurn.js';
@@ -297,8 +292,6 @@ const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 /** How long an Alt login may take to list its models, well within the app's wait for an answer. */
 const ALT_READ_MS = 10_000;
-
-const nextChildSessionId = () => `child-${randomUUID()}`;
 
 // MCP settings commands run in a throwaway session; without a workspace they
 // still need a directory to read user-level configuration from. A blank cwd on
@@ -443,6 +436,14 @@ export class SessionManager {
     return this.isProjectSession(id) || this.isBotSession(id);
   }
 
+  /** Changes a chat, open or not, without moving it up the sidebar. */
+  private patchQuietly(id: string, patch: SessionSummaryPatch): void {
+    if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
+      void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
+        this.emitError({ appSessionId: id, message: errMsg(error) });
+      });
+  }
+
   /**
    * What Droid lists for the account now, without an open chat. It takes seconds
    * the first time, and rejects when it takes too long. The account's own
@@ -469,6 +470,7 @@ export class SessionManager {
     return mergeModelCatalog(live?.droid?.initResult.availableModels ?? []);
   }
 
+  private readonly teammates = new TeammateStore();
   private readonly spawnedChats = new SpawnedChats({
     get: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
@@ -479,6 +481,8 @@ export class SessionManager {
     failed: (appSessionId, message) => {
       this.emitError({ appSessionId, message });
     },
+    limits: () => this.harnessLimits,
+    teammates: this.teammates,
   });
   readonly suggestions = new Suggestions({
     emit: (event) => {
@@ -543,22 +547,14 @@ export class SessionManager {
         binding.coPiloted
       )
         return;
-      const patch = { startedBy: { ...binding, coPiloted: true as const } };
-      if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
-        void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
-          this.emitError({ appSessionId: id, message: errMsg(error) });
-        });
+      this.patchQuietly(id, { startedBy: { ...binding, coPiloted: true } });
     },
     reportsChanged: (id) => {
       const session = this.sessionSummary(id);
       if (session) this.emit({ type: 'session.updated', session });
     },
     setReportWakes: (id, wakes) => {
-      const patch = { reportWakes: wakes };
-      if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
-        void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
-          this.emitError({ appSessionId: id, message: errMsg(error) });
-        });
+      this.patchQuietly(id, { reportWakes: wakes });
     },
     isAutomationRun: (appSessionId) => isUnattendedAutomationSession(appSessionId),
     isBlocked: (appSessionId) => this.interactions.hasPending(appSessionId),
@@ -597,6 +593,7 @@ export class SessionManager {
     needsYouChanged: (items) => {
       this.emitStored(() => ({ type: 'needsYou.items', items }));
     },
+    teammates: () => this.teammates.list(),
   });
   private readonly sessionVoice: SessionVoice;
   private readonly outsideSyncs = new Map<string, Promise<void>>();
@@ -959,6 +956,10 @@ export class SessionManager {
             emitError({ appSessionId, message: errMsg(error) });
           });
       },
+      teammates: {
+        isSaved: (name) => this.teammates.byName(name) !== undefined,
+        isOwn: (id, caller) => isOwnTeammate(this.sessionSummary(id), caller),
+      },
     });
     this.compaction = new SessionCompaction({
       registry: this.registry,
@@ -1179,6 +1180,7 @@ export class SessionManager {
     this.lifecycle = new SessionLifecycle({
       whenSessionHistoryReady: whenBootReconciled,
       onUserPrompt: userPrompted,
+      teammateInstructions: (id) => this.teammates.instructionsFor(id),
       refusedTurn: (requestedAppSessionId) => {
         const summary = this.registry.resolveSummary(requestedAppSessionId);
         return summary?.projectTools
@@ -3439,55 +3441,6 @@ export class SessionManager {
   }
 
   private readonly outsideDroidNotice = new OutsideDroidNoticeTracker();
-}
-
-function resolveDependencies(
-  options: SessionManagerOptions,
-  emit: Emit,
-  runtimeFactory: NonNullable<
-    ConstructorParameters<typeof BrowserSessionManager>[0]
-  >['runtimeFactory'],
-) {
-  const deps = options.dependencies;
-  if (deps) {
-    return {
-      runtime: deps.runtime,
-      history: deps.history,
-      browsers: deps.browsers,
-      designReferences: new DesignReferences(),
-      browserSessionManager: undefined,
-      createMcpResource: {
-        agentTools: deps.createLocalMcpResource,
-        automations: deps.createAutomationMcpResource,
-        sessions: deps.createSessionsMcpResource,
-      },
-      mcpConfiguration: deps.mcpConfiguration,
-      loadConfiguredMcpServers: deps.loadConfiguredMcpServers,
-      factoryDefaultsOverride: deps.getFactoryDefaults,
-      nextChildSessionId: deps.nextChildSessionId ?? nextChildSessionId,
-      startWatcher: deps.startSessionFileWatcher ?? (() => null),
-      startFactoryWatcher: deps.startFactorySettingsWatcher ?? (() => null),
-    };
-  }
-  const browsers = new BrowserSessionManager({ emit, runtimeFactory });
-  return {
-    runtime: new DroidRuntime(options.initialFactoryApiKey),
-    history: new HistoryPersistence({
-      onStatusChanged: (status) => {
-        emit(serverEventForHistoryStatus(status));
-      },
-    }),
-    browsers,
-    designReferences: browsers.references,
-    browserSessionManager: browsers,
-    createMcpResource: {},
-    mcpConfiguration: new DroidMcpConfiguration(),
-    loadConfiguredMcpServers: loadFactoryMcpServers,
-    factoryDefaultsOverride: undefined,
-    nextChildSessionId,
-    startWatcher: startSessionFileWatcher,
-    startFactoryWatcher: startFactorySettingsWatcher,
-  };
 }
 
 function arrayItems(result: unknown, key: string): unknown[] {

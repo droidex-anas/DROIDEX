@@ -32,6 +32,7 @@ import {
   projectResultSchema,
   projectsSnapshotSchema,
 } from './projects.js';
+import { sessionTeammateSchema } from './teammates.js';
 import { prWatchSchema, timedPullRequestUpdateSchema } from './pullRequests.js';
 import {
   contextWindowTokensSchema,
@@ -140,6 +141,7 @@ const sessionSummarySchema = z
     projectTools: z.enum(PROJECT_TOOL_SETS).optional(),
     botTools: z.custom<BotToolSet>(isBotToolSet).optional(),
     reportsHeld: z.literal(true).optional(),
+    teammate: sessionTeammateSchema.optional(),
     startedBy: z
       .discriminatedUnion('by', [
         z.object({

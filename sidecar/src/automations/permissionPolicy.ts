@@ -85,6 +85,10 @@ interface McpToolTarget {
 }
 
 export function permissionTarget(target: McpToolTarget, input: unknown): McpToolTarget {
+  // session_start and session_send only use input to allow teammate calls below High,
+  // so omitting an absent input keeps ACP judging them the same at High.
+  if (target.toolName === 'session_start' || target.toolName === 'session_send')
+    return input !== undefined ? { ...target, input } : target;
   return target.toolName === 'pr_watch_set' ||
     target.toolName === 'pr_watch_status' ||
     isAutomationMutationTool(target.serverName, target.toolName)

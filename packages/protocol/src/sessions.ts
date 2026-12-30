@@ -3,6 +3,7 @@ import type { BotStarter, BotToolSet } from './bot.js';
 import type { ProjectToolSet } from './projects.js';
 import type { ProviderKind } from './harnesses.js';
 import type { DroidProfile } from './providers.js';
+import type { SessionTeammate } from './teammates.js';
 import type { bridgeFeatureSchema, sessionLineageSchema } from './wire/bridge.js';
 import type {
   providerUsageSchema,
@@ -136,6 +137,7 @@ export type ModelSwitch = z.infer<typeof modelSwitchSchema>;
 export const REPORT_WAKE_LIMIT = 10;
 
 export interface SessionSummary {
+  teammate?: SessionTeammate;
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
     | { by: 'chat'; appSessionId: string; reportBack: boolean; coPiloted?: true }
     | { by: 'outside'; clientId: string }

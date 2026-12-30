@@ -11,6 +11,7 @@ import { needsYouPath } from './needsYouStore.js';
 import { ReportBack } from './reportBack.js';
 import { reportBackPath } from './reportBackStore.js';
 import {
+  isOwnTeammate,
   noChatAccess,
   outsideName,
   type OutsideCaller,
@@ -23,6 +24,7 @@ import type {
   NeedsYouItem,
   QuestionAnswer,
   SessionSummary,
+  Teammate,
   TranscriptEvent,
   SessionActivityStatus,
 } from '@droidex/protocol';
@@ -91,6 +93,7 @@ export interface SidebarHost extends SidebarRowsHost {
   /** Answers a question as the user, from outside its chat. */
   respondToQuestion(appSessionId: string, requestId: string, answers: QuestionAnswer[]): void;
   needsYouChanged(items: NeedsYouItem[]): void;
+  teammates(): readonly Teammate[];
 }
 
 type SidebarShow = 'needs_you' | 'working' | 'all';
@@ -194,6 +197,9 @@ export class SidebarSessions {
     return {
       sessions: matching.slice(0, limit).map((item) => item.entry),
       ...(typeof caller === 'string' ? { workspaceFolders } : {}),
+      ...(typeof caller === 'string' && !this.isBot(caller)
+        ? { teammates: this.host.teammates().map(({ name, about }) => ({ name, about })) }
+        : {}),
       ...(more > 0 ? { more } : {}),
       note: RECENT_NOTE,
       ...(needsYou ? { needsYou } : {}),
@@ -650,7 +656,7 @@ export class SidebarSessions {
     const from = this.host.summary(caller);
     if (from?.appSessionId !== caller) return 'Session is no longer available.';
     // Bot acts for the user on all their chats, whatever its own shell may do.
-    if (this.isBot(caller)) return undefined;
+    if (this.isBot(caller) || isOwnTeammate(to, caller)) return undefined;
     if (AUTONOMY_ORDER.indexOf(to.autonomy) <= AUTONOMY_ORDER.indexOf(from.autonomy))
       return undefined;
     return `${title} runs at ${to.autonomy} autonomy, above this chat's ${from.autonomy}; the user has to message it.`;

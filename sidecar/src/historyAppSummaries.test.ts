@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SessionSummary } from '@droidex/protocol';
+import { lookFromId, type SessionSummary } from '@droidex/protocol';
 import { isServerEvent } from '@droidex/protocol/wire';
 import { persistTestSummaries, readTestSetting } from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
@@ -257,5 +257,27 @@ test('a Project tool set survives restart for a chat with no app transcript', ()
     assert.equal(patches.get('droid-plain')?.projectTools, undefined);
   } finally {
     reopened.close();
+  }
+});
+
+test('a chat with a teammate survives canonical history writes and passes the wire schema', () => {
+  const teammate = { id: 'reviewer', name: 'Reviewer', look: lookFromId('reviewer') };
+  const stored: SessionSummary = {
+    ...summary('teammate-chat', join(home, 'workspace-teammate')),
+    teammate,
+  };
+  const index = new HistoryIndex();
+  try {
+    persistTestSummaries([stored]);
+    const patch = index.summaryPatchesAndHidden().patches.get('teammate-chat');
+    assert.deepEqual(patch?.teammate, teammate);
+    const merged = applyCachedSummary(
+      summary('teammate-chat', stored.cwd),
+      index.summaryPatchesAndHidden().patches,
+    );
+    assert.deepEqual(merged.teammate, teammate);
+    assert.equal(isServerEvent({ type: 'sessions.list', sessions: [merged] }), true);
+  } finally {
+    index.close();
   }
 });

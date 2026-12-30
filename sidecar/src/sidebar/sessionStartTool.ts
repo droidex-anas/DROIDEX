@@ -12,6 +12,15 @@ const startInput = z.object({
     .max(8_192)
     .regex(/\S/)
     .describe('The whole task, including its context.'),
+  teammate: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe(
+      "A saved teammate's name from session_list. Its own AI, autonomy and report_back apply. To go on with one you already started, use session_send.",
+    ),
   harness: z.enum(PROVIDER_KINDS).optional().describe("Default: this chat's harness."),
   profile: z
     .string()
@@ -57,7 +66,7 @@ export type ChatStartInput = z.infer<typeof startInput>;
 
 // The same input, described for an agent outside DROIDEX. harness and folder
 // stay optional here so that leaving one out gets its own refusal.
-const outsideStartInput = startInput.extend({
+const outsideStartInput = startInput.omit({ teammate: true }).extend({
   harness: startInput.shape.harness.describe('Required: the harness the chat runs on.'),
   folder: startInput.shape.folder.describe(
     'Required: absolute path of the folder the chat works in.',
@@ -70,7 +79,7 @@ const outsideStartInput = startInput.extend({
 export function sessionStartTool(appSessionId: () => string, chats: SpawnedChats) {
   return sessionTool(
     'session_start',
-    "Start a separate sidebar chat for a decided task at this chat's autonomy. For a task that needs a workspace, use this chat's folder or choose an absolute path from session_list's workspaceFolders. Ask it to report_back or use session_read. Pending reports may be lost on restart; use session_read to catch up.",
+    "Start a separate sidebar chat for a decided task at this chat's autonomy, or a saved teammate at its own. For a task that needs a workspace, use this chat's folder or choose an absolute path from session_list's workspaceFolders. Ask it to report_back or use session_read. Pending reports survive a restart.",
     startInput,
     (input) => chats.start(appSessionId(), input),
   );

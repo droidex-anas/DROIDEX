@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import {
+  LISTED_HARNESSES,
   catalogModel,
   type Autonomy,
   type DroidProfile,
@@ -8,8 +9,10 @@ import {
   type ProviderKind,
   type ProviderStatus,
   type SessionSummary,
+  type Teammate,
 } from '@droidex/protocol';
 import { enabledDroidProfiles } from '../droidProfiles.js';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/harnessNames.js';
 import type { ChatStartInput } from './sessionStartTool.js';
 
@@ -98,6 +101,43 @@ export async function chatSettings(
     ...(ultracode ? { ultracode } : {}),
     ...(droidProfile ? { droidProfile } : {}),
   };
+}
+
+/**
+ * What a teammate's chat opens with. Only the folder comes from the calling
+ * chat, so an expensive chat does not make an expensive teammate.
+ */
+export async function teammateSettings(
+  { ai, autonomy }: Teammate,
+  starter: StarterDefaults,
+  { title, prompt, folder, worktree }: ChatStartInput,
+  catalogs: ChatCatalogs,
+  limits: Pick<HarnessLimits, 'read'>,
+) {
+  const start = (own: Pick<ChatStartInput, 'harness' | 'profile' | 'model' | 'effort'>) =>
+    chatSettings(
+      { autonomy, folder: starter.folder },
+      { title, prompt, folder, worktree, ...own },
+      catalogs,
+    );
+  const caller = starter.harness;
+  if (ai.use === 'other') {
+    const statuses = await catalogs.catalog();
+    const others = LISTED_HARNESSES.filter(
+      (harness) =>
+        harness !== caller?.provider &&
+        statuses.find(({ provider }) => provider === harness)?.readiness === 'ready',
+    );
+    for (const harness of others) {
+      const usage = await limits.read(harness, { profile: 'main' });
+      if (usage.harnesses.at(0)?.state !== 'over') return start({ harness });
+    }
+  }
+  return start(
+    ai.use === 'picked'
+      ? { harness: ai.harness, profile: ai.droidProfile, model: ai.model, effort: ai.effort }
+      : { harness: caller?.provider, profile: caller?.droidProfile },
+  );
 }
 
 // A hosted model and the user's custom model can share a display name. Prefer

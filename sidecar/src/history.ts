@@ -20,6 +20,7 @@ import {
   isBotToolSet,
   isRecord,
 } from '@droidex/protocol';
+import { sessionTeammateSchema } from '@droidex/protocol/wire';
 import type {
   SessionRole,
   FactoryDefaultSettings,
@@ -79,7 +80,7 @@ export {
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
          COALESCE(s.value_json, o.value_json) AS started_by, w.value_json AS report_wakes, b.value_json AS bot_tools,
-         u.value_json AS ultracode
+         u.value_json AS ultracode, tm.value_json AS teammate_json
   FROM app_sessions
   LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
@@ -88,6 +89,7 @@ const SUMMARY_ROWS_SQL = `
   LEFT JOIN settings w ON w.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings b ON b.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings u ON u.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings tm ON tm.scope = ? || app_sessions.app_session_id
 `;
 const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
@@ -447,6 +449,7 @@ function summaryPatchesFromRows(
       ...storedBotOwnership(row),
       ...storedReportWakes(row.report_wakes),
       ...(row.ultracode === null ? {} : { ultracode: row.ultracode === 'true' }),
+      ...storedTeammate(row.teammate_json),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
@@ -475,6 +478,16 @@ function summaryPatchesFromRows(
     patches.set(providerSessionId, patch);
   }
   return patches;
+}
+
+function storedTeammate(value: unknown): Pick<SessionSummary, 'teammate'> {
+  if (typeof value !== 'string') return {};
+  try {
+    return { teammate: sessionTeammateSchema.parse(JSON.parse(value)) };
+  } catch {
+    // The chat stays, as an ordinary one.
+    return {};
+  }
 }
 
 function storedReportWakes(value: unknown): Pick<SessionSummary, 'reportWakes'> {

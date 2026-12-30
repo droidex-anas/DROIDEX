@@ -62,6 +62,7 @@ export function createInteractionsHarness(options: HarnessOptions = {}) {
         ? Promise.reject(new Error('provider rejected'))
         : Promise.resolve();
     },
+    teammates: { isSaved: () => true, isOwn: () => true },
     setAutonomy: (id, autonomy) => {
       const live = liveSessions.get(id);
       if (!live) return Promise.resolve(false);

@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import type { Autonomy, ProviderStatus, SessionSummary } from '@droidex/protocol';
 
 import type { ChatLaunch } from '../projects/sessions.js';
+import { PRESETS } from '../teammates/presets.js';
 import { deferred } from '../testing/deferred.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { sessionStartTool } from './sessionStartTool.js';
@@ -72,6 +73,11 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
     catalog: async () => {
       if (state.catalogGate) await state.catalogGate;
       return CATALOG;
+    },
+    limits: () => ({ read: () => Promise.resolve({ harnesses: [] }) }),
+    teammates: {
+      list: () => PRESETS,
+      byName: (name) => PRESETS.find((one) => one.name.toLowerCase() === name.toLowerCase()),
     },
     create: async (input, checkOwner, id) => {
       if (state.full) return null;
@@ -418,4 +424,25 @@ test('an outside start whose access is taken away while its worktree is cut remo
   );
   assert.deepEqual(launched, []);
   assert.doesNotMatch(worktrees(), /thread\//);
+});
+
+test('a teammate runs on its own AI and at its own level, whatever chat starts it', async () => {
+  const { chats, sessions, launched } = startedChats();
+  const owner = sessions.get('owner');
+  assert.ok(owner);
+  owner.autonomy = 'low';
+  const started = await chats.start('owner', {
+    ...task,
+    teammate: 'reviewer',
+    model: 'shared',
+    effort: 'low',
+    report_back: false,
+  });
+  assert.equal(started.harness, 'codex');
+  assert.equal(started.report_back, true);
+  const [chat] = launched;
+  assert.equal(chat.autonomy, 'high');
+  assert.equal(chat.teammate?.name, 'Reviewer');
+  assert.notEqual(chat.modelId, 'shared');
+  await assert.rejects(chats.start('owner', { ...task, teammate: 'Ghost' }), /No teammate/);
 });

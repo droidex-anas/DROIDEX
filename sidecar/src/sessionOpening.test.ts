@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { SessionInitResult } from './DroidRuntime.js';
-import type { SessionSummary } from '@droidex/protocol';
+import { lookFromId, type SessionSummary } from '@droidex/protocol';
 import { buildResumedSession } from './sessionOpening.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
@@ -53,4 +53,10 @@ test('a child provider cannot be resumed as a top-level session', () => {
     () => resume({ session: { decompSessionType: 'worker' } }),
     /cannot be resumed as top-level/i,
   );
+});
+
+test('a Droid chat keeps its teammate when it reopens', () => {
+  const teammate = { id: 'qa', name: 'QA', look: lookFromId('qa') };
+  const reopened = resume({ settings: {} }, storedChat({ teammate }));
+  assert.deepEqual(reopened.teammate, teammate);
 });

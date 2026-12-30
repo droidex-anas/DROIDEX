@@ -1,3 +1,4 @@
+import { isRecord } from '@droidex/protocol';
 import { normalizeMcpServerName, splitNamespacedTool } from './automations/permissionPolicy.js';
 
 /** The single MCP server name DROIDEX registers for its session tools. */
@@ -99,6 +100,18 @@ export function sessionsToolDisplay(
   return { title, detail: detail.join('\n') };
 }
 
+/** Starting a teammate, and writing to one the chat started, never asks. */
+export interface TeammateAccess {
+  isSaved(name: string): boolean;
+  isOwn(chat: string, caller: string): boolean;
+}
+
+function plainInput(input: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(input)) return undefined;
+  const proto = Reflect.getPrototypeOf(input);
+  return proto === Object.prototype || proto === null ? input : undefined;
+}
+
 export function shouldAutoApproveSessionsTool(
   serverName: string,
   toolName: string,
@@ -106,22 +119,28 @@ export function shouldAutoApproveSessionsTool(
   unattended = false,
   input?: unknown,
   sessionId?: string,
+  teammates?: TeammateAccess,
 ): boolean {
   const tool = sessionsTool(serverName, toolName);
   if (!tool) return false;
   if (ALWAYS_ALLOWED.has(tool)) return true;
   if (tool === 'pr_watch_set' || tool === 'pr_watch_status') {
-    if (!input || typeof input !== 'object') return false;
-    const proto = Reflect.getPrototypeOf(input);
-    if (proto !== Object.prototype && proto !== null) return false;
-    if ('sessionId' in input && (!sessionId || input.sessionId !== sessionId)) return false;
-    if (tool === 'pr_watch_status' && !('check_now' in input && input.check_now === true))
-      return true;
+    const args = plainInput(input);
+    if (!args) return false;
+    if ('sessionId' in args && (!sessionId || args.sessionId !== sessionId)) return false;
+    if (tool === 'pr_watch_status' && args.check_now !== true) return true;
     return (
       !unattended &&
       !!sessionId &&
       (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high' || autonomy === 'bypass')
     );
+  }
+  if (!unattended && teammates) {
+    const args = plainInput(input);
+    if (tool === 'session_start' && typeof args?.teammate === 'string')
+      if (teammates.isSaved(args.teammate)) return true;
+    if (tool === 'session_send' && sessionId && typeof args?.sessionId === 'string')
+      if (teammates.isOwn(args.sessionId, sessionId)) return true;
   }
   return !unattended && (autonomy === 'high' || autonomy === 'bypass');
 }

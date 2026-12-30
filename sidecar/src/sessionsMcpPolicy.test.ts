@@ -109,3 +109,73 @@ test('session-tool approval cards show the task first line instead of the raw br
     },
   );
 });
+
+test('below High, a saved teammate starts and receives session_send without approval, while plain starts still ask', () => {
+  const teammates = {
+    isSaved: (name: string) => name.trim().toLowerCase() === 'reviewer',
+    isOwn: (targetId: string, callerId: string) =>
+      callerId === 'caller-1' && targetId === 'tm-chat-1',
+  };
+  for (const autonomy of ['off', 'low', 'medium'] as const) {
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_start',
+        autonomy,
+        false,
+        { title: 'Review', prompt: 'Check it.', teammate: 'Reviewer' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-chat-1', text: 'Look again.' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_start',
+        autonomy,
+        false,
+        { title: 'Plain', prompt: 'Do work.' },
+        'caller-1',
+        teammates,
+      ),
+      false,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_start',
+        autonomy,
+        false,
+        { title: 'Unknown', prompt: 'Do work.', teammate: 'Ghost' },
+        'caller-1',
+        teammates,
+      ),
+      false,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'other-chat', text: 'Hi.' },
+        'caller-1',
+        teammates,
+      ),
+      false,
+    );
+  }
+});

@@ -10,10 +10,10 @@ its tools, and nothing in it runs until a tool is called.
 
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
-| `session_start` | Starts a sidebar chat for one task, optionally reporting back to the caller | asks | the whole tool |
-| `session_list` | Lists the sidebar's chats and workspace folders, and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
+| `session_start` | Starts a sidebar chat for one task, or starts a saved teammate by name, optionally reporting back to the caller | asks (runs for a saved teammate) | the whole tool |
+| `session_list` | Lists the sidebar's chats, workspace folders, saved teammates (`teammates`, for ordinary chats only), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply, and `nestedUnder` | runs | never asks |
-| `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks | that one chat |
+| `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks (runs for a teammate chat this caller started) | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder, a summary and the steps required, and where tasks are off it is there and says so. | runs | never asks |
@@ -59,17 +59,31 @@ By default the caller follows the chat with `session_read` and `session_send`.
 With `report_back: true`, completed replies and failures go to the chat that
 started it. Reports wait for the starter to be idle and arrive in batches of
 up to five. After ten report wakes, further reports wait for the user's next
-message to the starter. Messaging the started chat directly ends its reports.
-The binding and wake count survive a restart, but undelivered reports do not.
-Use `session_read` to catch up.
+message to the starter. Messaging the started chat directly marks it co-piloted rather than ending its
+reports, and its reports note that the user also wrote there. The binding, wake
+count and undelivered reports survive a restart.
 
-A chat started this way cannot start one, and one chat has at most eight it
-started still working, counting those starting. A started chat always runs at
-the caller's autonomy. It defaults to the same harness and, on that harness,
-inherits the model and reasoning effort unless specified. A named model is resolved
-against the harness's catalog; a name that fits the caller's own model and its
-hosted twin resolves to the caller's. The user's Stop on the caller cancels a
-chat it is still starting.
+A chat started this way (or a teammate chat) cannot start one, and one chat has
+at most eight it started still working, counting those starting. An ordinary
+started chat runs at the caller's autonomy, defaults to the same harness, and on
+that harness inherits the model and reasoning effort unless specified. A named
+model is resolved against the harness's catalog; a name that fits the caller's
+own model and its hosted twin resolves to the caller's. The user's Stop on the
+caller cancels a chat it is still starting.
+
+### Teammates
+
+A teammate is a saved agent: a name, a face, instructions, an AI, an autonomy
+level, and who acts on its answer. They live in `teammates.json` beside
+`chat-organization.json`, which starts with the six in
+`sidecar/src/teammates/presets.ts`. `session_start` with `teammate` starts one by
+name. Its own settings replace `harness`, `profile`, `model`, `effort`,
+`ultracode` and `report_back`, and it runs at its own autonomy: that level is the
+user's setting, so starting it, and writing with `session_send` to one the
+caller started, never asks. Only a turn Auto-fix woke below High still does.
+
+Its instructions are read from the store each time its chat opens or reopens, so
+an edit reaches the chats it already has. A fork of its chat is an ordinary chat.
 
 ## What the session tools read
 

@@ -115,6 +115,7 @@ function harness(options: {
     respondToApproval: () => Promise.resolve(true),
     respondToQuestion: () => undefined,
     needsYouChanged: () => undefined,
+    teammates: () => [],
   };
   return { sidebar: new SidebarSessions(host), calls };
 }

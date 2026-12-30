@@ -1,4 +1,4 @@
-import type { Autonomy } from '@droidex/protocol';
+import type { Autonomy, SessionSummary } from '@droidex/protocol';
 
 /**
  * A Claude Code or Codex CLI outside DROIDEX, acting through the endpoint's
@@ -17,6 +17,12 @@ export interface OutsideCaller {
 
 /** Who calls a session tool: a chat in DROIDEX, by its appSessionId, or an outside agent. */
 export type SessionCaller = string | OutsideCaller;
+
+/** A teammate's level is the user's own setting, so the chat that started it always reaches it. */
+export function isOwnTeammate(chat: SessionSummary | undefined, caller: string): boolean {
+  const starter = chat?.teammate && chat.startedBy;
+  return starter?.by === 'chat' && starter.appSessionId === caller;
+}
 
 /** How chats and notices name an outside agent. */
 export function outsideName(caller: Pick<OutsideCaller, 'name'>): string {
