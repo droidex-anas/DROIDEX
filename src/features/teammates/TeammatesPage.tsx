@@ -1,16 +1,15 @@
 import { useState } from 'react';
 import { Settings, Plus } from '@droidex/icons';
+import { accentStyle } from '../../components/bots/accents';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { WindowBar } from '../../components/ui/WindowBar';
 import { useStoreSelector } from '../../hooks/useStore';
-import { viewRowLeadPx } from '../tabs/tabStrip';
 import { useShownTeammate, useTeammates } from './client';
 import { Conversation } from './Conversation';
 import { JobView } from './JobView';
 import { TeammateDialog } from './TeammateDialog';
-import { TeammateFace } from './TeammateFace';
 import { TeammatesIcon } from './TeammatesIcon';
 
 // Shown with the page, over the sidebar, so it loads with it.
@@ -23,7 +22,6 @@ export function TeammatesPage() {
   const job = useStoreSelector(({ activeTeammateJobId: id, sessions }) =>
     id && Object.hasOwn(sessions, id) ? sessions[id] : undefined,
   );
-  const lead = useStoreSelector(viewRowLeadPx);
   const [editing, setEditing] = useState(false);
   const dialog = editing && (
     <TeammateDialog
@@ -63,11 +61,8 @@ export function TeammatesPage() {
       </div>
     );
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <WindowBar lead={lead}>
-        <TeammateFace look={teammate.look} size={28} />
-        <h1 className="shrink-0 text-body-strong text-primary">{teammate.name}</h1>
-        <p className="min-w-0 flex-1 truncate text-body text-muted">{teammate.about}</p>
+    <div style={accentStyle(teammate.look.hue)} className="relative flex h-full min-h-0 flex-col">
+      <WindowBar className="absolute inset-x-0 top-0 z-20 justify-end">
         <Tooltip label={`${teammate.name}’s settings`}>
           <Button
             variant="ghost"
@@ -80,7 +75,13 @@ export function TeammatesPage() {
           />
         </Tooltip>
       </WindowBar>
-      <Conversation key={teammate.id} teammate={teammate} />
+      <Conversation
+        key={teammate.id}
+        teammate={teammate}
+        onSettings={() => {
+          setEditing(true);
+        }}
+      />
       {dialog}
     </div>
   );

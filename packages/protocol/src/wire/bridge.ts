@@ -851,6 +851,13 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     requestId: z.string().optional(),
   }),
   'teammates.reply': z.object({ appSessionId: z.string(), text: z.string() }),
+  'teammates.choice': z.object({
+    id: z.string(),
+    provider: providerKindSchema,
+    droidProfile: droidProfileSchema.optional(),
+    modelId: z.string().optional(),
+    reasoningEffort: reasoningEffortSchema.optional(),
+  }),
   'suggestions.settings': z.object({
     settings: z.object({
       predictions: z.boolean(),

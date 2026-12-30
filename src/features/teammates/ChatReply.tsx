@@ -24,7 +24,7 @@ export function ChatReply({ chat }: { chat: SessionSummary }) {
     >
       <CornerDownRight aria-hidden="true" className="size-icon-sm shrink-0" />
       <HarnessMark provider={chat.provider} size={14} />
-      <span className="min-w-0 max-w-60 truncate text-primary">{title}</span>
+      <span className="max-w-60 shrink-0 truncate text-primary">{title}</span>
       <span className={`min-w-0 truncate ${status === 'running' ? 'shimmer-text' : ''}`}>
         {notificationSnippet(says)}
       </span>

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
-import type { Autonomy, ProviderStatus, SessionSummary } from '@droidex/protocol';
+import type { Autonomy, ProviderKind, ProviderStatus, SessionSummary } from '@droidex/protocol';
 
 import type { ChatLaunch } from '../projects/sessions.js';
 import { PRESETS } from '../teammates/presets.js';
@@ -20,7 +20,10 @@ const CATALOG: ProviderStatus[] = [
     provider: 'codex',
     readiness: 'ready',
     defaultModelId: 'gpt-default',
-    models: [{ id: 'gpt-default', displayName: 'GPT', isCustom: false }],
+    models: [
+      { id: 'gpt-default', displayName: 'GPT', isCustom: false },
+      { id: 'sonnet', displayName: 'Sonnet 5.6', isCustom: false },
+    ],
   },
   {
     provider: 'droid',
@@ -28,6 +31,7 @@ const CATALOG: ProviderStatus[] = [
     defaultModelId: 'droid-core',
     models: [
       { id: 'droid-core', displayName: 'Droid Core', isCustom: false },
+      { id: 'sonnet', displayName: 'Sonnet 5.6', isCustom: false },
       { id: 'glm-5.3-flash', displayName: 'GLM-5.3-Flash', isCustom: false },
       {
         id: 'custom:glm-5.3-flash',
@@ -58,6 +62,7 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
     generation: {},
     catalogGate: undefined as Promise<void> | undefined,
     failAfterBind: false,
+    usedUp: undefined as ProviderKind | undefined,
     full: false,
   };
   const port: ConstructorParameters<typeof SpawnedChats>[0] = {
@@ -74,7 +79,28 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
       if (state.catalogGate) await state.catalogGate;
       return CATALOG;
     },
-    limits: () => ({ read: () => Promise.resolve({ harnesses: [] }) }),
+    limits: () => ({
+      read: (harness = 'codex') =>
+        Promise.resolve({
+          harnesses: [
+            {
+              harness,
+              label: harness,
+              profile: null,
+              signed_in: true,
+              usage: 'known',
+              state: harness === state.usedUp ? 'over' : 'room',
+              five_hour_used_pct: null,
+              five_hour_resets_at: null,
+              weekly_used_pct: null,
+              weekly_resets_at: null,
+              windows: [],
+              extra: null,
+              note: null,
+            },
+          ],
+        }),
+    }),
     teammates: {
       list: () => PRESETS,
       byName: (name) => PRESETS.find((one) => one.name.toLowerCase() === name.toLowerCase()),
@@ -434,23 +460,27 @@ test('an outside start whose access is taken away while its worktree is cut remo
   assert.doesNotMatch(worktrees(), /thread\//);
 });
 
-test('a teammate runs on its own AI and at its own level, whatever chat starts it', async () => {
-  const { chats, sessions, launched } = startedChats();
+test('a teammate on Auto runs at its own level on a login with room, unless the task names a model', async () => {
+  const { chats, sessions, launched, state } = startedChats();
+  state.usedUp = 'codex';
   const owner = sessions.get('owner');
   assert.ok(owner);
   owner.autonomy = 'low';
   const started = await chats.start('owner', {
     ...task,
     teammate: 'reviewer',
-    model: 'shared',
-    effort: 'low',
     report_back: false,
   });
-  assert.equal(started.harness, 'codex');
+  assert.equal(started.harness, 'droid');
   assert.equal(started.report_back, true);
   const [chat] = launched;
   assert.equal(chat.autonomy, 'high');
   assert.equal(chat.teammate?.name, 'Reviewer');
-  assert.notEqual(chat.modelId, 'shared');
+  assert.equal(chat.modelId, 'sonnet');
+  state.usedUp = 'droid';
+  assert.equal((await chats.start('owner', { ...task, teammate: 'reviewer' })).harness, 'codex');
+  state.usedUp = undefined;
+  await chats.start('owner', { ...task, teammate: 'reviewer', model: 'GLM 5.3 Flash' });
+  assert.equal(launched[2].modelId, 'glm-5.3-flash');
   await assert.rejects(chats.start('owner', { ...task, teammate: 'Ghost' }), /No teammate/);
 });

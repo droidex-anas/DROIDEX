@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ArtifactRecord, ClientCommand, ServerEvent } from '@droidex/protocol';
-import type { Action, AppState } from '../../hooks/useStore';
+import type { Action } from '../../hooks/useStore';
 import { bridge } from '../../lib/bridge';
 import { submitComposerPrompt } from './submitComposerPrompt';
 
@@ -121,7 +121,7 @@ test('missing Library attachment aborts send, marks chip error, and preserves th
         openSideChat: () => false,
       },
       dispatch: (action) => actions.push(action),
-      getState: () => ({ draftChat: null, activeAppSessionId: 'session-1', promptQueue: {} }),
+      getState: () => ({ promptQueue: {} }),
     });
   } finally {
     bridge.send = originalSend;
@@ -136,78 +136,4 @@ test('missing Library attachment aborts send, marks chip error, and preserves th
   assert.equal(cleared, false);
   assert.equal(resetCalled, false);
   assert.equal(markedErrors?.get(SAMPLE_ARTIFACT.id)?.includes('missing'), true);
-});
-
-test('a first message keeps the Canvas its draft was on when it was sent', async (t) => {
-  t.mock.method(bridge, 'send', noop);
-  let draftChat: AppState['draftChat'] = { cwd: null, canvas: { canvasId: 'canvas-sent' } };
-  const actions: Action[] = [];
-  const settled = { whenReady: async () => [], clearReady: noop };
-  await submitComposerPrompt({
-    mode: 'queue',
-    runtimeReady: true,
-    provider: 'droid',
-    harnessCommands: [],
-    draft: {
-      input: 'Make it calmer',
-      pastedTexts: [],
-      visualizeSelected: false,
-      activeSkills: [],
-      invocableSkills: [],
-      revision: () => 1,
-      clearTextAndHistory: noop,
-      clearPastedTexts: noop,
-      resetHistory: noop,
-      reset: noop,
-    },
-    attachments: {
-      intakeSequence: () => 0,
-      stagedFiles: () => [],
-      images: settled,
-      documents: settled,
-      canvasImages: {
-        // The user opens another draft while this one settles.
-        assetIdsFor: async () => {
-          draftChat = { cwd: null, canvas: { canvasId: 'canvas-opened-later' } };
-          return [];
-        },
-        remove: noop,
-      },
-      closeViewers: noop,
-    },
-    references: {
-      sideChatReplies: [],
-      canvasKey: null,
-      canvasContext: () => undefined,
-      compose: (prompt) => prompt,
-      queued: {},
-      transcript: {},
-      detach: noop,
-    },
-    destination: {
-      appSessionId: null,
-      originHoldId: null,
-      options: {
-        cwd: '',
-        mode: { kind: 'chat', interactionMode: 'auto' },
-        compactionModel: 'current-model',
-        compactionSettingsInput: { compactionTokenLimitPerModel: {} },
-        draftAutonomy: 'high',
-        draftProvider: 'droid',
-        draftModelSettings: {},
-        prepareDraftCwd: async () => ({ ok: true, path: '' }),
-      },
-    },
-    turnStarting: { start: noop, stop: noop, armTimeout: noop, trackPending: noop },
-    commands: {
-      openUsage: noop,
-      runFastCommand: () => false,
-      openFeedback: noop,
-      openSideChat: () => false,
-    },
-    dispatch: (action) => actions.push(action),
-    getState: () => ({ draftChat, activeAppSessionId: null, promptQueue: {} }),
-  });
-  const pending = actions.find((action) => action.type === 'SET_PENDING_COMPOSE');
-  assert.equal(pending?.canvas?.canvasId, 'canvas-sent');
 });

@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+} from 'react';
 import {
   GitFork as ForkIcon,
   VoiceWave,
@@ -15,6 +22,7 @@ import { resetLabel } from '../../lib/usageLimit';
 import { catalogModel, type TranscriptEvent, type TranscriptTurnOutline } from '@droidex/protocol';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { MessageBubble } from './messageBubble';
 
 /* ── Live elapsed-time hook: ticks while active and visible. ── */
 export function useElapsed(startTs: number | undefined, active: boolean): number {
@@ -316,14 +324,18 @@ export function WorkingIndicator({
   label?: string;
   startTs?: number;
 }) {
+  const Bubble = useContext(MessageBubble);
   const elapsed = useElapsed(startTs, true);
   const suffix = startTs != null && elapsed >= 1000 ? ` ${formatDuration(elapsed)}` : '';
+  const cue = (
+    <span className="shimmer-text inline-block min-w-0 break-words text-body-strong tabular-nums">
+      <span aria-live="polite">{label}</span>
+      <span aria-hidden="true">{suffix}…</span>
+    </span>
+  );
   return (
     <div className="cue-enter flex min-h-5 items-center">
-      <span className="shimmer-text inline-block min-w-0 break-words text-body-strong tabular-nums">
-        <span aria-live="polite">{label}</span>
-        <span aria-hidden="true">{suffix}…</span>
-      </span>
+      {Bubble ? <Bubble from="bot">{cue}</Bubble> : cue}
     </div>
   );
 }

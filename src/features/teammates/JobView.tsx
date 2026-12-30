@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowLeft } from '@droidex/icons';
 import { teammateOf, type SessionSummary } from '@droidex/protocol';
+import { accentStyle } from '../../components/bots/accents';
 import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { WindowBar } from '../../components/ui/WindowBar';
@@ -11,6 +12,7 @@ import { SessionFeed } from '../projects/SessionFeed';
 import { viewRowLeadPx } from '../tabs/tabStrip';
 import { useTeammates } from './client';
 import { COLUMN } from './Conversation';
+import { TeammateBubble } from './TeammateBubble';
 import { TeammateFace } from './TeammateFace';
 
 /** One job of a teammate, or a chat it started for one, in place of its conversation. */
@@ -24,7 +26,10 @@ export function JobView({ job }: { job: SessionSummary }) {
   const parts = useMemo(() => [{ appSessionId: id }], [id]);
   const back = `Back to ${teammate?.name ?? 'teammates'}`;
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      style={teammate && accentStyle(teammate.look.hue)}
+      className="flex h-full min-h-0 flex-col"
+    >
       <WindowBar lead={lead}>
         <Button
           variant="ghost"
@@ -46,9 +51,10 @@ export function JobView({ job }: { job: SessionSummary }) {
           cwd={job.cwd}
           className={`${COLUMN} min-w-0 py-6`}
           empty="Nothing said yet."
+          bubble={teammate && TeammateBubble}
         />
         <div className="shrink-0 pb-2">
-          <PromptInput appSessionId={id} />
+          <PromptInput appSessionId={id} messaging />
         </div>
       </section>
     </div>

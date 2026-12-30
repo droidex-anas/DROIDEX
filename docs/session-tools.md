@@ -18,7 +18,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder, a summary and the steps required, and where tasks are off it is there and says so. | runs | never asks |
 | `task_withdraw` | Takes back a suggested task by its title | runs | never asks |
-| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login | runs | never asks |
+| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login, with [the model guide](model-guide.md) | runs | never asks |
 
 Every tool runs without asking at High. Claude Code at High bypasses its
 permissions entirely, so each tool checks its own refusals whatever the
@@ -74,24 +74,27 @@ caller cancels a chat it is still starting.
 
 ### Teammates
 
-A teammate is a saved agent: a name, a face, instructions, an AI, an autonomy
-level, and who acts on its answer. They live in `teammates.json` beside
+A teammate is a saved agent: a name, a face, instructions, a model or Auto, an
+autonomy level, and who acts on its answer. They live in `teammates.json` beside
 `chat-organization.json`, which starts with the six in
 `sidecar/src/teammates/presets.ts`. `session_start` with `teammate` starts one by
-name. Its own settings replace `harness`, `profile`, `model`, `effort`,
-`ultracode` and `report_back`, and it runs at its own autonomy: that level is the
-user's setting, so starting it, and writing with `session_send` to one the
-caller started, never asks. Only a turn Auto-fix woke below High still does.
+name. A `harness`, `profile`, `model` or `effort` given with it holds for that
+task; a `model` alone runs on whichever harness offers it. Otherwise it runs on the
+model the user picked, or on Auto on the best value for its work that has room left
+([the model guide](model-guide.md)). An agent can choose another model or level for a
+task much smaller or harder than usual. It keeps its own `report_back` and autonomy:
+that level is the user's setting, so starting it, and writing with `session_send`
+to one the caller started, never asks. Only a turn Auto-fix woke below High still
+does.
 
 Its instructions are read from the store each time its chat opens or reopens, so
 an edit reaches the chats it already has. Each teammate also has its own
 folderless conversation with the user (opened with `teammateId` on
-`session.create`), which `session_list` leaves out while `session_read` and
-friends still reach it by id; `session_list` marks a teammate's jobs with
-`teammate`. Editing a teammate updates its continuing conversation, and removing
-one closes and deletes its own conversations and the chats they started, while
-leaving its jobs alone. A
-fork of its chat is an ordinary chat.
+`session.create` with the first message), which `session_list` leaves out while
+`session_read` and friends still reach it by id; `session_list` marks a teammate's
+jobs with `teammate`. Editing a teammate updates its continuing conversation, and
+removing one closes and deletes its own conversations and the chats they started,
+while leaving its jobs alone. A fork of its chat is an ordinary chat.
 
 A teammate's answer waits while a chat it started is starting, working or about
 to report to it, so the chat that asked hears once, at the end. What such a chat

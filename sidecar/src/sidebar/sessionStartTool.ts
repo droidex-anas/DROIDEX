@@ -25,7 +25,7 @@ const startInput = z.object({
     .max(40)
     .optional()
     .describe(
-      "A saved teammate's name from session_list. Its own AI, autonomy and report_back apply. To go on with one you already started, use session_send.",
+      "A saved teammate's name from session_list. Its own model, autonomy and report_back apply. Give model, effort or harness when the user named one for this task. One whose model is auto runs on the usual one for its work, so also give model and effort when this task is clearly smaller or harder than that, after reading modelGuide in check_limits. To go on with one you already started, use session_send.",
     ),
   harness: z.enum(PROVIDER_KINDS).optional().describe("Default: this chat's harness."),
   profile: z

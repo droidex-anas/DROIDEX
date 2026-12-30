@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useContext } from 'react';
 import { hasAppBlock } from '../lib/appBlocks';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { ReplyBubbles } from './transcript/replyBubbles';
+import { MessageBubble } from './transcript/messageBubble';
 import { ProjectTranscript } from './transcript/projectTranscript';
 import { isProjectUpdateCall, isSpawnCall, loadsSpawnTools, spawnedChat } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
@@ -276,7 +276,7 @@ const AssistantMessage = memo(function AssistantMessage({
 }) {
   const ReplyOutputs = useContext(ProjectTranscript)?.ReplyOutputs;
   // A note inside a fold has no say in what is final, and stays plain.
-  const bubble = useContext(ReplyBubbles) && isFinalResponse !== undefined;
+  const Bubble = useContext(MessageBubble);
   const appOwnsLiveStatus = live && hasAppBlock(text);
   // A live echo of the pinned spec shows no caret of its own: the feed's
   // Working cue speaks for it, so there is never more than one live cue.
@@ -292,8 +292,12 @@ const AssistantMessage = memo(function AssistantMessage({
   ) : null;
   const hasActions = !live && isFinalResponse && text.trim() !== '';
   let body = <MessageBody text={text} live={textStreaming} />;
-  if (bubble)
-    body = <div className="w-fit max-w-bubble rounded-lg bg-prompt-bubble px-4 py-2.5">{body}</div>;
+  if (Bubble && isFinalResponse !== undefined)
+    body = (
+      <div className="max-w-bubble">
+        <Bubble from="bot">{body}</Bubble>
+      </div>
+    );
   return (
     // min-w-0 so a wide table or a long unbroken URL scrolls inside the message
     // rather than widening the row past the transcript.

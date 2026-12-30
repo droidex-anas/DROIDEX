@@ -13,6 +13,7 @@ import {
   type SecretToolsHost,
 } from './secrets/secretTools.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
+import { MODEL_GUIDE } from './sidebar/modelGuide.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
 import { sidebarHistoryTools, sidebarTools, type BotSends } from './sidebar/sidebarMcpTools.js';
@@ -24,9 +25,9 @@ import { botTaskTools, taskTools, type TaskSuggester } from './suggestions/tasks
 function checkLimitsTool(limits: HarnessLimits) {
   return sessionTool(
     'check_limits',
-    'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+    'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login, with a guide to which model and effort suit a task.',
     z.object({ harness: z.enum(PROVIDER_KINDS).optional() }),
-    ({ harness }) => limits.read(harness),
+    async ({ harness }) => ({ ...(await limits.read(harness)), modelGuide: MODEL_GUIDE }),
   );
 }
 

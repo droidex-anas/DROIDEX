@@ -474,10 +474,7 @@ export class SessionManager {
   private readonly teammates = new TeammateStore();
   private readonly teammateChats = new TeammateChats(this.teammates, {
     whenChatsKnown: () => this.sessionFiles.whenBootReconciled(),
-    listChats: () =>
-      this.registry
-        .listSummaries()
-        .sessions.filter((chat) => !this.isOwnedSession(chat.appSessionId)),
+    listChats: () => this.registry.listSummaries().sessions,
     chat: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     organization: (id) => this.chatOrganization.get(id),
     catalog: () => this.chatProviderCatalog(),
@@ -2169,6 +2166,7 @@ export class SessionManager {
       'simulator.folders.remove': (cmd) => this.simulator.handle(cmd),
       'teammates.list': teammate,
       'teammates.readReply': teammate,
+      'teammates.choose': teammate,
       'teammates.save': teammate,
       'teammates.remove': teammate,
       'teammates.reset': teammate,

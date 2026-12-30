@@ -566,6 +566,15 @@
 .bot-accent-fill .md-shell .inline-code:not(blockquote *, table *) {
   background-color: color-mix(in srgb, var(--bot-ink) 12%, transparent);
 }
+.bot-accent-fill .text-skill,
+.bot-accent-fill .skill-mention {
+  color: inherit;
+}
+/* What a long text melts into where it is cut. */
+.bot-accent-fade {
+  --tw-gradient-from: var(--bot-accent, var(--text));
+  --tw-gradient-stops: var(--tw-gradient-from), transparent;
+}
 .bot-accent-tail {
   fill: var(--bot-accent, var(--text));
 }

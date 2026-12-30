@@ -3,15 +3,10 @@ import type { ServerEvent, SkillInfo, Teammate, TeammatesCommand } from '@droide
 import { useStoreSelector } from '../../hooks/useStore';
 import { teammateTag } from '../../lib/appTools';
 import { bridge } from '../../lib/bridge';
-import { newClientRef } from '../../lib/commands';
+import { createSession, newClientRef } from '../../lib/commands';
+import { pushToast } from '../../lib/toast';
 
-/** What the user writes to a teammate they have no conversation with yet. */
-interface FirstMessage {
-  draft: string;
-  /** Its words, while the conversation they open is on its way. */
-  sent?: { clientRef: string; text: string };
-  error?: string;
-}
+type Choice = Extract<ServerEvent, { type: 'teammates.choice' }>;
 
 interface TeammatesSnapshot {
   teammates: readonly Teammate[];
@@ -19,7 +14,10 @@ interface TeammatesSnapshot {
   loaded: boolean;
   /** The last answer of each chat the sidecar told of, by appSessionId. */
   replies: Readonly<Partial<Record<string, string>>>;
-  firstMessages: Readonly<Partial<Record<string, FirstMessage>>>;
+  /** What each teammate on Auto would run on, by its id. */
+  choices: Readonly<Partial<Record<string, Choice>>>;
+  /** The clientRef of the message that last opened each teammate's conversation, by teammate id. */
+  starts: Readonly<Partial<Record<string, string>>>;
 }
 
 const RESTARTED = 'DROIDEX restarted before this was done. Try again.';
@@ -28,11 +26,14 @@ let snapshot: TeammatesSnapshot = {
   teammates: [],
   loaded: false,
   replies: {},
-  firstMessages: {},
+  choices: {},
+  starts: {},
 };
 let initialized = false;
 const listeners = new Set<() => void>();
 const asked = new Set<string>();
+/** What gives back a first message whose chat has not opened yet, by clientRef. */
+const unopened = new Map<string, (reason: string) => void>();
 const changes = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
 
 /** `select` returns a part as it is held, so a change elsewhere draws nothing again. */
@@ -76,6 +77,15 @@ export function saveTeammate(teammate: Teammate): Promise<void> {
   return change({ type: 'teammates.save', requestId: newClientRef(), teammate });
 }
 
+/** Saves a change made outside its settings, where a refusal has no form to show in. */
+export async function changeTeammate(teammate: Teammate): Promise<void> {
+  try {
+    await saveTeammate(teammate);
+  } catch (failure) {
+    pushToast(failure instanceof Error ? failure.message : String(failure), 'error');
+  }
+}
+
 export function removeTeammate(id: string): Promise<void> {
   return change({ type: 'teammates.remove', requestId: newClientRef(), id });
 }
@@ -84,15 +94,30 @@ export function resetTeammate(id: string): Promise<void> {
   return change({ type: 'teammates.reset', requestId: newClientRef(), id });
 }
 
-export function writeFirstMessage(teammateId: string, message: FirstMessage | undefined): void {
-  publish({ firstMessages: { ...snapshot.firstMessages, [teammateId]: message } });
+/** What a teammate on Auto would run on, asked for each time its page has no chat to tell it. */
+export function useChoice({ id, ai }: Teammate, hasChat: boolean): Choice | undefined {
+  const asks = ai.use === 'auto' && !hasChat;
+  useEffect(() => {
+    if (asks) bridge.send({ type: 'teammates.choose', id });
+  }, [asks, id]);
+  return useTeammates(({ choices }) => (asks ? choices[id] : undefined));
 }
 
-/** What was written since the first message went, for the chat's own field to take over. */
-export function takeFirstMessage(teammateId: string): string {
-  const draft = snapshot.firstMessages[teammateId]?.draft ?? '';
-  writeFirstMessage(teammateId, undefined);
-  return draft;
+/** Opens a teammate's conversation with its first message. `onFailed` gives the message back. */
+export function startConversation(
+  { id, name }: Teammate,
+  command: Parameters<typeof createSession>[0],
+  onFailed: (reason: string) => void,
+): void {
+  unopened.set(command.clientRef, onFailed);
+  publish({ starts: { ...snapshot.starts, [id]: command.clientRef } });
+  try {
+    createSession({ ...command, teammateId: id, title: name });
+  } catch (failure) {
+    const reason = failure instanceof Error ? failure.message : String(failure);
+    pushToast(reason, 'error');
+    failStart(command.clientRef, reason);
+  }
 }
 
 function change(command: Extract<TeammatesCommand, { requestId: string }>): Promise<void> {
@@ -116,8 +141,8 @@ function initialize(): void {
         bridge.send({ type: 'teammates.readReply', appSessionId });
     for (const { reject } of changes.values()) reject(new Error(RESTARTED));
     changes.clear();
-    for (const message of Object.values(snapshot.firstMessages))
-      if (message?.sent) settleFirstMessage(message.sent.clientRef, RESTARTED);
+    if (unopened.size > 0) pushToast(RESTARTED, 'error');
+    for (const clientRef of unopened.keys()) failStart(clientRef, RESTARTED);
   });
   bridge.send({ type: 'teammates.list' });
 }
@@ -136,36 +161,30 @@ function handleEvent(event: ServerEvent): void {
       if (event.text || snapshot.replies[event.appSessionId] === undefined)
         publish({ replies: { ...snapshot.replies, [event.appSessionId]: event.text } });
       return;
-    case 'connection':
-      if (event.status === 'connected') bridge.send({ type: 'teammates.list' });
+    case 'teammates.choice':
+      publish({ choices: { ...snapshot.choices, [event.id]: event } });
       return;
     case 'session.created':
-      settleFirstMessage(event.clientRef, undefined);
+      if (event.clientRef) unopened.delete(event.clientRef);
+      return;
+    case 'connection':
+      if (event.status === 'connected') bridge.send({ type: 'teammates.list' });
       return;
     case 'error':
       if (event.requestId) {
         changes.get(event.requestId)?.reject(new Error(event.message));
         changes.delete(event.requestId);
       }
-      if (event.clientRef) settleFirstMessage(event.clientRef, event.message);
+      if (event.clientRef) failStart(event.clientRef, event.message);
       return;
     default:
       return;
   }
 }
 
-// What did not go comes back into the field, with the reason.
-function settleFirstMessage(clientRef: string, error: string | undefined): void {
-  for (const [id, message] of Object.entries(snapshot.firstMessages)) {
-    if (message?.sent?.clientRef !== clientRef) continue;
-    const { draft, sent } = message;
-    writeFirstMessage(
-      id,
-      error === undefined
-        ? { draft }
-        : { draft: [sent.text, draft].filter(Boolean).join('\n'), error },
-    );
-  }
+function failStart(clientRef: string, reason: string): void {
+  unopened.get(clientRef)?.(reason);
+  unopened.delete(clientRef);
 }
 
 function publish(next: Partial<TeammatesSnapshot>): void {

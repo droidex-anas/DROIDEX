@@ -3,17 +3,18 @@ import { randomLook, TEAMMATE_NAME, type Teammate } from '@droidex/protocol';
 import AutonomySelector from '../../components/AutonomySelector';
 import { BotAvatar } from '../../components/bots/BotAvatar';
 import { LookChooser, NameField } from '../../components/bots/chat/LookChooser';
-import { SideChatHarnessPicker } from '../../components/sidechats/SideChatHarnessPicker';
+import { ModelIcon } from '../../components/ModelIcon';
 import { Button } from '../../components/ui/Button';
 import { Collapse } from '../../components/ui/Collapse';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Field, Input } from '../../components/ui/Field';
-import { Select } from '../../components/ui/Select';
-import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
-import { newChatSettings, type SideChatHarness } from '../../lib/sideChats';
-import { effectiveProvider } from '../providers/providerDraft';
+import { Select, SelectField } from '../../components/ui/Select';
+import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { AddSkill } from './AddSkill';
 import { removeTeammate, resetTeammate, saveTeammate } from './client';
+import { runsOn } from './TeammateModelChip';
+import { TeammateModelPicker, useRunsModel } from './TeammateModelPicker';
 
 type Ai = Teammate['ai'];
 
@@ -24,7 +25,7 @@ function newTeammate(): Teammate {
     look: randomLook(),
     about: '',
     instructions: '',
-    ai: { use: 'same' },
+    ai: { use: 'auto' },
     autonomy: 'high',
     answersTo: 'agent',
   };
@@ -150,7 +151,7 @@ export function TeammateDialog({
           />
         </div>
         <div className="flex flex-col gap-3">
-          <AiSetting
+          <ModelSetting
             ai={teammate.ai}
             onChange={(ai) => {
               change({ ai });
@@ -255,59 +256,65 @@ function AskedButton({
   );
 }
 
-function Setting({ label, children }: { label: string; children: ReactNode }) {
+function Setting({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string | undefined;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-h-control-md items-center justify-between gap-4">
-      <span className="text-body text-primary">{label}</span>
+      <div className="min-w-0">
+        <p className="text-body text-primary">{label}</p>
+        {hint && <p className="text-pretty text-caption text-muted">{hint}</p>}
+      </div>
       {children}
     </div>
   );
 }
 
-/** Whose AI it thinks with. For "Pick one", which harness and model. */
-function AiSetting({ ai, onChange }: { ai: Ai; onChange: (ai: Ai) => void }) {
-  const { getState } = useStoreApi();
-  const pick = ({ provider, modelId, reasoningEffort }: SideChatHarness) => {
-    onChange({
-      use: 'picked',
-      harness: provider,
-      ...(modelId ? { model: modelId } : {}),
-      ...(reasoningEffort ? { effort: reasoningEffort } : {}),
-    });
-  };
+/** Auto, or the one model it always runs on. */
+function ModelSetting({ ai, onChange }: { ai: Ai; onChange: (ai: Ai) => void }) {
+  const field = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const runs = useStoreSelector((state) => runsOn(state, ai), shallowEqual);
+  const model = useRunsModel(runs);
+  const auto = ai.use === 'auto';
+  const name = auto ? 'Auto' : model.name;
   return (
-    <Setting label="AI">
-      <div className="flex min-w-0 items-center gap-2">
-        {ai.use === 'picked' && (
-          <SideChatHarnessPicker
-            who="Teammate"
-            settings={{
-              provider: ai.harness,
-              ...(ai.model ? { modelId: ai.model } : {}),
-              ...(ai.effort ? { reasoningEffort: ai.effort } : {}),
-            }}
-            onChange={pick}
-          />
-        )}
-        <Select
-          label="AI"
-          value={ai.use}
-          options={[
-            { value: 'same', label: 'Same as the chat' },
-            { value: 'other', label: 'Another agent' },
-            { value: 'picked', label: 'Pick one' },
-          ]}
-          onChange={(use) => {
-            if (use !== 'picked') {
-              onChange({ use });
-              return;
-            }
-            const state = getState();
-            const provider = effectiveProvider(state.draftProvider, state.providerStatuses);
-            pick(newChatSettings(provider, state));
-          }}
-        />
-      </div>
+    <Setting
+      label="Model"
+      hint={
+        auto
+          ? 'DROIDEX picks the best value for its work, or the one you name in your prompt.'
+          : undefined
+      }
+    >
+      <SelectField
+        ref={field}
+        label="Model"
+        text={name}
+        icon={auto ? undefined : <ModelIcon provider={PROVIDER_MARKS[runs.provider]} size={16} />}
+        open={open}
+        haspopup="dialog"
+        onClick={() => {
+          setOpen(!open);
+        }}
+      />
+      <TeammateModelPicker
+        ai={ai}
+        runs={runs}
+        open={open}
+        anchorRef={field}
+        placement="bottom-end"
+        onPick={onChange}
+        onClose={() => {
+          setOpen(false);
+        }}
+      />
     </Setting>
   );
 }

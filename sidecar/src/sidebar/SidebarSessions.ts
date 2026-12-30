@@ -202,7 +202,13 @@ export class SidebarSessions {
       sessions: matching.slice(0, limit).map((item) => item.entry),
       ...(typeof caller === 'string' ? { workspaceFolders } : {}),
       ...(chat && !chat.teammate && !chat.startedBy
-        ? { teammates: this.host.teammates().map(({ name, about }) => ({ name, about })) }
+        ? {
+            teammates: this.host.teammates().map(({ name, about, ai }) => ({
+              name,
+              about,
+              model: ai.use === 'auto' ? 'auto' : (ai.model ?? ai.harness),
+            })),
+          }
         : {}),
       ...(more > 0 ? { more } : {}),
       note: RECENT_NOTE,

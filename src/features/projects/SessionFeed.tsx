@@ -12,7 +12,7 @@ import { loadSessionHistory } from '../../lib/commands';
 import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
 import { MessageFeed } from '../../components/MessageFeed';
 import TurnSteps from '../../components/transcript/TurnSteps';
-import { ReplyBubbles } from '../../components/transcript/replyBubbles';
+import { MessageBubble, type MessageBubbleView } from '../../components/transcript/messageBubble';
 import { PendingSteers } from '../../components/transcript/PendingSteers';
 import { Button } from '../../components/ui/Button';
 import { firstShownChat, readToStart } from './projectFeed';
@@ -55,7 +55,7 @@ export function SessionFeed({
   leaves,
   tail,
   head,
-  texting = false,
+  bubble,
 }: {
   parts: readonly FeedPart[];
   /** The latest chat is taking a turn. */
@@ -76,9 +76,10 @@ export function SessionFeed({
   tail?: ReactNode;
   /** Drawn above the conversation in the same scroll, which then opens at the top. */
   head?: ReactNode;
-  /** Reads as messages: replies in bubbles, the work between them folded, a short chat at the foot. */
-  texting?: boolean;
+  /** Reads as messages: each side's words in this, the work between them folded, a short chat at the foot. */
+  bubble?: MessageBubbleView;
 }) {
+  const texting = bubble !== undefined;
   // Owned here, so the scroll is followed from the moment the chat appears.
   const follow = useFollowLatest(head === undefined);
   const dispatch = useStoreDispatch();
@@ -222,7 +223,7 @@ export function SessionFeed({
   const atFoot = texting || (events.length === 0 && (loading || failed !== undefined));
 
   return (
-    <ReplyBubbles.Provider value={texting}>
+    <MessageBubble.Provider value={bubble ?? null}>
       <div ref={follow.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         {parts.map((part) => (
           <ShownChat key={part.appSessionId} appSessionId={part.appSessionId} />
@@ -239,7 +240,7 @@ export function SessionFeed({
           </div>
         )}
       </div>
-    </ReplyBubbles.Provider>
+    </MessageBubble.Provider>
   );
 }
 
@@ -258,7 +259,7 @@ function ShownChat({ appSessionId }: { appSessionId: string }) {
 }
 
 function feedState(current: AppState, ids: string) {
-  const chats = ids.split(' ').map((appSessionId) => ({
+  const chats = (ids ? ids.split(' ') : []).map((appSessionId) => ({
     transcript: Object.hasOwn(current.transcripts, appSessionId)
       ? current.transcripts[appSessionId]
       : EMPTY_TRANSCRIPT,

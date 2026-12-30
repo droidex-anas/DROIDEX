@@ -6,6 +6,7 @@ import {
   teammateOf,
   type Autonomy,
   type ChatOrganization,
+  type ProviderKind,
   type ServerEvent,
   type SessionSummary,
   type Teammate,
@@ -62,29 +63,6 @@ function lastAnswer(events: readonly TranscriptEvent[]): string | undefined {
   return undefined;
 }
 
-function ownCreateCommand(
-  cmd: SessionCreateCommand,
-  teammate: Teammate,
-  resolved?: Awaited<ReturnType<typeof teammateSettings>>,
-): SessionCreateCommand {
-  const base: SessionCreateCommand = {
-    ...cmd,
-    cwd: '',
-    title: teammate.name,
-    sessionPurpose: 'chat',
-    autonomy: teammate.autonomy,
-    teammate: { id: teammate.id, name: teammate.name, look: teammate.look, own: true },
-  };
-  if (!resolved) return base;
-  delete base.droidProfile;
-  delete base.modelId;
-  delete base.reasoningEffort;
-  delete base.ultracode;
-  delete base.fastMode;
-  delete base.contextWindowTokens;
-  return { ...base, ...resolved };
-}
-
 /** Owns the Teammates page commands, own-conversation creation, and live sync. */
 export class TeammateChats {
   private readonly creating = new Set<string>();
@@ -103,6 +81,9 @@ export class TeammateChats {
         return;
       case 'teammates.readReply':
         await this.readReply(cmd.appSessionId);
+        return;
+      case 'teammates.choose':
+        await this.choose(cmd.id);
         return;
       case 'teammates.save':
         await this.save(cmd.teammate, cmd.requestId);
@@ -138,27 +119,12 @@ export class TeammateChats {
         this.failCreate(cmd.clientRef, `${teammate.name} already has a conversation.`);
         return;
       }
-      let resolved: Awaited<ReturnType<typeof teammateSettings>> | undefined;
-      if (teammate.ai.use !== 'same') {
-        resolved = await teammateSettings(
-          teammate,
-          {
-            autonomy: teammate.autonomy,
-            folder: '',
-            harness: {
-              provider: cmd.provider ?? DEFAULT_PROVIDER,
-              droidProfile: cmd.droidProfile,
-              modelId: cmd.modelId,
-              reasoningEffort: cmd.reasoningEffort,
-              ultracode: cmd.ultracode,
-            },
-          },
-          { title: teammate.name, prompt: cmd.goal },
-          this.host,
-          this.host.limits(),
-        );
-      }
-      await this.host.startChat(ownCreateCommand(cmd, teammate, resolved));
+      const settings = await this.settings(teammate, cmd.goal, cmd.provider);
+      await this.host.startChat({
+        ...cmd,
+        ...settings,
+        teammate: { id: teammate.id, name: teammate.name, look: teammate.look, own: true },
+      });
       if (!this.store.byId(teammateId)) await this.deleteOwnChats(teammateId);
     } catch (error) {
       this.failCreate(cmd.clientRef, errMsg(error));
@@ -173,6 +139,33 @@ export class TeammateChats {
       type: 'teammates.reply',
       appSessionId: summary.appSessionId,
       text: reply,
+    });
+  }
+
+  private settings(teammate: Teammate, prompt: string, provider: ProviderKind = DEFAULT_PROVIDER) {
+    return teammateSettings(
+      teammate,
+      { autonomy: teammate.autonomy, folder: '', harness: { provider } },
+      { title: teammate.name, prompt },
+      this.host,
+      this.host.limits(),
+    );
+  }
+
+  private async choose(id: string): Promise<void> {
+    const teammate = this.store.byId(id);
+    if (!teammate) return;
+    // With nothing to run on, the page says Auto and its first message gets the reason.
+    const chosen = await this.settings(teammate, '').catch(() => undefined);
+    if (!chosen) return;
+    const { provider, droidProfile, modelId, reasoningEffort } = chosen;
+    this.host.emit({
+      type: 'teammates.choice',
+      id,
+      provider,
+      droidProfile,
+      modelId,
+      reasoningEffort,
     });
   }
 

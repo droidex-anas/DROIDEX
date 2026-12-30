@@ -129,7 +129,7 @@ interface ComposerPromptSubmission {
     openSideChat: (prompt: string) => boolean;
   };
   dispatch: (action: Action) => void;
-  getState: () => Pick<AppState, 'draftChat' | 'activeAppSessionId' | 'promptQueue'>;
+  getState: () => Pick<AppState, 'promptQueue'>;
 }
 
 export async function submitComposerPrompt({
@@ -178,9 +178,6 @@ export async function submitComposerPrompt({
     draft.clearTextAndHistory();
     return;
   }
-  // The Canvas is the draft's as well, and the user can open another draft
-  // before this one has settled.
-  const draftCanvas = appSessionId === null ? getState().draftChat?.canvas : undefined;
   // Snapshot the composer revision before the settle wait: text, files, and
   // skills are render-closure snapshots, so anything typed or staged while
   // images finish encoding is not part of this prompt — and must survive
@@ -347,7 +344,6 @@ export async function submitComposerPrompt({
         responseFormat,
         canvasContext,
         canvasKey: references.canvasKey,
-        canvas: draftCanvas,
       },
       target: destination.options,
       turnStarting,

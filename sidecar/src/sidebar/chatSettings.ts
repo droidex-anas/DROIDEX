@@ -1,7 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import {
-  LISTED_HARNESSES,
   catalogModel,
   type Autonomy,
   type DroidProfile,
@@ -14,6 +13,9 @@ import {
 import { enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/harnessNames.js';
+import { goodModels } from '../teammates/goodModels.js';
+import { modelAnswersTo, modelKey } from './modelNames.js';
+import { firstOffered } from './modelOffers.js';
 import type { ChatStartInput } from './sessionStartTool.js';
 
 export const AUTONOMY_ORDER: readonly Autonomy[] = ['off', 'low', 'medium', 'high', 'bypass'];
@@ -104,40 +106,44 @@ export async function chatSettings(
 }
 
 /**
- * What a teammate's chat opens with. Only the folder comes from the calling
- * chat, so an expensive chat does not make an expensive teammate.
+ * What a teammate's chat opens with: the model named with the task, else its
+ * own, else the best for its work that has room. Only the folder comes from the
+ * calling chat, so an expensive chat does not make an expensive teammate.
  */
 export async function teammateSettings(
-  { ai, autonomy }: Teammate,
-  starter: StarterDefaults,
-  { title, prompt, folder, worktree }: ChatStartInput,
+  { ai, autonomy, preset }: Teammate,
+  { folder: callerFolder, harness: caller }: StarterDefaults,
+  { title, prompt, folder, worktree, harness, profile, model, effort }: ChatStartInput,
   catalogs: ChatCatalogs,
   limits: Pick<HarnessLimits, 'read'>,
 ) {
-  const start = (own: Pick<ChatStartInput, 'harness' | 'profile' | 'model' | 'effort'>) =>
+  const start = (runs: Pick<ChatStartInput, 'harness' | 'profile' | 'model' | 'effort'>) =>
     chatSettings(
-      { autonomy, folder: starter.folder },
-      { title, prompt, folder, worktree, ...own },
+      { autonomy, folder: callerFolder },
+      { title, prompt, folder, worktree, ...runs, effort: effort ?? runs.effort },
       catalogs,
     );
-  const caller = starter.harness;
-  if (ai.use === 'other') {
-    const statuses = await catalogs.catalog();
-    const others = LISTED_HARNESSES.filter(
-      (harness) =>
-        harness !== caller?.provider &&
-        statuses.find(({ provider }) => provider === harness)?.readiness === 'ready',
-    );
-    for (const harness of others) {
-      const usage = await limits.read(harness, { profile: 'main' });
-      if (usage.harnesses.at(0)?.state !== 'over') return start({ harness });
-    }
-  }
-  return start(
-    ai.use === 'picked'
-      ? { harness: ai.harness, profile: ai.droidProfile, model: ai.model, effort: ai.effort }
-      : { harness: caller?.provider, profile: caller?.droidProfile },
+  if (harness || profile) return start({ harness: harness ?? 'droid', profile, model });
+  if (!model && ai.use === 'picked')
+    return start({
+      harness: ai.harness,
+      profile: ai.droidProfile,
+      model: ai.model,
+      effort: ai.effort,
+    });
+  // A review is worth more from another model than wrote the work.
+  const wrote = !model && preset === 'reviewer' ? caller?.modelId : undefined;
+  const good = goodModels(preset);
+  const offer = await firstOffered(
+    // A named one the guide lists still runs at the level that is best value for this work.
+    model ? [good.find((wish) => modelKey(wish.model) === modelKey(model)) ?? { model }] : good,
+    wrote,
+    catalogs,
+    limits,
   );
+  if (offer) return start(offer);
+  if (model) throw new Error(`No harness signed in here offers ${model} with room left.`);
+  return start({ harness: caller?.provider, profile: caller?.droidProfile });
 }
 
 // A hosted model and the user's custom model can share a display name. Prefer
@@ -162,18 +168,4 @@ function resolveModelId(
       `"${wanted}" names ${String(named.length)} models on ${harnessNames[provider]}. Name the one you want by its id.`,
     );
   throw new Error(`${wanted} is not a ${harnessNames[provider]} model here.`);
-}
-
-/** Ids and names as a model is spoken about: "GLM-5.3 Flash" is `custom:glm-5.3-flash`. */
-function modelAnswersTo(model: ModelInfo, wanted: string): boolean {
-  const key = modelKey(wanted);
-  return modelKey(model.id) === key || modelKey(model.displayName) === key;
-}
-
-function modelKey(value: string): string {
-  return value
-    .replace(/^custom:/, '')
-    .replace(/\[.*$/, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
 }

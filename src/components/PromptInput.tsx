@@ -17,7 +17,7 @@ import {
 import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { sameSessionExceptTelemetry } from '../lib/sessions';
-import type { SessionSummary } from '@droidex/protocol';
+import type { ProviderKind, SessionSummary } from '@droidex/protocol';
 import {
   createSession,
   interruptSession,
@@ -30,7 +30,10 @@ import { returnSteersOnStop } from './transcript/restoreSteers';
 import { desktopApi, pickFiles, listFiles, isDesktop, pathForFile } from '../lib/desktop';
 import type { FeedbackReportRequest } from '../lib/desktopContract';
 import { pathsInSequence } from '../hooks/attachmentStaging';
-import type { ComposerDraftImage } from '../features/composer-drafts/composerDrafts';
+import type {
+  ComposerDraftImage,
+  ComposerDraftKey,
+} from '../features/composer-drafts/composerDrafts';
 import { composerDraftKey } from '../features/composer-drafts/composerDrafts';
 import { useComposerDraft } from './composer/useComposerDraft';
 import { useVoiceControls } from '../features/voice/VoiceProvider';
@@ -402,18 +405,33 @@ interface Recall {
   draft: { text: string; pastedTexts: readonly PastedText[] };
 }
 
+/** What a composer without a chat starts one with outside the tabs, in place of the new-chat draft. */
+export interface ChatStart {
+  draftKey: ComposerDraftKey;
+  provider: ProviderKind;
+  autonomy: Autonomy;
+  onAutonomy: (level: Autonomy) => void;
+  /** Its chat is on the way, so what is typed meanwhile waits in the field. */
+  starting: boolean;
+  /** Called on send, while the draft is still whole. Answers what creates the chat. */
+  send: () => typeof createSession;
+}
+
 export default function PromptInput({
   appSessionId,
+  start: chatStart,
   draftTileId = null,
   rightInset = false,
   compact = false,
   placeholder,
   designTools,
   modelControl,
+  messaging = false,
   centered = false,
 }: {
   // The chat this composer writes into; null drafts a new chat.
   appSessionId: string | null;
+  start?: ChatStart;
   /** Durable tile identity for a new-chat draft; split panes pass their own. */
   draftTileId?: string | null;
   rightInset?: boolean;
@@ -424,10 +442,13 @@ export default function PromptInput({
   designTools?: ReactNode;
   /** Takes the model chip's place, for a chat whose harness and model another owner picks, such as a Project's lead. */
   modelControl?: ReactNode;
+  /** Looks like the field of the messages above it: rounder, its send in the chat's accent. A `modelControl` in it picks the level too. */
+  messaging?: boolean;
   /** The composer stands mid-page with room below it, so its pickers open downward. */
   centered?: boolean;
 }) {
   const dispatch = useStoreDispatch();
+  const start = appSessionId ? undefined : chatStart;
   const appUpdateInstalling = useAppUpdateInstalling();
   const runtimeReady = useRuntimeHealth().canRunAgents;
   const runtimeActionsBlocked = appUpdateInstalling || !runtimeReady;
@@ -439,10 +460,11 @@ export default function PromptInput({
   const state = useStoreSelector(
     (current) => ({
       activeSession: appSessionId ? current.sessions[appSessionId] : null,
-      activeDraftTileId: appSessionId ? null : activeDraftTileId(current),
+      activeDraftTileId: appSessionId || start ? null : activeDraftTileId(current),
       harnessModel:
         current.harnessModels[
           (appSessionId ? current.sessions[appSessionId] : null)?.provider ??
+            start?.provider ??
             effectiveProvider(current.draftProvider, current.providerStatuses)
         ],
       compactionModel: current.compactionModel,
@@ -454,12 +476,14 @@ export default function PromptInput({
         current.composerSeeds.find((seed) =>
           appSessionId
             ? seed.appSessionId === appSessionId
-            : seed.draftTileId !== null && seed.draftTileId === activeDraftTileId(current),
+            : !start &&
+              seed.draftTileId !== null &&
+              seed.draftTileId === activeDraftTileId(current),
         ) ?? null,
-      designComposer: isDesignComposer(current, appSessionId),
+      designComposer: !start && isDesignComposer(current, appSessionId),
       defaultAutonomy: current.defaultAutonomy,
       draftAutonomy: current.draftAutonomy,
-      draftChat: current.draftChat,
+      draftChat: start ? null : current.draftChat,
       draftContextWindowTokens: current.draftContextWindowTokens,
       draftFastMode: current.draftFastMode,
       draftProvider: current.draftProvider,
@@ -490,13 +514,13 @@ export default function PromptInput({
       ),
       skills: current.skills,
       skillsProviderSessionId: current.skillsProviderSessionId,
-      specMode: current.specMode,
+      specMode: !start && current.specMode,
     }),
     shallowEqualExceptSession,
   );
   const store = useStoreApi();
   const resolvedDraftTileId = draftTileId ?? state.activeDraftTileId;
-  const draftKey = composerDraftKey(appSessionId, resolvedDraftTileId);
+  const draftKey = start?.draftKey ?? composerDraftKey(appSessionId, resolvedDraftTileId);
   if (!draftKey) throw new Error('A new-chat composer needs its draft tile');
   const composerDraft = useComposerDraft(draftKey, state.imagePasteQuality);
   const {
@@ -550,7 +574,7 @@ export default function PromptInput({
   // send button, where the prompt would otherwise go.
   const scheduleAnchorRef = useRef<HTMLDivElement>(null);
   const [listing, setListing] = useState<{ cwd: string; files: string[] } | null>(null);
-  const canvasImages = useCanvasImageReferences(appSessionId);
+  const canvasImages = useCanvasImageReferences(appSessionId, state.draftChat);
   const clearCanvasImages = canvasImages.clear;
   const takeIntakeSeq = composerDraft.takeIntakeSeq;
   const addImageBlob = imageAttachments.addBlob;
@@ -692,7 +716,8 @@ export default function PromptInput({
 
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.
-  const draftProvider = effectiveProvider(state.draftProvider, state.providerStatuses);
+  const draftProvider =
+    start?.provider ?? effectiveProvider(state.draftProvider, state.providerStatuses);
   // Only some providers can plan. A chat hides the controls its provider cannot work.
   const composerProvider = activeSession?.provider ?? draftProvider;
   const specComposer = supportsSpecMode(composerProvider);
@@ -702,7 +727,7 @@ export default function PromptInput({
   const isSpecMode = specComposer
     ? activeSession?.interactionMode === 'spec' || (!activeSession && state.specMode)
     : false;
-  const references = useComposerReferences(appSessionId);
+  const references = useComposerReferences(appSessionId, state.draftChat);
   const { sideChatReplies } = references;
   const composerSelections: DraftSelection[] =
     references.chips.length > 0 ? [...draftSelections, ...references.chips] : draftSelections;
@@ -763,6 +788,8 @@ export default function PromptInput({
     activeSessionId: activeSession?.appSessionId ?? null,
     composerProvider,
     isSpecMode,
+    startsElsewhere: start !== undefined,
+    hasModelPicker: modelControl === undefined,
     selectVisualize: () => {
       pickVisualize(trigger ?? caretRange());
     },
@@ -1063,11 +1090,13 @@ export default function PromptInput({
   }, [input, editorReady]);
 
   const designComposer = state.designComposer;
-  const draftAutonomy: Autonomy = draftSessionAutonomy({
-    design: designComposer,
-    override: state.draftAutonomy,
-    appDefault: state.defaultAutonomy,
-  });
+  const draftAutonomy: Autonomy =
+    start?.autonomy ??
+    draftSessionAutonomy({
+      design: designComposer,
+      override: state.draftAutonomy,
+      appDefault: state.defaultAutonomy,
+    });
   // The Design composer hides the autonomy control only at its default High level,
   // keeping it visible to raise lower levels or to see and lower Bypass.
   const activeAutonomy = state.pendingAutonomy?.autonomy ?? activeSession?.autonomy;
@@ -1276,10 +1305,10 @@ export default function PromptInput({
   // Re-entry guard: submit still awaits in-flight image encodes before the
   // input is cleared, so a second Enter during that window would resend.
   const handleSubmit = async (mode: SubmitMode = 'queue') => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || start?.starting) return;
     submittingRef.current = true;
-    // Only a send without a chat creates one, so only it needs a place held.
-    const originHoldId = activeSession ? null : holdComposeOrigin();
+    // Only a send that opens a chat in the tabs needs a place held.
+    const originHoldId = activeSession || start ? null : holdComposeOrigin();
     try {
       await submitComposerPrompt({
         mode,
@@ -1335,13 +1364,15 @@ export default function PromptInput({
               originHoldId,
               options: {
                 cwd: state.draftChat?.cwd,
+                canvas: state.draftChat?.canvas,
                 interactionMode: isSpecMode ? 'spec' : 'auto',
                 compactionModel: state.compactionModel,
                 compactionSettingsInput,
                 draftAutonomy,
                 draftProvider,
-                draftModelSettings,
+                draftModelSettings: start ? {} : draftModelSettings,
                 prepareDraftCwd,
+                create: start?.send() ?? createSession,
               },
             },
         turnStarting: {
@@ -1747,7 +1778,7 @@ export default function PromptInput({
   const voice = useVoiceControls();
   const voiceHere = voice.view === 'dock';
   const voiceCoversComposer = voice.view === 'full';
-  const canStartVoice = canUseVoice(composerProvider) && !voiceHere;
+  const canStartVoice = !start && canUseVoice(composerProvider) && !voiceHere;
   // The chat currently being talked to, when it is not this one.
   const voiceRunningOn = useStoreSelector((state) => {
     const owner =
@@ -1879,8 +1910,9 @@ export default function PromptInput({
 
   const sendButton = (
     <ComposerSendButton
+      accented={messaging}
       parked={!showSendAction}
-      starting={turnStarting}
+      starting={turnStarting || !!start?.starting}
       live={isLive}
       hasContent={hasContent}
       disabled={runtimeActionsBlocked}
@@ -1973,7 +2005,8 @@ export default function PromptInput({
         provider={composerProvider}
         value={draftAutonomy}
         onSelect={(level) => {
-          dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: level });
+          if (start) start.onAutonomy(level);
+          else dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: level });
         }}
       />
     );
@@ -2040,7 +2073,7 @@ export default function PromptInput({
       </Suspense>
     </>
   );
-  const reasoningChip = (
+  const reasoningChip = !(messaging && modelControl) && (
     <ReasoningChip
       compact={phone}
       appSessionId={appSessionId}
@@ -2240,7 +2273,7 @@ export default function PromptInput({
         <div
           ref={editorCardRef}
           data-snow-ledge
-          className={`relative z-10 rounded-lg ${
+          className={`relative z-10 ${messaging ? 'bot-field' : 'rounded-lg'} ${
             questionCoversField
               ? 'bg-surface shadow-sm'
               : 'bg-elevated dark:focus-within:bg-gradient-to-b dark:focus-within:from-text/5 dark:focus-within:to-text/5'

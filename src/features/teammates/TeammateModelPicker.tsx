@@ -1,0 +1,178 @@
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { Placement } from '@floating-ui/react';
+import { Models } from '@droidex/icons';
+import {
+  catalogModel,
+  type ModelInfo,
+  type ReasoningEffort,
+  type SessionSummary,
+  type Teammate,
+} from '@droidex/protocol';
+import EffortSlider from '../../components/effortSlider/EffortSlider';
+import {
+  CARD_SLIDER_STYLE,
+  effortSliderLevels,
+} from '../../components/effortSlider/effortSliderCard';
+import { effortsFor } from '../../components/ModelCatalogList';
+import { shortModelName } from '../../components/ModelIcon';
+import ModelPicker from '../../components/ModelPicker';
+import { Menu } from '../../components/ui/Menu';
+import { Popover } from '../../components/ui/Popover';
+import { Row } from '../../components/ui/Row';
+import { shallowEqual, useStoreApi, useStoreSelector } from '../../hooks/useStore';
+import { listModels, refreshProviders } from '../../lib/commands';
+import { isReasoningEffort, reasoningAfterModelSwitch } from '../../lib/reasoningEffort';
+import { newChatSettings } from '../../lib/sideChats';
+import {
+  PROVIDER_LABELS,
+  providerDefaultModel,
+  providerModelCatalog,
+} from '../providers/providerIdentity';
+
+export type Runs = Pick<
+  SessionSummary,
+  'provider' | 'modelId' | 'reasoningEffort' | 'droidProfile'
+>;
+
+/** The model `runs` names, as its harness lists it, and what to call it. */
+export function useRunsModel(runs: Runs): { model: ModelInfo | undefined; name: string } {
+  const { models, statuses } = useStoreSelector(
+    (state) => ({ models: state.models, statuses: state.providerStatuses }),
+    shallowEqual,
+  );
+  const catalog = providerModelCatalog(runs.provider, models, statuses);
+  const model = runs.modelId
+    ? (catalogModel(catalog, runs.modelId) ?? {
+        id: runs.modelId,
+        displayName: runs.modelId,
+        isCustom: false,
+      })
+    : providerDefaultModel(runs.provider, catalog, statuses);
+  return { model, name: shortModelName(model?.displayName ?? PROVIDER_LABELS[runs.provider]) };
+}
+
+/** What a teammate thinks with: Auto, or a model of any harness you are signed in to. */
+export function TeammateModelPicker({
+  ai,
+  runs,
+  open,
+  anchorRef,
+  placement,
+  noteFor,
+  onPick,
+  onClose,
+}: {
+  ai: Teammate['ai'];
+  /** The model the picker opens on. */
+  runs: Runs;
+  open: boolean;
+  anchorRef: RefObject<HTMLButtonElement | null>;
+  placement: Placement;
+  /** Under the list, what picking a model of this harness does. */
+  noteFor?: (provider: Runs['provider']) => string;
+  onPick: (ai: Teammate['ai']) => void;
+  onClose: () => void;
+}) {
+  const { getState } = useStoreApi();
+  // The harness whose models are on show: only a model picked there changes anything.
+  const [browsed, setBrowsed] = useState<Runs['provider']>();
+  const [highlighted, setHighlighted] = useState<string>();
+  const sliderRef = useRef<HTMLDivElement>(null);
+  const { models, statuses } = useStoreSelector(
+    (state) => ({ models: state.models, statuses: state.providerStatuses }),
+    shallowEqual,
+  );
+  const { model } = useRunsModel(runs);
+  const auto = ai.use === 'auto';
+  const shown = browsed ?? runs.provider;
+  const own = shown === runs.provider;
+  const offered = providerModelCatalog(shown, models, statuses);
+  // A model the catalog no longer lists keeps its row, so the list shows what the chip names.
+  const listed =
+    !own || !model || offered.some(({ id }) => id === model.id) ? offered : [model, ...offered];
+
+  // Opening the picker is explicit refresh intent, as for a chat's.
+  useEffect(() => {
+    if (!open) return;
+    refreshProviders();
+    listModels();
+  }, [open]);
+
+  const close = () => {
+    onClose();
+    setBrowsed(undefined);
+    setHighlighted(undefined);
+  };
+  const pick = (modelId: string, effort: ReasoningEffort | undefined) => {
+    onPick({
+      use: 'picked',
+      harness: shown,
+      model: modelId,
+      ...(effort ? { effort } : {}),
+      ...(own && runs.droidProfile ? { droidProfile: runs.droidProfile } : {}),
+    });
+  };
+  const pickModel = (modelId: string) => {
+    const from = own ? runs : newChatSettings(shown, getState());
+    const next = offered.find(({ id }) => id === modelId);
+    close();
+    // Named even at the model's default, or its harness runs it at a level of its own.
+    pick(
+      modelId,
+      reasoningAfterModelSwitch(next, from.reasoningEffort) ?? next?.defaultReasoningEffort,
+    );
+  };
+  const efforts = own && !auto ? effortsFor(model, runs.reasoningEffort) : [];
+  const levels = useMemo(() => effortSliderLevels(efforts), [efforts]);
+  const level = runs.reasoningEffort ?? model?.defaultReasoningEffort;
+
+  return (
+    <Popover open={open} onClose={close} anchorRef={anchorRef} label="Model" placement={placement}>
+      <div className="px-1.5 pt-1.5">
+        <Row
+          icon={<Models className="size-icon-md" />}
+          label="Auto"
+          value="Best value for its work"
+          active={auto}
+          aria-pressed={auto}
+          className="px-2"
+          onClick={() => {
+            close();
+            onPick({ use: 'auto' });
+          }}
+        />
+      </div>
+      <ModelPicker
+        provider={shown}
+        statuses={statuses}
+        catalog={listed}
+        selectedModelId={highlighted ?? (own && !auto ? model?.id : undefined)}
+        onHighlightModel={setHighlighted}
+        onSelectModel={pickModel}
+        onSelectHarness={(provider) => {
+          setBrowsed(provider);
+          setHighlighted(undefined);
+        }}
+        footer={
+          <>
+            {model && efforts.length > 1 && (
+              <div ref={sliderRef} className="px-1 pb-1">
+                <EffortSlider
+                  levels={levels}
+                  value={level && efforts.includes(level) ? level : efforts[efforts.length - 1]}
+                  ultracode={false}
+                  onCommit={(value) => {
+                    if (isReasoningEffort(value)) pick(model.id, value);
+                  }}
+                  style={CARD_SLIDER_STYLE}
+                  helpAnchor={sliderRef}
+                />
+              </div>
+            )}
+            {noteFor && <Menu.Note>{noteFor(shown)}</Menu.Note>}
+          </>
+        }
+      />
+    </Popover>
+  );
+}

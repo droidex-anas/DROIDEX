@@ -8,7 +8,6 @@ import type {
 import { pictureName } from '../../lib/fileKind';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import type { StagedLibraryArtifact } from '../../features/library/stagedLibraryArtifacts';
-import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
 import { ImageChip } from './ImageChip';
 import { FileCard } from './FileCard';
@@ -16,6 +15,9 @@ import { ChipRow } from './ChipRow';
 import { PastedTextChip } from './PastedTextChip';
 import type { CanvasImageReference } from './useCanvasImageReferences';
 
+const DesignMarkChip = lazy(async () => ({
+  default: (await import('./DesignMarkChip')).DesignMarkChip,
+}));
 const StagedLibraryChips = lazy(() => import('./StagedLibraryChips'));
 
 interface ComposerAttachmentsProps {
@@ -81,16 +83,17 @@ export function ComposerAttachments({
             </Suspense>
           )}
           {designMarks.map((mark) => (
-            <DesignMarkChip
-              key={mark.id}
-              mark={mark}
-              onInsert={() => {
-                onInsertMark(mark);
-              }}
-              onRemove={() => {
-                onRemoveMark(mark);
-              }}
-            />
+            <Suspense key={mark.id} fallback={null}>
+              <DesignMarkChip
+                mark={mark}
+                onInsert={() => {
+                  onInsertMark(mark);
+                }}
+                onRemove={() => {
+                  onRemoveMark(mark);
+                }}
+              />
+            </Suspense>
           ))}
           {images.map((image) => {
             const reference = canvasReferenceOf(image.sequence);

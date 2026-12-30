@@ -60,7 +60,7 @@ function mergeUnique(
   return next;
 }
 
-function stagedLibraryArtifacts(
+export function stagedLibraryArtifacts(
   targetKey: string | null | undefined,
 ): readonly StagedLibraryArtifact[] {
   if (!targetKey) return NONE;

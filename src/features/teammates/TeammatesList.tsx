@@ -142,7 +142,7 @@ function TeammateRow({
           <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
             {teammate.name}
           </span>
-          {chat && (
+          {chat && (doing ?? reply) && (
             <span className="shrink-0 text-caption tabular-nums text-muted">
               {readTime(chat.updatedAt)}
             </span>

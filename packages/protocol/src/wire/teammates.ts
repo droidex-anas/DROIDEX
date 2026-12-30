@@ -23,10 +23,9 @@ export const teammateSchema = z.object({
   /** One line, shown beside the name. Agents read it to pick the right one. */
   about: z.string().max(200),
   instructions: z.string().max(8_192),
-  /** `same` and `other` are read from the calling chat, each time. */
+  /** `auto` picks a model for each chat it opens. */
   ai: z.discriminatedUnion('use', [
-    z.object({ use: z.literal('same') }),
-    z.object({ use: z.literal('other') }),
+    z.object({ use: z.literal('auto') }),
     z.object({
       use: z.literal('picked'),
       harness: providerKindSchema,
@@ -55,6 +54,8 @@ export const teammatesCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('teammates.list') }).strict(),
   /** Asks for the last answer of a chat the window has not read, sent as `teammates.reply`. */
   z.object({ type: z.literal('teammates.readReply'), appSessionId: z.string() }).strict(),
+  /** Asks what a teammate on Auto would run on now, sent as `teammates.choice`. */
+  z.object({ type: z.literal('teammates.choose'), id: z.string().min(1) }).strict(),
   z.object({ type: z.literal('teammates.save'), requestId, teammate: teammateSchema }).strict(),
   z.object({ type: z.literal('teammates.remove'), requestId, id: z.string().min(1) }).strict(),
   /** Makes a teammate the preset it came from again. */
