@@ -1,9 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Menu } from '../ui/Menu';
 import { RowCaret } from '../ui/Row';
+import { ScreenPlace } from './screenPlace';
 import './screenCard.css';
 
 /**
@@ -20,7 +21,7 @@ export function ScreenCard({
   doing,
   working,
   actions,
-  screen,
+  screen: live,
 }: {
   /** The app's or site's own icon, as large as the two lines beside it. */
   mark: ReactNode;
@@ -34,7 +35,9 @@ export function ScreenCard({
   /** Absent where there is nothing live to show. */
   screen?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const { picture } = useContext(ScreenPlace);
+  const screen = picture === 'beside' && working ? undefined : live;
+  const [open, setOpen] = useState(picture === 'large');
   const closed = working ? 'small' : 'none';
   const size = screen ? (open ? 'full' : closed) : 'none';
   const heading = (

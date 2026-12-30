@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BotSnapshot } from '@droidex/protocol';
 import { openBrowser } from '../../../lib/commands';
 import { goBackNativeBrowser } from '../../../lib/nativeBrowser';
 import { AddressBar } from '../../browser/BrowserToolbar';
 import { browserAddressValue, safeBrowserUrl } from '../../browser/browserUrlSafety';
-import { nameOf } from '../botView';
 import { BrowserWindow } from '../kit/BrowserWindow';
 import { closePageWindow, handBackPage, useChatPage } from './pageControl';
 import { PageView, usePageLoad } from './PageView';
 
 /** The page you took, to use by yourself. */
-export function PageWindow({ chat, snapshot }: { chat: string; snapshot: BotSnapshot }) {
+export function PageWindow({
+  chat,
+  name,
+}: {
+  chat: string;
+  /** Who gets it back. */
+  name: string;
+}) {
   const browser = useChatPage(chat);
   const load = usePageLoad(chat, browser?.browserSessionId);
   const field = useRef<HTMLInputElement>(null);
@@ -33,7 +38,7 @@ export function PageWindow({ chat, snapshot }: { chat: string; snapshot: BotSnap
   };
   return (
     <BrowserWindow
-      name={chat === snapshot.home.activeAppSessionId ? nameOf(snapshot) : 'The agent'}
+      name={name}
       canGoBack={canGoBack}
       onBack={() => {
         goBackNativeBrowser(browserSessionId).catch(() => undefined);

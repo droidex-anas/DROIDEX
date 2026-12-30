@@ -421,7 +421,9 @@ function indexCallResults(
 // the turn's first call there. A result carries no tool name and can land in a
 // later turn, so it joins its call's turn by id; one with no id belongs to
 // the call right before it. A model switch ends a turn as a prompt does.
-function indexScreenTurns(events: readonly TranscriptEvent[]): Map<TranscriptEvent, ScreenTurn> {
+export function indexScreenTurns(
+  events: readonly TranscriptEvent[],
+): Map<TranscriptEvent, ScreenTurn> {
   const screenTurns = new Map<TranscriptEvent, ScreenTurn>();
   const turnOfCall = new Map<string, ScreenTurn>();
   const current = new Map<AgentScreen, ScreenTurn>();

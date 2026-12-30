@@ -2,15 +2,14 @@ import { useRef } from 'react';
 import { motion } from 'framer-motion';
 import { AlertTriangle, Pencil } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
-import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { BackButton } from '../../ui/BackButton';
 import { EmptyState } from '../../ui/EmptyState';
 import { LazyBoundary } from '../../ui/LazyBoundary';
 import { Tabs } from '../../ui/SegmentedControl';
-import { cn } from '../../ui/cn';
 import { useScrolling } from '../../ui/useScrolling';
 import { BotAvatar } from '../BotAvatar';
 import { useBotStatus } from '../botStatus';
+import { whoIsAt } from '../botView';
 import { ActivityTab } from './ActivityTab';
 import { FACE_FLIGHT, FACE_LAYOUT_ID, PanelToggle } from './BotHeader';
 import {
@@ -29,6 +28,7 @@ import { CustomizeTab } from './CustomizeTab';
 import { FilesTab } from './FilesTab';
 import { JobPage } from './JobPage';
 import { SuggestionPage } from './SuggestionPage';
+import { SidePanel } from './SidePanel';
 import { useBotEscape } from './useBotEscape';
 
 const TABS = [
@@ -55,9 +55,7 @@ function pageBefore(page: PanelPage): PanelPage {
 
 /**
  * Beside the chat: everything about the bot, one of its jobs, an agent at work
- * or its browser. It opens with the window strip, so its toggle sits exactly
- * where the chat's was. Docked with the one line a docked panel takes; over the chat
- * when the window is too narrow for both.
+ * or its browser.
  */
 export function BotPanel({
   snapshot,
@@ -68,46 +66,32 @@ export function BotPanel({
   width: number;
   overlay: boolean;
 }) {
-  const still = prefersReducedMotion();
   const { name } = useBotStatus();
   const { page } = useBotUi().panel;
   const title = PAGE_TITLE[page.kind];
   useBotEscape(closePanel);
 
   return (
-    <motion.aside
-      aria-label={title ?? `About ${name}`}
-      initial={still ? { opacity: 0, width } : { x: width, width }}
-      animate={{ x: 0, opacity: 1, width, transition: still ? TRANSITION.open : SPRING.panel }}
-      exit={
-        still
-          ? { opacity: 0, transition: TRANSITION.close }
-          : { x: width, transition: { ...SPRING.panel, stiffness: 520 } }
+    <SidePanel
+      label={title ?? `About ${name}`}
+      width={width}
+      overlay={overlay}
+      header={
+        <>
+          {title && (
+            <>
+              <BackButton
+                onClick={() => {
+                  showPage(pageBefore(page));
+                }}
+              />
+              <h1 className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</h1>
+            </>
+          )}
+          <PanelToggle open />
+        </>
       }
-      className={cn(
-        'z-20 flex h-full shrink-0 flex-col overflow-hidden bg-bg',
-        overlay
-          ? 'absolute inset-y-0 right-0 shadow-lg'
-          : // eslint-disable-next-line design-policy/design-tokens -- rules.md: a docked panel beside the transcript takes divider-strong
-            'relative border-l border-divider-strong',
-      )}
     >
-      <header
-        data-electron-drag-region
-        className="window-strip flex items-center justify-end gap-1 px-2"
-      >
-        {title && (
-          <>
-            <BackButton
-              onClick={() => {
-                showPage(pageBefore(page));
-              }}
-            />
-            <h1 className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</h1>
-          </>
-        )}
-        <PanelToggle open />
-      </header>
       <LazyBoundary
         // Another page starts fresh.
         key={JSON.stringify(page)}
@@ -121,7 +105,7 @@ export function BotPanel({
       >
         <Page page={page} snapshot={snapshot} />
       </LazyBoundary>
-    </motion.aside>
+    </SidePanel>
   );
 }
 
@@ -136,7 +120,7 @@ function Page({ page, snapshot }: { page: PanelPage; snapshot: BotSnapshot }) {
     case 'agent':
       return <AgentPage id={page.id} chat={page.chat} snapshot={snapshot} />;
     case 'browser':
-      return <BrowserPage chat={page.chat} snapshot={snapshot} />;
+      return <BrowserPage chat={page.chat} name={whoIsAt(page.chat, snapshot)} />;
   }
 }
 

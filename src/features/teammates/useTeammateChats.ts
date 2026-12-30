@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ownChats, type SessionSummary } from '@droidex/protocol';
+import { ownChats, teammateOf, type SessionSummary } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { isChatHidden } from '../../lib/chatMetadata';
 import { sameChats } from './useStanding';
@@ -12,23 +12,27 @@ export function useTeammateChats(teammateId: string): {
   own: SessionSummary[];
   /** The latest it did for other chats, oldest first. */
   jobs: SessionSummary[];
+  /** All it did for other chats and the chats it started, newest first. */
+  work: SessionSummary[];
 } {
   const chats = useStoreSelector(
     ({ sessions, chatMetadata }) =>
       Object.values(sessions).filter(
-        ({ appSessionId, teammate }) =>
-          teammate?.id === teammateId && !isChatHidden(chatMetadata[appSessionId]),
+        (chat) => teammateOf(chat) === teammateId && !isChatHidden(chatMetadata[chat.appSessionId]),
       ),
     sameChats,
   );
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const work = chats
+      .filter(({ teammate }) => !teammate?.own)
+      .sort((one, other) => other.createdAt - one.createdAt);
+    return {
       own: ownChats(chats, teammateId),
-      jobs: chats
-        .filter(({ teammate }) => !teammate?.own)
-        .sort((one, other) => one.createdAt - other.createdAt)
-        .slice(-JOBS_SHOWN),
-    }),
-    [chats, teammateId],
-  );
+      jobs: work
+        .filter(({ teammate }) => teammate)
+        .slice(0, JOBS_SHOWN)
+        .reverse(),
+      work,
+    };
+  }, [chats, teammateId]);
 }

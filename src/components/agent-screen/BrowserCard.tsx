@@ -1,8 +1,10 @@
+import { useContext } from 'react';
 import { Browser } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useBrowserHost } from '../../lib/browserHost';
 import { browserPageOf, browserStepLabel, isWholeUrl } from '../../lib/browserTools';
 import { describeLink } from '../../lib/linkPresentation';
+import { hasNativeBrowser } from '../../lib/nativeBrowser';
 import { openExternal } from '../../lib/onboarding';
 import { toast } from '../../lib/toast';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -11,6 +13,7 @@ import { Menu } from '../ui/Menu';
 import { LinkBadge } from '../transcript/LinkBadge';
 import { BrowserScreen } from './BrowserScreen';
 import { ScreenCard, ScreenMark, ScreenMenu } from './ScreenCard';
+import { ScreenPlace } from './screenPlace';
 
 /**
  * The page a turn worked on in the chat's browser, as one card in the
@@ -32,7 +35,8 @@ export default function BrowserCard({
   ended: boolean;
 }) {
   const dispatch = useStoreDispatch();
-  // Open shows the pane of the chat on screen, so only that chat's cards offer it.
+  const { openPage } = useContext(ScreenPlace);
+  // The Browser pane is the one of the chat on screen, so only that chat's cards open it.
   const appSessionId = events.at(0)?.appSessionId;
   const inActiveChat = useStoreSelector(
     (state) => appSessionId !== undefined && state.activeAppSessionId === appSessionId,
@@ -60,12 +64,13 @@ export default function BrowserCard({
       working={working}
       actions={
         <>
-          {inActiveChat && (
+          {appSessionId && (openPage !== undefined || inActiveChat) && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
-                dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'browser' });
+                if (openPage) openPage(appSessionId);
+                else dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'browser' });
               }}
             >
               Open
@@ -75,7 +80,7 @@ export default function BrowserCard({
         </>
       }
       screen={
-        browser && !ended && !inPane ? (
+        browser && !ended && !inPane && hasNativeBrowser() ? (
           <BrowserScreen key={browser.browserSessionId} browser={browser} />
         ) : undefined
       }

@@ -37,8 +37,8 @@ import { useTeammateChats } from './useTeammateChats';
 
 const NeedsYouList = lazy(() => import('../../components/NeedsYouList'));
 
-// The app's reading frame, as in any chat.
-export const COLUMN = 'mx-auto w-full max-w-4xl px-10';
+// The app's reading frame, with room at its side for the teammate's face.
+export const COLUMN = 'mx-auto w-full max-w-4xl px-12';
 
 /**
  * The lasting conversation with a teammate. It is one ordinary chat, opened by

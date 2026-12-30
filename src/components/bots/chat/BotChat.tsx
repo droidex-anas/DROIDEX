@@ -10,7 +10,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { accentStyle } from '../accents';
 import { BotAvatar } from '../BotAvatar';
 import { useBotStatus } from '../botStatus';
-import { accentOf } from '../botView';
+import { accentOf, whoIsAt } from '../botView';
 import { whyNot } from './act';
 import { BotComposer } from './BotComposer';
 import { BotFace, BotTopRow } from './BotHeader';
@@ -25,6 +25,7 @@ import { CHAT_DRAFT, useAddFiles } from './draft';
 import { useOpenPage } from './LivePage';
 import { closePageWindow } from './pageControl';
 import { PageWindow } from './PageWindow';
+import { fitPanel, halfOf, ROWS_PX } from './panelFit';
 import { ReadingSheet } from './ReadingSheet';
 import { doingOf } from './doing';
 import { threadEntries } from './thread';
@@ -148,8 +149,7 @@ function Conversation({
   const drop = useComposerFileDrop(useAddFiles(CHAT_DRAFT));
   const root = useRef<HTMLDivElement>(null);
   const width = useWidth(root);
-  const panelWidth = panelWidthFor(panel.page, width);
-  const narrow = width - panelWidth < CHAT_MIN_PX;
+  const { width: panelWidth, overlay: narrow } = fitPanel(panelWidthFor(panel.page, width), width);
   const panelOpen = met && panel.open;
 
   // Over the chat in a narrow window, the panel closes when you go back to the chat.
@@ -214,22 +214,15 @@ function Conversation({
         </AnimatePresence>
         {dialog === 'character' && <CharacterDialog snapshot={snapshot} />}
         {dialog === 'instructions' && <InstructionsDialog snapshot={snapshot} />}
-        {pageWindow && <PageWindow chat={pageWindow} snapshot={snapshot} />}
+        {pageWindow && <PageWindow chat={pageWindow} name={whoIsAt(pageWindow, snapshot)} />}
       </div>
     </LayoutGroup>
   );
 }
 
-/** Below this the chat gets too thin beside the panel, so the panel goes over it. */
-const CHAT_MIN_PX = 440;
-
-/**
- * What there is to read or watch takes about half. On a phone it takes the
- * whole width, 0 being a chat not laid out yet.
- */
-function panelWidthFor(page: PanelPage, width: number): number {
-  if (width > 0 && width < CHAT_MIN_PX) return width;
-  if (page.kind === 'about') return 360;
+/** What there is to read or watch takes about half. */
+function panelWidthFor(page: PanelPage, room: number): number {
+  if (page.kind === 'about') return ROWS_PX;
   if (page.kind === 'job' || page.kind === 'suggestion') return 400;
-  return Math.round(Math.min(720, Math.max(400, width * 0.52)));
+  return halfOf(room);
 }

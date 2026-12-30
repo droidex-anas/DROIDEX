@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { Activity, Globe } from '@droidex/icons';
 import type { BotActivityRow, BotSnapshot } from '@droidex/protocol';
 import { useStoreSelector } from '../../../hooks/useStore';
-import { formatRelativeTime } from '../../../lib/time';
-import { cn } from '../../ui/cn';
 import { EmptyState } from '../../ui/EmptyState';
 import { Row } from '../../ui/Row';
 import { nameOf } from '../botView';
@@ -16,6 +14,7 @@ import { isOver, standingOf } from './jobs';
 import { ShowEarlier } from './JobStory';
 import { MadeFile } from './MadeFile';
 import { SuggestedTasks } from './SuggestedTasks';
+import { WorkRow } from './WorkRow';
 
 const SHOWN_AT_FIRST = 8;
 
@@ -130,35 +129,16 @@ function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot 
   return (
     <li className="relative rounded-lg transition-colors duration-quick ease-out hover:bg-elevated">
       <JobPeek job={job} snapshot={snapshot} placement="left-start">
-        <button
-          type="button"
-          onClick={() => {
+        <WorkRow
+          mark={<JobMark job={job} status={status} />}
+          title={job.title}
+          at={job.changedAt}
+          words={job.preview}
+          asks={status === 'needs-you'}
+          onOpen={() => {
             showPage({ kind: 'job', id: job.commitmentId });
           }}
-          className="flex w-full gap-3 rounded-lg px-3 py-2.5 text-left focus-visible:-outline-offset-2 active:bg-active"
-        >
-          <span className="mt-px flex shrink-0">
-            <JobMark job={job} status={status} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="flex items-baseline gap-3">
-              <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
-                {job.title}
-              </span>
-              <span className="shrink-0 text-caption tabular-nums text-muted">
-                {formatRelativeTime(job.changedAt)}
-              </span>
-            </span>
-            <span
-              className={cn(
-                'mt-0.5 line-clamp-2 text-pretty text-body',
-                status === 'needs-you' ? 'text-warning' : 'text-muted',
-              )}
-            >
-              {job.preview}
-            </span>
-          </span>
-        </button>
+        />
       </JobPeek>
       {made && (
         <div

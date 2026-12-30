@@ -30,7 +30,8 @@ export function JobView({ job }: { job: SessionSummary }) {
       style={teammate && accentStyle(teammate.look.hue)}
       className="flex h-full min-h-0 flex-col"
     >
-      <WindowBar lead={lead}>
+      {/* The page's own controls stand at the end of it. */}
+      <WindowBar lead={lead} className="pr-20">
         <Button
           variant="ghost"
           size="sm"
