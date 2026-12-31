@@ -312,6 +312,9 @@ manager = new SessionManager(
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
     requestSimulator: process.connected ? createDesktopSimulatorChannel() : undefined,
+    tellSimulatorAgents: (agents) => {
+      if (process.connected) process.send?.({ type: 'simulator.agents', agents });
+    },
     secretsChannel,
     agentDesktop: agentDesktop
       ? {

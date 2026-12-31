@@ -39,6 +39,7 @@ import type {
   PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
+  SimulatorAgents,
   ModelInfo,
   ModelSwitch,
   ReasoningEffort,
@@ -281,6 +282,7 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   requestBrowser?: RequestBrowser;
   /** The desktop app's simulator channel; without one no chat gets its tools. */
   requestSimulator?: RequestSimulator | undefined;
+  tellSimulatorAgents?: (agents: SimulatorAgents) => void;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
   agentDesktop?: AgentDesktopFiles | undefined;
@@ -727,9 +729,14 @@ export class SessionManager {
           if (!event.session.streaming) {
             this.sidebarSessions.changed(event.session.appSessionId);
           }
+          this.simulator.agentsChanged();
           break;
         case 'session.closed':
           this.sidebarSessions.changed(event.appSessionId);
+          this.simulator.agentsChanged();
+          break;
+        case 'session.child':
+          this.simulator.agentsChanged();
           break;
         case 'secret.requested':
         case 'approval.requested':
@@ -943,9 +950,11 @@ export class SessionManager {
       emitError,
       requestOpened: (appSessionId, requestId, ask) => {
         this.sidebarSessions.needsYou.asked(appSessionId, requestId, ask);
+        this.simulator.agentsChanged();
       },
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+        this.simulator.agentsChanged();
         // An open question holds its chat's runtime; the last one settling can free it.
         this.runtimeRetirement.arm();
       },
@@ -1466,11 +1475,15 @@ export class SessionManager {
         const mode = live.summary.interactionMode;
         return { folder: this.projectFolder(id), autonomy, mode };
       },
-      workingChats: () =>
-        this.registry
-          .liveSessionsSnapshot()
-          .map(({ summary }) => summary.appSessionId)
-          .filter((id) => this.isChatWorking(id)),
+      agents: () =>
+        Object.fromEntries(
+          this.registry
+            .liveSessionsSnapshot()
+            .map(({ summary }) => summary.appSessionId)
+            .filter((id) => this.isChatWorking(id))
+            .map((id) => [id, this.interactions.isAwaitingAnswer(id) ? 'waiting' : 'working']),
+        ),
+      tellAgents: (agents) => options.tellSimulatorAgents?.(agents),
     });
     this.toolServers = new SessionToolServers({
       emit,

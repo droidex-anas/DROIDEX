@@ -46,6 +46,83 @@ async function appIn(plist) {
   return { name, bundleId };
 }
 
+/** Whether somebody may be using a simulator in Xcode: they are on show there, or a test runs. */
+async function areOpenInXcode() {
+  try {
+    // An older Xcode shows them in Simulator, and a newer one in Device Hub.
+    await execute('/usr/bin/pgrep', ['-x', 'DeviceHub|Simulator|xcodebuild']);
+    return true;
+  } catch (error) {
+    // There is no such process.
+    if (error.code === 1) return false;
+    throw error;
+  }
+}
+
+/** What runs on the Mac, and for how many minutes it has. */
+async function processes() {
+  const lines = (await run('/bin/ps', ['-Awwo', 'pid=,ppid=,etime=,args='])).split('\n');
+  return lines.flatMap((line) => {
+    const found = /^ *(\d+) +(\d+) +(?:(?:(\d+)-)?(\d+):)?(\d+):\d+ +(.*)$/.exec(line);
+    if (!found) return [];
+    const [pid, parent, days = 0, hours = 0, minutes] = found
+      .slice(1, 6)
+      .map((part) => part && Number(part));
+    return [{ pid, parent, minutes: (days * 24 + hours) * 60 + minutes, args: found[6] }];
+  });
+}
+
+// An app somebody installed, but not its widgets, which iOS starts on its own.
+const INSTALLED_APP =
+  /\/data\/Containers\/Bundle\/Application\/[^/]+\/[^/]+\.app\/(?!PlugIns|Extensions)/;
+const isNewApp = ({ args, minutes }, udid, within) =>
+  minutes < within && args.includes(udid) && INSTALLED_APP.test(args);
+
+/** Whether an app was opened on the device in the last ten minutes, as an agent does from its shell. */
+async function hasNewApp(udid) {
+  return (await processes()).some((found) => isNewApp(found, udid, 10));
+}
+
+/** The device whose first process it is, if it is one's. */
+const deviceOf = ({ args }) => /^launchd_sim .*\/CoreSimulator\/Devices\/([^/]+)\//.exec(args)?.[1];
+
+/**
+ * The devices that have been on for so many minutes in which no app was opened on them,
+ * and that no other process names, as the engine of another DROIDEX does.
+ */
+async function leftOn(minutes) {
+  const all = await processes();
+  return all.flatMap((device) => {
+    const udid = deviceOf(device);
+    if (!udid || device.minutes < minutes) return [];
+    const isUsed = all.some((found) =>
+      found.parent === device.pid
+        ? isNewApp(found, udid, minutes)
+        : found !== device && found.args.includes(udid),
+    );
+    return isUsed ? [] : [udid];
+  });
+}
+
+// What an app, and a web page in one, run in. iOS itself stays awake, and so answers `simctl`.
+const APP_PROCESS =
+  /\/data\/Containers\/Bundle\/Application\/|\/RuntimeRoot\/Applications\/|\/com\.apple\.WebKit\./;
+
+/** Stops the device's apps where they are, or lets them go on. */
+async function signalApps(udid, signal) {
+  const all = await processes();
+  const device = all.find((found) => deviceOf(found) === udid);
+  for (const { pid, parent, args } of all) {
+    if (parent !== device?.pid || !APP_PROCESS.test(args)) continue;
+    try {
+      process.kill(pid, signal);
+    } catch (error) {
+      // It has ended since.
+      if (error.code !== 'ESRCH') throw error;
+    }
+  }
+}
+
 const newestFirst = (a, b) => b.localeCompare(a, 'en', { numeric: true });
 
 /** The Mac's iOS simulators, read from `simctl` each time they are asked for and never polled. */
@@ -258,6 +335,11 @@ function createSimulatorDevices({
     /** Resolves when it has finished starting. */
     finishStarting: (udid) => simctl('bootstatus', udid),
     shutDown,
+    areOpenInXcode,
+    hasNewApp,
+    leftOn,
+    sleep: (udid) => signalApps(udid, 'SIGSTOP'),
+    wake: (udid) => signalApps(udid, 'SIGCONT'),
     watch,
     /** Resolves with the app it was. */
     install,

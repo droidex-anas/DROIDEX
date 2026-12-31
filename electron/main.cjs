@@ -191,14 +191,34 @@ const macPermissions = createMacPermissions({
 });
 let simulators = null;
 function loadSimulators() {
-  simulators ??= require('./simulators.cjs').createSimulators({
+  if (simulators) return simulators;
+  simulators = require('./simulators.cjs').createSimulators({
     onChange: (state) => {
       if (isWindowUsable(getMainWindow()))
         getMainWindow().webContents.send('simulator-changed', state);
     },
   });
+  if (process.platform === 'darwin') {
+    systemPreferences.subscribeWorkspaceNotification(
+      'NSWorkspaceDidLaunchApplicationNotification',
+      () => {
+        simulators.appOpened().catch((error) => {
+          console.error('[simulator] One may still sleep while Xcode shows it:', error);
+        });
+      },
+    );
+  }
   return simulators;
 }
+const STRAY_SIMULATORS_MS = 10 * 60_000;
+if (process.platform === 'darwin')
+  setInterval(() => {
+    loadSimulators()
+      .shutDownStrays()
+      .catch((error) => {
+        console.error('[simulator] One that was left on was not shut down:', error);
+      });
+  }, STRAY_SIMULATORS_MS);
 let simulatorBuilds = null;
 function loadSimulatorBuilds() {
   simulatorBuilds ??= require('./simulatorBuild.cjs').createSimulatorBuilds({
@@ -213,7 +233,7 @@ const simulatorRequests = createSimulatorRequests({
 });
 const SIMULATORS_CLOSE_MS = 10_000;
 const forgetShownSimulators = () => simulators?.hideAll();
-/** Waits a while for builds to end, and for what DROIDEX started to shut down. */
+/** Waits a while for builds to end, and for the simulators chats used to shut down. */
 async function closeSimulators() {
   const closed = Promise.all([simulatorBuilds?.cancelAll(), simulators?.closeAll()]);
   try {
@@ -238,6 +258,10 @@ const sidecarSupervisor = createSidecarSupervisor({
       keepAwakeForBot(message.isOn === true && !runEnded());
       return;
     }
+    if (message?.type === 'simulator.agents') {
+      if (!runEnded()) loadSimulators().setAgents(message.agents);
+      return;
+    }
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (simulatorRequests.handle(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
@@ -247,8 +271,11 @@ const sidecarSupervisor = createSidecarSupervisor({
 const importCanvasImage = createCanvasImageImporter(nativeImage, sidecarSupervisor);
 const projectImageRequests = createProjectImageRequests(importCanvasImage, sidecarSupervisor);
 sidecarSupervisor.subscribe((status) => {
-  // Bot's work ends with its process, and the next one says when it starts again.
-  if (!status.processAlive) keepAwakeForBot(false);
+  // Bot's work and the agents' end with its process, and the next one says when they start again.
+  if (!status.processAlive) {
+    keepAwakeForBot(false);
+    simulators?.setAgents({});
+  }
   for (const window of [getMainWindow(), getPanelWindow()]) {
     if (isWindowUsable(window)) window.webContents.send('sidecar-status', status);
   }

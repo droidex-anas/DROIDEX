@@ -333,7 +333,7 @@ function Stage({
             title={phase === 'off' ? `${device.name} is off` : `Lost the picture of ${device.name}`}
             description={
               phase === 'off'
-                ? 'Start it to go on. DROIDEX shuts down one that it started when nobody has used it for ten minutes.'
+                ? `Start it to go ${state.reopens ? `back to ${state.reopens.name}` : 'on'}. DROIDEX shuts a simulator down when nobody has used it for 15 minutes.`
                 : 'DROIDEX tried three times to get it back. Restarting it closes its apps.'
             }
           >

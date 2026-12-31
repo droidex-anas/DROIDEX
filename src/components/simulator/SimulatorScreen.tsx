@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { SimulatorBody, SimulatorBox, SimulatorNote, SimulatorState } from '@droidex/protocol';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
+import { useUserAway } from '../../hooks/useUserAway';
 import { simulatorApi } from '../../lib/simulator';
 import { playSimulator } from '../../lib/simulatorVideo';
 import { cn } from '../ui/cn';
@@ -105,17 +106,19 @@ function Device({
   const canvasRef = givenRef ?? ownRef;
   const [hasPicture, setHasPicture] = useState(false);
   const isVisible = useDocumentVisible();
+  const isAway = useUserAway();
   const isOn = phase === 'live' || phase === 'connecting' || phase === 'reconnecting';
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const api = simulatorApi();
-    if (!canvas || !api || !isVisible || !isOn) return;
+    // A simulator that is being watched is never shut down.
+    if (!canvas || !api || !isVisible || isAway || !isOn) return;
     return playSimulator(canvas, api.stream(appSessionId), () => {
       setHasPicture(true);
     });
-  }, [appSessionId, canvasRef, isVisible, isOn]);
-  // The last picture stays while DROIDEX is hidden, but not once the device is off.
+  }, [appSessionId, canvasRef, isVisible, isAway, isOn]);
+  // The last picture stays while nobody is watching, but not once the device is off.
   useEffect(() => {
     if (!isOn) setHasPicture(false);
   }, [isOn]);

@@ -8,6 +8,9 @@ const OFF = { udid: 'off', name: 'iPhone 17', family: 'iphone', state: 'off' };
 function setUp({
   canConnect = () => true,
   canShutDown = () => true,
+  areOpenInXcode = async () => true,
+  hasNewApp = async () => false,
+  leftOn = async () => [],
   finishStarting = async () => {},
 } = {}) {
   const engines = [];
@@ -15,6 +18,8 @@ function setUp({
   const shutDown = [];
   const started = new Set();
   const watchers = new Map();
+  const asleep = new Set();
+  const opened = [];
   const simulators = createSimulators({
     onChange: (state) => states.set(state.appSessionId, state),
     devices: {
@@ -25,6 +30,13 @@ function setUp({
         return wasOff;
       },
       finishStarting,
+      areOpenInXcode,
+      hasNewApp,
+      leftOn,
+      setAppearance: async () => {},
+      sleep: async (udid) => asleep.add(udid),
+      wake: async (udid) => asleep.delete(udid),
+      launch: async (udid, bundleId) => opened.push(bundleId),
       shutDown: async (udid) => {
         await new Promise(setImmediate);
         if (!canShutDown()) throw new Error('It would not shut down.');
@@ -57,7 +69,7 @@ function setUp({
       return engine;
     },
   });
-  return { simulators, engines, states, shutDown, started, watchers };
+  return { simulators, engines, states, shutDown, started, watchers, asleep, opened };
 }
 
 test('one chat drives a device', async () => {
@@ -71,12 +83,14 @@ test('one chat drives a device', async () => {
 
 test('an agent borrows a running device from a chat that is done with it', async () => {
   const { simulators, states } = setUp();
+  simulators.setAgents({ second: 'working' });
   await simulators.attach('first', 'running');
-  await simulators.attachForAgent('second', undefined, ['second']);
+  await simulators.attachForAgent('second');
   assert.equal(simulators.state('second').device.udid, 'running');
   assert.equal(states.get('first').device, undefined);
 
-  await simulators.attachForAgent('third', undefined, ['second', 'third']);
+  simulators.setAgents({ second: 'working', third: 'working' });
+  await simulators.attachForAgent('third');
   assert.equal(simulators.state('third').device.udid, 'off');
 });
 
@@ -126,6 +140,34 @@ test('leaves running what somebody restarted', async () => {
   watchers.get('off')({ ...OFF, state: 'on' }, true);
   await simulators.closeAll();
   assert.deepEqual(shutDown, []);
+});
+
+test('shuts down an unused device that a shell restarted, unless it is open in Xcode', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let isOpen = true;
+  const { simulators, shutDown, watchers } = setUp({ areOpenInXcode: async () => isOpen });
+  const goUnused = async () => {
+    t.mock.timers.tick(30_000);
+    t.mock.timers.tick(10 * 60_000);
+    await new Promise(setImmediate);
+    await simulators.list();
+  };
+  await simulators.attach('chat', 'off');
+  watchers.get('off')({ ...OFF, state: 'on' }, true);
+  await new Promise(setImmediate);
+  await goUnused();
+  assert.deepEqual(shutDown, []);
+  isOpen = false;
+  await goUnused();
+  assert.deepEqual(shutDown, ['off']);
+  assert.equal(simulators.state('chat').phase, 'off');
+});
+
+test('quitting shuts down what a chat used, unless it is open in Xcode', async () => {
+  const { simulators, shutDown } = setUp({ areOpenInXcode: async () => false });
+  await simulators.attach('chat', 'running');
+  await simulators.closeAll();
+  assert.deepEqual(shutDown, ['running']);
 });
 
 test('shuts down what it started once its chat takes another', async () => {
@@ -195,6 +237,87 @@ test('tries again when an unused simulator could not be shut down', async (t) =>
   t.mock.timers.tick(10 * 60_000);
   await simulators.list();
   assert.deepEqual(shutDown, ['off']);
+});
+
+test('sleeps where it is unless somebody uses it, and shuts down later', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { simulators, asleep, shutDown } = setUp({ areOpenInXcode: async () => false });
+  simulators.setAgents({ chat: 'working' });
+  const settle = () => new Promise(setImmediate);
+  const pass = async (ms) => {
+    t.mock.timers.tick(ms);
+    await settle();
+  };
+  await simulators.attach('chat', 'off');
+
+  await pass(60 * 60_000);
+  assert.deepEqual([...asleep, ...shutDown], [], 'its agent may be using it from a shell');
+
+  simulators.setAgents({});
+  await pass(30_000);
+  assert.deepEqual([...asleep], ['off']);
+
+  simulators.setAgents({ chat: 'working' });
+  await settle();
+  assert.deepEqual([...asleep], [], 'its agent is at work again');
+
+  simulators.setAgents({});
+  await pass(30_000);
+  await simulators.setAppearance('chat', 'dark', () => {});
+  assert.deepEqual([...asleep], [], 'it was used');
+
+  await pass(30_000);
+  assert.deepEqual([...asleep], ['off']);
+  await pass(15 * 60_000);
+  await simulators.list();
+  assert.deepEqual(shutDown, ['off']);
+});
+
+test('shuts down what was left on, but nothing a chat has or Xcode shows', async () => {
+  let isInXcode = true;
+  const { simulators, shutDown } = setUp({
+    leftOn: async () => ['running', 'left'],
+    areOpenInXcode: async () => isInXcode,
+  });
+  await simulators.attach('chat', 'running');
+  await simulators.shutDownStrays();
+  assert.deepEqual(shutDown, []);
+  isInXcode = false;
+  await simulators.shutDownStrays();
+  assert.deepEqual(shutDown, ['left']);
+});
+
+test('is not shut down when it is used again at the last moment', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = () => new Promise(setImmediate);
+  let looking;
+  const { simulators, shutDown } = setUp({
+    areOpenInXcode: async () => false,
+    hasNewApp: () => looking?.promise ?? Promise.resolve(false),
+  });
+  await simulators.attach('chat', 'running');
+  t.mock.timers.tick(30_000);
+  await settle();
+  looking = Promise.withResolvers();
+  t.mock.timers.tick(15 * 60_000);
+  await settle();
+  await simulators.setAppearance('chat', 'dark', () => {});
+  looking.resolve(false);
+  await simulators.list();
+  assert.deepEqual(shutDown, []);
+});
+
+test('starting it again goes back to the app it ran', async () => {
+  const { simulators, opened, states } = setUp();
+  const app = { name: 'Pocket', bundleId: 'com.example.pocket' };
+  await simulators.attach('chat', 'off');
+  const target = await simulators.openForRun('chat');
+  await target.open(app, { folder: __dirname, signal: target.signal });
+  await simulators.shutDown('off');
+  assert.deepEqual(states.get('chat').reopens, app);
+  const { run } = await simulators.attach('chat', 'off');
+  assert.deepEqual(opened, [app.bundleId, app.bundleId]);
+  assert.deepEqual(run, { state: 'running', app, traced: false });
 });
 
 test("an agent's note follows its element and goes with it", async () => {

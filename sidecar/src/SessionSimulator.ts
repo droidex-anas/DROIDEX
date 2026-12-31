@@ -1,5 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
-import type { ClientCommand, ServerEvent } from '@droidex/protocol';
+import { isDeepStrictEqual } from 'node:util';
+import type { ClientCommand, ServerEvent, SimulatorAgents } from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import type { ProviderInteractions } from './providers/interactions.js';
 import type { TurnPicture } from './providers/turnAttachments.js';
@@ -15,11 +16,15 @@ export interface SessionSimulatorDependencies {
   interactionsFor: (appSessionId: string) => ProviderInteractions;
   /** What an open chat's agent may do now, and the project folder it works in, if any. */
   chat: (appSessionId: string) => SimulatorChat | undefined;
-  workingChats: () => string[];
+  agents: () => SimulatorAgents;
+  /** Tells the desktop app, which keeps the simulator of a chat awake while its agent works. */
+  tellAgents: (agents: SimulatorAgents) => void;
 }
 
 // Looking for Xcode takes a moment, which not every chat that opens is to wait for.
 const UNSUPPORTED_MS = 60_000;
+// Not every end of an agent's work comes with an event: a sub-agent's last step can have none.
+const AGENTS_MS = 30_000;
 
 /** The iOS Simulator for the chats: its tools, the folders agents may use it for, and its picture for a prompt. */
 export class SessionSimulator {
@@ -27,6 +32,8 @@ export class SessionSimulator {
   private readonly tools: SimulatorTools | undefined;
   private isSupported = false;
   private askAgainAt = 0;
+  private agents: SimulatorAgents = {};
+  private agentsTimer?: NodeJS.Timeout;
   /** The last prompt of each chat that waits for its picture, or for the one before it. */
   private readonly waiting = new Map<string, Promise<unknown>>();
 
@@ -40,7 +47,6 @@ export class SessionSimulator {
         ask,
         permissions: this.permissions,
         interactionsFor: (id) => d.interactionsFor(id),
-        workingChats: () => d.workingChats(),
         chat: (id) => {
           const chat = d.chat(id);
           if (!chat) throw new Error('This chat is no longer open.');
@@ -65,6 +71,19 @@ export class SessionSimulator {
       console.warn(`Could not tell whether this Mac can show simulators: ${errMsg(error)}`);
     }
     return this.isSupported ? this.tools : undefined;
+  }
+
+  /** For when a chat's agent may have begun or ended its work. */
+  agentsChanged(): void {
+    if (!this.ask) return;
+    clearTimeout(this.agentsTimer);
+    const agents = this.d.agents();
+    if (!isDeepStrictEqual(agents, this.agents)) this.d.tellAgents(agents);
+    this.agents = agents;
+    if (Object.keys(agents).length === 0) return;
+    this.agentsTimer = setTimeout(() => {
+      this.agentsChanged();
+    }, AGENTS_MS).unref();
   }
 
   async handle(cmd: SettingsCommand): Promise<void> {

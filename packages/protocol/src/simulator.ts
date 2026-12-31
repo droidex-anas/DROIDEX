@@ -121,10 +121,19 @@ export interface SimulatorState {
   /** `device-hub` while Apple's Device Hub holds the simulator's touch and keys. */
   input: 'ok' | 'device-hub';
   run?: SimulatorRun;
+  /** The app that starting it again goes back to, while it is off. */
+  reopens?: SimulatorApp;
   /** What the agent points at, oldest first. */
   notes?: SimulatorNote[];
   /** Grows each time an agent runs or attaches one, so that the pane opens for it once. */
   agentOpened: number;
+}
+
+export interface ListedSimulator extends SimulatorDevice {
+  /** The chat that has it. */
+  usedBy?: string;
+  /** Its apps stand still until somebody uses it. */
+  isAsleep?: boolean;
 }
 
 /** Why an attach was refused: the device is in another chat. */
@@ -132,16 +141,22 @@ export interface SimulatorInUse {
   inUseBy: string;
 }
 
+/**
+ * The chats whose agent has a turn, and whether it waits there for the user's answer. A
+ * simulator stays awake while its chat's agent works. Another agent may take one from a
+ * chat that is not among these, so that no second one starts.
+ */
+export type SimulatorAgents = Record<string, 'working' | 'waiting'>;
+
 /** What an agent's tools ask of the desktop app, for one chat. */
 export type SimulatorRequest =
   | { action: 'support' }
   | { action: 'devices' }
-  | { action: 'attach'; udid?: string; working?: string[] }
+  | { action: 'attach'; udid?: string }
   | { action: 'detach' }
   | { action: 'boot'; udid: string }
   | { action: 'shutdown'; udid: string }
-  /** A simulator that none of the `working` chats uses may be taken from its chat, so that no second one starts. */
-  | { action: 'run'; folder: string; scheme?: string; appPath?: string; working?: string[] }
+  | { action: 'run'; folder: string; scheme?: string; appPath?: string }
   /** How the agent's last run went, or no run when it has already heard. */
   | { action: 'wait' }
   | { action: 'stop' }
@@ -180,7 +195,7 @@ export type SimulatorResult =
       ok: true;
       state: SimulatorState;
       support?: SimulatorSupport;
-      devices?: (SimulatorDevice & { usedBy?: string })[];
+      devices?: ListedSimulator[];
       run?: SimulatorRun;
       elements?: SimulatorElement[];
       picture?: SimulatorPicture;
