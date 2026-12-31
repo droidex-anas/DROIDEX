@@ -14,12 +14,12 @@ test('defaultChatExecutionMode defaults to local and persists valid selections',
     assert.equal(defaultExecutionModeForCwd('/repo'), 'local');
     assert.equal(defaultExecutionModeForCwd(''), 'local');
 
-    setDefaultChatExecutionMode('worktree');
+    assert.equal(setDefaultChatExecutionMode('worktree'), true);
     assert.equal(defaultChatExecutionMode(), 'worktree');
     assert.equal(defaultExecutionModeForCwd('/repo'), 'worktree');
     assert.equal(defaultExecutionModeForCwd(''), 'local');
 
-    setDefaultChatExecutionMode('persistent-worktree');
+    assert.equal(setDefaultChatExecutionMode('persistent-worktree'), true);
     assert.equal(defaultChatExecutionMode(), 'persistent-worktree');
     assert.equal(defaultExecutionModeForCwd('/repo'), 'persistent-worktree');
     assert.equal(defaultExecutionModeForCwd(''), 'local');
@@ -30,8 +30,6 @@ test('defaultChatExecutionMode defaults to local and persists valid selections',
 
   withFailingLocalStorage(() => {
     assert.equal(defaultChatExecutionMode(), 'local');
-    assert.doesNotThrow(() => {
-      setDefaultChatExecutionMode('worktree');
-    });
+    assert.equal(setDefaultChatExecutionMode('worktree'), false);
   });
 });

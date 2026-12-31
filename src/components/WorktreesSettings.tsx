@@ -362,8 +362,8 @@ export function WorktreesSettings() {
               },
             ]}
             onChange={(mode) => {
-              setDefaultChatExecutionMode(mode);
-              setDefaultMode(mode);
+              if (setDefaultChatExecutionMode(mode)) setDefaultMode(mode);
+              else toast.error('Could not save default chat location');
             }}
           />
         </SettingRow>
