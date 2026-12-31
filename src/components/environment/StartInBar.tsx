@@ -10,6 +10,7 @@ import { pickDirectory } from '../../lib/desktop';
 import { worktreeName } from '../../lib/git';
 import { toast } from '../../lib/toast';
 import { resolveMainCheckout, type ChatExecutionMode } from '../../lib/chatWorkspace';
+import { defaultExecutionModeForCwd } from '../../lib/worktreeStartPreference';
 import { workspaceName } from '../../lib/workspaces';
 
 const loadStartLocationMenu = async () => {
@@ -98,7 +99,7 @@ export function StartInBar() {
   const startIn = (
     path: string,
     branch?: string,
-    executionMode: ChatExecutionMode = 'worktree',
+    executionMode: ChatExecutionMode = defaultExecutionModeForCwd(path),
   ) => {
     dispatch({
       type: 'SET_DRAFT_WORKSPACE',

@@ -14,6 +14,7 @@ import { utilityPanelForSession } from '../../lib/utilityPanel';
 import { isEmbedded } from '../../lib/embed';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { resolveNewChatCwd } from '../../lib/workspaces';
+import { defaultExecutionModeForCwd } from '../../lib/worktreeStartPreference';
 import {
   canSplit,
   chatTile,
@@ -184,7 +185,7 @@ export function newDraft(state: TabStripSource, product: ProductMode): NewChatDr
     : undefined;
   const cwd = resolveNewChatCwd(activeSession, state.draftChat);
   if (product === 'design') return { cwd, executionMode: 'local', canvas: { canvasId: null } };
-  return { cwd, executionMode: cwd ? 'worktree' : 'local' };
+  return { cwd, executionMode: defaultExecutionModeForCwd(cwd) };
 }
 
 function newPage(state: TabStripSource, product: ProductMode): TilePage {

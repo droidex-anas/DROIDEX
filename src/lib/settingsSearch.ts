@@ -293,6 +293,15 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'refresh worktrees',
     'scan worktrees',
   ]),
+  e('Worktrees', 'Default for new chats', [
+    'default worktree',
+    'new chat worktree',
+    'new session worktree',
+    'work locally',
+    'temporary worktree',
+    'persistent worktree',
+    'start location',
+  ]),
   e('Worktrees', 'Automatic cleanup', [
     'auto clean worktrees',
     'temporary worktree cleanup',

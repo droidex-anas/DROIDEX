@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { RefreshCw, Worktree } from '@droidex/icons';
+import { GitBranch, Laptop, RefreshCw, Worktree } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { reanchorSessionsForWorktreeRemoval } from '../lib/worktreeCommands';
@@ -20,6 +20,11 @@ import { utilityTerminalCwds } from '../lib/utilityPanel';
 import { cleanupActiveCwds } from '../lib/worktreeCleanupOwnership';
 import { linkedSessionsForWorktree, uniqueWorktreeRepositories } from '../lib/worktreeSettings';
 import { removeWorktreeAndReanchor } from '../lib/worktreeRemoval';
+import type { ChatExecutionMode } from '../lib/chatWorkspace';
+import {
+  defaultChatExecutionMode,
+  setDefaultChatExecutionMode,
+} from '../lib/worktreeStartPreference';
 import {
   automaticWorktreeCleanupEnabled,
   setAutomaticWorktreeCleanupEnabled,
@@ -35,6 +40,7 @@ import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
+import { Select } from './ui/Select';
 
 const VISIBLE_WORKTREE_LIMIT = 5;
 const PULL_REQUEST_LOOKUP_CONCURRENCY = 6;
@@ -142,6 +148,9 @@ export function WorktreesSettings() {
   const [confirmation, setConfirmation] = useState<RemovalConfirmation | null>(null);
   const [expandedWorktrees, setExpandedWorktrees] = useState<Set<string>>(() => new Set());
   const [expandedRepositories, setExpandedRepositories] = useState<Set<string>>(() => new Set());
+  const [defaultMode, setDefaultMode] = useState<ChatExecutionMode>(() =>
+    defaultChatExecutionMode(),
+  );
   const [automaticCleanup, setAutomaticCleanup] = useState(() => automaticWorktreeCleanupEnabled());
   const loadRequest = useRef(0);
   const removalCheckRequest = useRef(0);
@@ -328,6 +337,36 @@ export function WorktreesSettings() {
       />
 
       <Card className="mb-6">
+        <SettingRow
+          label="Default for new chats"
+          description="Where new conversations start in a Git repository. You can still change it before sending."
+        >
+          <Select<ChatExecutionMode>
+            label="Default for new chats"
+            value={defaultMode}
+            options={[
+              {
+                value: 'local',
+                label: 'Work locally',
+                icon: <Laptop aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />,
+              },
+              {
+                value: 'worktree',
+                label: 'Temporary worktree',
+                icon: <Worktree aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />,
+              },
+              {
+                value: 'persistent-worktree',
+                label: 'Persistent worktree',
+                icon: <GitBranch aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />,
+              },
+            ]}
+            onChange={(mode) => {
+              setDefaultChatExecutionMode(mode);
+              setDefaultMode(mode);
+            }}
+          />
+        </SettingRow>
         <SettingRow
           switchControl
           label="Automatic cleanup"
