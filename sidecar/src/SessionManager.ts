@@ -325,6 +325,9 @@ export class SessionManager {
   private readonly factorySettingsWatch: FactorySettingsWatcher | null;
   private readonly shutdownController = new AbortController();
   private modelRefresh: Promise<ModelInfo[] | null> | null = null;
+  // Asking for the account's models can start Droid's daemon, so with a saved
+  // list it waits until the user looks at the models.
+  private accountModelsRequested = false;
   private readonly startupCatalogDeferral = new DeferredStartupWork(() => {
     void this.refreshModelCatalog();
   });
@@ -2488,6 +2491,7 @@ export class SessionManager {
       this.startupCatalogDeferral.request();
       return;
     }
+    if (!passive) this.accountModelsRequested = true;
     void this.refreshModelCatalog();
   }
 
@@ -2502,15 +2506,18 @@ export class SessionManager {
         const help = await this.droidModels.readHelp(this.shutdownController.signal);
         catalogChanged = help.changed;
         if (this.isShuttingDown()) return help.models;
-        const available = await this.runtime.readModels();
-        if (!this.isShuttingDown() && this.droidModels.adoptAccount(available))
-          catalogChanged = true;
+        if (this.accountModelsRequested || !this.droidModels.hasAccountCatalog()) {
+          const available = await this.runtime.readModels();
+          if (!this.isShuttingDown() && this.droidModels.adoptAccount(available))
+            catalogChanged = true;
+        }
         return this.droidModels.known();
       } catch (err) {
         failure = err;
         return null;
       } finally {
         this.modelRefresh = null;
+        this.accountModelsRequested = false;
         if (!this.isShuttingDown()) {
           if (catalogChanged) {
             this.emit({
