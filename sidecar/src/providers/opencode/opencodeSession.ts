@@ -1,9 +1,11 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   RequestError,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
+  type SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
 import { HARNESSES, type Autonomy, type SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
@@ -17,6 +19,8 @@ import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
 import { isOpenCodeHarnessProcess } from './opencodeHarnessProcesses.js';
 import { openCodeEnvironment, type OpenCodePolicy } from './opencodePermissionConfig.js';
 import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
+
+const MODEL_CORRECTION_MS = 3_000;
 
 export class OpenCodeLaunchError extends Error {
   constructor(cause: Error) {
@@ -87,6 +91,7 @@ function permissionPolicy({ projectRole, botTools }: AcpSessionInput): OpenCodeP
 
 export class OpenCodeSession extends AcpSession {
   private currentAutonomy: Autonomy;
+  private modelsCorrected?: () => void;
 
   constructor(executable: string, input: AcpSessionInput, version?: string) {
     super(
@@ -131,6 +136,25 @@ export class OpenCodeSession extends AcpSession {
 
   isHarnessProcess(command: string): 'self' | false {
     return isOpenCodeHarnessProcess(command);
+  }
+
+  /**
+   * OpenCode opens with its built-in model list and corrects it a second later,
+   * once each account has said what it can use. It says nothing when the first
+   * list was right.
+   */
+  async whenModelsCorrected(signal: AbortSignal): Promise<void> {
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        this.modelsCorrected = resolve;
+      }),
+      delay(MODEL_CORRECTION_MS, undefined, { signal }),
+    ]);
+  }
+
+  protected override handleNotification(notification: SessionNotification): void {
+    super.handleNotification(notification);
+    if (notification.update.sessionUpdate === 'config_option_update') this.modelsCorrected?.();
   }
 
   setAutonomy(autonomy: Autonomy): Promise<void> {
