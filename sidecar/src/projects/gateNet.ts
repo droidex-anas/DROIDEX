@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import type { GateKind } from '@droidex/protocol';
+import { canonicalPrUrl, type GateKind } from '@droidex/protocol';
 import { canonicalPath, pathWithin } from '../filesystemPaths.js';
 
 export type { GateKind };
@@ -53,6 +53,8 @@ export interface GateContext {
    * base branch can be looked up. What could make that another one still gates.
    */
   mergeNotes?: { merges: PullRequestMerge[]; mayHaveSwitched: boolean };
+  /** The pull request, by canonical URL, that the turn was woken about and may merge. */
+  mayMerge?: string;
 }
 
 const reasons = {
@@ -179,7 +181,7 @@ function shellSequenceGate(
     } else {
       const run = commandRunBy(tool, args, piped.length > 0 ? piped : ['.']);
       // It runs on more than the paths that stand for them, so a merge there is not noted.
-      const runContext = { ...context, mergeNotes: undefined };
+      const runContext = { ...context, mergeNotes: undefined, mayMerge: undefined };
       kind =
         (run && shellSequenceGate([{ words: run, nested: [] }], runContext, commandCwd)) ??
         held(classifyCommand(tool, args, context, commandCwd), context);
@@ -787,17 +789,15 @@ function githubGate(args: string[], context: GateContext, cwd: string): PromptGa
 }
 
 const mergeSwitches = '-m --merge -s --squash -r --rebase'.split(' ');
-const mergeValues = '-R --repo --match-head-commit -t --subject -b --body -F --body-file'.split(
-  ' ',
-);
+const mergeValues =
+  '-R --repo --match-head-commit -t --subject -b --body -F --body-file -A --author-email'.split(
+    ' ',
+  );
 
-/** Notes the pull request that `gh pr merge` merges. An option that does more than merge it needs an answer. */
-function mergeGate(
-  args: string[],
-  { mergeNotes, passes }: GateContext,
-  cwd: string,
-): PromptGate | undefined {
-  if (!mergeNotes) return 'merge-to-main';
+/** What `gh pr merge` merges. An option that does more than merge it needs an answer. */
+function mergeGate(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
+  const { mergeNotes, passes, mayMerge } = context;
+  if (!mergeNotes && !mayMerge) return 'merge-to-main';
   const names: string[] = [];
   let repo: string | undefined;
   for (const arg of cliArguments(args, mergeValues, true)) {
@@ -808,10 +808,28 @@ function mergeGate(
     } else if (![...mergeSwitches, ...mergeValues].includes(arg.flag)) return 'merge-to-main';
   }
   const [, , pr, ...others] = names;
-  if (others.length > 0 || (!pr && mergeNotes.mayHaveSwitched)) return 'merge-to-main';
-  mergeNotes.merges.push({ pr, repo, cwd });
+  if (others.length > 0 || (!pr && mergeNotes?.mayHaveSwitched)) return 'merge-to-main';
+  const kind = mergeKind({ pr, repo, cwd }, context);
   // `--delete-branch` leaves the merged branch.
-  mergeNotes.mayHaveSwitched = true;
+  if (mergeNotes) mergeNotes.mayHaveSwitched = true;
+  return kind;
+}
+
+/** Lets through a pull request the turn may merge, and notes any other where that is asked for. */
+function mergeKind(
+  merge: PullRequestMerge,
+  { mergeNotes, mayMerge }: GateContext,
+): PromptGate | undefined {
+  if (mayMerge && isPr(merge, mayMerge)) return;
+  if (!mergeNotes) return 'merge-to-main';
+  mergeNotes.merges.push(merge);
+}
+
+/** Whether a merge names this pull request in full. A bare number is one of whatever repository `gh` takes. */
+function isPr({ pr, repo }: PullRequestMerge, url: string): boolean {
+  const named =
+    pr && repo ? `https://github.com/${repo.replace(/^github\.com\//i, '')}/pull/${pr}` : pr;
+  return !!named && canonicalPrUrl(named) === url;
 }
 
 /** The writes of GitHub's API that change a branch with no pull request to look up. */
@@ -882,9 +900,8 @@ function githubApi(args: string[], context: GateContext, cwd: string): PromptGat
   if (endpoint === 'graphql' && context.passes && isUnread) return 'merge-to-main';
   if (/\/pulls\/\d+\/merge$/.test(path)) {
     const [, merged, pr] = prMerge.exec(path) ?? [];
-    if (!pr || !context.mergeNotes) return 'merge-to-main';
-    context.mergeNotes.merges.push({ pr, repo: host ? `${host}/${merged}` : merged, cwd });
-    return;
+    if (!pr) return 'merge-to-main';
+    return mergeKind({ pr, repo: host ? `${host}/${merged}` : merged, cwd }, context);
   }
   if (method === 'POST' && path.endsWith('/pulls')) return context.mergeNotes && 'merge-to-main';
   // It can give a pull request another base once that was looked up.
