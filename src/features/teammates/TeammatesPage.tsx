@@ -147,7 +147,7 @@ function Room({
         // On a phone the column covers it whole.
         inert={open && width === room}
         onPointerDown={() => {
-          if (open && overlay) close();
+          if (open && overlay && !routine) close();
         }}
         className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col"
       >

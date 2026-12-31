@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { CirclePause, Ellipsis, Play, Plus, Trash } from '@droidex/icons';
 import {
   automationTeammateId,
@@ -6,6 +7,7 @@ import {
   type AutomationRun,
   type Teammate,
 } from '@droidex/protocol';
+import { useBotEscape } from '../../components/bots/chat/useBotEscape';
 import { WorkRow } from '../../components/bots/chat/WorkRow';
 import { StatusIcon, type BotStatus } from '../../components/bots/kit/status';
 import { Button } from '../../components/ui/Button';
@@ -98,6 +100,13 @@ function Routine({
   });
   const active = isAutomationRunActive(run);
   const { status, words } = standing(routine, active && !answered);
+  const keep = () => {
+    flushSync(() => {
+      setAsking(false);
+    });
+    menu.current?.focus();
+  };
+  useBotEscape(keep, asking);
   if (asking)
     return (
       <li className="flex items-center gap-2 rounded-lg bg-elevated px-3 py-2.5">
@@ -105,14 +114,7 @@ function Routine({
           <span className="block truncate text-body-strong text-primary">Delete “{title}”?</span>
           <span className="mt-0.5 block truncate text-body text-muted">Its past work stays.</span>
         </span>
-        <Button
-          autoFocus
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setAsking(false);
-          }}
-        >
+        <Button autoFocus variant="ghost" size="sm" onClick={keep}>
           Cancel
         </Button>
         <Button

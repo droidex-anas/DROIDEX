@@ -35,10 +35,12 @@ export function AutomationEditorPane({
   const reduceMotion = useReducedMotion();
   const settingsOpen = useStoreSelector((state) => state.settingsOpen);
   const [opened, setOpened] = useState<{
+    id: string | null;
     as: AutomationEditorState;
     from: Element | null;
   } | null>(null);
-  if (editor && !opened) setOpened({ as: editor, from: document.activeElement });
+  const id = editor?.mode === 'edit' ? editor.automation.id : null;
+  if (editor && opened?.id !== id) setOpened({ id, as: editor, from: document.activeElement });
   if (!editor && opened) setOpened(null);
   const returnFocus = () => {
     if (opened?.from instanceof HTMLElement) opened.from.focus({ preventScroll: true });
@@ -88,6 +90,7 @@ export function AutomationEditorPane({
           className="absolute inset-y-0 right-0 z-20 w-full max-w-md"
         >
           <AutomationEditor
+            key={id}
             editor={editor}
             workspaceScopes={workspaceScopes}
             workspaceScopesReady={workspaceScopesReady}

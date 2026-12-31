@@ -107,7 +107,12 @@ export function AutomationProposalCard({
     ? automationModelSelectionIssue(models, modelDraft.modelId, modelDraft.reasoningEffort)
     : null;
   const toolError = result?.isError ? compactError(result.text) : null;
-  const state = proposalState({ running, proposal, toolError, modelIssue: strictModelIssue });
+  const state = proposalState({
+    running,
+    proposal,
+    toolError,
+    modelIssue: removed ?? strictModelIssue,
+  });
   const confirmedAutomation = proposal?.automationId
     ? snapshot.automations.find((automation) => automation.id === proposal.automationId)
     : undefined;
@@ -170,7 +175,7 @@ export function AutomationProposalCard({
 
   const confirm = async () => {
     if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
-    if (workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
+    if (!teammateId && workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
       setConfirmBypassIntent({ kind: 'submit', proposalId: proposal.id });
       return;
     }
