@@ -36,6 +36,10 @@ npm version 1.0.2 --no-git-tag-version
 npm run docs:generate
 ```
 
+Write the version's notes in `docs/releases/`. The app shows that file as its
+release notes, so open each bullet with a bold phrase ending in a period: under
+**What's new** those phrases become the titles.
+
 Run the complete release checks:
 
 ```bash
