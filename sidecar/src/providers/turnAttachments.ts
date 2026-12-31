@@ -112,7 +112,7 @@ function quoteFilePaths(prompt: string, cwd: string): string {
       .split(/ (?=@)/)
       .map((mention) => {
         const path = mention.slice(1);
-        return /^[^"]*\s[^"]*$/.test(path) && existsSync(resolve(cwd, path))
+        return /\s/.test(path) && !path.includes('"') && existsSync(resolve(cwd, path))
           ? `@"${path}"`
           : mention;
       })
@@ -124,7 +124,9 @@ function quoteFilePaths(prompt: string, cwd: string): string {
 export function unquoteFilePaths(stored: string): string {
   const prompt = promptWithoutTurnAttachments(stored);
   const unquoted = prompt.replace(FILES_LINE, (line) =>
-    line.replace(/(?<=^| )@"([^"]*\s[^"]*)"(?= @|$)/g, '@$1'),
+    line.replace(/(?<=^| )@"([^"]+)"(?= @|$)/g, (mention, path: string) =>
+      /\s/.test(path) ? `@${path}` : mention,
+    ),
   );
   return unquoted + stored.slice(prompt.length);
 }
