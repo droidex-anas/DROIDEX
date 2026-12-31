@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import { fileImageReference, isImageFilePath } from '../../lib/localImage';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { BotAvatar } from '../bots/BotAvatar';
@@ -7,17 +8,20 @@ import { FileCard } from '../composer/FileCard';
 import { ImageStrip } from '../media/ImageStrip';
 import { MessageBody } from '../MessageBody';
 import { ClampedBlock } from './ClampedBlock';
+import { MessageBubble } from './messageBubble';
 import { useProseWorkspaceRoot } from './ProseFileLink';
 
 /** What the user's Bot wrote to this chat, or opened it with, as a text it sent, with the pictures it passed on. */
 export function BotText({ text }: { text: string }) {
   const { look, name } = useBotStatus();
   const workspaceRoot = useProseWorkspaceRoot();
+  // Where both sides write in bubbles, faces stand in the column's margin.
+  const messaging = useContext(MessageBubble) !== null;
   const message = userMessageAttachments(text, undefined);
   const images = message.files.filter(isImageFilePath).map(fileImageReference);
   const files = message.files.filter((path) => !isImageFilePath(path));
   return (
-    <div data-bot-rests className="flex items-end gap-3">
+    <div data-bot-rests className={`flex items-end gap-3 ${messaging ? '-ml-10' : ''}`}>
       <BotAvatar look={look} mood="idle" size={28} followPointer={false} />
       <div className="flex min-w-0 max-w-bubble flex-col items-start gap-1">
         <span className="max-w-full truncate pl-3.5 text-caption text-muted">{name}</span>

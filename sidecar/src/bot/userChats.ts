@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { Autonomy, BotLogin, ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import type {
+  Autonomy,
+  BotLogin,
+  DroidProfile,
+  ProviderKind,
+  ReasoningEffort,
+} from '@droidex/protocol';
 import type { CanvasWorkspace } from '../canvas/CanvasWorkspace.js';
 import { canonicalPath } from '../filesystemPaths.js';
 import { repositoryRoot } from '../gitWorktrees.js';
 import { createThreadWorkspace } from '../projects/threadWorkspace.js';
 import type { SessionManager } from '../SessionManager.js';
 import { botMessage } from '../sidebar/botMessage.js';
-import { chatSettings } from '../sidebar/chatSettings.js';
+import { chatSettings, teammateSettings } from '../sidebar/chatSettings.js';
 import { discardWorktree } from '../sidebar/spawnedChats.js';
 import { botName } from './botStore.js';
 import { branchBase } from './childBase.js';
@@ -22,10 +28,13 @@ export interface SessionInput {
   prompt: string;
   /** Words from the user's message to Bot that this chat is for. */
   userSaid?: string;
-  login: BotLogin;
+  /** Undefined only with a teammate, which has its own. */
+  login?: BotLogin;
   model?: string;
   effort?: ReasoningEffort;
   autonomy?: Autonomy;
+  /** The name of a saved teammate to do it, at the autonomy the user gave that. */
+  teammate?: string;
   folder?: string;
   /** Has it work in a checkout of its own, on this new branch. */
   worktree?: { branch: string; from?: string };
@@ -53,16 +62,21 @@ interface StartedChat {
   worktree?: { folder: string; branch: string; startsAt: string };
 }
 
-/** Opens it, with `prompt` sent as it is. */
+/** Opens it, with `prompt` sent as it is. `requireCurrent` also refuses an account Bot may not use. */
 export type StartUserChat = (
   chat: Omit<UserChat, 'userSaid'>,
-  requireCurrent: () => void,
+  requireCurrent: (login: BotLogin) => void,
 ) => Promise<StartedChat>;
 
 export function userChatStarter(
   manager: Pick<
     SessionManager,
-    'chatLaunches' | 'chatOrganization' | 'chatProviderCatalog' | 'readAltCatalog'
+    | 'chatLaunches'
+    | 'chatOrganization'
+    | 'chatProviderCatalog'
+    | 'harnessLimits'
+    | 'readAltCatalog'
+    | 'teammates'
   >,
   canvases: () => Promise<Pick<CanvasWorkspace, 'listCanvases'>>,
 ): StartUserChat {
@@ -75,26 +89,43 @@ export function userChatStarter(
         `${folder} is not open in the user’s sidebar, so they would not see the session there. Leave folder out, or ask them to open it.`,
       );
     const canvasId = canvas?.name === undefined ? null : canvasNamed(await canvases(), canvas.name);
-    const { provider: harness, droidProfile: profile } = login;
-    const settings = await chatSettings(
-      { autonomy, folder: '' },
-      { title, prompt, harness, profile, model, effort, folder, worktree: worktree?.branch },
-      {
-        catalog: () => manager.chatProviderCatalog(),
-        altCatalog: (droidProfile) => manager.readAltCatalog(droidProfile),
-      },
-    );
-    requireCurrent();
+    const teammate =
+      chat.teammate === undefined ? undefined : manager.teammates.named(chat.teammate);
+    const starter = { autonomy, folder: '' };
+    const wanted = {
+      title,
+      prompt,
+      harness: login?.provider,
+      profile: login?.droidProfile,
+      model,
+      effort,
+      folder,
+      worktree: worktree?.branch,
+    };
+    const catalogs = {
+      catalog: () => manager.chatProviderCatalog(),
+      altCatalog: (droidProfile: DroidProfile) => manager.readAltCatalog(droidProfile),
+    };
+    const settings = teammate
+      ? await teammateSettings(teammate, starter, wanted, catalogs, manager.harnessLimits)
+      : await chatSettings(starter, wanted, catalogs);
+    const check = () => {
+      requireCurrent(settings);
+    };
+    check();
     const open = async (cwd: string) => {
       const session = await manager.chatLaunches.create(
         {
           ...settings,
           cwd,
           prompt,
+          ...(teammate && {
+            teammate: { id: teammate.id, name: teammate.name, look: teammate.look },
+          }),
           ...(canvas && { canvas: { canvasId, name: title, mutationId: randomUUID() } }),
         },
         () => {
-          requireCurrent();
+          check();
           return Promise.resolve();
         },
       );
@@ -111,7 +142,7 @@ export function userChatStarter(
     if (!(await repositoryRoot(cwd)))
       throw new Error(`${cwd} is not in a Git repository. Leave worktree out.`);
     const { commit, name: startsAt } = await branchBase(cwd, worktree.from, []);
-    requireCurrent();
+    check();
     const { branch } = worktree;
     const base = { base: commit, withoutHooks: true } as const;
     const checkout = await createThreadWorkspace({ cwd, title, branch, ...base });
@@ -145,7 +176,8 @@ async function startUserChat(
   const { host, news, service } = context;
   const homeChat = service.peek((bot) => bot.home.activeAppSessionId);
   if (!host || !news || !homeChat) throw new Error(`A ${kind} cannot be started here.`);
-  requireLogin(context, chat.login);
+  if (chat.login) requireLogin(context, chat.login);
+  else if (chat.teammate === undefined) throw new Error('login is required without a teammate.');
   // Checked before the folder, since entering one lets Bot work there from then on.
   const prompt = service.peek((bot) =>
     botMessage(
@@ -156,7 +188,10 @@ async function startUserChat(
   );
   const folder =
     chat.folder === undefined ? undefined : await enterFolder(context, chat.folder, requireTurn);
-  const started = await host.startUserChat({ ...chat, folder, prompt }, requireTurn);
+  const started = await host.startUserChat({ ...chat, folder, prompt }, (login) => {
+    requireTurn();
+    requireLogin(context, login);
+  });
   await news.follow(started.sessionId, `You started this ${kind}: ${chat.title}`);
   return started;
 }
@@ -176,7 +211,8 @@ export async function startSession(
     'chat of theirs',
     requireTurn,
   );
-  return { ...started, next: `It is in the user’s sidebar. ${FOLLOWED}` };
+  const place = session.teammate === undefined ? 'in the user’s sidebar' : 'on the Teammates page';
+  return { ...started, next: `It is ${place}. ${FOLLOWED}` };
 }
 
 export async function startDesign(

@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
 import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
 import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
+import { useTeammateTags } from '../../../features/teammates/useTeammateTags';
 import { toast } from '../../../lib/toast';
 import { commitOwnedAttachments } from '../../composer/commitOwnedAttachments';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
@@ -18,6 +19,7 @@ import {
   type Said,
 } from './draft';
 import { DraftFiles } from './MessageFiles';
+import { useTeammateMenu } from './useTeammateMenu';
 import { writeMessage } from './thread';
 
 const MessageEditor = lazy(() => import('./MessageEditor'));
@@ -59,6 +61,9 @@ export function MessageField({
   const { pasted, files, library } = wordsAlone ? NOTHING : draft;
   const empty = isBlank({ text: draft.text, pasted, files, library });
 
+  const teammates = useTeammateTags();
+  const mentions = useTeammateMenu(teammates, draft.text, field, frame);
+
   // Words the field did not see you type leave the caret before them.
   const caretToEnd = () => field.current?.select(Infinity);
 
@@ -86,6 +91,7 @@ export function MessageField({
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (mentions.onKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void send();
@@ -100,6 +106,7 @@ export function MessageField({
       }}
       className="bot-field bg-elevated p-1.5"
     >
+      {mentions.menu}
       {above}
       <DraftFiles
         draftId={draftId}
@@ -109,7 +116,15 @@ export function MessageField({
         onOpenPaste={onOpenPaste}
       />
       <div className="flex items-end gap-1">
-        {!wordsAlone && <AddToMessage draftId={draftId} frame={frame} field={field} />}
+        {!wordsAlone && (
+          <AddToMessage
+            draftId={draftId}
+            frame={frame}
+            field={field}
+            teammates={teammates}
+            onTeammate={mentions.tag}
+          />
+        )}
         <div className="min-h-control-md min-w-0 flex-1">
           <Suspense
             fallback={
@@ -126,6 +141,7 @@ export function MessageField({
               onChange={(text) => {
                 editDraft(draftId, { text });
               }}
+              onCaret={mentions.onCaret}
               onKeyDown={onKeyDown}
               onPasteFiles={(pasted) => {
                 if (!wordsAlone) addFiles(pasted);

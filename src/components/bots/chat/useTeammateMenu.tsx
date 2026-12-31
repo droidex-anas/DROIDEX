@@ -1,0 +1,98 @@
+import { lazy, Suspense, useEffect, useState, type ReactNode, type RefObject } from 'react';
+import type { SkillInfo } from '@droidex/protocol';
+import type { ComposerHandle } from '../../composer/ComposerEditor';
+import { composerMenu, composerTrigger, menuRowKey, type MenuItem } from '../../composer/menuItems';
+import { useBotEscape } from './useBotEscape';
+
+const ComposerMenu = lazy(() => import('../../ComposerMenu'));
+
+const NOTHING_STAGED: ReadonlySet<string> = new Set();
+const NO_OTHER_ROWS = {
+  commands: { provider: 'droid' as const, commands: [] },
+  catalog: [],
+  appTools: [],
+  connectors: [],
+  files: [],
+  frames: [],
+  components: [],
+};
+
+/** Your teammates while you type `@`. The one you pick stays in the text by name, as in Messages. */
+export function useTeammateMenu(
+  teammates: SkillInfo[],
+  text: string,
+  field: RefObject<ComposerHandle | null>,
+  frame: RefObject<HTMLElement | null>,
+): {
+  menu: ReactNode;
+  /** Writes the teammate's name at the caret, as a word of its own. */
+  tag: (teammate: SkillInfo) => void;
+  onCaret: (caret: number) => void;
+  /** Whether the menu took the key. */
+  onKeyDown: (event: KeyboardEvent) => boolean;
+} {
+  const [caret, setCaret] = useState(text.length);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  /** Where a word starts that opens no menu: Escape closed it, or the draft came back with it. */
+  const [closedAt, setClosedAt] = useState(() => composerTrigger(text, caret)?.start ?? null);
+  const trigger = composerTrigger(text, caret);
+  if (!trigger && closedAt !== null) setClosedAt(null);
+  const { entries, rows } =
+    trigger?.kind === 'file' && trigger.start !== closedAt
+      ? composerMenu(trigger, { ...NO_OTHER_ROWS, teammates })
+      : { entries: [], rows: [] };
+  const active = Math.max(
+    0,
+    rows.findIndex((row) => menuRowKey(row) === activeKey),
+  );
+
+  // Another query is another list, which starts at its best match.
+  useEffect(() => {
+    setActiveKey(null);
+  }, [trigger?.query]);
+
+  useBotEscape(() => {
+    if (trigger) setClosedAt(trigger.start);
+  }, rows.length > 0);
+
+  const tag = ({ name }: SkillInfo) => {
+    const editor = field.current;
+    if (!editor) return;
+    const before = text.slice(0, editor.selection().start);
+    editor.insert(`${/\S$/.test(before) ? ' ' : ''}@${name} `);
+  };
+
+  const pick = (row: MenuItem) => {
+    if (!trigger || row.type !== 'catalog') return;
+    field.current?.select(trigger.start, trigger.end);
+    tag(row.item);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!trigger || rows.length === 0 || event.isComposing) return false;
+    const { key } = event;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      const next = active + (key === 'ArrowDown' ? 1 : -1) + rows.length;
+      setActiveKey(menuRowKey(rows[next % rows.length]));
+    } else if (key === 'Tab' || (key === 'Enter' && !event.shiftKey)) pick(rows[active]);
+    else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
+
+  const menu = (
+    <Suspense fallback={null}>
+      <ComposerMenu
+        open={rows.length > 0}
+        anchorRef={frame}
+        entries={entries}
+        activeKey={rows.length > 0 ? menuRowKey(rows[active]) : null}
+        stagedKeys={NOTHING_STAGED}
+        onHoverRow={setActiveKey}
+        onRunRow={pick}
+      />
+    </Suspense>
+  );
+  return { menu, tag, onCaret: setCaret, onKeyDown };
+}

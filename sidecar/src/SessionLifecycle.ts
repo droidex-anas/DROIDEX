@@ -210,7 +210,6 @@ export type AutomaticSessionLaunch = (
 ) & {
   /** A Bot session's role and tool set, which decide its servers and harness scope. */
   botTools?: BotToolSet;
-  teammate?: SessionSummary['teammate'];
 };
 export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
@@ -791,7 +790,7 @@ export class SessionLifecycle {
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
     const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
-    const teammate = launch?.teammate ?? command.teammate;
+    const { teammate } = command;
     const opensIdle = launch !== undefined && !firstTurn && !startedBy;
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;

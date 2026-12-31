@@ -28,6 +28,7 @@ export default function MessageEditor({
   | 'placeholder'
   | 'ariaLabel'
   | 'onChange'
+  | 'onCaret'
   | 'onKeyDown'
   | 'onPasteFiles'
   | 'onPasteLongText'
@@ -42,7 +43,6 @@ export default function MessageEditor({
       trailPx={0}
       indentPx={0}
       skills={NO_SKILLS}
-      onCaret={ignore}
       onPasted={ignore}
       onContextMenu={ignore}
     />

@@ -116,14 +116,14 @@ export class ProjectSessions implements ProjectPort {
     appSessionId?: string,
     checkStarter?: () => void,
   ): Promise<SessionSummary | null | undefined> {
-    const { prompt, startedBy, teammate, ...settings } = input;
+    const { prompt, startedBy, ...settings } = input;
     const launch: Launch = { bind };
     const created = await this.launch(
       settings,
       prompt,
       launch,
       appSessionId,
-      startedBy ? { startedBy, checkStarter, teammate } : undefined,
+      startedBy ? { startedBy, checkStarter } : undefined,
     );
     if (!created) return created;
     // Admission can close after the bind (a shutdown, a cancelled resume),
@@ -191,7 +191,7 @@ export class ProjectSessions implements ProjectPort {
 
   /** Null when capacity refused the start. */
   private async launch(
-    settings: Omit<ChatLaunch, 'prompt' | 'startedBy' | 'teammate'>,
+    settings: Omit<ChatLaunch, 'prompt' | 'startedBy'>,
     goal: string,
     launch: Launch,
     appSessionId?: string,

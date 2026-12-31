@@ -20,7 +20,7 @@ function catalogGroups(
   ];
 }
 
-function catalogRows(items: SkillInfo[], onPickRow: (row: SkillInfo) => void): AddRow[] {
+export function catalogRows(items: SkillInfo[], onPickRow: (row: SkillInfo) => void): AddRow[] {
   return items.map((item) => ({
     key: catalogRowKey(item),
     ...catalogRowText(item),

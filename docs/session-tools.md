@@ -104,6 +104,11 @@ asks the user is listed where the teammate was started. Stopping a teammate stop
 the chats it started and drops its undelivered reports. A message from the chat
 that started it restarts its count of report wakes.
 
+Bot starts one the same way, with `teammate` in its own `session_start`: on the
+teammate's model and autonomy, but only on an account the user left on for Bot. It
+hears when that chat stops, as for every chat it starts. Tagging one with `@` in
+Bot's chat writes the name as plain words.
+
 A teammate can also start by itself (`onPullRequest`). When a chat opens a pull
 request with `gh pr create`, `NewPullRequests` starts it for that chat once the
 turn ends, and its answer goes back like that of one the chat asked for. It starts

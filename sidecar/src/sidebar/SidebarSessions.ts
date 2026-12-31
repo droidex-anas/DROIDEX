@@ -197,11 +197,11 @@ export class SidebarSessions {
       .sort((a, b) => a.group - b.group || b.updatedAt - a.updatedAt);
     const more = matching.length - limit;
     const needsYou = typeof caller === 'string' ? this.needsYouOf(caller, listed) : undefined;
-    const chat = typeof caller === 'string' && !this.isBot(caller) && this.host.summary(caller);
+    const chat = typeof caller === 'string' ? this.host.summary(caller) : undefined;
     return {
       sessions: matching.slice(0, limit).map((item) => item.entry),
       ...(typeof caller === 'string' ? { workspaceFolders } : {}),
-      ...(chat && !chat.teammate && !chat.startedBy
+      ...(this.isBot(caller) || (chat && !chat.teammate && !chat.startedBy)
         ? {
             teammates: this.host.teammates().map(({ name, about, ai }) => ({
               name,
