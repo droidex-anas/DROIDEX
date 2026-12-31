@@ -8,8 +8,20 @@ import { axDescribeAsync } from 'serve-sim/src/native.ts';
 const PATIENCE_MS = 10_000;
 const RETRY_MS = 500;
 
+// Each engine owns one simulator. Its native accessibility queries share
+// Apple's mutable element cache, including reads made during input.
+let lastQuery = Promise.resolve();
+
+export function queryAccessibility(query) {
+  const result = lastQuery.then(query);
+  lastQuery = result.catch(() => undefined);
+  return result;
+}
+
 export async function readScreen(udid) {
-  const found = await collectAxSnapshot(udid, (id) => axDescribeAsync(id, 'agent'));
+  const found = await collectAxSnapshot(udid, (id) =>
+    queryAccessibility(() => axDescribeAsync(id, 'agent')),
+  );
   if (found.errors.length > 0) throw new Error('The simulator’s screen could not be read.');
   return found;
 }

@@ -144,6 +144,8 @@ export interface FactoryRuntime {
   loadSession(providerSessionId: string, handlers?: RuntimeHandlers): Promise<FactorySession>;
   readContextBreakdown(session: FactorySession): Promise<unknown>;
   readLogin(droidProfile?: DroidProfile): Promise<DroidLogin>;
+  /** The models the main login can run now, as its daemon lists them. */
+  readModels(): Promise<LoginModels['models']>;
   readLoginModels(droidProfile: DroidProfile): Promise<LoginModels>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
@@ -867,6 +869,17 @@ export class DroidRuntime implements FactoryRuntime {
     return readDroidLogin(home);
   }
 
+  // A scratch session would answer too, but would leave a transcript.
+  async readModels(): Promise<LoginModels['models']> {
+    const host = await this.acquireHostForSession({});
+    try {
+      return (await host.controller.getDefaultSettings()).availableModels ?? [];
+    } finally {
+      host.endAdmission();
+      void this.closeHostIfEmpty(host);
+    }
+  }
+
   /**
    * What an Alt login can run. Kept while its stored login and settings stay the
    * same, because the daemon that answers takes seconds to start.
@@ -1112,14 +1125,14 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   private closeHostIfEmpty(host: DaemonHost): Promise<void> {
-    if (host.closed || !host.isEmpty || (!host.retired && !host.scopedEnvironment))
-      return Promise.resolve();
+    if (host.closed || !host.isEmpty) return Promise.resolve();
     if (!host.retired) this.daemons.delete(host.key);
     return this.closeHost(host);
   }
 
+  // The daemon ordinary chats share stays open for the next one.
   private retireHostIfEmpty(host: DaemonHost): void {
-    void this.closeHostIfEmpty(host);
+    if (host.retired || host.scopedEnvironment) void this.closeHostIfEmpty(host);
   }
 
   private async acquireHostForSession(

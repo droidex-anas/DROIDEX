@@ -1,7 +1,7 @@
 // DROIDEX in the macOS menu bar: its own item, a menu of recent chats, and the
 // bot's item, which drops down the bot's chat. This owns the preference behind
 // both and applies every change, whether from Settings, the panel or a menu.
-const { app, Menu, nativeImage, powerMonitor, shell, Tray } = require('electron');
+const { app, Menu, nativeImage, nativeTheme, powerMonitor, shell, Tray } = require('electron');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { getMainWindow, isWindowUsable } = require('./mainWindow.cjs');
@@ -38,9 +38,19 @@ function createMenuBar({
   let appTray = null;
   let isAppMenuOpen = false;
   let botTray = null;
-  // As the panel last drew it, for an item that is made again.
-  let botImage = null;
+  // As the panel last drew it, for an item that is made again or flips with the menu bar.
+  let botImages = null;
   let botToolTip = '';
+
+  function currentBotImage() {
+    if (!botImages) return null;
+    return nativeTheme.shouldUseDarkColors ? botImages.dark : botImages.light;
+  }
+
+  function applyBotImage() {
+    const image = currentBotImage();
+    if (image) botTray?.setImage(image);
+  }
   const panel = createMenuBarPanel({
     getAppearance,
     getTrayBounds: () => botTray.getBounds(),
@@ -135,10 +145,10 @@ function createMenuBar({
     if (typeof name !== 'string' || typeof status !== 'string') {
       throw new Error('The menu bar bot needs a name and a status.');
     }
-    botImage = botIcon(icon);
+    botImages = botIcon(icon);
     panel.markBotDrawn();
     botToolTip = [name, status].filter(Boolean).join(', ').slice(0, 300);
-    botTray?.setImage(botImage);
+    applyBotImage();
     botTray?.setToolTip(botToolTip);
   }
 
@@ -146,7 +156,7 @@ function createMenuBar({
   function createBotTray() {
     if (botTray) botTray.destroy();
     else panel.create();
-    botTray = new Tray(botImage ?? nativeImage.createEmpty(), BOT_ITEM_ID);
+    botTray = new Tray(currentBotImage() ?? nativeImage.createEmpty(), BOT_ITEM_ID);
     botTray.setToolTip(botToolTip);
     // Otherwise a quick second press is a double click, and the menu misses it.
     botTray.setIgnoreDoubleClickEvents(true);
@@ -184,10 +194,13 @@ function createMenuBar({
   return {
     /** Puts the items that are missing in the menu bar. Only macOS has one. */
     start() {
+      const wasStarted = isStarted;
       isStarted = platform === 'darwin';
+      if (isStarted && !wasStarted) nativeTheme.on('updated', applyBotImage);
       apply();
     },
     close() {
+      if (isStarted) nativeTheme.off('updated', applyBotImage);
       isStarted = false;
       removeAppTray();
       panel.destroy();
@@ -232,7 +245,7 @@ function isScreenLocked() {
   return powerMonitor.getSystemIdleState(1) === 'locked';
 }
 
-function botIcon(icon) {
+function trayImage(icon, isTemplate) {
   const [x1, x2] = [pictureFrom(icon?.x1), pictureFrom(icon?.x2)];
   if (!x1 || !x2) throw new Error('The menu bar icon must be PNG data URLs.');
   const { width, height } = x1.getSize();
@@ -242,8 +255,19 @@ function botIcon(icon) {
   const image = nativeImage.createEmpty();
   image.addRepresentation({ scaleFactor: 1, dataURL: icon.x1 });
   image.addRepresentation({ scaleFactor: 2, dataURL: icon.x2 });
-  image.setTemplateImage(true);
+  if (isTemplate) image.setTemplateImage(true);
   return image;
+}
+
+function botIcon(icon) {
+  if (icon && typeof icon === 'object' && ('light' in icon || 'dark' in icon)) {
+    return {
+      light: trayImage(icon.light, false),
+      dark: trayImage(icon.dark, false),
+    };
+  }
+  const template = trayImage(icon, true);
+  return { light: template, dark: template };
 }
 
 module.exports = { createMenuBar };

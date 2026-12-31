@@ -18,6 +18,7 @@ import {
 
 export interface TurnSettings {
   autonomy: Autonomy;
+  autoFix?: boolean;
   role?: LaunchRole;
   model: ProviderModelSettings;
   // The model the thread resolved to, which is what a cleared model goes back
@@ -34,7 +35,11 @@ export function turnStartParams(
   settings: TurnSettings,
   attachments?: readonly TurnAttachment[],
 ) {
-  const { approvalPolicy, sandbox } = codexAutonomy(settings.autonomy, settings.role);
+  const { approvalPolicy, sandbox } = codexAutonomy(
+    settings.autonomy,
+    settings.role,
+    settings.autoFix,
+  );
   const model = settings.model.modelId ?? settings.threadModel;
   return {
     threadId,

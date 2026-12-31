@@ -36,7 +36,7 @@ export function samplePanel(): MenuBarApi | null {
     app: true,
     bot: true,
     botSize: asked.get('size') === 'expanded' ? 'expanded' : 'compact',
-    botDropsDown: true,
+    botDropsDown: false,
   };
   let height = window.innerHeight;
   const preferenceHeard = new Set<(preference: MenuBarPreference) => void>();

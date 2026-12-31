@@ -11,7 +11,7 @@ import {
   SPRINGBOARD_BUNDLE_ID,
   axFrontmostAsync,
 } from 'serve-sim/src/native.ts';
-import { createElementReader } from './elements.mjs';
+import { createElementReader, queryAccessibility } from './elements.mjs';
 import { createInput } from './input.mjs';
 import { takePicture } from './picture.mjs';
 import { createScreen } from './screen.mjs';
@@ -54,7 +54,7 @@ const methods = {
     return readElements(options);
   },
   async appInFront() {
-    const { bundleId } = JSON.parse(await axFrontmostAsync(udid));
+    const { bundleId } = JSON.parse(await queryAccessibility(() => axFrontmostAsync(udid)));
     const isHome = bundleId === SPRINGBOARD_BUNDLE_ID || bundleId === SPOTLIGHT_BUNDLE_ID;
     return isHome ? undefined : bundleId;
   },

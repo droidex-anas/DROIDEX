@@ -26,14 +26,17 @@ let panels = [];
 let beeps = 0;
 
 class FakeTray extends EventEmitter {
-  constructor() {
+  constructor(initialImage) {
     super();
+    this.image = initialImage;
     trays.push(this);
   }
   setToolTip(text) {
     this.toolTip = text;
   }
-  setImage() {}
+  setImage(nextImage) {
+    this.image = nextImage;
+  }
   setIgnoreDoubleClickEvents() {}
   setContextMenu(menu) {
     this.menu = menu;
@@ -113,18 +116,26 @@ class FakeNotification extends EventEmitter {
   close() {}
 }
 
-const image = {
-  isEmpty: () => false,
-  getSize: () => ({ width: 18, height: 18 }),
-  addRepresentation() {},
-  setTemplateImage() {},
-};
+function createFakeImage() {
+  return {
+    representations: [],
+    isTemplate: false,
+    isEmpty: () => false,
+    getSize: () => ({ width: 18, height: 18 }),
+    addRepresentation(rep) {
+      this.representations.push(rep);
+    },
+    setTemplateImage(value) {
+      this.isTemplate = value;
+    },
+  };
+}
 Object.assign(electron, {
   BrowserWindow: FakePanel,
   Tray: FakeTray,
   Notification: FakeNotification,
   Menu: { buildFromTemplate: (template) => Object.assign(new EventEmitter(), { template }) },
-  nativeImage: { createFromDataURL: () => image, createEmpty: () => image },
+  nativeImage: { createFromDataURL: createFakeImage, createEmpty: createFakeImage },
   screen: Object.assign(new EventEmitter(), {
     getDisplayMatching: () => ({
       bounds: { x: 0, y: 0, width: 1440, height: 900 },
@@ -163,6 +174,7 @@ function start(t, saved) {
   mainWindow = null;
   idleState = 'active';
   isRestarting = false;
+  electron.nativeTheme.shouldUseDarkColors = false;
   banners = [];
   beeps = 0;
   const opened = [];
@@ -198,7 +210,7 @@ function start(t, saved) {
 
 test('a menu bar preference keeps valid patches across starts and refuses the rest', async (t) => {
   const { menuBar, preferencePath, panel } = start(t);
-  const defaults = { app: true, bot: true, botSize: 'compact', botDropsDown: true };
+  const defaults = { app: true, bot: true, botSize: 'compact', botDropsDown: false };
   assert.deepEqual(menuBar.preference(), defaults);
 
   for (const patch of [null, { bot: 'no' }, { botSize: 'huge' }, { app: false, botDropsDown: 1 }]) {
@@ -220,7 +232,35 @@ test('a menu bar preference keeps valid patches across starts and refuses the re
   const restarted = start(t, saved).menuBar;
   assert.deepEqual(restarted.preference(), expected);
   restarted.close();
-  assert.deepEqual(start(t, '{"version":1,"bot":').menuBar.preference(), defaults);
+
+  // v1 saved botDropsDown: true by default; upgrade resets it to false once while keeping other choices.
+  const v1 = JSON.stringify({
+    version: 1,
+    app: false,
+    bot: true,
+    botSize: 'expanded',
+    botDropsDown: true,
+  });
+  const upgraded = start(t, v1);
+  assert.deepEqual(upgraded.menuBar.preference(), {
+    app: false,
+    bot: true,
+    botSize: 'expanded',
+    botDropsDown: false,
+  });
+  await upgraded.menuBar.setPreference({ botDropsDown: true });
+  const v2 = fs.readFileSync(upgraded.preferencePath, 'utf8');
+  upgraded.menuBar.close();
+  const keptOn = start(t, v2).menuBar;
+  assert.deepEqual(keptOn.preference(), {
+    app: false,
+    bot: true,
+    botSize: 'expanded',
+    botDropsDown: true,
+  });
+  keptOn.close();
+
+  assert.deepEqual(start(t, '{"version":2,"bot":').menuBar.preference(), defaults);
 });
 
 test('the panel stays on the screen that holds its icon and snaps to the nearer size', () => {
@@ -275,6 +315,7 @@ test("a new message drops the bot's panel down until it has been left alone for 
   const { menuBar, notify: notifyFrom, phones, panel } = start(t);
   const notify = () => notifyFrom(panel.webContents);
   menuBar.setBot(BOT);
+  await menuBar.setPreference({ botDropsDown: true });
 
   assert.deepEqual(await notify(), { shown: true });
   assert.equal(menuBar.panel.view(), 'peek');
@@ -305,51 +346,90 @@ test("the bot's news is told once, by its panel or by the window the user is in"
   menuBar.setBot(BOT);
 
   await notify(main);
-  assert.deepEqual([phones.length, menuBar.panel.view()], [0, 'hidden']);
+  assert.deepEqual([phones.length, banners.length, menuBar.panel.view()], [0, 0, 'hidden']);
   await notify(panel.webContents, { ...NEWS, silent: true });
-  assert.deepEqual([phones.length, menuBar.panel.view(), beeps], [1, 'peek', 0]);
-  menuBar.panel.hide();
+  assert.deepEqual(
+    [phones.length, banners.length, menuBar.panel.view(), beeps],
+    [1, 1, 'hidden', 0],
+  );
 
   mainWindow.isInFront = true;
   await notify(panel.webContents);
-  assert.deepEqual([phones.length, menuBar.panel.view()], [1, 'hidden']);
+  assert.deepEqual([phones.length, banners.length, menuBar.panel.view()], [1, 1, 'hidden']);
 
   mainWindow.isInFront = false;
   t.mock.method(console, 'error', () => {});
   t.mock.timers.enable({ apis: ['setTimeout'] });
   panel.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
   await notify(main);
-  assert.equal(banners.length, 1, 'a crashed panel kept the main window quiet');
+  assert.equal(banners.length, 2, 'a crashed panel kept the main window quiet');
   await notify(main, { ...NEWS, appSessionId: 'another-chat' });
-  assert.equal(banners.length, 2);
+  assert.equal(banners.length, 3);
 });
 
 test('a banner tells the news where the panel may not drop down', async (t) => {
   const { menuBar, notify, phones, opened, panel, desktopIpc } = start(t);
   menuBar.setBot(BOT);
-  mainWindow = new FakeWindow();
-
-  idleState = 'locked';
-  await notify(panel.webContents);
-  banners.at(-1).emit('click');
-  assert.deepEqual(opened, ['droidex-bot']);
-
-  idleState = 'active';
-  await menuBar.setPreference({ botDropsDown: false });
   mainWindow = null;
+
   await notify(panel.webContents);
   assert.equal(menuBar.panel.view(), 'hidden');
   banners.at(-1).emit('click');
   assert.equal(menuBar.panel.view(), 'open', 'without a window the banner opens the panel');
   menuBar.panel.hide();
+  assert.equal(banners.length, 1);
+
+  mainWindow = new FakeWindow();
+  await menuBar.setPreference({ botDropsDown: true });
+  idleState = 'locked';
+  await notify(panel.webContents);
+  banners.at(-1).emit('click');
+  assert.deepEqual(opened, ['droidex-bot']);
   assert.equal(banners.length, 2);
 
-  await menuBar.setPreference({ botDropsDown: true });
+  idleState = 'active';
   const remote = createRemoteDesktop({ desktopIpc });
   remote.open('phone');
   await remote.call('phone', 'notify', ['Anne', 'Done', { appSessionId: 'droidex-bot' }]);
   assert.equal(banners.length, 3, 'a paired browser drops nothing down on the laptop');
   assert.equal(phones.length, 2);
+});
+
+test("the bot's icon is a template when unmarked and follows light and dark menu bars when marked", (t) => {
+  const { menuBar } = start(t);
+  const botTray = trays.at(-1);
+  menuBar.setBot(BOT);
+  assert.equal(botTray.image.isTemplate, true);
+
+  const LIGHT_PNG = 'data:image/png;base64,bA==';
+  const DARK_PNG = 'data:image/png;base64,ZA==';
+  menuBar.setBot({
+    name: 'Anne',
+    status: 'Idle, 1 new message',
+    icon: {
+      light: { x1: LIGHT_PNG, x2: LIGHT_PNG },
+      dark: { x1: DARK_PNG, x2: DARK_PNG },
+    },
+  });
+  assert.equal(botTray.image.isTemplate, false);
+  assert.equal(botTray.image.representations[0].dataURL, LIGHT_PNG);
+
+  electron.nativeTheme.shouldUseDarkColors = true;
+  electron.nativeTheme.emit('updated');
+  assert.equal(botTray.image.isTemplate, false);
+  assert.equal(botTray.image.representations[0].dataURL, DARK_PNG);
+
+  electron.nativeTheme.shouldUseDarkColors = false;
+  electron.nativeTheme.emit('updated');
+  assert.equal(botTray.image.representations[0].dataURL, LIGHT_PNG);
+
+  assert.throws(() =>
+    menuBar.setBot({
+      name: 'Anne',
+      status: 'Idle',
+      icon: { light: { x1: 'bad', x2: PNG }, dark: { x1: PNG, x2: PNG } },
+    }),
+  );
 });
 
 test('what opens over the chat gets the full height without changing the saved size', async (t) => {

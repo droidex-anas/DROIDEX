@@ -7,7 +7,7 @@ import test from 'node:test';
 import type * as Protocol from '@droidex/protocol';
 import type { ProcessRecord } from './processes/processTree.js';
 import type { SessionFileChange } from './sessionFileCache.js';
-import { fakeFactorySessionWithAuto, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
+import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
   chatCommand,
@@ -84,9 +84,14 @@ function useFakeDroid(h: SessionManagerTestContext): void {
   h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 }
 
-test('shutdown during the deferred help probe does not start a scratch catalog session', async (t) => {
+test('shutdown during the deferred help probe does not start the daemon for its catalog', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = createSessionManagerTestContext({ initialModels: [] });
+  let reads = 0;
+  h.runtime.readModels = () => {
+    reads += 1;
+    return Promise.resolve([]);
+  };
   const probeStarted = path.join(h.home, 'help-probe-started');
   const droidPath = writeBlockingDroidExecutable(h.home);
   h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
@@ -99,71 +104,91 @@ test('shutdown during the deferred help probe does not start a scratch catalog s
     t.mock.timers.tick(4_000);
     await probeVisible;
     await h.shutdown();
-    assert.deepEqual(h.runtime.createCalls, []);
+    assert.equal(reads, 0);
   } finally {
     await h.dispose();
   }
 });
 
-test('scratch failure still publishes the settled catalog rows once', async () => {
-  for (const [stage, expected] of [
-    ['create', ['base-a', 'custom:one']],
-    ['close', ['auto', 'custom:one']],
-  ] as const) {
-    const failed = deferred();
-    const onEvent = (event: Protocol.ServerEvent): void => {
+test('a failed account read still publishes the help rows once', async () => {
+  const failed = deferred();
+  const h = createSessionManagerTestContext({
+    initialModels: [],
+    onEvent: (event) => {
       if (event.type === 'error' && /catalog\.models failed/.test(event.message)) failed.resolve();
-    };
-    const h = createSessionManagerTestContext({ initialModels: [], onEvent });
-    useFakeDroid(h);
-    if (stage === 'create') {
-      h.runtime.createSession = () => Promise.reject(new Error('create failed'));
-    } else {
-      const scratch = fakeFactorySessionWithAuto('close-failure', h.calls);
-      scratch.nextCloseError = new Error('close failed');
-      h.runtime.createQueue.push(scratch);
-    }
-
-    try {
-      await h.handle({ type: 'catalog.models' });
-      await failed.promise;
-      const catalogs = modelCatalogs(h);
-      assert.equal(catalogs.length, 1);
-      assert.deepEqual(modelIds(catalogs[0]?.items as Protocol.ModelInfo[]), expected);
-    } finally {
-      await h.dispose();
-    }
+    },
+  });
+  useFakeDroid(h);
+  h.runtime.readModels = () => Promise.reject(new Error('no daemon'));
+  try {
+    await h.handle({ type: 'catalog.models' });
+    await failed.promise;
+    const catalogs = modelCatalogs(h);
+    assert.equal(catalogs.length, 1);
+    assert.deepEqual(modelIds(catalogs[0]?.items as Protocol.ModelInfo[]), [
+      'base-a',
+      'custom:one',
+    ]);
+  } finally {
+    await h.dispose();
   }
 });
 
 test('overlapping cold catalog requests wait for the settled merged catalog', async () => {
   const h = createSessionManagerTestContext({ initialModels: [] });
   useFakeDroid(h);
-  const scratch = fakeFactorySessionWithAuto('cold-scratch', h.calls);
   const requested = deferred();
-  const opened = deferred<FakeFactorySession>();
-  const createSession = h.runtime.createSession.bind(h.runtime);
-  let intercepting = true;
-  h.runtime.createSession = (options) => {
-    if (!intercepting) return createSession(options);
-    intercepting = false;
+  const account = deferred<Record<string, unknown>[]>();
+  let reads = 0;
+  h.runtime.readModels = () => {
+    reads += 1;
     requested.resolve();
-    return opened.promise;
+    return account.promise;
   };
 
   try {
     await h.handle({ type: 'connect' });
     await h.handle({ type: 'catalog.models', passive: true });
-    assert.deepEqual(h.runtime.createCalls, [], 'the boot catalog read must wait');
+    assert.equal(reads, 0, 'the boot catalog read must wait');
     await h.handle({ type: 'catalog.models' });
     await requested.promise;
     await h.handle({ type: 'catalog.models' });
     assert.deepEqual(modelCatalogs(h), [], 'no intermediate help-only catalog is published');
-    opened.resolve(scratch);
+    account.resolve([{ id: 'auto', displayName: 'Auto' }]);
     await h.waitForIdle();
     const catalogs = modelCatalogs(h);
     assert.equal(catalogs.length, 1);
     assert.deepEqual(modelIds(catalogs[0]?.items as Protocol.ModelInfo[]), ['auto', 'custom:one']);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('a saved account list is read again only when the user looks at the models', async (t) => {
+  const h = createSessionManagerTestContext({ initialModels: [] });
+  useFakeDroid(h);
+  let reads = 0;
+  h.runtime.readModels = () => {
+    reads += 1;
+    return Promise.resolve([{ id: `account-${String(reads)}`, displayName: 'Account' }]);
+  };
+  const published = (...ids: string[]) =>
+    t.waitFor(() => {
+      assert.deepEqual(modelIds(modelCatalogs(h).at(-1)?.items as Protocol.ModelInfo[]), ids);
+    });
+  try {
+    await h.handle({ type: 'catalog.models', passive: true });
+    await published('account-1', 'custom:one');
+    writeFileSync(
+      path.join(h.home, 'droid-help.txt'),
+      HELP_WITH_CUSTOM.replaceAll('custom:one', 'custom:two'),
+    );
+    await h.handle({ type: 'catalog.models', passive: true });
+    await published('account-1', 'custom:two');
+    // The second request joins the refresh the first one started.
+    await h.handle({ type: 'catalog.models', passive: true });
+    await h.handle({ type: 'catalog.models' });
+    await published('account-2', 'custom:two');
   } finally {
     await h.dispose();
   }
@@ -180,22 +205,18 @@ test('a settings write during factory refresh earns one trailing catalog pass', 
   });
   const helpPath = path.join(h.home, 'droid-help.txt');
   useFakeDroid(h);
-  const first = new FakeFactorySession('first-scratch', {}, h.calls);
   const firstRequested = deferred();
   const secondRequested = deferred();
-  const firstOpen = deferred<FakeFactorySession>();
-  const createSession = h.runtime.createSession.bind(h.runtime);
-  let createAttempts = 0;
-  let intercepting = true;
-  h.runtime.createSession = (options) => {
-    createAttempts += 1;
-    if (intercepting) {
-      intercepting = false;
+  const firstRead = deferred<Record<string, unknown>[]>();
+  let reads = 0;
+  h.runtime.readModels = () => {
+    reads += 1;
+    if (reads === 1) {
       firstRequested.resolve();
-      return firstOpen.promise;
+      return firstRead.promise;
     }
     secondRequested.resolve();
-    return createSession(options);
+    return Promise.resolve([]);
   };
 
   try {
@@ -203,10 +224,10 @@ test('a settings write during factory refresh earns one trailing catalog pass', 
     await firstRequested.promise;
     writeFileSync(helpPath, HELP_WITH_CUSTOM.replaceAll('custom:one', 'custom:two'));
     trigger();
-    firstOpen.resolve(first);
+    firstRead.resolve([]);
     await secondRequested.promise;
     await h.waitForIdle();
-    assert.equal(createAttempts, 2);
+    assert.equal(reads, 2);
     const catalog = h.events.findLast(
       (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
         event.type === 'catalog.updated' && event.catalog === 'models',
