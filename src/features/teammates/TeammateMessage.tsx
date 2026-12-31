@@ -1,4 +1,10 @@
-import type { BotMood, TranscriptEvent } from '@droidex/protocol';
+import {
+  canonicalPrUrl,
+  type BotLook,
+  type BotMood,
+  type SessionSummary,
+  type TranscriptEvent,
+} from '@droidex/protocol';
 import { BubbleShell } from '../../components/bots/chat/BotBubble';
 import { OpensMark } from '../../components/bots/kit/BotCard';
 import { StatusIcon, type BotStatus } from '../../components/bots/kit/status';
@@ -9,7 +15,7 @@ import { spawnedChat, toolArgString } from '../../lib/tools';
 import { ChatReply } from './ChatReply';
 import { useTeammates } from './client';
 import { TeammateFace } from './TeammateFace';
-import { useStanding } from './useStanding';
+import { sameChats, useStanding } from './useStanding';
 
 const FACE_PX = 36;
 
@@ -19,7 +25,7 @@ const MOOD: Partial<Record<BotStatus, BotMood>> = {
   failed: 'stuck',
 };
 
-/** A teammate at work for this chat, as a message from it: what it is doing, then its answer, and the chats it started as replies. */
+/** A teammate this chat's agent started, as a message from it. */
 export default function TeammateMessage({
   call,
   result,
@@ -30,7 +36,6 @@ export default function TeammateMessage({
   /** Whether the conversation that asked is still running. */
   sessionLive: boolean;
 }) {
-  const dispatch = useStoreDispatch();
   const spawned = spawnedChat(result?.text);
   const job = useStoreSelector(({ sessions }) =>
     spawned && Object.hasOwn(sessions, spawned.id) ? sessions[spawned.id] : undefined,
@@ -39,14 +44,60 @@ export default function TeammateMessage({
   const saved = useTeammates((all) => all.teammates).find(
     ({ name }) => name.toLowerCase() === asked.toLowerCase(),
   );
-  const { name = asked, look } = job?.teammate ?? saved ?? {};
-  const title = job?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title');
+  const starting = spawned ? spawned.waiting : !result && sessionLive;
+  let missing = spawned ? 'No longer here' : "Didn't start";
+  if (starting) missing = 'Starting…';
+  return (
+    <JobMessage
+      job={job}
+      teammate={job?.teammate ?? saved ?? { name: asked }}
+      title={job?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title')}
+      starting={starting}
+      missing={missing}
+    />
+  );
+}
+
+/** The teammates DROIDEX started when this chat opened the pull request, as messages from them. */
+export function PullRequestTeammates({ appSessionId, url }: { appSessionId: string; url: string }) {
+  const pullRequest = canonicalPrUrl(url);
+  const jobs = useStoreSelector(
+    ({ sessions }) =>
+      Object.values(sessions).filter(
+        ({ startedBy }) =>
+          startedBy?.by === 'chat' &&
+          startedBy.appSessionId === appSessionId &&
+          startedBy.pullRequest === pullRequest,
+      ),
+    sameChats,
+  );
+  return jobs.map(
+    (job) =>
+      job.teammate && (
+        <JobMessage key={job.appSessionId} job={job} teammate={job.teammate} title={job.title} />
+      ),
+  );
+}
+
+/** What a teammate is doing for this chat, then its answer, and the chats it started as replies. */
+function JobMessage({
+  job,
+  teammate: { name, look },
+  title,
+  starting = false,
+  missing = '',
+}: {
+  job: SessionSummary | undefined;
+  teammate: { name: string; look?: BotLook };
+  title: string | undefined;
+  starting?: boolean;
+  /** Said while there is no job to tell of. */
+  missing?: string;
+}) {
+  const dispatch = useStoreDispatch();
   const { helpers, ...standing } = useStanding(job);
-  const starting = !job && (spawned ? spawned.waiting : !result && sessionLive);
-  const status = starting ? 'running' : standing.status;
-  let { says } = standing;
-  if (starting) says = 'Starting…';
-  else if (!job) says = spawned ? 'No longer here' : "Didn't start";
+  const status = !job && starting ? 'running' : standing.status;
+  const says = job ? standing.says : missing;
 
   return (
     <section aria-label={`${name}: ${title ?? ''}`} className="flex flex-col gap-2">

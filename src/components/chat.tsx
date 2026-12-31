@@ -57,6 +57,11 @@ const SCREEN_CARDS = { browser: BrowserCard, computer: ComputerCard, simulator: 
 const CanvasArtifactCard = lazy(() => import('../features/canvas/CanvasArtifactCard'));
 const KitChip = lazy(() => import('../features/canvas/KitChip'));
 
+const PullRequestTeammates = lazy(async () => {
+  const module = await import('../features/teammates/TeammateMessage');
+  return { default: module.PullRequestTeammates };
+});
+
 const BackgroundLine = lazy(async () => {
   const module = await import('../features/background/BackgroundLine');
   return { default: module.BackgroundLine };
@@ -534,7 +539,16 @@ export const FeedItemView = memo(function FeedItemView({
       return <TurnChangesRow item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
     case 'pullRequest':
       return (
-        <ChatPullRequestCard appSessionId={item.appSessionId} url={item.url} action={item.action} />
+        <div className="flex flex-col gap-4">
+          <ChatPullRequestCard
+            appSessionId={item.appSessionId}
+            url={item.url}
+            action={item.action}
+          />
+          <Suspense fallback={null}>
+            <PullRequestTeammates appSessionId={item.appSessionId} url={item.url} />
+          </Suspense>
+        </div>
       );
     case 'turn_skeleton':
       return <TurnSkeleton outline={item.outline} />;

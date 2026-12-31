@@ -505,7 +505,7 @@ export class SessionManager {
       this.emitError(error);
     },
   });
-  private readonly spawnedChats = new SpawnedChats({
+  readonly spawnedChats = new SpawnedChats({
     get: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
     altCatalog: (profile) => this.readAltCatalog(profile),

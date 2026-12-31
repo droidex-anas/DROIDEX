@@ -155,7 +155,8 @@ export class PrWatchService {
     return this.waking.has(url) || (!!fix && !fix.pausedReason);
   }
 
-  async opened(appSessionId: string, prUrl: string): Promise<void> {
+  /** Follows a PR the chat opened. Undefined when the chat already did, or is not one to follow PRs. */
+  async opened(appSessionId: string, prUrl: string): Promise<PrWatch | undefined> {
     // A repeated tool result must not change the user's switch or take another chat's PR.
     const url = canonicalPrUrl(prUrl);
     const watch = this.watches.get(url);
@@ -164,9 +165,10 @@ export class PrWatchService {
       this.host.isAutoFixTurn(appSessionId) ||
       !this.host.chatProvider?.(appSessionId)
     )
-      return;
+      return undefined;
     const mode = watch?.saved.autoFix || this.observed.has(url) ? 'notify' : 'once';
-    await this.set({ appSessionId, mode, prUrl }, appSessionId);
+    const followed = await this.set({ appSessionId, mode, prUrl }, appSessionId);
+    return followed.find((pr) => pr.prUrl === url);
   }
 
   async set(

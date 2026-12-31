@@ -40,6 +40,7 @@ import { assertAutomationSelectionSupported } from './modelCatalog.js';
 import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
+import { NewPullRequests } from './teammates/NewPullRequests.js';
 import { LibraryService } from './library/LibraryService.js';
 import { windowEvent } from './ownedSession.js';
 import { captureRecentHistory } from './library/libraryHistory.js';
@@ -273,10 +274,13 @@ const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
 const followOpened = openedPullRequests((appSessionId, prUrl) => {
   // A Project shows its workers' PRs itself, and Bot follows its writers'.
   if (manager.isBotSession(appSessionId)) return;
-  prWatch.opened(appSessionId, prUrl).catch((error: unknown) => {
+  const followed = prWatch.opened(appSessionId, prUrl).catch((error: unknown) => {
     console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
+    return undefined;
   });
+  newPullRequests.opened(appSessionId, followed);
 });
+const newPullRequests = new NewPullRequests(() => manager);
 const secretsChannel = createSecretsChannel();
 const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
 const cursors = import.meta.url.endsWith('.ts')
@@ -288,8 +292,10 @@ manager = new SessionManager(
     manager.chatLaunches.observe(event);
     openBot?.runtime.observe(event);
     if (event.type === 'event.appended') followOpened(event.event);
-    if (event.type === 'session.updated' && !event.session.streaming)
+    if (event.type === 'session.updated' && !event.session.streaming) {
       prWatch.available(event.session.appSessionId);
+      void newPullRequests.turnEnded(event.session);
+    }
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });

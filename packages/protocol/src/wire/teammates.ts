@@ -37,6 +37,8 @@ export const teammateSchema = z.object({
   autonomy: autonomySchema,
   /** Who acts on its answer: the calling chat's agent, or only the user. */
   answersTo: z.enum(['agent', 'user']),
+  /** It also starts by itself on each pull request a chat opens. */
+  onPullRequest: z.literal(true).optional(),
   /** The preset it came from, which Reset goes back to. */
   preset: z.enum(['qa', 'reviewer', 'triager', 'designer', 'writer', 'researcher']).optional(),
 });

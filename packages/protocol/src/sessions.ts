@@ -140,12 +140,14 @@ export interface SessionSummary {
   teammate?: SessionTeammate;
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
     // teammateId: the starter is this teammate's chat, so the teammate shows this one too.
+    // pullRequest: DROIDEX started it when the starter opened this one.
     | {
         by: 'chat';
         appSessionId: string;
         reportBack: boolean;
         coPiloted?: true;
         teammateId?: string;
+        pullRequest?: string;
       }
     | { by: 'outside'; clientId: string }
     // Descriptive only: the Bot's own record of the child decides what it may do.

@@ -173,6 +173,19 @@ export function TeammateDialog({
               }}
             />
           </Setting>
+          <Setting label="Starts">
+            <Select
+              label="Starts"
+              value={teammate.onPullRequest ? 'pull-request' : 'asked'}
+              options={[
+                { value: 'asked', label: 'When asked' },
+                { value: 'pull-request', label: 'Also on new pull requests' },
+              ]}
+              onChange={(starts) => {
+                change({ onPullRequest: starts === 'pull-request' || undefined });
+              }}
+            />
+          </Setting>
           <Setting label="After it answers">
             <Select
               label="After it answers"

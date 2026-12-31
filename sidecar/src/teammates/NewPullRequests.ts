@@ -1,0 +1,53 @@
+import { teammateOf, type PrWatch, type SessionSummary, type Teammate } from '@droidex/protocol';
+import { errMsg } from '../errors.js';
+import type { SessionManager } from '../SessionManager.js';
+
+/** Starts the teammates that look at new pull requests, once the turn that opened one has ended. */
+export class NewPullRequests {
+  private readonly followed = new Map<string, Promise<PrWatch | undefined>[]>();
+
+  constructor(
+    private readonly manager: () => Pick<SessionManager, 'teammates' | 'spawnedChats' | 'timeline'>,
+  ) {}
+
+  /** `pr` is undefined for one the chat already followed, so no teammate starts on it twice. */
+  opened(appSessionId: string, pr: Promise<PrWatch | undefined>): void {
+    this.followed.set(appSessionId, [...(this.followed.get(appSessionId) ?? []), pr]);
+  }
+
+  async turnEnded(chat: SessionSummary): Promise<void> {
+    const followed = this.followed.get(chat.appSessionId);
+    if (!followed) return;
+    this.followed.delete(chat.appSessionId);
+    // A teammate starts no teammate. A chat is paused when the user stopped its turn.
+    if (teammateOf(chat) || chat.phase === 'paused') return;
+    for (const pr of await Promise.all(followed)) {
+      if (!pr || pr.isDraft) continue;
+      const { teammates, spawnedChats } = this.manager();
+      const wanted = teammates
+        .list()
+        .filter(
+          ({ id, onPullRequest }) =>
+            onPullRequest && !spawnedChats.isWorkingFor(chat.appSessionId, id),
+        );
+      await Promise.all(wanted.map((teammate) => this.start(chat.appSessionId, pr, teammate)));
+    }
+  }
+
+  private async start(appSessionId: string, pr: PrWatch, { name }: Teammate): Promise<void> {
+    const title = `#${String(pr.prNumber)} ${pr.title ?? 'Pull request'}`.slice(0, 120);
+    const prompt = `This chat opened ${pr.prUrl}. Do your work on that pull request. Give your answer here, and write nothing on GitHub unless your instructions say so.`;
+    try {
+      await this.manager().spawnedChats.start(
+        appSessionId,
+        { title, prompt, teammate: name },
+        pr.prUrl,
+      );
+    } catch (error) {
+      this.manager().timeline.appendError(
+        appSessionId,
+        `${name} could not start on pull request #${String(pr.prNumber)}: ${errMsg(error)}`,
+      );
+    }
+  }
+}
