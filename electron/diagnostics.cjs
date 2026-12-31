@@ -266,6 +266,10 @@ function createTechnicalDiagnostics(options) {
 }
 
 function scrubEvent(event) {
+  // Crashpad can inherit dumps from external tools. The SDK may label them
+  // with whichever child exited, so require the dump's own process annotation.
+  if (event.platform === 'native' && !event.contexts?.electron?.['crashpad.process_type'])
+    return null;
   const filteredBreadcrumbs = Array.isArray(event.breadcrumbs)
     ? event.breadcrumbs.filter((b) => filterBreadcrumb(b) !== null)
     : [];
