@@ -2,8 +2,9 @@ import { useEffect } from 'react';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../features/bot/bot';
 import { BotClientError, type BotClientState } from '../../features/bot/client';
-import { useStoreSelector } from '../../hooks/useStore';
-import { isAppInForeground } from '../../lib/appFocus';
+import { subscribeVisibilityChange } from '../../hooks/useDocumentVisible';
+import { useStoreApi, useStoreSelector } from '../../hooks/useStore';
+import { isAppInForeground, onAppFocusChange } from '../../lib/appFocus';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import { getLocalStorage } from '../../lib/localStorage';
 import { accountUsage, withLastReading, type AccountUsage } from './accounts';
@@ -35,11 +36,12 @@ export default function BotHost({
   /** News may show as a card in this window. */
   cards?: boolean;
 }) {
+  const store = useStoreApi();
   const { loaded, met, name, look, usage } = useBotStatus();
   useLoadBot();
   useEffect(rememberBot, [met, name, look]);
   useEffect(rememberUsage, [loaded, usage]);
-  useEffect(followStatus, []);
+  useEffect(() => followStatus(() => store.getState().settingsOpen, store.subscribe), [store]);
   useEffect(keepUsageFresh, []);
   // Its chat is at hand before you first press its row.
   useEffect(() => {
@@ -119,11 +121,15 @@ function followApp({ snapshot, homeLive }: BotClientState) {
   setBotUi({ inApp: { since, live: true, steps: [...earlier, ...latest] } });
 }
 
-function followStatus(): () => void {
+function followStatus(
+  isSettingsOpen: () => boolean,
+  subscribeStore: (listener: () => void) => () => void,
+): () => void {
   let quota: BotSnapshot['quota'] | undefined;
   let usage: AccountUsage[] = [];
   let seen = bot.getState();
   let doing = doingOf(seen);
+  let settingsOpen = isSettingsOpen();
   let later: number | undefined;
   let cheered = 0;
   const publish = () => {
@@ -137,8 +143,12 @@ function followStatus(): () => void {
       ({ kind }) => kind === 'bot' || kind === 'teammate' || kind === 'proposal',
     );
     const latest = its.at(-1)?.at ?? 0;
-    const read = readUpTo();
-    if (isBotChatOpen() && isAppInForeground() && latest > read) markRead(latest);
+    const chatVisible = isBotChatOpen() && !isSettingsOpen();
+    let read = readUpTo();
+    if (chatVisible && isAppInForeground() && latest > read) {
+      markRead(latest);
+      read = latest;
+    }
     const previous = readBotStatus();
     const look = lookOf(snapshot);
     const mood = moodOf(snapshot, doing);
@@ -157,7 +167,7 @@ function followStatus(): () => void {
       // The same face keeps its identity, so nothing that draws it starts over.
       look: sameLook(look, previous.look) ? previous.look : look,
       mood,
-      unread: isBotChatOpen() ? 0 : its.filter(({ at }) => at > read).length,
+      unread: chatVisible ? 0 : its.filter(({ at }) => at > read).length,
       usage,
       share: snapshot.delegation.quotaShare,
     });
@@ -188,8 +198,15 @@ function followStatus(): () => void {
       if (seen.snapshot !== snapshot || seen.homeMessages !== homeMessages) publish();
     }),
     onBotChatOpen(publish),
+    onAppFocusChange(publish),
+    subscribeVisibilityChange(publish),
+    subscribeStore(() => {
+      const next = isSettingsOpen();
+      if (next === settingsOpen) return;
+      settingsOpen = next;
+      publish();
+    }),
   ];
-  window.addEventListener('focus', publish);
   // The menu bar panel and the app's window each read it for the other.
   const onStorage = ({ key }: StorageEvent) => {
     if (key === READ_KEY) publish();
@@ -199,7 +216,6 @@ function followStatus(): () => void {
     stops.forEach((stop) => {
       stop();
     });
-    window.removeEventListener('focus', publish);
     window.removeEventListener('storage', onStorage);
     window.clearTimeout(later);
     window.clearTimeout(settle);

@@ -72,8 +72,7 @@ export function TeammateLine({
             className={cn(
               'absolute right-2 transition-opacity duration-quick ease-out',
               // Where nothing hovers, Stop stands in its place.
-              working &&
-                'hidden group-focus-within:opacity-0 group-hover:opacity-0 can-hover:flex',
+              working && 'hidden group-focus-within:opacity-0 group-hover:opacity-0 can-hover:flex',
             )}
           >
             <OpensMark />

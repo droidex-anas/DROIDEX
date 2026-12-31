@@ -10,7 +10,7 @@ import { botIcon } from './botIcon';
 export function BotMenuBarIcon({ panel }: { panel: Pick<MenuBarApi['panel'], 'setBot'> }) {
   const { loaded, name, look, mood, unread } = useBotStatus();
   const drawing = useRef<HTMLSpanElement>(null);
-  const marked = unread > 0 || mood === 'needs_you';
+  const marked = unread > 0;
   const status = statusText(mood, unread);
   useEffect(() => {
     const glyph = drawing.current?.querySelector('svg');

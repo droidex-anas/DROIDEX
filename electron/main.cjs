@@ -476,6 +476,7 @@ app.whenReady().then(async () => {
     reload: (ignoreCache) => {
       if (!menuBar.panel.reloadIfFocused()) reloadFromMenu(ignoreCache);
     },
+    openReleaseNotes: () => menuBar.openInApp('droidex-place:release-notes'),
     shell,
     logError: (message) => console.error('[menu] %s', message),
   });

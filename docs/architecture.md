@@ -1365,3 +1365,9 @@ first while agents work, then has Sparkle quit the app. That is the ordinary qui
 (`electron/appQuit.cjs`) without its question: it saves open documents and stops
 the sidecar, and Sparkle then replaces the app and opens the new version. Quitting with an
 update waiting installs it without reopening the app.
+
+`src/features/release-notes/` shows what each version changed, opened from the
+Help menu or that sidebar line, which stays once after an update until it is read
+or dismissed. The page is laid out from `docs/releases/v*.md`, which the app
+ships, so a release needs nothing besides its notes. Those of a version still on
+its way are read from its tag on GitHub.

@@ -466,3 +466,10 @@ test('a queued crash is dropped when diagnostics are disabled during initializat
 
   assert.deepEqual(captured, []);
 });
+
+test('native dumps need their own process type even when a utility exit triggered upload', () => {
+  const event = { platform: 'native', tags: { 'event.process': 'utility' } };
+  assert.equal(scrubEvent(event), null);
+  const electron = { 'crashpad.process_type': 'utility' };
+  assert.ok(scrubEvent({ ...event, contexts: { electron } }));
+});
