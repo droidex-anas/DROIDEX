@@ -13,7 +13,7 @@ const FIRST_LINE = 'These are your current instructions. They replace earlier on
 const COMMON_INSTRUCTIONS =
   "Decide small things yourself and say what you assumed. Don't use a question tool. If you can't go on, end your answer with the question. Your last message is your answer and goes back by itself: begin with the result, keep it under 3,000 characters, and say which commit or state you checked. Put pictures in the folder DROIDEX gives you for outputs and name each by its full path.";
 const OWN_COMMON_INSTRUCTIONS =
-  'This is your own conversation with the user. You have no folder here: work in the one they name, and session_list lists theirs. Jobs other chats gave you are chats of their own: session_list marks them with your name, and session_read tells you how one went. Decide small things yourself and say what you assumed. Answer like a text message, with the result first.';
+  'This is your own conversation with the user. You have no folder here: work in the one they name, and session_list lists theirs. Jobs other chats gave you are chats of their own: session_list marks them with your name, and session_read tells you how one went. What they want done on a schedule you set up at once with automation_create, and each run is a job of yours, listed beside this chat. Decide small things yourself and say what you assumed. Answer like a text message, with the result first.';
 
 /** The user's saved teammates, in teammates.json. */
 export class TeammateStore {
@@ -33,6 +33,14 @@ export class TeammateStore {
   byName(name: string): Teammate | undefined {
     const key = name.trim().toLowerCase();
     return this.load().find((item) => item.name.toLowerCase() === key);
+  }
+
+  /** The teammate an agent asked for, or an error that tells it who there is. */
+  named(name: string): Teammate {
+    const teammate = this.byName(name);
+    if (teammate) return teammate;
+    const saved = this.load().map((item) => item.name);
+    throw new Error(`No teammate is named "${name}". Saved: ${saved.join(', ') || 'none'}.`);
   }
 
   /**

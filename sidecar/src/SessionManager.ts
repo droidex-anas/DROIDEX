@@ -1,5 +1,6 @@
 import { BotChats } from './BotChats.js';
 import { botRefusal, commandTarget, isUserControl, MANAGED_BY_BOT } from './ownedSession.js';
+import type { AutomationSessionContext } from './automations/sessionContexts.js';
 import type { ServeBotSession } from './bot/botMcpServer.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { TemporaryWorktreeCleanup, type RemovableWorktree } from './TemporaryWorktreeCleanup.js';
@@ -19,7 +20,7 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { catalogModel, chatStarter, isRecord } from '@droidex/protocol';
+import { catalogModel, chatStarter, isRecord, ownTeammateId } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   BotCommand,
@@ -471,8 +472,8 @@ export class SessionManager {
     return mergeModelCatalog(live?.droid?.initResult.availableModels ?? []);
   }
 
-  private readonly teammates = new TeammateStore();
-  private readonly teammateChats = new TeammateChats(this.teammates, {
+  readonly teammates = new TeammateStore();
+  readonly teammateChats = new TeammateChats(this.teammates, {
     whenChatsKnown: () => this.sessionFiles.whenBootReconciled(),
     listChats: () => this.registry.listSummaries().sessions,
     chat: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
@@ -2297,12 +2298,7 @@ export class SessionManager {
       });
   }
 
-  async automationSessionContext(appSessionId: string): Promise<{
-    cwd: string | null;
-    modelId: string | null;
-    reasoningEffort: ReasoningEffort | null;
-    autonomy: Autonomy;
-  } | null> {
+  async automationSessionContext(appSessionId: string): Promise<AutomationSessionContext | null> {
     const summary =
       this.registry.getLive(appSessionId)?.summary ?? this.registry.resolveSummary(appSessionId);
     if (!summary) return null;
@@ -2319,6 +2315,7 @@ export class SessionManager {
         validReasoning(modelId ?? undefined, defaultReasoning, models) ??
         null,
       autonomy: summary.autonomy,
+      teammateId: ownTeammateId(summary),
     };
   }
 

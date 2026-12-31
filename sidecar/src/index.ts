@@ -603,7 +603,11 @@ function loadAutomationManager(): Promise<AutomationManager> {
           emit: (event) => {
             server.broadcast(event);
           },
-          launchSession: (command) => manager.startChat(command),
+          teammates: manager.teammates,
+          launchSession: (command, teammateId) =>
+            teammateId
+              ? manager.teammateChats.startRoutine(command, teammateId)
+              : manager.startChat(command),
           deliverMessage: (id, prompt, isCurrent) =>
             manager.lifecycle.deliverScheduled(id, prompt, isCurrent),
           closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),

@@ -3,7 +3,12 @@ import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod/v3';
 import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
 import { getAutomationManager } from './AutomationManager.js';
-import type { AutomationInput, AutomationPatch } from '@droidex/protocol';
+import {
+  automationTeammateId,
+  type Automation,
+  type AutomationInput,
+  type AutomationPatch,
+} from '@droidex/protocol';
 import { deriveAutomationTitle } from './title.js';
 
 // A schema shared by several fields would reach the model as a $ref, so each field gets its own.
@@ -36,13 +41,25 @@ const scheduleSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+const [newChat, existingChat] = automationTargetSchema.options;
 const titleSchema = z.string().min(1).max(120);
 const promptSchema = z
   .string()
   .max(20_000)
   .describe('Instructions for every run. May be empty when files are attached.');
 const sharedInput = {
-  target: automationTargetSchema
+  teammate: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe(
+      "The name of a saved teammate from session_list that does every run. It brings its own model, reasoning and autonomy, so leave those out. In a teammate's own chat, omit it for that teammate.",
+    ),
+  // A teammate is given by name, in `teammate`.
+  target: z
+    .discriminatedUnion('kind', [newChat.omit({ teammateId: true }), existingChat])
     .optional()
     .describe(
       'Use existing-session with the exact appSessionId for a one-time message in that chat. Otherwise each run opens a new chat.',
@@ -93,6 +110,7 @@ const sharedInput = {
 
 type ConversationalAutomationInput = Omit<AutomationInput, 'title'> & {
   title?: string | undefined;
+  teammate?: string | undefined;
 };
 
 export function createAutomationMcpTools(options: { appSessionId: () => string; forBot: boolean }) {
@@ -137,14 +155,11 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
           automations: snapshot.automations.map((automation) => ({
             id: automation.id,
             title: automation.title,
-            target: automation.target,
             files: automation.files,
             enabled: automation.enabled,
             schedule: automation.schedule,
             timezone: automation.timezone,
-            modelId: automation.modelId,
-            reasoningEffort: automation.reasoningEffort,
-            autonomy: automation.autonomy,
+            ...whoRuns(automation),
             nextRunAt: automation.nextRunAt,
             lastRunStatus: automation.lastRunStatus,
             lastRunError: automation.lastRunError,
@@ -171,7 +186,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
               'Use only for what the user asked to have run on a schedule, in new chats and below High.',
             ]
           : [
-              'Use only when this chat is in High autonomy and the user clearly requested direct creation or already confirmed every detail.',
+              'Use only when this chat is in High autonomy and the user clearly requested direct creation, already confirmed every detail, or asks you, a teammate, in your own chat.',
               'Otherwise use automation_propose. Do not call both tools for the same request.',
             ]),
         `Omitted title, workspace, model, reasoning, ${options.forBot ? '' : 'autonomy, '}and timezone inherit or derive from this chat.`,
@@ -220,9 +235,15 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
         modelId: z.string().min(1).nullable().optional(),
         reasoningEffort: reasoningSchema.nullable().optional(),
         autonomy: autonomySchema.optional(),
+        teammate: sharedInput.teammate,
       },
-      safeTool(async ({ id, ...patch }: { id: string } & AutomationPatch) => {
-        const automation = await getAutomationManager().update(id, patch, options.forBot);
+      safeTool(async (input: { id: string; teammate?: string | undefined } & AutomationPatch) => {
+        const { id, teammate, ...patch } = input;
+        const automation = await getAutomationManager().update(
+          id,
+          { ...patch, ...doneBy(teammate) },
+          options.forBot,
+        );
         return jsonResult({ ok: true, automationId: automation.id, title: automation.title });
       }),
     ),
@@ -261,9 +282,23 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
 }
 
 function completeToolInput(input: ConversationalAutomationInput): AutomationInput {
+  const { teammate, ...rest } = input;
   const title = input.title?.trim();
   return {
-    ...input,
+    ...rest,
+    ...doneBy(teammate),
     title: title === undefined || title === '' ? deriveAutomationTitle(input.prompt) : title,
   };
+}
+
+function doneBy(teammate: string | undefined): Pick<AutomationPatch, 'target'> {
+  if (!teammate) return {};
+  const { id } = getAutomationManager().teammates.named(teammate);
+  return { target: { kind: 'new-session', teammateId: id } };
+}
+
+function whoRuns({ target, modelId, reasoningEffort, autonomy }: Automation) {
+  const id = automationTeammateId(target);
+  if (!id) return { target, modelId, reasoningEffort, autonomy };
+  return { teammate: getAutomationManager().teammates.byId(id)?.name ?? 'removed' };
 }

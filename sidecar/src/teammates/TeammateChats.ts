@@ -144,7 +144,11 @@ export class TeammateChats {
         this.failCreate(cmd.clientRef, `${teammate.name} already has a conversation.`);
         return;
       }
-      const settings = await this.settings(teammate, cmd.goal, cmd.provider);
+      const settings = await this.settings(
+        teammate,
+        { title: teammate.name, prompt: cmd.goal },
+        cmd.provider,
+      );
       await this.host.startChat({
         ...cmd,
         ...settings,
@@ -159,6 +163,16 @@ export class TeammateChats {
     }
   }
 
+  /** An automation's run: a job of its own, on what the teammate is set to as it starts. */
+  async startRoutine(cmd: SessionCreateCommand, teammateId: string): Promise<void> {
+    const teammate = this.store.byId(teammateId);
+    const task = { title: cmd.title, prompt: cmd.goal, folder: cmd.cwd };
+    const settings = teammate && (await this.settings(teammate, task));
+    if (!settings || !this.store.byId(teammateId)) throw new Error('Its teammate was removed.');
+    const { id, name, look } = teammate;
+    await this.host.startChat({ ...cmd, ...settings, teammate: { id, name, look } });
+  }
+
   turnEnded(summary: SessionSummary, reply: string, failure: string | undefined): void {
     if (!teammateOf(summary) || failure || !reply.trim()) return;
     this.host.emit({
@@ -168,11 +182,15 @@ export class TeammateChats {
     });
   }
 
-  private settings(teammate: Teammate, prompt: string, provider: ProviderKind = DEFAULT_PROVIDER) {
+  private settings(
+    teammate: Teammate,
+    task: Parameters<typeof teammateSettings>[2],
+    provider: ProviderKind = DEFAULT_PROVIDER,
+  ) {
     return teammateSettings(
       teammate,
       { autonomy: teammate.autonomy, folder: '', harness: { provider } },
-      { title: teammate.name, prompt },
+      task,
       this.host,
       this.host.limits(),
     );
@@ -182,7 +200,9 @@ export class TeammateChats {
     const teammate = this.store.byId(id);
     if (!teammate) return;
     // With nothing to run on, the page says Auto and its first message gets the reason.
-    const chosen = await this.settings(teammate, '').catch(() => undefined);
+    const chosen = await this.settings(teammate, { title: teammate.name, prompt: '' }).catch(
+      () => undefined,
+    );
     if (!chosen) return;
     const { provider, droidProfile, modelId, reasoningEffort } = chosen;
     this.host.emit({

@@ -1,11 +1,27 @@
 import { isAutonomy, isReasoningEffort, nonBlankOrNull, trimmedOrNull } from './automationInput.js';
-import type { AutomationAutonomy, AutomationReasoningEffort } from '@droidex/protocol';
+import type {
+  AutomationAutonomy,
+  AutomationReasoningEffort,
+  AutomationTarget,
+} from '@droidex/protocol';
 
 export interface AutomationSessionContext {
   cwd: string | null;
   modelId: string | null;
   reasoningEffort: AutomationReasoningEffort | null;
   autonomy: AutomationAutonomy;
+  /** The teammate whose chat it is. */
+  teammateId?: string | undefined;
+}
+
+/** Who does what a chat asks for: a teammate's own chat means that teammate. */
+export function targetFromChat(
+  target: AutomationTarget | undefined,
+  context: AutomationSessionContext | null,
+): AutomationTarget {
+  if (target?.kind === 'existing-session') return target;
+  const teammateId = target?.teammateId ?? context?.teammateId;
+  return { kind: 'new-session', ...(teammateId ? { teammateId } : {}) };
 }
 
 interface ObservedSession {

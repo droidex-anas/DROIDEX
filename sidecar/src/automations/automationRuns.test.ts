@@ -65,7 +65,7 @@ test('queued drain backs off storage failures and resumes when writes recover', 
       throw new Error('ENOSPC');
     },
     commit: async (apply) => apply(),
-    validateSelection: async () => undefined,
+    assertCanRun: async () => undefined,
     prepareWorkspace: async () => '',
     createWorkspace: async () => undefined,
     releaseWorkspace: async () => undefined,

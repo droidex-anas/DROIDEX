@@ -23,6 +23,7 @@ import {
   isAutomationRunActive,
   workspaceLabel,
 } from './schedule';
+import { useDoneBy } from './useDoneBy';
 
 /** One row of the Automations list: its schedule, its run state, and its actions. */
 export function AutomationRow({
@@ -61,9 +62,11 @@ export function AutomationRow({
     automation.target.kind === 'existing-session'
       ? automation.target.appSessionId
       : run?.appSessionId;
-  const needsSetup = !isDelivery && modelIssue !== null;
+  const { teammateId, teammate, removed } = useDoneBy(automation.target);
+  const setupIssue = removed ?? modelIssue;
+  const needsSetup = setupIssue !== null;
   const status = needsSetup && !active ? 'Setup required' : formatAutomationRunStatus(run, now);
-  const error = run?.status === 'failed' ? run.error : modelIssue;
+  const error = run?.status === 'failed' ? run.error : setupIssue;
   const statusContent = (
     <span
       aria-live="polite"
@@ -96,6 +99,12 @@ export function AutomationRow({
           <span aria-hidden>·</span>
           {isDelivery ? (
             <span className="truncate">Continue {targetTitle ?? 'original conversation'}</span>
+          ) : teammateId ? (
+            <>
+              <span>{teammate?.name ?? 'A teammate'}</span>
+              <span aria-hidden>·</span>
+              <span>{workspaceLabel(automation.workspaceCwd)}</span>
+            </>
           ) : (
             <>
               <span>{workspaceLabel(automation.workspaceCwd)}</span>
@@ -123,7 +132,7 @@ export function AutomationRow({
             statusContent
           )}
           <span className="truncate tabular-nums text-muted">
-            {rowHint(automation, run, active, needsSetup)}
+            {rowHint(automation, run, active, setupIssue)}
           </span>
         </div>
       </button>
@@ -147,13 +156,14 @@ export function AutomationRow({
         <RowAction
           icon={Play}
           label={
-            needsSetup
-              ? 'Choose a model and reasoning before running'
-              : active
-                ? 'This automation is already active'
-                : isDelivery
-                  ? 'Send now and open conversation'
-                  : 'Run now and open its chat'
+            setupIssue ??
+            (active
+              ? 'This automation is already active'
+              : isDelivery
+                ? 'Send now and open conversation'
+                : teammateId
+                  ? 'Run now'
+                  : 'Run now and open its chat')
           }
           onClick={onRun}
           disabled={active || needsSetup}
@@ -217,7 +227,7 @@ function rowHint(
   automation: Automation,
   run: AutomationRun | undefined,
   active: boolean,
-  needsSetup: boolean,
+  setupIssue: string | null,
 ): string {
   if (active) {
     if (automation.target.kind === 'existing-session') {
@@ -229,7 +239,7 @@ function rowHint(
       ? 'Waiting for the current automation slot'
       : 'The run chat is receiving live model activity';
   }
-  if (needsSetup) return 'Open this automation and choose an available model and reasoning level';
+  if (setupIssue) return setupIssue;
   if (!automation.enabled && automation.completedAt === null) return 'Paused';
   return formatNextRun(automation.nextRunAt, automation.completedAt, automation.timezone);
 }

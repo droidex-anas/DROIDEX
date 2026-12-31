@@ -66,7 +66,7 @@ interface ChatHost extends Pick<ProjectPort, 'get'>, ChatCatalogs {
   generation(id: string): object | undefined;
   failed(id: string, message: string): void;
   limits: () => Pick<HarnessLimits, 'read'>;
-  teammates: Pick<TeammateStore, 'list' | 'byName'>;
+  teammates: Pick<TeammateStore, 'named'>;
 }
 
 export class SpawnedChats {
@@ -179,7 +179,9 @@ export class SpawnedChats {
       throw new Error(
         "A teammate can't start a teammate. Start an ordinary chat for that part, or say in your answer who should do it.",
       );
-    const teammate = requested.teammate ? this.resolveTeammate(requested.teammate) : undefined;
+    const teammate = requested.teammate
+      ? this.sessions.teammates.named(requested.teammate)
+      : undefined;
     const reportBack = teammate ? teammate.answersTo === 'agent' : (requested.report_back ?? false);
     return {
       startedBy: {
@@ -207,13 +209,6 @@ export class SpawnedChats {
         if (this.sessions.generation(source) === generation) this.sessions.failed(source, message);
       },
     };
-  }
-
-  private resolveTeammate(name: string): Teammate {
-    const teammate = this.sessions.teammates.byName(name);
-    if (teammate) return teammate;
-    const saved = this.sessions.teammates.list().map((item) => item.name);
-    throw new Error(`No teammate is named "${name}". Saved: ${saved.join(', ') || 'none'}.`);
   }
 
   capacityChanged(): void {

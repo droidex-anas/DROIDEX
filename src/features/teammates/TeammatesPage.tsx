@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { PanelRight, Plus, Settings } from '@droidex/icons';
 import { teammateOf, type SessionSummary, type Teammate } from '@droidex/protocol';
@@ -16,9 +16,12 @@ import { useStoreSelector } from '../../hooks/useStore';
 import { useWidth } from '../../hooks/useWidth';
 import { getLocalStorage } from '../../lib/localStorage';
 import { hasNativeBrowser } from '../../lib/nativeBrowser';
+import type { WorkspaceScope } from '../../lib/workspaces';
+import type { AutomationEditorState } from '../automations/types';
 import { useShownTeammate, useTeammates } from './client';
 import { Conversation } from './Conversation';
 import { JobView } from './JobView';
+import { Routines } from './Routines';
 import { TeammateColumn } from './TeammateColumn';
 import { TeammateDialog } from './TeammateDialog';
 import { TeammatesIcon } from './TeammatesIcon';
@@ -26,10 +29,20 @@ import { TeammatesIcon } from './TeammatesIcon';
 // Shown with the page, over the sidebar, so it loads with it.
 export { TeammatesList } from './TeammatesList';
 
+const AutomationEditorPane = lazy(async () => {
+  const module = await import('../automations/AutomationEditorPane');
+  return { default: module.AutomationEditorPane };
+});
+
 const COLUMN_KEY = 'droid-teammates-column';
 
+interface Workspaces {
+  workspaceScopes: readonly WorkspaceScope[];
+  workspaceScopesReady: boolean;
+}
+
 /** One teammate at a time, and what it did for other chats. */
-export function TeammatesPage() {
+export function TeammatesPage(workspaces: Workspaces) {
   const loaded = useTeammates((all) => all.loaded);
   const teammate = useShownTeammate();
   const job = useStoreSelector(({ activeTeammateJobId: id, sessions }) =>
@@ -38,7 +51,8 @@ export function TeammatesPage() {
   const [adding, setAdding] = useState(false);
   // A job outlives a teammate the user removed.
   if (job && teammateOf(job) !== teammate?.id) return <JobView key={job.appSessionId} job={job} />;
-  if (teammate) return <Room key={teammate.id} teammate={teammate} job={job} />;
+  if (teammate)
+    return <Room key={teammate.id} teammate={teammate} job={job} workspaces={workspaces} />;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <WindowBar />
@@ -74,10 +88,19 @@ export function TeammatesPage() {
 }
 
 /** The lasting conversation with a teammate, or one job of its, and beside either what it is at. */
-function Room({ teammate, job }: { teammate: Teammate; job: SessionSummary | undefined }) {
+function Room({
+  teammate,
+  job,
+  workspaces,
+}: {
+  teammate: Teammate;
+  job: SessionSummary | undefined;
+  workspaces: Workspaces;
+}) {
   const { name } = teammate;
   const { pageWindow } = useBotUi();
   const [editing, setEditing] = useState(false);
+  const [routine, setRoutine] = useState<AutomationEditorState | null>(null);
   const [pageOf, setPageOf] = useState<string | null>(null);
   // What the user last did with the column. Until then it is there wherever it fits beside the chat.
   const [chosen, setChosen] = useState(() =>
@@ -151,9 +174,12 @@ function Room({ teammate, job }: { teammate: Teammate; job: SessionSummary | und
               jobId={job?.appSessionId}
               pageOf={pageOf}
               openPage={openPage}
+              covered={routine !== null}
               onBack={back}
               onClose={close}
-            />
+            >
+              <Routines teammate={teammate} onEdit={setRoutine} />
+            </TeammateColumn>
           )}
         </AnimatePresence>
       )}
@@ -184,6 +210,10 @@ function Room({ teammate, job }: { teammate: Teammate; job: SessionSummary | und
           />
         </Tooltip>
       </div>
+      {/* Here before it is needed, so it can slide in and out. */}
+      <Suspense fallback={null}>
+        <AutomationEditorPane editor={routine} onEditor={setRoutine} {...workspaces} />
+      </Suspense>
       {editing && (
         <TeammateDialog
           teammate={teammate}

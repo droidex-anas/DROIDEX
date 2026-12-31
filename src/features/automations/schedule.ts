@@ -9,6 +9,7 @@ import { parseCronExpression } from '@droidex/protocol';
 import { AUTONOMY_DESCRIPTIONS, AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../lib/autonomy';
 import { withPastedTexts } from '../../lib/pastedText';
 import type { WorkspaceScope } from '../../lib/workspaces';
+import { promptAsDraft } from '../composer-drafts/composerDrafts';
 import { reasoningForModel, validateAutomationModelSelection } from './modelSelection';
 import type { AutomationDraft, AutomationEditorState } from './types';
 
@@ -76,6 +77,14 @@ export function defaultAutomationDraft(
   };
 }
 
+export function newRoutine(teammateId: string): AutomationEditorState {
+  return {
+    mode: 'create',
+    draft: { ...defaultAutomationDraft(null), target: { kind: 'new-session', teammateId } },
+    pastedTexts: [],
+  };
+}
+
 export function resolveAutomationModelDefaults(
   catalog: ModelInfo[],
   preferredModelId: string | null | undefined,
@@ -93,7 +102,7 @@ export function resolveAutomationModelDefaults(
   };
 }
 
-export function automationToDraft(automation: Automation): AutomationDraft {
+function automationToDraft(automation: Automation): AutomationDraft {
   return {
     title: automation.title,
     prompt: automation.prompt,
@@ -118,6 +127,29 @@ export function editedAutomationDraft({
   return { ...draft, prompt: withPastedTexts(draft.prompt.trim(), pastedTexts) };
 }
 
+export function editAutomationState(
+  automation: Automation,
+  defaults: { modelId: string | null; reasoningEffort: ReasoningEffort | null },
+): AutomationEditorState {
+  const draft = automationToDraft(automation);
+  if (draft.target.kind === 'new-session') {
+    draft.modelId ??= defaults.modelId;
+    draft.reasoningEffort ??= defaults.reasoningEffort;
+  }
+  const { text, pastedTexts } = promptAsDraft(draft.prompt);
+  const split = {
+    mode: 'edit' as const,
+    automation,
+    draft: { ...draft, prompt: text },
+    pastedTexts,
+  };
+  // A prompt that would not join back as it was written is edited as written.
+  // Only the space between a lone skill and what it is given may become a blank line.
+  return editedAutomationDraft(split).prompt === draft.prompt.replace(/^(\/\S+) (?=<)/, '$1\n\n')
+    ? split
+    : { ...split, draft, pastedTexts: [] };
+}
+
 export function validateAutomationDraft(
   draft: AutomationDraft,
   models: readonly ModelInfo[],
@@ -127,7 +159,7 @@ export function validateAutomationDraft(
   if (draft.target.kind === 'existing-session') {
     if (!draft.target.appSessionId.trim()) return 'Choose a session.';
     if (draft.schedule.kind !== 'once') return 'Scheduled prompts are sent once.';
-  } else {
+  } else if (!draft.target.teammateId) {
     const modelIssue = validateAutomationModelSelection(
       models,
       draft.modelId,

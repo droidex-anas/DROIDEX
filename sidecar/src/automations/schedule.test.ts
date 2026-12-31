@@ -97,6 +97,7 @@ test('scheduler backs off after a due-store write fails', async (context) => {
     store: () => store,
     now: () => clock,
     isClosed: () => false,
+    setupIssue: () => null,
     runs: { queueScheduled: () => undefined },
     flushDue: () => {
       flushes += 1;

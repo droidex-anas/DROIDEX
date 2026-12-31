@@ -10,6 +10,7 @@ import type {
   AutomationInput,
   AutomationSnapshot,
 } from '@droidex/protocol';
+import { TeammateStore } from '../teammates/TeammateStore.js';
 import { AutomationManager } from './AutomationManager.js';
 
 type SessionCreate = Extract<ClientCommand, { type: 'session.create' }>;
@@ -23,6 +24,7 @@ function createManager(dataDir: string, options: Partial<ManagerOptions> = {}): 
     emit: () => undefined,
     prepareWorkspace: async ({ cwd }) => cwd ?? '',
     launchSession: async () => undefined,
+    teammates: new TeammateStore(),
     ...options,
   });
 }
@@ -560,8 +562,9 @@ test('Bot runs automations below High in chats of their own, pauses any, and mov
       }),
   });
   const chat = { kind: 'existing-session', appSessionId: 'their-chat' } as const;
+  const qa = { kind: 'new-session', teammateId: 'qa' } as const;
   const onlyTheUser = /Only the user/;
-  for (const refused of [task({ autonomy: 'high' }), task({ target: chat })])
+  for (const refused of [task({ autonomy: 'high' }), task({ target: chat }), task({ target: qa })])
     await assert.rejects(manager.createFromSession(refused, 'home', true), onlyTheUser);
 
   const theirs = await manager.create(task({ autonomy: 'high' }));
@@ -569,6 +572,9 @@ test('Bot runs automations below High in chats of their own, pauses any, and mov
   await assert.rejects(manager.runNow(theirs.id, true), onlyTheUser);
   await manager.setEnabled(theirs.id, false, true);
   await assert.rejects(manager.setEnabled(theirs.id, true, true), onlyTheUser);
+  const byQa = await manager.create(task({ target: qa, enabled: false }));
+  await assert.rejects(manager.runNow(byQa.id, true), onlyTheUser);
+  await manager.remove(byQa.id);
 
   await manager.createFromSession(task(), 'home', true);
   await manager.moveFolder('/bot/scout', '/bot/atlas');
@@ -580,6 +586,35 @@ test('Bot runs automations below High in chats of their own, pauses any, and mov
       [null, false],
     ],
   );
+});
+
+test('a teammate does what is asked in its chat on its own model, until it is removed', async (t) => {
+  const teammates = new TeammateStore();
+  const opened = await open(t, {
+    teammates,
+    resolveSessionContext: () =>
+      Promise.resolve({
+        cwd: '/repo',
+        modelId: 'chat-model',
+        reasoningEffort: 'high',
+        autonomy: 'high',
+        teammateId: 'qa',
+      }),
+  });
+  const { manager, launches } = opened;
+  const routine = await manager.createFromSession(
+    task({ target: { kind: 'new-session' } }),
+    'qa-chat',
+  );
+  await startRun(opened, routine.id, { appSessionId: 'job', modelId: 'its-own-model' });
+  assert.equal(launches[0]?.modelId, undefined);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await streaming(manager, 'job', true);
+  await streaming(manager, 'job', false);
+  await settleTurn(t, opened);
+
+  await teammates.remove('qa');
+  await assert.rejects(manager.runNow(routine.id), /teammate was removed/);
 });
 
 test('concurrent proposal confirmations create one automation from the first input', async (t) => {

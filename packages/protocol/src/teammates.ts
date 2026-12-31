@@ -42,10 +42,15 @@ export function teammateOf({
   return teammate?.id ?? (startedBy?.by === 'chat' ? startedBy.teammateId : undefined);
 }
 
+/** The id of the teammate whose own conversation a chat is. */
+export function ownTeammateId(chat: SessionSummary | undefined): string | undefined {
+  return chat?.teammate?.own ? chat.teammate.id : undefined;
+}
+
 /** A teammate's conversation with the user, oldest chat first: another AI goes on in a new chat. */
 export function ownChats(chats: readonly SessionSummary[], teammateId: string): SessionSummary[] {
   return chats
-    .filter(({ teammate }) => teammate?.own && teammate.id === teammateId)
+    .filter((chat) => ownTeammateId(chat) === teammateId)
     .sort((one, other) => one.createdAt - other.createdAt);
 }
 

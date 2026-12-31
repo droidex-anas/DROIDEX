@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { bridge } from '../../lib/bridge';
+import { toast } from '../../lib/toast';
 import type { ServerEvent, AutomationBridgeCommand, AutomationSnapshot } from '@droidex/protocol';
 
 import type { AutomationDraft } from './types';
@@ -68,6 +69,10 @@ export async function runAutomationNow(id: string): Promise<string> {
   const result = await send({ type: 'automations.runNow', requestId: newRequestId(), id });
   if (!result.runId) throw new Error('DROIDEX did not identify the queued automation run.');
   return result.runId;
+}
+
+export function showAutomationError(error: unknown): void {
+  toast.error(error instanceof Error ? error.message : 'Automation request failed.');
 }
 
 export async function confirmAutomationProposal(

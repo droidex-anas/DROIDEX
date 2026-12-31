@@ -11,6 +11,7 @@ import { droidexUserDataDir } from '../droidexPaths.js';
 import { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { PrWatchStore } from '../pullRequests/prWatchStore.js';
 import type { SessionManager } from '../SessionManager.js';
+import { TeammateStore } from '../teammates/TeammateStore.js';
 import { FIRST_MEETING } from './botGuidance.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
@@ -94,6 +95,7 @@ export function startAutomations(t: TestContext): void {
   const automations = configureAutomationManager({
     dataDir: droidexUserDataDir(),
     emit: () => undefined,
+    teammates: new TeammateStore(),
     launchSession: () => Promise.resolve(),
   });
   t.after(() => automations.shutdown());

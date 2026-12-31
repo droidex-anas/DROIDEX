@@ -1,12 +1,9 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Automation as AutomationMark, Chat, Plus, Search } from '@droidex/icons';
-import { Spinner } from '../../components/ui/Spinner';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { toast } from '../../lib/toast';
-import { promptAsDraft } from '../composer-drafts/composerDrafts';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
@@ -18,27 +15,23 @@ import type {
   Automation,
   AutomationSnapshot,
 } from '@droidex/protocol';
-import { AutomationEditor } from './AutomationEditor';
+import { AutomationEditorPane } from './AutomationEditorPane';
 import { AutomationList } from './AutomationList';
 import type { AutomationEditorRequest } from '../../hooks/useStore';
 import { AUTOMATION_SUGGESTIONS, type AutomationSuggestion } from './suggestions';
 import {
-  createAutomation,
   deleteAutomation,
   requestAutomationSnapshot,
   runAutomationNow,
   setAutomationEnabled,
-  updateAutomation,
+  showAutomationError,
   useAutomationSnapshot,
 } from './client';
 import {
-  automationWorkspaceIssue,
-  automationToDraft,
   defaultAutomationDraft,
-  editedAutomationDraft,
+  editAutomationState,
   latestRunsByAutomation,
   resolveAutomationModelDefaults,
-  validateAutomationDraft,
 } from './schedule';
 import type { AutomationDraft, AutomationEditorState } from './types';
 import { Card } from '../../components/ui/Card';
@@ -83,11 +76,9 @@ export function AutomationsView({
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [editor, setEditor] = useState<AutomationEditorState | null>(null);
-  const [saving, setSaving] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [followManualRunId, setFollowManualRunId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const reduceMotion = useReducedMotion();
   const pageScrollRef = useRef<HTMLDivElement>(null);
   const { phone } = useViewportLayout();
   const documentVisible = useDocumentVisible();
@@ -199,33 +190,6 @@ export function AutomationsView({
     setEditor(editAutomationState(automation, modelDefaults));
   };
 
-  const saveEditor = async () => {
-    if (!editor || saving) return;
-    // Time-dependent rules (a one-time run that has since passed) can go stale
-    // while the drawer stays open, so the draft is checked again before writing.
-    const draft = editedAutomationDraft(editor);
-    const issue =
-      validateAutomationDraft(draft, models) ??
-      automationWorkspaceIssue(draft, workspaceScopes, workspaceScopesReady);
-    if (issue) {
-      toast.error(issue);
-      return;
-    }
-    setSaving(true);
-    try {
-      if (editor.mode === 'create') await createAutomation(draft);
-      else {
-        await updateAutomation(editor.automation.id, draft);
-      }
-      setEditor((current) => (current === editor ? null : current));
-      toast.success(editor.mode === 'create' ? 'Automation created.' : 'Automation updated.');
-    } catch (error) {
-      showError(error);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const deleteRow = async (automation: Automation) => {
     if (pendingDeleteId !== automation.id) {
       setPendingDeleteId(automation.id);
@@ -237,7 +201,7 @@ export function AutomationsView({
       if (editor?.mode === 'edit' && editor.automation.id === automation.id) setEditor(null);
       toast.success('Automation deleted.');
     } catch (error) {
-      showError(error);
+      showAutomationError(error);
     }
   };
 
@@ -392,7 +356,7 @@ export function AutomationsView({
                 pendingDeleteId={pendingDeleteId}
                 onEdit={editAutomation}
                 onToggle={(automation, enabled) =>
-                  void setAutomationEnabled(automation.id, enabled).catch(showError)
+                  void setAutomationEnabled(automation.id, enabled).catch(showAutomationError)
                 }
                 onRun={(automation) => {
                   void runAutomationNow(automation.id)
@@ -402,7 +366,7 @@ export function AutomationsView({
                     })
                     .catch((error: unknown) => {
                       setFollowManualRunId(null);
-                      showError(error);
+                      showAutomationError(error);
                     });
                 }}
                 onOpenSession={onOpenSession}
@@ -434,68 +398,14 @@ export function AutomationsView({
         )}
       </Page>
 
-      <AnimatePresence initial={false}>
-        {editor && (
-          <motion.div
-            key="automation-editor"
-            initial={reduceMotion ? { opacity: 1 } : { x: 28, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={reduceMotion ? { opacity: 0 } : { x: 24, opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute inset-y-0 right-0 z-20 w-full max-w-md"
-          >
-            <AutomationEditor
-              editor={editor}
-              workspaceScopes={workspaceScopes}
-              workspaceScopesReady={workspaceScopesReady}
-              models={models}
-              saving={saving}
-              targetTitle={
-                editor.draft.target.kind === 'existing-session'
-                  ? sessions[editor.draft.target.appSessionId]?.title
-                  : undefined
-              }
-              onChange={(patch) => {
-                setEditor((current) => (current ? { ...current, ...patch } : current));
-              }}
-              onSave={() => void saveEditor()}
-              onClose={() => {
-                setEditor(null);
-              }}
-            />
-            {saving && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-bg/30">
-                <Spinner className="size-icon-md motion-safe:animate-spin-slow text-muted" />
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AutomationEditorPane
+        editor={editor}
+        onEditor={setEditor}
+        workspaceScopes={workspaceScopes}
+        workspaceScopesReady={workspaceScopesReady}
+      />
     </div>
   );
-}
-
-function editAutomationState(
-  automation: Automation,
-  defaults: { modelId: string | null; reasoningEffort: ReasoningEffort | null },
-): AutomationEditorState {
-  const draft = automationToDraft(automation);
-  if (draft.target.kind === 'new-session') {
-    draft.modelId ??= defaults.modelId;
-    draft.reasoningEffort ??= defaults.reasoningEffort;
-  }
-  const { text, pastedTexts } = promptAsDraft(draft.prompt);
-  const split = {
-    mode: 'edit' as const,
-    automation,
-    draft: { ...draft, prompt: text },
-    pastedTexts,
-  };
-  // A prompt that would not join back as it was written is edited as written.
-  // Only the space between a lone skill and what it is given may become a blank line.
-  return editedAutomationDraft(split).prompt === draft.prompt.replace(/^(\/\S+) (?=<)/, '$1\n\n')
-    ? split
-    : { ...split, draft, pastedTexts: [] };
 }
 
 // The snapshot arrives over the bridge: until the scheduler reports ready and
@@ -544,8 +454,4 @@ function schedulerStatus(nextWakeAt: number | null, ready: boolean): string {
     month: 'short',
     day: 'numeric',
   }).format(nextWakeAt)}`;
-}
-
-function showError(error: unknown) {
-  toast.error(error instanceof Error ? error.message : 'Automation request failed.');
 }

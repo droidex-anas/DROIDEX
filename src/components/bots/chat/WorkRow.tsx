@@ -14,7 +14,8 @@ export function WorkRow({
 }: {
   mark: ReactNode;
   title: string;
-  at: number;
+  /** When it last moved, where that says something. */
+  at?: number;
   words: string;
   /** Its words want something from you. */
   asks: boolean;
@@ -33,9 +34,11 @@ export function WorkRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-3">
           <span className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</span>
-          <span className="shrink-0 text-caption tabular-nums text-muted">
-            {formatRelativeTime(at)}
-          </span>
+          {at !== undefined && (
+            <span className="shrink-0 text-caption tabular-nums text-muted">
+              {formatRelativeTime(at)}
+            </span>
+          )}
         </span>
         <span
           className={cn(

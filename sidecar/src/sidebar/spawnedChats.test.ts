@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import type { Autonomy, ProviderKind, ProviderStatus, SessionSummary } from '@droidex/protocol';
 
 import type { ChatLaunch } from '../projects/sessions.js';
-import { PRESETS } from '../teammates/presets.js';
+import { TeammateStore } from '../teammates/TeammateStore.js';
 import { deferred } from '../testing/deferred.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { sessionStartTool } from './sessionStartTool.js';
@@ -101,10 +101,7 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
           ],
         }),
     }),
-    teammates: {
-      list: () => PRESETS,
-      byName: (name) => PRESETS.find((one) => one.name.toLowerCase() === name.toLowerCase()),
-    },
+    teammates: new TeammateStore(),
     create: async (input, checkOwner, id) => {
       if (state.full) return null;
       assert.ok(id);

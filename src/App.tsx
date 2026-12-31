@@ -1241,7 +1241,10 @@ function AppShell() {
                     </Suspense>
                   ) : !embedded && state.mainView === 'teammates' ? (
                     <Suspense fallback={null}>
-                      <LazyTeammatesPage />
+                      <LazyTeammatesPage
+                        workspaceScopes={workspaceScopes}
+                        workspaceScopesReady={workspaceScopesReady}
+                      />
                     </Suspense>
                   ) : !embedded && state.mainView === 'profile' ? (
                     <Suspense fallback={null}>

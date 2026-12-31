@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SessionSummary, Teammate } from '@droidex/protocol';
 import { ScreenPlace } from '../../components/agent-screen/screenPlace';
 import { BrowserPage } from '../../components/bots/chat/BrowserPage';
@@ -29,8 +29,10 @@ export function TeammateColumn({
   jobId,
   pageOf,
   openPage,
+  covered,
   onBack,
   onClose,
+  children,
 }: {
   teammate: Teammate;
   width: number;
@@ -40,8 +42,12 @@ export function TeammateColumn({
   /** The chat whose page is open here. */
   pageOf: string | null;
   openPage: ScreenPlace['openPage'];
+  /** Something else is open over it. */
+  covered: boolean;
   onBack: () => void;
   onClose: () => void;
+  /** Stands between its screens and its work. */
+  children: ReactNode;
 }) {
   const { name } = teammate;
   const back = useRef<HTMLButtonElement>(null);
@@ -49,7 +55,7 @@ export function TeammateColumn({
     if (pageOf) back.current?.focus({ preventScroll: true });
   }, [pageOf]);
   // Docked, it is part of the page and stays.
-  useBotEscape(pageOf ? onBack : onClose, overlay || pageOf !== null);
+  useBotEscape(pageOf ? onBack : onClose, (overlay || pageOf !== null) && !covered);
   return (
     <SidePanel
       label={pageOf ? `${name}’s browser` : `About ${name}`}
@@ -74,7 +80,9 @@ export function TeammateColumn({
             onLeave={() => {
               if (overlay) onClose();
             }}
-          />
+          >
+            {children}
+          </About>
         </ScreenPlace>
       )}
     </SidePanel>
@@ -85,11 +93,13 @@ function About({
   teammate: { id, name },
   jobId,
   onLeave,
+  children,
 }: {
   teammate: Teammate;
   jobId: string | undefined;
   /** Another chat takes the place of the one beside it. */
   onLeave: () => void;
+  children: ReactNode;
 }) {
   const { own, work } = useTeammateChats(id);
   const [all, setAll] = useState(false);
@@ -102,6 +112,7 @@ function About({
       className="scrollbar-while-scrolling min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-6"
     >
       <WorkingScreens chats={[...own, ...work].filter(sessionIsLive)} />
+      {children}
       <PanelSection title="Work">
         {work.length === 0 && (
           <PanelText muted>{`What ${name} does for your other chats shows up here.`}</PanelText>
