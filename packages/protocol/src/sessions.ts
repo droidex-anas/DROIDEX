@@ -44,6 +44,9 @@ export type ReasoningEffort =
   | 'max'
   // Codex's top level: maximum reasoning with automatic task delegation.
   | 'ultra'
+  // Codex's persistent mode: it takes the place of a level and keeps working on
+  // a task for hours.
+  | 'persistent'
   | 'dynamic';
 
 // The context windows a chat can be pinned to. A chat that picks none runs the

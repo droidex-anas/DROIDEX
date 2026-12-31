@@ -1,7 +1,7 @@
 import { Suspense, lazy, startTransition, useRef, useState } from 'react';
 import type { Placement } from '@floating-ui/react';
 import { Brain } from '@droidex/icons';
-import { offersReasoningEffort } from '../../lib/reasoningEffort';
+import { hasUltraColor, offersReasoningEffort } from '../../lib/reasoningEffort';
 import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 import { Chip } from '../ui/Chip';
 import { Popover } from '../ui/Popover';
@@ -43,7 +43,8 @@ export function ReasoningChip({
   const canPick = offersEffortChoice(model);
   // A chat with no effort of its own runs at its model's default, which some
   // harnesses keep to themselves.
-  const level = canPick ? (effort ?? model?.defaultReasoningEffort ?? 'default') : undefined;
+  const shown = effort ?? model?.defaultReasoningEffort;
+  const level = canPick ? (shown ?? 'default') : undefined;
   const levelLabel = level ? `Reasoning: ${level}` : 'Reasoning';
   const noChoice = model
     ? 'This model has no reasoning levels to choose'
@@ -76,7 +77,7 @@ export function ReasoningChip({
       >
         {level && (
           <span
-            className={`composer-level capitalize ${compact ? 'truncate' : ''} ${level === 'ultra' ? 'text-ultra' : ''}`}
+            className={`composer-level capitalize ${compact ? 'truncate' : ''} ${hasUltraColor(shown) ? 'text-ultra' : ''}`}
           >
             {level}
           </span>

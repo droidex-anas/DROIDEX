@@ -30,6 +30,7 @@ export const SESSION_FILE_REASONING_EFFORTS: Record<ReasoningEffort, true> = {
   xhigh: true,
   max: true,
   ultra: true,
+  persistent: true,
   dynamic: true,
 };
 

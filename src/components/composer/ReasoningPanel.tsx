@@ -12,7 +12,9 @@ import ContextWindowMenu from '../ContextWindowMenu';
 import EffortSlider from '../effortSlider/EffortSlider';
 import { CARD_SLIDER_STYLE, effortSliderLevels } from '../effortSlider/effortSliderCard';
 import { FastModeToggle } from '../FastModeToggle';
+import { ModeSwitch } from '../ModeSwitch';
 import { UltracodeSwitch } from '../UltracodeSwitch';
+import { offersPersistentMode } from '../../lib/persistentMode';
 import { runsUltracode, ultracodeBlockedReason } from '../../lib/ultracode';
 import { effortsFor } from '../ModelCatalogList';
 import useModelPicker from '../useModelPicker';
@@ -23,14 +25,16 @@ const WIDTH_PX = 280;
 const HARNESS_DEFAULT = { value: 'default', label: 'Default' };
 
 // The effort slider for the chat's current model, with the harness's fast mode,
-// context window and Ultracode when it offers them: how the model runs, apart from which.
+// context window, Persistent and Ultracode when it offers them: how the model runs, apart from which.
 export default function ReasoningPanel({ appSessionId }: { appSessionId: string | null }) {
   const {
     provider,
     providerStatuses,
     catalog,
     activeModel,
-    effReasoning,
+    level,
+    persistentMode,
+    setPersistentMode,
     ultracode,
     setUltracode,
     fastMode,
@@ -44,15 +48,13 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
   // A sheet on a phone sets the width; on touch focus stays on the sheet
   // rather than the slider, as every layer does (openingFocus.ts).
   const { phone, touch } = useViewportLayout();
-  const efforts = effortsFor(activeModel, effReasoning);
-  // An unset effort is provider-managed; the slider sits on the model's default.
-  const shown = effReasoning ?? activeModel?.defaultReasoningEffort;
-  const isUnnamed = shown === undefined && efforts.length > 0;
+  const efforts = useMemo(() => effortsFor(activeModel, level), [activeModel, level]);
+  const isUnnamed = level === undefined && efforts.length > 0;
   const levels = useMemo(() => {
     const named = effortSliderLevels(efforts);
     return isUnnamed ? [HARNESS_DEFAULT, ...named] : named;
   }, [efforts, isUnnamed]);
-  const offered = shown !== undefined && efforts.includes(shown) ? shown : efforts.at(-1);
+  const offered = level !== undefined && efforts.includes(level) ? level : efforts.at(-1);
   const value = isUnnamed ? HARNESS_DEFAULT.value : offered;
   const showsFastMode = offersFastMode(provider);
   const showsContextWindow = offersContextWindow(provider);
@@ -95,6 +97,7 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
           levels={levels}
           value={value}
           ultracode={runsUltracode(ultracode, activeModel)}
+          persistent={persistentMode}
           autoFocus={!touch}
           onCommit={(next) => {
             if (isReasoningEffort(next)) updateReasoning(next);
@@ -102,6 +105,20 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
           style={CARD_SLIDER_STYLE}
           helpAnchor={panelRef}
         />
+      )}
+      {offersPersistentMode(activeModel) && (
+        <div className="px-1 pt-3">
+          <ModeSwitch
+            label="Persistent"
+            hint={
+              persistentMode
+                ? 'Turn it off to choose a level again. Uses your limits faster.'
+                : 'Keeps working on long tasks for hours. Uses your limits faster.'
+            }
+            on={persistentMode}
+            onChange={setPersistentMode}
+          />
+        </div>
       )}
       {activeModel?.supportsUltracode !== undefined && (
         <div className="px-1 pt-3">

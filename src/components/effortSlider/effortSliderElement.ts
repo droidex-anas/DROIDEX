@@ -10,6 +10,8 @@
  *   stop, because a model's effort list can end at any level. A host can also
  *   turn it on for every level (`setUltracode`): Claude Code's Ultracode is a
  *   switch beside the slider.
+ * - Persistent mode (`setPersistent`) takes the place of a level: the thumb runs
+ *   to the end and the slider locks, keeping the level it returns to.
  * - The pointer-feedback halo is dropped: it recreated the recording's cursor
  *   highlight, not a product behavior.
  */
@@ -22,6 +24,7 @@ import {
   parseEffortValue,
   type EffortSliderLevel,
 } from './effortSliderLevels';
+import { paintPersistentField } from './effortSliderPersistentField';
 import { clamp, integrate, spring } from './effortSliderSpring';
 import { EFFORT_SLIDER_MARKUP, EFFORT_SLIDER_STYLES } from './effortSliderStyles';
 import { paintUltraField } from './effortSliderUltraField';
@@ -41,6 +44,8 @@ export interface EffortSliderElement extends HTMLElement {
   setValue(value: string | number, options?: { emit?: boolean; animate?: boolean }): string;
   /** Runs the ultra shimmer at every level; without `animate` it starts settled. */
   setUltracode(on: boolean, options?: { animate?: boolean }): void;
+  /** Locks the slider at its end over the level it holds; without `animate` it starts settled. */
+  setPersistent(on: boolean, options?: { animate?: boolean }): void;
   focusControl(): void;
   /** The heading's help button, for a host that shows its explanation. */
   readonly helpButton: HTMLElement | null;
@@ -59,13 +64,17 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     private readonly _base: HTMLElement;
     private readonly _slot: HTMLElement;
     private readonly _ticks: HTMLElement;
+    private readonly _infinity: SVGElement;
     private readonly _canvas: HTMLCanvasElement;
     private readonly _ctx: CanvasRenderingContext2D | null;
     private _index = 1;
     private _ultracode = false;
+    private _persistent = false;
+    private _persistentStarted = 0;
     private readonly _position = spring(1 / (DEFAULT_LEVELS.length - 1));
     private readonly _press = spring(0);
     private readonly _ultra = spring(0);
+    private readonly _persist = spring(0);
     private _width = 0;
     private _height = 0;
     private _travel = 0;
@@ -106,6 +115,9 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       }
       this._canvas = canvas;
       this._ctx = this._canvas.getContext('2d');
+      const infinity = root.querySelector<SVGElement>('.infinity');
+      if (!infinity) throw new Error('effort-slider template is missing .infinity');
+      this._infinity = infinity;
       this._syncTicks();
       this._renderLabel(false);
     }
@@ -116,7 +128,16 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     }
 
     private get _isUltra(): boolean {
-      return this._ultracode || isUltraLevel(this._levels[this._index]);
+      return !this._persistent && (this._ultracode || isUltraLevel(this._levels[this._index]));
+    }
+
+    private get _label(): string {
+      return this._persistent ? 'Persistent' : (this._levels[this._index]?.label ?? '');
+    }
+
+    /** Where the thumb rests: on its level, or at the end while persistent mode holds it. */
+    private get _rest(): number {
+      return this._persistent ? 1 : this._index / this._last;
     }
 
     /** Swap the stops (a model's own effort list); clamps the current value. */
@@ -138,7 +159,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       const index = kept === -1 ? Math.min(this._index, this._levels.length - 1) : kept;
       // The same place can stand for another level now.
       if (!this._setIndex(index, false)) this._renderLabel(false);
-      this._position.target = index / this._last;
+      this._position.target = this._rest;
       this._position.value = this._position.target;
       this._position.velocity = 0;
       this._resize();
@@ -252,7 +273,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       const index = parseEffortValue(this._levels, value);
       if (this._pointer) this._pointerEnd({ pointerId: this._pointer.id }, true);
       const changed = this._setIndex(index, animate);
-      this._position.target = index / this._last;
+      this._position.target = this._rest;
       if (!animate) {
         this._position.value = this._position.target;
         this._position.velocity = 0;
@@ -269,6 +290,29 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       this._ultracode = on;
       if (animate) this._ultraChanged(wasUltra);
       else this._settleUltra();
+      this._lastPaint = -Infinity;
+      this._wake();
+    }
+
+    setPersistent(on: boolean, { animate = true } = {}): void {
+      if (on === this._persistent) return;
+      if (this._pointer) this._pointerEnd({ pointerId: this._pointer.id }, true);
+      const wasUltra = this._isUltra;
+      this._persistent = on;
+      this._control.setAttribute('aria-disabled', String(on));
+      this._control.classList.toggle('persistent', on);
+      this._renderLabel(animate && !this._motion.matches, on ? 1 : -1);
+      this._position.target = this._rest;
+      this._persist.target = on ? 1 : 0;
+      if (on) this._persistentStarted = animate ? performance.now() : 0;
+      if (animate) this._ultraChanged(wasUltra);
+      else {
+        for (const s of [this._position, this._persist]) {
+          s.value = s.target;
+          s.velocity = 0;
+        }
+        this._settleUltra();
+      }
       this._lastPaint = -Infinity;
       this._wake();
     }
@@ -310,10 +354,9 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     }
 
     private _renderLabel(animate: boolean, direction: 1 | -1 = 1): void {
-      const label = this._levels[this._index]?.label ?? '';
-      this._control.setAttribute('aria-valuetext', label);
-      rollValueLabel(this._slot, label, {
-        ultra: isUltraLevel(this._levels[this._index]),
+      this._control.setAttribute('aria-valuetext', this._label);
+      rollValueLabel(this._slot, this._label, {
+        ultra: this._persistent || isUltraLevel(this._levels[this._index]),
         animate,
         direction,
       });
@@ -330,7 +373,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     }
 
     private _pointerDown(event: PointerEvent): void {
-      if (this._pointer || !event.isPrimary || event.button !== 0) return;
+      if (this._persistent || this._pointer || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();
       this._resize();
       if (!this._travel) return;
@@ -366,7 +409,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       const { start, id } = this._pointer;
       this._pointer = null;
       if (cancelled) this._setIndex(start, true);
-      this._position.target = this._index / this._last;
+      this._position.target = this._rest;
       this._press.target = 0;
       if (this._control.hasPointerCapture(id)) this._control.releasePointerCapture(id);
       this._wake();
@@ -375,6 +418,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
 
     private _keyDown(event: KeyboardEvent): void {
       this._control.classList.remove('pointer-focus');
+      if (this._persistent) return;
       const index = effortIndexFromKey(event.key, this._index, this._levels.length - 1);
       if (index === undefined) return;
       event.preventDefault();
@@ -382,7 +426,8 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     }
 
     private _resize(): void {
-      const { width, height } = this._rail.getBoundingClientRect();
+      // Layout size: the popover is still scaling in when the slider first measures.
+      const { offsetWidth: width, offsetHeight: height } = this._rail;
       if (!width || !height) return;
       this._width = width;
       this._height = height;
@@ -427,7 +472,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       this._ultra.target = ultraHere && !waiting ? 1 : 0;
       let moving = false;
       if (this._motion.matches) {
-        for (const s of [this._position, this._press, this._ultra]) {
+        for (const s of [this._position, this._press, this._ultra, this._persist]) {
           s.value = s.target;
           s.velocity = 0;
         }
@@ -436,9 +481,10 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
         moving = integrate(this._position, dt, 650, 42) || moving;
         moving = integrate(this._press, dt, 600, 37) || moving;
         moving = integrate(this._ultra, dt, 85, 19) || moving;
+        moving = integrate(this._persist, dt, 120, 22) || moving;
       }
       this._render(time);
-      const shimmering = ultraHere && !this._motion.matches;
+      const shimmering = (ultraHere || this._persistent) && !this._motion.matches;
       if (moving || (waiting && !this._motion.matches)) {
         this._raf = requestAnimationFrame(this._frame);
       } else if (shimmering) {
@@ -456,6 +502,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       const p = clamp(this._position.value);
       const press = clamp(this._press.value);
       const ultra = clamp(this._ultra.value);
+      const persist = clamp(this._persist.value);
       const stretch = this._motion.matches
         ? 0
         : Math.min(Math.abs(this._position.velocity) * 0.012, 0.022);
@@ -464,6 +511,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       this._fill.style.opacity = String(1 - ultra);
       this._base.style.opacity = String(ultra);
       this._control.classList.toggle('ultra-on', ultra > 0.5);
+      this._infinity.style.opacity = String(persist);
       if (
         this._ctx &&
         (time - this._lastPaint >= 1000 / 30 || ultra === 0 || this._motion.matches)
@@ -475,6 +523,16 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
           time,
           opacity: ultra,
           startedAt: this._ultraStarted,
+          reducedMotion: this._motion.matches,
+        });
+        paintPersistentField({
+          ctx: this._ctx,
+          width: this._width,
+          height: this._height,
+          reach: p * this._width,
+          time,
+          opacity: persist,
+          startedAt: this._persistentStarted,
           reducedMotion: this._motion.matches,
         });
         this._lastPaint = time;
