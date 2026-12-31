@@ -52,6 +52,32 @@ const saveInput = z.object({
     .describe(
       'How it works, written to it: what it looks at, how it checks, what it answers. Replaces all of what is saved.',
     ),
+  hello: z
+    .string()
+    .trim()
+    .min(1)
+    .max(250)
+    .optional()
+    .describe(
+      'Its first words to the user in its conversation, in the first person, one or two short sentences: what it does for this user and when to call it, e.g. "Hi, I\'m Triager. Give me a bug or an error and I\'ll find the cause and tell you how urgent it is." Write one for a new teammate that is not ready made.',
+    ),
+  starters: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .refine(
+          (value) => !/[[\]]/.test(value),
+          'Each starter must work as sent, with no blanks in square brackets such as [paste ...].',
+        ),
+    )
+    .max(3)
+    .optional()
+    .describe(
+      'Up to 3 short requests the user can press and send to the teammate as is, with no blanks or square brackets such as [paste the email].',
+    ),
   model: z
     .string()
     .min(1)
@@ -71,7 +97,9 @@ const saveInput = z.object({
   onPullRequest: z
     .boolean()
     .optional()
-    .describe('True to also run automatically on each pull request a chat opens; false to stop.'),
+    .describe(
+      'True to also run by itself, at once, on each pull request a chat in DROIDEX opens, which no schedule has to look for; false to stop.',
+    ),
   add: z
     .boolean()
     .optional()
@@ -112,19 +140,6 @@ const botSaveInput = saveInput.extend({
     .describe(
       "Ids of the user's own chats showing this recurring work (up to 8). With chats and no habits or questions, the card opens as an offer before reading them.",
     ),
-  tryOn: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
-    .refine(
-      (value) => !/[[\]]/.test(value),
-      'tryOn must work as sent, with no blanks in square brackets such as [paste ...].',
-    )
-    .optional()
-    .describe(
-      'Optional short request the user can send to the teammate as is once added, with no blanks or square brackets such as [paste the email].',
-    ),
 });
 
 export type TeammateSaveInput = z.infer<typeof saveInput>;
@@ -155,35 +170,29 @@ export function botTeammateSaveTool(
   { isUserTurn, propose }: { isUserTurn: () => boolean; propose: BotTeammatePropose },
   teammates: TeammateChats,
 ) {
-  return sessionTool(
-    'teammate_save',
-    BOT_SAVE,
-    botSaveInput,
-    ({ proposal, chats, tryOn, ...input }) => {
-      if (input.teammate === undefined) {
-        if (input.add === true && !isUserTurn())
-          throw new Error('Only a turn answering a message from the user can add a teammate.');
-        return propose(
-          { ...input, proposal, chats, tryOn },
-          (draft, existing) => teammates.prepareProposal(draft, existing),
-          input.add === true ? (teammate) => teammates.save(teammate) : undefined,
-        );
-      }
-      if (
-        proposal !== undefined ||
-        chats !== undefined ||
-        tryOn !== undefined ||
-        input.add !== undefined ||
-        input.habits !== undefined ||
-        input.questions !== undefined
-      ) {
-        throw new Error(
-          'add, proposal, chats, habits, questions and tryOn are for a new teammate; leave teammate out.',
-        );
-      }
-      if (Object.keys(input).length > 1 && !isUserTurn())
-        throw new Error('Only a turn answering a message from the user can change a teammate.');
-      return teammates.saveAsked(input);
-    },
-  );
+  return sessionTool('teammate_save', BOT_SAVE, botSaveInput, ({ proposal, chats, ...input }) => {
+    if (input.teammate === undefined) {
+      if (input.add === true && !isUserTurn())
+        throw new Error('Only a turn answering a message from the user can add a teammate.');
+      return propose(
+        { ...input, proposal, chats },
+        (draft, existing) => teammates.prepareProposal(draft, existing),
+        input.add === true ? (teammate) => teammates.save(teammate) : undefined,
+      );
+    }
+    if (
+      proposal !== undefined ||
+      chats !== undefined ||
+      input.add !== undefined ||
+      input.habits !== undefined ||
+      input.questions !== undefined
+    ) {
+      throw new Error(
+        'add, proposal, chats, habits and questions are for a new teammate; leave teammate out.',
+      );
+    }
+    if (Object.keys(input).length > 1 && !isUserTurn())
+      throw new Error('Only a turn answering a message from the user can change a teammate.');
+    return teammates.saveAsked(input);
+  });
 }

@@ -9,6 +9,7 @@ import { attempt } from '../../components/bots/chat/act';
 import { reactBot } from '../../components/bots/botReactions';
 import { Button } from '../../components/ui/Button';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
+import { promptTextWithTools, teammateTag } from '../../lib/appTools';
 import { newQueueId } from '../../lib/promptQueue';
 import { toolResult } from '../../lib/tools';
 import { bot } from '../bot/bot';
@@ -91,6 +92,13 @@ function Proposal({
             Change
           </Button>
         }
+        onAsk={(request) => {
+          send(
+            promptTextWithTools(`@${offer.teammate.name} ${request}`, [
+              teammateTag(offer.teammate),
+            ]),
+          );
+        }}
         onAdd={async () => {
           await orToast(add());
         }}

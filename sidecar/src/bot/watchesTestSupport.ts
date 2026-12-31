@@ -131,6 +131,7 @@ export const noChatsOrProjects: Pick<
     ask: () => Promise.reject(new Error('No teammates here.')),
     onAnswer: () => undefined,
     atWork: () => [],
+    pendingAsks: () => new Set(),
   },
   projects: () => undefined,
   leadSaid: () => Promise.resolve(''),

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type {
   ServerEvent,
   SessionSummary,
-  SkillInfo,
   Teammate,
   TeammateMemoryLine,
   TeammatesCommand,
@@ -13,6 +12,7 @@ import { teammateTag } from '../../lib/appTools';
 import { bridge } from '../../lib/bridge';
 import { createSession, newClientRef } from '../../lib/commands';
 import { pushToast } from '../../lib/toast';
+import type { TeammateTags } from './useTeammateTags';
 
 type Choice = Extract<ServerEvent, { type: 'teammates.choice' }>;
 
@@ -73,26 +73,38 @@ export function useTeammates<T>(select: (snapshot: TeammatesSnapshot) => T): T {
 }
 
 /** Tells `listener` the tags of the teammates now and after each change, until the answer is called. */
-export function watchTeammateTags(listener: (tags: SkillInfo[]) => void): () => void {
+export function watchTeammateTags(listener: (tags: TeammateTags) => void): () => void {
   initialize();
   let told: readonly Teammate[] | undefined;
   const tell = () => {
     if (told === snapshot.teammates) return;
     told = snapshot.teammates;
-    listener(told.map(teammateTag));
+    listener({ tags: told.map(teammateTag), offers: offeredOf(snapshot).map(teammateTag) });
   };
   tell();
   return subscribe(tell);
+}
+
+/** Adds the ready-made teammate of that name, unless it is on the team. */
+export function joinTeam(name: string): void {
+  const teammate = offeredOf(snapshot).find((one) => one.name === name);
+  if (teammate) void changeTeammate(teammate);
 }
 
 /** The ready-made teammates not yet on the user's team. */
 export function useOfferedTeammates(): readonly Teammate[] {
   const teammates = useTeammates((all) => all.teammates);
   const presets = useTeammates((all) => all.presets);
-  return useMemo(() => {
-    const onTeam = new Set(teammates.map(({ id }) => id));
-    return presets.filter(({ id }) => !onTeam.has(id));
-  }, [teammates, presets]);
+  return useMemo(() => offeredOf({ teammates, presets }), [teammates, presets]);
+}
+
+/** One whose name the user gave to a teammate of their own is not offered. */
+function offeredOf({
+  teammates,
+  presets,
+}: Pick<TeammatesSnapshot, 'teammates' | 'presets'>): readonly Teammate[] {
+  const taken = new Set(teammates.flatMap(({ id, name }) => [id, name.toLowerCase()]));
+  return presets.filter(({ id, name }) => !taken.has(id) && !taken.has(name.toLowerCase()));
 }
 
 /** The teammate the page shows: the one opened last, or the first. Nobody beside the work of one that is gone. */

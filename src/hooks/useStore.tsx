@@ -707,6 +707,8 @@ export type Action =
       /** Replaces the draft only if it is still exactly this text. */
       inPlaceOf?: string;
       appSessionId?: string;
+      /** A chat that has not begun, by its draft. */
+      draftKey?: ComposerDraftKey;
       send?: boolean;
       focus?: boolean;
       prompt?: QueuedPrompt;
@@ -1249,12 +1251,14 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
 function reduceSeedComposer(state: AppState, action: ActionOf<'SEED_COMPOSER'>): AppState {
   // A seed belongs to its chat from the moment it arrives: the one named, or
   // else the chat focused now, or else the draft in the focused tab.
-  const appSessionId = action.appSessionId ?? state.activeAppSessionId;
-  const draftTileId = appSessionId ? null : activeDraftTileId(state);
-  if (!appSessionId && !draftTileId) return state;
+  const { draftKey } = action;
+  const appSessionId = draftKey ? null : (action.appSessionId ?? state.activeAppSessionId);
+  const draftTileId = appSessionId || draftKey ? null : activeDraftTileId(state);
+  if (!appSessionId && !draftTileId && !draftKey) return state;
   const seed = createComposerSeed(action.text, action.replace, {
     appSessionId,
     draftTileId,
+    draftKey,
     send: action.send,
     focus: action.focus,
     inPlaceOf: action.inPlaceOf,

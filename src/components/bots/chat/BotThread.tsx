@@ -533,7 +533,7 @@ function EntryView({
       return (
         <BubbleRow id={entry.id} at={entry.at} from="bot" wide>
           <Card arriving={placement.arriving}>
-            <OfferItem message={entry.message} asked={entry.asked} name={nameOf(snapshot)} />
+            <OfferItem message={entry.message} name={nameOf(snapshot)} />
           </Card>
         </BubbleRow>
       );

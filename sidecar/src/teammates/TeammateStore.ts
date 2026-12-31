@@ -10,11 +10,24 @@ import { paragraphs } from '../toolGuide.js';
 
 const FIRST_LINE = 'These are your current instructions. They replace earlier ones.';
 const SHARED_INSTRUCTIONS =
-  'Decide small things yourself and state your assumptions. session_list shows every chat you are working in; check it before saying what you are working on.';
+  'Result first and short, naming what you checked (such as the branch, commit or state). Decide small things yourself and state your assumptions. session_list shows every chat you are working in; check it before saying what you are working on.';
 const COMMON_INSTRUCTIONS =
-  "Don't use a question tool; if blocked, end with the question. Your last message goes back as your answer: result first, and short, naming the commit or state you checked. Save pictures to DROIDEX's outputs folder and name each full path.";
+  "Don't use a question tool; if blocked, end with the question. Your last message goes back as your answer. Save pictures to DROIDEX's outputs folder and name each full path.";
 const OWN_COMMON_INSTRUCTIONS =
-  'This is your own conversation. You have no folder here: when asked about "my changes" or "this project", take the folder the user worked in last from session_list (workspaceFolders) and go ahead; if none, ask which folder, and never name your own chat\'s folder. When you start report_back chats for a message from another chat, your answer goes back after they finish; session_read checks your jobs. Each scheduled run is a job beside this chat. Reply like a text message: result first, and short.';
+  'This is your own conversation. You have no folder here: when asked about "my changes" or "this project", take the folder the user worked in last from session_list (workspaceFolders) and go ahead; if none, ask which folder, and never name your own chat\'s folder. Answer yourself what is quick; for work that takes more than a few minutes (a big change, running the app, a long search), start a job of your own with session_start (your own name as teammate and the folder it is about) and end your turn so you stay free for the next message; the answer goes back once your report_back jobs finish. When asked to look again at the same work, write to that job with session_send instead of starting another; session_read checks your jobs. Asked to do your work on every pull request from now on, set onPullRequest for yourself with teammate_save and say it covers those that chats in DROIDEX open; make an automation only for a time or a rhythm. Each scheduled run is a job beside this chat. Reply like a text message.';
+
+function byName(saved: readonly Teammate[], name: string): Teammate | undefined {
+  const key = name.trim().replace(/^@/, '').toLowerCase();
+  return saved.find((item) => item.name.toLowerCase() === key);
+}
+
+/** The teammate an agent asked for, or an error that tells it who there is. */
+export function teammateNamed(saved: readonly Teammate[], name: string): Teammate {
+  const teammate = byName(saved, name);
+  if (teammate) return teammate;
+  const names = saved.map((item) => item.name);
+  throw new Error(`No teammate is named "${name}". Saved: ${names.join(', ') || 'none'}.`);
+}
 
 /** The user's saved teammates, in teammates.json. */
 export class TeammateStore {
@@ -32,18 +45,13 @@ export class TeammateStore {
   }
 
   byName(name: string): Teammate | undefined {
-    const key = name.trim().replace(/^@/, '').toLowerCase();
-    return this.load().find((item) => item.name.toLowerCase() === key);
+    return byName(this.load(), name);
   }
 
   readonly has = (name: string): boolean => this.byName(name) !== undefined;
 
-  /** The teammate an agent asked for, or an error that tells it who there is. */
   named(name: string): Teammate {
-    const teammate = this.byName(name);
-    if (teammate) return teammate;
-    const saved = this.load().map((item) => item.name);
-    throw new Error(`No teammate is named "${name}". Saved: ${saved.join(', ') || 'none'}.`);
+    return teammateNamed(this.load(), name);
   }
 
   /**
@@ -56,8 +64,10 @@ export class TeammateStore {
     const about = teammate.about.trim();
     const who = about ? `You are ${teammate.name}. ${about}` : `You are ${teammate.name}.`;
     const common = `${own ? OWN_COMMON_INSTRUCTIONS : COMMON_INSTRUCTIONS} ${SHARED_INSTRUCTIONS}`;
+    const opening =
+      own && teammate.hello ? `You opened this conversation with: "${teammate.hello}"` : '';
     return paragraphs(
-      [FIRST_LINE, who, common, memory ?? '', teammate.instructions].join('\n'),
+      [FIRST_LINE, who, common, opening, memory ?? '', teammate.instructions].join('\n'),
     ).join('\n');
   }
 

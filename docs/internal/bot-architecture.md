@@ -593,8 +593,8 @@ Home also has servers the user's own chats have, for the user's side of DROIDEX
   user's own, in their list and on their default account, so the accounts and folders of 4.3 do
   not hold it.
 
-Twenty-nine Bot verbs. Children get `report` and `ask`, readers `changes_read`, and writers `pr_reply`
-and the tools for their helpers (`chat_start`, `chat_read`, `chat_message`, `chat_stop`, `route`), plus the
+Twenty-nine Bot verbs. Children get `report` and `ask`, readers `changes_read`, and writers `pr_reply`,
+the tools for their helpers (`chat_start`, `chat_read`, `chat_message`, `chat_stop`, `route`), and `teammate_ask`, plus the
 scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr`, `time` and `chat`.
@@ -1212,6 +1212,7 @@ writer also has (4.3):
 | Tool | Input | Result |
 | --- | --- | --- |
 | `pr_reply` | `{ threadId, body, resolve? }` | `{ pr }`; a review thread of its own pull request only |
+| `teammate_ask` | `{ teammate, text }` | `{ teammate, state, next }`; asks a saved teammate and routes its answer back to this writer |
 
 **What a child starts from.** Outside Git, the folder as it is. In a repository, its worktree starts at the newest commit of the
 branch the granted folder is on: origin's copy when that only adds to the local

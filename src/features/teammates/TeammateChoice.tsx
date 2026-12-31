@@ -16,7 +16,8 @@ const FACE_PX = 88;
 const DIALOG_FACE_PX = 56;
 
 export const CHOICE_TITLE = 'Who do you want on your team?';
-export const CHOICE_TEXT = 'Write to one here, or tag it in any chat.';
+export const CHOICE_TEXT =
+  'Each does one job and remembers how you like it. Write to it here, or tag it in any chat.';
 
 /** The teammates DROIDEX offers, each added with one click and then on show. */
 export function TeammateChoice({

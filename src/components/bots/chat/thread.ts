@@ -36,8 +36,7 @@ export type ThreadEntry =
   | { kind: 'teammate'; id: string; at: number; message: TeammatesMessage }
   /** A teammate at work on a message from this chat. */
   | { kind: 'at-work'; id: string; at: null; teammate: Teammate }
-  /** `asked` once you have written to the teammate it offers. */
-  | { kind: 'offer'; id: string; at: number; message: OfferMessage; asked: boolean }
+  | { kind: 'offer'; id: string; at: number; message: OfferMessage }
   | { kind: 'aside'; id: string; at: number; message: AsideMessage }
   | { kind: 'job'; id: string; at: number; job: BotActivityRow }
   | { kind: 'decision'; id: string; at: number; decision: BotDecisionView }
@@ -47,15 +46,11 @@ export type ThreadEntry =
   | { kind: 'app'; id: string; at: number }
   | { kind: 'doing'; id: 'doing'; at: null; doing: Doing };
 
-function messageEntry(message: BotHomeMessage, messages: readonly BotHomeMessage[]): ThreadEntry {
+function messageEntry(message: BotHomeMessage): ThreadEntry {
   const { id, at } = message;
   if (message.kind === 'bot') return { kind: 'bots', id, at, message };
   if (message.kind === 'teammate') return { kind: 'teammate', id, at, message };
-  if (message.kind === 'proposal') {
-    const { id: teammate } = message.teammate;
-    const asked = messages.some((one) => one.kind === 'user' && one.to?.includes(teammate));
-    return { kind: 'offer', id, at, message, asked };
-  }
+  if (message.kind === 'proposal') return { kind: 'offer', id, at, message };
   if (message.kind === 'user' && message.delivery !== 'cancelled')
     return { kind: 'yours', id, at, message };
   return { kind: 'aside', id, at, message };
@@ -101,7 +96,7 @@ export function threadEntries({
       runsOn = modelKey(settings);
       if (before === undefined || before === runsOn) continue;
     }
-    entries.push(messageEntry(message, messages));
+    entries.push(messageEntry(message));
     for (const job of jobs)
       if (job.sourceMessageId === message.id)
         entries.push({ kind: 'job', id: job.commitmentId, at: message.at, job });

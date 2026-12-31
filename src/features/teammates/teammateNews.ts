@@ -1,9 +1,19 @@
 import { automationTeammateId, type AutomationRun, type SessionSummary } from '@droidex/protocol';
 import type { AppState } from '../../hooks/useStore';
 import { isChatHidden } from '../../lib/chatMetadata';
+import { getLocalStorage } from '../../lib/localStorage';
 import { sessionAttention, type SessionAttentionKind } from '../../lib/sessionAttention';
 import { sessionIsLive, sessionIsUnread } from '../../lib/sessions';
 import { chatsByTeammate } from './sessionIndex';
+
+const MET_KEY = 'droid-teammates-met';
+
+/** Whether the user has seen whom they could add. Until then the sidebar says that it is new. */
+export const hasMet = (): boolean => getLocalStorage()?.getItem(MET_KEY) === 'yes';
+
+export function rememberMet(): void {
+  getLocalStorage()?.setItem(MET_KEY, 'yes');
+}
 
 /** One of its automations at work, rather than something another chat asked it for. */
 export function isAutomationRun({ teammate, startedBy }: SessionSummary): boolean {

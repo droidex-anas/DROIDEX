@@ -14,6 +14,7 @@ import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './chi
 import { childrenOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
 import { hasNewsFor, waitsForRest } from './homeNews.js';
+import { teammateAtWork } from './workerAsks.js';
 import { showEvent } from './timeline.js';
 
 // Nothing Bot started may stop without Home, or the agent it helps, hearing of it: neither a child that
@@ -65,9 +66,13 @@ export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLa
   })?.child;
 }
 
-/** Whether a helper wakes `chat`: one at work, or one whose news is on its way to it. */
+/** Whether a helper or teammate wakes `chat`: one at work, or news on its way to it. */
 export function hearsFromHelper(bot: Readonly<BotRecord>, chat: string): boolean {
-  return helperAtWork(bot, chat) !== undefined || hasNewsFor(bot, chat);
+  return (
+    helperAtWork(bot, chat) !== undefined ||
+    teammateAtWork(bot, chat) !== undefined ||
+    hasNewsFor(bot, chat)
+  );
 }
 
 /**

@@ -60,6 +60,7 @@ const menuFor = (
     commands: { provider, commands },
     catalog,
     teammates: [],
+    offers: [],
     appTools: [],
     connectors: [],
     files,

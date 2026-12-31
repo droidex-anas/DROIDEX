@@ -1,9 +1,11 @@
 import { BOT_QUIET_REPLY, type BotHomeMessage, type Teammate } from '@droidex/protocol';
 import { clip } from '../clipText.js';
 import type { TeammateAnswer } from '../teammates/TeammateAsks.js';
-import type { BotRecord } from './botStore.js';
+import { activeChild, isOpenCommitment, type BotRecord } from './botStore.js';
 import { queueForHome, queueQuietForHome } from './commitments.js';
 import { addHomeMessage, markDelivery } from './homeConversation.js';
+import { showEvent } from './timeline.js';
+import { workerAskTeammate, workerOfAsk } from './workerAsks.js';
 
 // The teammates in Bot's chat. A message that opens with teammates' names goes
 // to each of them and costs Bot no turn: Bot is told of both sides with its next one.
@@ -62,16 +64,62 @@ export function addToTeammates(
   }
 }
 
-/**
- * What a teammate answered in this chat, once. What the user asked it Bot only
- * hears along with its next turn. What Bot asked it wakes Bot, which may have
- * something waiting for it.
- */
-export function addTeammateAnswer(
+function addWorkerAnswer(
   draft: BotRecord,
-  { id: ask, teammate: { id, name, look }, chat, text, failed }: Answer,
+  worker: string,
+  {
+    id: ask,
+    teammate: { name },
+    text,
+    failed,
+  }: Pick<Answer, 'id' | 'text' | 'failed'> & { teammate: Pick<Teammate, 'name'> },
   at: number,
 ): void {
+  const intent = draft.intents.find(({ actionId }) => actionId === ask);
+  if (intent?.state !== 'queued') return;
+  intent.state = 'delivered';
+  const child = activeChild(draft, worker);
+  const item =
+    child && draft.commitments.find(({ commitmentId }) => commitmentId === child.commitmentId);
+  if (!child || !item || !isOpenCommitment(item)) return;
+  const shown = failed ? `${name} could not answer.` : `${name} answered.`;
+  showEvent(
+    draft,
+    { commitmentId: child.commitmentId, at, chat: worker, kind: 'status', text: shown },
+    shown,
+  );
+  const reply = failed
+    ? `Teammate ${name} could not answer: ${text}`
+    : `Teammate ${name} answered:\n${text}`;
+  draft.inbox.push({
+    id: answerId(ask),
+    source: 'child',
+    commitmentId: child.commitmentId,
+    key: answerId(ask),
+    to: worker,
+    text: reply,
+    at,
+  });
+}
+
+/**
+ * What a teammate answered, once. A worker's ask goes back to that worker alone
+ * and never shows in Bot's chat. What the user asked it Bot only hears along
+ * with its next turn. What Bot asked it wakes Bot.
+ */
+export function addTeammateAnswer(draft: BotRecord, answer: Answer, at: number): void {
+  const worker = workerOfAsk(answer.id);
+  if (worker !== undefined) {
+    addWorkerAnswer(draft, worker, answer, at);
+    return;
+  }
+  const {
+    id: ask,
+    teammate: { id, name, look },
+    chat,
+    text,
+    failed,
+  } = answer;
   if (draft.conversation.some((message) => message.id === answerId(ask))) return;
   addHomeMessage(draft, {
     kind: 'teammate',
@@ -104,12 +152,37 @@ export function addTeammateAnswer(
 /** `chat` is missing when the message never reached the teammate. */
 type Answer = Omit<TeammateAnswer, 'chat'> & { chat?: string };
 
-/** At boot nobody is at work yet, and what was on its way to a teammate may not have arrived. */
-export function recoverTeammateTalk(draft: BotRecord): void {
+/**
+ * At boot nobody is at work yet, and what was on its way to a teammate may not have arrived.
+ * A worker's ask that closed before `ReportBack` recorded it will never get an answer, so settle
+ * it here while leaving bound asks queued for `ReportBack` to redeliver.
+ */
+export function recoverTeammateTalk(
+  draft: BotRecord,
+  pendingAsks: ReadonlySet<string>,
+  at: number,
+): void {
   delete draft.home.teammates;
   const lost = draft.conversation.filter(
     (message) =>
       message.kind === 'user' && message.to !== undefined && message.delivery === 'queued',
   );
   markDelivery(draft, new Set(lost.map(({ id }) => id)), 'unknown');
+  for (const intent of draft.intents) {
+    if (intent.state !== 'queued') continue;
+    const worker = workerOfAsk(intent.actionId);
+    if (worker === undefined || pendingAsks.has(intent.actionId)) continue;
+    const name = workerAskTeammate(intent);
+    addWorkerAnswer(
+      draft,
+      worker,
+      {
+        id: intent.actionId,
+        teammate: { name },
+        text: `DROIDEX was closed before ${name} answered. Ask again if it still matters.`,
+        failed: true,
+      },
+      at,
+    );
+  }
 }

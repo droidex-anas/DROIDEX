@@ -16,6 +16,7 @@ import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { notificationSnippet } from '../../lib/finishNotifications';
 import { useAutomationSnapshot } from '../automations/client';
 import { isFromBot, useShownTeammate, useTeammates } from './client';
+import { helloOf } from './hello';
 import { AddTeammate } from './TeammateChoice';
 import { TeammateFace } from './TeammateFace';
 import { failedStarts, isAutomationRun, newsOf } from './teammateNews';
@@ -201,7 +202,7 @@ function TeammateRow({
   const { status, says } = useStanding(latest);
   const neverBegan = failed && failed.requestedAt > (latest?.updatedAt ?? 0) ? failed : undefined;
   const at = neverBegan?.requestedAt ?? latest?.updatedAt;
-  let line = latest ? notificationSnippet(says) : teammate.about;
+  let line = latest ? notificationSnippet(says) : helloOf(teammate);
   if (asking) line = asking === 'approval' ? 'Needs your approval' : 'Asks you something';
   else if (neverBegan) line = `Didn’t finish: ${neverBegan.automation.title}`;
   else if (latest && status === 'failed' && isAutomationRun(latest))

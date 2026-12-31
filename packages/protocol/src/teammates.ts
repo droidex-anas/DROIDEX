@@ -47,6 +47,10 @@ export interface TeammateMemoryLine {
 export const TEAMMATE_INSTRUCTIONS_LIMIT = 8_192;
 /** What the user types after @, so it holds no spaces. */
 export const TEAMMATE_NAME = /^[\p{L}\p{N}_-]{1,40}$/u;
+
+/** How it introduces itself once it is called `to`. */
+export const renamedHello = (hello: string, from: string, to: string): string =>
+  hello.replace(/[\p{L}\p{N}_-]+/gu, (word) => (word === from ? to : word));
 /** A teammate's name after `@`. It ends where a path, an address or a longer word would go on. */
 export const TEAMMATE_TAG = '@([\\p{L}\\p{N}_-]+)(?![\\p{L}\\p{N}_/@-]|\\.[\\p{L}\\p{N}])';
 

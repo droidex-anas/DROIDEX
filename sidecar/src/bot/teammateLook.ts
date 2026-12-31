@@ -174,6 +174,10 @@ function teammateLookNote(
           'Turned down in the last 30 days (do not offer again):',
           ...declined.map((kind) => `- ${cleanLine(kind)}`),
         ];
+  const firstOffer =
+    teammates.length === 0
+      ? ' The user has never had a teammate yet, so the sentence before the offer also says in plain words what one is: an agent with one job and its own memory that they can tag by name in any chat.'
+      : '';
   return [
     "Recent chats of the user's own (last 14 days, newest first, titles only):",
     ...chatLines,
@@ -182,7 +186,7 @@ function teammateLookNote(
     '',
     ...declinedLines,
     '',
-    `Judge from these titles alone (do not read any chat) whether one kind of work comes back at least three times and a new teammate not listed above would really help. If one stands out, write one or two plain sentences saying why it would help, call teammate_save with those chat ids, and reply with ${BOT_QUIET_REPLY} alone; otherwise reply with ${BOT_QUIET_REPLY} alone.`,
+    `Judge from these titles alone (do not read any chat) whether one kind of work comes back at least three times and a new teammate not listed above would really help. If one stands out, write one or two plain sentences saying why it would help, call teammate_save with those chat ids, and reply with ${BOT_QUIET_REPLY} alone; otherwise reply with ${BOT_QUIET_REPLY} alone.${firstOffer}`,
   ].join('\n');
 }
 

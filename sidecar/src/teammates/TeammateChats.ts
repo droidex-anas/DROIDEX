@@ -4,6 +4,7 @@ import {
   continuesIn,
   newTeammate,
   ownChats,
+  renamedHello,
   teammateOf,
   type Autonomy,
   type ChatOrganization,
@@ -101,13 +102,26 @@ const drawnUp = (
     name = current.name,
     about = current.about,
     instructions = current.instructions,
+    hello,
+    starters,
     onPullRequest,
   }: TeammateSaveInput,
   ai = current.ai,
 ): Teammate => {
-  const { onPullRequest: prev, ...rest } = current;
+  const { onPullRequest: prev, hello: prevHello, starters: prevStarters, ...rest } = current;
   const runsOnPr = onPullRequest ?? prev === true;
-  return { ...rest, name, about, instructions, ai, ...(runsOnPr && { onPullRequest: true }) };
+  const nextHello = hello ?? (prevHello && renamedHello(prevHello, current.name, name));
+  const nextStarters = starters ?? prevStarters;
+  return {
+    ...rest,
+    name,
+    about,
+    instructions,
+    ai,
+    ...(nextHello !== undefined && { hello: nextHello }),
+    ...(nextStarters?.length ? { starters: nextStarters } : {}),
+    ...(runsOnPr && { onPullRequest: true }),
+  };
 };
 
 const ownChatOf = ({ id, name, look }: Teammate): SessionSummary['teammate'] => ({
@@ -429,7 +443,7 @@ export class TeammateChats {
     const wanted = drawnUp(current, input, ai);
     const saved = !isDeepStrictEqual(wanted, current);
     if (saved) await this.save(wanted);
-    const { name, about, instructions } = wanted;
+    const { name, about, instructions, hello, starters } = wanted;
     return {
       ok: true,
       ...(saved && { saved: 'changed' }),
@@ -437,6 +451,8 @@ export class TeammateChats {
       name,
       about,
       instructions,
+      ...(hello !== undefined && { hello }),
+      ...(starters !== undefined && { starters }),
       ai: wanted.ai,
       onPullRequest: wanted.onPullRequest === true,
       ...(note ? { note } : {}),
@@ -550,6 +566,7 @@ export class TeammateChats {
       previous.name !== name ||
       previous.about !== about ||
       previous.instructions !== instructions ||
+      previous.hello !== saved.hello ||
       direct(previous.autonomy) !== direct(autonomy)
     )
       this.restartBeforeNextTurn(appSessionId);

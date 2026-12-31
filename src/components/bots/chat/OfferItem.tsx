@@ -17,16 +17,13 @@ import type { OfferMessage } from './thread';
 /** A teammate the bot offers you, from what it saw in your chats to one that knows how you like it. */
 export function OfferItem({
   message,
-  asked,
   name,
 }: {
   message: OfferMessage;
-  /** You have written to it already. */
-  asked: boolean;
   /** The bot's. */
   name: string;
 }) {
-  const { id: messageId, chats, tryOn } = message;
+  const { id: messageId, chats } = message;
   const { id } = message.teammate;
   const saved = useTeammates((all) => all.teammates).find((one) => one.id === id);
   const loaded = useTeammates((all) => all.loaded);
@@ -65,9 +62,7 @@ export function OfferItem({
           <CornerDownLeft className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
         </button>
       }
-      tryOn={tryOn}
-      tried={asked}
-      onTry={(request) => void attempt(bot.sendHomeMessage(`@${offer.teammate.name} ${request}`))}
+      onAsk={(request) => void attempt(bot.sendHomeMessage(`@${offer.teammate.name} ${request}`))}
       onAnswer={answer}
       onAdd={add}
       onOpen={useOpenTeammate(id)}

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode, type RefObject } from 'react';
 import type { SkillInfo } from '@droidex/protocol';
+import { joinTeam, type TeammateTags } from '../../../features/teammates/useTeammateTags';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { composerMenu, composerTrigger, menuRowKey, type MenuItem } from '../../composer/menuItems';
 import { useBotEscape } from './useBotEscape';
@@ -19,7 +20,7 @@ const NO_OTHER_ROWS = {
 
 /** Your teammates while you type `@`. The one you pick stays in the text by name, as in Messages. */
 export function useTeammateMenu(
-  teammates: SkillInfo[],
+  { tags: teammates, offers }: TeammateTags,
   text: string,
   field: RefObject<ComposerHandle | null>,
   frame: RefObject<HTMLElement | null>,
@@ -45,7 +46,7 @@ export function useTeammateMenu(
   if (closed && !text.startsWith(closed.word, closed.at)) setClosed(null);
   const { entries, rows } =
     trigger?.kind === 'file' && trigger.start !== closed?.at
-      ? composerMenu(trigger, { ...NO_OTHER_ROWS, teammates })
+      ? composerMenu(trigger, { ...NO_OTHER_ROWS, teammates, offers })
       : { entries: [], rows: [] };
   const active = Math.max(
     0,
@@ -69,6 +70,7 @@ export function useTeammateMenu(
     field.current?.select(trigger.start, trigger.end + (text[trigger.end] === ' ' ? 1 : 0));
     tag(row.item);
     setClosed({ at: trigger.start, word: `@${row.item.name}` });
+    joinTeam(row.item);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {

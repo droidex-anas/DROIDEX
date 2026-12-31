@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
-import { BOT_MESSAGE_LIMIT, type SkillInfo } from '@droidex/protocol';
+import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
 import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
-import { useTeammateTags } from '../../../features/teammates/useTeammateTags';
+import { useTeammateTags, type TeammateTags } from '../../../features/teammates/useTeammateTags';
 import { toast } from '../../../lib/toast';
 import { commitOwnedAttachments } from '../../composer/commitOwnedAttachments';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
@@ -24,7 +24,7 @@ import { writeMessage } from './thread';
 
 const MessageEditor = lazy(() => import('./MessageEditor'));
 const NOTHING = { pasted: [], files: [], library: [] } satisfies Partial<Said>;
-const NO_TEAMMATES: SkillInfo[] = [];
+const NO_TEAMMATES: TeammateTags = { tags: [], offers: [] };
 
 /**
  * Where you write to the bot, in its chat and beside a job: a plain rounded
@@ -62,9 +62,10 @@ export function MessageField({
   const { pasted, files, library } = wordsAlone ? NOTHING : draft;
   const empty = isBlank({ text: draft.text, pasted, files, library });
 
-  const tags = useTeammateTags();
-  const teammates = wordsAlone ? NO_TEAMMATES : tags;
-  const mentions = useTeammateMenu(teammates, draft.text, field, frame);
+  const known = useTeammateTags();
+  const taggable = wordsAlone ? NO_TEAMMATES : known;
+  const teammates = taggable.tags;
+  const mentions = useTeammateMenu(taggable, draft.text, field, frame);
 
   // Words the field did not see you type leave the caret before them.
   const caretToEnd = () => field.current?.select(Infinity);

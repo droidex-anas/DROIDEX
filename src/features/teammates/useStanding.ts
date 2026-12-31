@@ -46,12 +46,18 @@ export function useStanding(chat: SessionSummary | undefined): Standing {
   const helper = helpers.find(
     (other) => other.startedBy?.by === 'chat' && other.startedBy.reportBack && sessionIsLive(other),
   );
-  if (own === 'done' && helper) return { status: 'running', says: `Waiting for ${helper.title}` };
+  if (own === 'done' && chat && helper) return { status: 'running', says: waitsFor(helper, chat) };
   if (own === 'done' && reply === '') return { status: 'stopped', says: 'Stopped' };
   let words = own === 'running' ? doing : undefined;
   if (own === 'done') words = reply;
   return { status: own, says: words ?? SAYS[own] ?? '' };
 }
+
+/** Its longer work runs in a chat of its own, which is still itself at work. */
+const waitsFor = (helper: SessionSummary, chat: SessionSummary) =>
+  helper.teammate && helper.teammate.id === chat.teammate?.id
+    ? `Working on ${helper.title}`
+    : `Waiting for ${helper.title}`;
 
 export function sameChats(left: readonly SessionSummary[], right: readonly SessionSummary[]) {
   return left.length === right.length && left.every((chat, index) => chat === right[index]);

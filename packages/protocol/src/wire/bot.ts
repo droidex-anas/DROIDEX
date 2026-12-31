@@ -540,8 +540,6 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     chats: z.array(z.object({ id: chat, title: z.string(), at })).max(BOT_PROPOSAL_CHATS),
     habits: tailoredHabitsSchema,
     questions: tailoredQuestionsSchema,
-    /** What the user could ask it first. */
-    tryOn: nonEmptyStr.max(200).optional(),
   }),
   /** A line from DROIDEX: why a Home turn ended before it was done, after which Home goes on by itself. */
   z.object({

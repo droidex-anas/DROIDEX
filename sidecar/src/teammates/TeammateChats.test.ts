@@ -135,14 +135,21 @@ test('instructions name the teammate, put user instructions last, and cover my-c
     name: 'Speller',
     about: 'Fixes spelling mistakes.',
     instructions: 'Always reply with a single word.',
+    hello: "Hi, I'm Speller. I fix typos.",
+    starters: ['Check my README'],
   };
   await store.save(saved);
   const text = store.instructionsFor(saved.id, true, 'User prefers UK spelling.');
   assert.ok(text);
   assert.match(text, /You are Speller. Fixes spelling mistakes./);
   assert.match(text, /workspaceFolders/);
+  assert.match(text, /You opened this conversation with: "Hi, I'm Speller\. I fix typos\."/);
+  assert.doesNotMatch(text, /Check my README/);
   assert.ok(text.indexOf('You are Speller.') < text.indexOf('User prefers UK spelling.'));
   assert.ok(text.indexOf('User prefers UK spelling.') < text.indexOf(saved.instructions));
+  const jobText = store.instructionsFor(saved.id, false, 'User prefers UK spelling.');
+  assert.ok(jobText);
+  assert.doesNotMatch(jobText, /Hi, I'm Speller/);
 });
 
 test('removing a teammate takes its automations while keeping its chats, and edits restart live chats', async (t) => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { teammateOf, type SessionSummary, type Teammate } from '@droidex/protocol';
+import { ownTeammateId, teammateOf, type SessionSummary, type Teammate } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { ChatLaunch, ProjectPort } from '../projects/sessions.js';
 import {
@@ -207,10 +207,11 @@ export class SpawnedChats {
     const teammate = requested.teammate
       ? this.sessions.teammates.named(requested.teammate)
       : undefined;
-    if (teammate && teammateOf(owner) === teammate.id)
+    const ownSelf = teammate !== undefined && ownTeammateId(owner) === teammate.id;
+    if (teammate && teammateOf(owner) === teammate.id && !ownSelf)
       throw new Error("A teammate can't start itself.");
     const current = baseHandoffs ?? this.sessions.asks().handoffsOf(source);
-    const handoffs = teammate ? nextTeammateHandoff(owner, current) : current;
+    const handoffs = teammate && !ownSelf ? nextTeammateHandoff(owner, current) : current;
     return {
       startedBy: {
         by: 'chat',

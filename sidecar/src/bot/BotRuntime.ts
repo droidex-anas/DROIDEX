@@ -125,6 +125,7 @@ import {
 } from './homeSwitch.js';
 import type { OpenProjects } from './projectTools.js';
 import { localTime, remindersAhead, type RemindersAhead } from './reminders.js';
+import { workerOfAsk } from './workerAsks.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { UserApprovals } from './userApprovals.js';
 import { userChatStarter, type StartUserChat } from './userChats.js';
@@ -170,6 +171,8 @@ interface TeammatesHost {
   onAnswer: (tell: (answer: TeammateAnswer) => Promise<void>) => void;
   /** The ids of those at work on a message from this chat. */
   atWork: () => Iterable<string>;
+  /** Ask ids with a saved or live report-back, so boot recovery does not fail them. */
+  pendingAsks: () => ReadonlySet<string>;
 }
 
 /** The sessions Home runs on, as SessionManager provides them. */
@@ -299,7 +302,8 @@ export function sessionManagerHomeHost(
       onAnswer: (tell) => {
         manager.teammateAsks.onBotAnswer(tell);
       },
-      atWork: () => manager.teammateAsks.answeringBot(),
+      atWork: () => manager.teammateAsks.answeringBot((id) => workerOfAsk(id) === undefined),
+      pendingAsks: () => manager.teammateAsks.pendingBotAsks(),
     },
     projects,
     leadSaid: async (id) => (await leadSaid(id)).slice(-LAST_REPLY_CHARS),
@@ -1499,7 +1503,7 @@ export class BotRuntime {
     await this.service.retireChildren();
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
-    await this.service.recoverTeammateTalk();
+    await this.service.recoverTeammateTalk(this.host.teammates.pendingAsks());
     await this.proposals.recover();
     await this.proposals.markAdded(this.host.teammates.list());
     this.recovered = true;

@@ -33,6 +33,7 @@ async function groupChat(
         tell = listener;
       },
       atWork: () => atWork,
+      pendingAsks: () => new Set(),
     },
   });
   const answer = async (

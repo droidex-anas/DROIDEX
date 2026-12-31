@@ -100,7 +100,9 @@ closed with DROIDEX, the chat that asked is told so. `TeammateAsks` holds what i
 A teammate can message another teammate up to three handoffs in a row, and cannot message itself. A chat's id always wins over a name.
 
 `session_start` with `teammate` gives it a piece of work in a chat of its own, for its
-own folder or beside other work. It always reports back. A `harness`, `profile` or
+own folder or beside other work. It always reports back. A teammate's own conversation can
+start a job of itself this way so it stays free for the next message (without counting as a
+handoff); a job of it still cannot start itself. A `harness`, `profile` or
 `model` given with it holds for that task; a `model` alone runs on whichever harness
 offers it. Otherwise it runs on the model the user picked, or on Auto on the best value
 for its work that has room left ([the model guide](model-guide.md)). On a picked
@@ -111,7 +113,8 @@ starting it and writing to it never ask. Only a turn Auto-fix woke below High st
 does.
 
 Its instructions are read from the store each time its chat opens or reopens, so
-an edit reaches the chats it already has. Its conversation has no folder. Its page opens
+an edit reaches the chats it already has; its own conversation is also told its `hello` when
+set. Its conversation has no folder. Its page opens
 it with `teammateId` on `session.create`. `session_list` leaves it out, except for the
 teammate itself, while `session_read` still reaches it by id, and marks a teammate's
 jobs with `teammate`. Editing a teammate or what it [remembers](library-memory.md)
@@ -129,22 +132,26 @@ asks the user is listed where the teammate was started. Stopping a teammate stop
 the chats it started and drops its undelivered reports. A message from the chat
 that started it restarts its count of report wakes.
 
-`teammate_save` sets its name, line, instructions, model and `onPullRequest`, and for a
-new teammate can also carry tailored `habits` (up to 6) and `questions` (up to 2).
+`teammate_save` sets its name, line, instructions, `hello`, `starters` (up to 3 ready-to-send
+requests), model and `onPullRequest`, and for a new teammate can also carry tailored `habits`
+(up to 6) and `questions` (up to 2).
 Without `teammate`, `add: true` adds it at once when the user asked for it; without
 `add: true`, an ordinary chat saves nothing and returns the whole teammate as `proposed`,
 checked like a save, with `start`, `habits` and `questions`. Its autonomy is only on the
 page. Any ordinary chat can call it except a turn started by Auto-fix. Bot has it too: it
 asks no approval, and can add or change teammates only in turns answering the user.
 Without `teammate`, Bot's call writes or updates a `proposal` card in Bot's conversation
-(with Bot-only `proposal`, `chats` up to 8 checked own readable chats, and `tryOn`).
+(with Bot-only `proposal` and `chats` up to 8 checked own readable chats).
 
 Bot starts one the same way, with `teammate` in its own `session_start`: on the
 teammate's model and autonomy, but only on an account the user left on for Bot. It
 hears when that chat stops, as for every chat it starts. An answer to a message it
 sent with `session_send` shows in its chat by itself, under the teammate's name. A
 message the user begins with the `@name` of one or more teammates there goes to each of
-them and not to Bot, which hears of both sides with its next turn.
+them and not to Bot, which hears of both sides with its next turn. A writer agent that
+owns a job for Bot can also ask a teammate itself with `teammate_ask`: the answer
+returns to that agent alone and wakes it, without a bubble in Bot's chat, while the
+job's timeline records when it was asked and answered.
 
 A teammate can also start by itself (`onPullRequest`). When a chat opens a pull
 request with `gh pr create`, `NewPullRequests` starts it for that chat once the

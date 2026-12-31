@@ -2080,6 +2080,13 @@ export class BotService {
     });
   }
 
+  /** Records one timeline event on a commitment. */
+  async recordEvent(event: BotTimelineEvent, preview: string): Promise<void> {
+    await this.mutate((draft) => {
+      showEvent(draft, event, preview);
+    });
+  }
+
   /** Shows which teammates are at work for this chat, and that `messageId` reached its own. */
   async recordTeammates(atWork: () => Iterable<string>, messageId?: string): Promise<void> {
     await this.mutate((draft) => {
@@ -2088,8 +2095,8 @@ export class BotService {
     });
   }
 
-  async recoverTeammateTalk(): Promise<void> {
-    await this.mutate(recoverTeammateTalk);
+  async recoverTeammateTalk(pendingAsks: ReadonlySet<string>): Promise<void> {
+    await this.mutate((draft) => recoverTeammateTalk(draft, pendingAsks, Date.now()));
   }
 
   /** Shows in Home's conversation what the user's own message changed in Settings. */

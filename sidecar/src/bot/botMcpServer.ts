@@ -616,6 +616,14 @@ const HELPER_TOOLS = [
     kind: childKind,
     depth: z.enum(BOT_DEPTHS),
   }),
+  declare(
+    'teammate_ask',
+    'Ask a saved teammate of the user’s, by name. Its answer comes back to you by itself and wakes you.',
+    {
+      teammate: text(40),
+      text: text(BOT_MESSAGE_LIMIT),
+    },
+  ),
 ];
 
 // Not every harness gives a reader Git, so it reads changes here.

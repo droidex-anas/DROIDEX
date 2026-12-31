@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import {
   newTeammate,
+  renamedHello,
   TEAMMATE_INSTRUCTIONS_LIMIT,
   TEAMMATE_NAME,
   type Teammate,
@@ -42,6 +43,7 @@ function matchesPreset(saved: Teammate, preset: Teammate): boolean {
     saved.name === preset.name &&
     saved.about === preset.about &&
     saved.instructions === preset.instructions &&
+    saved.hello === preset.hello &&
     saved.autonomy === preset.autonomy &&
     (saved.onPullRequest === true) === (preset.onPullRequest === true) &&
     sameAi(saved.ai, preset.ai) &&
@@ -109,13 +111,17 @@ export function TeammateDialog({
     }
   };
   const save = async () => {
+    // It introduces itself by the name it has now.
+    const next = teammate.hello
+      ? { ...teammate, hello: renamedHello(teammate.hello, initial.name, name) }
+      : teammate;
     if (proposal) {
-      await proposal.add(teammate);
+      await proposal.add(next);
       return;
     }
-    await saveTeammate(teammate);
+    await saveTeammate(next);
     if (saved) return;
-    writeTo(teammate.id);
+    writeTo(next.id);
     onAdded?.();
   };
 

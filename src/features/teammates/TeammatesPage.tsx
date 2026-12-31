@@ -29,6 +29,7 @@ import { Conversation } from './Conversation';
 import { CHOICE_TEXT, CHOICE_TITLE, MakeYourOwn, TeammateChoice } from './TeammateChoice';
 import { TeammateColumn } from './TeammateColumn';
 import { TeammateDialog } from './TeammateDialog';
+import { rememberMet } from './teammateNews';
 import { WorkView } from './WorkView';
 
 // Shown with the page, over the sidebar, so it loads with it.
@@ -77,6 +78,7 @@ export function TeammatesPage() {
 
 function FirstChoice() {
   const [making, setMaking] = useState(false);
+  useEffect(rememberMet, []);
   const scroll = useRef<HTMLDivElement>(null);
   useScrolling(scroll);
   return (

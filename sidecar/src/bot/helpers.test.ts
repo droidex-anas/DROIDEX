@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { newTeammate, type Teammate } from '@droidex/protocol';
 import { git } from '../gitWorktrees.js';
+import type { TeammateAnswer } from '../teammates/TeammateAsks.js';
 import { BotRuntime } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { activeChild } from './botStore.js';
@@ -44,7 +46,25 @@ async function setup(t: TestContext) {
       })),
     );
   const sent: { chat: string; prompt: string }[] = [];
+  const asked: { id: string; teammate: Teammate; prompt: string }[] = [];
+  const pendingAsks = new Set<string>();
+  const roster: Teammate[] = [];
+  let tellTeammate: ((answer: TeammateAnswer) => Promise<void>) | undefined;
   const { progressed, waitFor } = createWaiter();
+  f.host.teammates = {
+    list: () => roster,
+    remove: () => Promise.resolve(),
+    ask: (id, teammate, prompt) => {
+      asked.push({ id, teammate, prompt });
+      pendingAsks.add(id);
+      return Promise.resolve();
+    },
+    onAnswer: (listener) => {
+      tellTeammate = listener;
+    },
+    atWork: () => [],
+    pendingAsks: () => pendingAsks,
+  };
   f.host.deliver = async (chat, prompt, isCurrent, _deliveryId, prepare) => {
     if (!isCurrent()) return { status: 'cancelled' };
     const error = await prepare?.();
@@ -82,7 +102,18 @@ async function setup(t: TestContext) {
   };
   const heard = (chat: string) =>
     sent.filter((message) => message.chat === chat).map(({ prompt }) => prompt);
-  return { ...f, service, runtime, run, job, agent, heard, waitFor };
+  const answer = (ask: { id: string; teammate: Teammate }, text: string, failed?: true) => {
+    assert.ok(tellTeammate);
+    pendingAsks.delete(ask.id);
+    return tellTeammate({
+      id: ask.id,
+      teammate: { id: ask.teammate.id, name: ask.teammate.name, look: ask.teammate.look },
+      chat: 'teammate-own-chat',
+      text,
+      ...(failed && { failed }),
+    });
+  };
+  return { ...f, service, runtime, run, job, agent, heard, waitFor, roster, asked, answer };
 }
 
 function toolsOf(runtime: BotRuntime, chat: string, role: 'writer' | 'reader') {
@@ -346,4 +377,153 @@ test('helpers go on after a restart, and an update that closes their agent close
   await writeFile(path, JSON.stringify(saved));
   const updated = await h.run();
   assert.equal(childOf(updated.service, chat), undefined);
+});
+
+const REVIEWER: Teammate = { ...newTeammate(), id: 'reviewer', name: 'Reviewer' };
+
+test('a worker asks a teammate itself, waits for the answer, and Home stays asleep', async (t) => {
+  const h = await setup(t);
+  h.roster.push(REVIEWER);
+  const { chat: owner, tools } = await h.agent();
+  const { chat: helper } = await tools('chat_start', { ...TASK, kind: 'implement', route: CLAUDE });
+  await assert.rejects(
+    toolsOf(h.runtime, helper, 'writer')('teammate_ask', { teammate: 'Reviewer', text: 'Look.' }),
+    /You help another agent/,
+  );
+  await tools('chat_stop', { chat: helper });
+  await assert.rejects(
+    tools('teammate_ask', { teammate: 'Missing', text: 'Look.' }),
+    /No teammate is named "Missing". Saved: Reviewer./,
+  );
+
+  await tools('teammate_ask', { teammate: '@Reviewer', text: 'Check commit abc123.' });
+  assert.equal(h.asked.length, 1);
+  const [ask] = h.asked;
+  const cwd = childOf(h.service, owner)?.workspace.cwd ?? '';
+  assert.match(ask.prompt, /an agent of Bot's/);
+  assert.ok(ask.prompt.includes(cwd));
+  assert.match(ask.prompt, /goes back to it by itself/);
+  assert.match(ask.prompt, /Check commit abc123./);
+
+  const done = { status: 'done', summary: 'Built.', next: 'Merge.' };
+  await assert.rejects(tools('report', done), /Reviewer is still answering/);
+  // Ending its turn without reporting does not tell Bot it stopped while waiting.
+  h.runtime.chatTurnEnded(owner, 'Waiting for Reviewer.');
+  await h.service.idle();
+  assert.equal(
+    h.service.readRecord().timeline.filter(({ text }) => text.includes('ended its turn')).length,
+    0,
+  );
+  assert.ok(h.service.readRecord().timeline.some(({ text }) => text === 'Asked Reviewer.'));
+
+  await h.answer(ask, 'Clean on abc123.');
+  await h.waitFor(
+    () =>
+      h.heard(owner).some((text) => text.includes('Clean on abc123.')) &&
+      h.service.readRecord().inbox.length === 0,
+  );
+  const saved = h.service.readRecord();
+  assert.equal(saved.conversation.filter(({ kind }) => kind === 'teammate').length, 0);
+  assert.deepEqual(newsForHome(saved), []);
+  assert.ok(saved.timeline.some(({ text }) => text === 'Reviewer answered.'));
+  await tools('report', done);
+});
+
+test('a worker teammate ask survives a restart and clears when the restart answer arrives', async (t) => {
+  const h = await setup(t);
+  h.roster.push(REVIEWER);
+  const { chat: owner, tools } = await h.agent();
+  await tools('teammate_ask', { teammate: 'Reviewer', text: 'Check this.' });
+  const [ask] = h.asked;
+  h.runtime.stop();
+  await h.service.idle();
+
+  const again = await h.run();
+  // Recovery did not tell Bot that the worker stopped while waiting for Reviewer.
+  assert.equal(
+    again.service.readRecord().timeline.filter(({ text }) => text.includes('DROIDEX stopped'))
+      .length,
+    0,
+  );
+  const ownerTools = toolsOf(again.runtime, owner, 'writer');
+  const done = { status: 'done', summary: 'Built.', next: 'Merge.' };
+  await assert.rejects(ownerTools('report', done), /Reviewer is still answering/);
+
+  await h.answer(
+    ask,
+    'DROIDEX was closed before Reviewer answered. Ask again if it still matters.',
+    true,
+  );
+  await h.waitFor(
+    () =>
+      h
+        .heard(owner)
+        .some((text) => text.includes('DROIDEX was closed before Reviewer answered.')) &&
+      again.service.readRecord().inbox.length === 0,
+  );
+  const saved = again.service.readRecord();
+  assert.equal(saved.conversation.filter(({ kind }) => kind === 'teammate').length, 0);
+  assert.deepEqual(newsForHome(saved), []);
+  assert.ok(saved.timeline.some(({ text }) => text === 'Reviewer could not answer.'));
+  await ownerTools('report', done);
+});
+
+test('a stopped worker is not woken by a late teammate answer and Home hears nothing', async (t) => {
+  const h = await setup(t);
+  h.roster.push(REVIEWER);
+  const { chat: owner, tools } = await h.agent();
+  await tools('teammate_ask', { teammate: 'Reviewer', text: 'Check this.' });
+  const [ask] = h.asked;
+  await h.launcher(h.service).stop(owner, () => undefined);
+  const { inbox, conversation, timeline } = h.service.readRecord();
+
+  await h.answer(ask, 'Looks good.');
+  await h.service.idle();
+  const after = h.service.readRecord();
+  assert.deepEqual(
+    [after.inbox, after.conversation, after.timeline],
+    [inbox, conversation, timeline],
+  );
+  assert.deepEqual(h.heard(owner), []);
+});
+
+test('a worker teammate ask cut off before binding settles at boot instead of sticking the worker', async (t) => {
+  const h = await setup(t);
+  h.roster.push(REVIEWER);
+  const { chat: owner, tools } = await h.agent();
+  let reachedAsk!: () => void;
+  const asking = new Promise<void>((resolve) => {
+    reachedAsk = resolve;
+  });
+  // Simulates a hard close after the ask intent is saved in bot.json but before ReportBack binds it.
+  h.host.teammates.ask = () => {
+    reachedAsk();
+    return new Promise(() => undefined);
+  };
+  void tools('teammate_ask', { teammate: 'Reviewer', text: 'Check this.' });
+  await asking;
+  h.runtime.stop();
+  await h.service.idle();
+
+  const again = await h.run();
+  await h.waitFor(
+    () =>
+      h
+        .heard(owner)
+        .some((text) => text.includes('DROIDEX was closed before Reviewer answered.')) &&
+      again.service.readRecord().inbox.length === 0,
+  );
+  const saved = again.service.readRecord();
+  assert.equal(saved.conversation.filter(({ kind }) => kind === 'teammate').length, 0);
+  assert.deepEqual(newsForHome(saved), []);
+  assert.ok(saved.timeline.some(({ text }) => text === 'Reviewer could not answer.'));
+  await toolsOf(
+    again.runtime,
+    owner,
+    'writer',
+  )('report', {
+    status: 'done',
+    summary: 'Built.',
+    next: 'Merge.',
+  });
 });

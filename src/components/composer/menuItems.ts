@@ -21,6 +21,8 @@ const FILE_LIMIT = 50;
 // A file whose path matches the query but whose name does not still belongs in
 // the list, below every file named for it.
 const PATH_ONLY_RANK = 5;
+/** Letters of its name before a teammate the user does not have joins the menu. */
+const OFFER_AFTER = 2;
 
 export interface ComposerTrigger {
   kind: 'slash' | 'file';
@@ -290,6 +292,8 @@ export interface ComposerMenuSources {
   appTools: SkillInfo[];
   /** The saved teammates this chat can hand work to. */
   teammates: SkillInfo[];
+  /** The ready-made ones not yet on the team, which picking adds. */
+  offers: SkillInfo[];
   /** The services the user connected that this chat can use. */
   connectors: SkillInfo[];
   files: string[];
@@ -399,8 +403,20 @@ function slashSections(
 // and then a component of its kit.
 function mentionSections(
   query: string,
-  { catalog, appTools, teammates, connectors, files, frames, components }: ComposerMenuSources,
+  {
+    catalog,
+    appTools,
+    teammates,
+    offers,
+    connectors,
+    files,
+    frames,
+    components,
+  }: ComposerMenuSources,
 ): Section[] {
+  const asked = offers.filter(
+    ({ name }) => query.length >= OFFER_AFTER && name.toLowerCase().startsWith(query.toLowerCase()),
+  );
   const byKind = (kind: SkillInfo['kind']) =>
     group(catalogRows(rankCatalog(query, offerable(catalog, kind))), query);
   return orderByRank(query, [
@@ -412,6 +428,7 @@ function mentionSections(
     ...section('Files', [group(fileRows(query, files), query)], query),
     ...section('Apps', [byKind('app')], query),
     ...section('Plugins', [byKind('plugin')], query),
+    ...section('Add to your team', [group(catalogRows(asked), query)], query),
   ]);
 }
 

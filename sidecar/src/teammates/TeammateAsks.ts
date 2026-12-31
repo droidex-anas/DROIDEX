@@ -150,9 +150,19 @@ export class TeammateAsks {
   }
 
   /** The ids of the teammates Bot waits to hear from. */
-  answeringBot(): Set<string> {
-    const waiting = [...this.asks.values()].filter(({ asker }) => asker === BOT_ASKER);
+  answeringBot(include: (id: string) => boolean): Set<string> {
+    const waiting = [...this.asks.values()].filter(
+      ({ id, asker }) => asker === BOT_ASKER && include(id),
+    );
     return new Set(waiting.map(({ teammate }) => teammate.id));
+  }
+
+  /** Ask ids Bot still has a saved report or live ask for, so boot recovery leaves them waiting. */
+  pendingBotAsks(): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const { ask } of this.reports.answersFor(BOT_ASKER)) if (ask !== undefined) ids.add(ask);
+    for (const { id, asker } of this.asks.values()) if (asker === BOT_ASKER) ids.add(id);
+    return ids;
   }
 
   /** Teammate-to-teammate handoffs already in the chain that woke `chat`. */

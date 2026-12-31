@@ -11,7 +11,9 @@ import { useChoice } from './client';
 import type { Offer } from './offer';
 import { OfferChats, type SeenIn } from './OfferChats';
 import { OfferFit } from './OfferFit';
+import { helloOf } from './hello';
 import { chatsByTeammate } from './sessionIndex';
+import { Starters } from './Starters';
 
 type OpenStep = 'offer' | 'reading' | 'ready';
 export type OfferStep = OpenStep | 'added' | 'removed' | 'declined';
@@ -39,9 +41,7 @@ export function OfferCard({
   declinedNote,
   tell,
   actions,
-  tryOn,
-  tried = false,
-  onTry,
+  onAsk,
   onAnswer,
   onAdd,
   onOpen,
@@ -59,24 +59,22 @@ export function OfferCard({
   tell?: ReactNode;
   /** Between adding it and saying no. */
   actions?: ReactNode;
-  /** What to ask it first, once it is added. */
-  tryOn?: string | undefined;
-  /** It has been asked something. */
-  tried?: boolean;
-  onTry?: (request: string) => void;
+  /** Sends it one of the first questions it brings, once it is added. */
+  onAsk: (request: string) => void;
   onAnswer: (answer: OfferAnswer) => Promise<void> | void;
   onAdd: () => Promise<void>;
   onOpen: () => void;
 }) {
-  const { id, name, about, look } = offer.teammate;
+  const { id, name, about, look, starters = [] } = offer.teammate;
   const hasWorked = useStoreSelector(({ sessions }) => chatsByTeammate(sessions, id).length > 0);
+  const [asked, setAsked] = useState(false);
   // Asked for from the start, so its name is there before its row opens.
   const choice = useChoice(offer.teammate, !isOpen(step));
   // What folds away stays what it was, so it neither empties nor jumps on its way.
   const [body, setBody] = useState<OpenStep>(isOpen(step) ? step : 'ready');
   if (isOpen(step) && step !== body) setBody(step);
   const root = useRef<HTMLDivElement>(null);
-  useKeepFocus(root, tried ? 'tried' : step);
+  useKeepFocus(root, asked ? 'asked' : step);
   // One press at a time. A button disabled meanwhile would lose the keyboard's place.
   const pressed = useRef(false);
   const press = async (act: () => Promise<void> | void) => {
@@ -94,6 +92,8 @@ export function OfferCard({
   const declined = step === 'declined';
   const muted = declined || removed;
   const hue = `var(--bot-${look.hue})`;
+  // Until it has something to do.
+  const isNew = added && !start && !asked && !hasWorked;
 
   return (
     <BotCard label={`Teammate: ${name}`}>
@@ -126,8 +126,8 @@ export function OfferCard({
               </Collapse>
               <Collapse open={added}>
                 <p className="text-pretty pr-20 pt-0.5 text-body text-secondary">
-                  On your team. Tag it anywhere with @{name}.{' '}
-                  {!start && !tried && !hasWorked && (
+                  On your team.{' '}
+                  {isNew ? (
                     <button
                       type="button"
                       onClick={answer('undo')}
@@ -135,6 +135,8 @@ export function OfferCard({
                     >
                       Undo
                     </button>
+                  ) : (
+                    <>Tag it anywhere with @{name}.</>
                   )}
                 </p>
               </Collapse>
@@ -224,22 +226,18 @@ export function OfferCard({
             </AnimatePresence>
           </footer>
         </Collapse>
-        <Collapse open={added && tryOn !== undefined && !tried}>
-          {tryOn !== undefined && (
-            <div className="flex px-5 pb-2.5 pt-1.5">
-              <Button
-                size="sm"
-                shape="round"
-                shrinkable
-                title={tryOn}
-                onClick={({ detail }) => {
-                  if (detail < 2) onTry?.(tryOn);
-                }}
-              >
-                {tryOn}
-              </Button>
-            </div>
-          )}
+        <Collapse open={isNew}>
+          <div className="px-5 pb-2.5 pt-1">
+            <p className="text-pretty text-prose text-primary">{helloOf(offer.teammate)}</p>
+            <Starters
+              starters={starters}
+              onPick={(request) => {
+                setAsked(true);
+                onAsk(request);
+              }}
+              className="pt-3"
+            />
+          </div>
         </Collapse>
       </div>
     </BotCard>

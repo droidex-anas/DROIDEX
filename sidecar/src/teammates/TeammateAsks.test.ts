@@ -314,3 +314,61 @@ test('a chained ask between teammates does not reset the target wake count', asy
   await prompted(ava, 2);
   assert.equal(h.manager['registry'].resolveSummary(avaChat)?.reportWakes, 5);
 });
+
+test("a teammate's own conversation can start a job of itself without a handoff, answers another ask meanwhile, and answers the first after the job; a job cannot start itself", async (t) => {
+  const { h, one, two, queue, ask, prompted, pass } = await team(t);
+  const ava = queue('ava', 'Starting a job.', 'Quick answer.', 'Clean on main@abc.');
+  const [firstTurn] = ava.work;
+  const { sessionId: avaOwn } = await ask('provider-1', 'Review the big branch.');
+  const jobSession = queue('ava-job', 'Reviewed main@abc: clean.');
+  const [jobWork] = jobSession.work;
+  const job = await fastForward(
+    t,
+    h.manager.spawnedChats.start(avaOwn, {
+      title: 'Review branch',
+      prompt: 'Review the big branch.',
+      folder: h.home,
+      teammate: 'Ava',
+    }),
+  );
+  assert.equal(job.teammate, 'Ava');
+  assert.equal(job.report_back, true);
+  const jobSummary = h.manager['registry'].resolveSummary(job.sessionId);
+  assert.equal(jobSummary?.teammate?.own, undefined);
+  assert.equal(jobSummary?.startedBy?.by, 'chat');
+  // Starting itself is not a handoff to another teammate.
+  assert.equal(jobSummary?.startedBy?.handoffs, undefined);
+  // A job of the teammate still cannot start itself.
+  await assert.rejects(
+    fastForward(
+      t,
+      h.manager.spawnedChats.start(job.sessionId, {
+        title: 'Loop',
+        prompt: 'Loop.',
+        folder: h.home,
+        teammate: 'Ava',
+      }),
+    ),
+    /can't start itself/,
+  );
+
+  // Ava's own conversation finishes turn 1 and stays free for chat two while the job runs.
+  firstTurn?.resolve();
+  await pass(5_000);
+  const second = await ask('provider-2', 'Quick question?');
+  assert.equal(second.delivery, 'started');
+  await prompted(two, 2);
+  assert.match(two.prompts[1], /Quick answer\.\n\nThe user already read Ava's words above/);
+  await pass(5_000);
+  assert.equal(one.prompts.length, 1);
+
+  // Once the job finishes, Ava wakes with its report and answers chat one.
+  jobWork?.resolve();
+  await prompted(one, 2);
+  assert.match(one.prompts[1], /Clean on main@abc\.\n\nThe user already read Ava's words above/);
+  await pass(10_000);
+  assert.deepEqual(
+    [ava, jobSession, one, two].map(({ prompts }) => prompts.length),
+    [3, 1, 2, 2],
+  );
+});

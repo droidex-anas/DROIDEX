@@ -23,6 +23,10 @@ export const teammateSchema = z.object({
   /** One line, shown beside the name. Agents read it to pick the right one. */
   about: z.string().max(200),
   instructions: z.string().max(TEAMMATE_INSTRUCTIONS_LIMIT),
+  /** How it introduces itself: its first words in its conversation, which it knows it said. */
+  hello: z.string().trim().min(1).max(300).optional(),
+  /** What to ask it first, each ready to send. */
+  starters: z.array(z.string().trim().min(1).max(100)).max(3).optional(),
   /** `auto` picks a model for each chat it opens. */
   ai: z.discriminatedUnion('use', [
     z.object({ use: z.literal('auto') }),

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   canonicalPrUrl,
   type BotLook,
@@ -90,6 +91,7 @@ function Given({ call, result, sessionLive }: TeammateCallProps) {
           : (chat?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title'))
       }
       outcome={outcome}
+      isAsk={messaged !== undefined}
       isNext={isNext}
       starting={starting}
       missing={missing}
@@ -164,6 +166,7 @@ function Work({
   teammate: { name, look },
   job,
   outcome,
+  isAsk = false,
   isNext = false,
   starting = false,
   missing = '',
@@ -173,12 +176,15 @@ function Work({
   job: string | undefined;
   /** What it came back with. Its conversation can be at other work since. */
   outcome?: Outcome | undefined;
+  /** A message, which its answer takes the place of. */
+  isAsk?: boolean;
   isNext?: boolean;
   starting?: boolean;
   /** Said while there is no chat to tell of. */
   missing?: string;
 }) {
   const standing = useStanding(chat);
+  const hasJustStopped = useJustStopped(standing.status === 'running');
   let { status, says } = standing;
   if (!chat) {
     if (starting) status = 'running';
@@ -189,11 +195,34 @@ function Work({
   } else if (outcome === 'failed' || outcome === 'stopped') {
     status = outcome;
     says = outcome === 'failed' ? 'Didn’t finish' : 'Stopped';
+  } else if (isAsk && hasJustStopped && status === 'done') {
+    status = 'running';
+    says = 'Working…';
   } else if (outcome === 'finished' || status === 'done') {
     status = 'done';
     says = 'Answered';
   }
   return <TeammateLine name={name} look={look} job={job} status={status} says={says} chat={chat} />;
+}
+
+/** An answer is on its way for a few seconds once the teammate rests, and so is the news of a longer job of its own. */
+const ANSWER_COMES_MS = 6_000;
+
+function useJustStopped(working: boolean): boolean {
+  const [isRecent, setIsRecent] = useState(working);
+  useEffect(() => {
+    if (working) {
+      setIsRecent(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsRecent(false);
+    }, ANSWER_COMES_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [working]);
+  return isRecent && !working;
 }
 
 /** What a teammate came back with, as a message from it. */

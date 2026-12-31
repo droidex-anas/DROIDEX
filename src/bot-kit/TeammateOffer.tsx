@@ -18,6 +18,9 @@ const REVIEWER: Teammate = {
     tilt: 0,
   },
   about: 'Reads your changes and tells you what would break.',
+  hello:
+    'Hi, I’m Reviewer. I read the whole change and the code around it, then tell you only what would really break. Tag me before you merge.',
+  starters: ['Review my latest changes', 'Review every pull request I open from now on'],
   instructions: 'Review the change.',
   ai: { use: 'picked', harness: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' },
   autonomy: 'high',
@@ -46,7 +49,6 @@ export function TeammateOffer() {
     ],
   });
   const [step, setStep] = useState<OfferStep>('offer');
-  const [tried, setTried] = useState(false);
   useEffect(() => {
     if (step !== 'reading') return;
     const read = setTimeout(() => {
@@ -68,11 +70,7 @@ export function TeammateOffer() {
       }))}
       addLabel="Add Reviewer"
       declinedNote="I won’t bring it up for a month."
-      tryOn="Review my open pull request"
-      tried={tried}
-      onTry={() => {
-        setTried(true);
-      }}
+      onAsk={() => undefined}
       onAnswer={(answer) => {
         setStep(
           ({ setUp: 'reading', stop: 'offer', notNow: 'declined', undo: 'ready' } as const)[answer],
@@ -84,7 +82,6 @@ export function TeammateOffer() {
       }}
       onOpen={() => {
         setStep('offer');
-        setTried(false);
       }}
     />
   );

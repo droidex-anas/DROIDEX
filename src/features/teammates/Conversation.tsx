@@ -8,6 +8,7 @@ import {
 } from '@droidex/protocol';
 import PromptInput, { type ChatStart } from '../../components/PromptInput';
 import { isToolsStatus } from '../../components/transcript/chatNoticeText';
+import { Collapse } from '../../components/ui/Collapse';
 import {
   useStoreApi,
   useStoreDispatch,
@@ -31,7 +32,9 @@ import { SessionFeed, type FeedNote, type FeedPart } from '../projects/SessionFe
 import { useAutomationSnapshot } from '../automations/client';
 import { AutomationMessage, type Run } from './AutomationMessage';
 import { changeTeammate, startConversation, useChoice, useTeammates } from './client';
+import { helloOf } from './hello';
 import { NamedFace } from './NamedFace';
+import { Starters } from './Starters';
 import { TeammateBubble } from './TeammateBubble';
 import { runsOn, TeammateModelChip } from './TeammateModelChip';
 import { failedStarts } from './teammateNews';
@@ -93,14 +96,7 @@ export function Conversation({
   const { start, sent } = useStart(teammate, provider, waits);
   const working = live || start.starting;
   const { status } = useStanding(chat);
-  const notes = useNotes(teammate.id, runs, parts, !working && status === 'stopped');
-  const quiet = useStoreSelector(
-    (state) =>
-      !sent &&
-      notes.length === 0 &&
-      isWhole(state, parts) &&
-      own.every(({ appSessionId }) => !eventsOf(state, appSessionId)?.length),
-  );
+  const notes = useNotes(teammate, runs, parts, !working && status === 'stopped');
 
   // Only the chat its next message goes to has a composer, so what waits in
   // another one's comes along.
@@ -158,12 +154,17 @@ export function Conversation({
           </Suspense>
         }
       />
-      {quiet && (
-        <div className="cue-enter pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-10 text-center">
-          <h2 className="text-heading text-primary">What should {teammate.name} start with?</h2>
-          <p className="max-w-sm text-balance text-prose text-muted">{teammate.about}</p>
+      <Collapse open={own.length === 0 && !sent && isDraftThere}>
+        <div className="px-6">
+          <Starters
+            starters={teammate.starters ?? []}
+            onPick={(text) => {
+              dispatch({ type: 'SEED_COMPOSER', draftKey: fresh, text, send: true });
+            }}
+            className="mx-auto max-w-composer justify-end pb-2.5"
+          />
         </div>
-      )}
+      </Collapse>
       <div className="shrink-0 pb-2">
         <PromptInput
           appSessionId={currentId && isDraftThere ? currentId : null}
@@ -278,12 +279,12 @@ const withDraft =
   });
 
 /**
- * What its automations came to, each where the conversation was when it started. Of one that
- * ran again with nothing said in between only the newest answer shows. Before them, that you
- * stopped its last turn.
+ * Its hello, where the conversation begins. Then what its automations came to, each where the
+ * conversation was when it started. Of one that ran again with nothing said in between only the
+ * newest answer shows. Before them, that you stopped its last turn.
  */
 function useNotes(
-  teammateId: string,
+  teammate: Teammate,
   chats: readonly SessionSummary[],
   parts: readonly FeedPart[],
   stopped: boolean,
@@ -292,6 +293,8 @@ function useNotes(
   useRead(chats.map(({ appSessionId }) => appSessionId));
   const said = useStoreSelector((state) => promptsOf(state, parts), sameEvents);
   const from = useStoreSelector((state) => readFrom(state, parts));
+  const teammateId = teammate.id;
+  const hello = from === 0 ? helloOf(teammate) : undefined;
   return useMemo(() => {
     const started: Run[] = [
       ...chats.map((chat) => ({
@@ -320,6 +323,7 @@ function useNotes(
     }
     const last = said.at(-1)?.id;
     return [
+      ...(hello ? [{ key: 'hello', after: undefined, node: <Hello text={hello} /> }] : []),
       ...(stopped && last ? [{ key: 'stopped', after: last, node: STOPPED }] : []),
       ...[...messages].map(([key, { after, run, before }]) => ({
         key,
@@ -327,7 +331,17 @@ function useNotes(
         node: <AutomationMessage run={run} before={before} />,
       })),
     ];
-  }, [teammateId, chats, runs, said, from, stopped]);
+  }, [teammateId, chats, runs, said, from, stopped, hello]);
+}
+
+function Hello({ text }: { text: string }) {
+  return (
+    <div className="mx-auto w-full max-w-transcript">
+      <div className="max-w-bubble">
+        <TeammateBubble from="bot">{text}</TeammateBubble>
+      </div>
+    </div>
+  );
 }
 
 /** What the user said in the chats the feed shows, oldest first. */

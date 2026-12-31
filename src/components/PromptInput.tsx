@@ -106,7 +106,7 @@ import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
 import { usePromptPredictions } from './composer/usePromptPredictions';
 import { useComponentMentions } from './composer/useComponentMentions';
-import { useTeammateTags } from '../features/teammates/useTeammateTags';
+import { joinTeam, useTeammateTags } from '../features/teammates/useTeammateTags';
 import { useConnectorTags } from '../features/mcp-servers/connectors/useConnectorTags';
 import { useFrameMentions } from './composer/useFrameMentions';
 import { useCanvasImageReferences } from './composer/useCanvasImageReferences';
@@ -467,13 +467,11 @@ export default function PromptInput({
       // A split tab mounts a composer per tile, and each takes its own chat's
       // seeds, oldest first. The draft's composer takes those of its tile.
       composerSeed:
-        current.composerSeeds.find((seed) =>
-          appSessionId
-            ? seed.appSessionId === appSessionId
-            : !start &&
-              seed.draftTileId !== null &&
-              seed.draftTileId === activeDraftTileId(current),
-        ) ?? null,
+        current.composerSeeds.find((seed) => {
+          if (appSessionId) return seed.appSessionId === appSessionId;
+          if (start) return seed.draftKey === start.draftKey;
+          return seed.draftTileId !== null && seed.draftTileId === activeDraftTileId(current);
+        }) ?? null,
       designComposer: !start && isDesignComposer(current, appSessionId),
       defaultAutonomy: current.defaultAutonomy,
       draftAutonomy: current.draftAutonomy,
@@ -698,7 +696,7 @@ export default function PromptInput({
   // A Project hands its chats tools of its own.
   const inProject = activeSession?.projectTools !== undefined;
   const appTools = inProject ? NO_ROWS : APP_TOOLS;
-  const teammateTags = useTeammateTags();
+  const { tags: teammateTags, offers: teammateOffers } = useTeammateTags();
   const itself = chatStart?.teammate ?? activeSession?.teammate?.name;
   const teammates = useMemo(
     () => (inProject ? NO_ROWS : teammateTags.filter(({ name }) => name !== itself)),
@@ -962,6 +960,7 @@ export default function PromptInput({
             catalog,
             appTools,
             teammates,
+            offers: inProject ? NO_ROWS : teammateOffers,
             connectors: connectors.tags,
             files: listing?.cwd === cwd ? listing.files : [],
             frames: frameMentions.frames,
@@ -975,6 +974,8 @@ export default function PromptInput({
       catalog,
       appTools,
       teammates,
+      teammateOffers,
+      inProject,
       connectors.tags,
       slashCommands,
       frameMentions.frames,
@@ -1252,6 +1253,7 @@ export default function PromptInput({
     if (taggedTeammate(row) !== null) {
       replaceDraft(range, `@${row.name} `);
       setOwnWord({ start: range.start, word: `@${row.name}` });
+      joinTeam(row);
       return;
     }
     connectors.pick(row, (tag) => {
