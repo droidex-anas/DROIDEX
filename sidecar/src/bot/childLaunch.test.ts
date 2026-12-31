@@ -378,6 +378,31 @@ test('two agents asked for at once on one job start one', async (t) => {
   assert.equal(f.accepted.size, 1);
 });
 
+test('two jobs for one issue, started at once, end in one writer', async (t) => {
+  const f = await fixture(t);
+  const launcher = new BotChildLauncher(f.service, f.host, () => undefined, {
+    ...noPrs,
+    fixOf: () => Promise.resolve(undefined),
+  });
+  const [job] = f.service.readRecord().commitments;
+  const jobs = ['Fix https://github.com/Acme/App/issues/12', 'Settle acme/app#12 for good'];
+  for (const [index, goal] of jobs.entries())
+    await f.service.saveCommitment(undefined, { ...job, commitmentId: `c_${String(index)}`, goal });
+
+  const outcomes = await Promise.allSettled(
+    jobs.map((_, index) =>
+      launcher.start(
+        { ...f.input, commitmentId: `c_${String(index)}`, kind: 'implement' },
+        () => undefined,
+      ),
+    ),
+  );
+  assert.deepEqual(outcomes.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+  const refused = outcomes.find((outcome) => outcome.status === 'rejected');
+  assert.match(String(refused?.reason), /already works on acme\/app#12/);
+  assert.equal(f.accepted.size, 1);
+});
+
 test('owned child tools deduplicate progress and scope exact Library versions to the commitment', async (t) => {
   const f = await fixture(t);
   const { chat } = await f.start();

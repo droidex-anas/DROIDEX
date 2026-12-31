@@ -13,7 +13,7 @@ import { fakeHost } from './watchesTestSupport.js';
 
 /** For a launcher whose children never start from a pull request. */
 const refuse = () => Promise.reject(new Error('This test reads no pull request.'));
-export const noPrs = { readPr: refuse, followPr: refuse, isProtected: refuse };
+export const noPrs = { readPr: refuse, followPr: refuse, isProtected: refuse, fixOf: refuse };
 
 /** Delegation accounts with every other one the fixtures use turned off. */
 export const onlyLogins = (...allowed: BotLogin[]) =>

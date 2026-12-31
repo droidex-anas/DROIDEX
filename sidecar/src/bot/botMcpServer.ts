@@ -139,7 +139,9 @@ const HOME_TOOLS = [
         .optional()
         .describe('The one to revise. Leave it out for a new one: the answer gives its id.'),
       title: text(200),
-      goal: text(4_000),
+      goal: text(4_000).describe(
+        'What is to be achieved. If it fixes a GitHub issue, include the full link of that issue.',
+      ),
       scope: text(4_000),
       asked: text(200)
         .optional()
@@ -228,6 +230,11 @@ const HOME_TOOLS = [
         .optional()
         .describe(
           'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. After a writer that stopped, it goes on in the same worktree, with what was not committed. Otherwise its work is a new branch.',
+        ),
+      alongside: text(500)
+        .optional()
+        .describe(
+          'Why a second fix of the same issue is wanted. Set it only after a start was refused over that issue and the user wants another fix beside it.',
         ),
       kind: childKind,
       depth: z.enum(BOT_DEPTHS),

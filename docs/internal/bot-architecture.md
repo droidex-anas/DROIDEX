@@ -759,6 +759,11 @@ The beta promises a stop line, not a budget:
 - **Read and fix are separate authorities.** A read-only child never gets a
   watch. `chat_start` refuses a second writer on a branch an owned child
   writes.
+- **One fix for one issue.** A commitment's title and goal link its issues, by
+  a full link or `owner/repo#12`. `chat_start` refuses a writer while another
+  open commitment has one on the same issue, or when GitHub lists an open or
+  merged pull request that closes it, unless Home says why in `alongside`. When
+  that cannot be checked, the writer starts and `note` says so.
 - **Delivery.** Failed checks, conflicts and comments go to the writer once they
   are all in, after admission, epoch, pause and workspace checks, with a
   `deliveryId`. The prompt names the head it was read at and is dropped when the
@@ -1155,7 +1160,7 @@ content hash differs from the one recorded.
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId? or seen? }] }`, first with no claims | `verified`, `ready` with the claims to send back, or `unverified` with what blocks, what is missing or stale, and the evidence there is (4.8) |
 | `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
-| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto' }`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }`, or a refusal with the fresh ranking |
+| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, alongside?, kind, depth, autonomy?, route: candidate or 'auto' }`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery, note? }`, or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, its newest steps and how each went, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, when?: 'next-step' or 'after-turn' or 'now' }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |

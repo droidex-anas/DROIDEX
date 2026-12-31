@@ -57,6 +57,7 @@ export function childGuidance(
 export function childBrief(
   commitment: BotCommitment,
   {
+    alongside,
     base,
     brief,
     continues,
@@ -68,7 +69,7 @@ export function childBrief(
   }: Pick<
     BotChildLaunch,
     'base' | 'brief' | 'continues' | 'doneWhen' | 'from' | 'kind' | 'owner' | 'workspace'
-  >,
+  > & { alongside?: string },
   pr: string | undefined,
 ) {
   const isWriter = childRole(kind) === 'writer';
@@ -100,6 +101,9 @@ export function childBrief(
         : [`Open its pull request into: ${goesInto.replace(/^origin\//, '')}`]),
       ...(pr === undefined ? [] : [`Pull request: ${pr}`]),
       ...(showsChanges ? ['Changes: read what was changed there with changes_read.'] : []),
+      ...(alongside === undefined
+        ? []
+        : [`Someone else fixes the same issue. You work on it too because: ${alongside}`]),
       `Task: ${brief}`,
       `Stop when: ${doneWhen}`,
       ...(owner
