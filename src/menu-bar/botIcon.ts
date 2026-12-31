@@ -1,3 +1,6 @@
+import type { MenuBarBotIcon, MenuBarIconImage } from '../lib/desktopContract';
+import { PRESENCE_COLORS } from '../lib/themeTokens';
+
 /** What a menu bar icon stands at, in points. */
 const SIDE_PT = 20;
 /** The least that side shows, in the glyph's own units, so a bare body is no larger than its neighbours. */
@@ -8,19 +11,38 @@ const ROOM = 6;
 const DOT = { x: 39, y: 38, radius: 7.5, ring: 3.5 };
 
 /**
- * The bot's glyph as the black template images macOS colours for its menu bar.
- * It has to be laid out, as what the bot wears decides where its middle is.
- * `marked` adds the dot that says something is there for you.
+ * The bot's glyph as menu bar PNGs. Unmarked, it is a black template image that
+ * macOS tints for light and dark menu bars. Marked, it returns non-template
+ * light and dark variants so the unread dot stays blue on both.
+ * The glyph has to be laid out, as what the bot wears decides where its middle is.
  */
-export async function botIcon(
+export async function botIcon(glyph: SVGSVGElement, marked: boolean): Promise<MenuBarBotIcon> {
+  if (!marked) return drawPair(glyph, 'black', null);
+  const [light, dark] = await Promise.all([
+    drawPair(glyph, 'black', PRESENCE_COLORS.light.blue),
+    drawPair(glyph, 'white', PRESENCE_COLORS.dark.blue),
+  ]);
+  return { light, dark };
+}
+
+async function drawPair(
   glyph: SVGSVGElement,
-  marked: boolean,
-): Promise<{ x1: string; x2: string }> {
-  const [x1, x2] = await Promise.all([draw(glyph, marked, 1), draw(glyph, marked, 2)]);
+  glyphColor: 'black' | 'white',
+  dotColor: string | null,
+): Promise<MenuBarIconImage> {
+  const [x1, x2] = await Promise.all([
+    draw(glyph, glyphColor, dotColor, 1),
+    draw(glyph, glyphColor, dotColor, 2),
+  ]);
   return { x1, x2 };
 }
 
-async function draw(glyph: SVGSVGElement, marked: boolean, scale: number): Promise<string> {
+async function draw(
+  glyph: SVGSVGElement,
+  glyphColor: 'black' | 'white',
+  dotColor: string | null,
+  scale: number,
+): Promise<string> {
   const pixels = SIDE_PT * scale;
   const box = glyph.getBBox();
   const side = Math.max(MIN_SIDE, box.width + ROOM, box.height + ROOM);
@@ -29,7 +51,7 @@ async function draw(glyph: SVGSVGElement, marked: boolean, scale: number): Promi
   // As an image it has no page around it to take a colour or a size from, and
   // ears that stand out of the glyph's own box would be cut off.
   const copy = glyph.cloneNode(true) as SVGSVGElement;
-  copy.style.color = 'black';
+  copy.style.color = glyphColor;
   copy.setAttribute('viewBox', [left, top, side, side].join(' '));
   copy.setAttribute('width', String(pixels));
   copy.setAttribute('height', String(pixels));
@@ -44,7 +66,7 @@ async function draw(glyph: SVGSVGElement, marked: boolean, scale: number): Promi
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The menu bar icon has no canvas to draw on.');
   context.drawImage(image, 0, 0, pixels, pixels);
-  if (marked) {
+  if (dotColor) {
     context.scale(pixels / side, pixels / side);
     context.translate(-left, -top);
     // A low body has less room under it than the dot takes.
@@ -58,6 +80,7 @@ async function draw(glyph: SVGSVGElement, marked: boolean, scale: number): Promi
     context.globalCompositeOperation = 'destination-out';
     disc(DOT.radius + DOT.ring);
     context.globalCompositeOperation = 'source-over';
+    context.fillStyle = dotColor;
     disc(DOT.radius);
   }
   return canvas.toDataURL('image/png');

@@ -1,9 +1,9 @@
 const path = require('node:path');
 const { writeJsonFile } = require('./preferenceFile.cjs');
 
-const PREFERENCE_VERSION = 1;
+const PREFERENCE_VERSION = 2;
 const PREFERENCE_FILENAME = 'menu-bar-preferences.json';
-const DEFAULT_PREFERENCE = { app: true, bot: true, botSize: 'compact', botDropsDown: true };
+const DEFAULT_PREFERENCE = { app: true, bot: true, botSize: 'compact', botDropsDown: false };
 
 const isBoolean = (value) => typeof value === 'boolean';
 const FIELD_CHECKS = {
@@ -21,6 +21,10 @@ function parseMenuBarPreference(raw) {
   try {
     const { version, ...saved } = JSON.parse(raw);
     if (version === PREFERENCE_VERSION) return { ...DEFAULT_PREFERENCE, ...menuBarPatch(saved) };
+    // v1 saved botDropsDown: true by default; upgrade once to the off default while keeping other choices.
+    if (version === 1) {
+      return { ...DEFAULT_PREFERENCE, ...menuBarPatch({ ...saved, botDropsDown: undefined }) };
+    }
   } catch {
     // Corrupt JSON is the same as an unrecognized preference document.
   }
