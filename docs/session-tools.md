@@ -108,7 +108,7 @@ A teammate can also start by itself (`onPullRequest`). When a chat opens a pull
 request with `gh pr create`, `NewPullRequests` starts it for that chat once the
 turn ends, and its answer goes back like that of one the chat asked for. It starts
 once for each chat and pull request, and not on a draft, after the user stops the
-turn, or while that teammate already works for the chat. Bot's jobs, Projects and
+turn, or while the chat's own agent has that teammate at work. Bot's jobs, Projects and
 the chats of teammates and their helpers start none. Its work shows under the pull
 request's card. One that cannot start says why in the chat.
 

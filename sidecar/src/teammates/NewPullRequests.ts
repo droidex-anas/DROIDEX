@@ -7,7 +7,10 @@ export class NewPullRequests {
   private readonly followed = new Map<string, Promise<PrWatch | undefined>[]>();
 
   constructor(
-    private readonly manager: () => Pick<SessionManager, 'teammates' | 'spawnedChats' | 'timeline'>,
+    private readonly manager: () => Pick<
+      SessionManager,
+      'chatGeneration' | 'spawnedChats' | 'teammates' | 'timeline'
+    >,
   ) {}
 
   /** `pr` is undefined for one the chat already followed, so no teammate starts on it twice. */
@@ -20,15 +23,20 @@ export class NewPullRequests {
     if (!followed) return;
     this.followed.delete(chat.appSessionId);
     // A teammate starts no teammate. A chat is paused when the user stopped its turn.
-    if (teammateOf(chat) || chat.phase === 'paused') return;
-    for (const pr of await Promise.all(followed)) {
+    if (chat.sessionPurpose !== 'chat' || teammateOf(chat) || chat.phase === 'paused') return;
+    const manager = this.manager();
+    const { teammates, spawnedChats } = manager;
+    const generation = manager.chatGeneration(chat.appSessionId);
+    const prs = await Promise.all(followed);
+    // It was closed or replaced while GitHub was read.
+    if (!generation || manager.chatGeneration(chat.appSessionId) !== generation) return;
+    for (const pr of prs) {
       if (!pr || pr.isDraft) continue;
-      const { teammates, spawnedChats } = this.manager();
       const wanted = teammates
         .list()
         .filter(
           ({ id, onPullRequest }) =>
-            onPullRequest && !spawnedChats.isWorkingFor(chat.appSessionId, id),
+            onPullRequest && !spawnedChats.hasAtWork(chat.appSessionId, id),
         );
       await Promise.all(wanted.map((teammate) => this.start(chat.appSessionId, pr, teammate)));
     }

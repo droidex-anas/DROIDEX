@@ -248,8 +248,8 @@ export class SpawnedChats {
     return false;
   }
 
-  /** Whether this chat has a job of the teammate's still under way. */
-  isWorkingFor(appSessionId: string, teammateId: string): boolean {
+  /** Whether this chat's agent has the teammate at work, whatever DROIDEX started itself. */
+  hasAtWork(appSessionId: string, teammateId: string): boolean {
     return this.sessions
       .live()
       .some(
@@ -257,7 +257,8 @@ export class SpawnedChats {
           streaming === true &&
           teammate?.id === teammateId &&
           startedBy?.by === 'chat' &&
-          startedBy.appSessionId === appSessionId,
+          startedBy.appSessionId === appSessionId &&
+          startedBy.pullRequest === undefined,
       );
   }
 
