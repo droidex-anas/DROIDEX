@@ -555,12 +555,12 @@ test('Codex recovery keeps voice live and interrupts only callback-bypassing tur
   }
 });
 
-test('Full access requests command approvals for Auto-fix only', async () => {
+test('Full access requests command approvals for Auto-fix only, and keeps its network there', async () => {
   const policies: unknown[] = [];
   const { client, notifications } = fakeClient((method, params) => {
     if (method === 'thread/start') return { thread: { id: 'thread-1' }, model: 'model' };
     if (method !== 'turn/start') return;
-    policies.push(params.approvalPolicy);
+    policies.push([params.approvalPolicy, params.sandboxPolicy]);
     const id = `turn-${String(policies.length)}`;
     notifications.get('turn/completed')?.({
       threadId: 'thread-1',
@@ -574,7 +574,11 @@ test('Full access requests command approvals for Auto-fix only', async () => {
   for (const autoFix of [true, false])
     for await (const event of session.stream('continue', undefined, autoFix))
       assert.equal(event.done, true);
-  assert.deepEqual(policies, ['untrusted', 'never']);
+  const sandboxPolicy = { type: 'dangerFullAccess' };
+  assert.deepEqual(policies, [
+    ['untrusted', sandboxPolicy],
+    ['never', sandboxPolicy],
+  ]);
   assert.equal(session.autonomy, 'high');
   await session.close();
 });

@@ -496,9 +496,10 @@ export class CodexSession implements ProviderSession {
       this.turn = turn;
       this.interruption = undefined;
       this.failedTurnId = undefined;
-      // Ask for non-trusted commands even under Full access. Ordinary approvals
-      // still use the live autonomy; the next turn sends its own settings.
-      this.turnAutonomy = autoFix && this.autonomy !== 'off' ? 'low' : this.autonomy;
+      // An Auto-fix turn asks for non-trusted commands even under Full access, so
+      // a lower level holds in it at once, as it does at low.
+      const autonomy = this.autonomy;
+      this.turnAutonomy = autoFix && autonomy !== 'off' ? 'low' : autonomy;
       this.turnStarted = new Promise<void>((resolve) => {
         this.resolveTurnStarted = resolve;
       });
@@ -508,7 +509,7 @@ export class CodexSession implements ProviderSession {
         threadId,
         prompt,
         mentions,
-        this.turnAutonomy,
+        { autonomy, autoFix },
         attachments,
       );
       // Process death retains the stream's original failure and echoed deliveries.
@@ -545,7 +546,7 @@ export class CodexSession implements ProviderSession {
     threadId: string,
     prompt: string,
     mentions: ProviderMention[] | undefined,
-    autonomy: Autonomy,
+    access: { autonomy: Autonomy; autoFix: boolean },
     attachments?: readonly TurnAttachment[],
   ): Promise<string | undefined> {
     const command = attachments?.length ? undefined : harnessCommand(prompt);
@@ -566,7 +567,7 @@ export class CodexSession implements ProviderSession {
               prompt,
               mentions,
               {
-                autonomy,
+                ...access,
                 role: this.role,
                 model: this.model,
                 ...(this.threadModel ? { threadModel: this.threadModel } : {}),

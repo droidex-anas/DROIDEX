@@ -67,17 +67,24 @@ export function isBotRole(role: LaunchRole | undefined): role is BotToolRole {
 // they never ask to leave the read-only sandbox, so nothing can approve a write.
 const READ_ONLY = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
 
+/**
+ * How Codex runs a turn at this level. An Auto-fix turn asks DROIDEX about each
+ * command that is not plainly safe, and keeps the access of the chat's level: a
+ * sandbox would cut `gh` and `git push` off from the network.
+ */
 export function codexAutonomy(
   autonomy: Autonomy,
   role?: LaunchRole,
+  autoFix = false,
 ): {
   approvalPolicy: AskForApproval;
   sandbox: SandboxMode;
 } {
   if (role === 'rescue' || role === 'reader') return READ_ONLY;
   // Home and a Bot writer never lose their sandbox. From medium DROIDEX lets them out for any step it does not gate.
-  if (isBotRole(role) && (autonomy === 'high' || autonomy === 'bypass')) return AUTONOMY.medium;
-  return AUTONOMY[autonomy];
+  const boxed = isBotRole(role) && (autonomy === 'high' || autonomy === 'bypass');
+  const access = AUTONOMY[boxed ? 'medium' : autonomy];
+  return autoFix ? { ...access, approvalPolicy: 'untrusted' } : access;
 }
 
 // `thread/start` takes the coarse sandbox enum; `turn/start` takes this richer
@@ -131,7 +138,7 @@ export const BOT_THREAD_CONFIG = {
 // `decline` lets the turn continue with something else; `cancel` ends it. They
 // are not synonyms, and mapping every refusal to `cancel` would abort turns the
 // user only meant to redirect.
-type ApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
+type ApprovalDecision = 'accept' | 'decline' | 'cancel';
 
 export interface CodexApproval {
   kind: Extract<PermissionKind, 'exec' | 'edit' | 'create' | 'other'>;
@@ -238,7 +245,7 @@ async function decideApproval(
 }
 
 function approvalDecision(outcome: PermissionOutcome): ApprovalDecision {
-  if (outcome === 'proceed_always') return 'acceptForSession';
+  // DROIDEX remembers an "always" itself: Codex would then no longer ask in a turn that holds the step.
   if (outcome === 'cancel') return 'cancel';
   return outcome.startsWith('proceed') ? 'accept' : 'decline';
 }
@@ -377,9 +384,8 @@ export class OpenPrompts {
         detail: JSON.stringify(permissions),
         raw: request,
       });
-      const granted = decision === 'accept' || decision === 'acceptForSession';
       return {
-        permissions: granted && this.interactions.isActive() ? permissions : {},
+        permissions: decision === 'accept' && this.interactions.isActive() ? permissions : {},
         scope: 'turn',
       };
     });

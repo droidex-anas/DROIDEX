@@ -13,7 +13,7 @@ function autoFixWords(watch: PrWatch | undefined, appSessionId: string): string 
   if (autoFix.status === 'paused') return autoFix.pausedReason ?? 'Paused';
   if (autoFix.error) return autoFix.error;
   if (autoFix.status === 'fixing') return 'Working on it…';
-  if (autoFix.once) return 'Reports when checks and reviews finish';
+  if (autoFix.once) return 'Wakes this chat when checks and reviews finish';
   if (autoFix.status === 'settling') return 'Waiting for checks and reviewers to finish';
   if (checks && !checks.pending && !checks.failed)
     return (
